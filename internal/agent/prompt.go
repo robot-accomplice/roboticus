@@ -366,7 +366,7 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	// conversation floor. The recall_memory line stays: the shaper tells the model to call it.
 	if !cfg.ToolSurfaceCannotWiden {
 		sb.WriteString("The selected surface is a small STARTING set, not the limit of your capabilities: many more tools live in the catalog and load on demand, so a tool you need not being shown does NOT mean it is unavailable. ")
-		sb.WriteString("Before you EVER tell the user a task is impossible or a capability is unavailable, you MUST first call `get_tool_list` to search the full catalog by keyword, then `request_tools` with the exact catalog name(s) to load any match: a loaded tool becomes directly callable on your next step. ")
+		sb.WriteString("Before you EVER tell the user a task is impossible or a capability is unavailable, you MUST first call `search_capabilities` to search every tool and skill by meaning, including disabled skills, then follow the next step each match names (for a catalog tool, `request_tools` with its exact name: a loaded tool becomes directly callable on your next step). Never ask the user for a URL or API endpoint in place of a capability. ")
 		sb.WriteString("Only after discovery returns nothing relevant may you report a capability is genuinely unavailable. ")
 	}
 	sb.WriteString("Memory recall (`recall_memory`) is always available directly.\n\n")

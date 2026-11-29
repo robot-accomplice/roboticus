@@ -121,7 +121,7 @@ func OperationClassForName(name string) OperationClass {
 		// nowhere, so it fell to OperationUnknown and was invisible to
 		// DescribesAgentItself -- which is how "No tools match \"sum\". Try a broader
 		// query" was joined into a user's answer to "What is 2+2? One word."
-		"request_tools", "get_tool_list":
+		"request_tools", "get_tool_list", SearchCapabilitiesName:
 		return OperationCapabilityInventory
 	case "recall_memory", "get_memory_stats",
 		"query_knowledge_graph", "find_workflow",

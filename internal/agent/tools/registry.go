@@ -230,10 +230,12 @@ func MemoryRecallFloor() []string {
 // request_tools is the agent's only escape hatch to widen a starved surface, and
 // recall_memory is the agent's access to its own memory. Denying request_tools
 // makes starvation unrecoverable; pruning recall_memory loses memory mid-task.
-var mandatoryToolFloor = []string{"request_tools", "recall_memory"}
+// search_capabilities is how the agent checks its catalog before it declines
+// (KOP-407); without it a disabled skill or an unloaded tool reads as missing.
+var mandatoryToolFloor = []string{"request_tools", "recall_memory", SearchCapabilitiesName}
 
 // MandatoryToolFloor returns the hard tool-surface floor (request_tools,
-// recall_memory) that no envelope/policy may drop.
+// recall_memory, search_capabilities) that no envelope/policy may drop.
 func MandatoryToolFloor() []string {
 	return append([]string(nil), mandatoryToolFloor...)
 }

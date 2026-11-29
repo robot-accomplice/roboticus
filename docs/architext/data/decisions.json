@@ -1120,6 +1120,27 @@
         "context-builder",
         "tool-evidence-engine"
       ]
+    },
+    {
+      "id": "capability-search-before-decline",
+      "status": "accepted",
+      "title": "Search every tool and skill by meaning before declining a capability",
+      "context": "KOP-407: a disabled skill covered the request, but the agent could not see disabled skills or unloaded catalog tools. It told the operator the capability was missing and asked for an API endpoint.",
+      "decision": "The model-callable tool search_capabilities is in the mandatory tool floor and the default always_include list, so it is on every widenable surface. It ranks every registered tool and every skill row (enabled and disabled, read through db.SkillsRepository.List) by embedding similarity with RankTools/embedQuery. Matches at or above skills.SkillActivationSimilarityThreshold (0.62), at most 5, come back with a state and a next step: request_tools for a catalog tool, an operator-only enable instruction (dashboard Skills page or PUT /api/skills/<id>/toggle) for a disabled skill. With no match it returns \"no catalog capability covers this\". It refuses to run without a semantic embedder (no n-gram mode, no keyword fallback, no output guard). Each call is recorded as a capability_search event. The prompt discovery step names search_capabilities before any decline.",
+      "consequences": [
+        "personaFloor drops search_capabilities on a frozen persona surface, because its matches point at tools that surface cannot load. The tool_discovery persona group carries both request_tools and search_capabilities, so an operator opts a frozen persona in by naming that group.",
+        "Skill descriptors are embedded on each call; there is no cache.",
+        "The tool is discovery scaffolding: its output never becomes answer content.",
+        "TopK stays 3; the always_include pin bypasses TopK, so the tool costs no ranked slot."
+      ],
+      "relatedNodes": [
+        "tool-evidence-engine",
+        "turn-policy-engine",
+        "skill-plugin-system"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
     }
   ]
 }

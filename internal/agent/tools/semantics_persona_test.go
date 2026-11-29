@@ -22,8 +22,21 @@ func TestPersonaToolNames_ToolDiscoveryGroupSuppliesTheWidenSwitch(t *testing.T)
 	}
 	// Rank 5 puts it last. A persona that omits the group must render the same bytes it
 	// rendered before the group existed, so the group may not displace any other tool.
-	if names[len(names)-1] != RequestToolsName {
-		t.Errorf("%q must sort last so it displaces no existing tool: %v", RequestToolsName, names)
+	// The group carries request_tools and search_capabilities (KOP-407); both sit in the
+	// tail, in name order.
+	tail := names[len(names)-2:]
+	if tail[0] != RequestToolsName || tail[1] != SearchCapabilitiesName {
+		t.Errorf("the tool_discovery group must sort last so it displaces no existing tool: %v", names)
+	}
+}
+
+// WHY (KOP-407): personaFloor drops search_capabilities on a frozen surface, so the
+// tool_discovery group is the only way an operator can give a frozen persona the
+// capability search. Without it, the agent on that persona declines without searching.
+func TestPersonaToolNames_ToolDiscoveryGroupSuppliesCapabilitySearch(t *testing.T) {
+	names, _ := PersonaToolNames([]string{"tool_discovery"})
+	if !hasToolName(names, SearchCapabilitiesName) {
+		t.Fatalf("the tool_discovery group must supply %q: %v", SearchCapabilitiesName, names)
 	}
 }
 

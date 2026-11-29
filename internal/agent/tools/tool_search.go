@@ -168,6 +168,7 @@ func DefaultToolSearchConfig() ToolSearchConfig {
 			"request_tools",
 			"recall_memory",
 			"get_tool_list",
+			SearchCapabilitiesName,
 		},
 	}
 }

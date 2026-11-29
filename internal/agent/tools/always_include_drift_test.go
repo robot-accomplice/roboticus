@@ -37,7 +37,7 @@ func TestToolSearchAlwaysIncludeReconciled(t *testing.T) {
 	// The lean 3-tool base (responsiveness trim): request_tools (pull), recall_memory
 	// (memory), get_tool_list (discovery). get_memory_stats/introspect/get_runtime_context
 	// moved to the catalog (pullable on demand), so they are intentionally NOT pinned here.
-	for _, want := range []string{"request_tools", "recall_memory", "get_tool_list"} {
+	for _, want := range []string{"request_tools", "recall_memory", "get_tool_list", SearchCapabilitiesName} {
 		found := false
 		for _, n := range pkgSorted {
 			if n == want {

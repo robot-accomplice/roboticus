@@ -21,7 +21,7 @@ import "testing"
 // catalogue that happens to read well, and it cannot accidentally suppress a genuine result that
 // happens to mention tools, which a content match would.
 func TestToolIsDiscoveryScaffolding(t *testing.T) {
-	for _, name := range []string{"get_tool_list", "request_tools", "GET_TOOL_LIST", "  request_tools  "} {
+	for _, name := range []string{"get_tool_list", "request_tools", SearchCapabilitiesName, "GET_TOOL_LIST", "  request_tools  "} {
 		if !ToolIsDiscoveryScaffolding(name) {
 			t.Errorf("%q is a discovery tool; its output describes what the agent COULD do and must "+
 				"never be synthesised into an answer", name)

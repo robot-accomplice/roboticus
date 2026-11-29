@@ -167,8 +167,9 @@ func webReadTransportStatusLine(lower string) bool {
 // discoveryScaffoldingTools are the framework's own tool-DISCOVERY tools. Their output describes
 // what the agent could do, never what it found, so it is never an answer to a user's question.
 var discoveryScaffoldingTools = map[string]bool{
-	"get_tool_list": true,
-	"request_tools": true,
+	"get_tool_list":        true,
+	"request_tools":        true,
+	SearchCapabilitiesName: true,
 }
 
 // ToolIsDiscoveryScaffolding reports whether a tool's output is framework scaffolding rather than

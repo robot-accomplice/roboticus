@@ -70,14 +70,14 @@ func TestBuildToolUseBlock_FallsBackToBandsWithoutRegistry(t *testing.T) {
 }
 
 // A frozen surface without request_tools cannot widen (surfaceWidenAllowed). The discovery
-// paragraph then orders the model to call get_tool_list and request_tools, which it does not
+// paragraph then orders the model to call search_capabilities and request_tools, which it does not
 // have, and costs about 170 tokens of the 16k EA conversation floor. The block must drop the
 // discovery orders on such a surface, but keep the recall_memory line that the shaper relies on.
 // A surface that can widen keeps today's text, so every other route is unchanged.
 func TestBuildToolUseBlock_OmitsDiscoveryWhenSurfaceCannotWiden(t *testing.T) {
 	base := PromptConfig{ToolNames: []string{"recall_memory", "email_send"}}
 	widenable := buildToolUseBlock(base)
-	for _, want := range []string{"get_tool_list", "request_tools", "on-demand discovery", "recall_memory"} {
+	for _, want := range []string{"search_capabilities", "request_tools", "on-demand discovery", "recall_memory"} {
 		if !strings.Contains(widenable, want) {
 			t.Errorf("a surface that can widen must keep %q in the Tool Use block", want)
 		}
@@ -86,7 +86,7 @@ func TestBuildToolUseBlock_OmitsDiscoveryWhenSurfaceCannotWiden(t *testing.T) {
 	frozen := base
 	frozen.ToolSurfaceCannotWiden = true
 	got := buildToolUseBlock(frozen)
-	for _, banned := range []string{"get_tool_list", "request_tools", "on-demand discovery", "STARTING set"} {
+	for _, banned := range []string{"search_capabilities", "get_tool_list", "request_tools", "on-demand discovery", "STARTING set"} {
 		if strings.Contains(got, banned) {
 			t.Errorf("a surface that cannot widen must not tell the model about %q (it has no such tool)", banned)
 		}

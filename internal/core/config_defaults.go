@@ -461,9 +461,10 @@ func defaultToolSearchConfig() ToolSearchConfig {
 		TopK:        LeanToolSearchTopK,
 		TokenBudget: 4000,
 		AlwaysInclude: []string{
-			"request_tools", // escape hatch: pull any catalog tool on demand
-			"recall_memory", // memory access
-			"get_tool_list", // discovery: search the full catalog by keyword, then pull
+			"request_tools",       // escape hatch: pull any catalog tool on demand
+			"recall_memory",       // memory access
+			"get_tool_list",       // discovery: search the full catalog by keyword, then pull
+			"search_capabilities", // search tools and skills by meaning before declining (KOP-407)
 		},
 	}
 }

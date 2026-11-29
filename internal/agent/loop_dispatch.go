@@ -205,6 +205,22 @@ func buildListToolsHook(ctx context.Context, reg *ToolRegistry, ec *llm.Embeddin
 	}
 }
 
+// buildSearchCapabilitiesHook returns the search_capabilities hook. It ranks the
+// registry and the skills by meaning, and marks each tool match against this
+// turn's surface: on it, loadable with request_tools, or not loadable this turn
+// (a frozen surface without request_tools, or a write tool on a read-only turn).
+func buildSearchCapabilitiesHook(session *Session, reg *ToolRegistry, ec *llm.EmbeddingClient) func(context.Context, string, []agenttools.CapabilitySkill) (agenttools.CapabilitySearchResult, error) {
+	searcher := agenttools.CapabilitySearcher{
+		Registry:  reg,
+		Embedder:  ec,
+		OnSurface: func(name string) bool { return toolAllowedForTurnSurface(session, name) },
+		Loadable: func(name string) bool {
+			return surfaceWidenAllowed(session) && !mutatingToolBlockedUnderReadOnlySurface(session, name)
+		},
+	}
+	return searcher.Search
+}
+
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
 	return &ToolContext{
 		SessionID:                session.ID,
