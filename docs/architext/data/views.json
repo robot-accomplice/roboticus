@@ -709,6 +709,14 @@
             "daemon-subsystem-manager",
             "daemon-background-workers"
           ]
+        },
+        {
+          "id": "runtime-services",
+          "name": "Runtime Services",
+          "nodeIds": [
+            "agency-service",
+            "media-services"
+          ]
         }
       ]
     },
