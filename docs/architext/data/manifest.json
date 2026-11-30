@@ -17,7 +17,8 @@
     "glossary": "glossary.json",
     "rules": "rules.json",
     "roadmap": "roadmap.json",
-    "releases": "releases/index.json"
+    "releases": "releases/index.json",
+    "codeGraph": "code-graph.json"
   },
   "notes": [
     "This data replaces the Architext template project with Roboticus-specific architecture state.",
