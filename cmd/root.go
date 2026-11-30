@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -393,12 +394,7 @@ func resolveLogFormat() string {
 // interactive CLI command. The daemon logs at the configured level; CLI commands
 // run quiet.
 func isDaemonInvocation() bool {
-	for _, a := range os.Args[1:] {
-		if a == "serve" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(os.Args[1:], "serve")
 }
 
 // ownsTerminal reports whether this process owns the terminal for its lifetime
@@ -413,12 +409,7 @@ func ownsTerminal() bool {
 	if isDaemonInvocation() {
 		return true
 	}
-	for _, a := range os.Args[1:] {
-		if a == "tui" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(os.Args[1:], "tui")
 }
 
 // shouldRouteLogsToFile reports whether operational logs must be diverted to the
