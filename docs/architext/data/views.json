@@ -269,6 +269,65 @@
       "scopeNodeId": "kopos-system"
     },
     {
+      "id": "c4-container-runtime-boundaries",
+      "name": "Kopos Runtime Containers",
+      "type": "c4-container",
+      "scopeNodeId": "kopos-system",
+      "summary": "Shows only the separately running applications and data stores of Kopos, as C4 defines a container. In-process services such as the unified pipeline, scheduler and API server are components of the daemon runtime and are not shown here.",
+      "lanes": [
+        {
+          "id": "people",
+          "name": "People and API Clients",
+          "nodeIds": [
+            "operator",
+            "external-api-client"
+          ]
+        },
+        {
+          "id": "client-apps",
+          "name": "Client Applications",
+          "nodeIds": [
+            "cli",
+            "tui",
+            "web-dashboard"
+          ]
+        },
+        {
+          "id": "server-process",
+          "name": "Server Process",
+          "nodeIds": [
+            "daemon-runtime"
+          ]
+        },
+        {
+          "id": "child-processes",
+          "name": "Daemon Child Processes",
+          "nodeIds": [
+            "whisper-sidecar-process",
+            "kopos-speech-swift-helper",
+            "managed-cdp-browser"
+          ]
+        },
+        {
+          "id": "data-stores",
+          "name": "Data Stores",
+          "nodeIds": [
+            "sqlite-store",
+            "config-keystore"
+          ]
+        },
+        {
+          "id": "external-systems",
+          "name": "External Systems",
+          "nodeIds": [
+            "external-model-providers",
+            "local-model-provider",
+            "slack-platform"
+          ]
+        }
+      ]
+    },
+    {
       "id": "c4-component-unified-pipeline-entry-and-policy",
       "name": "Unified Pipeline Component Scope: Entry and Policy",
       "type": "c4-component",
