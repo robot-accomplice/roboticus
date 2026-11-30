@@ -713,6 +713,125 @@
       ]
     },
     {
+      "id": "c4-component-daemon-local-access",
+      "name": "Daemon Runtime: Local Access Path",
+      "type": "c4-component",
+      "summary": "Shows local CLI and TUI access to the daemon pipeline, and the state store and configuration boundary it uses.",
+      "scopeNodeId": "daemon-runtime",
+      "lanes": [
+        {
+          "id": "operator",
+          "name": "Operator",
+          "nodeIds": [
+            "operator"
+          ]
+        },
+        {
+          "id": "local-surfaces",
+          "name": "Local Surfaces",
+          "nodeIds": [
+            "cli",
+            "tui"
+          ]
+        },
+        {
+          "id": "daemon-components",
+          "name": "Daemon Components",
+          "nodeIds": [
+            "unified-pipeline"
+          ]
+        },
+        {
+          "id": "local-state",
+          "name": "Local State",
+          "nodeIds": [
+            "sqlite-store",
+            "config-keystore"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c4-component-daemon-dashboard-control",
+      "name": "Daemon Runtime: Dashboard Control Path",
+      "type": "c4-component",
+      "summary": "Shows the dashboard websocket topic and control command seam that the first-party browser UI uses inside the daemon.",
+      "scopeNodeId": "daemon-runtime",
+      "lanes": [
+        {
+          "id": "browser-client",
+          "name": "Browser Client",
+          "nodeIds": [
+            "web-dashboard"
+          ]
+        },
+        {
+          "id": "dashboard-control-plane",
+          "name": "Dashboard Control Plane",
+          "nodeIds": [
+            "websocket-control-plane"
+          ]
+        },
+        {
+          "id": "runtime-collaborators",
+          "name": "Runtime Collaborators",
+          "nodeIds": [
+            "unified-pipeline",
+            "scheduler"
+          ]
+        },
+        {
+          "id": "state-and-config",
+          "name": "State and Config",
+          "nodeIds": [
+            "sqlite-store",
+            "config-keystore"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c4-component-daemon-public-api",
+      "name": "Daemon Runtime: Public API Path",
+      "type": "c4-component",
+      "summary": "Shows externally addressable API routes, dashboard API access, and the daemon components behind the API server.",
+      "scopeNodeId": "daemon-runtime",
+      "lanes": [
+        {
+          "id": "api-clients",
+          "name": "API Clients",
+          "nodeIds": [
+            "web-dashboard",
+            "external-api-client"
+          ]
+        },
+        {
+          "id": "api-boundary",
+          "name": "API Boundary",
+          "nodeIds": [
+            "api-server"
+          ]
+        },
+        {
+          "id": "runtime-collaborators",
+          "name": "Runtime Collaborators",
+          "nodeIds": [
+            "websocket-control-plane",
+            "unified-pipeline",
+            "llm-service",
+            "observability-system"
+          ]
+        },
+        {
+          "id": "state",
+          "name": "State",
+          "nodeIds": [
+            "sqlite-store"
+          ]
+        }
+      ]
+    },
+    {
       "id": "c4-component-config-keystore",
       "name": "Config and Keystore Component Scope",
       "type": "c4-component",
