@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/browser"
 	"kopos/internal/browserruntime"
 	"kopos/internal/core"
 	"kopos/internal/llm"
@@ -130,6 +131,9 @@ type DiskReclaimResult struct {
 	InstanceDir string `json:"instance_dir"`
 	Candidates  int    `json:"candidates"`
 	Bytes       int64  `json:"bytes"`
+	// SkippedProfiles is every managed browser profile the scan found and did not propose, with the
+	// reason. It is the record that explains a profile that is never reclaimed.
+	SkippedProfiles []SkippedProfile `json:"skipped_profiles,omitempty"`
 }
 
 // Repair scans every reclaim class. apply=false populates Proposed only (no
@@ -154,7 +158,7 @@ func (d diskDomain) RepairSelected(_ context.Context, sel Selection) (DomainRepo
 func (d diskDomain) reclaim(apply bool, sel Selection) (DomainReport, error) {
 	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
 
-	classes, err := d.classes()
+	classes, skippedProfiles, err := d.classes()
 	if err != nil {
 		report.Err = err
 		return report, err
@@ -172,7 +176,7 @@ func (d diskDomain) reclaim(apply bool, sel Selection) (DomainReport, error) {
 		candidates += n
 		bytes += b
 	}
-	report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes}
+	report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes, SkippedProfiles: skippedProfiles}
 	return report, nil
 }
 
@@ -184,7 +188,7 @@ func diskKey(path string) string { return "disk:" + path }
 
 // classes gathers every reclaim class and computes its over-retention removal set.
 // A gatherer error is fail-loud (returned), never a silent empty class.
-func (d diskDomain) classes() ([]reclaimClass, error) {
+func (d diskDomain) classes() ([]reclaimClass, []SkippedProfile, error) {
 	// REFUSE to plan any reclaim for an instance the config did not NAME. Every
 	// class below deletes from d.instanceDir, and InstanceDir falls back to the
 	// operator's live ~/.kopos when a config carries no database path. A unit
@@ -194,7 +198,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	// at the wrong instance. Scanning nothing is the only safe answer when the
 	// instance is a guess.
 	if !d.instanceExplicit {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	var out []reclaimClass
@@ -203,7 +207,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	dbDir := filepath.Join(d.instanceDir, backupsDirName, dbBackupSubdir)
 	snaps, err := gatherDBSnapshots(dbDir)
 	if err != nil {
-		return nil, fmt.Errorf("disk domain: scan DB snapshots: %w", err)
+		return nil, nil, fmt.Errorf("disk domain: scan DB snapshots: %w", err)
 	}
 	out = append(out, reclaimClass{
 		label: "db-snapshot", root: dbDir,
@@ -215,7 +219,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	if d.dbPath != "" {
 		groups, err := gatherCorruptForensics(d.dbPath)
 		if err != nil {
-			return nil, fmt.Errorf("disk domain: scan corruption forensics: %w", err)
+			return nil, nil, fmt.Errorf("disk domain: scan corruption forensics: %w", err)
 		}
 		out = append(out, reclaimClass{
 			label: "corrupt-forensic", root: filepath.Dir(d.dbPath),
@@ -228,7 +232,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	recDir := filepath.Join(d.instanceDir, recoveryDirName)
 	recs, err := gatherRecoveryDirs(recDir)
 	if err != nil {
-		return nil, fmt.Errorf("disk domain: scan recovery snapshots: %w", err)
+		return nil, nil, fmt.Errorf("disk domain: scan recovery snapshots: %w", err)
 	}
 	out = append(out, reclaimClass{
 		label: "recovery-snapshot", root: recDir,
@@ -242,7 +246,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 		configBases = append(configBases, filepath.Base(cp))
 		sibs, err := gatherConfigSiblings(cp)
 		if err != nil {
-			return nil, fmt.Errorf("disk domain: scan config siblings: %w", err)
+			return nil, nil, fmt.Errorf("disk domain: scan config siblings: %w", err)
 		}
 		out = append(out, reclaimClass{
 			label: "config-backup", root: filepath.Dir(cp),
@@ -255,7 +259,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	backupsDir := filepath.Join(d.instanceDir, backupsDirName)
 	adhoc, err := gatherBackupsAdHoc(backupsDir, configBases)
 	if err != nil {
-		return nil, fmt.Errorf("disk domain: scan ad-hoc backups: %w", err)
+		return nil, nil, fmt.Errorf("disk domain: scan ad-hoc backups: %w", err)
 	}
 	out = append(out, reclaimClass{
 		label: "adhoc-backup", root: backupsDir,
@@ -266,7 +270,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	// 6. Superseded model weights — reclaim every orphaned GGUF (regenerable).
 	orphans, err := llm.OrphanedGGUFs(d.cfg)
 	if err != nil {
-		return nil, fmt.Errorf("disk domain: scan orphaned model weights: %w", err)
+		return nil, nil, fmt.Errorf("disk domain: scan orphaned model weights: %w", err)
 	}
 	if len(orphans) > 0 {
 		embDir := filepath.Dir(orphans[0].Path)
@@ -298,7 +302,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	// already re-downloads a pinned weight that fails to resolve.
 	brokenLinks, err := llm.BrokenGGUFs(d.cfg)
 	if err != nil {
-		return nil, fmt.Errorf("disk domain: scan broken model-weight links: %w", err)
+		return nil, nil, fmt.Errorf("disk domain: scan broken model-weight links: %w", err)
 	}
 	var brokenRemove []reclaimEntry
 	var brokenRoot string
@@ -323,7 +327,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	tempRoot := os.TempDir()
 	strays, err := gatherStrandedCaptureDirs(tempRoot, d.ret.captureStrayAge, time.Now())
 	if err != nil {
-		return nil, fmt.Errorf("disk domain: scan stranded capture dirs: %w", err)
+		return nil, nil, fmt.Errorf("disk domain: scan stranded capture dirs: %w", err)
 	}
 	out = append(out, reclaimClass{
 		label: "capture-stray", root: tempRoot,
@@ -334,9 +338,9 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 	// 8. Orphaned managed browser profiles — a Chrome profile the browser will never
 	// open again, left behind when the managed default moved. Reclaimed whole; the
 	// live profile is excluded by identity, never by age.
-	orphanProfiles, err := gatherOrphanedBrowserProfiles(d.profileRoots, d.liveProfile, d.ret.orphanProfileIdle, time.Now())
+	orphanProfiles, skippedProfiles, err := gatherOrphanedBrowserProfiles(d.profileRoots, d.liveProfile, d.ret.orphanProfileIdle, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
-		return nil, fmt.Errorf("disk domain: scan orphaned browser profiles: %w", err)
+		return nil, nil, fmt.Errorf("disk domain: scan orphaned browser profiles: %w", err)
 	}
 	for _, p := range orphanProfiles {
 		out = append(out, reclaimClass{
@@ -346,7 +350,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 		})
 	}
 
-	return out, nil
+	return out, skippedProfiles, nil
 }
 
 // emit proposes (apply=false) or reclaims (apply=true) each entry in a class,

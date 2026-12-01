@@ -205,12 +205,12 @@ func TestGatherOrphanedBrowserProfiles_SkipsAProfileWhoseBrowserIsStillRunning(t
 	pid := liveHelperPID(t, dir)
 	writeProfileWithOwner(t, root, 240*time.Hour, &browser.OwnerRecord{Port: 9222, PID: pid})
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 0 {
-		t.Fatalf("a profile whose recorded browser (pid %d) is ALIVE must never be reclaimed; got %+v", pid, got)
+		t.Fatalf("a profile whose recorded browser (pid %d) is ALIVE must never be reclaimed; got %+v; skipped %+v", pid, got, skipped)
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Errorf("the profile must still be there: %v", err)
@@ -223,12 +223,12 @@ func TestGatherOrphanedBrowserProfiles_ReclaimsOnceTheBrowserHasExited(t *testin
 	root := t.TempDir()
 	writeProfileWithOwner(t, root, 240*time.Hour, &browser.OwnerRecord{Port: 9222, PID: deadPID(t)})
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("with its browser gone the profile is abandoned and reclaimable; got %+v", got)
+		t.Fatalf("with its browser gone the profile is abandoned and reclaimable; got %+v; skipped %+v", got, skipped)
 	}
 }
 
@@ -253,13 +253,13 @@ func TestGatherOrphanedBrowserProfiles_LegacyMarkerWithALiveBrowserIsNotReclaime
 	// The legacy form: a bare port, no PID. The process is real and holds the profile regardless.
 	writeLegacyMarker(t, dir, 240*time.Hour)
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 0 {
 		t.Fatalf("a profile a LIVE browser (pid %d) still holds must never be reclaimed, marker format "+
-			"notwithstanding: the record's silence is not the process's absence; got %+v", pid, got)
+			"notwithstanding: the record's silence is not the process's absence; got %+v; skipped %+v", pid, got, skipped)
 	}
 }
 
@@ -272,13 +272,13 @@ func TestGatherOrphanedBrowserProfiles_LegacyMarkerWithNoBrowserIsStillReclaimed
 	dir := writeProfileWithOwner(t, root, 240*time.Hour, nil)
 	writeLegacyMarker(t, dir, 240*time.Hour)
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 {
 		t.Fatalf("no live process names this profile, so it is genuinely abandoned and must still be "+
-			"reclaimable; got %+v", got)
+			"reclaimable; got %+v; skipped %+v", got, skipped)
 	}
 }
 

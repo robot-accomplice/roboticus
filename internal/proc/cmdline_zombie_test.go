@@ -65,15 +65,16 @@ func TestAnyCommandLineMatches_AZombieDoesNotBlockProvingAbsence(t *testing.T) {
 	}
 
 	// Nothing on the host matches this, so a scan that can see clearly must prove absence.
-	found, complete := AnyCommandLineMatches(
+	scan := AnyCommandLineMatches(
 		func(string) bool { return true },
 		func(cmd string) bool { return cmd == "\x00no-such-command-line\x00" },
 	)
-	if found {
+	if scan.Found {
 		t.Fatal("no process carries that command line")
 	}
-	if !complete {
-		t.Fatal("absence was not provable with a zombie present; every caller that gates on a " +
-			"conclusive answer (browser profile reclaim) is then permanently disabled")
+	if !scan.Complete {
+		t.Fatalf("absence was not provable with a zombie present; every caller that gates on a "+
+			"conclusive answer (browser profile reclaim) is then permanently disabled; blind=%+v err=%q",
+			scan.Blind, scan.Err)
 	}
 }

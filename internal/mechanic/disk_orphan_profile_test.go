@@ -3,9 +3,11 @@ package mechanic
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"kopos/internal/browser"
 	"kopos/internal/browserruntime"
 	"kopos/internal/core"
 )
@@ -36,6 +38,14 @@ func mkProfile(t *testing.T, parent string, idle time.Duration, chrome bool) str
 	return dir
 }
 
+// ownerGone stands in for the host process scan. The tests in this file pin the identity, marker
+// and idle gates. The owner gate has its own tests in browser_pid_test.go, which use the real scan.
+// With the real scan here, one unreadable browser-named process on the host makes the owner
+// unknown and fails an assertion about identity (seen one time in a full suite run, 2026-12-01).
+func ownerGone(string) (browser.OwnerLiveness, string) {
+	return browser.OwnerGone, "test: no owner"
+}
+
 // THE SAFETY PROPERTY. The live profile holds the agent's persistent logins -- the whole reason
 // the managed profile lives in the workspace. Proposing it for reclaim would log the agent out of
 // every site it has authenticated to, so it must be excluded by IDENTITY (resolved through the
@@ -47,12 +57,12 @@ func TestGatherOrphanedBrowserProfiles_NeverProposesTheLiveProfile(t *testing.T)
 	orphan := mkProfile(t, instance, 240*time.Hour, true)
 	live := mkProfile(t, workspace, 500*time.Hour, true) // older than the orphan, and still live
 
-	got, err := gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, 24*time.Hour, time.Now(), ownerGone)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("want only the orphan, got %d: %+v", len(got), got)
+		t.Fatalf("want only the orphan, got %d: %+v; skipped %+v", len(got), got, skipped)
 	}
 	if got[0].Path != orphan {
 		t.Fatalf("proposed %q; the LIVE profile must never be a candidate, however idle", got[0].Path)
@@ -76,23 +86,23 @@ func TestGatherOrphanedBrowserProfiles_LiveIsWhateverTheResolverSays(t *testing.
 	cfg.Agent.Workspace = workspace
 	live := browserruntime.ResolveProfileDir(cfg, filepath.Join(instance, "kopos.toml"))
 
-	got, err := gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, time.Hour, time.Now(), ownerGone)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 || got[0].Path != filepath.Join(instance, browserruntime.ManagedProfileDirName) {
-		t.Fatalf("with a workspace set, the workspace profile is live and the instance one is the orphan; got %+v", got)
+		t.Fatalf("with a workspace set, the workspace profile is live and the instance one is the orphan; got %+v; skipped %+v", got, skipped)
 	}
 
 	// An operator-set profile_dir wins, which flips which of the two is the orphan.
 	cfg.Browser.ProfileDir = filepath.Join(instance, browserruntime.ManagedProfileDirName)
 	live = browserruntime.ResolveProfileDir(cfg, filepath.Join(instance, "kopos.toml"))
-	got, err = gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, time.Hour, time.Now())
+	got, skipped, err = gatherOrphanedBrowserProfiles([]string{instance, workspace}, live, time.Hour, time.Now(), ownerGone)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 || got[0].Path != filepath.Join(workspace, browserruntime.ManagedProfileDirName) {
-		t.Fatalf("an operator-set profile_dir must decide which profile is live; got %+v", got)
+		t.Fatalf("an operator-set profile_dir must decide which profile is live; got %+v; skipped %+v", got, skipped)
 	}
 }
 
@@ -102,12 +112,12 @@ func TestGatherOrphanedBrowserProfiles_RequiresChromeMarkersNotJustTheName(t *te
 	root := t.TempDir()
 	mkProfile(t, root, 240*time.Hour, false) // right name, no Local State / Default
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", time.Hour, time.Now(), ownerGone)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 0 {
-		t.Fatalf("a same-named directory that is not a Chrome profile must never be a candidate; got %+v", got)
+		t.Fatalf("a same-named directory that is not a Chrome profile must never be a candidate; got %+v; skipped %+v", got, skipped)
 	}
 }
 
@@ -119,12 +129,12 @@ func TestGatherOrphanedBrowserProfiles_SparesAProfileStillBeingWritten(t *testin
 	busy := filepath.Join(root, "busy")
 	mkProfile(t, busy, time.Minute, true)
 
-	got, err := gatherOrphanedBrowserProfiles([]string{busy}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{busy}, "", 24*time.Hour, time.Now(), ownerGone)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 0 {
-		t.Fatalf("a profile touched a minute ago is in use, not orphaned; got %+v", got)
+		t.Fatalf("a profile touched a minute ago is in use, not orphaned; got %+v; skipped %+v", got, skipped)
 	}
 }
 
@@ -134,11 +144,35 @@ func TestGatherOrphanedBrowserProfiles_DeduplicatesOverlappingRoots(t *testing.T
 	root := t.TempDir()
 	mkProfile(t, root, 240*time.Hour, true)
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root, root, filepath.Join(root, ".")}, "", time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root, root, filepath.Join(root, ".")}, "", time.Hour, time.Now(), ownerGone)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("one profile reached through several roots is one candidate; got %d: %+v", len(got), got)
+		t.Fatalf("one profile reached through several roots is one candidate; got %d: %+v; skipped %+v", len(got), got, skipped)
+	}
+}
+
+// WHY: the owner gate reads the host process table at scan time, so a profile it keeps leaves no
+// trace on disk. The skip record is the only evidence of why a profile is never reclaimed. It must
+// carry the gate's own evidence (here, which process did not read), not only the verdict.
+func TestGatherOrphanedBrowserProfiles_RecordsWhyTheOwnerGateKeptAProfile(t *testing.T) {
+	root := t.TempDir()
+	dir := mkProfile(t, root, 240*time.Hour, true)
+	unknown := func(string) (browser.OwnerLiveness, string) {
+		return browser.OwnerUnknown, `command line does not read: pid 42 "Google Chrome Helper": exit status 1`
+	}
+
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", time.Hour, time.Now(), unknown)
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("an unknown owner is not a gone owner; the profile must be kept; got %+v", got)
+	}
+	if len(skipped) != 1 || skipped[0].Path != dir ||
+		!strings.Contains(skipped[0].Reason, "owner unknown") ||
+		!strings.Contains(skipped[0].Reason, `pid 42 "Google Chrome Helper"`) {
+		t.Fatalf("the skip record must name the profile, the verdict and the blind process; got %+v", skipped)
 	}
 }

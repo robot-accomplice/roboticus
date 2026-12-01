@@ -16,6 +16,7 @@
 package browser
 
 import (
+	"fmt"
 	"strings"
 
 	"kopos/internal/osutil"
@@ -103,9 +104,12 @@ func couldHoldAProfile(procName string) bool {
 // not necessarily ours, but a live process whose command line names THIS profile directory is.
 // ExecPath and ProfileDir were recorded at spawn for exactly this corroboration and nothing had
 // ever read them.
-func ProfileOwnerLiveness(profileDir string) OwnerLiveness {
+//
+// The second result is the evidence for the answer. A caller that keeps a profile on OwnerUnknown
+// shows no other symptom, so the evidence names what the check could not see.
+func ProfileOwnerLiveness(profileDir string) (OwnerLiveness, string) {
 	if strings.TrimSpace(profileDir) == "" {
-		return OwnerUnknown
+		return OwnerUnknown, "no profile directory given"
 	}
 
 	// The recorded PID first, when there is one: checking a single named process is cheaper than
@@ -115,9 +119,9 @@ func ProfileOwnerLiveness(profileDir string) OwnerLiveness {
 		case !readable:
 			// The PID is alive but we cannot see what it is. That is precisely the case where
 			// guessing is unsafe.
-			return OwnerUnknown
+			return OwnerUnknown, fmt.Sprintf("recorded pid %d is alive and its command line does not read", rec.PID)
 		case CommandLineNamesProfile(cmd, profileDir):
-			return OwnerLive
+			return OwnerLive, fmt.Sprintf("recorded pid %d names the profile", rec.PID)
 		}
 		// The recorded PID is alive but belongs to something else -- it was reused. Our Chrome is
 		// not at that number, which says nothing about whether it is running elsewhere, so fall
@@ -127,15 +131,21 @@ func ProfileOwnerLiveness(profileDir string) OwnerLiveness {
 	// No usable record, or a reused PID. Ask the host directly. This is what lets a legacy
 	// bare-port marker still produce a real answer instead of a permanent unknown, which would
 	// silently retire the reclaim path rather than fix it.
-	found, complete := proc.AnyCommandLineMatches(couldHoldAProfile, func(cmd string) bool {
+	scan := proc.AnyCommandLineMatches(couldHoldAProfile, func(cmd string) bool {
 		return CommandLineNamesProfile(cmd, profileDir)
 	})
 	switch {
-	case found:
-		return OwnerLive
-	case !complete:
-		return OwnerUnknown
+	case scan.Found:
+		return OwnerLive, "a running process names the profile"
+	case scan.Err != "":
+		return OwnerUnknown, scan.Err
+	case !scan.Complete:
+		blind := make([]string, 0, len(scan.Blind))
+		for _, b := range scan.Blind {
+			blind = append(blind, fmt.Sprintf("pid %d %q: %s", b.PID, b.Name, b.Err))
+		}
+		return OwnerUnknown, "command line does not read: " + strings.Join(blind, "; ")
 	default:
-		return OwnerGone
+		return OwnerGone, "no running process names the profile"
 	}
 }
