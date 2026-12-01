@@ -79,6 +79,76 @@ func TestSupplyChain_ThirdPartyActionsPinnedToCommit(t *testing.T) {
 	}
 }
 
+// The Piper step bundles upstream binaries into the release. curl checks TLS, not content, so a changed
+// upstream file would ship unless the step compares each archive to a pinned sha256 before it unpacks
+// it. A tag bump with stale pins must fail the build, not ship unverified.
+func TestSupplyChain_PiperDownloadsPinnedBeforeExtraction(t *testing.T) {
+	var step []string
+	inStep := false
+	for _, line := range codeLines(t, ".github/workflows/release.yml") {
+		if strings.Contains(line, "- name:") {
+			inStep = strings.Contains(line, "Build bundled Piper voice runtime")
+		}
+		if !inStep {
+			continue
+		}
+		// Join shell continuations so a curl and its -o target are on one line.
+		if n := len(step); n > 0 && strings.HasSuffix(strings.TrimSpace(step[n-1]), `\`) {
+			step[n-1] = strings.TrimSuffix(strings.TrimSpace(step[n-1]), `\`) + " " + strings.TrimSpace(line)
+			continue
+		}
+		step = append(step, line)
+	}
+	if len(step) == 0 {
+		t.Fatal("release.yml has no Build bundled Piper voice runtime step")
+	}
+	body := strings.Join(step, "\n")
+
+	assets := []string{"piper-phonemize_macos_x64.tar.gz"}
+	for _, m := range regexp.MustCompile(`PIPER_ASSET="([^"$]+)"`).FindAllStringSubmatch(body, -1) {
+		assets = append(assets, m[1])
+	}
+	if len(assets) < 6 {
+		t.Fatalf("found %d Piper assets, want the 5 runtime archives and the phonemize archive: %v", len(assets), assets)
+	}
+	for _, name := range assets {
+		pin := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(name) + `\)\s+echo\s+"[0-9a-f]{64}"`)
+		if !pin.MatchString(body) {
+			t.Errorf("Piper asset %s has no pinned sha256", name)
+		}
+	}
+
+	target := regexp.MustCompile(`-o\s+("[^"]+")`)
+	extracted := 0
+	for i, line := range step {
+		if !shellCall.MatchString(line) {
+			continue
+		}
+		m := target.FindStringSubmatch(line)
+		if m == nil {
+			t.Errorf("Piper curl without an -o target: %s", strings.TrimSpace(line))
+			continue
+		}
+		verified := false
+		for _, next := range step[i+1:] {
+			if strings.Contains(next, "verify_piper_asset "+m[1]) {
+				verified = true
+			}
+			if (strings.Contains(next, "unzip ") || strings.Contains(next, "tar x")) && strings.Contains(next, m[1]) {
+				extracted++
+				if !verified {
+					t.Errorf("Piper download %s is unpacked before verify_piper_asset checks it", m[1])
+				}
+				break
+			}
+		}
+	}
+	// The runtime archive and the phonemize archive. Fewer means the scan matched nothing to check.
+	if extracted < 2 {
+		t.Errorf("checked %d unpacked Piper downloads, want at least 2", extracted)
+	}
+}
+
 // Only the job that publishes the release writes to the repository. A write grant at workflow level
 // gives it to every step of every job.
 func TestSupplyChain_ReleaseWriteTokenOnlyInReleaseJob(t *testing.T) {
