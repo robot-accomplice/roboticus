@@ -3,6 +3,7 @@ package db
 import (
 	"embed"
 	"fmt"
+	"io/fs"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,28 +26,70 @@ var migrationsFS embed.FS
 // no log line and no record that anything was missed (KOP-330). A set says WHICH migrations ran
 // rather than HOW FAR the runner got, so a late arrival is applied on the next start.
 func (s *Store) runMigrations() error {
+	return s.runMigrationsFrom(migrationsFS)
+}
+
+func (s *Store) runMigrationsFrom(fsys fs.FS) error {
+	files, err := migrationSet(fsys)
+	if err != nil {
+		return err
+	}
+	if err := s.ensureUniqueSchemaVersion(); err != nil {
+		return err
+	}
 	applied, baseline, err := s.appliedMigrations()
 	if err != nil {
 		return err
 	}
 
-	entries, err := migrationsFS.ReadDir("migrations")
-	if err != nil {
-		// No migrations directory embedded — nothing to apply.
-		return nil
+	for _, f := range files {
+		// At or below the baseline the migration is already in the initial schema, so it has no
+		// row of its own and must not run. Above it, only a recorded version is skipped.
+		if f.ver <= baseline || applied[f.ver] {
+			continue
+		}
+
+		data, err := fs.ReadFile(fsys, "migrations/"+f.name)
+		if err != nil {
+			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to read migration %s", f.name), err)
+		}
+
+		if err := s.applyMigration(f.name, f.ver, string(data)); err != nil {
+			return err
+		}
+
+		log.Info().Str("file", f.name).Int("version", f.ver).Msg("applied migration")
 	}
 
-	// Sort by filename to ensure order.
+	return nil
+}
+
+type migrationFile struct {
+	name string
+	ver  int
+}
+
+// migrationSet lists the migration files in name order, with the version each file name starts
+// with ("003_context_checkpoint.sql" is 3). Two files with one version is a build mistake: the
+// applied set is read once, so on a database that recorded the number the second file never runs.
+// That stops the boot and names both files (KOP-378).
+func migrationSet(fsys fs.FS) ([]migrationFile, error) {
+	entries, err := fs.ReadDir(fsys, "migrations")
+	if err != nil {
+		// No migrations directory embedded — nothing to apply.
+		return nil, nil
+	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Name() < entries[j].Name()
 	})
 
+	var files []migrationFile
+	seen := map[int]string{}
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
 		name := entry.Name()
-		// Extract version number from filename: "003_context_checkpoint.sql" → 3
 		parts := strings.SplitN(name, "_", 2)
 		if len(parts) < 2 {
 			continue
@@ -55,25 +98,46 @@ func (s *Store) runMigrations() error {
 		if err != nil {
 			continue
 		}
-
-		// At or below the baseline the migration is already in the initial schema, so it has no
-		// row of its own and must not run. Above it, only a recorded version is skipped.
-		if ver <= baseline || applied[ver] {
-			continue
+		if prev, ok := seen[ver]; ok {
+			return nil, core.NewError(core.ErrDatabase,
+				fmt.Sprintf("migrations %s and %s both claim version %d: renumber one of them", prev, name, ver))
 		}
-
-		data, err := migrationsFS.ReadFile("migrations/" + name)
-		if err != nil {
-			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to read migration %s", name), err)
-		}
-
-		if err := s.applyMigration(name, ver, string(data)); err != nil {
-			return err
-		}
-
-		log.Info().Str("file", name).Int("version", ver).Msg("applied migration")
+		seen[ver] = name
+		files = append(files, migrationFile{name: name, ver: ver})
 	}
+	return files, nil
+}
 
+// schemaVersionUniqueIndex makes a version recordable once. schema_version had no constraint, so
+// INSERT OR IGNORE ignored nothing and a version could be recorded more than once (KOP-371).
+const schemaVersionUniqueIndex = "idx_schema_version_version"
+
+// ensureUniqueSchemaVersion removes duplicate version rows and adds the unique index, before any
+// migration runs. It is code, not a migration, because a migration numbered N cannot protect the
+// migrations below N that a fresh database applies first. A database that booted before this fix
+// can hold duplicates, so they go first; the oldest row of each version stays. Both steps are
+// idempotent.
+func (s *Store) ensureUniqueSchemaVersion() error {
+	tx, err := s.writeDB.Begin()
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, "schema_version dedupe: begin tx", err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after a successful Commit
+
+	res, err := tx.Exec(`DELETE FROM schema_version
+		WHERE rowid NOT IN (SELECT MIN(rowid) FROM schema_version GROUP BY version)`)
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, "schema_version dedupe", err)
+	}
+	if _, err := tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS " + schemaVersionUniqueIndex + " ON schema_version(version)"); err != nil {
+		return core.WrapError(core.ErrDatabase, "schema_version unique index", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return core.WrapError(core.ErrDatabase, "schema_version dedupe: commit", err)
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		log.Warn().Int64("rows", n).Msg("removed duplicate schema_version rows")
+	}
 	return nil
 }
 
@@ -141,14 +205,15 @@ func (s *Store) applyMigration(name string, ver int, sql string) error {
 	}
 	defer func() { _ = tx.Rollback() }() // no-op after a successful Commit
 
-	if _, err := tx.Exec("INSERT INTO schema_version (version) VALUES (?)", ver); err != nil {
+	res, err := tx.Exec("INSERT OR IGNORE INTO schema_version (version) VALUES (?)", ver)
+	if err != nil {
 		return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to record migration %d", ver), err)
 	}
-	var rows int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM schema_version WHERE version = ?", ver).Scan(&rows); err != nil {
+	recorded, err := res.RowsAffected()
+	if err != nil {
 		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s: check version", name), err)
 	}
-	if rows > 1 {
+	if recorded == 0 {
 		log.Debug().Str("file", name).Int("version", ver).
 			Msg("migration already recorded by another process; skipped")
 		return nil
