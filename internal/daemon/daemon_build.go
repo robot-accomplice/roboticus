@@ -223,16 +223,7 @@ func (b *daemonBuilder) phasePipeline() error {
 	// this was instantiated in Phase 11 — too late for the loop to
 	// consult `ClassifyTool`, which is why blocked/gated tool lists were
 	// architectural dead code (closed in v1.0.8).
-	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
-		Enabled:             b.cfg.Approvals.Enabled,
-		GatedTools:          effectiveGatedTools(b.cfg),
-		BlockedTools:        b.cfg.Approvals.BlockedTools,
-		TimeoutSeconds:      b.cfg.Approvals.TimeoutSeconds,
-		Rules:               approvalRules(b.cfg.Approvals.Rules),
-		Approvers:           b.cfg.Approvals.Approvers,
-		SpendThreshold:      b.cfg.Approvals.SpendThreshold,
-		RequireConfirmation: b.cfg.Approvals.RequireConfirmation,
-	})
+	b.approvalMgr = policy.NewApprovalManager(approvalsConfig(b.cfg))
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)
 	warnPopulatedButDisabledSections(b.cfg)

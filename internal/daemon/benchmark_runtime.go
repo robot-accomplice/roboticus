@@ -163,14 +163,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	// problem justifies.
 	approvalsCfg := policy.ApprovalsConfig{BlockedTools: cfg.Approvals.BlockedTools}
 	if !opts.noOperator {
-		approvalsCfg = policy.ApprovalsConfig{
-			Enabled:        cfg.Approvals.Enabled,
-			GatedTools:     effectiveGatedTools(cfg),
-			BlockedTools:   cfg.Approvals.BlockedTools,
-			TimeoutSeconds: cfg.Approvals.TimeoutSeconds,
-			Rules:          approvalRules(cfg.Approvals.Rules),
-			Approvers:      cfg.Approvals.Approvers,
-		}
+		approvalsCfg = approvalsConfig(cfg)
 	}
 	approvalMgr := policy.NewApprovalManager(approvalsCfg)
 
