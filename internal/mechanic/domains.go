@@ -83,8 +83,8 @@ func databaseActions(rep RepairReport) []Action {
 	const reversal = "restore from the most recent database snapshot (backups/)"
 	m := rep.Maintenance
 	actions := []Action{{
-		Summary: fmt.Sprintf("database maintenance: fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v (%.2f MB), integrity=%s",
-			m.FTSRebuilt, m.LeasesCleared, m.AbuseEventsPruned, m.Vacuumed, m.SizeMB, rep.IntegrityRecheck),
+		Summary: fmt.Sprintf("database maintenance: fts_rebuilt=%v leases_cleared=%d vacuumed=%v (%.2f MB), integrity=%s",
+			m.FTSRebuilt, m.LeasesCleared, m.Vacuumed, m.SizeMB, rep.IntegrityRecheck),
 		Reversal: reversal,
 	}}
 

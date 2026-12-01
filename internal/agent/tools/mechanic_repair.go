@@ -54,7 +54,7 @@ func (t *MechanicRepairTool) ParameterSchema() json.RawMessage {
 		"properties": {
 			"prune": {
 				"type": "boolean",
-				"description": "Also clear expired cron leases and old abuse events (default: true)",
+				"description": "Also clear expired cron leases (default: true)",
 				"default": true
 			}
 		}

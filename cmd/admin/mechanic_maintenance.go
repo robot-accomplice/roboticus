@@ -117,8 +117,8 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 		return mechanicRepairAction{
 			Name:   "maintenance",
 			Status: "repaired",
-			Detail: fmt.Sprintf("fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v %.2f MB",
-				rep.FTSRebuilt, rep.LeasesCleared, rep.AbuseEventsPruned, rep.Vacuumed, rep.SizeMB),
+			Detail: fmt.Sprintf("fts_rebuilt=%v leases_cleared=%d vacuumed=%v %.2f MB",
+				rep.FTSRebuilt, rep.LeasesCleared, rep.Vacuumed, rep.SizeMB),
 		}
 	})
 	if repairErr != nil {

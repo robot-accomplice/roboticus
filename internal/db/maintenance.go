@@ -34,7 +34,7 @@ type DatabaseBackupReport struct {
 // MaintenanceOptions controls the optional steps of RunMaintenance. The
 // integrity check + FTS rebuild always run; pruning and vacuum are opt-in.
 type MaintenanceOptions struct {
-	// Prune clears expired cron leases and old abuse events.
+	// Prune clears expired cron leases.
 	Prune bool
 	// Vacuum runs PRAGMA incremental_vacuum — online-safe, used when the repair
 	// is routed through the running daemon's own connection.
@@ -51,7 +51,6 @@ type MaintenanceReport struct {
 	QuickCheck        []string `json:"quick_check"`
 	FTSRebuilt        bool     `json:"fts_rebuilt"`
 	LeasesCleared     int64    `json:"leases_cleared"`
-	AbuseEventsPruned int64    `json:"abuse_events_pruned"`
 	Vacuumed          bool     `json:"vacuumed"`
 	PageCount         int      `json:"page_count"`
 	SizeMB            float64  `json:"size_mb"`
@@ -108,13 +107,8 @@ func (s *Store) RunMaintenance(ctx context.Context, opts MaintenanceOptions) (Ma
 			return rep, fmt.Errorf("prune expired leases: %w", err)
 		}
 		rep.LeasesCleared = leases
-
-		res, err := s.ExecContext(ctx,
-			`DELETE FROM abuse_events WHERE created_at < datetime('now', '-30 days')`)
-		if err != nil {
-			return rep, fmt.Errorf("prune abuse events: %w", err)
-		}
-		rep.AbuseEventsPruned, _ = res.RowsAffected()
+		// abuse_events is not pruned here. Its window is retention.security_days, and the hygiene
+		// registry rule applies it (KOP-204).
 	}
 
 	// 4. Optional vacuum. Full VACUUM only on the offline/local path; the
