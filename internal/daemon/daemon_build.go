@@ -151,7 +151,7 @@ func warnUngatedBrowserEvaluate(cfg *core.Config, toolName string) {
 }
 
 // warnUngatedCamera tells the operator, at boot, that the camera_capture auto-gate they may be
-// relying on for per-capture consent is not actually in force when approvals are disabled.
+// relying on for per-capture consent is not actually in force when approvals.enabled=false.
 //
 // It is the camera analogue of warnUngatedBrowserEvaluate: with approvals.enabled=false the gate is
 // a no-op, so camera_capture executes on request without an interactive per-capture confirmation. The

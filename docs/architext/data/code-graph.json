@@ -311368,7 +311368,7 @@
         ],
         "results": []
       },
-      "doc": "The behaviour the corrected claim describes: browser_evaluate joins the gated set from the BROWSER flag alone, with no operator listing.",
+      "doc": "The behaviour the corrected claim describes: browser_evaluate joins the gated set from the BROWSER flag alone, with no operator listing. The set blocks only under approvals.enabled=true.",
       "fan_in": 0,
       "fan_out": 2
     },
@@ -311394,7 +311394,7 @@
         ],
         "results": []
       },
-      "doc": "TestEffectiveGatedTools_DefaultGatesCameraCapture pins the fix for the false consent premise: camera_capture claims granted consent only when a call was actually confirmed, and reaching Execute means the operator approved this capture only if the tool is actually approval-gated.",
+      "doc": "TestEffectiveGatedTools_DefaultGatesCameraCapture pins the fix for the false consent premise: camera_capture claims granted consent only when a call was actually confirmed, and reaching Execute means the operator approved this capture only if the tool is actually approval-gated and approvals.enabled=true.",
       "fan_in": 0,
       "fan_out": 1
     },
@@ -311420,7 +311420,7 @@
         ],
         "results": []
       },
-      "doc": "TestEffectiveGatedTools_DefaultGatesEvaluate encodes the swarm D2 decision: when the browser runtime is enabled, browser_evaluate (arbitrary in-page JS) is approval-gated by default even if the operator did not list it; browser_click/type are NOT auto-gated.",
+      "doc": "TestEffectiveGatedTools_DefaultGatesEvaluate encodes the swarm D2 decision: when the browser runtime is enabled, browser_evaluate (arbitrary in-page JS) joins the gated set by default (it blocks only under approvals.enabled=true) even if the operator did not list it; browser_click/type are NOT auto-gated.",
       "fan_in": 0,
       "fan_out": 2
     },
@@ -321246,7 +321246,7 @@
         ],
         "results": []
       },
-      "doc": "warnUngatedCamera tells the operator, at boot, that the camera_capture auto-gate they may be relying on for per-capture consent is not actually in force when approvals are disabled.",
+      "doc": "warnUngatedCamera tells the operator, at boot, that the camera_capture auto-gate they may be relying on for per-capture consent is not actually in force when approvals.enabled=false.",
       "fan_in": 1,
       "fan_out": 1
     },

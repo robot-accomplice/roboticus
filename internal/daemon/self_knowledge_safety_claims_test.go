@@ -168,7 +168,7 @@ func TestSelfKnowledge_CameraGatingClaimsCarryTheApprovalsPrecondition(t *testin
 }
 
 // The behaviour the corrected claim describes: browser_evaluate joins the gated set from the BROWSER
-// flag alone, with no operator listing.
+// flag alone, with no operator listing. The set blocks only under approvals.enabled=true.
 func TestEffectiveGatedTools_AddsBrowserEvaluateFromTheBrowserFlagAlone(t *testing.T) {
 	cfg := &core.Config{}
 	cfg.Browser.Enabled = true
