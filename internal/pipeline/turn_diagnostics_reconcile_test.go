@@ -92,8 +92,10 @@ func TestRecordEvent_GapStartsAtTheLatestEndNotTheLastAppended(t *testing.T) {
 // in-flight time for a call that is over.
 func TestAbandonedAttempt_CountsAsInferenceAndEndsTheAttempt(t *testing.T) {
 	dr := NewTurnDiagnosticsRecorder("s", "t-abandoned", "api")
+	// The attempt started 300ms ago. If the abandon left it ACTIVE, the snapshot would add at least
+	// another 300ms of in-flight time, so no wait is needed to make that defect visible.
 	started := time.Now().Add(-300 * time.Millisecond)
-	dr.RecordEvent("model_attempt_started", "info", "", "", nil)
+	dr.RecordTimedEvent("model_attempt_started", "info", "", "", started, "", nil)
 	dr.RecordTimedEvent("model_attempt_abandoned", "info", "", "", started, "",
 		map[string]any{"latency_ms": int64(300)})
 
@@ -103,7 +105,6 @@ func TestAbandonedAttempt_CountsAsInferenceAndEndsTheAttempt(t *testing.T) {
 	if active != nil {
 		t.Fatal("an abandoned attempt must end the active attempt")
 	}
-	time.Sleep(50 * time.Millisecond)
 	summary, _, _ := dr.SnapshotForFlush("ok")
 	if summary.TotalInferenceMs != 300 {
 		t.Fatalf("total_inference_ms=%d, want exactly the abandoned attempt's 300ms (no in-flight add)", summary.TotalInferenceMs)
@@ -114,10 +115,11 @@ func TestAbandonedAttempt_CountsAsInferenceAndEndsTheAttempt(t *testing.T) {
 func TestSnapshotForFlush_SummaryReconciles(t *testing.T) {
 	dr := NewTurnDiagnosticsRecorder("s", "t-sum", "api")
 	dr.RecordEvent("model_attempt_started", "info", "", "", nil)
-	dr.RecordTimedEvent("model_attempt_finished", "ok", "", "", time.Now().Add(-40*time.Millisecond), "",
+	// The model ran from -80ms to -40ms and the tool from -20ms to now, so the turn has a 20ms gap
+	// that belongs to neither. Backdated, so no wait is needed to create it.
+	dr.RecordTimedEvent("model_attempt_finished", "ok", "", "", time.Now().Add(-80*time.Millisecond), "",
 		map[string]any{"latency_ms": int64(40)})
 	dr.RecordTimedEvent("tool_call_finished", "ok", "", "", time.Now().Add(-20*time.Millisecond), "", nil)
-	time.Sleep(10 * time.Millisecond)
 	dr.RecordEvent("response_finalized", "ok", "", "", nil)
 
 	s, _, _ := dr.SnapshotForFlush("ok")
