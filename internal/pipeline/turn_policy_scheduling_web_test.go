@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"kopos/internal/pipeline/classify"
+	"testing"
+)
 
 // Semantic scheduling-vs-web: a decisive scheduling margin (injected directly —
 // real separation is validated by TestTurnSchedulingVsWebCalibrationSoak) must
@@ -8,17 +11,17 @@ import "testing"
 // (b) win the scheduling-vs-web tie that web-read otherwise takes by case
 // order — except when the turn carries an explicit URL.
 func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
-	derive := func(content string, cl TurnClassification) TurnEnvelopePolicy {
+	derive := func(content string, cl classify.TurnClassification) TurnEnvelopePolicy {
 		synthesis := SynthesizeTaskState(content, 1, nil)
 		return DeriveTurnEnvelopePolicyClassified(content, synthesis, BuildPerception(content, synthesis), 1, cl)
 	}
-	schedCl := TurnClassification{Classified: true, SchedulingMargin: TurnSchedulingThreshold}
+	schedCl := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold}
 
 	// (a) Marker-less scheduler action: no "cron"/"schedule "/"reminder" marker,
 	// lexically not a scheduling task. The decisive margin must put it on the
 	// focused scheduling envelope.
 	markerless := "retire the old report job, it's obsolete"
-	if got := derive(markerless, TurnClassification{}).ToolProfile; got == ToolProfileFocusedScheduling {
+	if got := derive(markerless, classify.TurnClassification{}).ToolProfile; got == ToolProfileFocusedScheduling {
 		t.Fatalf("precondition: %q must not reach the scheduling profile lexically, got %q", markerless, got)
 	}
 	if got := derive(markerless, schedCl).ToolProfile; got != ToolProfileFocusedScheduling {
@@ -29,7 +32,7 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	// (lexical web-read fires) must flip to scheduling on a decisive margin.
 	tie := "what's the latest status of my cron jobs, did the news briefing run?"
 	synthesis := SynthesizeTaskState(tie, 1, nil)
-	base := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, TurnClassification{})
+	base := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, classify.TurnClassification{})
 	// The tie-break only has something to break when the unclassified fixture still
 	// reaches the web-read envelope. Probe the derived profile itself: the lexical
 	// web-read predicate this used to call is gone.
@@ -50,7 +53,7 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	}
 
 	// (d) Zero-value classification degrades to lexical behavior (no rescue).
-	if got := derive(markerless, TurnClassification{SchedulingMargin: 1}).ToolProfile; got == ToolProfileFocusedScheduling {
+	if got := derive(markerless, classify.TurnClassification{SchedulingMargin: 1}).ToolProfile; got == ToolProfileFocusedScheduling {
 		t.Fatalf("unclassified margins must not fire the scheduling rescue")
 	}
 }

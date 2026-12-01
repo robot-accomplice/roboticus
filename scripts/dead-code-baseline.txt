@@ -524,7 +524,8 @@ test-only internal/pipeline/artifact_expectations_compare.go shouldSkipArtifactC
 test-only internal/pipeline/artifact_expectations_path.go extractClaimedArtifactPaths
 test-only internal/pipeline/artifact_expectations_path.go normalizeArtifactContent
 test-only internal/pipeline/artifact_expectations_path.go normalizeArtifactPathForExactMatch
-test-only internal/pipeline/centroid_cache.go centroidCache.set
+test-only internal/pipeline/classify/centroid_cache.go centroidCache.set
+test-only internal/pipeline/classify/turn_classifier.go NewFixedTurnClassifier
 test-only internal/pipeline/compaction.go CompactContext
 test-only internal/pipeline/compaction.go CompactContextWithDigest
 test-only internal/pipeline/compaction.go EstimateMessageTokens

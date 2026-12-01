@@ -10,6 +10,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/classify"
 	"kopos/internal/session"
 )
 
@@ -43,7 +44,7 @@ func (a *injectionAdapter) StripInboundControlMarkers(text string) string {
 // regardless of meaning. nil makes ClassifyIntentSemanticFirst abstain (chat, zero confidence).
 type retrieverAdapter struct {
 	r      *memory.Retriever
-	intent *pipeline.SemanticIntentClassifier
+	intent *classify.SemanticIntentClassifier
 }
 
 func (a *retrieverAdapter) Retrieve(ctx context.Context, sessionID, query string, budget int) string {

@@ -1,7 +1,10 @@
 // Code organization: part of package pipeline, split from turn_policy.go (~500-line cap).
 package pipeline
 
-import "strings"
+import (
+	"kopos/internal/pipeline/classify"
+	"strings"
+)
 
 func looksLikePublicWebReadTurn(content string, leansLiveWeb bool) bool {
 	return leansLiveWeb || HasExplicitWebURL(content)
@@ -59,7 +62,7 @@ func looksLikeSubagentDelegationTask(lower string) bool {
 // The class is MOOD-BLIND. An order to delegate and a question about the roster need
 // the same tools present. The OBLIGATION to delegate is set by the planner through
 // RequireDelegation, never by this predicate.
-func requiresSubagentDelegationTurn(lower string, cl TurnClassification) bool {
+func requiresSubagentDelegationTurn(lower string, cl classify.TurnClassification) bool {
 	return looksLikeSubagentDelegationTask(lower) || cl.LeansDelegationTask()
 }
 
@@ -169,7 +172,7 @@ var communicationNegations = []string{"do not send", "don't send", "never send",
 // Two layers, in this order. The lexical vetoes above decide NO on their own. Only
 // then does the communication head decide YES. An unclassified turn (no embedder, or
 // an embed failure) therefore takes no obligation, which matches every sibling head.
-func requiresCommunicationSend(lower string, cl TurnClassification) bool {
+func requiresCommunicationSend(lower string, cl classify.TurnClassification) bool {
 	trimmed := strings.TrimSpace(lower)
 	if trimmed == "" {
 		return false

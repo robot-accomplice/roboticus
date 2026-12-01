@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"kopos/internal/pipeline/classify"
+	"testing"
+)
 
 // TestClassifyIntent_ShortDiagnosticQuestionNotConversational pins the #9 root fix: a
 // short status/diagnostic question must classify as a question (so it gets introspection
@@ -12,7 +15,7 @@ func TestClassifyIntent_ShortDiagnosticQuestionNotConversational(t *testing.T) {
 		if got := classifyIntent(q, questionLeaningTurn); got != "question" {
 			t.Errorf("short diagnostic question misrouted: %q -> %q", q, got)
 		}
-		if got := classifyIntent(q, TurnClassification{}); got == "conversational" {
+		if got := classifyIntent(q, classify.TurnClassification{}); got == "conversational" {
 			t.Errorf("an abstaining head must not make %q conversational", q)
 		}
 	}

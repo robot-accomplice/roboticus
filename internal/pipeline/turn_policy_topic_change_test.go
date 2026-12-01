@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"strings"
 	"testing"
 )
@@ -59,13 +60,13 @@ func TestEffectiveTurnPolicyContent_SemanticTopicShiftBreaksInheritance(t *testi
 	}
 
 	// With a topic-shift margin at/above threshold, inheritance breaks.
-	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold)
+	sess.SetTurnClassificationMargins(0, classify.TurnTopicShiftThreshold)
 	if got := resolvedPolicyContent(sess, content, priorTurn); got != content {
 		t.Fatalf("semantic topic-shift must break inheritance, got %q", got)
 	}
 
 	// Below threshold, inheritance is preserved (advisory, precision-biased).
-	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold/2)
+	sess.SetTurnClassificationMargins(0, classify.TurnTopicShiftThreshold/2)
 	if got := resolvedPolicyContent(sess, content, priorTurn); !strings.Contains(got, "Geneva") {
 		t.Fatalf("sub-threshold margin must not break inheritance, got %q", got)
 	}

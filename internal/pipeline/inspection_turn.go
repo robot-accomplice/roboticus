@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -80,7 +81,7 @@ func referencesPriorInspectionRoot(content string) bool {
 		containsAnyMarker(lower, []string{"tree", "folder", "directory", "path", "docs", "project", "repo", "repository"})
 }
 
-func ResolveInspectionTarget(content, workspace string, allowedPaths []string, cl TurnClassification) InspectionTargetResolution {
+func ResolveInspectionTarget(content, workspace string, allowedPaths []string, cl classify.TurnClassification) InspectionTargetResolution {
 	if !looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
 		return InspectionTargetResolution{}
 	}

@@ -7,6 +7,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/ledgervocab"
+	"kopos/internal/pipeline/classify"
 )
 
 // GuardContext provides rich context for guards that need more than just the
@@ -78,12 +79,12 @@ type GuardContext struct {
 	// semanticScorer computes embedding-backed guard category scores for the
 	// response. Set by the pipeline when building the context; nil for
 	// manually-constructed contexts, which then skip semantic scoring.
-	semanticScorer *GuardSemanticClassifier
+	semanticScorer *classify.GuardSemanticClassifier
 
 	// intentClassifier is the only user-prompt intent classifier (Rule 8). When
 	// it abstains (low margin / no embedder) the intent is chat with zero
 	// confidence; there is no keyword fallback (KOP-428).
-	intentClassifier *SemanticIntentClassifier
+	intentClassifier *classify.SemanticIntentClassifier
 
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
 	DelegationProvenance DelegationProvenance

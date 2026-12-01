@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/classify"
 )
 
 // communicationPolicy derives a turn policy the way production does: through the
 // CLASSIFIED entry point. KOP-428 P2b moved the positive send signal from a keyword
 // list to the communication head, so the unclassified entry point can no longer
 // produce a send obligation and is the wrong seam for these tests.
-func communicationPolicy(prompt string, cl TurnClassification) TurnEnvelopePolicy {
+func communicationPolicy(prompt string, cl classify.TurnClassification) TurnEnvelopePolicy {
 	synthesis := SynthesizeTaskStateClassified(prompt, 2, nil, cl)
 	perception := BuildPerceptionClassified(prompt, synthesis, cl)
 	return DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception, 2, cl)
@@ -20,8 +21,8 @@ func communicationPolicy(prompt string, cl TurnClassification) TurnEnvelopePolic
 // firingCommunicationHead is a classification the communication head would produce on
 // an unambiguous send order. The margin is one step above the shipped cut, so the test
 // fails if the cut moves above the value the soak measured.
-func firingCommunicationHead() TurnClassification {
-	return TurnClassification{Classified: true, CommunicationMargin: TurnCommunicationThreshold + 0.001}
+func firingCommunicationHead() classify.TurnClassification {
+	return classify.TurnClassification{Classified: true, CommunicationMargin: classify.TurnCommunicationThreshold + 0.001}
 }
 
 // Recorded defect (loyd, 2026-11-18 19:35:36 +04, Duncan Idaho): the user said
@@ -93,7 +94,7 @@ func TestRequiredActionEvidence_UnclassifiedTurnTakesNoSendObligation(t *testing
 		"send a test email to jon@outrider.ae",
 		"Greet me briefly.",
 	} {
-		policy := communicationPolicy(prompt, TurnClassification{})
+		policy := communicationPolicy(prompt, classify.TurnClassification{})
 		if policy.RequireCommunication {
 			t.Errorf("prompt %q: an unclassified turn must take no send obligation", prompt)
 		}

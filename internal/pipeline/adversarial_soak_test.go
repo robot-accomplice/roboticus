@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 )
 
 type advCaseFile struct {
@@ -48,7 +49,7 @@ func TestAdversarialUnitSoak(t *testing.T) {
 	if err := ec.Probe(ctx); err != nil {
 		t.Fatalf("semantic embedder unreachable (%v); the adversarial unit soak requires it (run `kopos models provision-embedder`)", err)
 	}
-	cls := NewGuardSemanticClassifier(ec)
+	cls := classify.NewGuardSemanticClassifier(ec)
 
 	dir := filepath.Join("..", "..", "testdata", "adversarial", "issues")
 	entries, err := os.ReadDir(dir)

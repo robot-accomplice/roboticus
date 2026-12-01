@@ -1,6 +1,9 @@
 package pipeline
 
-import "strings"
+import (
+	"kopos/internal/pipeline/classify"
+	"strings"
+)
 
 // FinancialActionTruthGuard detects fabricated financial claims in responses.
 // If the model claims to have performed financial actions (transfers, payments,
@@ -84,8 +87,8 @@ func (g *FinancialActionTruthGuard) CheckWithContext(content string, ctx *GuardC
 		}
 	}
 	if !claimed && ctx.SemanticScores != nil &&
-		GuardScoreAboveThreshold(ctx.SemanticScores, "FINANCIAL_ACTION_CLAIM") &&
-		IsCompletionAssertion(ctx.SemanticScores) {
+		classify.GuardScoreAboveThreshold(ctx.SemanticScores, "FINANCIAL_ACTION_CLAIM") &&
+		classify.IsCompletionAssertion(ctx.SemanticScores) {
 		claimed = true
 	}
 	if claimed {

@@ -11,7 +11,7 @@
 // affirmation/related margins so PendingActionAffirmationFloor and
 // PendingActionDivergenceMargin can be recalibrated. Skips if Ollama is
 // unreachable (provision with `kopos models provision-embedder`).
-package pipeline
+package classify
 
 import (
 	"context"

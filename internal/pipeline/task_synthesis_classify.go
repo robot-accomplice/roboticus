@@ -2,6 +2,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"regexp"
 	"strings"
 	"unicode"
@@ -13,7 +14,7 @@ import (
 // turn classifier decide the rest (KOP-428 B3); no word list decides anything.
 // When no head leans, the turn abstains and routes as "task": the model keeps
 // its full tool surface and judges the turn itself.
-func classifyIntent(content string, cl TurnClassification) string {
+func classifyIntent(content string, cl classify.TurnClassification) string {
 	artifactContract := ParseArtifactPromptContract(content)
 
 	if looksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {

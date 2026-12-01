@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 )
 
 // maxPriorLiveWebLookback bounds how many DISTINCT prior user turns the
@@ -35,7 +36,7 @@ func shouldInheritPriorLiveWeb(content string, sess *Session) bool {
 	// signalsTopicChange list misses. Margins are zero when no classifier ran,
 	// so this is a no-op for classifier-less callers.
 	_, topicShift := sess.TurnClassificationMargins()
-	return topicShift < TurnTopicShiftThreshold
+	return topicShift < classify.TurnTopicShiftThreshold
 }
 
 // resolvePriorLiveWebTurn walks the session backwards and returns the nearest

@@ -1,4 +1,4 @@
-package pipeline
+package classify
 
 import (
 	"context"
@@ -31,6 +31,10 @@ type SemanticIntentClassifier struct {
 	ec    *llm.EmbeddingClient
 	cache centroidCache[map[Intent][]float32]
 }
+
+// HasEmbedder reports whether the classifier has an embedding client. Callers log it so an
+// abstain can be traced to "no embedder" rather than "low margin" (Rule 13).
+func (c *SemanticIntentClassifier) HasEmbedder() bool { return c != nil && c.ec != nil }
 
 // NewSemanticIntentClassifier builds a classifier over the embedding client. A
 // nil client yields a classifier whose Classify returns (IntentChat, 0) so

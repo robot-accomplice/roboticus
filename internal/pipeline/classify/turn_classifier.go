@@ -1,4 +1,4 @@
-package pipeline
+package classify
 
 import (
 	"context"
@@ -59,6 +59,12 @@ type turnCentroids struct {
 // existing deterministic heuristics).
 func NewTurnClassifier(ec *llm.EmbeddingClient) *TurnClassifier {
 	return &TurnClassifier{ec: ec}
+}
+
+// NewFixedTurnClassifier returns a classifier whose Classify always returns tc. It is the
+// test seam for pipeline-level tests that need a head to decide without a live embedder.
+func NewFixedTurnClassifier(tc TurnClassification) *TurnClassifier {
+	return &TurnClassifier{fixed: &tc}
 }
 
 // centroidSet returns the turn-head centroids for the client's current

@@ -12,6 +12,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 	"kopos/internal/productknowledge"
 )
 
@@ -230,10 +231,7 @@ type Pipeline struct {
 	tasks            *TaskTracker
 	turnCanceller    *TurnCanceller
 	botCmds          *BotCommandHandler
-	embeddings       *llm.EmbeddingClient
-	guardSemantic    *GuardSemanticClassifier
-	intentSemantic   *SemanticIntentClassifier
-	turnClassifier   *TurnClassifier
+	classifiers      classify.Set
 	errBus           *errbus.ErrorBus
 	dashboard        DashboardNotifier
 	slowPathNotifier SlowPathNotifier
@@ -383,10 +381,7 @@ func New(deps PipelineDeps) *Pipeline {
 		dedup:                 NewDedupTracker(defaultDedupTTL),
 		tasks:                 NewTaskTracker(),
 		turnCanceller:         NewTurnCanceller(),
-		embeddings:            deps.Embeddings,
-		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
-		intentSemantic:        NewSemanticIntentClassifier(deps.Embeddings),
-		turnClassifier:        NewTurnClassifier(deps.Embeddings),
+		classifiers:           classify.NewSet(deps.Embeddings),
 		errBus:                deps.ErrBus,
 		dashboard:             deps.Dashboard,
 		slowPathNotifier:      deps.SlowPathNotifier,

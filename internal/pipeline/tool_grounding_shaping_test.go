@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,7 @@ func TestToolGroundedTurn_ShapesFirstRequestWithoutForcing(t *testing.T) {
 		tr:      NewTraceRecorder(),
 		policy:  TurnEnvelopePolicy{Weight: TurnWeightStandard},
 	}
-	grounded := TurnClassification{RequiresToolMargin: TurnRequiresToolThreshold + 0.01}
+	grounded := classify.TurnClassification{RequiresToolMargin: classify.TurnRequiresToolThreshold + 0.01}
 
 	pipe.populateSessionVerificationHints(pc, PerceptionArtifact{}, grounded, nil)
 	if sess.ConsumeForceToolCall() {
@@ -38,14 +39,14 @@ func TestToolGroundedTurn_NoNoteWhenNotGrounded(t *testing.T) {
 		weight TurnWeight
 		margin float64
 	}{
-		"light turn":   {TurnWeightLight, TurnRequiresToolThreshold + 0.01},
-		"not grounded": {TurnWeightStandard, TurnRequiresToolThreshold - 0.01},
+		"light turn":   {TurnWeightLight, classify.TurnRequiresToolThreshold + 0.01},
+		"not grounded": {TurnWeightStandard, classify.TurnRequiresToolThreshold - 0.01},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pipe := New(PipelineDeps{})
 			sess := NewSession("sess-ungrounded", "agent-1", "Test")
 			pc := &pipelineContext{session: sess, content: "what changed in the repo today?", tr: NewTraceRecorder(), policy: TurnEnvelopePolicy{Weight: tc.weight}}
-			pipe.populateSessionVerificationHints(pc, PerceptionArtifact{}, TurnClassification{RequiresToolMargin: tc.margin}, nil)
+			pipe.populateSessionVerificationHints(pc, PerceptionArtifact{}, classify.TurnClassification{RequiresToolMargin: tc.margin}, nil)
 			pipe.stageToolExecutionNote(pc)
 			if strings.Contains(sess.TurnExecutionNote(), toolGroundingExecutionNote) {
 				t.Fatalf("note added without a grounding verdict: %q", sess.TurnExecutionNote())

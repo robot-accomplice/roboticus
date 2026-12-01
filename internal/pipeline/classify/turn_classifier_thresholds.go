@@ -1,7 +1,4 @@
-package pipeline
-
-// The calibrated cut for each turn-classifier head, and the predicate that reads it. Each cut
-// records the soak that measured it; Classify in turn_classifier.go produces the margins.
+package classify
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
 // treated as tool-grounded. Calibrated against the pinned nomic-embed-text embedder

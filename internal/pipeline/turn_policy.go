@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"strings"
 )
 
@@ -55,7 +56,7 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 }
 
 func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
-	return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, TurnClassification{})
+	return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, classify.TurnClassification{})
 }
 
 // synthesisRequestsDelegation reports whether the PLANNER (not a keyword heuristic) decided
@@ -73,7 +74,7 @@ func synthesisRequestsDelegation(synthesis TaskSynthesis) bool {
 // scheduling-vs-web tie that the web-read case otherwise takes by case order —
 // unless the turn carries an explicit URL, which is unambiguously web. A zero
 // classification degrades to the lexical-only behavior.
-func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl TurnClassification) TurnEnvelopePolicy {
+func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
 	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, cl)
 	// Set at the single exit, not in the branches: the decision table below has seven
 	// return points plus focusedTurnPolicy, and a send imperative can land in any of
@@ -84,7 +85,7 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 	return policy
 }
 
-func deriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl TurnClassification) TurnEnvelopePolicy {
+func deriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
 	sig := deriveTurnPolicySignals(content, perception, cl)
 	if policy, ok := focusedTurnPolicy(sig, synthesis, content); ok {
 		return policy

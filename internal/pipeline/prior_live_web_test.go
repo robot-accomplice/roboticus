@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 )
 
 // leansOn builds a lean function that answers true for the listed turns and
@@ -113,7 +114,7 @@ func TestShouldInheritPriorLiveWeb_GatesBeforeAnyEmbedding(t *testing.T) {
 	if !shouldInheritPriorLiveWeb("I think we have our wires crossed. I asked for Meyrin.", sess) {
 		t.Fatal("a correction turn must be a continuation candidate")
 	}
-	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold)
+	sess.SetTurnClassificationMargins(0, classify.TurnTopicShiftThreshold)
 	if shouldInheritPriorLiveWeb("I think we have our wires crossed. I asked for Meyrin.", sess) {
 		t.Fatal("a recorded topic shift must break inheritance before the walk")
 	}

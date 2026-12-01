@@ -22,7 +22,10 @@
 
 package pipeline
 
-import "strings"
+import (
+	"kopos/internal/pipeline/classify"
+	"strings"
+)
 
 // SourceOfTruth identifies which memory tier (or external fetch) should be
 // authoritative for this query. Retrieval uses this to weight tier outputs
@@ -76,12 +79,12 @@ func stripMediaReferenceProjectionLines(content string) string {
 // given identical inputs it returns an identical artifact, so traces and
 // tests stay reproducible.
 func BuildPerception(content string, synthesis TaskSynthesis) PerceptionArtifact {
-	return BuildPerceptionClassified(content, synthesis, TurnClassification{})
+	return BuildPerceptionClassified(content, synthesis, classify.TurnClassification{})
 }
 
 // BuildPerceptionClassified is BuildPerception with the turn classifier evidence: the live-web
 // head (or a literal URL) decides external routing and freshness.
-func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl TurnClassification) PerceptionArtifact {
+func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl classify.TurnClassification) PerceptionArtifact {
 	lower := strings.ToLower(content)
 
 	art := PerceptionArtifact{

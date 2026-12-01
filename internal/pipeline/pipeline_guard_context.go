@@ -72,8 +72,8 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		TurnLeansInspection:    session.TurnLeansInspection(),
 		TurnLeansLiveWeb:       session.TurnLeansLiveWeb(),
 	}
-	ctx.semanticScorer = p.guardSemantic
-	ctx.intentClassifier = p.intentSemantic
+	ctx.semanticScorer = p.classifiers.Guard
+	ctx.intentClassifier = p.classifiers.Intent
 
 	for _, def := range session.SelectedToolDefs() {
 		if name := strings.TrimSpace(def.Function.Name); name != "" {
@@ -168,7 +168,7 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 
 // embeddingClient returns the configured embedding client, or nil if none is set.
 func (p *Pipeline) embeddingClient() *llm.EmbeddingClient {
-	return p.embeddings
+	return p.classifiers.Embeddings
 }
 
 // storeTraceWithArtifacts persists a pipeline trace along with optional

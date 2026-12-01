@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/pipeline/classify"
 	"kopos/testutil"
 )
 
@@ -94,7 +95,7 @@ func TestPipelineRun_PersistsTaskSynthesisDecisionFacts(t *testing.T) {
 	})
 
 	cfg := PresetAPI()
-	pipe.turnClassifier = &TurnClassifier{fixed: &questionLeaningTurn}
+	pipe.classifiers.Turn = classify.NewFixedTurnClassifier(questionLeaningTurn)
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.TaskOperatingState = "test"

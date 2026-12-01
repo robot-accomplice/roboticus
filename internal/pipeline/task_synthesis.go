@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -29,7 +30,7 @@ type TaskSynthesis struct {
 // adding inference latency to every turn. The classification accuracy is
 // comparable for the common cases.
 func SynthesizeTaskState(content string, sessionTurns int, agentSkills []string) TaskSynthesis {
-	return SynthesizeTaskStateClassified(content, sessionTurns, agentSkills, TurnClassification{})
+	return SynthesizeTaskStateClassified(content, sessionTurns, agentSkills, classify.TurnClassification{})
 }
 
 // SynthesizeTaskStateClassified is SynthesizeTaskState with the turn's embedding
@@ -37,7 +38,7 @@ func SynthesizeTaskState(content string, sessionTurns int, agentSkills []string)
 // fallthrough defaults (marker-less short imperatives no longer land in social
 // Conversation Mode). A zero TurnClassification degrades to the lexical-only
 // behavior.
-func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills []string, cl TurnClassification) TaskSynthesis {
+func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills []string, cl classify.TurnClassification) TaskSynthesis {
 	intent := classifyIntent(content, cl)
 	complexity := classifyComplexity(content, sessionTurns)
 	capTokens := capabilityTokens(content)
@@ -96,7 +97,7 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 	return result
 }
 
-func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, cl TurnClassification) (bool, string, bool) {
+func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, cl classify.TurnClassification) (bool, string, bool) {
 	lower := strings.ToLower(content)
 	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity, cl.LeansScheduling())
 

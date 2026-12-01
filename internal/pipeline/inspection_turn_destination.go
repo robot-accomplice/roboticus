@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"fmt"
+	"kopos/internal/pipeline/classify"
 	"path/filepath"
 	"strings"
 )
@@ -95,7 +96,7 @@ func looksLikeFilesystemAuthoringTurn(lower string) bool {
 	return containsAnyMarker(lower, actionMarkers) && containsAnyMarker(lower, targetMarkers)
 }
 
-func looksLikeInspectionBackedArtifactAuthoring(content string, cl TurnClassification) bool {
+func looksLikeInspectionBackedArtifactAuthoring(content string, cl classify.TurnClassification) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" || !looksLikeFilesystemAuthoringTurn(lower) {
 		return false

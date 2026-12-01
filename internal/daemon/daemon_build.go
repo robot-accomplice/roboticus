@@ -22,6 +22,7 @@ import (
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/classify"
 )
 
 // ── Phase 8: Channel adapters ───────────────────────────────────────────────
@@ -270,7 +271,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		SlowPathNotifier:      slowPathNotifierIfEnabled(b.cfg, b.router),
 		ToolWorkLedgerEntries: b.cfg.Session.ToolWorkLedgerEntries,
 		Injection:             &injectionAdapter{det: b.injection},
-		Retriever:             &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
+		Retriever:             &retrieverAdapter{r: b.retriever, intent: classify.NewSemanticIntentClassifier(b.embedClient)},
 		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store, policy: b.policyEngine, approvals: b.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:                   b.llmSvc,

@@ -10,7 +10,7 @@
 // Editing a corpus MOVES ITS CENTROID and therefore invalidates the threshold measured
 // against it. Re-run that head's calibration soak after any change here.
 
-package pipeline
+package classify
 
 // requiresToolExemplars: turns whose truthful answer/action needs a tool call —
 // current/mutable/external state the model cannot know from its own weights or the
