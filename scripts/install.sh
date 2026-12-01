@@ -15,6 +15,14 @@ INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="kopos"
 PINNED_VERSION=""
 
+# Every download refuses plain HTTP, also after a redirect (KOP-163). BusyBox wget has no
+# --https-only, so wget gets the flag only where it exists. Both stay unquoted where used.
+CURL_HTTPS="--proto =https --tlsv1.2"
+WGET_HTTPS=""
+if command -v wget >/dev/null 2>&1 && wget --help 2>&1 | grep -q -- --https-only; then
+    WGET_HTTPS="--https-only"
+fi
+
 # ── CLI design language ──────────────────────────────────────────────────────
 # Mirrors the Kopos theme (internal/core decorations: ▌ section rule, ✓/⚠/→
 # status glyphs, cyan accent / green ok / yellow warn). Colors only on a TTY and
@@ -96,7 +104,7 @@ fetch_latest_version() {
     if command -v curl >/dev/null 2>&1; then
         # -f: fail on HTTP >= 400 with non-zero exit (so we see rate-limit etc.)
         # We want to CAPTURE 4xx bodies for diagnostics, so drop -f and inspect.
-        raw=$(curl -sSL -w "\nHTTP_STATUS=%{http_code}" "$url" 2>/dev/null) || {
+        raw=$(curl $CURL_HTTPS -sSL -w "\nHTTP_STATUS=%{http_code}" "$url" 2>/dev/null) || {
             echo "ERROR: failed to reach GitHub API at $url" >&2
             return 1
         }
@@ -107,7 +115,7 @@ fetch_latest_version() {
         # appended "HTTP_STATUS=200" which was a lie whenever wget
         # fetched a non-2xx body (some wget builds silently succeed
         # with 4xx bodies depending on server config).
-        wget_combined=$(wget --server-response -qO- "$url" 2>&1) || {
+        wget_combined=$(wget $WGET_HTTPS --server-response -qO- "$url" 2>&1) || {
             echo "ERROR: failed to reach GitHub API at $url" >&2
             printf '%s\n' "$wget_combined" | head -5 >&2
             return 1
@@ -185,7 +193,7 @@ download() {
     if command -v curl >/dev/null 2>&1; then
         while [ "$attempts" -lt "$max_attempts" ]; do
             attempts=$((attempts + 1))
-            if curl -fsSL -o "$dest" "$url"; then
+            if curl $CURL_HTTPS -fsSL -o "$dest" "$url"; then
                 return 0
             fi
             if [ "$attempts" -lt "$max_attempts" ]; then
@@ -197,7 +205,7 @@ download() {
     elif command -v wget >/dev/null 2>&1; then
         while [ "$attempts" -lt "$max_attempts" ]; do
             attempts=$((attempts + 1))
-            if wget -qO "$dest" "$url"; then
+            if wget $WGET_HTTPS -qO "$dest" "$url"; then
                 return 0
             fi
             if [ "$attempts" -lt "$max_attempts" ]; then
