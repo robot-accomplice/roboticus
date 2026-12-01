@@ -47,14 +47,14 @@ type MaintenanceOptions struct {
 
 // MaintenanceReport summarizes a RunMaintenance pass.
 type MaintenanceReport struct {
-	Healthy           bool     `json:"healthy"`
-	QuickCheck        []string `json:"quick_check"`
-	FTSRebuilt        bool     `json:"fts_rebuilt"`
-	LeasesCleared     int64    `json:"leases_cleared"`
-	Vacuumed          bool     `json:"vacuumed"`
-	PageCount         int      `json:"page_count"`
-	SizeMB            float64  `json:"size_mb"`
-	Detail            string   `json:"detail,omitempty"`
+	Healthy       bool     `json:"healthy"`
+	QuickCheck    []string `json:"quick_check"`
+	FTSRebuilt    bool     `json:"fts_rebuilt"`
+	LeasesCleared int64    `json:"leases_cleared"`
+	Vacuumed      bool     `json:"vacuumed"`
+	PageCount     int      `json:"page_count"`
+	SizeMB        float64  `json:"size_mb"`
+	Detail        string   `json:"detail,omitempty"`
 }
 
 // RunMaintenance is the single database-maintenance pipeline: snapshot-safe
