@@ -201,6 +201,17 @@ func (ec *EmbeddingClient) CurrentEmbeddingVersion() string {
 	return embeddingVersionFingerprint(model, ec.runtimeVersion())
 }
 
+// StorableVersion returns the embedding_version to store vec under. It returns false when a
+// configured provider fell back to the n-gram floor for this call (KOP-456): that vector is not in
+// the provider's space, and under the provider version no version filter can remove it. The
+// caller skips the write, so the row stays unembedded and the backfill retries it.
+func (ec *EmbeddingClient) StorableVersion(vec []float32) (string, bool) {
+	if !ec.UsesFallback() && ec.IsFallbackEmbedding(vec) {
+		return "", false
+	}
+	return ec.CurrentEmbeddingVersion(), true
+}
+
 // EmbedSingle generates an embedding for a single text under the given task.
 func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string, task EmbedTask) ([]float32, error) {
 	results, err := ec.Embed(ctx, []string{text}, task)

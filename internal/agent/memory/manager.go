@@ -100,6 +100,12 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	if len(vec) == 0 {
 		return
 	}
+	version, ok := ec.StorableVersion(vec)
+	if !ok {
+		log.Warn().Str("source", sourceTable).Str("id", sourceID).Str("provider_version", ec.CurrentEmbeddingVersion()).
+			Msg("embedAndStore: provider fell back to n-gram, vector not stored; backfill will retry")
+		return
+	}
 
 	preview := safeUTF8Truncate(content, 200)
 	blob := db.EmbeddingToBlob(vec)
@@ -111,7 +117,7 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	_, err = mm.store.ExecContext(ctx,
 		`INSERT OR IGNORE INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		db.NewID(), sourceTable, sourceID, preview, blob, len(vec), ec.CurrentEmbeddingVersion())
+		db.NewID(), sourceTable, sourceID, preview, blob, len(vec), version)
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: insert failed")
 		return

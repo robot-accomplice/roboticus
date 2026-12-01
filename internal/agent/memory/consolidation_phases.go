@@ -76,6 +76,12 @@ func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, stor
 		if len(vec) == 0 {
 			continue
 		}
+		// KOP-456: check before the DELETE, so a provider outage never removes the prior vector.
+		if _, ok := p.EmbedClient.StorableVersion(vec); !ok {
+			log.Warn().Str("source", sourceTable).Str("id", pr.id).Str("provider_version", version).
+				Msg("consolidation: provider fell back to n-gram, backfill skipped; prior vector kept")
+			continue
+		}
 		preview := safeUTF8Truncate(pr.content, 200)
 		blob := db.EmbeddingToBlob(vec)
 		// Replace any prior (possibly stale-version) vector for this entry so a
