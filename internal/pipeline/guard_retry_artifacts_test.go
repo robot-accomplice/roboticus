@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
@@ -26,28 +27,28 @@ type fixerContextGuard struct{}
 
 func (g *fixerContextGuard) Name() string { return "fixer_context" }
 
-func (g *fixerContextGuard) Check(content string) GuardResult {
-	return GuardResult{Passed: true, Content: content}
+func (g *fixerContextGuard) Check(content string) guards.GuardResult {
+	return guards.GuardResult{Passed: true, Content: content}
 }
 
-func (g *fixerContextGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+func (g *fixerContextGuard) CheckWithContext(content string, ctx *guards.GuardContext) guards.GuardResult {
 	hasFixer := ctx != nil && ctx.HasToolResult("fixer")
 	switch {
 	case content == "draft" && !hasFixer:
-		return GuardResult{
+		return guards.GuardResult{
 			Passed:  false,
 			Retry:   true,
 			Reason:  "missing fixer evidence",
-			Verdict: GuardRetryRequested,
+			Verdict: guards.GuardRetryRequested,
 		}
 	case content == "The fixer tool result is available, and the revised answer is ready." && !hasFixer:
-		return GuardResult{
+		return guards.GuardResult{
 			Passed:  false,
 			Content: "blocked without fixer",
 			Reason:  "missing fixer evidence",
 		}
 	default:
-		return GuardResult{Passed: true, Content: content}
+		return guards.GuardResult{Passed: true, Content: content}
 	}
 }
 
@@ -55,15 +56,15 @@ type rewriteTrackingGuard struct{}
 
 func (g *rewriteTrackingGuard) Name() string { return "rewrite_tracking" }
 
-func (g *rewriteTrackingGuard) Check(content string) GuardResult {
+func (g *rewriteTrackingGuard) Check(content string) guards.GuardResult {
 	if content == "raw" {
-		return GuardResult{
+		return guards.GuardResult{
 			Passed:  false,
 			Content: "clean",
 			Reason:  "rewrote raw content",
 		}
 	}
-	return GuardResult{Passed: true, Content: content}
+	return guards.GuardResult{Passed: true, Content: content}
 }
 
 type staticExecutor struct {
@@ -78,19 +79,19 @@ type promptEchoContextGuard struct{}
 
 func (g *promptEchoContextGuard) Name() string { return "prompt_echo_context" }
 
-func (g *promptEchoContextGuard) Check(content string) GuardResult {
-	return GuardResult{Passed: true, Content: content}
+func (g *promptEchoContextGuard) Check(content string) guards.GuardResult {
+	return guards.GuardResult{Passed: true, Content: content}
 }
 
-func (g *promptEchoContextGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+func (g *promptEchoContextGuard) CheckWithContext(content string, ctx *guards.GuardContext) guards.GuardResult {
 	if ctx != nil && (ctx.UserPrompt == "context please" || ctx.UserPrompt == "please summarize the project architecture document in detail") {
-		return GuardResult{
+		return guards.GuardResult{
 			Passed:  false,
 			Content: "context-aware rewrite",
 			Reason:  "used session-derived user prompt",
 		}
 	}
-	return GuardResult{Passed: true, Content: content}
+	return guards.GuardResult{Passed: true, Content: content}
 }
 
 func TestStandardInference_GuardRetryUsesFreshContext(t *testing.T) {
@@ -99,7 +100,7 @@ func TestStandardInference_GuardRetryUsesFreshContext(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: executor,
-		Guards:   NewGuardChain(&fixerContextGuard{}),
+		Guards:   guards.NewGuardChain(&fixerContextGuard{}),
 		BGWorker: testutil.BGWorker(t, 4),
 	})
 
@@ -144,7 +145,7 @@ func TestStandardInference_InferenceParamsCaptureAppliedGuardViolations(t *testi
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: &staticExecutor{content: "raw"},
-		Guards:   NewGuardChain(&rewriteTrackingGuard{}),
+		Guards:   guards.NewGuardChain(&rewriteTrackingGuard{}),
 		BGWorker: testutil.BGWorker(t, 4),
 	})
 
@@ -221,9 +222,9 @@ func TestGuardOutcome_UsesContextualGuardsWhenSessionAvailable(t *testing.T) {
 	sess := session.New("s1", "agent-1", "TestBot")
 	sess.AddUserMessage("context please")
 
-	pipe := &Pipeline{guards: NewGuardChain(&promptEchoContextGuard{})}
+	pipe := &Pipeline{guards: guards.NewSource(guards.NewGuardChain(&promptEchoContextGuard{}))}
 	outcome := &Outcome{Content: "original"}
-	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}, session: sess}, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: guards.GuardSetFull}, session: sess}, outcome)
 	if result == nil {
 		t.Fatal("result = nil")
 	}
@@ -241,11 +242,11 @@ func TestGuardOutcome_RecordsContentRewriteForFidelityRCA(t *testing.T) {
 	sess := session.New("s1", "agent-1", "TestBot")
 	sess.AddUserMessage("context please")
 
-	pipe := &Pipeline{guards: NewGuardChain(&promptEchoContextGuard{})}
+	pipe := &Pipeline{guards: guards.NewSource(guards.NewGuardChain(&promptEchoContextGuard{}))}
 	dr := NewTurnDiagnosticsRecorder("s1", "t1", "api")
 	outcome := &Outcome{Content: "original correct answer"}
 
-	pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}, session: sess, dr: dr}, outcome)
+	pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: guards.GuardSetFull}, session: sess, dr: dr}, outcome)
 
 	var ev *TurnDiagnosticEvent
 	for i := range dr.events {

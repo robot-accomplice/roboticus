@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/guards"
 )
 
 type countingExecutor struct {
@@ -32,11 +33,11 @@ func (e *countingExecutor) RunLoop(_ context.Context, _ *Session) (string, int, 
 type retryOnEmptyGuard struct{}
 
 func (g *retryOnEmptyGuard) Name() string { return "retry_on_empty" }
-func (g *retryOnEmptyGuard) Check(content string) GuardResult {
+func (g *retryOnEmptyGuard) Check(content string) guards.GuardResult {
 	if content == "" {
-		return GuardResult{Passed: false, Content: content, Retry: true, Reason: "empty response"}
+		return guards.GuardResult{Passed: false, Content: content, Retry: true, Reason: "empty response"}
 	}
-	return GuardResult{Passed: true, Content: content}
+	return guards.GuardResult{Passed: true, Content: content}
 }
 
 func TestRetryPolicy_Defaults(t *testing.T) {
@@ -54,7 +55,7 @@ func TestRetryPolicy_Defaults(t *testing.T) {
 
 func TestGuardRetry_PassFirstTime(t *testing.T) {
 	executor := &countingExecutor{results: []string{"good response"}}
-	chain := NewGuardChain(&retryOnEmptyGuard{})
+	chain := guards.NewGuardChain(&retryOnEmptyGuard{})
 
 	content, turns, err := retryWithGuards(context.Background(), executor, NewSession("s", "a", "n"), chain, DefaultRetryPolicy())
 	if err != nil {
@@ -73,7 +74,7 @@ func TestGuardRetry_PassFirstTime(t *testing.T) {
 
 func TestGuardRetry_FailThenPass(t *testing.T) {
 	executor := &countingExecutor{results: []string{"", "good on retry"}}
-	chain := NewGuardChain(&retryOnEmptyGuard{})
+	chain := guards.NewGuardChain(&retryOnEmptyGuard{})
 
 	content, _, err := retryWithGuards(context.Background(), executor, NewSession("s", "a", "n"), chain, DefaultRetryPolicy())
 	if err != nil {
@@ -89,7 +90,7 @@ func TestGuardRetry_FailThenPass(t *testing.T) {
 
 func TestGuardRetry_ExhaustRetries(t *testing.T) {
 	executor := &countingExecutor{results: []string{"", "", ""}}
-	chain := NewGuardChain(&retryOnEmptyGuard{})
+	chain := guards.NewGuardChain(&retryOnEmptyGuard{})
 
 	_, _, err := retryWithGuards(context.Background(), executor, NewSession("s", "a", "n"), chain, DefaultRetryPolicy())
 	if err == nil {
@@ -106,7 +107,7 @@ func TestGuardRetry_ExhaustRetries(t *testing.T) {
 
 func TestGuardRetry_ExecutorError(t *testing.T) {
 	executor := &countingExecutor{failErr: errors.New("llm down")}
-	chain := NewGuardChain()
+	chain := guards.NewGuardChain()
 
 	_, _, err := retryWithGuards(context.Background(), executor, NewSession("s", "a", "n"), chain, DefaultRetryPolicy())
 	if err == nil {

@@ -9,7 +9,6 @@ import (
 	"kopos/internal/agent/memory"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
-	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/session"
 )
@@ -57,7 +56,7 @@ func (a *retrieverAdapter) Retrieve(ctx context.Context, sessionID, query string
 	// a struct shared across concurrent turns and could bleed intents
 	// from one request into another's routing plan.
 	if strings.TrimSpace(query) != "" {
-		intent, conf := pipeline.ClassifyIntentSemanticFirst(ctx, a.intent, query)
+		intent, conf := classify.ClassifyIntentSemanticFirst(ctx, a.intent, query)
 		ctx = memory.WithIntents(ctx, []memory.IntentSignal{{
 			Label:      string(intent),
 			Confidence: conf,

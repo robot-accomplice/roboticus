@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -30,11 +31,11 @@ func TestPipeline_AutonomousDenialCarriesFrameworkAuthoredMarkers(t *testing.T) 
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: &emptyFinalExecutor{},
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	cfg := PresetAPI()
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.PostTurnIngest = false

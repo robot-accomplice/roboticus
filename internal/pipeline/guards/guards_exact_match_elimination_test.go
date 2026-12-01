@@ -1,6 +1,8 @@
-package pipeline
+package guards
 
-import "testing"
+import (
+	"testing"
+)
 
 // TestNamedTopicContinuityGuardEliminated pins the operator directive (v1.3.4):
 // eliminate the exact-match guards, DELETE not de-fang. NamedTopicContinuityGuard

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -27,7 +28,7 @@ func TestBehaviorSoak_MixedToolAndConversationContinuity25Turns(t *testing.T) {
 		Store:    store,
 		Executor: exec,
 		Ingestor: ingestor,
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 		BGWorker: testutil.BGWorker(t, 8),
 	})
 
@@ -104,7 +105,7 @@ type continuitySoakExecutor struct {
 
 type behaviorScenarioExecutor struct {
 	response    string
-	toolResults []ToolResultEntry
+	toolResults []guards.ToolResultEntry
 }
 
 func (e *behaviorScenarioExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
@@ -113,7 +114,7 @@ func (e *behaviorScenarioExecutor) RunLoop(_ context.Context, session *Session) 
 			"scenario-tool-"+strconv.Itoa(i),
 			tr.ToolName,
 			tr.Output,
-			toolResultSignalsFailure(tr),
+			guards.ToolResultSignalsFailure(tr),
 		)
 	}
 	content := e.response

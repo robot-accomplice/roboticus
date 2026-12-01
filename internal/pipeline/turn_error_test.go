@@ -7,6 +7,7 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -42,7 +43,7 @@ func failingPipeline(t *testing.T, execErr error) *Pipeline {
 		LLM:       llmSvc,
 		Injection: agent.NewInjectionDetector(),
 		Executor:  &failingExecutor{err: execErr},
-		Guards:    DefaultGuardChain(),
+		Guards:    guards.DefaultGuardChain(),
 	})
 }
 

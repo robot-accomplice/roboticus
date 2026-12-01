@@ -1,6 +1,8 @@
-package pipeline
+package guards
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestConfigProtectionGuard_BlocksSensitiveKey(t *testing.T) {
 	g := &ConfigProtectionGuard{}

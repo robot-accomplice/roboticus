@@ -2089,8 +2089,8 @@
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
-        "internal/pipeline/guards.go",
-        "internal/pipeline/guard_registry.go",
+        "internal/pipeline/guards/guards.go",
+        "internal/pipeline/guards/guard_registry.go",
         "internal/pipeline/guard_retry.go",
         "internal/pipeline/post_success_retry_policy.go"
       ],

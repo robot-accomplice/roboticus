@@ -1,6 +1,8 @@
 // Code organization: part of package pipeline, split from config.go (~500-line cap).
 package pipeline
 
+import "kopos/internal/pipeline/guards"
+
 // PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
 //
 // Stage rationale for non-default values:
@@ -21,7 +23,7 @@ func PresetAPI() Config {
 		SkillFirstEnabled:      false,
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
+		GuardSet:               guards.GuardSetFull,
 		AuthorityMode:          AuthorityAPIKey,
 		BudgetTier:             1, // L1: standard
 		PostTurnIngest:         true,
@@ -127,7 +129,7 @@ func PresetStreaming() Config {
 		SkillFirstEnabled:      false,
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStreaming,
-		GuardSet:               GuardSetStream,
+		GuardSet:               guards.GuardSetStream,
 		AuthorityMode:          AuthorityAPIKey,
 		BudgetTier:             1, // L1: standard
 		PostTurnIngest:         true,
@@ -157,7 +159,7 @@ func PresetChannel(platform string) Config {
 		SkillFirstEnabled:      true,
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
+		GuardSet:               guards.GuardSetFull,
 		AuthorityMode:          AuthorityChannel,
 		BudgetTier:             1,    // L1: channel minimum
 		BotCommandDispatch:     true, // Channels support /help, /status, /tools, /whoami
@@ -206,7 +208,7 @@ func PresetCron() Config {
 		SkillFirstEnabled:      false,
 		ShortFollowupExpansion: false,
 		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
+		GuardSet:               guards.GuardSetFull,
 		AuthorityMode:          AuthoritySelfGen,
 		BudgetTier:             0,    // L0: minimal (cron tasks are self-contained)
 		BudgetTierIsCeiling:    true, // ...and L0 is a LIMIT here, not a target: see BudgetTierIsCeiling

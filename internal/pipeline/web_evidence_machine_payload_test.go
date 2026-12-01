@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 )
 
 // realBrowserReadPageOutput is a verbatim prefix of what browser_read_page actually returned on a
@@ -14,12 +15,12 @@ import (
 // passed its own test while still shipping the defect.
 const realBrowserReadPageOutput = `{"result":{"type":"object","value":{"url":"https://www.example-target.test/en/","title":"site search on example-target.test","elements":[{"name":"Skip to content","ref":"e0","role":"","tag":"but...`
 
-func webEvidenceContext(toolName, output string) *GuardContext {
-	return &GuardContext{
+func webEvidenceContext(toolName, output string) *guards.GuardContext {
+	return &guards.GuardContext{
 		UserPrompt:             "Find me a listing on example-target.test",
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
 		SelectedToolNames:      []string{toolName},
-		ToolResults:            []ToolResultEntry{{ToolName: toolName, Output: output}},
+		ToolResults:            []guards.ToolResultEntry{{ToolName: toolName, Output: output}},
 	}
 }
 

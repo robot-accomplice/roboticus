@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"strings"
 	"testing"
 )
@@ -23,8 +24,8 @@ const (
 		"- **Project codename:** Bluefin Lantern\n- **Climbing gym locker number:** 1187"
 )
 
-func guardCtxWith(toolName, output string) *GuardContext {
-	return &GuardContext{ToolResults: []ToolResultEntry{{ToolName: toolName, Output: output}}}
+func guardCtxWith(toolName, output string) *guards.GuardContext {
+	return &guards.GuardContext{ToolResults: []guards.ToolResultEntry{{ToolName: toolName, Output: output}}}
 }
 
 // A projection earns the right to replace the model's answer by producing something the tool output

@@ -15,7 +15,7 @@ import (
 // Field ceilings for the two structs KOP-441 shrinks. A count may only go
 // down: lower the ceiling in the same change that removes a field.
 const (
-	pipelineFieldCeiling        = 39 // KOP-441 slice 1: 4 classifier fields became classify.Set
+	pipelineFieldCeiling        = 37 // KOP-441 slice 2: 3 guard fields became guards.Source
 	pipelineContextFieldCeiling = 31 // measured at KOP-441 slice 1
 )
 

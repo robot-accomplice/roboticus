@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/textutil"
 )
 
@@ -15,14 +16,14 @@ type webReadEvidence struct {
 	Summary  string
 }
 
-func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) {
+func latestSuccessfulWebReadEvidence(ctx *guards.GuardContext) (webReadEvidence, bool) {
 	if ctx == nil {
 		return webReadEvidence{}, false
 	}
 	results := ctx.ToolResults
 	for i := len(results) - 1; i >= 0; i-- {
 		tr := results[i]
-		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead || toolResultSignalsFailure(tr) {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead || guards.ToolResultSignalsFailure(tr) {
 			continue
 		}
 		// A screenshot is a visual artifact, not textual evidence; its output
@@ -68,7 +69,7 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 	return webReadEvidence{}, false
 }
 
-func webReadEvidenceNeedsValue(ctx *GuardContext) bool {
+func webReadEvidenceNeedsValue(ctx *guards.GuardContext) bool {
 	return currentInfoWebReadValueGroundingRequired(ctx)
 }
 

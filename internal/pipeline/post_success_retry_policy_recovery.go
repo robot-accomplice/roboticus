@@ -4,6 +4,7 @@ package pipeline
 import (
 	"fmt"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 	"strings"
 )
 
@@ -19,7 +20,7 @@ func contentIsNonAnswer(content string) bool {
 	return containsAnyMarker(strings.ToLower(trimmed), investigateLaterMetaProseMarkers)
 }
 
-func projectWebReadResultFromToolEvidence(result ApplyResult, ctx *GuardContext) (string, bool) {
+func projectWebReadResultFromToolEvidence(result guards.ApplyResult, ctx *guards.GuardContext) (string, bool) {
 	if !result.RetryRequested || ctx == nil {
 		return "", false
 	}
@@ -43,7 +44,7 @@ func webReadRetryReasonRecoverableFromEvidence(reason string) bool {
 		strings.Contains(lower, "web evidence")
 }
 
-func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+func webReadOutcomeFromEvidence(ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false
 	}

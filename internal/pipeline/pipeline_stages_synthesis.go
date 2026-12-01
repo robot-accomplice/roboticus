@@ -7,6 +7,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/textutil"
 	"strconv"
 	"strings"
@@ -170,7 +171,7 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 	return sb.String()
 }
 
-func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (string, bool) {
+func projectCountOnlyResultFromToolEvidence(content string, ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil || !countOnlyContractRequested(ctx.UserPrompt) || isFutureScopedOutputContract(ctx.UserPrompt) {
 		return content, false
 	}
@@ -179,7 +180,7 @@ func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (
 	}
 	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
 		tr := ctx.ToolResults[i]
-		if toolResultSignalsFailure(tr) {
+		if guards.ToolResultSignalsFailure(tr) {
 			continue
 		}
 		if numeric, ok := exactNumericToolOutput(tr.Output); ok {
@@ -188,7 +189,7 @@ func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (
 	}
 	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
 		tr := ctx.ToolResults[i]
-		if toolResultSignalsFailure(tr) || tr.Inspection == nil {
+		if guards.ToolResultSignalsFailure(tr) || tr.Inspection == nil {
 			continue
 		}
 		return strconv.Itoa(tr.Inspection.Count), true

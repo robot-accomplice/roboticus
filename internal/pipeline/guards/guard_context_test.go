@@ -1,4 +1,4 @@
-package pipeline
+package guards
 
 import (
 	"kopos/internal/ledgervocab"
@@ -59,9 +59,9 @@ func TestToolResultSignalsFailure_HTTPErrorStatus(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := toolResultSignalsFailure(ToolResultEntry{ToolName: "ghola", Output: tc.out})
+			got := ToolResultSignalsFailure(ToolResultEntry{ToolName: "ghola", Output: tc.out})
 			if got != tc.want {
-				t.Fatalf("toolResultSignalsFailure() = %v, want %v", got, tc.want)
+				t.Fatalf("ToolResultSignalsFailure() = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -131,8 +131,8 @@ func TestToolResultSignalsFailure_TrustsTheExecutorNotTheProse(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := toolResultSignalsFailure(tc.entry); got != tc.want {
-				t.Fatalf("toolResultSignalsFailure() = %v, want %v -- %s", got, tc.want, tc.wantReason)
+			if got := ToolResultSignalsFailure(tc.entry); got != tc.want {
+				t.Fatalf("ToolResultSignalsFailure() = %v, want %v -- %s", got, tc.want, tc.wantReason)
 			}
 		})
 	}

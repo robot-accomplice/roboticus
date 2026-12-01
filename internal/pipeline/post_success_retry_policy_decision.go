@@ -2,13 +2,14 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"regexp"
 	"strings"
 )
 
 var cronCreateEvidenceRe = regexp.MustCompile(`(?i)created cron job\s+"([^"]+)"\s+\(id=[^,]+,\s*schedule=([^,]+),\s*task="([^"]+)"`)
 
-func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryDisposition {
+func decideGuardRetryAfterProgress(result guards.ApplyResult, ctx *guards.GuardContext) RetryDisposition {
 	if !result.RetryRequested {
 		return RetryDisposition{Allow: false}
 	}

@@ -6,11 +6,12 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 )
 
 func TestRecoveredOutcomeForTerminalInferenceError_ProjectsCronCreateProof(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "cron",
 			Output:   `Created cron job "record-tick" (id=job-1, schedule=*/5 * * * *, task="record tick", delivery=none/, recipient=)`,
 		}},
@@ -28,11 +29,11 @@ func TestRecoveredOutcomeForTerminalInferenceError_ProjectsCronCreateProof(t *te
 }
 
 func TestRecoveredOutcomeForTerminalInferenceError_ProjectsValueBearingWebEvidence(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt:             "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
 		Intents:                []string{"current_events"},
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "http_fetch",
 			Output: "Source URL: https://example.com\n" +
 				"HTTP 200 200 OK\n" +
@@ -57,11 +58,11 @@ func TestRecoveredOutcomeForTerminalInferenceError_ProjectsValueBearingWebEviden
 }
 
 func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt:             "What is the current weather in Springfield?",
 		Intents:                []string{"current_events"},
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "http_fetch",
 			Output: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Springfield\n" +
 				"HTTP 200 200 OK\n" +
@@ -76,7 +77,7 @@ func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEv
 }
 
 func TestProjectSchedulerInventoryResultFromEvidence_ProjectsPriorInventoryFollowup(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt: "if they don't do different things, they're likely redundant",
 		PriorAssistantMessages: []string{
 			"Here are the observed cron jobs: `hourly-health-check`, `hourly_health_check`, `health-check-hourly`, `news_threat_monitor`, `daily_security_briefing`, and `workspace cleanup`. The health-check rows share schedule `0 * * * *`.",
@@ -95,9 +96,9 @@ func TestProjectSchedulerInventoryResultFromEvidence_ProjectsPriorInventoryFollo
 }
 
 func TestProjectSchedulerInventoryResultFromEvidence_DoesNotReplaceConcreteAnswer(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt: "if they don't do different things, they're likely redundant",
-		ToolResults: []ToolResultEntry{{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "cron",
 			Output:   `[{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime"},{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news"}]`,
 		}},
@@ -110,7 +111,7 @@ func TestProjectSchedulerInventoryResultFromEvidence_DoesNotReplaceConcreteAnswe
 }
 
 func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic.",
 	}
 
@@ -130,7 +131,7 @@ func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
 // exact-match check_topic_anchor_ready rejected. Drifted-but-recognizable answers must
 // be projected to the exact literal; an already-exact answer needs no projection.
 func TestProjectReplyOnlyLiteralResult_ProjectsExactLiteral(t *testing.T) {
-	ctx := &GuardContext{UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic."}
+	ctx := &guards.GuardContext{UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic."}
 	for _, content := range []string{"READY.", "ready", "  READY!  ", "READY,"} {
 		projected, ok := projectReplyOnlyLiteralResult(content, ctx)
 		if !ok || projected != "READY" {
@@ -143,7 +144,7 @@ func TestProjectReplyOnlyLiteralResult_ProjectsExactLiteral(t *testing.T) {
 }
 
 func TestProjectReplyOnlyLiteralResult_DoesNotProjectEvidenceScopedAnswer(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt: "Describe what is visible in this scene. Base the answer only on the captured image.",
 	}
 
@@ -170,9 +171,9 @@ func TestProjectReplyOnlyLiteralResult_DoesNotProjectEvidenceScopedAnswer(t *tes
 // the projection's own output, which is where it always belonged: the projection is
 // deterministic, so no guard pass is needed to know what it emitted.
 func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvidence(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt: "you can investigate each of them to see if they do different things",
-		ToolResults: []ToolResultEntry{{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "cron",
 			Output: `[
 {"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},

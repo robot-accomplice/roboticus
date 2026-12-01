@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"kopos/internal/mechanic"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/guards"
 )
 
 // autonomicMechanicDeps builds the mechanic deps for the heartbeat pass from what the daemon holds.
@@ -23,7 +23,7 @@ func (d *Daemon) autonomicMechanicDeps() mechanic.Deps {
 	}
 	// The registered guard set, for the loops domain's never-fired inventory. Taken from the same
 	// default registry the pipeline builds its chains from, so the two cannot name different guards.
-	deps.ActiveGuardNames = pipeline.NewDefaultGuardRegistry().GuardNames()
+	deps.ActiveGuardNames = guards.NewDefaultGuardRegistry().GuardNames()
 	// The live embedding tier, so the capability domain reads the tier the daemon serves instead
 	// of probing the embedder on every heartbeat (KOP-457).
 	if d.appState != nil {

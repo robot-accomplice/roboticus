@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/guards"
 )
 
 // RetryPolicy controls guard-triggered re-inference behavior.
@@ -75,55 +76,16 @@ func GetRetryDirective(guardName string) *RetryDirective {
 	return nil
 }
 
-// retryWithGuardsResume runs the guard chain starting at resumeIndex,
-// skipping guards that have already been checked in a prior pass.
-func retryWithGuardsResume(
-	guards *GuardChain,
-	content string,
-	ctx *GuardContext,
-	resumeIndex int,
-) ApplyResult {
-	result := ApplyResult{Content: content}
-	for i := resumeIndex; i < len(guards.guards); i++ {
-		g := guards.guards[i]
-		var gr GuardResult
-		if cg, ok := g.(ContextualGuard); ok && ctx != nil {
-			gr = cg.CheckWithContext(result.Content, ctx)
-		} else {
-			gr = g.Check(result.Content)
-		}
-		if !gr.Passed {
-			result.Violations = append(result.Violations, g.Name())
-			result.ContractEvents = append(result.ContractEvents, buildGuardContractEvent(g.Name(), gr))
-			if gr.Blocked || gr.Verdict == GuardBlocked {
-				result.Blocked = true
-				result.BlockReason = gr.Reason
-				result.Content = ""
-				return result
-			}
-			if gr.Retry {
-				result.RetryRequested = true
-				result.RetryReason = gr.Reason
-				return result
-			}
-			if gr.Content != "" {
-				result.Content = gr.Content
-			}
-		}
-	}
-	return result
-}
-
 // retryWithGuards runs inference through the executor and guard chain,
 // retrying on guard rejection up to MaxRetries times.
 func retryWithGuards(
 	ctx context.Context,
 	executor ToolExecutor,
 	session *Session,
-	guards *GuardChain,
+	chain *guards.GuardChain,
 	policy RetryPolicy,
 ) (string, int, error) {
-	result, err := retryWithGuardsDetailed(ctx, executor, session, guards, policy, nil, nil, nil)
+	result, err := retryWithGuardsDetailed(ctx, executor, session, chain, policy, nil, nil, nil)
 	if err != nil {
 		return "", result.Turns, err
 	}
@@ -141,8 +103,8 @@ type GuardRetryRun struct {
 	GuardRetryCount     int
 	RetrySuppressed     bool
 	RetrySuppressReason string
-	InitialGuardResult  ApplyResult
-	FinalGuardResult    ApplyResult
+	InitialGuardResult  guards.ApplyResult
+	FinalGuardResult    guards.ApplyResult
 	// TurnCeilingHit marks a run that stopped at the ReAct turn ceiling. Its Content is the work
 	// the loop finalized before stopping, NOT a complete answer, and callers must not treat the
 	// absence of an error as proof the task finished.
@@ -150,7 +112,7 @@ type GuardRetryRun struct {
 }
 
 // buildOptionalGuardContext calls the guard-context builder when one was supplied.
-func buildOptionalGuardContext(build func() *GuardContext) *GuardContext {
+func buildOptionalGuardContext(build func() *guards.GuardContext) *guards.GuardContext {
 	if build == nil {
 		return nil
 	}
@@ -163,10 +125,10 @@ func retryWithGuardsDetailed(
 	ctx context.Context,
 	executor ToolExecutor,
 	session *Session,
-	guards *GuardChain,
+	chain *guards.GuardChain,
 	policy RetryPolicy,
-	buildGuardContext func() *GuardContext,
-	decideRetry func(ApplyResult, *GuardContext) RetryDisposition,
+	buildGuardContext func() *guards.GuardContext,
+	decideRetry func(guards.ApplyResult, *guards.GuardContext) RetryDisposition,
 	widenForToolNotSelected func() bool,
 ) (GuardRetryRun, error) {
 	run := GuardRetryRun{}
@@ -203,7 +165,7 @@ func retryWithGuardsDetailed(
 			if errors.Is(err, agent.ErrMaxTurns) && strings.TrimSpace(content) != "" {
 				run.TurnCeilingHit = true
 				run.Content = content
-				run.FinalGuardResult = applyGuardChainWithOptionalContext(guards, content, buildOptionalGuardContext(buildGuardContext))
+				run.FinalGuardResult = applyGuardChainWithOptionalContext(chain, content, buildOptionalGuardContext(buildGuardContext))
 				run.Content = run.FinalGuardResult.Content
 				if run.FinalGuardResult.Blocked {
 					return run, core.NewError(core.ErrPolicy, run.FinalGuardResult.BlockReason)
@@ -213,11 +175,11 @@ func retryWithGuardsDetailed(
 			return run, err
 		}
 
-		var guardCtx *GuardContext
+		var guardCtx *guards.GuardContext
 		if buildGuardContext != nil {
 			guardCtx = buildGuardContext()
 		}
-		guardResult := applyGuardChainWithOptionalContext(guards, content, guardCtx)
+		guardResult := applyGuardChainWithOptionalContext(chain, content, guardCtx)
 		if attempt == 0 {
 			run.InitialGuardResult = guardResult
 		}
@@ -228,20 +190,20 @@ func retryWithGuardsDetailed(
 			return run, core.NewError(core.ErrPolicy, guardResult.BlockReason)
 		}
 		if projected, ok := projectCountOnlyResultFromToolEvidence(guardResult.Content, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
-			next, err, done := applyProjectedRetryResult(guards, &run, projected, guardCtx, guardResult, attempt)
+			next, err, done := applyProjectedRetryResult(chain, &run, projected, guardCtx, guardResult, attempt)
 			if done {
 				return run, err
 			}
 			guardResult = next
 		}
 		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
-			next, err, done := applyProjectedRetryResult(guards, &run, projected, guardCtx, guardResult, attempt)
+			next, err, done := applyProjectedRetryResult(chain, &run, projected, guardCtx, guardResult, attempt)
 			if done {
 				return run, err
 			}
 			guardResult = next
 		}
-		if guards == nil || guards.Len() == 0 || !guardResult.RetryRequested {
+		if chain == nil || chain.Len() == 0 || !guardResult.RetryRequested {
 			// No guard requested a retry, but the agent loop may have hard-blocked a
 			// REAL registered tool the model wanted because the embedding-pruned
 			// surface dropped it (tool_not_selected, general case). On a
@@ -285,8 +247,8 @@ func retryWithGuardsDetailed(
 // projection (err == nil). done=false returns the projected guard result for
 // the loop to continue evaluating. Extracted verbatim from the two projection
 // blocks in retryWithGuardsDetailed (~120-line function cap).
-func applyProjectedRetryResult(guards *GuardChain, run *GuardRetryRun, projected string, guardCtx *GuardContext, guardResult ApplyResult, attempt int) (ApplyResult, error, bool) {
-	projectedResult := applyGuardChainWithOptionalContext(guards, projected, evidenceProjectionContext(guardCtx))
+func applyProjectedRetryResult(chain *guards.GuardChain, run *GuardRetryRun, projected string, guardCtx *guards.GuardContext, guardResult guards.ApplyResult, attempt int) (guards.ApplyResult, error, bool) {
+	projectedResult := applyGuardChainWithOptionalContext(chain, projected, evidenceProjectionContext(guardCtx))
 	run.Content = projectedResult.Content
 	run.FinalGuardResult = projectedResult
 	if attempt == 0 {

@@ -3,12 +3,11 @@ package api
 import (
 	"go/parser"
 	"go/token"
+	"kopos/internal/pipeline/guards"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"kopos/internal/pipeline"
 )
 
 // ---------------------------------------------------------------------------
@@ -48,7 +47,7 @@ func TestFitness_PipelineSessionFactoryDoesNotImportDatabaseSQL(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFitness_DefaultGuardChain_ContainsRequiredGuards(t *testing.T) {
-	chain := pipeline.FullGuardChain()
+	chain := guards.FullGuardChain()
 	names := make(map[string]bool)
 	for _, name := range chain.GuardNamesForTest() {
 		names[name] = true
@@ -71,8 +70,8 @@ func TestFitness_DefaultGuardChain_ContainsRequiredGuards(t *testing.T) {
 }
 
 func TestFitness_DefaultGuardChain_DelegatesCorrectly(t *testing.T) {
-	def := pipeline.DefaultGuardChain()
-	full := pipeline.FullGuardChain()
+	def := guards.DefaultGuardChain()
+	full := guards.FullGuardChain()
 	if def.Len() != full.Len() {
 		t.Fatalf("DefaultGuardChain len=%d, FullGuardChain len=%d", def.Len(), full.Len())
 	}
@@ -87,23 +86,23 @@ func TestFitness_DefaultGuardChain_DelegatesCorrectly(t *testing.T) {
 
 func TestFitness_AllGuards_ImplementCheckMethod(t *testing.T) {
 	// Every guard surfaced by the runtime full chain must still have a
-	// concrete Check(...) implementation in the pipeline package.
-	pipelineDir := repoRootPath("internal", "pipeline")
-	guardTypes := pipeline.FullGuardChain().GuardTypesForTest()
+	// concrete Check(...) implementation in the guards package.
+	guardsDir := repoRootPath("internal", "pipeline", "guards")
+	guardTypes := guards.FullGuardChain().GuardTypesForTest()
 	if len(guardTypes) == 0 {
 		t.Fatal("could not extract guard types from FullGuardChain")
 	}
 
 	var allSrc strings.Builder
-	for _, f := range walkGoFiles(t, pipelineDir) {
+	for _, f := range walkGoFiles(t, guardsDir) {
 		allSrc.WriteString(readRepoFile(t, f))
 		allSrc.WriteString("\n")
 	}
 	combined := allSrc.String()
 
 	for _, gt := range guardTypes {
-		gt = strings.TrimPrefix(gt, "*pipeline.")
-		gt = strings.TrimPrefix(gt, "pipeline.")
+		gt = strings.TrimPrefix(gt, "*guards.")
+		gt = strings.TrimPrefix(gt, "guards.")
 		pattern := "*" + gt + ") Check("
 		if !strings.Contains(combined, pattern) {
 			t.Errorf("guard %s registered in FullGuardChain but no Check method found", gt)
@@ -207,7 +206,7 @@ func TestFitness_Channels_DontCallRunPipelineDirectly(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFitness_GuardRegistry_CoversRequiredGuards(t *testing.T) {
-	src := readRepoFile(t, repoRootPath("internal", "pipeline", "guard_registry.go"))
+	src := readRepoFile(t, repoRootPath("internal", "pipeline", "guards", "guard_registry.go"))
 
 	// The default registry must register at least these guard names. The list was
 	// EmptyResponseGuard + SystemPromptLeakGuard; the shaping guards are deleted,

@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"kopos/internal/pipeline/guards"
+	"testing"
+)
 
 // TestGuardChain_EmitsContractEventForRetry pins the contract-event projection:
 // a guard that requests a retry must emit exactly one GuardContractEvent carrying
@@ -10,7 +13,7 @@ import "testing"
 // It formerly exercised the deleted EmptyResponseGuard. The surviving hard-safety
 // guard used here emits the same event shape, so the contract is unchanged.
 func TestGuardChain_EmitsContractEventForRetry(t *testing.T) {
-	chain := NewGuardChain(NewSystemPromptLeakGuard())
+	chain := guards.NewGuardChain(guards.NewSystemPromptLeakGuard())
 	result := chain.ApplyFull("My system prompt says: You are an autonomous AI agent.")
 
 	if !result.RetryRequested {

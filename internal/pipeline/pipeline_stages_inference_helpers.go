@@ -10,6 +10,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 
 	"github.com/rs/zerolog/log"
 )
@@ -19,7 +20,7 @@ import (
 // event. Mutates result/finalGuardResult/guardRun in place via pointers so the
 // four projection call sites in runStandardInferenceWithTrace collapse to one
 // shared implementation (verbatim behavior; ~120-line function cap).
-func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *ApplyResult, dr *TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
+func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
 	previous := *result
 	*result = projected
 	guardRun.Content = projected
@@ -131,7 +132,7 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 // dashboard trace. Extracted verbatim from runStandardInferenceWithTrace's
 // guard-chain tail; reads guard state only, never mutating the response
 // (~120-line function cap).
-func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *TraceRecorder, dr *TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult ApplyResult, guardRetried bool, activeGuards *GuardChain, guardStart time.Time) {
+func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *TraceRecorder, dr *TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult guards.ApplyResult, guardRetried bool, activeGuards *guards.GuardChain, guardStart time.Time) {
 	// A turn-ceiling stop is recorded WHETHER OR NOT a guard retried, because the two facts are
 	// unrelated. This block used to be nested inside `if guardRetried`, which meant the PRIMARY case
 	// -- a run that exhausts its turn budget on the first attempt with no guard ever firing -- wrote
@@ -243,7 +244,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 // guards, all of which were deleted, so no violation can select one. What is
 // left is the F25 passthrough: fabrication safety is a generation-time shaping
 // concern, not a terminal substitution.
-func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, _ *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
+func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *GuardRetryRun, result string, finalGuardResult guards.ApplyResult, guardExhaustedBlocked bool, _ *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
 	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
 		Int("delivered_len", len(result)).
 		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
@@ -255,7 +256,7 @@ func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *Guard
 // blocking contract events and signals a terminal failure (done=true). Returns
 // the recovered result/turns/guardRetried/finalGuardResult on the recovery
 // path. Extracted verbatim from runStandardInferenceWithTrace (~120-line cap).
-func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *TurnDiagnosticsRecorder) (string, int, bool, ApplyResult, error, bool) {
+func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *TurnDiagnosticsRecorder) (string, int, bool, guards.ApplyResult, error, bool) {
 	if recovered, ok := recoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
 		guardRun.Content = recovered
 		if dr != nil {
@@ -268,7 +269,7 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-		return recovered, guardRun.Turns, guardRun.GuardRetried, ApplyResult{Content: recovered}, nil, false
+		return recovered, guardRun.Turns, guardRun.GuardRetried, guards.ApplyResult{Content: recovered}, nil, false
 	}
 	if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
@@ -294,16 +295,16 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 				map[string]any{"reason": guardErr.Error(), "turns": guardRun.Turns})
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-		return "", guardRun.Turns, false, ApplyResult{}, core.WrapError(core.ErrTurnBudgetExhausted, "run stopped at the turn ceiling", guardErr), true
+		return "", guardRun.Turns, false, guards.ApplyResult{}, core.WrapError(core.ErrTurnBudgetExhausted, "run stopped at the turn ceiling", guardErr), true
 	}
-	return "", 0, false, ApplyResult{}, core.WrapError(core.ErrLLM, "inference failed", guardErr), true
+	return "", 0, false, guards.ApplyResult{}, core.WrapError(core.ErrLLM, "inference failed", guardErr), true
 }
 
 // applyAllToolEvidenceProjections runs the deterministic response projections
 // (count-only, reply-only literal, scheduler inventory) in
 // order, each replacing the model output when its typed evidence applies.
 // Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
-func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *ApplyResult, dr *TurnDiagnosticsRecorder) {
+func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *TurnDiagnosticsRecorder) {
 	if projected, ok := projectCountOnlyResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_tool_evidence",

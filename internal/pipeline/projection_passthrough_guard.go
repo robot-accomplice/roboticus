@@ -4,6 +4,7 @@ package pipeline
 
 import (
 	"fmt"
+	"kopos/internal/pipeline/guards"
 	"strings"
 )
 
@@ -47,7 +48,7 @@ const projectionPassthroughMinLen = 40
 //
 // So this is applied once at each sink rather than inside each projector, and it holds for output
 // shapes nobody has enumerated - including ones no tool emits yet.
-func projectionIsRawToolOutput(projected string, ctx *GuardContext) bool {
+func projectionIsRawToolOutput(projected string, ctx *guards.GuardContext) bool {
 	candidate := strings.TrimSpace(projected)
 	if candidate == "" || ctx == nil {
 		return false

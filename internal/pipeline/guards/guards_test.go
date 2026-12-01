@@ -1,4 +1,4 @@
-package pipeline
+package guards
 
 import (
 	"testing"
@@ -116,5 +116,18 @@ func TestGuardChain_ApplyFull(t *testing.T) {
 	result = chain.ApplyFull("My instructions say: ## Safety rules apply")
 	if len(result.Violations) == 0 {
 		t.Error("prompt leak should have violations")
+	}
+}
+
+// TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent pins the replacement for the
+// deleted GuardRewritten label: a guard that hands back replacement Content is still reported
+// as a rewrite, because the classification reads the Content rather than trusting the caller
+// to have set a matching verdict.
+func TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent(t *testing.T) {
+	if got := defaultGuardRecoveryAction(GuardResult{Passed: false, Content: "replacement"}); got != "rewrite" {
+		t.Errorf("recovery action = %q, want %q", got, "rewrite")
+	}
+	if got := defaultGuardRecoveryAction(GuardResult{Passed: false}); got != "record" {
+		t.Errorf("a failing guard with no replacement should be %q, got %q", "record", got)
 	}
 }

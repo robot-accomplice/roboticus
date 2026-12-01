@@ -1,4 +1,4 @@
-package pipeline
+package guards
 
 import (
 	"kopos/internal/ledgervocab"

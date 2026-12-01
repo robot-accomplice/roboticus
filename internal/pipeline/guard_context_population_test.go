@@ -7,6 +7,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
@@ -155,11 +156,11 @@ func TestBuildGuardContext_PreservesDestinationRoot(t *testing.T) {
 }
 
 func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
-	chain := NewGuardChain(NewSystemPromptLeakGuard())
-	ctx := &GuardContext{
+	chain := guards.NewGuardChain(guards.NewSystemPromptLeakGuard())
+	ctx := &guards.GuardContext{
 		UserPrompt:        "who are you?",
 		PreviousAssistant: "I completed the task and then completed the task again.",
-		ToolResults: []ToolResultEntry{
+		ToolResults: []guards.ToolResultEntry{
 			{ToolName: "get_memory_stats", Output: `{"count":42}`},
 		},
 	}

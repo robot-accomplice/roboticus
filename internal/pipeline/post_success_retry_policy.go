@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 )
 
 // ExecutionProgress captures whether the current turn has already made
@@ -13,13 +14,13 @@ type ExecutionProgress struct {
 	SuccessfulArtifactWrites int
 }
 
-func executionProgressFromGuardContext(ctx *GuardContext) ExecutionProgress {
+func executionProgressFromGuardContext(ctx *guards.GuardContext) ExecutionProgress {
 	if ctx == nil {
 		return ExecutionProgress{}
 	}
 	var progress ExecutionProgress
 	for _, tr := range ctx.ToolResults {
-		if toolResultSignalsFailure(tr) {
+		if guards.ToolResultSignalsFailure(tr) {
 			continue
 		}
 		progress.SuccessfulToolResults++

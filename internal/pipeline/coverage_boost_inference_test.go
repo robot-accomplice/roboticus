@@ -9,6 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -19,33 +20,33 @@ import (
 func TestGuardOutcome_NoGuards(t *testing.T) {
 	pipe := &Pipeline{}
 	outcome := &Outcome{Content: "hello"}
-	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: guards.GuardSetFull}}, outcome)
 	if result.Content != "hello" {
 		t.Error("no guards should pass through")
 	}
 }
 
 func TestGuardOutcome_WithGuards(t *testing.T) {
-	pipe := &Pipeline{guards: DefaultGuardChain()}
+	pipe := &Pipeline{guards: guards.NewSource(guards.DefaultGuardChain())}
 	outcome := &Outcome{Content: "valid response"}
-	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: guards.GuardSetFull}}, outcome)
 	if result == nil {
 		t.Fatal("should return outcome")
 	}
 }
 
 func TestGuardOutcome_GuardSetNone(t *testing.T) {
-	pipe := &Pipeline{guards: DefaultGuardChain()}
+	pipe := &Pipeline{guards: guards.NewSource(guards.DefaultGuardChain())}
 	outcome := &Outcome{Content: "anything"}
-	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetNone}}, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: guards.GuardSetNone}}, outcome)
 	if result.Content != "anything" {
 		t.Error("GuardSetNone should pass through")
 	}
 }
 
 func TestGuardOutcome_NilOutcome(t *testing.T) {
-	pipe := &Pipeline{guards: DefaultGuardChain()}
-	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, nil)
+	pipe := &Pipeline{guards: guards.NewSource(guards.DefaultGuardChain())}
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: guards.GuardSetFull}}, nil)
 	if result != nil {
 		t.Error("nil outcome should return nil")
 	}
@@ -196,11 +197,11 @@ func TestRunStandardInference_WithGuards(t *testing.T) {
 	pipe := &Pipeline{
 		store:    store,
 		executor: &stubExec{response: "test response"},
-		guards:   DefaultGuardChain(),
+		guards:   guards.NewSource(guards.DefaultGuardChain()),
 		bgWorker: bgw,
 	}
 	sess := NewSession("s1", "a1", "Bot")
-	outcome, err := pipe.runStandardInference(context.Background(), Config{GuardSet: GuardSetFull}, sess, "m1", "t1")
+	outcome, err := pipe.runStandardInference(context.Background(), Config{GuardSet: guards.GuardSetFull}, sess, "m1", "t1")
 	if err != nil {
 		t.Fatalf("runStandardInference: %v", err)
 	}

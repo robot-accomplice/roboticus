@@ -2,6 +2,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"strings"
 )
 
@@ -10,7 +11,7 @@ import (
 // per-guard-name branch was removed with the behavioral guards it named
 // (task_deferral, execution_truth): only the four hard-safety guards remain, so
 // no violation can carry those names any more.
-func shouldDiscardRejectedAssistantForRetry(policy RetryPolicy, result ApplyResult, guardCtx *GuardContext) bool {
+func shouldDiscardRejectedAssistantForRetry(policy RetryPolicy, result guards.ApplyResult, guardCtx *guards.GuardContext) bool {
 	if !policy.PreserveChain {
 		return true
 	}
@@ -41,20 +42,20 @@ func retryInstructionForViolations(violations []string) string {
 	return "Please revise."
 }
 
-func applyGuardChainWithOptionalContext(guards *GuardChain, content string, guardCtx *GuardContext) ApplyResult {
-	if guards == nil || guards.Len() == 0 {
-		return ApplyResult{Content: content}
+func applyGuardChainWithOptionalContext(chain *guards.GuardChain, content string, guardCtx *guards.GuardContext) guards.ApplyResult {
+	if chain == nil || chain.Len() == 0 {
+		return guards.ApplyResult{Content: content}
 	}
 	if guardCtx != nil {
-		return guards.ApplyFullWithContext(content, guardCtx)
+		return chain.ApplyFullWithContext(content, guardCtx)
 	}
-	return guards.ApplyFull(content)
+	return chain.ApplyFull(content)
 }
 
 // evidenceProjectionContext clones a guard context for re-validating
 // framework-projected evidence content, so provenance-sensitive guards (the
 // raw-echo check) can distinguish projected evidence from model output.
-func evidenceProjectionContext(ctx *GuardContext) *GuardContext {
+func evidenceProjectionContext(ctx *guards.GuardContext) *guards.GuardContext {
 	if ctx == nil {
 		return nil
 	}

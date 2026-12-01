@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/guards"
 )
 
 // TestPresetBenchmark_NoDedup pins the fix for the parallel-exercise dedup
@@ -79,7 +80,7 @@ func TestPresetStreaming(t *testing.T) {
 	if cfg.NicknameRefinement {
 		t.Error("streaming preset should not have nickname refinement")
 	}
-	if cfg.GuardSet != GuardSetStream {
+	if cfg.GuardSet != guards.GuardSetStream {
 		t.Error("streaming preset should use stream guard set")
 	}
 }

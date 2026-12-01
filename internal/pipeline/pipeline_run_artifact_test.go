@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -140,7 +141,7 @@ func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	sess.AddUserMessage("Tell me what model handled this turn.")
 
 	outcome, err := pipe.runStandardInferenceWithTrace(context.Background(), Config{
-		GuardSet:     GuardSetNone,
+		GuardSet:     guards.GuardSetNone,
 		ChannelLabel: "test",
 	}, sess, "msg-routed-model", "turn-routed-model", tr)
 	if err != nil {
@@ -197,7 +198,7 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 		AllowedPaths: []string{repoRoot},
 	})
 	cfg := PresetAPI()
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 	first, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
 		Content: "Pause that topic and count markdown files recursively in " + docsRoot + ". Report the count and the tool-backed method.",
@@ -237,7 +238,7 @@ func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testi
 		ObsidianVault: vault,
 	})
 	cfg := PresetAPI()
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	_, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
@@ -262,7 +263,7 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 	pipe := New(PipelineDeps{
 		Store:         store,
 		Executor:      exec,
-		Guards:        DefaultGuardChain(),
+		Guards:        guards.DefaultGuardChain(),
 		BGWorker:      testutil.BGWorker(t, 4),
 		Workspace:     "/Users/operator/.kopos/workspace",
 		AllowedPaths:  []string{"/Users/operator/Desktop/My Vault"},
@@ -347,7 +348,7 @@ func TestPipeline_ShortFollowupExpansionDoesNotRewriteStoredUserMessage(t *testi
 	exec := &executionNoteCaptureExecutor{responses: []string{
 		"The next step is to inspect page HTML/body content for score elements. Please confirm if I should proceed.",
 		"I proceeded with the Metacritic score extraction.",
-	}, toolResultsBy: [][]ToolResultEntry{
+	}, toolResultsBy: [][]guards.ToolResultEntry{
 		nil,
 		{{ToolName: "ghola", Output: "Metacritic score extraction attempted from retrieved page body"}},
 	}}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -40,7 +41,7 @@ func (p *Pipeline) guardOutcome(pc *pipelineContext, outcome *Outcome) *Outcome 
 // and after plus which guards fired, so a guard-overwrite of a correct model
 // answer is provable from recorded state (the answer-fidelity defect class).
 // dr is nil-safe.
-func recordGuardContentRewrite(dr *TurnDiagnosticsRecorder, before string, res ApplyResult) {
+func recordGuardContentRewrite(dr *TurnDiagnosticsRecorder, before string, res guards.ApplyResult) {
 	if dr == nil {
 		return
 	}
@@ -57,12 +58,12 @@ func recordGuardContentRewrite(dr *TurnDiagnosticsRecorder, before string, res A
 }
 
 // buildGuardContext creates a GuardContext from the current session state.
-func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
+func (p *Pipeline) buildGuardContext(session *Session) *guards.GuardContext {
 	if session == nil {
 		return nil
 	}
 
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		AgentName:              session.AgentName,
 		DestinationRoot:        session.DestinationTargetRoot(),
 		InspectionRoots:        session.InspectionTargetRoots(),
@@ -72,8 +73,7 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		TurnLeansInspection:    session.TurnLeansInspection(),
 		TurnLeansLiveWeb:       session.TurnLeansLiveWeb(),
 	}
-	ctx.semanticScorer = p.classifiers.Guard
-	ctx.intentClassifier = p.classifiers.Intent
+	ctx.UseClassifiers(p.classifiers)
 
 	for _, def := range session.SelectedToolDefs() {
 		if name := strings.TrimSpace(def.Function.Name); name != "" {
@@ -241,7 +241,7 @@ func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context, tools []llm.ToolDe
 // messages were compacted away, or which is evaluated against a rebuilt message list, yields
 // zero results even though the tools ran. Recording both counts separates "no tool ran" from
 // "the tool ran and the guard could not see it" without further inference.
-func guardDecisionInputs(session *Session, gc *GuardContext) map[string]any {
+func guardDecisionInputs(session *Session, gc *guards.GuardContext) map[string]any {
 	out := map[string]any{}
 	if gc != nil {
 		names := make([]string, 0, len(gc.ToolResults))
@@ -270,7 +270,7 @@ func guardDecisionInputs(session *Session, gc *GuardContext) map[string]any {
 
 // withGuardDecisionInputs merges guardDecisionInputs into an event's details without letting a
 // diagnostic addition overwrite a field the event already reports.
-func withGuardDecisionInputs(details map[string]any, session *Session, gc *GuardContext) map[string]any {
+func withGuardDecisionInputs(details map[string]any, session *Session, gc *guards.GuardContext) map[string]any {
 	for k, v := range guardDecisionInputs(session, gc) {
 		if _, exists := details[k]; !exists {
 			details[k] = v

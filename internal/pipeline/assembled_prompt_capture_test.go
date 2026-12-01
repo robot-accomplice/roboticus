@@ -13,6 +13,7 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -53,14 +54,14 @@ func TestPipelineRun_PersistsRequestCountAndTokens(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	cfg := PresetAPI()
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.TaskOperatingState = "test"
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	outcome, err := pipe.Run(context.Background(), cfg, Input{
 		Content: "Why do Go closures capture variables?",

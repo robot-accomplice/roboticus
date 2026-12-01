@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"testing"
 )
 
@@ -89,24 +90,24 @@ func TestTraceRecorder_FinishWithActiveSpan(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestGuardRegistry_ChainNone(t *testing.T) {
-	r := NewDefaultGuardRegistry()
-	chain := r.Chain(GuardSetNone)
+	r := guards.NewDefaultGuardRegistry()
+	chain := r.Chain(guards.GuardSetNone)
 	if chain.Len() != 0 {
 		t.Errorf("GuardSetNone chain should be empty, got %d", chain.Len())
 	}
 }
 
 func TestGuardRegistry_ChainStream(t *testing.T) {
-	r := NewDefaultGuardRegistry()
-	chain := r.Chain(GuardSetStream)
+	r := guards.NewDefaultGuardRegistry()
+	chain := r.Chain(guards.GuardSetStream)
 	if chain.Len() == 0 {
 		t.Error("GuardSetStream chain should have guards")
 	}
 }
 
 func TestGuardRegistry_ChainUnknown(t *testing.T) {
-	r := NewDefaultGuardRegistry()
-	chain := r.Chain(GuardSetPreset(99))
+	r := guards.NewDefaultGuardRegistry()
+	chain := r.Chain(guards.GuardSetPreset(99))
 	if chain.Len() != 0 {
 		t.Errorf("unknown preset should return empty chain, got %d", chain.Len())
 	}
@@ -117,7 +118,7 @@ func TestGuardRegistry_ChainUnknown(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestConfigProtectionGuard_Name(t *testing.T) {
-	g := &ConfigProtectionGuard{}
+	g := &guards.ConfigProtectionGuard{}
 	if g.Name() != "config_protection" {
 		t.Errorf("Name() = %q", g.Name())
 	}
@@ -128,7 +129,7 @@ func TestConfigProtectionGuard_Name(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFinancialActionTruthGuard_Name(t *testing.T) {
-	g := &FinancialActionTruthGuard{}
+	g := &guards.FinancialActionTruthGuard{}
 	if g.Name() != "financial_action_truth" {
 		t.Errorf("Name() = %q", g.Name())
 	}
@@ -140,7 +141,7 @@ func TestFinancialActionTruthGuard_Name(t *testing.T) {
 
 func TestApplyFullWithContext_NilContextCoverage(t *testing.T) {
 	// Covers the basic guard path when ctx is nil (guards fall back to Check).
-	chain := NewGuardChain(NewSystemPromptLeakGuard())
+	chain := guards.NewGuardChain(guards.NewSystemPromptLeakGuard())
 	result := chain.ApplyFullWithContext("hello world", nil)
 	if result.Content != "hello world" {
 		t.Errorf("content should pass through, got %q", result.Content)

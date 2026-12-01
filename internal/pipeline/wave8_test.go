@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"testing"
 	"time"
 )
@@ -12,33 +13,20 @@ func TestGuardVerdict(t *testing.T) {
 	// verdict: weak_model_floor was the only guard that substituted its own prose for a
 	// model's answer, and it was removed. A guard that supplies replacement Content is
 	// classified from that Content by defaultGuardRecoveryAction, not from a label.
-	if GuardPass != 0 {
-		t.Errorf("GuardPass = %d, want 0", GuardPass)
+	if guards.GuardPass != 0 {
+		t.Errorf("GuardPass = %d, want 0", guards.GuardPass)
 	}
-	if GuardRetryRequested != 1 {
-		t.Errorf("GuardRetryRequested = %d, want 1", GuardRetryRequested)
+	if guards.GuardRetryRequested != 1 {
+		t.Errorf("GuardRetryRequested = %d, want 1", guards.GuardRetryRequested)
 	}
-	if GuardBlocked != 2 {
-		t.Errorf("GuardBlocked = %d, want 2", GuardBlocked)
+	if guards.GuardBlocked != 2 {
+		t.Errorf("GuardBlocked = %d, want 2", guards.GuardBlocked)
 	}
 
 	// Verify GuardResult can carry a verdict.
-	result := GuardResult{Passed: false, Verdict: GuardBlocked, Content: ""}
-	if result.Verdict != GuardBlocked {
+	result := guards.GuardResult{Passed: false, Verdict: guards.GuardBlocked, Content: ""}
+	if result.Verdict != guards.GuardBlocked {
 		t.Error("GuardResult should carry verdict")
-	}
-}
-
-// TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent pins the replacement for the
-// deleted GuardRewritten label: a guard that hands back replacement Content is still reported
-// as a rewrite, because the classification reads the Content rather than trusting the caller
-// to have set a matching verdict.
-func TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent(t *testing.T) {
-	if got := defaultGuardRecoveryAction(GuardResult{Passed: false, Content: "replacement"}); got != "rewrite" {
-		t.Errorf("recovery action = %q, want %q", got, "rewrite")
-	}
-	if got := defaultGuardRecoveryAction(GuardResult{Passed: false}); got != "record" {
-		t.Errorf("a failing guard with no replacement should be %q, got %q", "record", got)
 	}
 }
 
@@ -62,24 +50,10 @@ func TestRetryDirectives(t *testing.T) {
 	}
 }
 
-func TestRetryWithGuardsResume(t *testing.T) {
-	chain := NewGuardChain(
-		NewSystemPromptLeakGuard(),
-	)
-	result := retryWithGuardsResume(chain, "hello world", nil, 1)
-	if !result.RetryRequested {
-		// Should pass since "hello world" is fine for the leak guard.
-		_ = result // SA9003: intentionally empty — documenting expected non-retry
-	}
-	if len(result.Violations) > 0 {
-		t.Errorf("expected no violations, got %v", result.Violations)
-	}
-}
-
 func TestActionVerificationGuard_SuccessClaimOnFailure(t *testing.T) {
-	g := &ActionVerificationGuard{}
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{
+	g := &guards.ActionVerificationGuard{}
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{
 			{ToolName: "wallet_transfer", Output: "error: insufficient funds", CallFailed: true},
 		},
 	}
@@ -93,9 +67,9 @@ func TestActionVerificationGuard_SuccessClaimOnFailure(t *testing.T) {
 }
 
 func TestActionVerificationGuard_NoFinancialTools(t *testing.T) {
-	g := &ActionVerificationGuard{}
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{
+	g := &guards.ActionVerificationGuard{}
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{
 			{ToolName: "web_search", Output: "results"},
 		},
 	}
@@ -309,35 +283,6 @@ func TestFlightRecorderRecordNewSteps(t *testing.T) {
 	rt.Finish()
 	if len(rt.Steps) != 2 {
 		t.Errorf("expected 2 steps, got %d", len(rt.Steps))
-	}
-}
-
-// --- #71 Guard Pre-computation Tests ---
-
-func TestPrecomputeGuardScores(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "who are you?",
-		PreviousAssistant: "I am an AI assistant.",
-	}
-	precomputeGuardScores(ctx, "I am Claude, a large language model.")
-
-	// Should have auto-classified intents.
-	if len(ctx.Intents) == 0 {
-		t.Error("intents should be populated")
-	}
-
-	// Should have semantic scores.
-	if ctx.SemanticScores == nil {
-		t.Fatal("SemanticScores should be initialized")
-	}
-	if _, ok := ctx.SemanticScores["identity_claim"]; !ok {
-		t.Error("identity_claim score should be set")
-	}
-	if ctx.SemanticScores["identity_claim"] != 1.0 {
-		t.Errorf("identity_claim should be 1.0 for 'i am claude', got %f", ctx.SemanticScores["identity_claim"])
-	}
-	if _, ok := ctx.SemanticScores["prev_overlap"]; !ok {
-		t.Error("prev_overlap score should be set")
 	}
 }
 

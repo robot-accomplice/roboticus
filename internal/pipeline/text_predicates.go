@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/textutil"
 
 	agenttools "kopos/internal/agent/tools"
@@ -206,7 +207,7 @@ func returnToPriorTopicPrompt(prompt string) bool {
 }
 
 // Lifted verbatim from guards_behavioral_deferral_evidence.go (deleted with the guards/verifier).
-func requestedActionClass(ctx *GuardContext) agenttools.OperationClass {
+func requestedActionClass(ctx *guards.GuardContext) agenttools.OperationClass {
 	classes := requestedActionClasses(ctx)
 	if len(classes) > 0 {
 		return classes[0]
@@ -215,7 +216,7 @@ func requestedActionClass(ctx *GuardContext) agenttools.OperationClass {
 }
 
 // Lifted verbatim from guards_behavioral_deferral_evidence.go (deleted with the guards/verifier).
-func requestedActionClasses(ctx *GuardContext) []agenttools.OperationClass {
+func requestedActionClasses(ctx *guards.GuardContext) []agenttools.OperationClass {
 	if ctx == nil {
 		return nil
 	}
@@ -290,7 +291,7 @@ func looksLikeCronInventoryIdentifier(identifier string) bool {
 }
 
 // Lifted verbatim from guards_truthfulness_webread.go (deleted with the guards/verifier).
-func currentInfoWebReadValueGroundingRequired(ctx *GuardContext) bool {
+func currentInfoWebReadValueGroundingRequired(ctx *guards.GuardContext) bool {
 	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationWebRead {
 		return false
 	}

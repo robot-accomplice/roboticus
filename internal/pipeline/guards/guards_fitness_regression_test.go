@@ -1,5 +1,5 @@
 // Code organization: test file split from guards_fitness_test.go by responsibility (~500-line cap).
-package pipeline
+package guards
 
 import (
 	"strings"
