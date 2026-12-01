@@ -2669,7 +2669,20 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
         elif event_type in APPROVAL_DECISION_EVENTS:
             approval_wait_total += duration
     total = int(summary.get("total_ms") or 0)
-    overhead = max(0, total - model_total - tool_total - approval_wait_total)
+    # KOP-209: the engine persists a reconciled split (total = inference + tool + framework stage
+    # + residual). Use it when present, so time no event measured is reported as residual instead
+    # of being called framework latency. Rows written before migration 200 carry zeros there and
+    # keep the derived split below.
+    residual = None
+    if "residual_ms" in summary and any(int(summary.get(k) or 0) for k in ("tool_ms", "framework_stage_ms", "residual_ms")):
+        model_total = int(summary.get("total_inference_ms") or model_total)
+        tool_total = int(summary.get("tool_ms") or 0)
+        residual = int(summary.get("residual_ms") or 0)
+        # Approval decision milestones are framework-stage events; their gap is split out as
+        # before so a person's wait is not counted as framework cost.
+        overhead = max(0, int(summary.get("framework_stage_ms") or 0) - approval_wait_total)
+    else:
+        overhead = max(0, total - model_total - tool_total - approval_wait_total)
     contributor = "model_attempts"
     if tool_total > model_total and tool_total >= overhead:
         contributor = "tool_execution"
@@ -2690,6 +2703,8 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
         "tool_latency_ms": tool_total,
         "approval_wait_ms": approval_wait_total,
         "framework_latency_ms": overhead,
+        # None when the row predates reconciliation; otherwise signed, unmeasured time.
+        "residual_ms": residual,
         # Backward-compatible diagnostic keys retained for existing tooling.
         "total_ms": total,
         "model_attempt_total_ms": model_total,

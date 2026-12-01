@@ -123,6 +123,20 @@ bd_tool = mod.latency_breakdown_from_diagnostics({"total_ms": 5000}, [
 check("tool execution is deducted from the framework's bill",
       bd_tool["tool_latency_ms"] == 1500 and bd_tool["framework_latency_ms"] == 3500)
 
+# KOP-209: with the engine's reconciled split present, unmeasured time is RESIDUAL, not framework.
+# A 60s turn: 40s model, 5s tool, 3s of framework stages, 12s nothing measured (a lost tool
+# duration, say). The derived split would call 15s framework; the reconciled one says 3s and 12s.
+bd_rec = mod.latency_breakdown_from_diagnostics(
+    {"total_ms": 60000, "total_inference_ms": 40000, "tool_ms": 5000,
+     "framework_stage_ms": 3000, "residual_ms": 12000},
+    [{"event_type": "model_attempt_finished", "duration_ms": 40000, "details": {"latency_ms": 40000}}])
+check("reconciled rows report framework stage time, not total minus the rest",
+      bd_rec["framework_latency_ms"] == 3000 and bd_rec["tool_latency_ms"] == 5000)
+check("and the unmeasured time is surfaced as residual",
+      bd_rec["residual_ms"] == 12000)
+check("a pre-migration row has no residual rather than a fake zero",
+      mod.latency_breakdown_from_diagnostics({"total_ms": 5000}, [])["residual_ms"] is None)
+
 if _failures:
     print(f"\n{len(_failures)} check(s) failed")
     sys.exit(1)
