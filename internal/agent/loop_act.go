@@ -239,6 +239,6 @@ func (l *Loop) consentConfirmedForCall(execToolName, execArgs string) bool {
 	if l.approvals == nil || !l.approvals.Enabled() {
 		return false
 	}
-	classification, _ := l.approvals.ClassifyCall(execToolName, execArgs)
+	classification, _ := l.approvals.ClassifyCall(execToolName, execArgs, l.registeredTool(execToolName))
 	return classification == policy.ToolGated
 }

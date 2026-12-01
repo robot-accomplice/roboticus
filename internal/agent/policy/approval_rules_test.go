@@ -44,7 +44,7 @@ func TestClassifyCall_ExternalRecipientAsksInternalPasses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, rule := m.ClassifyCall("send_email", tc.input)
+			got, rule := m.ClassifyCall("send_email", tc.input, nil)
 			if got != tc.want {
 				t.Errorf("classification = %v, want %v", got, tc.want)
 			}
@@ -99,7 +99,7 @@ func TestClassifyCall_PrecedenceIsByStrengthNotFileOrder(t *testing.T) {
 
 	for _, order := range [][]ApprovalRule{{ask, allow}, {allow, ask}} {
 		m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: order})
-		got, rule := m.ClassifyCall("send_email", input)
+		got, rule := m.ClassifyCall("send_email", input, nil)
 		// A narrow allow does NOT carve an exception out of a broad ask. Gating is the
 		// recoverable error, so ask wins.
 		if got != ToolGated || rule != "ask ext" {
@@ -108,7 +108,7 @@ func TestClassifyCall_PrecedenceIsByStrengthNotFileOrder(t *testing.T) {
 	}
 	for _, order := range [][]ApprovalRule{{ask, deny}, {deny, ask}} {
 		m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: order})
-		got, rule := m.ClassifyCall("send_email", denied)
+		got, rule := m.ClassifyCall("send_email", denied, nil)
 		if got != ToolBlocked || rule != "deny press" {
 			t.Errorf("ask vs deny (first=%s) = %v/%q, want blocked/\"deny press\"", order[0].Name, got, rule)
 		}
@@ -127,7 +127,7 @@ func TestClassifyCall_InvalidPatternGatesTheTool(t *testing.T) {
 		Name: "broken", Tool: "send_email", Field: "to", Pattern: "([unclosed", Action: ApprovalActionAllow,
 	}}})
 
-	got, rule := m.ClassifyCall("send_email", `{"to":"anyone@corp.internal"}`)
+	got, rule := m.ClassifyCall("send_email", `{"to":"anyone@corp.internal"}`, nil)
 	if got != ToolGated {
 		t.Errorf("uncompilable allow rule = %v, want gated", got)
 	}
@@ -135,7 +135,7 @@ func TestClassifyCall_InvalidPatternGatesTheTool(t *testing.T) {
 		t.Errorf("rule name = %q, want it to say why it gated", rule)
 	}
 	// It gates its own tool only. A broken rule must not take the whole agent down with it.
-	if other, _ := m.ClassifyCall("bash", `{"command":"ls"}`); other != ToolSafe {
+	if other, _ := m.ClassifyCall("bash", `{"command":"ls"}`, nil); other != ToolSafe {
 		t.Errorf("unrelated tool = %v, want safe", other)
 	}
 }
@@ -151,7 +151,7 @@ func TestClassifyCall_BlockedToolsBeatsAllow(t *testing.T) {
 			Name: "allow all", Tool: "send_email", Field: "to", Pattern: ".", Action: ApprovalActionAllow,
 		}},
 	})
-	got, rule := m.ClassifyCall("send_email", `{"to":"zack@corp.internal"}`)
+	got, rule := m.ClassifyCall("send_email", `{"to":"zack@corp.internal"}`, nil)
 	if got != ToolBlocked {
 		t.Errorf("blocked tool with an allow rule = %v, want blocked", got)
 	}
@@ -171,11 +171,11 @@ func TestClassifyCall_AllowLiftsAGatedTool(t *testing.T) {
 			Name: "internal is fine", Tool: "send_email", Field: "to", Pattern: `@corp\.internal$`, Action: ApprovalActionAllow,
 		}},
 	})
-	if got, rule := m.ClassifyCall("send_email", `{"to":"zack@corp.internal"}`); got != ToolSafe || rule != "internal is fine" {
+	if got, rule := m.ClassifyCall("send_email", `{"to":"zack@corp.internal"}`, nil); got != ToolSafe || rule != "internal is fine" {
 		t.Errorf("internal recipient = %v/%q, want safe/\"internal is fine\"", got, rule)
 	}
 	// No rule matches, so the name list still decides.
-	if got, rule := m.ClassifyCall("send_email", `{"to":"zack@example.com"}`); got != ToolGated || rule != "" {
+	if got, rule := m.ClassifyCall("send_email", `{"to":"zack@example.com"}`, nil); got != ToolGated || rule != "" {
 		t.Errorf("unmatched call = %v/%q, want gated by the name list with no rule name", got, rule)
 	}
 }
@@ -187,7 +187,7 @@ func TestClassifyCall_UnparseableArgumentsDoNotSkipTheRules(t *testing.T) {
 	m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: []ApprovalRule{{
 		Name: "broken", Tool: "send_email", Field: "to", Pattern: "([unclosed", Action: ApprovalActionAsk,
 	}}})
-	if got, _ := m.ClassifyCall("send_email", "not json at all"); got != ToolGated {
+	if got, _ := m.ClassifyCall("send_email", "not json at all", nil); got != ToolGated {
 		t.Errorf("unparseable arguments = %v, want gated", got)
 	}
 }
@@ -208,14 +208,14 @@ func TestClassifyCall_FieldLookupFollowsEncodingJSON(t *testing.T) {
 		`{"TO":["zack@example.com"]}`,
 		`{"tO":"zack@example.com"}`,
 	} {
-		if got, rule := m.ClassifyCall("send_email", args); got != ToolGated || rule != "external recipient" {
+		if got, rule := m.ClassifyCall("send_email", args, nil); got != ToolGated || rule != "external recipient" {
 			t.Errorf("%s = %v/%q, want gated by \"external recipient\"", args, got, rule)
 		}
 	}
 
 	// A different field is still a different field. Case folding must not turn the rule into a
 	// rule about every argument.
-	if got, _ := m.ClassifyCall("send_email", `{"subject":"zack@example.com"}`); got != ToolSafe {
+	if got, _ := m.ClassifyCall("send_email", `{"subject":"zack@example.com"}`, nil); got != ToolSafe {
 		t.Errorf("unrelated field = %v, want safe: the rule is about \"to\"", got)
 	}
 }
@@ -236,15 +236,15 @@ func TestClassifyCall_AllowRequiresEveryRecipientToMatch(t *testing.T) {
 		}},
 	})
 
-	if got, _ := m.ClassifyCall("send_email", `{"to":["a@corp.internal","b@corp.internal"]}`); got != ToolSafe {
+	if got, _ := m.ClassifyCall("send_email", `{"to":["a@corp.internal","b@corp.internal"]}`, nil); got != ToolSafe {
 		t.Errorf("all internal = %v, want safe", got)
 	}
-	if got, _ := m.ClassifyCall("send_email", `{"to":["a@corp.internal","b@example.com"]}`); got != ToolGated {
+	if got, _ := m.ClassifyCall("send_email", `{"to":["a@corp.internal","b@example.com"]}`, nil); got != ToolGated {
 		t.Errorf("mixed recipients = %v, want gated: one external address makes the message external", got)
 	}
 	// An empty list satisfies "every element" vacuously, which would make an empty field a way to
 	// lift any gate. It must not match.
-	if got, _ := m.ClassifyCall("send_email", `{"to":[]}`); got != ToolGated {
+	if got, _ := m.ClassifyCall("send_email", `{"to":[]}`, nil); got != ToolGated {
 		t.Errorf("empty list = %v, want gated: no recipient was checked against the pattern", got)
 	}
 }
@@ -261,12 +261,12 @@ func TestClassifyCall_UnreadableArgumentsFailClosed(t *testing.T) {
 		`not json at all`,
 		`["a list, not an object"]`,
 	} {
-		if got, rule := ask.ClassifyCall("send_email", args); got != ToolGated || rule != "external recipient" {
+		if got, rule := ask.ClassifyCall("send_email", args, nil); got != ToolGated || rule != "external recipient" {
 			t.Errorf("ask rule with args %q = %v/%q, want gated", args, got, rule)
 		}
 	}
 	// A field holding a shape the matcher cannot read is the same case.
-	if got, _ := ask.ClassifyCall("send_email", `{"to":{"address":"zack@example.com"}}`); got != ToolGated {
+	if got, _ := ask.ClassifyCall("send_email", `{"to":{"address":"zack@example.com"}}`, nil); got != ToolGated {
 		t.Errorf("unreadable field value = %v, want gated", got)
 	}
 
@@ -277,7 +277,7 @@ func TestClassifyCall_UnreadableArgumentsFailClosed(t *testing.T) {
 			Name: "internal is fine", Tool: "send_email", Field: "to", Pattern: `@corp\.internal$`, Action: ApprovalActionAllow,
 		}},
 	})
-	if got, _ := allow.ClassifyCall("send_email", `not json at all`); got != ToolGated {
+	if got, _ := allow.ClassifyCall("send_email", `not json at all`, nil); got != ToolGated {
 		t.Errorf("allow rule with unreadable args = %v, want gated by the name list", got)
 	}
 }
@@ -298,7 +298,7 @@ func TestClassifyCall_CaseCollidingKeysAreAllTested(t *testing.T) {
 		`{"to":"safe@corp.internal","To":"zack@example.com"}`,
 		`{"To":"zack@example.com","to":"safe@corp.internal"}`,
 	} {
-		got, rule := m.ClassifyCall("send_email", args)
+		got, rule := m.ClassifyCall("send_email", args, nil)
 		if got != ToolGated || rule != "external recipient" {
 			t.Errorf("args %s = %v/%q, want gated by %q: the tool may read either key",
 				args, got, rule, "external recipient")
@@ -316,7 +316,7 @@ func TestClassifyCall_CaseCollidingKeysAreAllTested(t *testing.T) {
 	}
 	a := NewApprovalManager(allow)
 	args := `{"to":"safe@corp.internal","To":"zack@example.com"}`
-	if got, _ := a.ClassifyCall("send_email", args); got != ToolGated {
+	if got, _ := a.ClassifyCall("send_email", args, nil); got != ToolGated {
 		t.Errorf("allow rule on %s = %v, want gated: one case-variant carries an external address", args, got)
 	}
 }

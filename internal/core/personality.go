@@ -47,14 +47,7 @@ type OsVoice struct {
 
 // FirmwareConfig represents guardrails and rules (FIRMWARE.toml).
 type FirmwareConfig struct {
-	Approvals FirmwareApprovals `json:"approvals" toml:"approvals" mapstructure:"approvals"`
-	Rules     []FirmwareRule    `json:"rules" toml:"rules" mapstructure:"rules"`
-}
-
-// FirmwareApprovals holds approval thresholds.
-type FirmwareApprovals struct {
-	SpendingThreshold   float64 `json:"spending_threshold" toml:"spending_threshold" mapstructure:"spending_threshold"`
-	RequireConfirmation string  `json:"require_confirmation" toml:"require_confirmation" mapstructure:"require_confirmation"`
+	Rules []FirmwareRule `json:"rules" toml:"rules" mapstructure:"rules"`
 }
 
 // FirmwareRule is a single guardrail rule.
@@ -131,10 +124,6 @@ func DefaultOsConfig() OsConfig {
 // DefaultFirmwareConfig returns default guardrails.
 func DefaultFirmwareConfig() FirmwareConfig {
 	return FirmwareConfig{
-		Approvals: FirmwareApprovals{
-			SpendingThreshold:   50.0,
-			RequireConfirmation: "risky",
-		},
 		Rules: []FirmwareRule{
 			{RuleType: "must", Rule: "Preserve user trust by grounding answers in available evidence."},
 			{RuleType: "must", Rule: "Continue actionable multi-step work without requiring confirmation for each obvious next step unless risk, ambiguity, or policy requires it."},

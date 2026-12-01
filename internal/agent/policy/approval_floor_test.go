@@ -49,7 +49,7 @@ func TestClassifyCall_HardlineBeatsAnAllowRuleThatNamesIt(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, rule := m.ClassifyCall(tc.tool, tc.input)
+			got, rule := m.ClassifyCall(tc.tool, tc.input, nil)
 			if got != ToolBlocked {
 				t.Fatalf("classification = %v, want ToolBlocked: an allow rule lifted a hardline target", got)
 			}
@@ -65,7 +65,7 @@ func TestClassifyCall_HardlineBeatsAnAllowRuleThatNamesIt(t *testing.T) {
 // a stronger control than blocked_tools, so it must hold in the same configurations.
 func TestClassifyCall_HardlineHoldsWithApprovalsOff(t *testing.T) {
 	m := NewApprovalManager(ApprovalsConfig{})
-	if got, rule := m.ClassifyCall("bash", `{"command":"rm -rf /"}`); got != ToolBlocked {
+	if got, rule := m.ClassifyCall("bash", `{"command":"rm -rf /"}`, nil); got != ToolBlocked {
 		t.Fatalf("classification = %v (rule %q), want ToolBlocked with no config at all", got, rule)
 	}
 }
@@ -142,7 +142,7 @@ func TestClassifyCall_HardlineCannotBeHiddenFromTheMatcher(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, rule := m.ClassifyCall(tc.tool, tc.input)
+			got, rule := m.ClassifyCall(tc.tool, tc.input, nil)
 			if got != ToolBlocked || !strings.HasPrefix(rule, HardlineRulePrefix) {
 				t.Fatalf("classification = %v, rule %q: the floor was bypassed", got, rule)
 			}
@@ -156,7 +156,7 @@ func TestClassifyCall_HardlineCannotBeHiddenFromTheMatcher(t *testing.T) {
 func TestClassifyCall_HardlineUnreadableArgumentsFailClosed(t *testing.T) {
 	m := NewApprovalManager(allowEverything("bash"))
 	for _, input := range []string{`{"command":"rm -rf /"`, `not json`, ``} {
-		got, rule := m.ClassifyCall("bash", input)
+		got, rule := m.ClassifyCall("bash", input, nil)
 		if got != ToolBlocked || !strings.HasPrefix(rule, HardlineRulePrefix) {
 			t.Errorf("input %q: classification = %v, rule %q, want a hardline block", input, got, rule)
 		}
@@ -188,7 +188,7 @@ func TestClassifyCall_HardlineLeavesOrdinaryCallsAlone(t *testing.T) {
 		{"send_email", `{"to":"a@corp.internal","body":"rm -rf /"}`},
 	}
 	for _, tc := range cases {
-		got, rule := m.ClassifyCall(tc.tool, tc.input)
+		got, rule := m.ClassifyCall(tc.tool, tc.input, nil)
 		if got == ToolBlocked {
 			t.Errorf("%s %s: blocked by %q, want the operator's rules to decide", tc.tool, tc.input, rule)
 		}
@@ -201,7 +201,7 @@ func TestClassifyCall_HardlineBeatsAnAskRule(t *testing.T) {
 	m := NewApprovalManager(ApprovalsConfig{Enabled: true, Rules: []ApprovalRule{{
 		Name: "ask for shell", Tool: "bash", Field: "command", Pattern: ".", Action: ApprovalActionAsk,
 	}}})
-	got, rule := m.ClassifyCall("bash", `{"command":"rm -rf /"}`)
+	got, rule := m.ClassifyCall("bash", `{"command":"rm -rf /"}`, nil)
 	if got != ToolBlocked || !strings.HasPrefix(rule, HardlineRulePrefix) {
 		t.Fatalf("classification = %v, rule %q: a hardline target reached the approval queue", got, rule)
 	}

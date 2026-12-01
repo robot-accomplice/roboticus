@@ -57,7 +57,7 @@ func (a *skillAdapter) checkChainStep(sess *session.Session, tool agenttools.Too
 	if a.approvals == nil {
 		return nil, ""
 	}
-	classification, matchedRule := a.approvals.ClassifyCall(tool.Name(), params)
+	classification, matchedRule := a.approvals.ClassifyCall(tool.Name(), params, tool)
 	switch classification {
 	case policy.ToolBlocked:
 		return &policy.DecisionResult{

@@ -26,6 +26,12 @@ type ApprovalsConfig struct {
 	// every operator decide. A decision from an operator outside the list is refused and recorded,
 	// and the request stays pending.
 	Approvers []string `json:"approvers,omitempty" toml:"approvers" mapstructure:"approvers"`
+	// SpendThreshold is in dollars. A call to a tool that declares a spend asks for approval when
+	// the spend is above it. A spend the tool cannot read also asks. 0 (the default) turns it off.
+	SpendThreshold float64 `json:"spend_threshold,omitempty" toml:"spend_threshold" mapstructure:"spend_threshold"`
+	// RequireConfirmation asks for approval by the tool's declared risk: "never" (the default),
+	// "caution" (caution and dangerous tools), "dangerous" (dangerous tools) or "always".
+	RequireConfirmation string `json:"require_confirmation,omitempty" toml:"require_confirmation" mapstructure:"require_confirmation"`
 }
 
 // ApprovalRule is one argument-aware approval decision. See ApprovalsConfig.Rules.
@@ -56,6 +62,24 @@ const (
 	ApprovalActionDeny  = "deny"
 )
 
+// The values of approvals.require_confirmation. Empty means ConfirmNever.
+const (
+	ConfirmNever     = "never"
+	ConfirmCaution   = "caution"
+	ConfirmDangerous = "dangerous"
+	ConfirmAlways    = "always"
+)
+
+// ValidConfirmationLevel reports whether s is a value approvals.require_confirmation accepts.
+// Empty is valid and means ConfirmNever.
+func ValidConfirmationLevel(s string) bool {
+	switch s {
+	case "", ConfirmNever, ConfirmCaution, ConfirmDangerous, ConfirmAlways:
+		return true
+	}
+	return false
+}
+
 // validateApprovalRules refuses a malformed approval rule at startup.
 //
 // The daemon fails to start rather than dropping the rule, because a dropped rule is silent and
@@ -67,6 +91,13 @@ const (
 // It also refuses a blank approvals.approvers entry. The manager compares operator ids exactly, so a
 // blank entry would admit a decision that names no operator.
 func (c *Config) validateApprovalRules() error {
+	if c.Approvals.SpendThreshold < 0 {
+		return fmt.Errorf("%w: approvals.spend_threshold must be 0 or more, got %v", ErrConfig, c.Approvals.SpendThreshold)
+	}
+	if !ValidConfirmationLevel(c.Approvals.RequireConfirmation) {
+		return fmt.Errorf("%w: approvals.require_confirmation must be %q, %q, %q or %q, got %q", ErrConfig,
+			ConfirmNever, ConfirmCaution, ConfirmDangerous, ConfirmAlways, c.Approvals.RequireConfirmation)
+	}
 	for i, approver := range c.Approvals.Approvers {
 		if strings.TrimSpace(approver) == "" {
 			return fmt.Errorf("%w: approvals.approvers[%d] is blank", ErrConfig, i)
