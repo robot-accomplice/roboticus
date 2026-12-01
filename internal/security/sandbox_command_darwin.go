@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -52,8 +53,13 @@ func seatbeltProfile(roots, protected []string) string {
 		fmt.Fprintf(&b, "(deny file-write-unlink (literal %s))\n", sbplString(r))
 	}
 	// The protected denies come last so that no root allow re-opens them. They name the resolved
-	// path; a hard link made to the file is a new name, so link creation is denied too.
+	// path; a hard link made to the file is a new name, so link creation is denied too. A rename of
+	// any parent directory would also give the file a new path, so every parent refuses a rename
+	// or a removal. (Landlock gives those parents list-only access, so Linux needs no rule.)
 	for _, p := range protected {
+		for dir := filepath.Dir(p); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+			fmt.Fprintf(&b, "(deny file-write-unlink (literal %s))\n", sbplString(dir))
+		}
 		fmt.Fprintf(&b, "(deny file-read* file-write* file-link (literal %s))\n", sbplString(p))
 	}
 	return b.String()

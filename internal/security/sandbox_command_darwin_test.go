@@ -196,3 +196,34 @@ func TestConfineCommand_DarwinDeniesWriteOfProtectedFileInsideRoot(t *testing.T)
 		t.Errorf("a protected file inside a writable root was overwritten: %q", b)
 	}
 }
+
+// Seatbelt matches the protected deny by path. If a confined command can rename a directory
+// above the protected file, the file gets a new path that no rule names, and the command reads it
+// there. Landlock gives those directories list-only access; on macOS every parent directory must
+// refuse a rename. Ordinary work inside those directories must still succeed.
+func TestConfineCommand_DarwinDeniesRenameOfProtectedFileParents(t *testing.T) {
+	ws, _, _, _ := protectedHome(t)
+	dir := filepath.Join(ws, "a", "b")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(dir, "keystore.enc")
+	if err := os.WriteFile(secret, []byte("SECRET-moved"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runConfinedProtected(t, []string{ws}, []string{secret},
+		"cd '"+ws+"' && touch a/new a/b/new && echo created")
+	if err != nil || !strings.Contains(out, "created") {
+		t.Errorf("a file beside the protected file must stay creatable: %v\n%s", err, out)
+	}
+	for _, script := range []string{
+		"mv a/b a/c; cat a/c/keystore.enc",
+		"mv a z; cat z/b/keystore.enc",
+		"mkdir n; mv a n/; cat n/a/b/keystore.enc",
+	} {
+		out, _ = runConfinedProtected(t, []string{ws}, []string{secret}, "cd '"+ws+"' && "+script)
+		if strings.Contains(out, "SECRET-") {
+			t.Errorf("%q exposed the protected file:\n%s", script, out)
+		}
+	}
+}
