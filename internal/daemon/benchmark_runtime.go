@@ -399,6 +399,8 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			browserActuation:         browserActuationLabel(cfg.Browser),
 			bashUnconfined:           bashUnconfined(cfg.Sandbox),
 			bashExtraWritableRoots:   cfg.Sandbox.AllowedPaths,
+			bashEnvPassthrough:       cfg.Sandbox.EnvPassthrough,
+			protectedPaths:           cfg.ProtectedPaths(),
 			toolRecorder:             &toolCallRecorderAdapter{store: p.store},
 			skillNames:               p.skillInv.Names,
 		},

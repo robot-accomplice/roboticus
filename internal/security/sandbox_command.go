@@ -52,3 +52,34 @@ func resolveWritableRoots(roots []string) ([]string, error) {
 	}
 	return out, nil
 }
+
+// resolveProtectedPaths returns the protected paths absolute and resolved, duplicates removed.
+// A protected file may not exist yet (a WAL file appears with the first write), so only its
+// parent is resolved when the file itself is absent. A path whose parent does not exist is kept
+// as given: nothing can be read there now, and the rule costs nothing.
+func resolveProtectedPaths(paths []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			if dir, derr := filepath.EvalSymlinks(filepath.Dir(abs)); derr == nil {
+				real = filepath.Join(dir, filepath.Base(abs))
+			} else {
+				real = abs
+			}
+		}
+		if !seen[real] {
+			seen[real] = true
+			out = append(out, real)
+		}
+	}
+	return out
+}

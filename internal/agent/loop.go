@@ -102,6 +102,10 @@ type LoopConfig struct {
 	// tools.Context. The zero value is the confined default.
 	BashUnconfined         bool
 	BashExtraWritableRoots []string
+	// BashEnvPassthrough and ProtectedPaths are sandbox.env_passthrough and Config.ProtectedPaths,
+	// passed into each turn's ToolContext (KOP-313).
+	BashEnvPassthrough []string
+	ProtectedPaths     []string
 
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes

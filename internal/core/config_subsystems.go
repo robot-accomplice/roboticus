@@ -100,7 +100,8 @@ type SkillsConfig struct {
 	ScriptMaxOutputBytes int `json:"script_max_output_bytes" toml:"script_max_output_bytes" mapstructure:"script_max_output_bytes"`
 	// AllowedInterpreters is allowed script interpreters (WIRED).
 	AllowedInterpreters []string `json:"allowed_interpreters" toml:"allowed_interpreters" mapstructure:"allowed_interpreters"`
-	// SandboxEnv is sandbox script environment.
+	// SandboxEnv has no effect since KOP-313: every script gets the child env allowlist plus
+	// sandbox.env_passthrough. It stays so existing configs load.
 	SandboxEnv bool `json:"sandbox_env" toml:"sandbox_env" mapstructure:"sandbox_env"`
 	// HotReload is hot-reload skills.
 	HotReload bool `json:"hot_reload" toml:"hot_reload" mapstructure:"hot_reload"`

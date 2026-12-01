@@ -242,6 +242,8 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		BrowserActuation:         l.config.BrowserActuation,
 		BashUnconfined:           l.config.BashUnconfined,
 		BashExtraWritableRoots:   l.config.BashExtraWritableRoots,
+		BashEnvPassthrough:       l.config.BashEnvPassthrough,
+		ProtectedPaths:           l.config.ProtectedPaths,
 		Authority:                session.Authority,
 	}
 }

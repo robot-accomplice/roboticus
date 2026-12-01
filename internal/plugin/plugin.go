@@ -38,6 +38,10 @@ type PermissionPolicy struct {
 	// (sandbox.confine_scripts). See core.ScriptExecConfig.Confine.
 	ConfineScripts      bool     `json:"confine_scripts"`
 	ScriptWritableRoots []string `json:"-"`
+	// EnvPassthrough is sandbox.env_passthrough: names a script keeps beyond the child allowlist.
+	EnvPassthrough []string `json:"-"`
+	// ProtectedPaths are Config.ProtectedPaths: a confined script cannot read them (KOP-313).
+	ProtectedPaths []string `json:"-"`
 }
 
 type pluginEntry struct {

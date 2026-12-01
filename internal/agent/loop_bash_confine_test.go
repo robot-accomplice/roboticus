@@ -33,3 +33,16 @@ func TestBuildToolContext_CarriesTurnAuthority(t *testing.T) {
 		t.Fatalf("tool context authority = %v; want the session's Peer", got)
 	}
 }
+
+// The loop also carries the KOP-313 fields. Dropped, bash gets no passthrough and, worse, no
+// protected paths, so a confined command could read the keystore again.
+func TestBuildToolContext_CarriesChildEnvAndProtectedPaths(t *testing.T) {
+	l := &Loop{config: LoopConfig{BashEnvPassthrough: []string{"GITHUB_TOKEN"}, ProtectedPaths: []string{"/inst/keystore.enc"}}}
+	tctx := l.buildToolContext(NewSession("s", "agent", "Agent"))
+	if !slices.Equal(tctx.BashEnvPassthrough, []string{"GITHUB_TOKEN"}) {
+		t.Errorf("BashEnvPassthrough = %v", tctx.BashEnvPassthrough)
+	}
+	if !slices.Equal(tctx.ProtectedPaths, []string{"/inst/keystore.enc"}) {
+		t.Errorf("ProtectedPaths = %v", tctx.ProtectedPaths)
+	}
+}

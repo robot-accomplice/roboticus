@@ -28,9 +28,10 @@ type ScriptExecConfig struct {
 	AllowAbsolutePath   bool
 	AllowedInterpreters []string
 	MaxOutputBytes      int
-	SandboxEnv          bool
-	BaseEnv             map[string]string
-	Runner              ProcessRunner
+	// SandboxEnv has no effect since KOP-313: every script gets the child allowlist.
+	SandboxEnv bool
+	BaseEnv    map[string]string
+	Runner     ProcessRunner
 	// Sandbox applies Config.ScriptSandboxApplier (resource limits, and Landlock on Linux) to
 	// the default runner. It is a no-op on macOS. An injected Runner is a test fake that spawns
 	// no process, so there is nothing to apply. Confine, not Sandbox, is the filesystem boundary.
@@ -41,7 +42,9 @@ type ScriptExecConfig struct {
 	// daemon user can (KOP-423). Set from sandbox.confine_scripts.
 	Confine bool
 	// WritableRoots are extra writable roots for a confined script (Config.ScriptWritableRoots).
-	WritableRoots []string
+	WritableRoots  []string
+	EnvPassthrough []string
+	ProtectedPaths []string
 }
 
 // confineScriptCommand is the confinement seam; tests replace it to force the refusal path.
@@ -76,7 +79,7 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 
 	name := interpreter
 	execArgs := append([]string{resolved}, args...)
-	env := buildScriptEnvironment(cfg.SandboxEnv, cfg.BaseEnv)
+	env := buildScriptEnvironment(cfg.BaseEnv, cfg.EnvPassthrough)
 
 	if cfg.Confine {
 		tmp, err := os.MkdirTemp("", "kopos-script-")
@@ -87,7 +90,7 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 		// Last value wins in exec, so this overrides any inherited TMPDIR.
 		env = append(env, "TMPDIR="+tmp)
 		roots := append([]string{cfg.RootDir, tmp}, cfg.WritableRoots...)
-		name, execArgs, env, err = confineScriptCommand(name, execArgs, env, roots)
+		name, execArgs, env, err = confineScriptCommand(name, execArgs, env, roots, cfg.ProtectedPaths)
 		if err != nil {
 			return nil, fmt.Errorf("script refused: confinement unavailable (set sandbox.confine_scripts = false to run scripts unconfined): %w", err)
 		}
@@ -257,22 +260,11 @@ func resolveInterpreterAbsolute(name string) (string, error) {
 	return filepath.Abs(path)
 }
 
-func buildScriptEnvironment(sandbox bool, base map[string]string) []string {
-	if !sandbox {
-		env := append([]string(nil), os.Environ()...)
-		return appendEnvMap(env, base)
-	}
-
-	env := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + os.Getenv("HOME"),
-		"LANG=" + os.Getenv("LANG"),
-		"TERM=" + os.Getenv("TERM"),
-	}
-	if tmp := os.Getenv("TMPDIR"); tmp != "" {
-		env = append(env, "TMPDIR="+tmp)
-	}
-	return appendEnvMap(env, base)
+// buildScriptEnvironment is the child allowlist plus the listed passthrough, then the plugin's own
+// settings. A plugin script is third-party code, so it never gets the daemon's whole environment,
+// whatever SandboxEnv says: KOPOS_MASTER_KEY and provider API keys stay in the daemon (KOP-313).
+func buildScriptEnvironment(base map[string]string, passthrough []string) []string {
+	return appendEnvMap(security.ChildEnv(os.Environ(), passthrough), base)
 }
 
 func appendEnvMap(env []string, values map[string]string) []string {

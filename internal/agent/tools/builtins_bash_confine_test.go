@@ -26,8 +26,9 @@ func (r *envRunner) Run(_ context.Context, name string, args []string, _ string,
 }
 
 type confineCall struct {
-	name  string
-	roots []string
+	name      string
+	roots     []string
+	protected []string
 }
 
 // stubConfiner replaces the platform confiner for one test and records what it was asked to do.
@@ -35,8 +36,8 @@ func stubConfiner(t *testing.T, fail error) *[]confineCall {
 	t.Helper()
 	var calls []confineCall
 	prev := confineCommand
-	confineCommand = func(name string, args, env, roots []string) (string, []string, []string, error) {
-		calls = append(calls, confineCall{name: name, roots: append([]string(nil), roots...)})
+	confineCommand = func(name string, args, env, roots, protected []string) (string, []string, []string, error) {
+		calls = append(calls, confineCall{name: name, roots: append([]string(nil), roots...), protected: append([]string(nil), protected...)})
 		if fail != nil {
 			return "", nil, nil, fail
 		}

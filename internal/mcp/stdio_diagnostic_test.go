@@ -99,6 +99,7 @@ func TestConnectStdio_FailureSurfacesChildStderr(t *testing.T) {
 		args,
 		env,
 		nil,
+		nil,
 	)
 	if err == nil {
 		t.Fatalf("expected ConnectStdio to fail; got nil")
@@ -140,7 +141,7 @@ func TestStdioTransport_ChildDiagnosticEmptyOnSuccessfulRun(t *testing.T) {
 	// Use `sleep 30` as a stand-in for a well-behaved child: alive
 	// for the duration of the test, no stderr.
 	command, args, env := mcpHelperCommand(t, "clean-sleep")
-	transport, err := NewStdioTransport(command, args, env, nil)
+	transport, err := NewStdioTransport(command, args, env, nil, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
@@ -182,7 +183,7 @@ func TestStdioTransport_ChildDiagnosticHandlesLargeStderr(t *testing.T) {
 	// truncation. The prologue ('A' bytes) MUST be dropped.
 	const tailMarker = "TAIL_MARKER_OF_STDERR_FLOOD"
 	command, args, env := mcpHelperCommand(t, "stderr-flood-exit1")
-	transport, err := NewStdioTransport(command, args, env, nil)
+	transport, err := NewStdioTransport(command, args, env, nil, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
@@ -207,9 +208,11 @@ func TestStdioTransport_ChildDiagnosticHandlesLargeStderr(t *testing.T) {
 }
 
 // TestNewStdioTransport_InheritsParentEnvironment verifies that stdio MCP
-// children inherit the parent process environment even when cfg.Env provides
+// children keep the inherited environment even when cfg.Env provides
 // overrides. Pre-fix, setting any env override replaced the entire child
-// environment, which broke PATH/HOME-sensitive MCP servers.
+// environment, which broke PATH/HOME-sensitive MCP servers. Since KOP-313 the
+// inherited set is the child-env allowlist plus the passthrough list, so the
+// fixture arrives as a passthrough name.
 func TestNewStdioTransport_InheritsParentEnvironment(t *testing.T) {
 	if testing.Short() {
 		t.Skip("subprocess test skipped under -short")
@@ -218,7 +221,7 @@ func TestNewStdioTransport_InheritsParentEnvironment(t *testing.T) {
 
 	command, args, env := mcpHelperCommand(t, "echo-env")
 	env["MCP_CHILD_FIXTURE"] = "child-value"
-	transport, err := NewStdioTransport(command, args, env, nil)
+	transport, err := NewStdioTransport(command, args, env, []string{"MCP_PARENT_FIXTURE"}, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
@@ -249,7 +252,7 @@ func TestConnectStdio_ContextDeadlineCancelsHungInitialize(t *testing.T) {
 
 	start := time.Now()
 	command, args, env := mcpHelperCommand(t, "hung-initialize")
-	_, err := ConnectStdio(ctx, "test-hung-stdio", command, args, env, nil)
+	_, err := ConnectStdio(ctx, "test-hung-stdio", command, args, env, nil, nil)
 	if err == nil {
 		t.Fatal("expected ConnectStdio to fail on context deadline")
 	}

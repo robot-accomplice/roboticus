@@ -2,6 +2,8 @@ package core
 
 import (
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"kopos/internal/security"
@@ -25,6 +27,10 @@ type SandboxCfg struct {
 	// confinement is unavailable. Independent of `enabled`: a plugin script is third-party code.
 	// (default true)
 	ConfineScripts bool `json:"confine_scripts" toml:"confine_scripts" mapstructure:"confine_scripts"`
+	// EnvPassthrough names environment variables a bash, script or MCP child keeps beyond the
+	// allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A
+	// KOPOS_ name never passes. Each passed name is logged; the value is not. (default empty)
+	EnvPassthrough []string `json:"env_passthrough" toml:"env_passthrough" mapstructure:"env_passthrough"`
 }
 
 // SandboxConfig maps the operator's sandbox configuration onto the security
@@ -100,4 +106,21 @@ func (c *Config) ScriptWritableRoots() []string {
 		roots = append(roots, dir)
 	}
 	return append(roots, c.Sandbox.AllowedPaths...)
+}
+
+// ProtectedPaths are the files a confined bash command or plugin script must not read: the
+// keystore and its machine-id key file in the instance dir and in the config dir (they differ
+// under --profile or --config), and the database with its WAL and shared-memory files, which hold
+// rows not yet in the main file. Every credential and every conversation is in them (KOP-313).
+func (c *Config) ProtectedPaths() []string {
+	inst := InstanceDir(c)
+	paths := []string{
+		filepath.Join(inst, "keystore.enc"), filepath.Join(inst, "machine-id"),
+		filepath.Join(ConfigDir(), "keystore.enc"), machineIDPath(),
+	}
+	if db := strings.TrimSpace(c.Database.Path); db != "" {
+		paths = append(paths, db, db+"-wal", db+"-shm")
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
 }

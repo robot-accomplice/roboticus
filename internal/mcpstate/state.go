@@ -115,7 +115,7 @@ func TestServer(ctx context.Context, cfg *core.Config, name string) (map[string]
 	if !ok {
 		return nil, ErrServerNotFound
 	}
-	status, err := testServer(ctx, server, cfg.SandboxApplier())
+	status, err := testServer(ctx, server, cfg.Sandbox.EnvPassthrough, cfg.SandboxApplier())
 	if err != nil {
 		return map[string]any{
 			"ok":        false,
@@ -269,10 +269,10 @@ func findServerConfig(cfg *core.Config, name string) (mcp.McpServerConfig, bool)
 	return mcp.McpServerConfig{}, false
 }
 
-func testServer(ctx context.Context, cfg mcp.McpServerConfig, sandbox func(*exec.Cmd)) (mcp.ServerStatus, error) {
+func testServer(ctx context.Context, cfg mcp.McpServerConfig, passthrough []string, sandbox func(*exec.Cmd)) (mcp.ServerStatus, error) {
 	switch cfg.Transport {
 	case "stdio":
-		conn, err := mcp.ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, sandbox)
+		conn, err := mcp.ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, passthrough, sandbox)
 		if err != nil {
 			return mcp.ServerStatus{}, err
 		}

@@ -300,6 +300,8 @@ func (b *daemonBuilder) phasePipeline() error {
 			browserActuation:         browserActuationLabel(b.cfg.Browser),
 			bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
 			bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,
+			bashEnvPassthrough:       b.cfg.Sandbox.EnvPassthrough,
+			protectedPaths:           b.cfg.ProtectedPaths(),
 			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
 			skillNames:               b.skillInv.Names,
 			littleLamb:               buildConstrainedCaller(b.cfg),
@@ -378,7 +380,7 @@ func (b *daemonBuilder) phaseSupport() error {
 
 	// MCP connection manager. Spawned stdio servers are confined per the
 	// configured sandbox policy (no-op when sandboxing is disabled).
-	b.mcpMgr = mcp.NewConnectionManager(mcp.WithSandbox(b.cfg.SandboxApplier()))
+	b.mcpMgr = mcp.NewConnectionManager(mcp.WithSandbox(b.cfg.SandboxApplier()), mcp.WithEnvPassthrough(b.cfg.Sandbox.EnvPassthrough))
 	pluginRegistry, err := buildPluginRegistry(b.cfg)
 	if err != nil {
 		return err

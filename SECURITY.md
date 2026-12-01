@@ -61,6 +61,18 @@ hear about defects:
   startup that child processes run unconfined, and filesystem scoping in the tool layer is what
   constrains them there. Reports that depend on that distinction are still in scope, and we would
   rather hear it stated than assumed
+- **Child process environment and protected files**: a `bash` command, a plugin script and a stdio
+  MCP server get only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `SHELL`, `TMPDIR` and the names in
+  `sandbox.env_passthrough`. No `KOPOS_` variable reaches them. A confined `bash` command or plugin
+  script cannot read the keystore, its `machine-id` key file, or the database with its `-wal` and
+  `-shm` files. On Linux, Landlock can only allow access, so the grant on each directory above a
+  protected file lists that directory and grants each other entry in it. The known limits are:
+  1. A file or directory created later in such a directory is not readable by the confined child.
+  2. In a writable root that holds a protected file, the child cannot create or remove entries in
+     the directory that holds the file.
+  3. The child cannot delete or replace the protected file.
+  4. A symbolic link that points to a protected path, or to a directory above or below one, is
+     not granted.
 - **Secret handling**: any path that writes a credential somewhere it should not be, or reports one
   back through a channel
 - **The local HTTP API**: authentication, authorization, and anything reachable off-loopback

@@ -14,8 +14,9 @@ import (
 const sandboxExecPath = "/usr/bin/sandbox-exec"
 
 // ConfineCommand wraps the command in sandbox-exec with a profile that denies every file write
-// except beneath the resolved writable roots and the few device nodes a shell needs.
-func ConfineCommand(name string, args, env, writableRoots []string) (string, []string, []string, error) {
+// except beneath the resolved writable roots and the few device nodes a shell needs, and denies
+// every read and write of the protected paths (the keystore and the database, KOP-313).
+func ConfineCommand(name string, args, env, writableRoots, protected []string) (string, []string, []string, error) {
 	roots, err := resolveWritableRoots(writableRoots)
 	if err != nil {
 		return "", nil, nil, err
@@ -29,14 +30,14 @@ func ConfineCommand(name string, args, env, writableRoots []string) (string, []s
 		return "", nil, nil, fmt.Errorf("confine: resolve %s: %w", name, err)
 	}
 	// "--" ends sandbox-exec's own options, so an argument such as "-n" reaches the target.
-	argv := append([]string{"-p", seatbeltProfile(roots), "--", target}, args...)
+	argv := append([]string{"-p", seatbeltProfile(roots, resolveProtectedPaths(protected)), "--", target}, args...)
 	return sandboxExecPath, argv, env, nil
 }
 
 // seatbeltProfile allows everything except file writes, then re-allows writes beneath each root.
 // In SBPL the later rule wins, so the allow list narrows the deny. Reads, exec and network are
-// untouched: this confinement is about what a command can destroy, not what it can see.
-func seatbeltProfile(roots []string) string {
+// untouched, except for the protected paths: their contents are credentials.
+func seatbeltProfile(roots, protected []string) string {
 	var b strings.Builder
 	b.WriteString("(version 1)\n(allow default)\n(deny file-write* (subpath \"/\"))\n(allow file-write*\n")
 	for _, r := range roots {
@@ -49,6 +50,11 @@ func seatbeltProfile(roots []string) string {
 	// (Landlock checks the parent, so on Linux this holds without a rule.)
 	for _, r := range roots {
 		fmt.Fprintf(&b, "(deny file-write-unlink (literal %s))\n", sbplString(r))
+	}
+	// The protected denies come last so that no root allow re-opens them. They name the resolved
+	// path; a hard link made to the file is a new name, so link creation is denied too.
+	for _, p := range protected {
+		fmt.Fprintf(&b, "(deny file-read* file-write* file-link (literal %s))\n", sbplString(p))
 	}
 	return b.String()
 }

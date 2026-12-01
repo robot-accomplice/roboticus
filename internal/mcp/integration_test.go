@@ -39,7 +39,7 @@ func TestIntegration_StdioConnect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	conn, err := ConnectStdio(ctx, "test-stdio", cmd, args, nil, nil)
+	conn, err := ConnectStdio(ctx, "test-stdio", cmd, args, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("ConnectStdio: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestIntegration_ToolCall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	conn, err := ConnectStdio(ctx, "test-call", cmd, args, nil, nil)
+	conn, err := ConnectStdio(ctx, "test-call", cmd, args, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("ConnectStdio: %v", err)
 	}
