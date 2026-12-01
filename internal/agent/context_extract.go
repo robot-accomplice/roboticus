@@ -52,6 +52,50 @@ func (cb *ContextBuilder) compact(m llm.Message, stage CompactionStage) string {
 	return m.Content
 }
 
+// renderChunk materializes one conversation chunk at the given compaction stage and returns it
+// with its estimated token cost. The latest user chunk is rendered verbatim (never compacted) and
+// tagged ContextKindCurrentUser. It is a named helper rather than an inline loop because the
+// latest user chunk's cost must be computed BEFORE the selection walk in order to reserve it, and
+// two independent renderings of the same chunk would be two answers to one question.
+func (cb *ContextBuilder) renderChunk(chunk conversationChunk, idx, latestUserChunkIdx int, stage CompactionStage) ([]llm.Message, int) {
+	messages := make([]llm.Message, 0, len(chunk.Messages))
+	tokens := 0
+	for _, m := range chunk.Messages {
+		isLatestUser := idx == latestUserChunkIdx && m.Role == "user"
+		content := cb.compact(m, stage)
+		if isLatestUser {
+			content = m.Content
+		}
+		if strings.TrimSpace(content) == "" && len(m.ToolCalls) == 0 && m.ToolCallID == "" {
+			continue
+		}
+		contextKind := llm.ContextKindHistory
+		if isLatestUser {
+			contextKind = llm.ContextKindCurrentUser
+		}
+		messages = append(messages, llm.Message{
+			Role:             m.Role,
+			Content:          content,
+			ContentParts:     m.ContentParts,
+			ReasoningContent: m.ReasoningContent,
+			ToolCalls:        m.ToolCalls,
+			ToolCallID:       m.ToolCallID,
+			Name:             m.Name,
+			Metadata:         m.Metadata,
+			ContextKind:      contextKind,
+			// The executor's typed verdict travels with the message. It is dropped from the
+			// provider payload anyway (both fields are json:"-"), but the assembled list is
+			// read in-process, by the result stub (toolResultStub), which must say whether a
+			// step succeeded, and rebuilding a message without them silently answered "no
+			// failure" for every tool result on the request.
+			ToolFailed: m.ToolFailed,
+			ToolStatus: m.ToolStatus,
+		})
+		tokens += cb.estimateTokens(content)
+	}
+	return messages, tokens
+}
+
 // estimateTokens gives a rough token count based on character length.
 func (cb *ContextBuilder) estimateTokens(text string) int {
 	cpt := cb.charsPerToken()

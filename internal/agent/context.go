@@ -20,22 +20,6 @@ const (
 	StageSkeleton                                // Conversation outline
 )
 
-// stageFromExcess selects compaction based on how far over budget we are.
-func stageFromExcess(ratio float64) CompactionStage {
-	switch {
-	case ratio <= 1.0:
-		return StageVerbatim
-	case ratio <= 1.5:
-		return StageSelectiveTrim
-	case ratio <= 2.5:
-		return StageSemanticCompress
-	case ratio <= 4.0:
-		return StageTopicExtract
-	default:
-		return StageSkeleton
-	}
-}
-
 // ContextConfig controls context window management.
 type ContextConfig struct {
 	MaxTokens    int                       // Flat token budget, used when neither the model window nor BudgetConfig resolves one
