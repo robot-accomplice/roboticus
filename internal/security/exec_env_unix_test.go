@@ -3,6 +3,7 @@
 package security
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -38,8 +39,26 @@ func TestHideExecEnvHelper(t *testing.T) {
 // KOPOS_MASTER_KEY or a provider key in its environment must re-exec itself so that the kernel
 // block holds no secret, while the daemon itself still reads every variable (KOP-313).
 func TestHideExecEnv(t *testing.T) {
+	runHideExecEnvHelper(t, nil)
+}
+
+// An environment larger than a pipe buffer (64 KiB on macOS and Linux) must be hidden too. When the
+// full environment did not fit the channel, the daemon kept running with every secret visible to
+// other processes of its user. Linux limits one variable to 128 KiB, so the bulk is split.
+func TestHideExecEnv_LargeEnvironment(t *testing.T) {
+	var bulk []string
+	for i := range 4 {
+		bulk = append(bulk, fmt.Sprintf("FAKE_BULK_%d=%s", i, strings.Repeat("x", 50<<10)))
+	}
+	runHideExecEnvHelper(t, bulk)
+}
+
+// runHideExecEnvHelper starts TestHideExecEnvHelper with a secret and extra in its environment and
+// checks that Go still sees the secret while the kernel block does not.
+func runHideExecEnvHelper(t *testing.T, extra []string) {
+	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHideExecEnvHelper$", "-test.v", "--", hideExecEnvHelper)
-	cmd.Env = append(os.Environ(), "FAKE_DAEMON_SECRET=leak-4711")
+	cmd.Env = append(append(os.Environ(), extra...), "FAKE_DAEMON_SECRET=leak-4711")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("helper failed: %v\n%s", err, out)
