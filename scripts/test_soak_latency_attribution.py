@@ -137,6 +137,79 @@ check("and the unmeasured time is surfaced as residual",
 check("a pre-migration row has no residual rather than a fake zero",
       mod.latency_breakdown_from_diagnostics({"total_ms": 5000}, [])["residual_ms"] is None)
 
+# KOP-208: a leg must reconcile. A fake clock makes each interval exact.
+class FakeClock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def fresh_leg_clock():
+    fc = FakeClock()
+    mod.LEG_CLOCK = mod.LegClock(clock=fc)
+    mod.LEG_CLOCK.start()
+    return fc
+
+
+fc = fresh_leg_clock()
+with mod.LEG_CLOCK.span("startup"):
+    fc.t += 10
+mod.LEG_CLOCK.add("turn_setup", 30)
+fc.t += 30
+with mod.LEG_CLOCK.span("pause"):
+    fc.t += 1.5
+mod.LEG_CLOCK.stop()
+leg = mod.LEG_CLOCK.summary()
+check("a leg whose every interval is attributed reconciles with zero residual",
+      leg["reconciles"] and leg["residual_s"] == 0 and leg["wall_clock_s"] == 41.5)
+
+# The guard must be able to FIND something, or it proves nothing: the 54-59% blind spot this ticket
+# came from was exactly an interval with no bucket.
+fc = fresh_leg_clock()
+with mod.LEG_CLOCK.span("turn_probe"):
+    fc.t += 40
+fc.t += 60  # setup work nobody attributed
+mod.LEG_CLOCK.stop()
+leg = mod.LEG_CLOCK.summary()
+check("an unattributed interval shows as residual and fails reconciliation",
+      not leg["reconciles"] and leg["residual_s"] == 60 and leg["residual_fraction"] == 0.6)
+
+# timed_turn: the turn to turn_<role>, the evidence fetch after it to the harness, and the role's
+# model/framework split summed so a leg-time change can be attributed.
+fc = fresh_leg_clock()
+
+
+def fake_send(prompt, session_id, **_kw):
+    fc.t += 12
+    return {"_latency_s": 9.0, "_latency_breakdown": {
+        "model_latency_ms": 7000, "tool_latency_ms": 500, "framework_latency_ms": 1000,
+        "approval_wait_ms": 0, "residual_ms": 500}}
+
+
+mod.timed_turn("setup", fake_send, "hi", "s1")
+mod.timed_turn("setup", lambda *a, **k: (setattr(fc, "t", fc.t + 2) or {"_latency_s": 2.0}), "x", "s1")
+leg = mod.LEG_CLOCK.summary()
+check("a turn's own time and its evidence fetch go to separate buckets",
+      leg["buckets_s"] == {"turn_setup": 11.0, "harness_evidence": 3.0} and leg["reconciles"])
+check("setup turns carry model/framework attribution, and a turn without it is counted, not lost",
+      leg["turn_attribution_ms_by_role"]["setup"]["model_latency_ms"] == 7000
+      and leg["turns_by_role"]["setup"] == 2 and leg["unattributed_turns_by_role"]["setup"] == 1)
+
+
+def failing_send(*_a, **_k):
+    fc.t += 5
+    raise TimeoutError("boom")
+
+
+try:
+    mod.timed_turn("probe", failing_send, "x", "s1")
+except TimeoutError:
+    pass
+check("a failed turn still bills its elapsed time, so an error cannot hide an interval",
+      mod.LEG_CLOCK.summary()["buckets_s"].get("turn_probe") == 5.0)
+
 if _failures:
     print(f"\n{len(_failures)} check(s) failed")
     sys.exit(1)
