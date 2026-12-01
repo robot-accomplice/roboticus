@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	cmdutil "kopos/cmd/internal/cmdutil"
@@ -145,20 +144,6 @@ func readSettingValue(arg string, fromStdin bool, stdin io.Reader) (string, erro
 	return arg, nil
 }
 
-// readHiddenLine reads one line without echo when stdin is a terminal, and plainly when it is a pipe.
-func readHiddenLine(scanner *bufio.Scanner) func() (string, error) {
-	return func() (string, error) {
-		if term.IsTerminal(os.Stdin.Fd()) {
-			b, err := term.ReadPassword(os.Stdin.Fd())
-			return string(b), err
-		}
-		if scanner != nil && scanner.Scan() {
-			return scanner.Text(), nil
-		}
-		return "", nil
-	}
-}
-
 // openAppSettingEnv loads the active profile, its kept app manifest, its store and its keystore.
 func openAppSettingEnv() (*appSettingEnv, func(), error) {
 	cfg, err := cmdutil.LoadConfig()
@@ -213,7 +198,7 @@ func promptAppSettingsAfterSetup(cmd *cobra.Command, scanner *bufio.Scanner) {
 	var rerr error
 	if cmdutil.StdinIsInteractive() {
 		if _, rerr = fmt.Fprintln(out, "\nRequired app settings (empty answer skips):"); rerr == nil {
-			rerr = env.promptUnset(cmd.Context(), scanner, out, readHiddenLine(scanner))
+			rerr = env.promptUnset(cmd.Context(), scanner, out, func() (string, error) { return cmdutil.ReadSecretLine(cmd.InOrStdin(), scanner) })
 		}
 	} else {
 		if _, rerr = fmt.Fprintln(out, "\nThis app has required settings. Setup cannot ask without a terminal."); rerr == nil {

@@ -345,7 +345,7 @@ Open `http://localhost:18789` for the dashboard.
 ./kopos setup personality
 
 # Add a provider API key
-./kopos keystore set OPENAI_API_KEY sk-...
+./kopos keystore set OPENAI_API_KEY   # type the key at the prompt; it does not show
 
 # Scan for available models
 ./kopos models scan

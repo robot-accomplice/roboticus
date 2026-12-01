@@ -125,14 +125,14 @@ TelegramTokenEnv = "TELEGRAM_BOT_TOKEN"
 TelegramAllowedChatIDs = []
 
 # Set your bot token:
-#   kopos keystore set telegram_bot_token YOUR_TOKEN`,
+#   kopos keystore set telegram_bot_token   (paste the token at the prompt)`,
 
 			"discord": `[channels]
 DiscordTokenEnv = "DISCORD_BOT_TOKEN"
 DiscordAllowedGuildIDs = []
 
 # Set your bot token:
-#   kopos keystore set discord_bot_token YOUR_TOKEN`,
+#   kopos keystore set discord_bot_token   (paste the token at the prompt)`,
 
 			"slack": `[channels.slack]
 enabled = true
@@ -154,7 +154,7 @@ WhatsAppPhoneNumberID = ""
 WhatsAppVerifyToken = ""
 
 # Set your API token:
-#   kopos keystore set whatsapp_api_token YOUR_TOKEN`,
+#   kopos keystore set whatsapp_api_token   (paste the token at the prompt)`,
 
 			"signal": `[channels]
 SignalCLIPath = "/usr/local/bin/signal-cli"
@@ -197,7 +197,7 @@ MatrixUserID = "@bot:example.com"
 MatrixAccessTokenEnv = "MATRIX_ACCESS_TOKEN"
 
 # Set your access token:
-#   kopos keystore set matrix_access_token YOUR_TOKEN`,
+#   kopos keystore set matrix_access_token   (paste the token at the prompt)`,
 		}
 
 		platform := strings.ToLower(args[0])
