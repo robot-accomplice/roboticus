@@ -10,6 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/netguard"
 	"kopos/internal/oauth"
@@ -57,6 +58,9 @@ type capabilityDomain struct {
 	// instance will actually use rather than a second guess at it.
 	liveProfile  string
 	profileRoots []string
+	// liveEmbeddingTier is the OPTIONAL live tier (Deps.LiveEmbeddingTier). When set, the embedder
+	// check reads it and does not probe.
+	liveEmbeddingTier func() llm.EmbeddingTier
 }
 
 // CapabilitySecrets is the narrow keystore slice this domain needs. Declared consumer-side so the

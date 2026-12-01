@@ -151,8 +151,9 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 		// rather than reporting every grant as missing.
 		all = append(all, capabilityDomain{
 			store: deps.Store, cfg: deps.Config, keystore: deps.CapabilitySecrets,
-			liveProfile:  browserruntime.ResolveProfileDir(*deps.Config, deps.ConfigPath),
-			profileRoots: managedProfileRoots(deps.Config, deps.ConfigPath),
+			liveProfile:       browserruntime.ResolveProfileDir(*deps.Config, deps.ConfigPath),
+			profileRoots:      managedProfileRoots(deps.Config, deps.ConfigPath),
+			liveEmbeddingTier: deps.LiveEmbeddingTier,
 		})
 		// Loops: recurring work that still RUNS but has stopped producing -- the case wiring's
 		// ever/never check passes forever, because the evidence table is not empty.

@@ -142,3 +142,55 @@ func TestCheckEmbedderTier_DeclinesWhenNoEmbedderIsConfigured(t *testing.T) {
 		t.Errorf("EmbedderChecked = true, want false: the check declined because the n-gram floor is the configured intent")
 	}
 }
+
+// WHY (KOP-457): in the daemon this check runs on every maintenance tick (60s by default). Each
+// buildEmbedder call sends a validation embed to the sidecar and logs "bundled embedder validated;
+// bound semantic tier", so loyd logged that line 2,701 times while healthy. The daemon already
+// holds the live tier, kept current by the sidecar supervisor, the runtime rebind watcher and
+// reprovision. When the caller supplies it, the check must read it and must not probe.
+func TestCheckEmbedderTier_UsesTheSuppliedLiveTierWithoutProbing(t *testing.T) {
+	probes := 0
+	orig := buildEmbedder
+	buildEmbedder = func(context.Context, *core.Config, time.Duration) (*llm.EmbeddingClient, llm.EmbeddingTier) {
+		probes++
+		return nil, llm.EmbeddingTier{Mode: llm.EmbedModeProvider}
+	}
+	t.Cleanup(func() { buildEmbedder = orig })
+
+	cfg := core.DefaultConfig()
+	d := capabilityDomain{cfg: &cfg, liveEmbeddingTier: func() llm.EmbeddingTier {
+		return llm.EmbeddingTier{Mode: llm.EmbedModeFallback, Detail: "runtime fallback to n-gram floor"}
+	}}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	for i := 0; i < 3; i++ {
+		report = DomainReport{}
+		d.checkEmbedderTier(context.Background(), &report, &analysis)
+	}
+
+	if probes != 0 {
+		t.Errorf("buildEmbedder ran %d times; with a live tier supplied the check must not probe the sidecar", probes)
+	}
+	if len(report.Proposed) != 1 || !strings.Contains(report.Proposed[0].Summary, "runtime fallback") {
+		t.Errorf("the verdict must come from the supplied live tier; got %+v", report.Proposed)
+	}
+}
+
+// WHY: the CLI (`kopos mechanic check`) has no live client, so without a supplied tier the check
+// must still probe. Otherwise a standalone check could never see a degraded embedder.
+func TestCheckEmbedderTier_ProbesWhenNoLiveTierIsSupplied(t *testing.T) {
+	probes := 0
+	orig := buildEmbedder
+	buildEmbedder = func(context.Context, *core.Config, time.Duration) (*llm.EmbeddingClient, llm.EmbeddingTier) {
+		probes++
+		return nil, llm.EmbeddingTier{Mode: llm.EmbedModeProvider}
+	}
+	t.Cleanup(func() { buildEmbedder = orig })
+
+	cfg := core.DefaultConfig()
+	d := capabilityDomain{cfg: &cfg}
+	d.checkEmbedderTier(context.Background(), &DomainReport{}, &CapabilityAnalysis{})
+	if probes != 1 {
+		t.Errorf("buildEmbedder ran %d times, want 1: without a live tier the check must probe", probes)
+	}
+}
