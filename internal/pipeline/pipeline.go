@@ -253,7 +253,6 @@ type PipelineDeps struct {
 	SlowPathNotifier slowpath.Notifier
 	// ToolWorkLedgerEntries mirrors session.tool_work_ledger_entries (0 = auto, negative disables).
 	ToolWorkLedgerEntries int
-	Capabilities          grounding.CapabilitySummarizer
 	Access                grounding.ConfiguredAccessSummarizer
 	ProductKnowledge      grounding.ProductKnowledgeGrounder
 
@@ -341,7 +340,6 @@ func New(deps PipelineDeps) *Pipeline {
 		slowPath:              slowpath.NewInformer(deps.SlowPathNotifier),
 		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
 		grounding: grounding.Seams{
-			Capabilities:     deps.Capabilities,
 			ConfiguredAccess: deps.Access,
 			ProductKnowledge: deps.ProductKnowledge,
 		},

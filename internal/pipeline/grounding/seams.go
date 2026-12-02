@@ -1,5 +1,5 @@
-// Package grounding holds the seams that give a turn runtime-owned truth: the capability summary,
-// the configured access, and the product knowledge. It never imports internal/pipeline.
+// Package grounding holds the seams that give a turn runtime-owned truth: the configured access
+// and the product knowledge. It never imports internal/pipeline.
 package grounding
 
 import (
@@ -8,12 +8,6 @@ import (
 	"kopos/internal/productknowledge"
 	"kopos/internal/session"
 )
-
-// CapabilitySummarizer provides a compact runtime-owned capability summary for
-// introspection-style fast paths.
-type CapabilitySummarizer interface {
-	Summarize(ctx context.Context, session *session.Session, query string) string
-}
 
 // ConfiguredAccessSummarizer provides runtime-owned integration access truth
 // for personal-data surfaces such as calendar and email.
@@ -30,7 +24,6 @@ type ProductKnowledgeGrounder interface {
 // Seams groups the grounding seams of a pipeline. A nil seam is not wired, and its stage does
 // nothing.
 type Seams struct {
-	Capabilities     CapabilitySummarizer
 	ConfiguredAccess ConfiguredAccessSummarizer
 	ProductKnowledge ProductKnowledgeGrounder
 }
