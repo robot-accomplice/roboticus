@@ -5,7 +5,10 @@
 // breach rather than spinning more paid calls.
 package pipeline
 
-import "kopos/internal/pipeline/guards"
+import (
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
+)
 
 // defaultPerTurnRetryTokenCeiling is the maximum input+output tokens a single
 // turn may spend on retry-cycle model attempts before further retries are
@@ -72,16 +75,16 @@ func recordRetryTokenCeilingBreach(dr *TurnDiagnosticsRecorder, retryStage strin
 // spinning another paid model call. Otherwise it defers to the normal
 // after-progress decision. A nil recorder never breaches, so non-diagnostic
 // contexts behave exactly as before.
-func guardRetryDecisionWithCostCeiling(dr *TurnDiagnosticsRecorder) func(guards.ApplyResult, *guards.GuardContext) RetryDisposition {
-	return func(result guards.ApplyResult, ctx *guards.GuardContext) RetryDisposition {
+func guardRetryDecisionWithCostCeiling(dr *TurnDiagnosticsRecorder) func(guards.ApplyResult, *guards.GuardContext) retrypolicy.RetryDisposition {
+	return func(result guards.ApplyResult, ctx *guards.GuardContext) retrypolicy.RetryDisposition {
 		if retryTokenCeilingBreached(dr) {
 			recordRetryTokenCeilingBreach(dr, "guard")
-			return RetryDisposition{
+			return retrypolicy.RetryDisposition{
 				Allow:  false,
 				Reason: "per-turn retry token ceiling reached; preserved best-available answer instead of spending more on paid retries",
 			}
 		}
-		return decideGuardRetryAfterProgress(result, ctx)
+		return retrypolicy.DecideGuardRetryAfterProgress(result, ctx)
 	}
 }
 

@@ -1,11 +1,12 @@
 // Code organization: part of package pipeline, split from post_success_retry_policy.go (~500-line cap).
-package pipeline
+package retrypolicy
 
 import (
 	"strings"
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/textutil"
 )
 
@@ -125,8 +126,8 @@ func firstWebEvidenceSummaryLine(output string) string {
 		// Raw HTML must never reach the user: reduce a markup-bearing line to its
 		// readable text before it becomes user-facing evidence (clean-web-value
 		// rendering). The structured-output path above is unaffected.
-		if containsHTMLMarkup(line) {
-			line = strings.TrimSpace(stripHTML(line))
+		if turntext.ContainsHTMLMarkup(line) {
+			line = strings.TrimSpace(turntext.StripHTML(line))
 		}
 		if !webEvidenceSummaryLineHasValue(line) {
 			continue

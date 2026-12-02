@@ -1,6 +1,9 @@
-package pipeline
+package retrypolicy
 
-import "testing"
+import (
+	"kopos/internal/pipeline/turntext"
+	"testing"
+)
 
 // FuzzWebEvidenceSummaryLineNeverLeaksMarkup guards the recurring web-evidence
 // hygiene class: firstWebEvidenceSummaryLine reduces a web-read tool output to a
@@ -31,7 +34,7 @@ func FuzzWebEvidenceSummaryLineNeverLeaksMarkup(f *testing.F) {
 		if line == "" {
 			return // nothing surfaced — no leak possible
 		}
-		if containsHTMLMarkup(line) {
+		if turntext.ContainsHTMLMarkup(line) {
 			t.Fatalf("surfaced web-evidence line leaked HTML markup: %q\nfrom output: %q", line, output)
 		}
 	})

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"kopos/internal/agent"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
 	"kopos/internal/pipeline/turnpolicy"
 	"time"
 )
@@ -62,7 +63,7 @@ func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session 
 	guardResult := guardRun.InitialGuardResult
 	p.applyAllToolEvidenceProjections(ctx, session, activeGuards, &guardRun, &out.content, &out.finalGuardResult, dr)
 	if out.guardRetried && out.finalGuardResult.RetryRequested &&
-		guardExhaustionMustFailClosed(out.finalGuardResult.Violations) {
+		retrypolicy.GuardExhaustionMustFailClosed(out.finalGuardResult.Violations) {
 		var exhErr error
 		var exhDone bool
 		out.content, out.guardExhaustedBlocked, out.responseRejected, exhErr, exhDone = p.handleGuardExhaustion(ctx, session, &guardRun, out.content, out.finalGuardResult, out.guardExhaustedBlocked, dr)

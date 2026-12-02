@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from post_success_retry_policy.go (~500-line cap).
-package pipeline
+package retrypolicy
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 	"kopos/internal/pipeline/turntext"
 )
 
-func projectSchedulerInventoryResultFromEvidence(content string, ctx *guards.GuardContext) (string, bool) {
+func ProjectSchedulerInventoryResultFromEvidence(content string, ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil || !schedulerInventoryProjectionContext(ctx) {
 		return "", false
 	}
@@ -63,7 +63,7 @@ func schedulerInventoryProjectionContext(ctx *guards.GuardContext) bool {
 		return true
 	}
 	lowerPrompt := strings.ToLower(ctx.UserPrompt)
-	if slices.Contains(requestedActionClasses(ctx), agenttools.OperationScheduling) {
+	if slices.Contains(RequestedActionClasses(ctx), agenttools.OperationScheduling) {
 		return true
 	}
 	if !turntext.ContainsAnyMarker(lowerPrompt, []string{

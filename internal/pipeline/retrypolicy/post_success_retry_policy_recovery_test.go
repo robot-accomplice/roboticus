@@ -1,5 +1,5 @@
 // Code organization: test file split from post_success_retry_policy_test.go by responsibility (~500-line cap).
-package pipeline
+package retrypolicy
 
 import (
 	"strings"
@@ -17,7 +17,7 @@ func TestRecoveredOutcomeForTerminalInferenceError_ProjectsCronCreateProof(t *te
 		}},
 	}
 
-	recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+	recovered, ok := RecoveredOutcomeForTerminalInferenceError(ctx)
 	if !ok {
 		t.Fatal("expected terminal inference recovery from cron create evidence")
 	}
@@ -43,7 +43,7 @@ func TestRecoveredOutcomeForTerminalInferenceError_ProjectsValueBearingWebEviden
 		}},
 	}
 
-	recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+	recovered, ok := RecoveredOutcomeForTerminalInferenceError(ctx)
 	if !ok {
 		t.Fatal("expected terminal inference recovery from value-bearing web evidence")
 	}
@@ -71,7 +71,7 @@ func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEv
 		}},
 	}
 
-	if recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx); ok {
+	if recovered, ok := RecoveredOutcomeForTerminalInferenceError(ctx); ok {
 		t.Fatalf("status-only web evidence should not recover terminal inference failure: %q", recovered)
 	}
 }
@@ -84,7 +84,7 @@ func TestProjectSchedulerInventoryResultFromEvidence_ProjectsPriorInventoryFollo
 		},
 	}
 
-	projected, ok := projectSchedulerInventoryResultFromEvidence("I need to work with the actual cron inventory that was already retrieved earlier in this session.", ctx)
+	projected, ok := ProjectSchedulerInventoryResultFromEvidence("I need to work with the actual cron inventory that was already retrieved earlier in this session.", ctx)
 	if !ok {
 		t.Fatal("expected prior-inventory scheduler projection")
 	}
@@ -105,7 +105,7 @@ func TestProjectSchedulerInventoryResultFromEvidence_DoesNotReplaceConcreteAnswe
 	}
 	content := "The observed jobs are distinct: `hourly-health-check` checks uptime, while `news_threat_monitor` reviews threat news. I would not treat them as redundant."
 
-	if projected, ok := projectSchedulerInventoryResultFromEvidence(content, ctx); ok {
+	if projected, ok := ProjectSchedulerInventoryResultFromEvidence(content, ctx); ok {
 		t.Fatalf("projection = %q, want no replacement", projected)
 	}
 }
@@ -115,7 +115,7 @@ func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
 		UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic.",
 	}
 
-	projected, ok := projectReplyOnlyLiteralResult("", ctx)
+	projected, ok := ProjectReplyOnlyLiteralResult("", ctx)
 	if !ok {
 		t.Fatal("expected reply-only literal projection")
 	}
@@ -133,12 +133,12 @@ func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
 func TestProjectReplyOnlyLiteralResult_ProjectsExactLiteral(t *testing.T) {
 	ctx := &guards.GuardContext{UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic."}
 	for _, content := range []string{"READY.", "ready", "  READY!  ", "READY,"} {
-		projected, ok := projectReplyOnlyLiteralResult(content, ctx)
+		projected, ok := ProjectReplyOnlyLiteralResult(content, ctx)
 		if !ok || projected != "READY" {
 			t.Fatalf("content %q -> projected %q ok=%v, want exact READY projection", content, projected, ok)
 		}
 	}
-	if _, ok := projectReplyOnlyLiteralResult("READY", ctx); ok {
+	if _, ok := ProjectReplyOnlyLiteralResult("READY", ctx); ok {
 		t.Fatal("an already-exact literal must not need projection")
 	}
 }
@@ -148,7 +148,7 @@ func TestProjectReplyOnlyLiteralResult_DoesNotProjectEvidenceScopedAnswer(t *tes
 		UserPrompt: "Describe what is visible in this scene. Base the answer only on the captured image.",
 	}
 
-	projected, ok := projectReplyOnlyLiteralResult("The image shows a laptop on a desk.", ctx)
+	projected, ok := ProjectReplyOnlyLiteralResult("The image shows a laptop on a desk.", ctx)
 	if ok {
 		t.Fatalf("projected = %q, want no reply-only literal projection", projected)
 	}
@@ -184,7 +184,7 @@ func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvid
 		}},
 	}
 
-	projected, ok := projectSchedulerInventoryResultFromEvidence("I'll analyze the cron jobs. Let me examine what each one actually executes.", ctx)
+	projected, ok := ProjectSchedulerInventoryResultFromEvidence("I'll analyze the cron jobs. Let me examine what each one actually executes.", ctx)
 	if !ok {
 		t.Fatal("expected scheduler inventory projection")
 	}

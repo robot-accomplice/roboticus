@@ -9,6 +9,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
 )
 
 // RetryPolicy controls guard-triggered re-inference behavior.
@@ -128,7 +129,7 @@ func retryWithGuardsDetailed(
 	chain *guards.GuardChain,
 	policy RetryPolicy,
 	buildGuardContext func() *guards.GuardContext,
-	decideRetry func(guards.ApplyResult, *guards.GuardContext) RetryDisposition,
+	decideRetry func(guards.ApplyResult, *guards.GuardContext) retrypolicy.RetryDisposition,
 	widenForToolNotSelected func() bool,
 ) (GuardRetryRun, error) {
 	run := GuardRetryRun{}
@@ -196,7 +197,7 @@ func retryWithGuardsDetailed(
 			}
 			guardResult = next
 		}
-		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
+		if projected, ok := retrypolicy.ProjectWebReadResultFromToolEvidence(guardResult, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
 			next, err, done := applyProjectedRetryResult(chain, &run, projected, guardCtx, guardResult, attempt)
 			if done {
 				return run, err

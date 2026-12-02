@@ -8,6 +8,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
 )
 
 type contextualRetryGuard struct{}
@@ -75,7 +76,7 @@ func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *guards.GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, decideGuardRetryAfterProgress, nil)
+	}, retrypolicy.DecideGuardRetryAfterProgress, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
 		ctx.RequiredActionEvidence = []string{string(agenttools.OperationWebRead)}
 		ctx.SelectedToolNames = []string{"http_fetch"}
 		return ctx
-	}, decideGuardRetryAfterProgress, nil)
+	}, retrypolicy.DecideGuardRetryAfterProgress, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

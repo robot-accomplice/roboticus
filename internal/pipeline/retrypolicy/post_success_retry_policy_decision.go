@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from post_success_retry_policy.go (~500-line cap).
-package pipeline
+package retrypolicy
 
 import (
 	"kopos/internal/pipeline/guards"
@@ -9,11 +9,11 @@ import (
 
 var cronCreateEvidenceRe = regexp.MustCompile(`(?i)created cron job\s+"([^"]+)"\s+\(id=[^,]+,\s*schedule=([^,]+),\s*task="([^"]+)"`)
 
-func decideGuardRetryAfterProgress(result guards.ApplyResult, ctx *guards.GuardContext) RetryDisposition {
+func DecideGuardRetryAfterProgress(result guards.ApplyResult, ctx *guards.GuardContext) RetryDisposition {
 	if !result.RetryRequested {
 		return RetryDisposition{Allow: false}
 	}
-	progress := executionProgressFromGuardContext(ctx)
+	progress := ExecutionProgressFromGuardContext(ctx)
 	if !progress.HasSubstantiveExecutionProgress() {
 		return RetryDisposition{Allow: true}
 	}
@@ -44,7 +44,7 @@ func guardRetryRemainsBlockingAfterProgress(name string) bool {
 	}
 }
 
-func guardExhaustionMustFailClosed(violations []string) bool {
+func GuardExhaustionMustFailClosed(violations []string) bool {
 	for _, violation := range violations {
 		switch strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) {
 		case "action_verification",

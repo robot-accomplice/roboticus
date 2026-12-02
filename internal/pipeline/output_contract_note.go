@@ -2,7 +2,10 @@
 
 package pipeline
 
-import "strings"
+import (
+	"kopos/internal/pipeline/retrypolicy"
+	"strings"
+)
 
 // outputContractNote restates, for the model, the output contracts OutputContractGuard enforces on
 // this reply, or returns "" when the prompt sets none. It reads the guard's own parsers, so the
@@ -19,7 +22,7 @@ import "strings"
 // and a note demanding bullets would change answers the guard already accepts.
 func outputContractNote(prompt string) string {
 	var lines []string
-	if literal := replyOnlyLiteralCased(prompt); literal != "" {
+	if literal := retrypolicy.ReplyOnlyLiteralCased(prompt); literal != "" {
 		lines = append(lines, "- Reply with exactly this and nothing else: "+literal)
 	}
 	if phrase := includedPhraseContract(prompt); phrase != "" {

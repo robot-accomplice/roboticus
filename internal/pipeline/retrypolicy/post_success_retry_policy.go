@@ -1,4 +1,4 @@
-package pipeline
+package retrypolicy
 
 import (
 	agenttools "kopos/internal/agent/tools"
@@ -14,7 +14,7 @@ type ExecutionProgress struct {
 	SuccessfulArtifactWrites int
 }
 
-func executionProgressFromGuardContext(ctx *guards.GuardContext) ExecutionProgress {
+func ExecutionProgressFromGuardContext(ctx *guards.GuardContext) ExecutionProgress {
 	if ctx == nil {
 		return ExecutionProgress{}
 	}
