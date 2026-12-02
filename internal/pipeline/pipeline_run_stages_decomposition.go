@@ -8,6 +8,7 @@ import (
 	agentmemory "kopos/internal/agent/memory"
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/inflight"
 	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/trace"
@@ -21,17 +22,17 @@ import (
 
 func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("decomposition_gate")
-	p.tasks.Start(pc.taskID, pc.msgID)
+	p.inflight.Tasks.Start(pc.taskID, pc.msgID)
 	var verificationSubgoalsHint []string
 	if pc.cfg.DecompositionGate {
 		d := EvaluateDecomposition(pc.operatorText(), len(pc.session.Messages()))
 		pc.decomp = &d
 		verificationSubgoalsHint = append(verificationSubgoalsHint, d.Subtasks...)
-		p.tasks.Classify(pc.taskID, TaskClassification(pc.decomp.Decision))
+		p.inflight.Tasks.Classify(pc.taskID, inflight.TaskClassification(pc.decomp.Decision))
 		pc.tr.Annotate("decision", pc.decomp.Decision.String())
 		if pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 			pc.tr.Annotate("subtask_count", len(pc.decomp.Subtasks))
-			p.tasks.Delegate(pc.taskID, pc.input.AgentID, nil)
+			p.inflight.Tasks.Delegate(pc.taskID, pc.input.AgentID, nil)
 			log.Debug().
 				Str("task", pc.taskID).
 				Str("session", pc.session.ID).

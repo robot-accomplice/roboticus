@@ -116,10 +116,10 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 // the registry (a hand-assembled Pipeline in a unit test has none) and the turn id (a pre-turn abort
 // never registered), so it is safe on every exit path.
 func (p *Pipeline) clearTurnCancellation(pc *pipelineContext) {
-	if p.turnCanceller == nil || pc == nil || pc.turnID == "" {
+	if p.inflight.Canceller == nil || pc == nil || pc.turnID == "" {
 		return
 	}
-	p.turnCanceller.Clear(pc.turnID, pc.cancelToken)
+	p.inflight.Canceller.Clear(pc.turnID, pc.cancelToken)
 }
 
 // endTurnTask moves the turn's task to its terminal state, at most once per turn.
@@ -138,16 +138,16 @@ func (p *Pipeline) endTurnTask(pc *pipelineContext, err error) {
 		return
 	}
 	pc.taskEnded = true
-	if p.tasks == nil {
+	if p.inflight.Tasks == nil {
 		return
 	}
 	switch {
 	case isInterruption(err):
-		p.tasks.Interrupt(pc.taskID, err.Error())
+		p.inflight.Tasks.Interrupt(pc.taskID, err.Error())
 	case err != nil:
-		p.tasks.Fail(pc.taskID, err.Error())
+		p.inflight.Tasks.Fail(pc.taskID, err.Error())
 	default:
-		p.tasks.Complete(pc.taskID)
+		p.inflight.Tasks.Complete(pc.taskID)
 	}
 }
 

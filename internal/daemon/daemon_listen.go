@@ -13,6 +13,7 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/listen"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/inflight"
 	"kopos/internal/voice"
 )
 
@@ -58,7 +59,7 @@ func (d *Daemon) startListenSession(ctx context.Context) {
 // registry and the refusal surfacing callback. A zero value (nil canceller) keeps the session on its
 // synchronous, non-interrupting path.
 type listenBargeIn struct {
-	canceller *pipeline.TurnCanceller
+	canceller *inflight.TurnCanceller
 	onRefused func(turnID string)
 }
 
@@ -129,7 +130,7 @@ func runListenSession(ctx context.Context, cfg core.Config, provider audiocaptur
 		OnBargeInRefused: bargeIn.onRefused,
 	}
 	// Assign the canceller only when barge-in is actually wired. Deps.Canceller is an interface, so a
-	// nil *pipeline.TurnCanceller stored into it would be a NON-nil interface value, flipping the
+	// nil *inflight.TurnCanceller stored into it would be a NON-nil interface value, flipping the
 	// session onto the barge-in path with a canceller that panics on Cancel. Leaving the field unset
 	// keeps the historical synchronous path a non-concrete pipe is meant to have.
 	if bargeIn.canceller != nil {

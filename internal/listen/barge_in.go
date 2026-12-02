@@ -11,7 +11,7 @@ import (
 )
 
 // Canceller signals the in-flight turn to stop, keyed by its id, and reports whether one was found to
-// cancel. *pipeline.TurnCanceller is the production implementation; the session depends only on this
+// cancel. *inflight.TurnCanceller is the production implementation; the session depends only on this
 // narrow seam (like Dispatcher) so barge-in is exercisable without a live pipeline.
 type Canceller interface {
 	Cancel(turnID string) bool

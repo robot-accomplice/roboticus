@@ -1,4 +1,4 @@
-package pipeline
+package inflight
 
 import (
 	"sync"
@@ -200,6 +200,18 @@ func (tt *TaskTracker) Active() []*Task {
 			copy := *t
 			result = append(result, &copy)
 		}
+	}
+	return result
+}
+
+// All returns a copy of every tracked task, in any state.
+func (tt *TaskTracker) All() []*Task {
+	tt.mu.RLock()
+	defer tt.mu.RUnlock()
+	result := make([]*Task, 0, len(tt.tasks))
+	for _, t := range tt.tasks {
+		copy := *t
+		result = append(result, &copy)
 	}
 	return result
 }

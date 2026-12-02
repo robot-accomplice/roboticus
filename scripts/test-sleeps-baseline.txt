@@ -25,8 +25,8 @@
 1 internal/mcp/sse_connect_test.go
 1 internal/mcp/sse_transport_test.go
 3 internal/mcp/stdio_diagnostic_test.go
-2 internal/pipeline/dedup_test.go
 1 internal/pipeline/flight_recorder_test.go
+2 internal/pipeline/inflight/dedup_test.go
 2 internal/pipeline/session_serialization_test.go
 1 internal/pipeline/soak_matrix_test.go
 1 internal/pipeline/stage_watchdog_test.go

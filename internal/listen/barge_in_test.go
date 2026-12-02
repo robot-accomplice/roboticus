@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/inflight"
 )
 
 // bargeInDispatcher stands in for the real pipeline under the shared TurnCanceller. Each dispatched
@@ -17,7 +18,7 @@ import (
 // "unreaped" until the test releases it, so the session's quiesce wait times out. Every step is
 // recorded so the strict barge-in order can be asserted.
 type bargeInDispatcher struct {
-	canceller  *pipeline.TurnCanceller
+	canceller  *inflight.TurnCanceller
 	quiesce    bool // true: return on cancel (reaped); false: ignore cancel (unreaped incident)
 	release    chan struct{}
 	mu         sync.Mutex
@@ -25,7 +26,7 @@ type bargeInDispatcher struct {
 	dispatched []string
 }
 
-func newBargeInDispatcher(c *pipeline.TurnCanceller, quiesce bool) *bargeInDispatcher {
+func newBargeInDispatcher(c *inflight.TurnCanceller, quiesce bool) *bargeInDispatcher {
 	return &bargeInDispatcher{canceller: c, quiesce: quiesce, release: make(chan struct{})}
 }
 
@@ -91,7 +92,7 @@ func TestSession_BargeInCancelsInFlightThenDispatchesNextInOrder(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	canceller := pipeline.NewTurnCanceller()
+	canceller := inflight.NewTurnCanceller()
 	disp := newBargeInDispatcher(canceller, true)
 	cfg := testSessionConfig()
 	sess := NewSession(cfg, Deps{
@@ -131,7 +132,7 @@ func TestSession_BargeInRefusesWhenTheInFlightTurnDoesNotQuiesce(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	canceller := pipeline.NewTurnCanceller()
+	canceller := inflight.NewTurnCanceller()
 	disp := newBargeInDispatcher(canceller, false) // the first turn ignores its cancel: unreaped
 	var refusedMu sync.Mutex
 	var refused []string
@@ -207,7 +208,7 @@ func TestSession_ShutdownDrainsInFlightBargeInDispatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	canceller := pipeline.NewTurnCanceller()
+	canceller := inflight.NewTurnCanceller()
 	disp := newBlockingBargeInDispatcher()
 	sess := NewSession(testSessionConfig(), Deps{
 		Provider:    &scriptedProvider{frames: scriptedUtterance()},

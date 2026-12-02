@@ -7,6 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/pipeline/botcmd"
+	"kopos/internal/pipeline/inflight"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
@@ -90,7 +91,7 @@ func newBotCommandFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 		return &botcmd.Reply{SessionID: s.ID, Content: "handled"}, nil
 	})
 
-	p := &Pipeline{store: store, tasks: NewTaskTracker(), botCmds: h}
+	p := &Pipeline{store: store, inflight: inflight.Trackers{Tasks: inflight.NewTaskTracker()}, botCmds: h}
 	pc := &pipelineContext{
 		cfg:       Config{ChannelLabel: "test"},
 		start:     time.Now(),
