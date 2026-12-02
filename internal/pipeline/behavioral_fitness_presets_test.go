@@ -158,7 +158,7 @@ func TestFitness_GuardChainEvaluated(t *testing.T) {
 	// InferenceParams should exist and record guard metadata.
 	pt := extractFullTrace(t, store, outcome.SessionID)
 	if pt.InferenceParams != nil {
-		params, _ := ParseInferenceParams(*pt.InferenceParams)
+		params, _ := trace.ParseInferenceParams(*pt.InferenceParams)
 		if params != nil && params.GuardRetried {
 			// If a retry happened, violations should be recorded.
 			if len(params.GuardViolations) == 0 {

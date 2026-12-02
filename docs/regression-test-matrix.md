@@ -478,8 +478,8 @@ Blocking commands for feature-complete releases:
 | R-AGENT-17 | Adaptive hybrid weight decreases monotonically with corpus size | `internal/agent/memory/adaptive_weight_test.go` | L1 |
 | R-AGENT-18 | Partitioned index routes entries to correct partition by source table | `internal/db/vector_partitioned_test.go` | L1 |
 | R-AGENT-19 | Collapse regression: ScoreSpread and adaptive weight match expectations at 100/1K scale | `internal/agent/memory/collapse_regression_test.go` | L1 |
-| R-AGENT-20 | Post-turn procedure detection persists learned skills from tool sequences | `internal/pipeline/post_turn.go` | L2 |
-| R-AGENT-21 | Post-turn reflection stores episode summaries as episodic_memory | `internal/pipeline/post_turn.go` | L2 |
+| R-AGENT-20 | Post-turn procedure detection persists learned skills from tool sequences | `internal/pipeline/posturn/post_turn.go` | L2 |
+| R-AGENT-21 | Post-turn reflection stores episode summaries as episodic_memory | `internal/pipeline/posturn/post_turn.go` | L2 |
 | R-AGENT-22 | Semantic evidence preserves source identity, canonical flag, and authority metadata | `internal/agent/memory/retrieval_test.go` | L1 |
 | R-AGENT-23 | Context assembly prints evidence provenance/authority instead of flattening all sources | `internal/agent/memory/context_assembly_test.go` | L1 |
 | R-AGENT-24 | Verifier retries when responses ignore explicit evidence gaps or contradictions | `internal/pipeline/verifier_test.go` | L1 |
@@ -527,9 +527,9 @@ Blocking commands for feature-complete releases:
 | R-AGENT-66 | Pipeline trace carries an `executive.*` annotation group on plan write with subgoals, added/removed diff, and checkpoint flag | `internal/pipeline/executive_growth_test.go` | L1 |
 | R-AGENT-67 | Executive plan trace omits checkpoint annotation when subgoals are unchanged | `internal/pipeline/executive_growth_test.go` | L1 |
 | R-AGENT-68 | `growExecutiveState` returns structured counts (verified, questions opened, questions resolved, assumptions) suitable for telemetry | `internal/pipeline/executive_growth_test.go` | L1 |
-| R-AGENT-69 | `extractAssumptions` picks up explicit assumption markers in the response and returns each clause | `internal/pipeline/executive_growth_test.go` | L1 |
-| R-AGENT-70 | `extractAssumptions` is word-boundary aware — no false positives on words containing an assumption marker | `internal/pipeline/executive_growth_test.go` | L1 |
-| R-AGENT-71 | `extractAssumptions` deduplicates equivalent clauses within a single turn | `internal/pipeline/executive_growth_test.go` | L1 |
+| R-AGENT-69 | `extractAssumptions` picks up explicit assumption markers in the response and returns each clause | `internal/pipeline/posturn/executive_growth_test.go` | L1 |
+| R-AGENT-70 | `extractAssumptions` is word-boundary aware — no false positives on words containing an assumption marker | `internal/pipeline/posturn/executive_growth_test.go` | L1 |
+| R-AGENT-71 | `extractAssumptions` deduplicates equivalent clauses within a single turn | `internal/pipeline/posturn/executive_growth_test.go` | L1 |
 | R-AGENT-72 | Post-turn growth persists assumption entries extracted from the response into working memory under the active task | `internal/pipeline/executive_growth_test.go` | L1 |
 | R-AGENT-73 | `KnowledgeGraph` reports accurate node/edge counts and only indexes traversable relations | `internal/agent/memory/graph_test.go` | L1 |
 | R-AGENT-74 | `KnowledgeGraph.ShortestPath` finds multi-hop paths within the max-depth bound and returns nil for missing paths or over-depth queries | `internal/agent/memory/graph_test.go` | L1 |
@@ -552,9 +552,9 @@ Blocking commands for feature-complete releases:
 | R-AGENT-91 | `phaseEpisodeDistillation` promotes fix patterns seen in 2+ successful episodes into `semantic_memory` under `fix_pattern` and is idempotent across re-runs | `internal/agent/memory/consolidation_distillation_test.go` | L1 |
 | R-AGENT-92 | `phaseEpisodeDistillation` promotes evidence references seen in 3+ successful episodes into `semantic_memory` under `learned_fact` | `internal/agent/memory/consolidation_distillation_test.go` | L1 |
 | R-AGENT-93 | `phaseEpisodeDistillation` ignores evidence below the support threshold and skips failure-outcome episodes | `internal/agent/memory/consolidation_distillation_test.go` | L1 |
-| R-AGENT-94 | Workflow promotion extracts the first error line per failing step into `error_modes`, deduplicated and prefixed with the tool name | `internal/pipeline/workflow_promotion_test.go` | L1 |
-| R-AGENT-95 | Workflow promotion seeds `preconditions` from the session's task intent, complexity, and subgoals | `internal/pipeline/workflow_promotion_test.go` | L1 |
-| R-AGENT-96 | Workflow promotion tags the record with `auto_promoted` and an `intent:*` context tag derived from task state | `internal/pipeline/workflow_promotion_test.go` | L1 |
+| R-AGENT-94 | Workflow promotion extracts the first error line per failing step into `error_modes`, deduplicated and prefixed with the tool name | `internal/pipeline/posturn/workflow_promotion_test.go` | L1 |
+| R-AGENT-95 | Workflow promotion seeds `preconditions` from the session's task intent, complexity, and subgoals | `internal/pipeline/posturn/workflow_promotion_test.go` | L1 |
+| R-AGENT-96 | Workflow promotion tags the record with `auto_promoted` and an `intent:*` context tag derived from task state | `internal/pipeline/posturn/workflow_promotion_test.go` | L1 |
 | R-AGENT-97 | `BuildPerception` classifies financial/production queries as high-risk and forces semantic + relationship tiers | `internal/pipeline/perception/perception_test.go` | L1 |
 | R-AGENT-98 | `BuildPerception` resolves policy queries to semantic source-of-truth, procedural "how to" to procedural, dependency queries to relationship, and current-state to external | `internal/pipeline/perception/perception_test.go` | L1 |
 | R-AGENT-99 | `BuildPerception` is deterministic and skips retrieval for conversational turns | `internal/pipeline/perception/perception_test.go` | L1 |
@@ -577,11 +577,11 @@ Blocking commands for feature-complete releases:
 | R-AGENT-116 | Extractor patterns and `db.CanonicalGraphRelations` stay in sync — new relations added to one side must land on the other | `internal/agent/memory/graph_canonical_test.go` | L1 |
 | R-AGENT-117 | `IsTraversableRelation` delegates to `db.IsCanonicalGraphRelation` as the single source of truth | `internal/agent/memory/graph_canonical_test.go` | L1 |
 | R-AGENT-118 | `MemoryRepository.StoreKnowledgeFact` rejects non-canonical relations at write time | `internal/agent/memory/graph_canonical_test.go` | L1 |
-| R-AGENT-119 | `ExtractToolFacts` harvests `recall_memory` facts from the `Result.Metadata` envelope (de-tiered output) at a flat 0.75 confidence | `internal/pipeline/tool_facts_test.go` | L1 |
-| R-AGENT-120 | `ExtractToolFacts` harvests `read_file` narrow `key: value` pairs at 0.75 (the retired `search_memories` harvester was removed when the verb collapsed) | `internal/pipeline/tool_facts_test.go` | L1 |
-| R-AGENT-121 | `ExtractToolFacts` harvests `query_knowledge_graph` hops at 0.75 and skips giant blobs / failure outputs / non-allowlisted tools | `internal/pipeline/tool_facts_test.go` | L1 |
-| R-AGENT-122 | `ExtractToolFacts` harvests `find_workflow` `find` results at 0.65 inventory and `get` results with inherited workflow confidence | `internal/pipeline/tool_facts_test.go` | L1 |
-| R-AGENT-123 | `FilterFactsReferencedByResponse` keeps only facts whose keywords appear in the final response, and requires 2-of-N matches for rich facts | `internal/pipeline/tool_facts_test.go` | L1 |
+| R-AGENT-119 | `ExtractToolFacts` harvests `recall_memory` facts from the `Result.Metadata` envelope (de-tiered output) at a flat 0.75 confidence | `internal/pipeline/posturn/tool_facts_test.go` | L1 |
+| R-AGENT-120 | `ExtractToolFacts` harvests `read_file` narrow `key: value` pairs at 0.75 (the retired `search_memories` harvester was removed when the verb collapsed) | `internal/pipeline/posturn/tool_facts_test.go` | L1 |
+| R-AGENT-121 | `ExtractToolFacts` harvests `query_knowledge_graph` hops at 0.75 and skips giant blobs / failure outputs / non-allowlisted tools | `internal/pipeline/posturn/tool_facts_test.go` | L1 |
+| R-AGENT-122 | `ExtractToolFacts` harvests `find_workflow` `find` results at 0.65 inventory and `get` results with inherited workflow confidence | `internal/pipeline/posturn/tool_facts_test.go` | L1 |
+| R-AGENT-123 | `FilterFactsReferencedByResponse` keeps only facts whose keywords appear in the final response, and requires 2-of-N matches for rich facts | `internal/pipeline/posturn/tool_facts_test.go` | L1 |
 | R-AGENT-124 | Post-turn growth records referenced tool facts as assumptions with their per-source confidence, and skips tool facts the response did not reference | `internal/pipeline/tool_facts_test.go` | L1 |
 | R-AGENT-125 | `NewClaimCertaintyClassifier` pre-embeds the curated adversarial corpus and returns a working classifier with no embedder configured | `internal/pipeline/verifier_classifier_test.go` | L1 |
 | R-AGENT-126 | Semantic certainty classifier upgrades a paraphrased moderate-tagged claim and leaves already-tagged lexical claims untouched | `internal/pipeline/verifier_classifier_test.go` | L1 |

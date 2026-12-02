@@ -151,7 +151,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 
 	// Build inference params for trace persistence (Rust parity).
 	actualModel := modelIdentityFromInferenceTrace(tr, cfg.ModelOverride)
-	params := &InferenceParams{
+	params := &trace.InferenceParams{
 		ModelRequested: cfg.ModelOverride,
 		ModelActual:    actualModel,
 		ReactTurns:     turns,

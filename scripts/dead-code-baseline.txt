@@ -560,7 +560,7 @@ test-only internal/pipeline/heuristics.go contextualizeShortFollowup
 test-only internal/pipeline/perception/perception.go BuildPerception
 test-only internal/pipeline/pipeline_stages_inference.go Pipeline.runStandardInference
 test-only internal/pipeline/pipeline_stages_synthesis.go Pipeline.expandShortFollowup
-test-only internal/pipeline/quality_gate.go NewQualityGateCustom
+test-only internal/pipeline/posturn/quality_gate.go NewQualityGateCustom
 test-only internal/pipeline/tasksynth/task_synthesis.go SynthesizeTaskState
 test-only internal/pipeline/tasksynth/task_synthesis_action.go FormatPlannedAction
 test-only internal/pipeline/turnpolicy/turn_policy.go DeriveTurnEnvelopePolicy

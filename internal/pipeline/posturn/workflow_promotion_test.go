@@ -1,16 +1,21 @@
-package pipeline
+package posturn
 
 import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"kopos/internal/agent"
 	agentmemory "kopos/internal/agent/memory"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
+
+// testDiagFlushTimeout bounds the diagnostics event write, as the pipeline flush timeout does.
+const testDiagFlushTimeout = 5 * time.Second
 
 func procedureFromSteps(steps []string, count int) agent.Procedure {
 	return agent.Procedure{Steps: append([]string(nil), steps...), Count: count}
@@ -92,7 +97,7 @@ func TestExtractPreconditionsFromSession_UsesTaskHintsAndSubgoals(t *testing.T) 
 
 func TestPromoteProcedureToWorkflow_PersistsRichMetadata(t *testing.T) {
 	store := testutil.TempStore(t)
-	p := &Pipeline{store: store}
+	in := Ingestor{Store: store, Diag: turndiag.Sink{Store: store, FlushTimeout: testDiagFlushTimeout}}
 	ctx := context.Background()
 
 	// Build a session whose tool chain includes a failing step so the
@@ -116,7 +121,7 @@ func TestPromoteProcedureToWorkflow_PersistsRichMetadata(t *testing.T) {
 	// Convert anonymous struct to agent.Procedure via the exposed type.
 	// We invoke promoteProcedureToWorkflow directly to avoid running the
 	// full detector in this test.
-	p.promoteProcedureToWorkflow(ctx, "turn-promote", sess, procedureFromSteps(proc.Steps, proc.Count))
+	in.PromoteProcedureToWorkflow(ctx, "turn-promote", sess, procedureFromSteps(proc.Steps, proc.Count))
 
 	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), store)
 	got, err := mm.GetWorkflow(ctx, "shell → deploy → verify")

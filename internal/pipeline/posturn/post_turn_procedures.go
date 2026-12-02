@@ -1,12 +1,14 @@
 // Code organization: part of package pipeline, split from post_turn.go (~500-line cap).
-package pipeline
+package posturn
 
 import (
 	"context"
+	"strings"
+
 	"kopos/internal/agent"
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/session"
 	"kopos/internal/textutil"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -92,8 +94,8 @@ func extractAssumptionClause(rest string) string {
 // detectAndPersistProcedures uses LearningExtractor's sliding-window procedure
 // detection to find recurring multi-step tool sequences and persist them.
 // This wires the full agent.LearningExtractor into production.
-func (p *Pipeline) detectAndPersistProcedures(ctx context.Context, turnID string, session *Session) {
-	if p.store == nil {
+func (in Ingestor) detectAndPersistProcedures(ctx context.Context, turnID string, session *session.Session) {
+	if in.Store == nil {
 		return
 	}
 
@@ -131,7 +133,7 @@ func (p *Pipeline) detectAndPersistProcedures(ctx context.Context, turnID string
 	candidates := extractor.DetectCandidateProcedures(calls)
 
 	for _, proc := range candidates {
-		agent.PersistLearnedSkill(ctx, p.store, proc)
+		agent.PersistLearnedSkill(ctx, in.Store, proc)
 		log.Debug().Str("procedure", strings.Join(proc.Steps, "-")).Int("count", proc.Count).
 			Msg("procedure detection: persisted learned skill")
 
@@ -139,7 +141,7 @@ func (p *Pipeline) detectAndPersistProcedures(ctx context.Context, turnID string
 		// record so procedural retrieval can surface them with steps and
 		// metadata instead of only a tool-stat rollup.
 		if proc.Count >= 3 {
-			p.promoteProcedureToWorkflow(ctx, turnID, session, proc)
+			in.PromoteProcedureToWorkflow(ctx, turnID, session, proc)
 		}
 	}
 }
@@ -149,8 +151,8 @@ func (p *Pipeline) detectAndPersistProcedures(ctx context.Context, turnID string
 // success_evidence list so operators can audit which run confirmed the
 // promotion. Failures on the promotion path are logged but non-fatal — the
 // learned_skills row is already persisted by the time we get here.
-func (p *Pipeline) promoteProcedureToWorkflow(ctx context.Context, turnID string, session *Session, proc agent.Procedure) {
-	if p.store == nil {
+func (in Ingestor) PromoteProcedureToWorkflow(ctx context.Context, turnID string, session *session.Session, proc agent.Procedure) {
+	if in.Store == nil {
 		return
 	}
 	name := strings.Join(proc.Steps, " → ")
@@ -171,7 +173,7 @@ func (p *Pipeline) promoteProcedureToWorkflow(ctx context.Context, turnID string
 		contextTags = append(contextTags, "complexity:"+complexity)
 	}
 
-	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
+	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), in.Store)
 	if err := mm.RecordWorkflow(ctx, agentmemory.Workflow{
 		Name:          name,
 		Steps:         append([]string(nil), proc.Steps...),
@@ -195,7 +197,7 @@ func (p *Pipeline) promoteProcedureToWorkflow(ctx context.Context, turnID string
 		Str("session", session.ID).
 		Str("category", "workflow_promoted").
 		Msg("procedure promoted to workflow")
-	p.appendTurnDiagnosticEvent(ctx, turnID, "procedural_knowledge_promoted", "ok",
+	in.Diag.AppendEvent(ctx, turnID, "procedural_knowledge_promoted", "ok",
 		"reusable procedural knowledge promoted for future retrieval",
 		"The system promoted a repeated workflow into reusable knowledge for future tasks.",
 		map[string]any{
@@ -238,7 +240,7 @@ func outcomePatternStrings(patterns []agentmemory.EpisodeOutcomePattern) []strin
 // byte budget; the cut backs off to a UTF-8 rune boundary so a multibyte rune
 // (emoji, CJK, accented text) is never split — a raw byte slice produced invalid
 // UTF-8 that broke the sqlite reader and the memory-grounding persistence query.
-func truncatePreview(s string, maxLen int) string {
+func TruncatePreview(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}

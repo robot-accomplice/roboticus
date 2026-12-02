@@ -15,7 +15,3 @@ func (p *Pipeline) diagSink() turndiag.Sink {
 func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *turndiag.TurnDiagnosticsRecorder) {
 	p.diagSink().Flush(ctx, dr)
 }
-
-func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventType, status, operatorSummary, userSummary string, details map[string]any) {
-	p.diagSink().AppendEvent(ctx, turnID, eventType, status, operatorSummary, userSummary, details)
-}

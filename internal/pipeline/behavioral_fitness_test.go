@@ -420,7 +420,7 @@ func TestFitness_InferenceParamsPersisted(t *testing.T) {
 		t.Fatal("inference_params_json should be populated after inference")
 	}
 
-	params, err := ParseInferenceParams(*pt.InferenceParams)
+	params, err := trace.ParseInferenceParams(*pt.InferenceParams)
 	if err != nil {
 		t.Fatalf("ParseInferenceParams: %v", err)
 	}

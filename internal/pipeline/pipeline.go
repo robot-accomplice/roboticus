@@ -15,6 +15,7 @@ import (
 	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/productknowledge"
 )
@@ -55,8 +56,8 @@ type Outcome struct {
 	Parked bool `json:"parked,omitempty"`
 
 	// Trace artifacts (not serialized to clients — used for pipeline-internal persistence).
-	reactTrace      *ReactTrace      `json:"-"`
-	inferenceParams *InferenceParams `json:"-"`
+	reactTrace      *ReactTrace            `json:"-"`
+	inferenceParams *trace.InferenceParams `json:"-"`
 
 	// StreamRequest is the fully-prepared LLM request for streaming inference.
 	// Set when InferenceMode is InferenceStreaming and the pipeline has prepared

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/pipeline/turntext"
 )
 
 // scaffoldFilter names one class of framework scaffolding a model can echo back
@@ -57,7 +58,7 @@ var scaffoldFilters = []scaffoldFilter{
 		// empty-response recovery treats it as the non-answer it is rather than
 		// delivering internal turn metadata as the reply.
 		apply: func(_ *Session, answer string) (string, bool) {
-			return sanitizeFrameworkMemoryScaffold(answer)
+			return turntext.SanitizeFrameworkMemoryScaffold(answer)
 		},
 		dumpEvent:   "memory_scaffold_dump_rejected",
 		dumpSummary: "raw recalled-record dump rejected as a non-answer",

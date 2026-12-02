@@ -13,11 +13,11 @@ import (
 // ECHOES that artifact AS its answer instead of synthesizing from it (recorded dev
 // session_messages: "FINALIZATION INSTRUCTION\n...", "TASK\n...\nAUTHORITATIVE
 // OBSERVED RESULTS\n- ..."). That is the same answer-fidelity defect class as the
-// "[Memory Index]" scaffold leak (see framework_scaffold_output_filter.go): internal
+// "[Memory Index]" scaffold leak (see turntext/framework_scaffold_output_filter.go): internal
 // turn scaffolding must never be delivered as the reply.
 //
 // sanitizeContinuationArtifactScaffold recovers fidelity at the finalization seam,
-// mirroring sanitizeFrameworkMemoryScaffold's contract:
+// mirroring turntext.SanitizeFrameworkMemoryScaffold's contract:
 //   - DEFECT 1 (single leaked header + real synthesis): the model prefixed one
 //     scaffold header onto an authored answer; strip the leading header line and
 //     preserve the synthesis.
