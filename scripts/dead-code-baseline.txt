@@ -45,10 +45,6 @@ test-only internal/agent/ingest.go IngestDirectory
 test-only internal/agent/ingest.go IngestFile
 test-only internal/agent/ingest.go floorCharBoundary
 test-only internal/agent/ingest.go safeUTF8TruncateIngest
-test-only internal/agent/intent.go IntentClassifier.Classify
-test-only internal/agent/intent.go IntentClassifier.IntentLabels
-test-only internal/agent/intent.go IntentClassifier.TopIntent
-test-only internal/agent/intent.go NewIntentClassifier
 test-only internal/agent/interview.go BuildInterviewPrompt
 test-only internal/agent/interview.go GeneratePersonalityTOML
 test-only internal/agent/interview.go InterviewState.AddTurn
@@ -332,6 +328,7 @@ test-only internal/db/efficiency_repo.go EfficiencyRepository.queryModelRows
 test-only internal/db/efficiency_repo.go EfficiencyRepository.queryTimeSeries
 test-only internal/db/efficiency_repo.go NewEfficiencyRepository
 test-only internal/db/efficiency_repo.go computeModelTrend
+test-only internal/db/efficiency_repo.go cutoffEpochMsExpr
 test-only internal/db/efficiency_repo.go cutoffExpr
 test-only internal/db/efficiency_repo.go round6
 test-only internal/db/efficiency_repo.go trendLabel
@@ -559,6 +556,7 @@ test-only internal/pipeline/guards.go FullGuardChain
 test-only internal/pipeline/guards.go StreamGuardChain
 test-only internal/pipeline/heuristics.go ContextualizeShortFollowup
 test-only internal/pipeline/heuristics.go contextualizeShortFollowup
+test-only internal/pipeline/perception.go BuildPerception
 test-only internal/pipeline/pipeline_stages_inference.go Pipeline.runStandardInference
 test-only internal/pipeline/pipeline_stages_synthesis.go Pipeline.expandShortFollowup
 test-only internal/pipeline/quality_gate.go NewQualityGateCustom
