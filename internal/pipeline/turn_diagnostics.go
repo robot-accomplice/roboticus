@@ -20,8 +20,14 @@ type TurnDiagnosticSummary struct {
 	InferenceAttempts int    `json:"inference_attempts"`
 	TotalInferenceMs  int64  `json:"total_inference_ms"`
 	MaxAttemptMs      int64  `json:"max_attempt_ms"`
-	PromptTokensTotal int    `json:"prompt_tokens_total"`
-	DecodeTokensTotal int    `json:"decode_tokens_total"`
+	// ToolMs, FrameworkStageMs and ResidualMs reconcile TotalMs (KOP-209): TotalInferenceMs +
+	// ToolMs + FrameworkStageMs + ResidualMs == TotalMs. ResidualMs is time no event measured and
+	// is signed. See turn_diagnostics_reconcile.go.
+	ToolMs            int64 `json:"tool_ms"`
+	FrameworkStageMs  int64 `json:"framework_stage_ms"`
+	ResidualMs        int64 `json:"residual_ms"`
+	PromptTokensTotal int   `json:"prompt_tokens_total"`
+	DecodeTokensTotal int   `json:"decode_tokens_total"`
 	// FirstAttemptPromptTokens is the provider-reported prompt size of the first
 	// model attempt. It is the measured value that RequestAssembledTokens estimates.
 	FirstAttemptPromptTokens int    `json:"first_attempt_prompt_tokens,omitempty"`
@@ -73,6 +79,9 @@ type TurnDiagnosticEvent struct {
 	OperatorSummary string         `json:"operator_summary,omitempty"`
 	UserSummary     string         `json:"user_summary,omitempty"`
 	Details         map[string]any `json:"details,omitempty"`
+	// timed is true for RecordTimedEvent: DurationMs is the measured cost of the reported work,
+	// not the framework gap since the previous event. Reconciliation buckets by it.
+	timed bool
 }
 
 type TurnRecommendation struct {
@@ -169,10 +178,14 @@ func (r *TurnDiagnosticsRecorder) RecordEvent(eventType, status, operatorSummary
 // would bill the model's 106s to whatever stage happened to follow it -- the exact misattribution
 // being fixed elsewhere in this release.
 func (r *TurnDiagnosticsRecorder) elapsedSincePreviousEvent(atMs int64) int64 {
+	// The LATEST end, not the last appended event's end: a parallel tool batch records its results
+	// in call order, so the last row appended can end before an earlier one. Measuring from it
+	// would bill the longer tool's remaining time to this stage (KOP-209).
 	prevEndMs := int64(0)
-	if n := len(r.events); n > 0 {
-		prev := r.events[n-1]
-		prevEndMs = prev.AtMs + prev.DurationMs
+	for _, prev := range r.events {
+		if end := prev.AtMs + prev.DurationMs; end > prevEndMs {
+			prevEndMs = end
+		}
 	}
 	if atMs <= prevEndMs {
 		return 0
@@ -201,6 +214,7 @@ func (r *TurnDiagnosticsRecorder) RecordTimedEvent(eventType, status, operatorSu
 		OperatorSummary: operatorSummary,
 		UserSummary:     userSummary,
 		Details:         cloneDiagnosticMap(details),
+		timed:           true,
 	})
 	r.applyLifecycleEvent(eventType, status, details, started)
 	r.dirty = true
@@ -319,6 +333,7 @@ func (r *TurnDiagnosticsRecorder) Finish(finalStatus string) (TurnDiagnosticSumm
 		r.summary.Status = finalStatus
 	}
 	r.summary.TotalMs = time.Since(r.start).Milliseconds()
+	r.applyReconciliation(&r.summary)
 	if len(r.recommendations) > 0 {
 		if buf, err := json.Marshal(r.recommendations); err == nil {
 			r.summary.RecommendationsJSON = string(buf)
@@ -369,6 +384,7 @@ func (r *TurnDiagnosticsRecorder) SnapshotForFlush(finalStatus string) (TurnDiag
 			summary.MaxAttemptMs = inflightMs
 		}
 	}
+	r.applyReconciliation(&summary)
 	if len(r.recommendations) > 0 {
 		if buf, err := json.Marshal(r.recommendations); err == nil {
 			summary.RecommendationsJSON = string(buf)

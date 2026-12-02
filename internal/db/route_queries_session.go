@@ -261,6 +261,7 @@ type TurnDiagnosticsSummary struct {
 	ID, TurnID, SessionID, Channel, Status, FinalModel, FinalProvider         string
 	TotalMs, InferenceAttempts, FallbackCount, ToolCallCount                  int64
 	GuardRetryCount, ReplaySuppressionCount                                   int64
+	TotalInferenceMs, ToolMs, FrameworkStageMs, ResidualMs                    int64
 	RequestMessages, RequestTools, RequestApproxTokens                        int64
 	RequestToolSchemaTokens, RequestAssembledTokens                           int64
 	RequestToolSchemasJSON                                                    string
@@ -282,7 +283,8 @@ func (rq *RouteQueries) ScanTurnDiagnostics(ctx context.Context, turnID string) 
 		        request_assembled_tokens, COALESCE(request_tool_schemas_json, ''), COALESCE(context_pressure, ''),
 		        COALESCE(resource_pressure, ''), COALESCE(resource_snapshot_json, ''), COALESCE(primary_diagnosis, ''),
 		        diagnosis_confidence, COALESCE(user_narrative, ''), COALESCE(operator_narrative, ''),
-		        COALESCE(recommendations_json, ''), created_at
+		        COALESCE(recommendations_json, ''), created_at,
+		        total_inference_ms, tool_ms, framework_stage_ms, residual_ms
 		   FROM turn_diagnostics
 		  WHERE turn_id = ?
 		  LIMIT 1`, turnID)
@@ -294,6 +296,7 @@ func (rq *RouteQueries) ScanTurnDiagnostics(ctx context.Context, turnID string) 
 		&s.RequestApproxTokens, &s.RequestToolSchemaTokens, &s.RequestAssembledTokens,
 		&s.RequestToolSchemasJSON, &s.ContextPressure, &s.ResourcePressure, &s.ResourceSnapshotJSON, &s.PrimaryDiagnosis,
 		&s.DiagnosisConfidence, &s.UserNarrative, &s.OperatorNarrative, &s.RecommendationsJSON, &s.CreatedAt,
+		&s.TotalInferenceMs, &s.ToolMs, &s.FrameworkStageMs, &s.ResidualMs,
 	)
 	return s, err
 }

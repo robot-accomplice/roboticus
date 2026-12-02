@@ -940,7 +940,7 @@
       note: 'Status is the final turn condition, not the same thing as the selected model or a single stage outcome.'
     };
   }
-  function describeLatencyMetric(totalMs, severity) {
+  function describeLatencyMetric(totalMs, severity, summary) {
     var ms = Number(totalMs);
     var meaning = 'Recorded end-to-end turn duration.';
     if (isFinite(ms) && ms >= 60000) meaning = 'This is beyond the one-minute red threshold and is operationally poor for an interactive turn.';
@@ -953,9 +953,20 @@
         ['Concern threshold', '> 1000ms'],
         ['Broken threshold', '> 60000ms'],
         ['Severity', rcaSeverityExplanation(severity)]
-      ],
-      note: 'Latency here is total turn time, not just one model-attempt duration.'
+      ].concat(latencySplitRows(summary)),
+      note: 'Latency here is total turn time, not just one model-attempt duration. Residual is time no event measured.'
     };
+  }
+  // KOP-209: total = inference + tool + framework stage + residual. All four are zero on rows
+  // written before the split existed, so nothing is shown for them rather than a false zero.
+  function latencySplitRows(summary) {
+    if (!summary || !(summary.tool_ms || summary.framework_stage_ms || summary.residual_ms)) return [];
+    return [
+      ['Inference', (summary.total_inference_ms || 0) + 'ms'],
+      ['Tools', (summary.tool_ms || 0) + 'ms'],
+      ['Framework stages', (summary.framework_stage_ms || 0) + 'ms'],
+      ['Residual (unmeasured)', (summary.residual_ms || 0) + 'ms']
+    ];
   }
   function describeAttemptsMetric(count, severity) {
     var attempts = Number(count || 0);
@@ -1496,7 +1507,7 @@
     var statusSeverity = classifyStatusSeverity(summary.status);
     var statusInfo = describeStatusMetric(summary.status, statusSeverity);
     var latencySeverity = classifyLatencySeverity(summary.total_ms);
-    var latencyInfo = describeLatencyMetric(summary.total_ms, latencySeverity);
+    var latencyInfo = describeLatencyMetric(summary.total_ms, latencySeverity, summary);
     var attemptsSeverity = classifyAttemptsSeverity(summary.inference_attempts);
     var attemptsInfo = describeAttemptsMetric(summary.inference_attempts, attemptsSeverity);
     var pressureSeverity = classifyPressureSeverity(summary.context_pressure);

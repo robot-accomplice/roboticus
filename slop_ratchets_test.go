@@ -50,7 +50,7 @@ var oversizedGoFiles = map[string]int{
 	"internal/db/schema_ddl.go":                  1071, // one contiguous DDL corpus; splitting it splits the schema
 	"internal/core/config_subsystems.go":         698,
 	"internal/llm/tool_parsing.go":               652,
-	"internal/daemon/daemon_heartbeats.go":       613,
+	"internal/daemon/daemon_heartbeats.go":       597,
 	"internal/agent/tools/memory_recall.go":      580,
 	"cmd/configcmd/setup.go":                     537,
 	"internal/agent/memory/scratchpad.go":        519,

@@ -131,20 +131,7 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 		// from turn-level recorded state. Every finished attempt (ok or error) that
 		// re-prefills an uncached prompt shows up here as another high-latency,
 		// high-prompt-token slice — the KV-cache-miss fingerprint.
-		attemptMs := int64(diagnosticToInt(details["latency_ms"]))
-		if attemptMs == 0 && !started.IsZero() {
-			// The event is TIMED, so its duration is known even when the payload omits it. Relying
-			// on the details field alone is what let a failed attempt count as zero inference: the
-			// failure path recorded `elapsed_ms` while this reads `latency_ms`, so the model's own
-			// failed time was billed to the framework (total minus inference). That is fixed at the
-			// emitter, and this fallback means the next emitter that forgets the field cannot
-			// reopen it -- the measured elapsed is the source of truth, the field is an optimisation.
-			attemptMs = time.Since(started).Milliseconds()
-		}
-		r.summary.TotalInferenceMs += attemptMs
-		if attemptMs > r.summary.MaxAttemptMs {
-			r.summary.MaxAttemptMs = attemptMs
-		}
+		r.addAttemptMs(details, started)
 		r.summary.PromptTokensTotal += diagnosticToInt(details["tokens_in"])
 		if r.summary.FirstAttemptPromptTokens == 0 {
 			r.summary.FirstAttemptPromptTokens = diagnosticToInt(details["tokens_in"])
@@ -153,11 +140,35 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 		if status == diagStatusOK {
 			r.lastRetryKind = ""
 		}
+	case "model_attempt_abandoned":
+		// The caller cancelled, but the provider was working until then: that time is inference.
+		// The attempt is also over, so it must stop being ACTIVE, or every later snapshot adds
+		// in-flight time for a call that ended (KOP-209). Not a completed answer, so
+		// completedAttempts and the token totals are unchanged.
+		r.activeAttempt = nil
+		r.addAttemptMs(details, started)
 	case "guard_retry_scheduled":
 		r.lastRetryKind = "guard"
 	case "fallback_triggered":
 		r.lastRetryKind = "provider_fallback"
 	case "response_finalized":
 		r.lastRetryKind = ""
+	}
+}
+
+func (r *TurnDiagnosticsRecorder) addAttemptMs(details map[string]any, started time.Time) {
+	attemptMs := int64(diagnosticToInt(details["latency_ms"]))
+	if attemptMs == 0 && !started.IsZero() {
+		// The event is TIMED, so its duration is known even when the payload omits it. Relying
+		// on the details field alone is what let a failed attempt count as zero inference: the
+		// failure path recorded `elapsed_ms` while this reads `latency_ms`, so the model's own
+		// failed time was billed to the framework (total minus inference). That is fixed at the
+		// emitter, and this fallback means the next emitter that forgets the field cannot
+		// reopen it -- the measured elapsed is the source of truth, the field is an optimisation.
+		attemptMs = time.Since(started).Milliseconds()
+	}
+	r.summary.TotalInferenceMs += attemptMs
+	if attemptMs > r.summary.MaxAttemptMs {
+		r.summary.MaxAttemptMs = attemptMs
 	}
 }
