@@ -13,12 +13,12 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/grounding"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/sessionlock"
 	"kopos/internal/pipeline/slowpath"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/productknowledge"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
@@ -165,24 +165,6 @@ type DashboardNotifier interface {
 	PublishEvent(eventType string, data any)
 }
 
-// CapabilitySummarizer provides a compact runtime-owned capability summary for
-// introspection-style fast paths.
-type CapabilitySummarizer interface {
-	Summarize(ctx context.Context, session *Session, query string) string
-}
-
-// ConfiguredAccessSummarizer provides runtime-owned integration access truth
-// for personal-data surfaces such as calendar and email.
-type ConfiguredAccessSummarizer interface {
-	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
-}
-
-// ProductKnowledgeGrounder decides whether one source-backed documentation passage is about the
-// turn (productknowledge.Grounder). Every decision is recorded, granted or not.
-type ProductKnowledgeGrounder interface {
-	Ground(ctx context.Context, query string) productknowledge.Grounding
-}
-
 // StreamFinalizer runs post-turn work after streaming completes.
 // Connectors MUST call this after assembling the full streamed content,
 // or streaming turns will silently lose memory ingestion, embedding
@@ -233,9 +215,7 @@ type Pipeline struct {
 	// toolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
 	// session replays as work already done (0 = auto, negative disables).
 	toolWorkLedgerEntries int
-	capabilities          CapabilitySummarizer
-	configuredAccess      ConfiguredAccessSummarizer
-	productKnowledge      ProductKnowledgeGrounder
+	grounding             grounding.Seams
 	delegationDisabled    bool
 	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot           string   // current repository / process working directory for source-backed code turns
@@ -275,9 +255,9 @@ type PipelineDeps struct {
 	SlowPathNotifier slowpath.Notifier
 	// ToolWorkLedgerEntries mirrors session.tool_work_ledger_entries (0 = auto, negative disables).
 	ToolWorkLedgerEntries int
-	Capabilities          CapabilitySummarizer
-	Access                ConfiguredAccessSummarizer
-	ProductKnowledge      ProductKnowledgeGrounder
+	Capabilities          grounding.CapabilitySummarizer
+	Access                grounding.ConfiguredAccessSummarizer
+	ProductKnowledge      grounding.ProductKnowledgeGrounder
 
 	// DelegationDisabled stops the pipeline from dispatching delegated subagent
 	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
@@ -362,17 +342,19 @@ func New(deps PipelineDeps) *Pipeline {
 		dashboard:             deps.Dashboard,
 		slowPath:              slowpath.NewInformer(deps.SlowPathNotifier),
 		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
-		capabilities:          deps.Capabilities,
-		configuredAccess:      deps.Access,
-		productKnowledge:      deps.ProductKnowledge,
-		botCmds:               botCmds,
-		delegationDisabled:    deps.DelegationDisabled,
-		workspace:             deps.Workspace,
-		currentRoot:           currentRoot,
-		allowedPaths:          deps.AllowedPaths,
-		obsidianVault:         deps.ObsidianVault,
-		checkpointPolicy:      cp,
-		securityClaimCfg:      secClaimCfg,
+		grounding: grounding.Seams{
+			Capabilities:     deps.Capabilities,
+			ConfiguredAccess: deps.Access,
+			ProductKnowledge: deps.ProductKnowledge,
+		},
+		botCmds:            botCmds,
+		delegationDisabled: deps.DelegationDisabled,
+		workspace:          deps.Workspace,
+		currentRoot:        currentRoot,
+		allowedPaths:       deps.AllowedPaths,
+		obsidianVault:      deps.ObsidianVault,
+		checkpointPolicy:   cp,
+		securityClaimCfg:   secClaimCfg,
 	}
 }
 
