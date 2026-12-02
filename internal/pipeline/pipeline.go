@@ -15,6 +15,7 @@ import (
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/grounding"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/pathroots"
 	"kopos/internal/pipeline/sessionlock"
 	"kopos/internal/pipeline/slowpath"
 	"kopos/internal/pipeline/trace"
@@ -217,10 +218,7 @@ type Pipeline struct {
 	toolWorkLedgerEntries int
 	grounding             grounding.Seams
 	delegationDisabled    bool
-	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
-	currentRoot           string   // current repository / process working directory for source-backed code turns
-	allowedPaths          []string // extra paths outside workspace that tools may access
-	obsidianVault         string   // configured Obsidian vault root for authoring destination resolution
+	roots                 pathroots.Roots // filesystem roots: workspace, current root, allowed paths, Obsidian vault
 	checkpointPolicy      CheckpointPolicy
 	// securityClaimCfg holds the config-derived authority levels
 	// (security.allowlist_authority / trusted_authority / api_authority) used by
@@ -349,12 +347,14 @@ func New(deps PipelineDeps) *Pipeline {
 		},
 		botCmds:            botCmds,
 		delegationDisabled: deps.DelegationDisabled,
-		workspace:          deps.Workspace,
-		currentRoot:        currentRoot,
-		allowedPaths:       deps.AllowedPaths,
-		obsidianVault:      deps.ObsidianVault,
-		checkpointPolicy:   cp,
-		securityClaimCfg:   secClaimCfg,
+		roots: pathroots.Roots{
+			Workspace:     deps.Workspace,
+			CurrentRoot:   currentRoot,
+			AllowedPaths:  deps.AllowedPaths,
+			ObsidianVault: deps.ObsidianVault,
+		},
+		checkpointPolicy: cp,
+		securityClaimCfg: secClaimCfg,
 	}
 }
 

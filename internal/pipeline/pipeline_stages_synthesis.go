@@ -46,8 +46,8 @@ func (p *Pipeline) createSessionWithID(ctx context.Context, input Input, id, sco
 func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.Channel = input.Platform
 	sess.ReplyRecipient = input.ChatID
-	sess.Workspace = p.workspace
-	sess.AllowedPaths = append([]string(nil), p.allowedPaths...)
+	sess.Workspace = p.roots.Workspace
+	sess.AllowedPaths = append([]string(nil), p.roots.AllowedPaths...)
 	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
 	sess.SetAutonomous(input.Autonomous)
 	sess.SetSharedChat(input.SharedChat)
