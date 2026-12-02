@@ -1,9 +1,10 @@
-package pipeline
+package botcmd
 
 import (
 	"context"
 	"testing"
 
+	"kopos/internal/session"
 	"kopos/testutil"
 )
 
@@ -23,7 +24,7 @@ func TestClearCommand_ArchivesSessionAndReResolvesFresh(t *testing.T) {
 	}
 
 	h := NewBotCommandHandler(nil, store)
-	sess := NewSession(dbSess.ID, agent, "Bot")
+	sess := session.New(dbSess.ID, agent, "Bot")
 	result, ok := h.TryHandle(ctx, "/clear", sess)
 	if !ok {
 		t.Fatal("/clear should match a bot command")

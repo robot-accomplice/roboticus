@@ -1,17 +1,19 @@
 // Code organization: part of package pipeline, split from bot_commands.go (~500-line cap).
-package pipeline
+package botcmd
 
 import (
 	"context"
 	"fmt"
-	"kopos/internal/core"
 	"strings"
+
+	"kopos/internal/core"
+	"kopos/internal/session"
 )
 
 // ── /breaker [reset [provider]] ───────────────────────────────────────────────
 // Rust parity: show circuit breaker status, optionally reset.
 
-func (h *BotCommandHandler) cmdBreaker(_ context.Context, args string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdBreaker(_ context.Context, args string, s *session.Session) (*Reply, error) {
 	args = strings.TrimSpace(args)
 	parts := strings.Fields(args)
 
@@ -21,31 +23,31 @@ func (h *BotCommandHandler) cmdBreaker(_ context.Context, args string, s *Sessio
 			return denial, nil
 		}
 		if h.llmSvc == nil {
-			return &Outcome{SessionID: s.ID, Content: "LLM service not available."}, nil
+			return &Reply{SessionID: s.ID, Content: "LLM service not available."}, nil
 		}
 
 		if len(parts) > 1 {
 			// Reset specific provider.
 			provider := parts[1]
 			if err := h.llmSvc.ResetBreaker(provider); err != nil {
-				return &Outcome{SessionID: s.ID, Content: fmt.Sprintf("Failed to reset breaker for %s: %v", provider, err)}, nil
+				return &Reply{SessionID: s.ID, Content: fmt.Sprintf("Failed to reset breaker for %s: %v", provider, err)}, nil
 			}
-			return &Outcome{SessionID: s.ID, Content: fmt.Sprintf("Circuit breaker reset for provider: %s", provider)}, nil
+			return &Reply{SessionID: s.ID, Content: fmt.Sprintf("Circuit breaker reset for provider: %s", provider)}, nil
 		}
 
 		// Reset all.
 		registry := h.llmSvc.Breakers()
 		count := registry.ResetAll()
-		return &Outcome{SessionID: s.ID, Content: fmt.Sprintf("Reset %d circuit breaker(s).", count)}, nil
+		return &Reply{SessionID: s.ID, Content: fmt.Sprintf("Reset %d circuit breaker(s).", count)}, nil
 	}
 
 	// No args: show status.
 	if h.llmSvc == nil {
-		return &Outcome{SessionID: s.ID, Content: "LLM service not available."}, nil
+		return &Reply{SessionID: s.ID, Content: "LLM service not available."}, nil
 	}
 	statuses := h.llmSvc.Status()
 	if len(statuses) == 0 {
-		return &Outcome{SessionID: s.ID, Content: "No providers configured."}, nil
+		return &Reply{SessionID: s.ID, Content: "No providers configured."}, nil
 	}
 
 	var b strings.Builder
@@ -67,21 +69,21 @@ func (h *BotCommandHandler) cmdBreaker(_ context.Context, args string, s *Sessio
 	}
 	b.WriteString("\nUse `/breaker reset` to reset all or `/breaker reset <provider>` for one.")
 
-	return &Outcome{SessionID: s.ID, Content: b.String()}, nil
+	return &Reply{SessionID: s.ID, Content: b.String()}, nil
 }
 
 // ── /retry ────────────────────────────────────────────────────────────────────
 // Rust parity: replay the last assistant response.
 
-func (h *BotCommandHandler) cmdRetry(_ context.Context, _ string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdRetry(_ context.Context, _ string, s *session.Session) (*Reply, error) {
 	last := s.LastAssistantContent()
 	if last == "" {
-		return &Outcome{
+		return &Reply{
 			SessionID: s.ID,
 			Content:   "No previous response to replay in this session.",
 		}, nil
 	}
-	return &Outcome{
+	return &Reply{
 		SessionID: s.ID,
 		Content:   last,
 	}, nil
@@ -89,8 +91,8 @@ func (h *BotCommandHandler) cmdRetry(_ context.Context, _ string, s *Session) (*
 
 // ── /tools ────────────────────────────────────────────────────────────────────
 
-func cmdTools(_ context.Context, _ string, s *Session) (*Outcome, error) {
-	return &Outcome{
+func cmdTools(_ context.Context, _ string, s *session.Session) (*Reply, error) {
+	return &Reply{
 		SessionID: s.ID,
 		Content:   "Available tools: Use /help for general information. Tool list depends on configured plugins and MCP servers.",
 	}, nil
@@ -98,8 +100,8 @@ func cmdTools(_ context.Context, _ string, s *Session) (*Outcome, error) {
 
 // ── /skills ───────────────────────────────────────────────────────────────────
 
-func cmdSkills(_ context.Context, _ string, s *Session) (*Outcome, error) {
-	return &Outcome{
+func cmdSkills(_ context.Context, _ string, s *session.Session) (*Reply, error) {
+	return &Reply{
 		SessionID: s.ID,
 		Content:   "Skills: Use /help for general information. Skill list depends on configured skill directory.",
 	}, nil
@@ -107,8 +109,8 @@ func cmdSkills(_ context.Context, _ string, s *Session) (*Outcome, error) {
 
 // ── /whoami ───────────────────────────────────────────────────────────────────
 
-func cmdWhoami(_ context.Context, _ string, s *Session) (*Outcome, error) {
-	return &Outcome{
+func cmdWhoami(_ context.Context, _ string, s *session.Session) (*Reply, error) {
+	return &Reply{
 		SessionID: s.ID,
 		Content:   fmt.Sprintf("Session: %s\nAgent: %s\nChannel: %s", s.ID, s.AgentName, s.Channel),
 	}, nil
@@ -116,7 +118,7 @@ func cmdWhoami(_ context.Context, _ string, s *Session) (*Outcome, error) {
 
 // ── /clear ────────────────────────────────────────────────────────────────────
 
-func (h *BotCommandHandler) cmdClear(ctx context.Context, _ string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdClear(ctx context.Context, _ string, s *session.Session) (*Reply, error) {
 	// Real /clear: archive the current active session so the NEXT message in this scope
 	// resolves to a FRESH session. resolveSession selects the scope's status='active'
 	// session; archiving the current one leaves none, forcing createSessionWithScope to
@@ -125,12 +127,12 @@ func (h *BotCommandHandler) cmdClear(ctx context.Context, _ string, s *Session) 
 	// Previously this returned the same session ID and archived nothing, so /clear cleared
 	// nothing — the next turn kept every prior message (the recall-loop's amplifier).
 	if h.store == nil {
-		return &Outcome{SessionID: s.ID, Content: "Cannot clear: session store unavailable."}, nil
+		return &Reply{SessionID: s.ID, Content: "Cannot clear: session store unavailable."}, nil
 	}
 	if err := h.store.ArchiveSession(ctx, s.ID); err != nil {
 		return nil, fmt.Errorf("clear: archive session: %w", err)
 	}
-	return &Outcome{
+	return &Reply{
 		SessionID: s.ID,
 		Content:   "Context cleared. Starting fresh.",
 	}, nil
@@ -138,16 +140,16 @@ func (h *BotCommandHandler) cmdClear(ctx context.Context, _ string, s *Session) 
 
 // ── /memory ───────────────────────────────────────────────────────────────────
 
-func (h *BotCommandHandler) cmdMemory(ctx context.Context, args string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdMemory(ctx context.Context, args string, s *session.Session) (*Reply, error) {
 	if args == "" {
-		return &Outcome{
+		return &Reply{
 			SessionID: s.ID,
 			Content:   "Memory commands: /memory search <query>, /memory stats",
 		}, nil
 	}
 
 	if h.store == nil {
-		return &Outcome{
+		return &Reply{
 			SessionID: s.ID,
 			Content:   "Memory subsystem unavailable (no database connection).",
 		}, nil
@@ -161,21 +163,21 @@ func (h *BotCommandHandler) cmdMemory(ctx context.Context, args string, s *Sessi
 		return h.cmdMemoryStats(ctx, s)
 	case "search":
 		if len(parts) < 2 || strings.TrimSpace(parts[1]) == "" {
-			return &Outcome{
+			return &Reply{
 				SessionID: s.ID,
 				Content:   "Usage: /memory search <query>",
 			}, nil
 		}
 		return h.cmdMemorySearch(ctx, parts[1], s)
 	default:
-		return &Outcome{
+		return &Reply{
 			SessionID: s.ID,
 			Content:   fmt.Sprintf("Unknown memory subcommand %q. Available: search, stats", subCmd),
 		}, nil
 	}
 }
 
-func (h *BotCommandHandler) cmdMemoryStats(ctx context.Context, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdMemoryStats(ctx context.Context, s *session.Session) (*Reply, error) {
 	tables := []struct {
 		name  string
 		query string
@@ -199,13 +201,13 @@ func (h *BotCommandHandler) cmdMemoryStats(ctx context.Context, s *Session) (*Ou
 		fmt.Fprintf(&b, "  %s: %d entries\n", t.name, count)
 	}
 
-	return &Outcome{
+	return &Reply{
 		SessionID: s.ID,
 		Content:   b.String(),
 	}, nil
 }
 
-func (h *BotCommandHandler) cmdMemorySearch(ctx context.Context, query string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdMemorySearch(ctx context.Context, query string, s *session.Session) (*Reply, error) {
 	pattern := "%" + query + "%"
 	var b strings.Builder
 	fmt.Fprintf(&b, "Memory search results for %q:\n", query)
@@ -254,7 +256,7 @@ func (h *BotCommandHandler) cmdMemorySearch(ctx context.Context, query string, s
 		}
 	}
 
-	return &Outcome{
+	return &Reply{
 		SessionID: s.ID,
 		Content:   b.String(),
 	}, nil

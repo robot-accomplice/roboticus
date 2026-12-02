@@ -12,6 +12,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/productknowledge"
@@ -229,7 +230,7 @@ type Pipeline struct {
 	dedup            *DedupTracker
 	tasks            *TaskTracker
 	turnCanceller    *TurnCanceller
-	botCmds          *BotCommandHandler
+	botCmds          *botcmd.BotCommandHandler
 	classifiers      classify.Set
 	errBus           *errbus.ErrorBus
 	dashboard        DashboardNotifier
@@ -356,10 +357,10 @@ func New(deps PipelineDeps) *Pipeline {
 	if secClaimCfg == (core.ClaimSecurityConfig{}) {
 		secClaimCfg = core.DefaultClaimSecurityConfig()
 	}
-	botCmds := NewBotCommandHandler(deps.LLM, deps.Store)
+	botCmds := botcmd.NewBotCommandHandler(deps.LLM, deps.Store)
 	// Give /status the embedder so it can report the active tier (semantic vs
 	// n-gram fallback) instead of hiding a silently-degraded embedder.
-	botCmds.embeddings = deps.Embeddings
+	botCmds.SetEmbeddings(deps.Embeddings)
 	return &Pipeline{
 		store:                 deps.Store,
 		modelHistory:          db.NewModelSelectionRepository(deps.Store),

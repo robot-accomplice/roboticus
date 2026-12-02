@@ -114,7 +114,7 @@ var Bundled = []Sidecar{
 				Kind: NamedTest,
 				Tests: []TestRef{
 					{Pkg: "internal/llm", Name: "TestSidecarChatProvider_ShapeAndRoutingSpec"},
-					{Pkg: "internal/pipeline", Name: "TestLatestExecutedModel_ReturnsLastExecutedRoute"},
+					{Pkg: "internal/pipeline/botcmd", Name: "TestLatestExecutedModel_ReturnsLastExecutedRoute"},
 				},
 			},
 		},

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
+	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/proc"
 	"kopos/testutil"
@@ -83,11 +84,10 @@ func newBotCommandFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 		t.Fatalf("seed session: %v", err)
 	}
 
-	h := &BotCommandHandler{commands: map[string]CommandFunc{
-		"fixture": func(_ context.Context, _ string, s *Session) (*Outcome, error) {
-			return &Outcome{SessionID: s.ID, Content: "handled"}, nil
-		},
-	}}
+	h := botcmd.NewBotCommandHandler(nil, nil)
+	h.Register("fixture", func(_ context.Context, _ string, s *Session) (*botcmd.Reply, error) {
+		return &botcmd.Reply{SessionID: s.ID, Content: "handled"}, nil
+	})
 
 	p := &Pipeline{store: store, tasks: NewTaskTracker(), botCmds: h}
 	pc := &pipelineContext{

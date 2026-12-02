@@ -94,7 +94,7 @@ func TestSoakMatrix_KnownFailureModes(t *testing.T) {
 					t.Errorf("/help should list commands, got %q", o.Content)
 				}
 			},
-			controllingPath: "bot_commands.go:TryHandle",
+			controllingPath: "botcmd/bot_commands.go:TryHandle",
 		},
 		{
 			name:    "normal_inference",
