@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"sync"
 	"time"
 
 	"kopos/internal/agent"
@@ -15,6 +14,7 @@ import (
 	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/sessionlock"
 	"kopos/internal/pipeline/slowpath"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
@@ -248,13 +248,7 @@ type Pipeline struct {
 	// operator's authority knobs actually govern runtime claim resolution instead
 	// of the hardcoded defaults.
 	securityClaimCfg core.ClaimSecurityConfig
-	sessionLocksMu   sync.Mutex
-	sessionLocks     map[string]*pipelineSessionLock
-}
-
-type pipelineSessionLock struct {
-	mu   sync.Mutex
-	refs int
+	sessionLocks     sessionlock.Locks
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
