@@ -561,8 +561,8 @@ test-only internal/pipeline/perception.go BuildPerception
 test-only internal/pipeline/pipeline_stages_inference.go Pipeline.runStandardInference
 test-only internal/pipeline/pipeline_stages_synthesis.go Pipeline.expandShortFollowup
 test-only internal/pipeline/quality_gate.go NewQualityGateCustom
-test-only internal/pipeline/task_synthesis.go SynthesizeTaskState
-test-only internal/pipeline/task_synthesis_action.go FormatPlannedAction
+test-only internal/pipeline/tasksynth/task_synthesis.go SynthesizeTaskState
+test-only internal/pipeline/tasksynth/task_synthesis_action.go FormatPlannedAction
 test-only internal/pipeline/trace.go TraceRecorder.backdateCurrentSpanForTest
 test-only internal/pipeline/turn_policy.go DeriveTurnEnvelopePolicy
 test-only internal/pipeline/turn_policy.go DeriveTurnEnvelopePolicyWithPerception

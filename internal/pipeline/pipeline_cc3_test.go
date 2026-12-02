@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/testutil"
 )
 
@@ -24,7 +25,7 @@ func TestStageMemoryRetrieval_ActiveFallbackOnlyWhenRetrieveEmpty(t *testing.T) 
 			session:   sess,
 			content:   "what do you remember?",
 			tr:        NewTraceRecorder(),
-			synthesis: TaskSynthesis{Intent: "question", RetrievalNeeded: true},
+			synthesis: tasksynth.TaskSynthesis{Intent: "question", RetrievalNeeded: true},
 			policy:    TurnEnvelopePolicy{AllowRetrieval: true},
 		}
 		pipe.stageMemoryRetrieval(context.Background(), pc)

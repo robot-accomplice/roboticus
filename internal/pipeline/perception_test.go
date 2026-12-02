@@ -2,12 +2,13 @@ package pipeline
 
 import (
 	"encoding/json"
+	"kopos/internal/pipeline/tasksynth"
 	"strings"
 	"testing"
 )
 
 func TestBuildPerception_ClassifiesPolicyAsSemanticSourceOfTruth(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "question", Complexity: "simple", RetrievalNeeded: true}
+	synthesis := tasksynth.TaskSynthesis{Intent: "question", Complexity: "simple", RetrievalNeeded: true}
 	art := BuildPerception("What is the refund policy for unused purchases?", synthesis)
 	if art.SourceOfTruth != SourceSemantic {
 		t.Fatalf("expected SourceSemantic, got %s", art.SourceOfTruth)
@@ -18,7 +19,7 @@ func TestBuildPerception_ClassifiesPolicyAsSemanticSourceOfTruth(t *testing.T) {
 }
 
 func TestBuildPerception_ClassifiesHowToAsProceduralSourceOfTruth(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "question", Complexity: "moderate", RetrievalNeeded: true}
+	synthesis := tasksynth.TaskSynthesis{Intent: "question", Complexity: "moderate", RetrievalNeeded: true}
 	art := BuildPerception("How do I deploy the canary to production?", synthesis)
 	// "production" triggers high-risk classification which is correct; source
 	// should still be procedural because the intent is procedural.
@@ -31,7 +32,7 @@ func TestBuildPerception_ClassifiesHowToAsProceduralSourceOfTruth(t *testing.T) 
 }
 
 func TestBuildPerception_ClassifiesDependencyAsRelationshipSourceOfTruth(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "question", Complexity: "moderate", RetrievalNeeded: true}
+	synthesis := tasksynth.TaskSynthesis{Intent: "question", Complexity: "moderate", RetrievalNeeded: true}
 	art := BuildPerception("Who owns the billing service and what depends on it?", synthesis)
 	if art.SourceOfTruth != SourceRelationship {
 		t.Fatalf("expected SourceRelationship, got %s", art.SourceOfTruth)
@@ -39,7 +40,7 @@ func TestBuildPerception_ClassifiesDependencyAsRelationshipSourceOfTruth(t *test
 }
 
 func TestBuildPerception_ClassifiesFreshExternalInfoAsExternalSource(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "question", Complexity: "simple", RetrievalNeeded: true}
+	synthesis := tasksynth.TaskSynthesis{Intent: "question", Complexity: "simple", RetrievalNeeded: true}
 	tests := []string{
 		"What is the current price of bitcoin?",
 		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
@@ -61,7 +62,7 @@ func TestBuildPerception_ClassifiesFreshExternalInfoAsExternalSource(t *testing.
 }
 
 func TestBuildPerception_SkipsRetrievalForConversationalTurns(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "conversational", Complexity: "simple", RetrievalNeeded: false}
+	synthesis := tasksynth.TaskSynthesis{Intent: "conversational", Complexity: "simple", RetrievalNeeded: false}
 	art := BuildPerception("hello there", synthesis)
 	if art.SourceOfTruth != SourceNone {
 		t.Fatalf("expected SourceNone for conversational turn, got %s", art.SourceOfTruth)
@@ -72,7 +73,7 @@ func TestBuildPerception_SkipsRetrievalForConversationalTurns(t *testing.T) {
 }
 
 func TestBuildPerception_DecompositionForcesProceduralTier(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "task", Complexity: "complex", RetrievalNeeded: true}
+	synthesis := tasksynth.TaskSynthesis{Intent: "task", Complexity: "complex", RetrievalNeeded: true}
 	art := BuildPerception("I'd like you to migrate the auth service and document the rollout.", synthesis)
 	if !art.DecompositionNeeded {
 		t.Fatalf("expected decomposition_needed for complex task")
@@ -83,7 +84,7 @@ func TestBuildPerception_DecompositionForcesProceduralTier(t *testing.T) {
 }
 
 func TestBuildPerception_ProceduralUncertaintyPullsProceduralAndEpisodic(t *testing.T) {
-	synthesis := TaskSynthesis{
+	synthesis := tasksynth.TaskSynthesis{
 		Intent:                "task",
 		Complexity:            "moderate",
 		RetrievalNeeded:       true,
@@ -135,7 +136,7 @@ func TestAnnotatePerceptionTrace_EmitsFullArtifact(t *testing.T) {
 }
 
 func TestBuildPerception_ReturnsDeterministicOutput(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "question", Complexity: "moderate", RetrievalNeeded: true}
+	synthesis := tasksynth.TaskSynthesis{Intent: "question", Complexity: "moderate", RetrievalNeeded: true}
 	art1 := BuildPerception("What is the current refund policy?", synthesis)
 	art2 := BuildPerception("What is the current refund policy?", synthesis)
 

@@ -6,6 +6,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/tasksynth"
 )
 
 // communicationPolicy derives a turn policy the way production does: through the
@@ -13,7 +14,7 @@ import (
 // list to the communication head, so the unclassified entry point can no longer
 // produce a send obligation and is the wrong seam for these tests.
 func communicationPolicy(prompt string, cl classify.TurnClassification) TurnEnvelopePolicy {
-	synthesis := SynthesizeTaskStateClassified(prompt, 2, nil, cl)
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, cl)
 	perception := BuildPerceptionClassified(prompt, synthesis, cl)
 	return DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception, 2, cl)
 }
@@ -49,7 +50,7 @@ func TestRequiredActionEvidence_SendCommandRequiresDataWriteProof(t *testing.T) 
 		"post that update in slack",
 	} {
 		policy := communicationPolicy(prompt, firingCommunicationHead())
-		synthesis := SynthesizeTaskStateClassified(prompt, 2, nil, firingCommunicationHead())
+		synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, firingCommunicationHead())
 		evidence := requiredActionEvidenceForTurn(policy, synthesis)
 		if !containsString(evidence, string(agenttools.OperationDataWrite)) {
 			t.Errorf("prompt %q: want %s obligation, got %v (profile=%q)",
@@ -77,7 +78,7 @@ func TestRequiredActionEvidence_LexicalVetoBeatsAFiringHead(t *testing.T) {
 		"do not send it yet",
 	} {
 		policy := communicationPolicy(prompt, firingCommunicationHead())
-		synthesis := SynthesizeTaskStateClassified(prompt, 2, nil, firingCommunicationHead())
+		synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, firingCommunicationHead())
 		evidence := requiredActionEvidenceForTurn(policy, synthesis)
 		if containsString(evidence, string(agenttools.OperationDataWrite)) {
 			t.Errorf("prompt %q: must not take a %s obligation, got %v",

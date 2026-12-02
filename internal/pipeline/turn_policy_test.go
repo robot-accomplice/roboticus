@@ -7,10 +7,11 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/tasksynth"
 )
 
 func TestDeriveTurnEnvelopePolicy_LightweightConversationalTurn(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("Greetings, Duncan.", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicy("Greetings, Duncan.", tasksynth.TaskSynthesis{
 		Intent:          "conversational",
 		Complexity:      "simple",
 		RetrievalNeeded: false,
@@ -34,7 +35,7 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligatio
 	// yield to an explicit filesystem obligation; an explicit scheduling keyword
 	// still wins.
 	leans := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold + 0.1}
-	syn := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+	syn := tasksynth.TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
 
 	writePrompt := "Create a short Markdown note at tmp/x.md about a topic and actually write the file."
 	pol := DeriveTurnEnvelopePolicyClassified(writePrompt, syn, BuildPerception(writePrompt, syn), 1, leans)
@@ -65,7 +66,7 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToReturnToTopicTurn(t
 	// never satisfy. A return-to-prior-topic or recall continuation is by
 	// definition not a new scheduling task; the fuzzy lean must yield.
 	leans := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold + 0.1}
-	syn := TaskSynthesis{Intent: "creative", Complexity: "simple", PlannedAction: "execute_directly"}
+	syn := tasksynth.TaskSynthesis{Intent: "creative", Complexity: "simple", PlannedAction: "execute_directly"}
 
 	prompt := "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation."
 	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, BuildPerception(prompt, syn), 1, leans)
@@ -94,7 +95,7 @@ func TestDeriveTurnEnvelopePolicy_ArtifactWriteRequiredAcrossClassifiedIntents(t
 	// RequireArtifactWrite was never set and write_file was pruned off the surface.
 	prompt := "Create a short Markdown note at tmp/x.md about a topic. Actually write the file and only report success after the write is verified."
 	for _, intent := range []string{"task", "general", "conversational"} {
-		pol := DeriveTurnEnvelopePolicy(prompt, TaskSynthesis{Intent: intent, Complexity: "moderate", PlannedAction: "respond_directly"}, 2)
+		pol := DeriveTurnEnvelopePolicy(prompt, tasksynth.TaskSynthesis{Intent: intent, Complexity: "moderate", PlannedAction: "respond_directly"}, 2)
 		if !pol.RequireArtifactWrite {
 			t.Fatalf("intent=%s: artifact-write turn must set RequireArtifactWrite", intent)
 		}
@@ -119,7 +120,7 @@ func TestDeriveTurnEnvelopePolicy_InspectionContinuationKeepsToolsNotLightweight
 	// it as out-of-surface because MaxTools was 0).
 	policy := DeriveTurnEnvelopePolicy(
 		"section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
-		TaskSynthesis{Intent: "conversational", Complexity: "simple", RetrievalNeeded: false},
+		tasksynth.TaskSynthesis{Intent: "conversational", Complexity: "simple", RetrievalNeeded: false},
 		3,
 	)
 	if policy.LightweightToolSurface || policy.MaxTools == 0 {
@@ -131,7 +132,7 @@ func TestDeriveTurnEnvelopePolicy_InspectionContinuationKeepsToolsNotLightweight
 }
 
 func TestDeriveTurnEnvelopePolicy_LightweightColloquialGreeting(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("What's the good word?", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicy("What's the good word?", tasksynth.TaskSynthesis{
 		Intent:          "conversational",
 		Complexity:      "simple",
 		RetrievalNeeded: false,
@@ -145,7 +146,7 @@ func TestDeriveTurnEnvelopePolicy_LightweightColloquialGreeting(t *testing.T) {
 }
 
 func TestDeriveTurnEnvelopePolicy_LightweightWhatsNewGreeting(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("What's new, Duncan?", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicy("What's new, Duncan?", tasksynth.TaskSynthesis{
 		Intent:          "conversational",
 		Complexity:      "simple",
 		RetrievalNeeded: false,
@@ -162,7 +163,7 @@ func TestDeriveTurnEnvelopePolicy_LightweightWhatsNewGreeting(t *testing.T) {
 }
 
 func TestDeriveTurnEnvelopePolicy_SimpleDirectTaskUsesFocusedEnvelope(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("Create a new Obsidian note for today's meeting.", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicy("Create a new Obsidian note for today's meeting.", tasksynth.TaskSynthesis{
 		Intent:          "task",
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
@@ -190,7 +191,7 @@ func TestDeriveTurnEnvelopePolicy_SimpleDirectTaskUsesFocusedEnvelope(t *testing
 
 func TestDeriveTurnEnvelopePolicy_CaptureMarkdownInVaultRequiresArtifactWrite(t *testing.T) {
 	prompt := "Let's start by capturing everything you've just said in a markdown document in my obsidian vault."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if synthesis.Intent != "task" {
@@ -212,7 +213,7 @@ func TestDeriveTurnEnvelopePolicy_ExplicitSubagentDelegationUsesDelegationProfil
 	// were dropped from its surface each iteration. Routing to the delegation
 	// profile is the systemic fix at the classification source.
 	prompt := "Please delegate a deep research task to one of your sub-agents to compile a 20-page competitive analysis report, run it to completion in the background, and confirm to me once it's finished and saved."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if policy.ToolProfile != ToolProfileFocusedDelegation {
@@ -277,7 +278,7 @@ func TestFilterToolDefsForPolicy_PreservesRequestToolsBootstrapWithoutPin(t *tes
 
 func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t *testing.T) {
 	prompt := "Capture the Acme interview prep in a markdown document in my Obsidian vault using the whitepaper at https://kopos.ai."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if !policy.RequireArtifactWrite {
@@ -293,7 +294,7 @@ func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t
 
 func TestDeriveTurnEnvelopePolicy_PathOnlyArtifactRetryKeepsWriteObligation(t *testing.T) {
 	prompt := "Please retry using the explicit path tmp/acme-interview-prep-soak.md."
-	synthesis := SynthesizeTaskState(prompt, 2, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 2, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 2)
 
 	if synthesis.Intent != "task" {
@@ -312,7 +313,7 @@ func TestDeriveTurnEnvelopePolicy_PathOnlyArtifactRetryKeepsWriteObligation(t *t
 
 func TestDeriveTurnEnvelopePolicy_VerboseSingleStepAuthoringStillUsesFocusedEnvelope(t *testing.T) {
 	prompt := "Create a new Obsidian note named codex-live-test-2.md in the vault containing exactly: # Codex Live Test 2. Use the Obsidian vault tool if you have it. Do not ask for confirmation."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if synthesis.Intent != "task" {
@@ -343,7 +344,7 @@ func TestDeriveTurnEnvelopePolicy_VerboseSingleStepAuthoringStillUsesFocusedEnve
 
 func TestDeriveTurnEnvelopePolicy_BoundedMultiArtifactAuthoringUsesFocusedEnvelope(t *testing.T) {
 	prompt := "In the Obsidian vault, create two notes: project-bootstrap-check.md and project-bootstrap-actions.md. The first note should contain exactly: # Project Bootstrap Check. The second note should contain exactly: # Project Bootstrap Actions."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if synthesis.Intent != "task" {
@@ -440,7 +441,7 @@ func TestDeriveTurnEnvelopePolicy_SchedulingRoutesByHeadNotKeywords(t *testing.T
 	// but that the head does not read as scheduling must not get the scheduling envelope,
 	// because a keyword hit is not intent ("what does the word cron mean?"). A turn with
 	// no scheduler vocabulary that the head reads as scheduling must get it.
-	syn := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+	syn := tasksynth.TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
 	below := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold - 0.01}
 	above := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold + 0.01}
 

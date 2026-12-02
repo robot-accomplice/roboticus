@@ -7,6 +7,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/proc"
 )
 
@@ -40,7 +41,7 @@ type pipelineContext struct {
 	correctionTurn   bool
 	toolGrounded     bool // embedder verdict: the answer needs current or external state
 	decomp           *DecompositionResult
-	synthesis        TaskSynthesis
+	synthesis        tasksynth.TaskSynthesis
 	policy           TurnEnvelopePolicy
 	memoryBlock      string
 	delegationResult string

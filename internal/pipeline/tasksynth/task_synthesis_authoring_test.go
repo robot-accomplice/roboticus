@@ -1,5 +1,5 @@
 // Code organization: test file split from task_synthesis_test.go by responsibility (~500-line cap).
-package pipeline
+package tasksynth
 
 import (
 	"testing"

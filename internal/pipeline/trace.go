@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/textutil"
 	"sync"
 	"time"
@@ -322,7 +323,7 @@ func AnnotateExecutivePlanWrite(tr *TraceRecorder, taskID string, subgoals, adde
 
 // AnnotateTaskStateTrace writes task synthesis results as namespaced trace
 // annotations. Groups annotations under the "task_state" namespace.
-func AnnotateTaskStateTrace(tr *TraceRecorder, synthesis TaskSynthesis) {
+func AnnotateTaskStateTrace(tr *TraceRecorder, synthesis tasksynth.TaskSynthesis) {
 	if tr == nil {
 		return
 	}

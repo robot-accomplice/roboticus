@@ -9,6 +9,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/tasksynth"
 )
 
 // stubExecutor is a minimal ToolExecutor for pipeline tests.
@@ -222,7 +223,7 @@ func TestStageMemoryRetrieval_AllowRetrievalFalseSuppressesMemoryHandles(t *test
 		session: sess,
 		content: "tell me about the tools you can use, pick one at random, and use it",
 		tr:      NewTraceRecorder(),
-		synthesis: TaskSynthesis{
+		synthesis: tasksynth.TaskSynthesis{
 			Intent:          "question",
 			Complexity:      "simple",
 			RetrievalNeeded: true,

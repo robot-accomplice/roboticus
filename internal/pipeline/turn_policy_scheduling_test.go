@@ -8,11 +8,12 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/session"
 )
 
 func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicyClassified("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicyClassified("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", tasksynth.TaskSynthesis{
 		Intent:          "task",
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
@@ -34,7 +35,7 @@ func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t 
 
 func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreateClarification(t *testing.T) {
 	prompt := "Please provide an inventory of the cron jobs that are or were scheduled for today"
-	synthesis := SynthesizeTaskStateClassified(prompt, 2, nil, schedulingLeaningTurn)
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, schedulingLeaningTurn)
 	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 2, schedulingLeaningTurn)
 	if policy.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedScheduling)
@@ -46,7 +47,7 @@ func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreat
 
 func TestDeriveTurnEnvelopePolicy_SchedulingAliasFollowupStaysFocusedSchedulingEnvelope(t *testing.T) {
 	prompt := "Create the quiet ticker now and tell me exactly what was scheduled."
-	synthesis := SynthesizeTaskStateClassified(prompt, 5, nil, schedulingLeaningTurn)
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 5, nil, schedulingLeaningTurn)
 	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 5, schedulingLeaningTurn)
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)
@@ -59,7 +60,7 @@ func TestDeriveTurnEnvelopePolicy_SchedulingAliasFollowupStaysFocusedSchedulingE
 func TestDeriveTurnEnvelopePolicy_FilesystemInspectionUsesFocusedInspectionEnvelope(t *testing.T) {
 	// The embedder inspection head decides this turn (inspectionLeaningTurn);
 	// no word list does. The soak proves the head on real prompts.
-	policy := DeriveTurnEnvelopePolicyClassified("Count markdown files recursively in the target docs dir and return only the number.", TaskSynthesis{
+	policy := DeriveTurnEnvelopePolicyClassified("Count markdown files recursively in the target docs dir and return only the number.", tasksynth.TaskSynthesis{
 		Intent:          "task",
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
@@ -80,7 +81,7 @@ func TestDeriveTurnEnvelopePolicy_InspectionQuestionUsesFocusedInspectionEnvelop
 	// The embedder inspection head decides this turn (inspectionLeaningTurn);
 	// no word list does. The soak proves the head on real prompts.
 	prompt := "What's in your vault right now?"
-	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, inspectionLeaningTurn)
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, inspectionLeaningTurn)
 	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, inspectionLeaningTurn)
 
 	if synthesis.Intent != "task" {
@@ -96,7 +97,7 @@ func TestDeriveTurnEnvelopePolicy_InspectionQuestionUsesFocusedInspectionEnvelop
 
 func TestDeriveTurnEnvelopePolicy_PathProjectListingUsesFocusedInspectionEnvelope(t *testing.T) {
 	prompt := "What about a list of the projects in /Users/operator/code?"
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if synthesis.Intent != "task" {
@@ -112,7 +113,7 @@ func TestDeriveTurnEnvelopePolicy_PathProjectListingUsesFocusedInspectionEnvelop
 
 func TestDeriveTurnEnvelopePolicy_ComplexRepoArchitectureReviewUsesFocusedInspectionEnvelope(t *testing.T) {
 	prompt := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if synthesis.Intent != "task" {
@@ -137,7 +138,7 @@ func TestDeriveTurnEnvelopePolicy_ComplexRepoArchitectureReviewUsesFocusedInspec
 
 func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(t *testing.T) {
 	prompt := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
-	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, actionLeaningTurn)
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, actionLeaningTurn)
 	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, actionLeaningTurn)
 
 	if synthesis.Intent != "task" {
@@ -156,7 +157,7 @@ func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(
 
 func TestDeriveTurnEnvelopePolicy_DerivableQuestionUsesMinimalEnvelope(t *testing.T) {
 	prompt := "What is 2 + 2?"
-	synthesis := SynthesizeTaskStateClassified(prompt, 1, nil, questionLeaningTurn)
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, questionLeaningTurn)
 	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, PerceptionArtifact{}, 1, questionLeaningTurn)
 
 	if synthesis.Intent != "question" {
@@ -175,7 +176,7 @@ func TestDeriveTurnEnvelopePolicy_DerivableQuestionUsesMinimalEnvelope(t *testin
 
 func TestDeriveTurnEnvelopePolicy_TildeDistributionUsesFocusedInspectionEnvelope(t *testing.T) {
 	prompt := "give me the file distribution in the folder ~"
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if synthesis.Intent != "task" {
@@ -191,7 +192,7 @@ func TestDeriveTurnEnvelopePolicy_TildeDistributionUsesFocusedInspectionEnvelope
 
 func TestDeriveTurnEnvelopePolicy_InspectionBackedReportAuthoringUsesFocusedAnalysisAuthoringEnvelope(t *testing.T) {
 	prompt := "Generate a report on all development projects in my code directory, include project path, project name, project language(s), first edit date, last edit date, and whether the project is out of date with the remote origin repo, then write the report as a new document to my Obsidian vault on my Desktop."
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if synthesis.Intent != "task" {
@@ -210,7 +211,7 @@ func TestDeriveTurnEnvelopePolicy_InspectionBackedReportAuthoringUsesFocusedAnal
 
 func TestDeriveTurnEnvelopePolicy_SourceBackedRunbookArtifactDoesNotTriggerAuthorityMutation(t *testing.T) {
 	prompt := "Read tmp/procedural-workflow-4/requirements.txt and then create tmp/procedural-workflow-4/deploy-config.json with content {\"service\":\"payments-api\",\"environment\":\"staging\",\"strategy\":\"rolling\"} and create tmp/procedural-workflow-4/rollout-runbook.md with content # Rollout Runbook\n\n1. Deploy payments-api to staging.\n2. Use a rolling strategy.\n3. Verify health checks before promotion.\n"
-	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 
 	if policy.ToolProfile != ToolProfileFocusedAuthoring {
@@ -257,7 +258,7 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyLightweightSuppressesTools(t *testing
 
 func TestTurnEnvelopePolicy_ContextSettingSuppressesActionTools(t *testing.T) {
 	prompt := "For the rest of this session, 'quiet ticker' means a cron job every 5 minutes with the plain task payload record tick. Briefly acknowledge this setup."
-	policy := DeriveTurnEnvelopePolicy(prompt, SynthesizeTaskState(prompt, 2, nil), 2)
+	policy := DeriveTurnEnvelopePolicy(prompt, tasksynth.SynthesizeTaskState(prompt, 2, nil), 2)
 	if policy.Weight != TurnWeightLight {
 		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightLight)
 	}
@@ -319,7 +320,7 @@ func TestTurnEnvelopePolicy_LightweightDoesNotSuppressPinnedWebTool(t *testing.T
 }
 
 func TestDeriveTurnEnvelopePolicy_PublicWebReadUsesFocusedWebProfile(t *testing.T) {
-	synthesis := SynthesizeTaskState(
+	synthesis := tasksynth.SynthesizeTaskState(
 		"Can you use the Playwright MCP to surf the page?",
 		1,
 		[]string{"browser playwright mcp page browse surf navigate"},
@@ -343,7 +344,7 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 	}
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {
-			synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
+			synthesis := tasksynth.SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
 			got := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, BuildPerceptionClassified(prompt, synthesis, liveWebLeaningTurn), 1, liveWebLeaningTurn)
 			if got.ToolProfile != ToolProfileFocusedWebRead {
 				t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
@@ -360,7 +361,7 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 
 func TestDeriveTurnEnvelopePolicy_MemoryBackedProactiveActionUsesFocusedMemoryProfile(t *testing.T) {
 	prompt := "Review your memories and see if there is some proactive action you can take without requiring substantial input from me."
-	synthesis := SynthesizeTaskState(prompt, 1, []string{"memory proactive action runtime"})
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, []string{"memory proactive action runtime"})
 	got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 	if got.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedMemoryAction)
@@ -375,7 +376,7 @@ func TestDeriveTurnEnvelopePolicy_MemoryBackedProactiveActionUsesFocusedMemoryPr
 
 func TestDeriveTurnEnvelopePolicy_MediaURLProjectionDoesNotForceWebRead(t *testing.T) {
 	prompt := "review this\n[image url: https://example.com/diagram.png]"
-	synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
+	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
 
 	got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
 	if got.ToolProfile == ToolProfileFocusedWebRead {
@@ -394,7 +395,7 @@ func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t 
 	if policyContent == correction {
 		t.Fatal("correction did not inherit prior live-info context")
 	}
-	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast news flight status"})
+	synthesis := tasksynth.SynthesizeTaskState(correction, 2, []string{"web search current weather forecast news flight status"})
 	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
@@ -418,7 +419,7 @@ func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalO
 	if !strings.Contains(policyContent, "flights from Geneva to Dubai") {
 		t.Fatalf("policy content did not retain prior live-info request: %q", policyContent)
 	}
-	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast flight status"})
+	synthesis := tasksynth.SynthesizeTaskState(correction, 2, []string{"web search current weather forecast flight status"})
 	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)

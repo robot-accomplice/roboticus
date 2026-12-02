@@ -24,6 +24,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/turntext"
 	"strings"
 )
@@ -57,13 +58,13 @@ type PerceptionArtifact struct {
 // plus the already-computed task synthesis. The function is deterministic:
 // given identical inputs it returns an identical artifact, so traces and
 // tests stay reproducible.
-func BuildPerception(content string, synthesis TaskSynthesis) PerceptionArtifact {
+func BuildPerception(content string, synthesis tasksynth.TaskSynthesis) PerceptionArtifact {
 	return BuildPerceptionClassified(content, synthesis, classify.TurnClassification{})
 }
 
 // BuildPerceptionClassified is BuildPerception with the turn classifier evidence: the live-web
 // head (or a literal URL) decides external routing and freshness.
-func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl classify.TurnClassification) PerceptionArtifact {
+func BuildPerceptionClassified(content string, synthesis tasksynth.TaskSynthesis, cl classify.TurnClassification) PerceptionArtifact {
 	lower := strings.ToLower(content)
 
 	art := PerceptionArtifact{
@@ -81,7 +82,7 @@ func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl class
 	return art
 }
 
-func classifySourceOfTruth(lower string, synthesis TaskSynthesis, liveWeb bool) SourceOfTruth {
+func classifySourceOfTruth(lower string, synthesis tasksynth.TaskSynthesis, liveWeb bool) SourceOfTruth {
 	if liveWeb {
 		return SourceExternal
 	}
@@ -101,7 +102,7 @@ func classifySourceOfTruth(lower string, synthesis TaskSynthesis, liveWeb bool) 
 	}
 
 	// Workflow / procedure / runbook queries: procedural memory.
-	if hasProceduralLearningCue(lower) {
+	if tasksynth.HasProceduralLearningCue(lower) {
 		return SourceProcedural
 	}
 
@@ -150,7 +151,7 @@ func classifySourceOfTruth(lower string, synthesis TaskSynthesis, liveWeb bool) 
 	return SourceEpisodic
 }
 
-func classifyFreshness(lower string, synthesis TaskSynthesis, liveWeb bool) bool {
+func classifyFreshness(lower string, synthesis tasksynth.TaskSynthesis, liveWeb bool) bool {
 	if liveWeb {
 		return true
 	}

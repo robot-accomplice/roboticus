@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/tasksynth"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ import (
 // order — except when the turn carries an explicit URL.
 func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	derive := func(content string, cl classify.TurnClassification) TurnEnvelopePolicy {
-		synthesis := SynthesizeTaskState(content, 1, nil)
+		synthesis := tasksynth.SynthesizeTaskState(content, 1, nil)
 		return DeriveTurnEnvelopePolicyClassified(content, synthesis, BuildPerception(content, synthesis), 1, cl)
 	}
 	schedCl := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold}
@@ -31,7 +32,7 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	// (b) Tie-break: a scheduler-status question that also smells like live info
 	// (lexical web-read fires) must flip to scheduling on a decisive margin.
 	tie := "what's the latest status of my cron jobs, did the news briefing run?"
-	synthesis := SynthesizeTaskState(tie, 1, nil)
+	synthesis := tasksynth.SynthesizeTaskState(tie, 1, nil)
 	base := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, classify.TurnClassification{})
 	// The tie-break only has something to break when the unclassified fixture still
 	// reaches the web-read envelope. Probe the derived profile itself: the lexical
@@ -46,7 +47,7 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 
 	// (c) An explicit URL is unambiguously web: the tie-break must not fire.
 	urlTurn := "schedule says check https://status.example.com for the cron outage news"
-	urlSynthesis := SynthesizeTaskState(urlTurn, 1, nil)
+	urlSynthesis := tasksynth.SynthesizeTaskState(urlTurn, 1, nil)
 	urlPolicy := DeriveTurnEnvelopePolicyClassified(urlTurn, urlSynthesis, BuildPerception(urlTurn, urlSynthesis), 1, schedCl)
 	if urlPolicy.ToolProfile == ToolProfileFocusedScheduling {
 		t.Fatalf("explicit-URL turn must not be hijacked to the scheduling envelope")

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/classify/classifytest"
 	"kopos/internal/pipeline/turntext"
 	"os"
 	"path/filepath"
@@ -17,35 +18,13 @@ func platformTestPath(parts ...string) string {
 	return filepath.Join(append([]string{root}, parts...)...)
 }
 
-// inspectionLeaningTurn stands in for the embedder inspection head deciding
-// "inspection". Unit tests have no embedder; TestTurnInspectionCalibrationSoak
-// proves the head makes this call on real prompts. Tests that pass
-// TurnClassification{} instead prove the literal path parse alone suffices.
-var inspectionLeaningTurn = classify.TurnClassification{Classified: true, InspectionMargin: 0.1}
-
-// schedulingLeaningTurn stands in for the embedder scheduling head deciding
-// a turn is scheduling work (KOP-428 B2). No word list decides it.
-var schedulingLeaningTurn = classify.TurnClassification{
-	Classified:           true,
-	SchedulingMargin:     classify.TurnSchedulingThreshold + 0.1,
-	IntentActionMargin:   0.1,
-	IntentQuestionMargin: -0.1,
-	IntentSocialMargin:   -0.1,
-}
-
-// socialLeaningTurn, questionLeaningTurn and actionLeaningTurn stand in for the
-// embedder intent heads deciding a turn. Each margin is cos(turn, head) minus the
-// best competitor, so the leaning head is positive and the others negative.
+// The head fixtures live in classifytest, so that the pipeline and its
+// sub-packages share one copy. These are the short local names.
 var (
-	socialLeaningTurn = classify.TurnClassification{
-		Classified: true, IntentSocialMargin: 0.1, IntentActionMargin: -0.1, IntentQuestionMargin: -0.1,
-	}
-	questionLeaningTurn = classify.TurnClassification{
-		Classified: true, IntentQuestionMargin: 0.1, IntentActionMargin: -0.1, IntentSocialMargin: -0.1,
-	}
-	actionLeaningTurn = classify.TurnClassification{
-		Classified: true, IntentActionMargin: 0.1, IntentQuestionMargin: -0.1, IntentSocialMargin: -0.1,
-	}
+	inspectionLeaningTurn = classifytest.InspectionLeaning
+	schedulingLeaningTurn = classifytest.SchedulingLeaning
+	questionLeaningTurn   = classifytest.QuestionLeaning
+	actionLeaningTurn     = classifytest.ActionLeaning
 )
 
 func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {

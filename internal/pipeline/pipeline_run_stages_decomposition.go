@@ -8,6 +8,7 @@ import (
 	agentmemory "kopos/internal/agent/memory"
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/tasksynth"
 
 	"github.com/rs/zerolog/log"
 )
@@ -63,7 +64,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.session.SetTurnLeansLiveWeb(turnCl.LeansLiveWeb())
-	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
+	pc.synthesis = tasksynth.SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
 	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
 	// heuristic above), but an explicit or semantic user request to use a subagent overrides

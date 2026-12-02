@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from task_synthesis.go (~500-line cap).
-package pipeline
+package tasksynth
 
 import (
 	"kopos/internal/pipeline/artifacts"

@@ -6,6 +6,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/session"
 )
 
@@ -33,7 +34,7 @@ func slackRankedPruner() *countingPolicyPruner {
 // still choose which tools those are. Word count must not hide a tool.
 func TestLightTurn_StillRankedByEmbedder(t *testing.T) {
 	prompt := "Please message Zack and let him know we're still working out some issues."
-	policy := DeriveTurnEnvelopePolicy(prompt, SynthesizeTaskState(prompt, 3, nil), 3)
+	policy := DeriveTurnEnvelopePolicy(prompt, tasksynth.SynthesizeTaskState(prompt, 3, nil), 3)
 	if !policy.LightweightToolSurface {
 		t.Skipf("policy no longer light for this prompt (%q); replay does not apply", policy.Reason)
 	}

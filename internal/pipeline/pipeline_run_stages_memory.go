@@ -10,6 +10,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/tasksynth"
 
 	"github.com/rs/zerolog/log"
 )
@@ -97,9 +98,9 @@ func applyThreatCautionCeiling(authority, ceiling core.AuthorityLevel) (core.Aut
 // ── Stage 8.5: Memory retrieval ────────────────────────────────────────
 
 func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext) {
-	retrievalStrat := DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), 2048)
+	retrievalStrat := tasksynth.DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), 2048)
 	if !pc.policy.AllowRetrieval {
-		retrievalStrat = RetrievalStrategy{
+		retrievalStrat = tasksynth.RetrievalStrategy{
 			Strategy: "none",
 			Budget:   0,
 			Reason:   "turn envelope policy selected a lightweight first pass",

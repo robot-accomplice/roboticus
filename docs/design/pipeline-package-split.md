@@ -26,10 +26,16 @@ growing back.
 | `pipeline/guards` | The guard chain, the guard registry, `GuardContext`, the hard-safety guards, the guard presets and `precomputeGuardScores`. | 3 guard fields (`guards`, `guardRegistry`, `usePresetGuards`) became `guards.Source`. 39 to 37 fields. |
 | `pipeline/turntext` | The turn-text predicates: the intent lexicon (`ContainsAnyMarker`), the inspection path parser and 44 `looksLike*` and helper functions from 15 files. The package declares no types. | No field change. It removes the shared base that `turnpolicy`, `tasksynth` and `artifacts` all call. |
 | `pipeline/artifacts` | The artifact contract of a turn: `ExpectedArtifactSpec`, `ArtifactPromptContract`, the prompt parsers, the artifact-write predicates and the comparison of written artifacts and claims against the contract. The 3 `artifact_expectations*.go` files moved whole. `looksLikeArtifactWriteTurn` moved out of `text_predicates.go`. | No field change. It removes the artifact types that `tasksynth` and `turnpolicy` call. |
+| `pipeline/tasksynth` | Task synthesis: `TaskSynthesis`, `SynthesizeTaskState`, the planned-action names, the retrieval decision and `DecideRetrievalStrategy`. The 3 `task_synthesis*.go` files moved whole, less the action gate. | No field change. It removes `TaskSynthesis`, which `turnpolicy` and the later clusters read. |
 
 `guard_retry.go` and `guard_retry_instructions.go` stay in `pipeline`. They drive inference again
 after a guard asks for a retry, so they are stage code. `guard_contract.go` also stays, because
 only `pipeline` reads it.
+
+The action gate (`ActionGateDecision` and `MapPlannedAction`) stays in `pipeline`, in
+`action_gate.go`. It reads `DecompositionResult`, and the decomposition stage owns that type. The
+turn-classification test fixtures moved to `pipeline/classify/classifytest`, so that `pipeline`
+and its sub-packages share one copy. Production code does not import that package.
 
 ## Planned
 
@@ -39,14 +45,13 @@ The table gives the candidates in the planned order. The two count columns show 
 
 | Order | Package | Files | Lines | `*Pipeline` methods | `pipelineContext` refs |
 |-------|---------|-------|-------|---------------------|------------------------|
-| 1 | `pipeline/tasksynth` | `task_synthesis*.go` | 591 | 0 | 0 |
-| 2 | `pipeline/turnpolicy` | `turn_policy*.go` | 1,558 | 0 | 0 |
-| 3 | `pipeline/retrypolicy` | `post_success_retry_policy*.go`, `retry_cost_ceiling.go` | 962 | 0 | 0 |
-| 4 | `pipeline/trace` | `trace*.go` | 523 | 0 | 0 |
-| 5 | `pipeline/botcmd` | `bot_commands*.go` | 736 | 0 | 0 |
-| 6 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go` | 1,705 | 3 | 0 |
-| 7 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
-| 8 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
+| 1 | `pipeline/turnpolicy` | `turn_policy*.go` | 1,558 | 0 | 0 |
+| 2 | `pipeline/retrypolicy` | `post_success_retry_policy*.go`, `retry_cost_ceiling.go` | 962 | 0 | 0 |
+| 3 | `pipeline/trace` | `trace*.go` | 523 | 0 | 0 |
+| 4 | `pipeline/botcmd` | `bot_commands*.go` | 736 | 0 | 0 |
+| 5 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go` | 1,705 | 3 | 0 |
+| 6 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
+| 7 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
 
 Zero on both counts does not make a cluster a leaf. The first plan put `turnpolicy` first because
 both counts are zero. A trial move showed that `turnpolicy` calls more than 20 predicates and
@@ -64,9 +69,8 @@ Expected effect on the structs:
 
 ## Order constraints
 
-- `tasksynth` comes before `turnpolicy`. The turn policy reads `TaskSynthesis`.
-- `turnpolicy` and `tasksynth` come before the later clusters. `pipelineContext` holds `policy`
-  and `synthesis`, and the later clusters read both types.
+- `turnpolicy` comes before the later clusters. `pipelineContext` holds `policy` and
+  `synthesis`, and the later clusters read both types.
 - `posturn` and `directturn` come last. They need the earlier types in leaf packages before their
   methods can leave `*Pipeline`.
 - KOP-428 merged ahead of KOP-441 (ruling of 2026-11-28). New topic-detection code goes into the
