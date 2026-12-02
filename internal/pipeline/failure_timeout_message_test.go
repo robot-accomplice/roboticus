@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // TestPresentUserVisibleFailure_TimeoutIsActionableNotDeadEnd pins the turn-timeout UX
@@ -17,8 +18,8 @@ import (
 func TestPresentUserVisibleFailure_TimeoutIsActionableNotDeadEnd(t *testing.T) {
 	input := FailurePresentationInput{
 		Err:     core.ErrLLM,
-		Summary: &TurnDiagnosticSummary{TotalMs: 240000},
-		Events: []TurnDiagnosticEvent{
+		Summary: &turndiag.TurnDiagnosticSummary{TotalMs: 240000},
+		Events: []turndiag.TurnDiagnosticEvent{
 			{Type: "fallback_triggered", Details: map[string]any{"reason_code": "provider_timeout"}},
 		},
 	}

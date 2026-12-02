@@ -9,6 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
@@ -118,11 +119,11 @@ func (p *Pipeline) FailStream(ctx context.Context, outcome *Outcome, streamErr e
 	if cfg := outcome.streamConfig; cfg != nil {
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
 	}
-	dr.SetSummaryField("status", diagStatusError)
+	dr.SetSummaryField("status", turndiag.StatusError)
 	dr.SetSummaryField("primary_diagnosis", "stream_provider_failure")
 	dr.SetSummaryField("user_narrative", "The model stream failed before it produced an answer.")
 	dr.SetSummaryField("operator_narrative", "Every streaming provider candidate failed before content; see the model_attempt_finished events.")
-	dr.RecordEvent("turn_failed", diagStatusError,
+	dr.RecordEvent("turn_failed", turndiag.StatusError,
 		"stream failed before content",
 		"The model stream failed before it produced an answer.",
 		map[string]any{"failure_class": "stream_provider_failure", "error": streamErr.Error()},
@@ -142,12 +143,12 @@ func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outco
 		dr.SetSummaryField("session_id", session.ID)
 		dr.SetSummaryField("turn_id", turnID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
-		dr.SetSummaryField("status", diagStatusDegraded)
+		dr.SetSummaryField("status", turndiag.StatusDegraded)
 		dr.SetSummaryField("primary_diagnosis", "empty_stream_finalization")
 		dr.SetSummaryField("diagnosis_confidence", 0.95)
 		dr.SetSummaryField("user_narrative", "The model stream ended without a usable answer, so the turn stopped before producing verified content.")
 		dr.SetSummaryField("operator_narrative", "Streaming finalization rejected empty assistant content after the model stream closed.")
-		dr.RecordEvent("turn_failed", diagStatusError,
+		dr.RecordEvent("turn_failed", turndiag.StatusError,
 			"stream finalization rejected empty assistant content",
 			"The model stream ended without a usable answer.",
 			map[string]any{
@@ -158,7 +159,7 @@ func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outco
 		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 			dr.AddRecommendation(rec)
 		}
-		summary, events := dr.Finish(diagStatusDegraded)
+		summary, events := dr.Finish(turndiag.StatusDegraded)
 		p.storeTurnDiagnostics(ctx, dr)
 		return NewTerminalFailure(err, summary, events)
 	}
@@ -231,12 +232,12 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			dr.SetSummaryField("session_id", session.ID)
 			dr.SetSummaryField("turn_id", turnID)
 			dr.SetSummaryField("channel", cfg.ChannelLabel)
-			dr.SetSummaryField("status", diagStatusDegraded)
+			dr.SetSummaryField("status", turndiag.StatusDegraded)
 			dr.SetSummaryField("primary_diagnosis", "stream_guard_rejected")
 			dr.SetSummaryField("diagnosis_confidence", 0.92)
 			dr.SetSummaryField("user_narrative", "The streamed answer did not satisfy the required response contract, so the turn stopped before storing verified content.")
 			dr.SetSummaryField("operator_narrative", "Streaming finalization rejected assistant content through the central guard chain.")
-			dr.RecordEvent("turn_failed", diagStatusError,
+			dr.RecordEvent("turn_failed", turndiag.StatusError,
 				"stream finalization rejected assistant content",
 				"The streamed answer did not satisfy the required response contract.",
 				map[string]any{
@@ -252,7 +253,7 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 				dr.AddRecommendation(rec)
 			}
-			summary, events := dr.Finish(diagStatusDegraded)
+			summary, events := dr.Finish(turndiag.StatusDegraded)
 			p.storeTurnDiagnostics(ctx, dr)
 			return "", NewTerminalFailure(err, summary, events), true
 		}

@@ -15,6 +15,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
@@ -300,9 +301,9 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 		latencyMs := time.Since(start).Milliseconds()
 		// Adopt the turn id the pipeline wrote before any read, so phase timings
 		// query the real turn. On failure the outcome is nil and the id travels
-		// in the error (pipeline.TurnError), so err is checked first.
+		// in the error (turndiag.TurnError), so err is checked first.
 		if err != nil {
-			if _, failedTurnID, ok := pipeline.TurnIdentity(err); ok && failedTurnID != "" {
+			if _, failedTurnID, ok := turndiag.TurnIdentity(err); ok && failedTurnID != "" {
 				turnID = failedTurnID
 			}
 			return llm.PromptDispatch{

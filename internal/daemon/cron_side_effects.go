@@ -37,7 +37,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/schedule"
 )
 
@@ -104,7 +104,7 @@ func (d *Daemon) markUnsafeToRetry(ctx context.Context, jobName string, runErr e
 	if runErr == nil {
 		return nil
 	}
-	_, turnID, ok := pipeline.TurnIdentity(runErr)
+	_, turnID, ok := turndiag.TurnIdentity(runErr)
 	if !ok || turnID == "" {
 		return runErr
 	}

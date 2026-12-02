@@ -3,12 +3,14 @@ package pipeline
 
 import (
 	"context"
+	"math"
+	"strings"
+
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnpolicy"
-	"math"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -51,7 +53,7 @@ func annotateSelectedToolSurfaceForRCA(tr *trace.TraceRecorder, session *Session
 	tr.Annotate(trace.TraceNSInference+".routing.tool_count_source", "session.selected_tool_defs")
 }
 
-func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnosticsRecorder {
+func concreteDiagnosticsRecorderFromContext(ctx context.Context) *turndiag.TurnDiagnosticsRecorder {
 	if ctx == nil {
 		return nil
 	}
@@ -59,13 +61,13 @@ func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnostic
 	if v == nil {
 		return nil
 	}
-	dr, _ := v.(*TurnDiagnosticsRecorder)
+	dr, _ := v.(*turndiag.TurnDiagnosticsRecorder)
 	return dr
 }
 
 type diagnosticsRecorderKey struct{}
 
-func WithDiagnosticsRecorder(ctx context.Context, dr *TurnDiagnosticsRecorder) context.Context {
+func WithDiagnosticsRecorder(ctx context.Context, dr *turndiag.TurnDiagnosticsRecorder) context.Context {
 	if dr == nil {
 		return ctx
 	}
@@ -100,7 +102,7 @@ func turnEnvelopePolicyFromContext(ctx context.Context) turnpolicy.TurnEnvelopeP
 // widen trigger. Returns false (no widen) for non-light / non-expandable
 // envelopes — a full surface already exposes the tool, so there is nothing to
 // widen.
-func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy turnpolicy.TurnEnvelopePolicy, dr *TurnDiagnosticsRecorder) bool {
+func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy turnpolicy.TurnEnvelopePolicy, dr *turndiag.TurnDiagnosticsRecorder) bool {
 	// Fire for any NARROW per-turn surface (a light budget OR a focused admission
 	// list / tool cap), not only the light band: a focused envelope can withhold a
 	// real registered tool the model needs just as a light budget can, and the model

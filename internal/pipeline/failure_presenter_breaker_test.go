@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // TestPresentUserVisibleFailure_NamesBreakerOpenDistinctly pins breaker sub-defect
@@ -15,13 +16,13 @@ import (
 // cloud-disabled local-only box misattributes a self-recovering local breaker to
 // an outage it isn't.
 func TestPresentUserVisibleFailure_NamesBreakerOpenDistinctly(t *testing.T) {
-	events := []TurnDiagnosticEvent{{
+	events := []turndiag.TurnDiagnosticEvent{{
 		Type:    "fallback_triggered",
 		Details: map[string]any{"reason_code": "provider_circuit_open", "provider": "bundled-llama.cpp"},
 	}}
 	msg := PresentUserVisibleFailure(FailurePresentationInput{
 		Err:     core.NewError(core.ErrLLM, "provider bundled-llama.cpp circuit breaker open"),
-		Summary: &TurnDiagnosticSummary{InferenceAttempts: 0},
+		Summary: &turndiag.TurnDiagnosticSummary{InferenceAttempts: 0},
 		Events:  events,
 	})
 	if !strings.Contains(strings.ToLower(msg), "circuit breaker") || !strings.Contains(msg, "bundled-llama.cpp") {
@@ -37,13 +38,13 @@ func TestPresentUserVisibleFailure_NamesBreakerOpenDistinctly(t *testing.T) {
 // the failure is not a pure breaker block, so the breaker-specific message must
 // NOT be used — fall through to the generic provider-degradation explanation.
 func TestPresentUserVisibleFailure_BreakerCaseRequiresNoAttempt(t *testing.T) {
-	events := []TurnDiagnosticEvent{{
+	events := []turndiag.TurnDiagnosticEvent{{
 		Type:    "fallback_triggered",
 		Details: map[string]any{"reason_code": "provider_circuit_open", "provider": "bundled-llama.cpp"},
 	}}
 	msg := PresentUserVisibleFailure(FailurePresentationInput{
 		Err:     core.NewError(core.ErrLLM, "inference failed"),
-		Summary: &TurnDiagnosticSummary{InferenceAttempts: 2},
+		Summary: &turndiag.TurnDiagnosticSummary{InferenceAttempts: 2},
 		Events:  events,
 	})
 	if strings.Contains(strings.ToLower(msg), "circuit breaker") {
@@ -58,13 +59,13 @@ func TestPresentUserVisibleFailure_BreakerCaseRequiresNoAttempt(t *testing.T) {
 // recorded prod failure was a deterministic 32h local-deadline defect that "try
 // again" never resolved. Name the model speed/timeout limit instead.
 func TestPresentUserVisibleFailure_TimeoutDegradationIsNotMisattributed(t *testing.T) {
-	events := []TurnDiagnosticEvent{{
+	events := []turndiag.TurnDiagnosticEvent{{
 		Type:    "fallback_triggered",
 		Details: map[string]any{"reason_code": "provider_timeout", "provider": "bundled-llama.cpp"},
 	}}
 	msg := PresentUserVisibleFailure(FailurePresentationInput{
 		Err:     core.NewError(core.ErrLLM, "all providers failed"),
-		Summary: &TurnDiagnosticSummary{InferenceAttempts: 1},
+		Summary: &turndiag.TurnDiagnosticSummary{InferenceAttempts: 1},
 		Events:  events,
 	})
 	lower := strings.ToLower(msg)

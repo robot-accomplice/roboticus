@@ -5,6 +5,8 @@ package pipeline
 import (
 	"context"
 	"strings"
+
+	"kopos/internal/pipeline/turndiag"
 )
 
 // scaffoldFilter names one class of framework scaffolding a model can echo back
@@ -86,7 +88,7 @@ var scaffoldFilters = []scaffoldFilter{
 // and records the matching diagnostic for each hit. A dump blanks the answer so
 // the caller's empty-response recovery owns it; a strip preserves the authored
 // answer with the leaked lines removed.
-func (p *Pipeline) stripLeakedScaffolds(ctx context.Context, session *Session, result string, dr *TurnDiagnosticsRecorder) string {
+func (p *Pipeline) stripLeakedScaffolds(ctx context.Context, session *Session, result string, dr *turndiag.TurnDiagnosticsRecorder) string {
 	for _, f := range scaffoldFilters {
 		cleaned, isDump := f.apply(session, result)
 		switch {
@@ -103,7 +105,7 @@ func (p *Pipeline) stripLeakedScaffolds(ctx context.Context, session *Session, r
 	return result
 }
 
-func (p *Pipeline) recordScaffoldDiagnostic(ctx context.Context, dr *TurnDiagnosticsRecorder, event, summary, detail string, meta map[string]any) {
+func (p *Pipeline) recordScaffoldDiagnostic(ctx context.Context, dr *turndiag.TurnDiagnosticsRecorder, event, summary, detail string, meta map[string]any) {
 	if dr == nil {
 		return
 	}
@@ -114,7 +116,7 @@ func (p *Pipeline) recordScaffoldDiagnostic(ctx context.Context, dr *TurnDiagnos
 // recoverEmptyFinalResponse handles a turn that ended with no authored prose:
 // it prefers the authoritative observed tool output over an empty assistant
 // message, and fails the turn loudly when there is nothing to deliver.
-func (p *Pipeline) recoverEmptyFinalResponse(ctx context.Context, session *Session, result string, dr *TurnDiagnosticsRecorder) (string, bool) {
+func (p *Pipeline) recoverEmptyFinalResponse(ctx context.Context, session *Session, result string, dr *turndiag.TurnDiagnosticsRecorder) (string, bool) {
 	if strings.TrimSpace(result) != "" {
 		return result, true
 	}

@@ -1,5 +1,5 @@
 // Code organization: test file split from turn_diagnostics_test.go by responsibility (~500-line cap).
-package pipeline
+package turndiag
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 
 func TestStoreTurnDiagnostics_DerivesInterpretiveNarratives(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-derived", "api")
 	dr.SetSummaryField("status", "degraded")
 	dr.SetSummaryField("final_provider", "moonshot")
@@ -40,7 +40,7 @@ func TestStoreTurnDiagnostics_DerivesInterpretiveNarratives(t *testing.T) {
 		"provider": "moonshot",
 		"model":    "kimi-k2-turbo-preview",
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var userNarrative, operatorNarrative string
 	if err := store.QueryRowContext(context.Background(),
@@ -62,7 +62,7 @@ func TestStoreTurnDiagnostics_DerivesInterpretiveNarratives(t *testing.T) {
 
 func TestStoreTurnDiagnostics_DerivesRecoveredGuardDiagnosis(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-guard-recovered", "api")
 	dr.SetSummaryField("status", "degraded")
 	dr.RecordEvent("model_attempt_started", "running", "", "", map[string]any{
@@ -86,7 +86,7 @@ func TestStoreTurnDiagnostics_DerivesRecoveredGuardDiagnosis(t *testing.T) {
 		"provider": "openrouter",
 		"model":    "openai/gpt-4o-mini",
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var diagnosis string
 	var confidence float64
@@ -106,7 +106,7 @@ func TestStoreTurnDiagnostics_DerivesRecoveredGuardDiagnosis(t *testing.T) {
 
 func TestStoreTurnDiagnostics_DerivesNoProgressTerminationNarrative(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-no-progress", "api")
 	dr.SetSummaryField("status", "degraded")
 	dr.SetSummaryField("final_provider", "moonshot")
@@ -133,7 +133,7 @@ func TestStoreTurnDiagnostics_DerivesNoProgressTerminationNarrative(t *testing.T
 		"reason_code": "same_route_no_progress",
 		"route":       "moonshot/kimi-k2-turbo-preview",
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var userNarrative, operatorNarrative string
 	if err := store.QueryRowContext(context.Background(),
@@ -152,7 +152,7 @@ func TestStoreTurnDiagnostics_DerivesNoProgressTerminationNarrative(t *testing.T
 
 func TestStoreTurnDiagnostics_DerivesReplaySuppressionNarrative(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-replay", "api")
 	dr.SetSummaryField("status", "ok")
 	dr.SetSummaryField("final_provider", "moonshot")
@@ -165,7 +165,7 @@ func TestStoreTurnDiagnostics_DerivesReplaySuppressionNarrative(t *testing.T) {
 		"protected_resource": "note.md",
 		"reason":             "a prior successful execution already mutated note.md in this turn",
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var replaySuppressions int
 	var userNarrative, operatorNarrative string
@@ -188,7 +188,7 @@ func TestStoreTurnDiagnostics_DerivesReplaySuppressionNarrative(t *testing.T) {
 
 func TestStoreTurnDiagnostics_DerivesExploratoryToolChurnNarrative(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-exploration", "api")
 	dr.SetSummaryField("status", "degraded")
 	dr.SetSummaryField("final_provider", "moonshot")
@@ -200,7 +200,7 @@ func TestStoreTurnDiagnostics_DerivesExploratoryToolChurnNarrative(t *testing.T)
 		"tool_name":          "search_memories",
 		"exploration_streak": 4,
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var userNarrative, operatorNarrative string
 	if err := store.QueryRowContext(context.Background(),
@@ -222,7 +222,7 @@ func TestStoreTurnDiagnostics_DerivesExploratoryToolChurnNarrative(t *testing.T)
 
 func TestStoreTurnDiagnostics_DerivesAppliedLearningAndReuseNarrative(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-learning", "api")
 	dr.SetSummaryField("status", "ok")
 	dr.SetSummaryField("final_provider", "moonshot")
@@ -240,7 +240,7 @@ func TestStoreTurnDiagnostics_DerivesAppliedLearningAndReuseNarrative(t *testing
 		"success_pattern_count": 1,
 		"failure_pattern_count": 1,
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var userNarrative, operatorNarrative string
 	if err := store.QueryRowContext(context.Background(),
@@ -271,7 +271,7 @@ func TestStoreTurnDiagnostics_DerivesAppliedLearningAndReuseNarrative(t *testing
 
 func TestStoreTurnDiagnostics_DerivesToolCallNormalizationNarrative(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-normalized-call", "api")
 	dr.SetSummaryField("status", "ok")
 	dr.SetSummaryField("final_provider", "openrouter")
@@ -283,7 +283,7 @@ func TestStoreTurnDiagnostics_DerivesToolCallNormalizationNarrative(t *testing.T
 		"transformer": "embedded_json_object",
 		"fidelity":    "repaired",
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var userNarrative, operatorNarrative string
 	if err := store.QueryRowContext(context.Background(),
@@ -302,7 +302,7 @@ func TestStoreTurnDiagnostics_DerivesToolCallNormalizationNarrative(t *testing.T
 
 func TestStoreTurnDiagnostics_DerivesRejectedMalformedToolCallNarrative(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-rejected-call", "api")
 	dr.SetSummaryField("status", "degraded")
 	dr.SetSummaryField("final_provider", "openrouter")
@@ -314,7 +314,7 @@ func TestStoreTurnDiagnostics_DerivesRejectedMalformedToolCallNarrative(t *testi
 		"disposition": "no_qualified_transformer",
 		"reason":      "no qualified tool-call argument transformer for malformed structured input",
 	})
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var userNarrative, operatorNarrative string
 	if err := store.QueryRowContext(context.Background(),

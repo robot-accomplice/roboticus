@@ -10,6 +10,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/db"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
 	"kopos/testutil"
 )
@@ -262,9 +263,9 @@ func TestRun_CancelledTurnRecordsItsInterruptionThroughRun(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("run error = %v, want it to carry context.Canceled", err)
 	}
-	_, turnID, ok := TurnIdentity(err)
+	_, turnID, ok := turndiag.TurnIdentity(err)
 	if !ok || turnID == "" {
-		t.Fatalf("the run must name the turn it cancelled; TurnIdentity gave (%q, %v)", turnID, ok)
+		t.Fatalf("the run must name the turn it cancelled; turndiag.TurnIdentity gave (%q, %v)", turnID, ok)
 	}
 	if !interruptionRecorded(t, p, turnID) {
 		t.Error("Run must record the interruption of a turn cancelled mid-flight; it does so only because Run defers finalizeTurn")
@@ -400,7 +401,7 @@ func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 		cfg:       Config{ChannelLabel: "test"},
 		start:     time.Now(),
 		tr:        trace.NewTraceRecorder(),
-		dr:        NewTurnDiagnosticsRecorder(sess.ID, turnID, "test"),
+		dr:        turndiag.NewTurnDiagnosticsRecorder(sess.ID, turnID, "test"),
 		session:   sess,
 		turnID:    turnID,
 		taskID:    taskID,
@@ -431,7 +432,7 @@ func TestFinalizeTurn_PreTurnAbortWritesNoJunkRows(t *testing.T) {
 		cfg:       Config{ChannelLabel: "test"},
 		start:     time.Now(),
 		tr:        trace.NewTraceRecorder(),
-		dr:        NewTurnDiagnosticsRecorder("", "", "test"),
+		dr:        turndiag.NewTurnDiagnosticsRecorder("", "", "test"),
 		taskID:    taskID,
 		procGroup: proc.NewTurnGroup(),
 	}

@@ -3,12 +3,14 @@ package pipeline
 
 import (
 	"context"
+	"strings"
+
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/retrypolicy"
 	"kopos/internal/pipeline/trace"
-	"strings"
+	"kopos/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog/log"
 )
@@ -43,7 +45,7 @@ func (p *Pipeline) guardOutcome(pc *pipelineContext, outcome *Outcome) *Outcome 
 // and after plus which guards fired, so a guard-overwrite of a correct model
 // answer is provable from recorded state (the answer-fidelity defect class).
 // dr is nil-safe.
-func recordGuardContentRewrite(dr *TurnDiagnosticsRecorder, before string, res guards.ApplyResult) {
+func recordGuardContentRewrite(dr *turndiag.TurnDiagnosticsRecorder, before string, res guards.ApplyResult) {
 	if dr == nil {
 		return
 	}

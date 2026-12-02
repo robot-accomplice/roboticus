@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import (
 	"encoding/json"
@@ -130,7 +130,7 @@ func NewTurnDiagnosticsRecorder(sessionID, turnID, channel string) *TurnDiagnost
 			TurnID:    turnID,
 			SessionID: sessionID,
 			Channel:   channel,
-			Status:    diagStatusRunning,
+			Status:    StatusRunning,
 		},
 		dirty: true,
 	}
@@ -264,17 +264,17 @@ func (r *TurnDiagnosticsRecorder) SetSummaryField(key string, value any) {
 	case "diagnosis_confidence":
 		r.summary.DiagnosisConfidence = diagnosticToFloat64(value)
 	case "request_messages":
-		r.summary.RequestMessages = diagnosticToInt(value)
+		r.summary.RequestMessages = DiagnosticToInt(value)
 	case "request_messages_json":
 		r.summary.RequestMessagesJSON = diagnosticToString(value)
 	case "request_tools":
-		r.summary.RequestTools = diagnosticToInt(value)
+		r.summary.RequestTools = DiagnosticToInt(value)
 	case "request_approx_tokens":
-		r.summary.RequestApproxTokens = diagnosticToInt(value)
+		r.summary.RequestApproxTokens = DiagnosticToInt(value)
 	case "request_tool_schema_tokens":
-		r.summary.RequestToolSchemaTokens = diagnosticToInt(value)
+		r.summary.RequestToolSchemaTokens = DiagnosticToInt(value)
 	case "request_assembled_tokens":
-		r.summary.RequestAssembledTokens = diagnosticToInt(value)
+		r.summary.RequestAssembledTokens = DiagnosticToInt(value)
 	case "request_tool_schemas_json":
 		r.summary.RequestToolSchemasJSON = diagnosticToString(value)
 	case "provider_rate_limit_json":
@@ -391,7 +391,7 @@ func (r *TurnDiagnosticsRecorder) SnapshotForFlush(finalStatus string) (TurnDiag
 		}
 	}
 	derivedStatus := finalTurnStatus(summary, r.events)
-	if summary.Status == "" || summary.Status == diagStatusRunning || summary.Status == diagStatusOK || (summary.Status == diagStatusDegraded && derivedStatus == diagStatusOK) {
+	if summary.Status == "" || summary.Status == StatusRunning || summary.Status == StatusOK || (summary.Status == StatusDegraded && derivedStatus == StatusOK) {
 		summary.Status = derivedStatus
 	}
 	newEvents := make([]TurnDiagnosticEvent, len(r.events[r.flushedEvents:]))

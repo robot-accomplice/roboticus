@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import "errors"
 
@@ -33,10 +33,10 @@ func TurnIdentity(err error) (sessionID, turnID string, ok bool) {
 	return te.SessionID, te.TurnID, true
 }
 
-// annotateTurnError attaches the identity to a failing run. It is applied in one place -- a deferred
+// AnnotateTurnError attaches the identity to a failing run. It is applied in one place -- a deferred
 // wrap in Run -- rather than at each `return nil, err`, so a stage added later is covered without
 // anyone remembering to annotate it.
-func annotateTurnError(err error, sessionID, turnID string) error {
+func AnnotateTurnError(err error, sessionID, turnID string) error {
 	if err == nil || sessionID == "" {
 		return err
 	}

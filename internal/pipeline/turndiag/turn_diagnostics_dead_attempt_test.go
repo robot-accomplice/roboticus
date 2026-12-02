@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import (
 	"testing"

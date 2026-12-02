@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import (
 	"context"
@@ -39,11 +39,11 @@ func recordedObservation(t *testing.T, statuses ...int) *llm.RateLimitCollector 
 // change lacked. It fails if the column is missing from the INSERT or UPDATE.
 func TestStoreTurnDiagnostics_PersistsTheRateLimitObservation(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 
 	dr := NewTurnDiagnosticsRecorder("sess-rl", "turn-rl-insert", "api")
 	dr.AttachRateLimitCollector(recordedObservation(t, 429))
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var raw string
 	if err := store.QueryRowContext(context.Background(),
@@ -74,13 +74,13 @@ func TestStoreTurnDiagnostics_PersistsTheRateLimitObservation(t *testing.T) {
 // fact the common branch.
 func TestStoreTurnDiagnostics_UpdatePathAlsoPersistsIt(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 
 	dr := NewTurnDiagnosticsRecorder("sess-rl", "turn-rl-update", "api")
-	pipe.storeTurnDiagnostics(context.Background(), dr) // first flush: INSERT, no collector yet
+	sink.Flush(context.Background(), dr) // first flush: INSERT, no collector yet
 
 	dr.AttachRateLimitCollector(recordedObservation(t, 402))
-	pipe.storeTurnDiagnostics(context.Background(), dr) // second flush: UPDATE
+	sink.Flush(context.Background(), dr) // second flush: UPDATE
 
 	var raw string
 	if err := store.QueryRowContext(context.Background(),
@@ -105,12 +105,12 @@ func TestStoreTurnDiagnostics_UpdatePathAlsoPersistsIt(t *testing.T) {
 // this fails.
 func TestStoreTurnDiagnostics_RecordsWithoutAnyStageHavingRun(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 
 	dr := NewTurnDiagnosticsRecorder("sess-rl", "turn-rl-failed", "api")
 	dr.SetSummaryField("status", "failed")
 	dr.AttachRateLimitCollector(recordedObservation(t, 503))
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var raw string
 	if err := store.QueryRowContext(context.Background(),
@@ -135,11 +135,11 @@ func TestStoreTurnDiagnostics_RecordsWithoutAnyStageHavingRun(t *testing.T) {
 // with nothing observed must not write a fabricated record.
 func TestStoreTurnDiagnostics_NoCollectorLeavesColumnEmpty(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 
 	dr := NewTurnDiagnosticsRecorder("sess-rl", "turn-rl-none", "api")
 	dr.AttachRateLimitCollector(llm.NewRateLimitCollector()) // attached but nothing recorded
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var raw string
 	if err := store.QueryRowContext(context.Background(),
@@ -162,14 +162,14 @@ func TestStoreTurnDiagnostics_NoCollectorLeavesColumnEmpty(t *testing.T) {
 // this record exists for, and on the one provider that declares a balance_path.
 func TestStoreTurnDiagnostics_ASlowBalanceProbeDoesNotCostTheRecord(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 
 	dr := NewTurnDiagnosticsRecorder("sess-rl", "turn-rl-slow", "api")
 	dr.AttachRateLimitCollector(recordedObservation(t, 402))
 
 	// A probe that never answers: it burns its entire budget and returns UNKNOWN, which is
 	// exactly what a hung balance endpoint does. It records WHY its context ended. The budget
-	// clock starts when storeTurnDiagnostics creates the context, before the probe runs, so a
+	// clock starts when Flush creates the context, before the probe runs, so a
 	// duration measured inside the probe can read just under the budget (4.99994s on a CI run,
 	// 2026-10-16) even when the deadline is what ended it.
 	var probeEnd error
@@ -179,14 +179,14 @@ func TestStoreTurnDiagnostics_ASlowBalanceProbeDoesNotCostTheRecord(t *testing.T
 		return nil
 	}
 
-	// Injected on the pipeline, NOT passed to the fold helper directly. The first version of
+	// Injected on the Sink, NOT passed to the fold helper directly. The first version of
 	// this test called foldRateLimitObservation itself, so the ORDERING inside
-	// storeTurnDiagnostics was never exercised and the pre-fix body passed it verbatim: a
+	// Sink.Flush was never exercised and the pre-fix body passed it verbatim: a
 	// test for a budget-starvation fix that could not fail. Driving the production entry
 	// point is the whole assertion.
-	pipe.balanceProbe = slowProbe
+	sink.BalanceProbe = slowProbe
 
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	if !errors.Is(probeEnd, context.DeadlineExceeded) {
 		t.Fatalf("probe ended with %v, not its deadline, so it did not exhaust its budget and "+

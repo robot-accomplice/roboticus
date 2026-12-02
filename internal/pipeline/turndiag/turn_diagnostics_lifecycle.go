@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import "time"
 
@@ -121,7 +121,7 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 		// initial_answer and multi_step_followup attempts are NOT retries and are
 		// excluded. The active attempt carries the purpose captured at start.
 		if r.activeAttempt != nil && modelCallPurposeIsRetry(r.activeAttempt.Purpose) {
-			r.retryTokenSpend += diagnosticToInt(details["tokens_in"]) + diagnosticToInt(details["tokens_out"])
+			r.retryTokenSpend += DiagnosticToInt(details["tokens_in"]) + DiagnosticToInt(details["tokens_out"])
 		}
 		if r.activeAttempt != nil {
 			r.activeAttempt = nil
@@ -132,12 +132,12 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 		// re-prefills an uncached prompt shows up here as another high-latency,
 		// high-prompt-token slice — the KV-cache-miss fingerprint.
 		r.addAttemptMs(details, started)
-		r.summary.PromptTokensTotal += diagnosticToInt(details["tokens_in"])
+		r.summary.PromptTokensTotal += DiagnosticToInt(details["tokens_in"])
 		if r.summary.FirstAttemptPromptTokens == 0 {
-			r.summary.FirstAttemptPromptTokens = diagnosticToInt(details["tokens_in"])
+			r.summary.FirstAttemptPromptTokens = DiagnosticToInt(details["tokens_in"])
 		}
-		r.summary.DecodeTokensTotal += diagnosticToInt(details["tokens_out"])
-		if status == diagStatusOK {
+		r.summary.DecodeTokensTotal += DiagnosticToInt(details["tokens_out"])
+		if status == StatusOK {
 			r.lastRetryKind = ""
 		}
 	case "model_attempt_abandoned":
@@ -157,7 +157,7 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 }
 
 func (r *TurnDiagnosticsRecorder) addAttemptMs(details map[string]any, started time.Time) {
-	attemptMs := int64(diagnosticToInt(details["latency_ms"]))
+	attemptMs := int64(DiagnosticToInt(details["latency_ms"]))
 	if attemptMs == 0 && !started.IsZero() {
 		// The event is TIMED, so its duration is known even when the payload omits it. Relying
 		// on the details field alone is what let a failed attempt count as zero inference: the

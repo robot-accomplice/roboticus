@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from turn_diagnostics_db.go (~500-line cap).
-package pipeline
+package turndiag
 
 import (
 	"fmt"
@@ -37,7 +37,7 @@ func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnos
 	}
 	return diagnosticDerivation{
 		attempts:                attempts,
-		firstAttemptSucceeded:   len(attempts) > 0 && attempts[0].Status == diagStatusOK,
+		firstAttemptSucceeded:   len(attempts) > 0 && attempts[0].Status == StatusOK,
 		distinctRoutes:          diagnosticDistinctRoutes(attempts),
 		guardRetry:              guardRetry,
 		loopTermination:         latestDiagnosticEvent(events, "loop_terminated"),
@@ -49,24 +49,24 @@ func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnos
 		knowledgePromoted:       latestDiagnosticEvent(events, "procedural_knowledge_promoted"),
 		guardName:               firstViolationName(guardRetry, latestDiagnosticEvent(events, "response_finalized")),
 		retryReason:             retryReason,
-		finalRoute:              diagnosticFinalRoute(summary, attempts),
+		finalRoute:              DiagnosticFinalRoute(summary, attempts),
 		hostClause:              hostClause,
 	}
 }
 
 func DeriveInterpretiveDiagnosticsSummary(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) TurnDiagnosticSummary {
-	if !needsDerivedNarrative(summary.UserNarrative) && !needsDerivedNarrative(summary.OperatorNarrative) {
+	if !NeedsDerivedNarrative(summary.UserNarrative) && !NeedsDerivedNarrative(summary.OperatorNarrative) {
 		return summary
 	}
 	d := deriveDiagnosticSignals(summary, events)
 
 	userNarrative := summary.UserNarrative
-	if needsDerivedNarrative(userNarrative) {
+	if NeedsDerivedNarrative(userNarrative) {
 		userNarrative = deriveUserNarrative(summary, d)
 	}
 
 	operatorNarrative := summary.OperatorNarrative
-	if needsDerivedNarrative(operatorNarrative) {
+	if NeedsDerivedNarrative(operatorNarrative) {
 		operatorNarrative = deriveOperatorNarrative(summary, d)
 	}
 
@@ -130,7 +130,7 @@ func deriveUserNarrative(summary TurnDiagnosticSummary, d diagnosticDerivation) 
 				replayReason = "a prior successful execution made the duplicate call replay-risky"
 			}
 			userNarrative = fmt.Sprintf("The turn completed after the framework suppressed %d duplicate replay-risky tool call(s). %s was not executed again because %s.%s",
-				maxDiagnosticInt(summary.ReplaySuppressionCount, boolToInt(replaySuppressed != nil)),
+				maxDiagnosticInt(summary.ReplaySuppressionCount, BoolToInt(replaySuppressed != nil)),
 				subject,
 				replayReason,
 				hostClause)
@@ -159,7 +159,7 @@ func deriveUserNarrative(summary TurnDiagnosticSummary, d diagnosticDerivation) 
 			userNarrative = fmt.Sprintf("The first attempt succeeded, but %s%s. %s %s", guardClause, reasonClause, routeClause, outcomeClause)
 		case summary.FallbackCount > 0 || distinctRoutes > 1:
 			userNarrative = fmt.Sprintf("The initial route was not enough, so the system widened to fallback and finished %s on %s.", nonEmpty(summary.Status, "unknown"), finalRoute)
-		case strings.EqualFold(summary.Status, diagStatusOK) && len(attempts) <= 1:
+		case strings.EqualFold(summary.Status, StatusOK) && len(attempts) <= 1:
 			userNarrative = fmt.Sprintf("The turn completed cleanly on %s with no recovery path triggered.", finalRoute)
 		default:
 			userNarrative = fmt.Sprintf("The turn finished %s on %s after %d attempt(s).%s", nonEmpty(summary.Status, "unknown"), finalRoute, maxDiagnosticInt(len(attempts), summary.InferenceAttempts), hostClause)
@@ -242,10 +242,10 @@ func deriveOperatorNarrative(summary TurnDiagnosticSummary, d diagnosticDerivati
 			parts = append(parts, fmt.Sprintf("fallbacks=%d", summary.FallbackCount))
 		}
 		if summary.ReplaySuppressionCount > 0 || replaySuppressed != nil {
-			parts = append(parts, fmt.Sprintf("replay_suppressions=%d", maxDiagnosticInt(summary.ReplaySuppressionCount, boolToInt(replaySuppressed != nil))))
+			parts = append(parts, fmt.Sprintf("replay_suppressions=%d", maxDiagnosticInt(summary.ReplaySuppressionCount, BoolToInt(replaySuppressed != nil))))
 		}
 		if summary.GuardRetryCount > 0 || guardRetry != nil {
-			parts = append(parts, fmt.Sprintf("guard_retries=%d", maxDiagnosticInt(summary.GuardRetryCount, boolToInt(guardRetry != nil))))
+			parts = append(parts, fmt.Sprintf("guard_retries=%d", maxDiagnosticInt(summary.GuardRetryCount, BoolToInt(guardRetry != nil))))
 		}
 		if strings.TrimSpace(summary.ResourcePressure) != "" {
 			parts = append(parts, "resource_pressure="+summary.ResourcePressure)

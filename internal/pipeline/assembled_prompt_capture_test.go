@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/testutil"
 )
 
@@ -23,7 +24,7 @@ import (
 func TestRequestMessagesJSON_PersistsTheCaptureByteForByte(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{Store: store})
-	dr := NewTurnDiagnosticsRecorder("sess-bleed", "turn-bleed", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-bleed", "turn-bleed", "api")
 
 	const capture = `{"messages":[{"role":"system","content":"You are a helpful assistant.","total_bytes":28},` +
 		`{"role":"assistant","content":"The depot is transferring to Northgate under a leaseback arrangement.","total_bytes":70}],` +

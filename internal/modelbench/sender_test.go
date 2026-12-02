@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turndiag"
 )
 
 type captureRunner struct {
@@ -117,7 +118,7 @@ func TestPipelinePromptSender_RunsTheCallersPreset(t *testing.T) {
 // A failed turn must not kill the benchmark.
 //
 // The defect this encodes: Pipeline.Run returns a nil Outcome on every failure
-// and carries the turn id in *pipeline.TurnError. The sender read
+// and carries the turn id in *turndiag.TurnError. The sender read
 // outcome.TurnID before it checked err, so one failed turn (here, on arnold, a
 // provider 500 after a length-truncated tool call) was a nil dereference that
 // ended the whole exercise run at row 9 of 15. Every row after it was lost.
@@ -127,7 +128,7 @@ func TestPipelinePromptSender_RunsTheCallersPreset(t *testing.T) {
 // actually wrote.
 func TestPipelinePromptSender_FailedTurnReturnsErrorWithPipelineTurnID(t *testing.T) {
 	cause := errors.New("provider local-qwen returned 500")
-	runner := &captureRunner{err: &pipeline.TurnError{SessionID: "s", TurnID: "pipeline-turn", Err: cause}}
+	runner := &captureRunner{err: &turndiag.TurnError{SessionID: "s", TurnID: "pipeline-turn", Err: cause}}
 	send := PipelinePromptSender(runner, nil, "bench", pipeline.PresetBenchmark())
 
 	dispatch, err := send(context.Background(), "m", "hello", time.Second)

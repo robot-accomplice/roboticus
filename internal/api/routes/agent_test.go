@@ -13,6 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/testutil"
 )
 
@@ -289,7 +290,7 @@ func TestAgentMessage_Returns404ForMissingSession(t *testing.T) {
 func TestAgentMessage_TerminalPipelineFailureReturnsSanitizedResponse(t *testing.T) {
 	termErr := pipeline.NewTerminalFailure(
 		core.NewError(core.ErrGuardExhausted, "after bounded retries, last reason: raw internal guard detail"),
-		pipeline.TurnDiagnosticSummary{
+		turndiag.TurnDiagnosticSummary{
 			SessionID:  "s-terminal",
 			TurnID:     "t-terminal",
 			FinalModel: "ollama/phi4-mini:latest",

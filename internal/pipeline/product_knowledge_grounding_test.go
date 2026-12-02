@@ -6,6 +6,7 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/productknowledge"
 )
 
@@ -13,9 +14,10 @@ type stubGrounder struct{ g productknowledge.Grounding }
 
 func (s stubGrounder) Ground(context.Context, string) productknowledge.Grounding { return s.g }
 
-func groundingEvents(pc *pipelineContext) []TurnDiagnosticEvent {
-	var out []TurnDiagnosticEvent
-	for _, e := range pc.dr.events {
+func groundingEvents(pc *pipelineContext) []turndiag.TurnDiagnosticEvent {
+	var out []turndiag.TurnDiagnosticEvent
+	_, events := pc.dr.Finish("")
+	for _, e := range events {
 		if e.Type == "product_knowledge_grounding" {
 			out = append(out, e)
 		}

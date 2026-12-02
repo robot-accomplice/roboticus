@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turndiag"
 )
 
-func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []TurnRecommendation {
+func TerminalFailureRecommendations(err error, summary turndiag.TurnDiagnosticSummary) []turndiag.TurnRecommendation {
 	if err == nil {
 		return nil
 	}
@@ -17,7 +18,7 @@ func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []
 
 	switch {
 	case isNoModelConfiguredFailure(lower):
-		return []TurnRecommendation{terminalRecommendation(
+		return []turndiag.TurnRecommendation{terminalRecommendation(
 			"model_configuration",
 			subject,
 			"no_model_configured",
@@ -26,7 +27,7 @@ func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []
 			map[string]any{"action": "open_settings", "section": "models"},
 		)}
 	case errors.Is(err, core.ErrCreditExhausted):
-		return []TurnRecommendation{terminalRecommendation(
+		return []turndiag.TurnRecommendation{terminalRecommendation(
 			"provider_funding",
 			subject,
 			"provider_credit_exhausted",
@@ -35,7 +36,7 @@ func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []
 			map[string]any{"action": "review_provider_billing", "provider": summary.FinalProvider},
 		)}
 	case errors.Is(err, core.ErrUnauthorized):
-		return []TurnRecommendation{terminalRecommendation(
+		return []turndiag.TurnRecommendation{terminalRecommendation(
 			"permission_recovery",
 			subject,
 			"provider_or_integration_access_rejected",
@@ -44,7 +45,7 @@ func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []
 			map[string]any{"action": "review_credentials", "provider": summary.FinalProvider},
 		)}
 	case errors.Is(err, core.ErrRateLimited):
-		return []TurnRecommendation{terminalRecommendation(
+		return []turndiag.TurnRecommendation{terminalRecommendation(
 			"provider_retry",
 			subject,
 			"provider_rate_limited",
@@ -53,7 +54,7 @@ func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []
 			map[string]any{"action": "retry_or_switch_model", "provider": summary.FinalProvider},
 		)}
 	case strings.Contains(lower, "assistant message with") && strings.Contains(lower, "tool_calls"):
-		return []TurnRecommendation{terminalRecommendation(
+		return []turndiag.TurnRecommendation{terminalRecommendation(
 			"runtime_repair",
 			subject,
 			"tool_handoff_failed",
@@ -66,14 +67,14 @@ func TerminalFailureRecommendations(err error, summary TurnDiagnosticSummary) []
 	}
 }
 
-func terminalRecommendation(kind, subject, reason string, confidence float64, userExplanation string, payload map[string]any) TurnRecommendation {
+func terminalRecommendation(kind, subject, reason string, confidence float64, userExplanation string, payload map[string]any) turndiag.TurnRecommendation {
 	payloadJSON := ""
 	if len(payload) > 0 {
 		if buf, err := json.Marshal(payload); err == nil {
 			payloadJSON = string(buf)
 		}
 	}
-	return TurnRecommendation{
+	return turndiag.TurnRecommendation{
 		Kind:                kind,
 		Subject:             subject,
 		ReasonCode:          reason,
@@ -84,7 +85,7 @@ func terminalRecommendation(kind, subject, reason string, confidence float64, us
 	}
 }
 
-func diagnosticFailureSubject(summary TurnDiagnosticSummary) string {
+func diagnosticFailureSubject(summary turndiag.TurnDiagnosticSummary) string {
 	switch {
 	case strings.TrimSpace(summary.FinalProvider) != "" && strings.TrimSpace(summary.FinalModel) != "":
 		return summary.FinalProvider + "/" + summary.FinalModel

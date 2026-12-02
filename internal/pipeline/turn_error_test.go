@@ -8,6 +8,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/testutil"
 )
 
@@ -61,7 +62,7 @@ func TestRun_FailureCarriesTheTurnIdentity(t *testing.T) {
 		t.Fatal("the executor failed; Run must return an error")
 	}
 
-	sessionID, turnID, ok := TurnIdentity(err)
+	sessionID, turnID, ok := turndiag.TurnIdentity(err)
 	if !ok {
 		t.Fatalf("the failure carries no turn identity, so nothing can inspect what the turn did: %v", err)
 	}
@@ -94,7 +95,7 @@ func TestTurnIdentity_AbsentBeforeAnySessionExists(t *testing.T) {
 	if err == nil {
 		t.Skip("empty input did not fail validation in this configuration")
 	}
-	if _, _, ok := TurnIdentity(err); ok {
+	if _, _, ok := turndiag.TurnIdentity(err); ok {
 		t.Error("a pre-session failure must not claim a turn identity")
 	}
 }

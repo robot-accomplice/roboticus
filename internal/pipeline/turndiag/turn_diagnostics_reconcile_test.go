@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import (
 	"context"
@@ -136,13 +136,13 @@ func TestSnapshotForFlush_SummaryReconciles(t *testing.T) {
 // stored total_ms.
 func TestStoreTurnDiagnostics_PersistsReconciliation(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-reconcile-db", "api")
 	dr.RecordTimedEvent("model_attempt_finished", "ok", "", "", time.Now(), "",
 		map[string]any{"latency_ms": int64(5)})
 	dr.RecordTimedEvent("tool_call_finished", "ok", "", "", time.Now().Add(-30*time.Millisecond), "", nil)
 	dr.RecordEvent("response_finalized", "ok", "", "", nil)
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	s, err := db.NewRouteQueries(store).ScanTurnDiagnostics(context.Background(), "turn-reconcile-db")
 	if err != nil {

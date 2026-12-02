@@ -2,10 +2,12 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/trace"
 	"testing"
 	"time"
+
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // ceilingDiagnostics drives the guard-outcome diagnostics for a turn that stopped at the ceiling and
@@ -13,10 +15,10 @@ import (
 //
 // guardRetried is the parameter that matters: it is what the diagnostic block used to be nested
 // inside, and the PRIMARY case is guardRetried=false.
-func ceilingDiagnostics(t *testing.T, guardRetried bool, ceilingHit bool) (TurnDiagnosticSummary, []TurnDiagnosticEvent) {
+func ceilingDiagnostics(t *testing.T, guardRetried bool, ceilingHit bool) (turndiag.TurnDiagnosticSummary, []turndiag.TurnDiagnosticEvent) {
 	t.Helper()
 	p := &Pipeline{} // no store: storeTurnDiagnostics is a no-op, the recorder still records
-	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-1", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-1", "turn-1", "api")
 	run := GuardRetryRun{
 		TurnCeilingHit: ceilingHit,
 		Turns:          100,
@@ -38,7 +40,7 @@ func ceilingDiagnostics(t *testing.T, guardRetried bool, ceilingHit bool) (TurnD
 	return summary, events
 }
 
-func hasEvent(events []TurnDiagnosticEvent, eventType string) bool {
+func hasEvent(events []turndiag.TurnDiagnosticEvent, eventType string) bool {
 	for _, e := range events {
 		if e.Type == eventType {
 			return true
