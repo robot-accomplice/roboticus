@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -138,7 +139,7 @@ func labelIsConfiguredRoute(cfg *core.Config, label string) bool {
 
 func ggufStem(name string) string {
 	base := strings.ToLower(SafeArtifactBasename(strings.TrimSpace(name)))
-	if base == "/" || base == "." {
+	if base == string(filepath.Separator) || base == "." {
 		return ""
 	}
 	return strings.TrimSuffix(base, ggufExt)
