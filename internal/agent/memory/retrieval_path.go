@@ -13,7 +13,7 @@
 //
 // The pipeline trace recorder satisfies the RetrievalTracer interface via Go
 // structural typing — its Annotate(key, value) method is the only thing this
-// package needs. Production callers pass *pipeline.TraceRecorder; tests pass
+// package needs. Production callers pass *trace.TraceRecorder; tests pass
 // a fixture recorder defined in this package's tests.
 //
 // Concurrency note: the tracer travels via context.Context rather than a
@@ -26,7 +26,7 @@ package memory
 import "context"
 
 // RetrievalTracer is the minimal annotation interface the memory tier methods
-// need. *pipeline.TraceRecorder satisfies it implicitly.
+// need. *trace.TraceRecorder satisfies it implicitly.
 type RetrievalTracer interface {
 	Annotate(key string, value any)
 }

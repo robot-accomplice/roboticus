@@ -10,6 +10,7 @@ import (
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
@@ -92,7 +93,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	percept := perception.BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
 	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
-	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
+	trace.AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
 	pc.tr.Annotate("turn_policy_reason", pc.policy.Reason)
 	pc.tr.EndSpan("ok")
@@ -119,7 +120,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	if pc.session != nil {
 		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, percept, turnCl, verificationSubgoalsHint)
 	}
-	AnnotatePerceptionTrace(pc.tr, percept)
+	trace.AnnotatePerceptionTrace(pc.tr, percept)
 	p.recordTaskSynthesisDiagnostics(pc, percept)
 
 	// Persist the synthesis as a plan entry in working memory so later turns
@@ -186,7 +187,7 @@ func (p *Pipeline) recordTaskSynthesisPlan(ctx context.Context, pc *pipelineCont
 		log.Debug().Err(err).Msg("executive: record plan failed")
 		return
 	}
-	AnnotateExecutivePlanWrite(pc.tr, pc.taskID, subgoals, addedSubgoals, removedSubgoals)
+	trace.AnnotateExecutivePlanWrite(pc.tr, pc.taskID, subgoals, addedSubgoals, removedSubgoals)
 	log.Debug().
 		Str("session", pc.session.ID).
 		Str("task", pc.taskID).

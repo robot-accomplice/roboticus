@@ -14,6 +14,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/trace"
 )
 
 // fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
@@ -263,7 +264,7 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 	var traceID, traceTurnID, traceChannel, stagesJSON, traceCreatedAt string
 	var traceTotalMs int64
 	if err := traceRow.Scan(&traceID, &traceTurnID, &traceChannel, &traceTotalMs, &stagesJSON, &traceCreatedAt); err == nil {
-		var stages []pipeline.TraceSpan
+		var stages []trace.TraceSpan
 		if json.Unmarshal([]byte(stagesJSON), &stages) == nil {
 			for _, stage := range stages {
 				timings.StageMs[strings.ToUpper(stage.Name)] = stage.DurationMs

@@ -10,6 +10,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/cronstate"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/trace"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -35,7 +36,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 			return nil, agent.ErrTurnSuspended
 		}
 		if delegOutcome != nil {
-			AnnotateDelegationTrace(pc.tr, pc.input.AgentID, len(pc.decomp.Subtasks), "decomposition_gate")
+			trace.AnnotateDelegationTrace(pc.tr, pc.input.AgentID, len(pc.decomp.Subtasks), "decomposition_gate")
 			if delegOutcome.Complete {
 				pc.tr.Annotate("delegation_complete", true)
 				pc.tr.EndSpan("ok")

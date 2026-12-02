@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/session"
 )
 
@@ -23,7 +24,7 @@ func newSkillStageContext() *pipelineContext {
 		cfg:     PresetAPI(),
 		input:   Input{AgentID: "a1"},
 		session: NewSession("s1", "a1", "TestBot"),
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 		dr:      NewTurnDiagnosticsRecorder("s1", "t1", "api"),
 		turnID:  "t1",
 		content: "explain the ghola skill",

@@ -10,6 +10,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 )
 
@@ -160,13 +161,13 @@ func (e *memoryContextCaptureExecutor) RunLoop(_ context.Context, session *Sessi
 
 type routingTraceExecutor struct {
 	model string
-	trace *TraceRecorder
+	trace *trace.TraceRecorder
 }
 
 func (e *routingTraceExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
 	if e.trace != nil {
-		e.trace.Annotate(TraceNSInference+".routing.winner", e.model)
-		e.trace.Annotate(TraceNSInference+".routing.trace_source", "actual_request")
+		e.trace.Annotate(trace.TraceNSInference+".routing.winner", e.model)
+		e.trace.Annotate(trace.TraceNSInference+".routing.trace_source", "actual_request")
 	}
 	session.AddAssistantMessage("routed model response", nil)
 	return "routed model response", 1, nil
@@ -223,7 +224,7 @@ func TestStageMemoryRetrieval_AllowRetrievalFalseSuppressesMemoryHandles(t *test
 	pc := &pipelineContext{
 		session: sess,
 		content: "tell me about the tools you can use, pick one at random, and use it",
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 		synthesis: tasksynth.TaskSynthesis{
 			Intent:          "question",
 			Complexity:      "simple",
@@ -251,7 +252,7 @@ func TestStageToolExecutionNote_FocusedWebReadRequiresLiveEvidenceOrBlocker(t *t
 	pc := &pipelineContext{
 		session: sess,
 		content: "What is the weather in Mayran, Switzerland right now?",
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 		policy: turnpolicy.TurnEnvelopePolicy{
 			ToolProfile:    turnpolicy.ToolProfileFocusedWebRead,
 			MaxTools:       6,
@@ -280,7 +281,7 @@ func TestStageToolExecutionNote_FocusedWebReadDirectsSelectedWebToolUse(t *testi
 	pc := &pipelineContext{
 		session: sess,
 		content: "What is the weather in Mayran, Switzerland right now?",
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 		policy: turnpolicy.TurnEnvelopePolicy{
 			ToolProfile:    turnpolicy.ToolProfileFocusedWebRead,
 			MaxTools:       6,
@@ -312,7 +313,7 @@ func TestStageToolExecutionNote_FocusedMemoryActionDirectsEvidenceUse(t *testing
 	pc := &pipelineContext{
 		session: sess,
 		content: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 		policy: turnpolicy.TurnEnvelopePolicy{
 			ToolProfile:    turnpolicy.ToolProfileFocusedMemoryAction,
 			MaxTools:       8,

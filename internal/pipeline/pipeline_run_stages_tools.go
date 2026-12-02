@@ -6,6 +6,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"strings"
 
@@ -42,11 +43,11 @@ func (p *Pipeline) stageToolPruning(ctx context.Context, pc *pipelineContext) {
 	if err != nil {
 		log.Warn().Err(err).Str("session", pc.session.ID).
 			Msg("tool pruning failed; buildAgentContext will fall back to defensive pruning")
-		pc.tr.Annotate(TraceNSToolSearch+".error", err.Error())
+		pc.tr.Annotate(trace.TraceNSToolSearch+".error", err.Error())
 		pc.tr.EndSpan("error")
 		return
 	}
-	AnnotateToolSearchTrace(pc.tr, stats)
+	trace.AnnotateToolSearchTrace(pc.tr, stats)
 	// KOP-419: record the installed surface so a soak can tell whether the frozen
 	// prefix actually held across turns, instead of inferring it from the latency
 	// the freeze is meant to explain.

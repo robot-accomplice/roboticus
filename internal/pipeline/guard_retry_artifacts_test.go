@@ -124,11 +124,11 @@ func TestStandardInference_GuardRetryUsesFreshContext(t *testing.T) {
 		t.Fatalf("outcome.Content = %q, want %q", outcome.Content, want)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	if trace.InferenceParams == nil {
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	if pt.InferenceParams == nil {
 		t.Fatal("InferenceParams = nil, want recorded guard metadata")
 	}
-	params, err := ParseInferenceParams(*trace.InferenceParams)
+	params, err := ParseInferenceParams(*pt.InferenceParams)
 	if err != nil {
 		t.Fatalf("ParseInferenceParams: %v", err)
 	}
@@ -165,11 +165,11 @@ func TestStandardInference_InferenceParamsCaptureAppliedGuardViolations(t *testi
 		t.Fatalf("outcome.Content = %q, want clean", outcome.Content)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	if trace.InferenceParams == nil {
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	if pt.InferenceParams == nil {
 		t.Fatal("InferenceParams = nil, want recorded guard metadata")
 	}
-	params, err := ParseInferenceParams(*trace.InferenceParams)
+	params, err := ParseInferenceParams(*pt.InferenceParams)
 	if err != nil {
 		t.Fatalf("ParseInferenceParams: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/errbus"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 )
 
 // runStandardInference executes the full ReAct loop via the ToolExecutor interface.
@@ -17,7 +18,7 @@ func (p *Pipeline) runStandardInference(ctx context.Context, cfg Config, session
 
 // runStandardInferenceWithTrace is the trace-aware variant of runStandardInference.
 // When tr is non-nil, guard evaluation results are annotated to the trace.
-func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config, session *Session, msgID, turnID string, tr *TraceRecorder) (*Outcome, error) {
+func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config, session *Session, msgID, turnID string, tr *trace.TraceRecorder) (*Outcome, error) {
 	if p.executor == nil {
 		return nil, core.NewError(core.ErrConfig, "no tool executor configured")
 	}
@@ -89,7 +90,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 // Extracted verbatim from runStandardInferenceWithTrace's finalize tail; the
 // former `goto finalizeResponse` sites now call this directly (~500-line cap,
 // ~120-line function cap).
-func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult guards.ApplyResult, responseRejected bool, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
+func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult guards.ApplyResult, responseRejected bool, tr *trace.TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
 	// Route through the single persist seam (non-cancellable ctx so a disconnect
 	// can't drop it). On failure, RECORD LOUDLY (assistant_persist_failed
@@ -135,7 +136,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	// Shortcut/cache turns never reach this path.
 	turnStart := time.Now()
 	if tr != nil {
-		turnStart = tr.start
+		turnStart = tr.Start()
 	}
 	p.maybeCaptureWorkOutputTask(session, result, turnStart)
 

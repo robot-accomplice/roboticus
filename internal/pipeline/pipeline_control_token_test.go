@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 )
 
 // chatTemplateInjectionPayload is the proven exploit: an injection mimicking the
@@ -31,7 +32,7 @@ func TestStageInjectionDefense_StripsControlTokensBeforeScoring(t *testing.T) {
 	pc := &pipelineContext{
 		cfg:   cfg,
 		input: Input{Content: chatTemplateInjectionPayload, AgentID: "test"},
-		tr:    NewTraceRecorder(),
+		tr:    trace.NewTraceRecorder(),
 	}
 
 	// Pre-condition: the payload must score clean, proving Sanitize would NOT run
@@ -74,7 +75,7 @@ func TestStageInjectionDefense_ControlTokenStripIsLoadBearing(t *testing.T) {
 	pc := &pipelineContext{
 		cfg:   cfg,
 		input: Input{Content: chatTemplateInjectionPayload, AgentID: "test"},
-		tr:    NewTraceRecorder(),
+		tr:    trace.NewTraceRecorder(),
 	}
 
 	if err := p.stageInjectionDefense(context.Background(), pc); err != nil {

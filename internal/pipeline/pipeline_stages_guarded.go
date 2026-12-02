@@ -8,6 +8,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/retrypolicy"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"time"
 )
@@ -31,7 +32,7 @@ type guardedInference struct {
 // done=true means the turn ends here and err is the caller's return value —
 // including the agent.ErrTurnSuspended sentinel, which must reach RunPipeline
 // untouched so the turn parks rather than being "recovered" into an answer.
-func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session *Session, policy turnpolicy.TurnEnvelopePolicy, activeGuards *guards.GuardChain, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (out guardedInference, done bool, err error) {
+func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session *Session, policy turnpolicy.TurnEnvelopePolicy, activeGuards *guards.GuardChain, tr *trace.TraceRecorder, dr *TurnDiagnosticsRecorder) (out guardedInference, done bool, err error) {
 	guardStart := time.Now()
 	liveRetryPolicy := liveGuardRetryPolicy(p.inferenceRouteIsLocal(ctx, session.SelectedToolDefs()))
 

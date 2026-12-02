@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/proc"
 	"strings"
 	"time"
@@ -60,7 +61,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		cfg:        cfg,
 		input:      input,
 		start:      time.Now(),
-		tr:         NewTraceRecorder(),
+		tr:         trace.NewTraceRecorder(),
 		dr:         NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
 		procGroup:  proc.NewTurnGroup(),
 		rateLimits: llm.NewRateLimitCollector(),

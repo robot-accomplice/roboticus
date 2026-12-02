@@ -126,8 +126,8 @@ func TestFitness_PersonalityReinforcementOnEarlyTurns(t *testing.T) {
 	}
 
 	// Check trace for personality_boost annotation.
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	memSpan := findSpan(spans, "memory_retrieval")
 	if memSpan == nil {
 		t.Fatal("missing memory_retrieval span")
@@ -160,8 +160,8 @@ func TestFitness_PersonalityReinforcementNotOnLaterTurns(t *testing.T) {
 	}
 
 	// When memory IS available, personality boost should NOT fire.
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	memSpan := findSpan(spans, "memory_retrieval")
 	if memSpan == nil {
 		t.Fatal("missing memory_retrieval span")
@@ -194,8 +194,8 @@ func TestFitness_PersonalityReinforcementNotForSubagents(t *testing.T) {
 		t.Fatalf("RunPipeline: %v", err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	memSpan := findSpan(spans, "memory_retrieval")
 	if memSpan != nil && hasAnnotation(memSpan, "personality_boost") {
 		t.Error("subagent sessions should not receive personality_boost")

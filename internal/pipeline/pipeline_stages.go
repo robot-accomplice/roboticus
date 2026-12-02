@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
@@ -283,7 +284,7 @@ type InferencePrep struct {
 //
 // This is the boundary between pipeline orchestration and LLM execution:
 // everything before this point is routing/context, everything after is inference.
-func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, session *Session, tr *TraceRecorder, turnID string) *InferencePrep {
+func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, session *Session, tr *trace.TraceRecorder, turnID string) *InferencePrep {
 	prep := &InferencePrep{}
 
 	// Model selection: override takes precedence, then router.
@@ -314,7 +315,7 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 	}
 
 	// Trace annotation.
-	AnnotateInferenceTrace(tr, prep.TraceModel, prep.TraceProvider, prep.Escalated)
+	trace.AnnotateInferenceTrace(tr, prep.TraceModel, prep.TraceProvider, prep.Escalated)
 
 	return prep
 }

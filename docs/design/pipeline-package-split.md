@@ -30,6 +30,7 @@ growing back.
 | `pipeline/perception` | The perception artifact of a turn: `PerceptionArtifact`, `SourceOfTruth`, `BuildPerception` and `BuildPerceptionClassified`. `perception.go` moved whole. `verificationRequiresFreshness` moved out of `text_predicates.go`. | No field change. It removes `PerceptionArtifact`, which `turnpolicy` reads. |
 | `pipeline/turnpolicy` | The turn envelope policy: `TurnEnvelopePolicy`, `DeriveTurnEnvelopePolicy`, `DeriveTurnEnvelopePolicyClassified`, the tool profiles, the turn weights and `DefaultTokenBudget`. The 5 `turn_policy*.go` production files moved whole, less `turn_policy_filter.go`. | No field change. It removes the policy type that `pipelineContext` holds and the later clusters read. |
 | `pipeline/retrypolicy` | The post-success retry policy: `ExecutionProgress`, `RetryDisposition`, `DecideGuardRetryAfterProgress`, `GuardExhaustionMustFailClosed`, the outcome recovery and the projections of web-read, scheduler and reply-only-literal evidence. The 6 `post_success_retry_policy*.go` files moved whole. `RequestedActionClass`, `RequestedActionClasses` and 5 retry-only predicates moved out of `text_predicates.go`. `FormatWebEvidenceAttribution` and its prefix moved out of `projection_passthrough_guard.go`. | No field change. It removes the retry decision that the guard-retry loop and the inference stage call. |
+| `pipeline/trace` | The trace recorder of a turn: `TraceRecorder`, `TraceSpan`, `PipelineTrace`, the `TraceNS*` namespaces and the `Annotate*Trace` helpers. The 4 `trace*.go` files moved whole. `TraceRecorder.Start` is new, because the inference stage read the unexported start time. | No field change. It removes the recorder type that `pipelineContext` holds and every stage writes to. |
 
 `turn_policy_filter.go` stays in `pipeline`. It applies the policy to the tool surface through the
 pipeline tool pruner, so `applyToolPolicy` and `applyPersonaToolPolicy` are now functions in that
@@ -46,6 +47,8 @@ to `turntext`, so that both packages call one copy.
 after a guard asks for a retry, so they are stage code. `guard_contract.go` also stays, because
 only `pipeline` reads it.
 
+The test of `annotateSelectedToolSurfaceForRCA` stays in `pipeline`, in `trace_test.go`, because that function is in `pipeline_stages_envelope.go` and reads the pipeline `Session`. In `pipeline`, local variables named `trace` are now `pt`, so that they do not hide the package name.
+
 The action gate (`ActionGateDecision` and `MapPlannedAction`) stays in `pipeline`, in
 `action_gate.go`. It reads `DecompositionResult`, and the decomposition stage owns that type. The
 turn-classification test fixtures moved to `pipeline/classify/classifytest`, so that `pipeline`
@@ -59,11 +62,10 @@ The table gives the candidates in the planned order. The two count columns show 
 
 | Order | Package | Files | Lines | `*Pipeline` methods | `pipelineContext` refs |
 |-------|---------|-------|-------|---------------------|------------------------|
-| 1 | `pipeline/trace` | `trace*.go` | 523 | 0 | 0 |
-| 2 | `pipeline/botcmd` | `bot_commands*.go` | 736 | 0 | 0 |
-| 3 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go`, `retry_cost_ceiling.go` | 1,806 | 3 | 0 |
-| 4 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
-| 5 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
+| 1 | `pipeline/botcmd` | `bot_commands*.go` | 736 | 0 | 0 |
+| 2 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go`, `retry_cost_ceiling.go` | 1,806 | 3 | 0 |
+| 3 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
+| 4 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
 
 Zero on both counts does not make a cluster a leaf. The first plan put `turnpolicy` first because
 both counts are zero. A trial move showed that `turnpolicy` calls more than 20 predicates and

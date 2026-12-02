@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"kopos/internal/pipeline/trace"
 	"strings"
 	"testing"
 )
@@ -26,7 +27,7 @@ func TestStageDecomposition_ExpandedFollowupKeepsHarnessTextOutOfSubgoals(t *tes
 		t.Fatal("precondition: short-followup expansion did not rewrite \"yes\"; the test no longer reproduces turn 3c7099a5")
 	}
 
-	pc := &pipelineContext{session: sess, content: expanded, storedContent: "yes", tr: NewTraceRecorder()}
+	pc := &pipelineContext{session: sess, content: expanded, storedContent: "yes", tr: trace.NewTraceRecorder()}
 	pc.cfg.DecompositionGate = true
 	pipe.stageDecomposition(context.Background(), pc)
 

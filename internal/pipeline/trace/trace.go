@@ -1,4 +1,4 @@
-package pipeline
+package trace
 
 import (
 	"crypto/sha1"
@@ -93,12 +93,17 @@ func NewTraceRecorder() *TraceRecorder {
 	return &TraceRecorder{start: time.Now()}
 }
 
-// backdateCurrentSpanForTest pushes the in-flight span's start time back by d so
+// Start returns the time the trace began, which is the turn start time.
+func (r *TraceRecorder) Start() time.Time {
+	return r.start
+}
+
+// BackdateCurrentSpanForTest pushes the in-flight span's start time back by d so
 // CurrentSpan().Duration reports as if the stage had already been running for d.
 // It lets watchdog tests exercise the real threshold-crossing path without
 // waiting out the (production) liveness threshold in wall-clock time. No-op when
 // no span is active.
-func (r *TraceRecorder) backdateCurrentSpanForTest(d time.Duration) {
+func (r *TraceRecorder) BackdateCurrentSpanForTest(d time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.current != nil {

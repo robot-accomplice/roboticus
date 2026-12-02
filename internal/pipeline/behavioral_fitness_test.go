@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
+	"kopos/internal/pipeline/trace"
 	"kopos/testutil"
 )
 
@@ -49,9 +50,9 @@ func extractFullTrace(t *testing.T, store *db.Store, sessionID string) *traceRow
 }
 
 // extractSpans parses stages_json into TraceSpan structs.
-func extractSpans(t *testing.T, stagesJSON string) []TraceSpan {
+func extractSpans(t *testing.T, stagesJSON string) []trace.TraceSpan {
 	t.Helper()
-	var spans []TraceSpan
+	var spans []trace.TraceSpan
 	if err := json.Unmarshal([]byte(stagesJSON), &spans); err != nil {
 		t.Fatalf("extractSpans: %v", err)
 	}
@@ -59,7 +60,7 @@ func extractSpans(t *testing.T, stagesJSON string) []TraceSpan {
 }
 
 // spanNames returns just the names from a slice of spans.
-func spanNames(spans []TraceSpan) []string {
+func spanNames(spans []trace.TraceSpan) []string {
 	names := make([]string, len(spans))
 	for i, s := range spans {
 		names[i] = s.Name
@@ -68,7 +69,7 @@ func spanNames(spans []TraceSpan) []string {
 }
 
 // findSpan returns the first span with the given name, or nil.
-func findSpan(spans []TraceSpan, name string) *TraceSpan {
+func findSpan(spans []trace.TraceSpan, name string) *trace.TraceSpan {
 	for i := range spans {
 		if spans[i].Name == name {
 			return &spans[i]
@@ -78,7 +79,7 @@ func findSpan(spans []TraceSpan, name string) *TraceSpan {
 }
 
 // hasAnnotation checks if a span has a metadata key.
-func hasAnnotation(span *TraceSpan, key string) bool {
+func hasAnnotation(span *trace.TraceSpan, key string) bool {
 	if span == nil || span.Metadata == nil {
 		return false
 	}
@@ -108,8 +109,8 @@ func TestFitness_StageOrderMatchesRust(t *testing.T) {
 		t.Fatalf("RunPipeline: %v", err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	names := spanNames(spans)
 
 	// The canonical stage order:
@@ -206,8 +207,8 @@ func TestFitness_MandatoryStagesAlwaysFire(t *testing.T) {
 				t.Fatalf("RunPipeline[%s]: %v", presetName, err)
 			}
 
-			trace := extractFullTrace(t, store, outcome.SessionID)
-			spans := extractSpans(t, trace.StagesJSON)
+			pt := extractFullTrace(t, store, outcome.SessionID)
+			spans := extractSpans(t, pt.StagesJSON)
 			names := spanNames(spans)
 
 			for _, required := range mandatoryStages {
@@ -240,8 +241,8 @@ func TestFitness_SessionAnnotation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
 	// Session resolution must annotate session_id.
 	sessionSpan := findSpan(spans, "session_resolution")
@@ -269,8 +270,8 @@ func TestFitness_AuthorityAnnotation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
 	// Authority resolution must annotate authority level.
 	authSpan := findSpan(spans, "authority_resolution")
@@ -298,8 +299,8 @@ func TestFitness_DecompositionAnnotation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
 	// Decomposition gate must annotate its decision.
 	decompSpan := findSpan(spans, "decomposition_gate")
@@ -327,8 +328,8 @@ func TestFitness_TaskSynthesisAnnotations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
 	// Task synthesis must annotate intent, complexity, planned_action, confidence.
 	// These are namespaced under TraceNSTaskState ("task_state"). Matches
@@ -339,12 +340,12 @@ func TestFitness_TaskSynthesisAnnotations(t *testing.T) {
 	}
 
 	expectedAnnotations := []string{
-		TraceNSTaskState + ".intent",
-		TraceNSTaskState + ".complexity",
-		TraceNSTaskState + ".planned_action",
-		TraceNSTaskState + ".confidence",
-		TraceNSTaskState + ".capability_fit",
-		TraceNSTaskState + ".retrieval_needed",
+		trace.TraceNSTaskState + ".intent",
+		trace.TraceNSTaskState + ".complexity",
+		trace.TraceNSTaskState + ".planned_action",
+		trace.TraceNSTaskState + ".confidence",
+		trace.TraceNSTaskState + ".capability_fit",
+		trace.TraceNSTaskState + ".retrieval_needed",
 	}
 	for _, key := range expectedAnnotations {
 		if !hasAnnotation(synthSpan, key) {
@@ -373,8 +374,8 @@ func TestFitness_AllSpansHaveOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
 	validOutcomes := map[string]bool{
 		"ok": true, "skipped": true, "error": true,
@@ -413,13 +414,13 @@ func TestFitness_InferenceParamsPersisted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
+	pt := extractFullTrace(t, store, outcome.SessionID)
 
-	if trace.InferenceParams == nil {
+	if pt.InferenceParams == nil {
 		t.Fatal("inference_params_json should be populated after inference")
 	}
 
-	params, err := ParseInferenceParams(*trace.InferenceParams)
+	params, err := ParseInferenceParams(*pt.InferenceParams)
 	if err != nil {
 		t.Fatalf("ParseInferenceParams: %v", err)
 	}

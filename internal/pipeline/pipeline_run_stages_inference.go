@@ -9,6 +9,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
@@ -126,7 +127,7 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 		if pc.memoryBlock != "" {
 			memToks = llm.EstimateTokens(pc.memoryBlock)
 		}
-		AnnotateContextBudgetTrace(pc.tr, budget, sysToks, 0, memToks, histToks)
+		trace.AnnotateContextBudgetTrace(pc.tr, budget, sysToks, 0, memToks, histToks)
 		p.recordContextSnapshot(ctx, pc, budget, sysToks, memToks, histToks, histDepth)
 	}
 
@@ -135,13 +136,13 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// using the final llm.Request, not a synthetic user-only request.
 	{
 		if pc.cfg.ModelOverride != "" {
-			AnnotateRoutingTrace(pc.tr, nil, pc.cfg.ModelOverride, 0.0, "override")
-			pc.tr.Annotate(TraceNSInference+".routing.trace_source", "model_override")
+			trace.AnnotateRoutingTrace(pc.tr, nil, pc.cfg.ModelOverride, 0.0, "override")
+			pc.tr.Annotate(trace.TraceNSInference+".routing.trace_source", "model_override")
 		}
 
 		if p.llmSvc != nil && p.llmSvc.Router() != nil {
 			w := p.llmSvc.Router().GetRoutingWeights()
-			AnnotateRoutingWeightsTrace(pc.tr, map[string]float64{
+			trace.AnnotateRoutingWeightsTrace(pc.tr, map[string]float64{
 				"efficacy":     w.Efficacy,
 				"cost":         w.Cost,
 				"availability": w.Availability,
@@ -217,8 +218,8 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 	})
 	// Milestone 1: record the exact retrieval artifact reaching the model so
 	// standard and streaming runs can be compared trace-to-trace.
-	AnnotateRetrievalArtifact(pc.tr,
-		BuildRetrievalArtifact(pc.session.MemoryContext(), pc.session.MemoryIndex()),
+	trace.AnnotateRetrievalArtifact(pc.tr,
+		trace.BuildRetrievalArtifact(pc.session.MemoryContext(), pc.session.MemoryIndex()),
 	)
 	var outcome *Outcome
 	var err error

@@ -8,6 +8,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/proc"
 )
@@ -21,7 +22,7 @@ type pipelineContext struct {
 	start time.Time
 
 	// Trace recorder — spans are opened and closed by each stage.
-	tr *TraceRecorder
+	tr *trace.TraceRecorder
 	dr *TurnDiagnosticsRecorder
 
 	// rateLimits accumulates the worst provider rate-limit observation across every

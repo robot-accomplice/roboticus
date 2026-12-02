@@ -5,6 +5,7 @@ import (
 	"context"
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"math"
 	"strings"
@@ -12,10 +13,10 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-func modelIdentityFromInferenceTrace(tr *TraceRecorder, fallback string) string {
+func modelIdentityFromInferenceTrace(tr *trace.TraceRecorder, fallback string) string {
 	for _, key := range []string{
-		TraceNSInference + ".routing.winner",
-		TraceNSInference + ".model",
+		trace.TraceNSInference + ".routing.winner",
+		trace.TraceNSInference + ".model",
 	} {
 		if v := traceStringMetadata(tr, key); v != "" {
 			return v
@@ -24,7 +25,7 @@ func modelIdentityFromInferenceTrace(tr *TraceRecorder, fallback string) string 
 	return strings.TrimSpace(fallback)
 }
 
-func traceStringMetadata(tr *TraceRecorder, key string) string {
+func traceStringMetadata(tr *trace.TraceRecorder, key string) string {
 	if tr == nil {
 		return ""
 	}
@@ -32,7 +33,7 @@ func traceStringMetadata(tr *TraceRecorder, key string) string {
 	return strings.TrimSpace(v)
 }
 
-func annotateSelectedToolSurfaceForRCA(tr *TraceRecorder, session *Session) {
+func annotateSelectedToolSurfaceForRCA(tr *trace.TraceRecorder, session *Session) {
 	if tr == nil || session == nil {
 		return
 	}
@@ -44,10 +45,10 @@ func annotateSelectedToolSurfaceForRCA(tr *TraceRecorder, session *Session) {
 			names = append(names, name)
 		}
 	}
-	tr.Annotate(TraceNSInference+".routing.request_tool_count", len(selected))
-	tr.Annotate(TraceNSInference+".routing.selected_tool_count", len(selected))
-	tr.Annotate(TraceNSInference+".routing.selected_tools", names)
-	tr.Annotate(TraceNSInference+".routing.tool_count_source", "session.selected_tool_defs")
+	tr.Annotate(trace.TraceNSInference+".routing.request_tool_count", len(selected))
+	tr.Annotate(trace.TraceNSInference+".routing.selected_tool_count", len(selected))
+	tr.Annotate(trace.TraceNSInference+".routing.selected_tools", names)
+	tr.Annotate(trace.TraceNSInference+".routing.tool_count_source", "session.selected_tool_defs")
 }
 
 func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnosticsRecorder {
