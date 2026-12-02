@@ -3,8 +3,8 @@
   "generator": "magma/0.3.1",
   "language": "go",
   "module": "kopos",
-  "sha": "a4c03f373f945a5de271506e48118996eabaad5c+8c817f118cc7",
-  "tree": "dirty",
+  "sha": "18dd4b8c963438f680d14e0201d92c7934485e57",
+  "tree": "clean",
   "fidelity": "rta",
   "computable": true,
   "executed_target_code": false,
@@ -19,7 +19,7 @@
     }
   ],
   "disclosure": {
-    "nodes": 20457,
+    "nodes": 20455,
     "roots": 116,
     "generated": 239,
     "dynamic_edges": 26114,
@@ -39580,7 +39580,7 @@
       "symbol": "countLines",
       "pkg": "kopos",
       "file": "slop_ratchets_test.go",
-      "line": 65,
+      "line": 71,
       "kind": "func",
       "exported": false,
       "test": true,
@@ -311368,7 +311368,7 @@
         ],
         "results": []
       },
-      "doc": "The behaviour the corrected claim describes: browser_evaluate joins the gated set from the BROWSER flag alone, with no operator listing. The set blocks only under approvals.enabled=true.",
+      "doc": "The behaviour the corrected claim describes: browser_evaluate joins the gated set from the BROWSER flag alone, with no operator listing, and the set blocks only under approvals.enabled=true.",
       "fan_in": 0,
       "fan_out": 2
     },
@@ -534916,8 +534916,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leansaction",
       "symbol": "TurnClassification.LeansAction",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 271,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 115,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -534941,8 +534941,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leanscommunicationcommand",
       "symbol": "TurnClassification.LeansCommunicationCommand",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 385,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 229,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -534966,8 +534966,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leansdelegationtask",
       "symbol": "TurnClassification.LeansDelegationTask",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 428,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 272,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -534991,8 +534991,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leansinspection",
       "symbol": "TurnClassification.LeansInspection",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 331,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 175,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535016,8 +535016,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leansliveweb",
       "symbol": "TurnClassification.LeansLiveWeb",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 351,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 195,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535041,8 +535041,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leansmemorybackedaction",
       "symbol": "TurnClassification.LeansMemoryBackedAction",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 477,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 321,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535066,8 +535066,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leanspriorcontext",
       "symbol": "TurnClassification.LeansPriorContext",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 238,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 82,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535091,8 +535091,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leansquestion",
       "symbol": "TurnClassification.LeansQuestion",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 278,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 122,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535116,8 +535116,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leansscheduling",
       "symbol": "TurnClassification.LeansScheduling",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 310,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 154,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535141,8 +535141,8 @@
       "id": "kopos-internal-pipeline-turnclassification-leanssocial",
       "symbol": "TurnClassification.LeansSocial",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 295,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 139,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535166,8 +535166,8 @@
       "id": "kopos-internal-pipeline-turnclassification-requirestoolgrounding",
       "symbol": "TurnClassification.RequiresToolGrounding",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 175,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 19,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535191,8 +535191,8 @@
       "id": "kopos-internal-pipeline-turnclassification-signalstopicshift",
       "symbol": "TurnClassification.SignalsTopicShift",
       "pkg": "kopos/internal/pipeline",
-      "file": "internal/pipeline/turn_classifier.go",
-      "line": 197,
+      "file": "internal/pipeline/turn_classifier_thresholds.go",
+      "line": 41,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -535247,7 +535247,7 @@
       "symbol": "TurnClassifier.Classify",
       "pkg": "kopos/internal/pipeline",
       "file": "internal/pipeline/turn_classifier.go",
-      "line": 485,
+      "line": 166,
       "kind": "method",
       "exported": true,
       "test": false,
@@ -565819,66 +565819,6 @@
       "fan_out": 1
     },
     {
-      "id": "kopos-internal-textutil-newphraseset",
-      "symbol": "NewPhraseSet",
-      "pkg": "kopos/internal/textutil",
-      "file": "internal/textutil/phrases.go",
-      "line": 29,
-      "kind": "func",
-      "exported": true,
-      "test": false,
-      "root": false,
-      "generated": false,
-      "reachable": false,
-      "prod_reachable": false,
-      "signature": {
-        "params": [
-          {
-            "name": "phrases",
-            "type": "[]string"
-          }
-        ],
-        "results": [
-          {
-            "type": "*textutil.PhraseSet"
-          }
-        ]
-      },
-      "doc": "NewPhraseSet compiles phrases into one alternation.",
-      "fan_in": 0,
-      "fan_out": 0
-    },
-    {
-      "id": "kopos-internal-textutil-phraseset-matchesany",
-      "symbol": "PhraseSet.MatchesAny",
-      "pkg": "kopos/internal/textutil",
-      "file": "internal/textutil/phrases.go",
-      "line": 48,
-      "kind": "method",
-      "exported": true,
-      "test": false,
-      "root": false,
-      "generated": false,
-      "reachable": false,
-      "prod_reachable": false,
-      "signature": {
-        "params": [
-          {
-            "name": "s",
-            "type": "string"
-          }
-        ],
-        "results": [
-          {
-            "type": "bool"
-          }
-        ]
-      },
-      "doc": "MatchesAny reports whether any phrase appears in s as a whole word.",
-      "fan_in": 0,
-      "fan_out": 0
-    },
-    {
       "id": "kopos-internal-textutil-tailbytes",
       "symbol": "TailBytes",
       "pkg": "kopos/internal/textutil",
@@ -589848,7 +589788,7 @@
         ]
       },
       "doc": "relPath returns path relative to the repo root, ALWAYS slash-separated.",
-      "fan_in": 9,
+      "fan_in": 10,
       "fan_out": 1
     },
     {
@@ -592781,7 +592721,7 @@
       "symbol": "TestSlopRatchet_EmDashCountDoesNotGrow",
       "pkg": "kopos",
       "file": "slop_ratchets_test.go",
-      "line": 111,
+      "line": 117,
       "kind": "func",
       "exported": true,
       "test": true,
@@ -592799,14 +592739,14 @@
         "results": []
       },
       "fan_in": 0,
-      "fan_out": 1
+      "fan_out": 2
     },
     {
       "id": "kopos-testslopratchet-lintsuppressionsdonotgrow",
       "symbol": "TestSlopRatchet_LintSuppressionsDoNotGrow",
       "pkg": "kopos",
       "file": "slop_ratchets_test.go",
-      "line": 241,
+      "line": 250,
       "kind": "func",
       "exported": true,
       "test": true,
@@ -592831,7 +592771,7 @@
       "symbol": "TestSlopRatchet_OperatorFacingProseHasNoEmDashes",
       "pkg": "kopos",
       "file": "slop_ratchets_test.go",
-      "line": 84,
+      "line": 90,
       "kind": "func",
       "exported": true,
       "test": true,
@@ -592856,7 +592796,7 @@
       "symbol": "TestSlopRatchet_OversizedFilesDoNotGrow",
       "pkg": "kopos",
       "file": "slop_ratchets_test.go",
-      "line": 143,
+      "line": 152,
       "kind": "func",
       "exported": true,
       "test": true,
@@ -817224,8 +817164,8 @@
     {
       "from": "kopos-internal-core-configwatcher-stop",
       "to": "kopos-internal-core-configwatcher-stop",
-      "site_file": "",
-      "site_line": 0,
+      "site_file": "internal/core/config_watcher.go",
+      "site_line": 161,
       "kind": "static"
     },
     {
@@ -913761,8 +913701,8 @@
     {
       "from": "kopos-internal-llm-ratelimitrecordingdoer-do",
       "to": "kopos-internal-llm-ratelimitrecordingdoer-do",
-      "site_file": "internal/llm/provider_ratelimit.go",
-      "site_line": 423,
+      "site_file": "",
+      "site_line": 0,
       "kind": "static"
     },
     {
@@ -943519,7 +943459,7 @@
       "from": "kopos-internal-mail-service-smtpsend",
       "to": "kopos-internal-mail-mailconn-close",
       "site_file": "internal/mail/service.go",
-      "site_line": 252,
+      "site_line": 209,
       "kind": "dynamic"
     },
     {
@@ -1016809,21 +1016749,21 @@
       "from": "kopos-internal-pipeline-turnclassifier-classify",
       "to": "kopos-internal-llm-cosinesimilarity",
       "site_file": "internal/pipeline/turn_classifier.go",
-      "site_line": 503,
+      "site_line": 184,
       "kind": "static"
     },
     {
       "from": "kopos-internal-pipeline-turnclassifier-classify",
       "to": "kopos-internal-llm-embeddingclient-embedsingle",
       "site_file": "internal/pipeline/turn_classifier.go",
-      "site_line": 497,
+      "site_line": 178,
       "kind": "static"
     },
     {
       "from": "kopos-internal-pipeline-turnclassifier-classify",
       "to": "kopos-internal-pipeline-turnclassifier-centroidset",
       "site_file": "internal/pipeline/turn_classifier.go",
-      "site_line": 493,
+      "site_line": 174,
       "kind": "static"
     },
     {
@@ -1051555,58 +1051495,65 @@
     },
     {
       "from": "kopos-testslopratchet-emdashcountdoesnotgrow",
+      "to": "kopos-relpath",
+      "site_file": "slop_ratchets_test.go",
+      "site_line": 122,
+      "kind": "static"
+    },
+    {
+      "from": "kopos-testslopratchet-emdashcountdoesnotgrow",
       "to": "kopos-trackedfiles",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 115,
+      "site_line": 121,
       "kind": "static"
     },
     {
       "from": "kopos-testslopratchet-lintsuppressionsdonotgrow",
       "to": "kopos-trackedfiles",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 245,
+      "site_line": 254,
       "kind": "static"
     },
     {
       "from": "kopos-testslopratchet-operatorfacingprosehasnoemdashes",
       "to": "kopos-itoa",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 100,
+      "site_line": 106,
       "kind": "static"
     },
     {
       "from": "kopos-testslopratchet-operatorfacingprosehasnoemdashes",
       "to": "kopos-relpath",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 100,
+      "site_line": 106,
       "kind": "static"
     },
     {
       "from": "kopos-testslopratchet-operatorfacingprosehasnoemdashes",
       "to": "kopos-reporootforslop",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 87,
+      "site_line": 93,
       "kind": "static"
     },
     {
       "from": "kopos-testslopratchet-oversizedfilesdonotgrow",
       "to": "kopos-countlines",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 159,
+      "site_line": 168,
       "kind": "static"
     },
     {
       "from": "kopos-testslopratchet-oversizedfilesdonotgrow",
       "to": "kopos-relpath",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 151,
+      "site_line": 160,
       "kind": "static"
     },
     {
       "from": "kopos-testslopratchet-oversizedfilesdonotgrow",
       "to": "kopos-trackedfiles",
       "site_file": "slop_ratchets_test.go",
-      "site_line": 147,
+      "site_line": 156,
       "kind": "static"
     },
     {
@@ -1074704,8 +1074651,6 @@
       "function_ids": [
         "kopos-internal-textutil-collapselines",
         "kopos-internal-textutil-htmltotext",
-        "kopos-internal-textutil-newphraseset",
-        "kopos-internal-textutil-phraseset-matchesany",
         "kopos-internal-textutil-tailbytes",
         "kopos-internal-textutil-testhtmltotext-fragmentishtml",
         "kopos-internal-textutil-testhtmltotext-keepsreadingtextdropsmarkup",
@@ -1074720,8 +1074665,8 @@
         "kopos-internal-textutil-truncatebyteswithsuffix"
       ],
       "counts": {
-        "functions": 16,
-        "dead": 2,
+        "functions": 14,
+        "dead": 0,
         "test_only": 0
       },
       "fan_in": 17,
