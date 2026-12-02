@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/pipeline/turntext"
+	"kopos/internal/session"
 )
 
 var directMarkdownCountInRE = regexp.MustCompile(`(?i)\bcount\s+markdown\s+files\s+recursively\s+in\s+(.+?)\s+and\s+return\s+only\s+the\s+number\b`)
@@ -22,7 +23,7 @@ type directMarkdownCountRequest struct {
 	countOnly bool
 }
 
-func parseDirectMarkdownCountRequest(prompt string, sess *Session, currentRoot string) (directMarkdownCountRequest, bool) {
+func parseDirectMarkdownCountRequest(prompt string, sess *session.Session, currentRoot string) (directMarkdownCountRequest, bool) {
 	lower := strings.ToLower(strings.Join(strings.Fields(prompt), " "))
 	if !strings.Contains(lower, "count markdown files recursively") {
 		return directMarkdownCountRequest{}, false
@@ -69,7 +70,7 @@ func parseDirectMarkdownCountRequest(prompt string, sess *Session, currentRoot s
 	return directMarkdownCountRequest{}, false
 }
 
-func findSessionAliasPath(sess *Session, marker string) string {
+func findSessionAliasPath(sess *session.Session, marker string) string {
 	if sess == nil {
 		return ""
 	}
@@ -95,43 +96,43 @@ func findSessionAliasPath(sess *Session, marker string) string {
 	return ""
 }
 
-func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("filesystem_count_direct")
-	req, ok := parseDirectMarkdownCountRequest(pc.content, pc.session, p.currentRoot)
+func (rt Runtime) StageFilesystemCountDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginSpan("filesystem_count_direct")
+	req, ok := parseDirectMarkdownCountRequest(t.Content, t.Session, rt.CurrentRoot)
 	if !ok {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
 	target := req.target
-	if p.store == nil {
-		pc.tr.EndSpan("error")
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for filesystem count proof")
 	}
-	resolved, err := agenttools.ResolvePath(target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
+	resolved, err := agenttools.ResolvePath(target, t.Session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: t.Session.AllowedPaths})
 	if err != nil {
 		// Unresolvable/out-of-sandbox target: decline to the normal pipeline instead of 500-ing.
-		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), err.Error(), 0)
+		return rt.declineDirectStageOnTargetError(ctx, t, "glob_files", MustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), err.Error(), 0)
 	}
 	start := time.Now()
 	count, err := countMarkdownFiles(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
 		// Missing/inaccessible root (WalkDir error): same decline contract.
-		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), err.Error(), duration)
+		return rt.declineDirectStageOnTargetError(ctx, t, "glob_files", MustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), err.Error(), duration)
 	}
 	output := "count=" + strconv.Itoa(count)
-	if err := p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), output, "success", duration); err != nil {
-		pc.tr.EndSpan("error")
+	if err := rt.recordDirectToolExecution(ctx, t, "glob_files", MustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("target", resolved)
-	pc.tr.Annotate("markdown_count", count)
-	pc.tr.EndSpan("ok")
-	pc.session.SetInspectionTargetRoots([]string{resolved})
-	pc.session.SetInspectionTargetSummary(inspectionShapingInspected(resolved))
-	if pc.dr != nil {
-		pc.dr.RecordEvent("filesystem_count_direct", "ok",
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("target", resolved)
+	t.Trace.Annotate("markdown_count", count)
+	t.Trace.EndSpan("ok")
+	t.Session.SetInspectionTargetRoots([]string{resolved})
+	t.Session.SetInspectionTargetSummary(turntext.InspectionShapingInspected(resolved))
+	if t.Diag != nil {
+		t.Diag.RecordEvent("filesystem_count_direct", "ok",
 			"count-only filesystem request resolved by runtime",
 			"The pipeline counted markdown files directly and returned only the required numeric output.",
 			map[string]any{"target": resolved, "count": count},
@@ -141,7 +142,7 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 	if !req.countOnly {
 		content = fmt.Sprintf("%d markdown files found under %s using recursive runtime filesystem enumeration with pattern **/*.md.", count, resolved)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeFilesystem)
+	return &Reply{Content: content, Model: ModelRuntimeFilesystem}, nil
 }
 
 func countMarkdownFiles(root string) (int, error) {

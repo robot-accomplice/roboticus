@@ -10,6 +10,8 @@ package pipeline
 
 import (
 	"strings"
+
+	"kopos/internal/pipeline/turntext"
 )
 
 // ShortcutContext carries pipeline state that shortcuts need for decisions.
@@ -65,7 +67,7 @@ func (a *DirectedAcknowledgementShortcut) TryMatch(content string, ctx *Shortcut
 	if !strings.Contains(lower, "acknowledge") {
 		return nil
 	}
-	if !shortcutContainsAny(lower, []string{"one sentence", "briefly acknowledge", "then wait", "wait for"}) {
+	if !turntext.ContainsAny(lower, []string{"one sentence", "briefly acknowledge", "then wait", "wait for"}...) {
 		return nil
 	}
 	return &ShortcutMatch{Confidence: 0.98, Handler: "directed_acknowledgement"}
@@ -124,13 +126,13 @@ func isUnderspecifiedCronCreate(content string) bool {
 	if isSchedulerInventoryRequest(lower) {
 		return false
 	}
-	if !shortcutContainsAny(lower, []string{"cron", "scheduled job", "schedule a job", "schedule an job", "scheduler"}) {
+	if !turntext.ContainsAny(lower, []string{"cron", "scheduled job", "schedule a job", "schedule an job", "scheduler"}...) {
 		return false
 	}
-	if !shortcutContainsAny(lower, []string{" every ", "hourly", "daily", "weekly", "monthly", " minutes", " minute", " cron "}) {
+	if !turntext.ContainsAny(lower, []string{" every ", "hourly", "daily", "weekly", "monthly", " minutes", " minute", " cron "}...) {
 		return false
 	}
-	if !shortcutContainsAny(lower, []string{"create", "schedule", "add", "set up", "setup"}) {
+	if !turntext.ContainsAny(lower, []string{"create", "schedule", "add", "set up", "setup"}...) {
 		return false
 	}
 	taskMarkers := []string{
@@ -139,7 +141,7 @@ func isUnderspecifiedCronCreate(content string) bool {
 		" post ", " hit ", " ping ", " run script", " run command", " execute ",
 		" task ", " payload ", " command ", " script ",
 	}
-	if shortcutContainsAny(" "+lower+" ", taskMarkers) {
+	if turntext.ContainsAny(" "+lower+" ", taskMarkers...) {
 		return false
 	}
 	// A purpose clause ("...to summarize alerts", "...that compiles the digest",
@@ -177,15 +179,15 @@ func cronCreatePromptHasPurposeClause(lower string) bool {
 }
 
 func isSchedulerInventoryRequest(lower string) bool {
-	if !shortcutContainsAny(lower, []string{"cron", "cron job", "cronjob", "scheduled job", "scheduler"}) {
+	if !turntext.ContainsAny(lower, []string{"cron", "cron job", "cronjob", "scheduled job", "scheduler"}...) {
 		return false
 	}
-	return shortcutContainsAny(" "+lower+" ", []string{
+	return turntext.ContainsAny(" "+lower+" ", []string{
 		" inventory ", " list ", " existing ", " current ", " scheduled for today ",
 		" scheduled today ", " were scheduled ", " are scheduled ", " show ",
 		" inspect ", " investigate ", " audit ", " check ", " status ", " did ",
 		" ran ", " run ",
-	})
+	}...)
 }
 
 // schedulerRedundancyContinuationShaped reports whether a prompt has the
@@ -195,10 +197,10 @@ func isSchedulerInventoryRequest(lower string) bool {
 // unsupported-identifier guard) before treating the turn as a scheduler
 // continuation.
 func schedulerRedundancyContinuationShaped(lower string) bool {
-	return shortcutContainsAny(" "+lower+" ", []string{
+	return turntext.ContainsAny(" "+lower+" ", []string{
 		" redundant", " redundancy", " different things", " different thing",
 		" likely redundant", " overlap", " duplicate",
-	})
+	}...)
 }
 
 func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
@@ -212,15 +214,6 @@ func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
 		msg := sess.Messages()[i]
 		text := strings.ToLower(msg.Content)
 		if isSchedulerInventoryRequest(text) || strings.Contains(text, "cron jobs:") || strings.Contains(text, "cron job") {
-			return true
-		}
-	}
-	return false
-}
-
-func shortcutContainsAny(text string, needles []string) bool {
-	for _, needle := range needles {
-		if strings.Contains(text, needle) {
 			return true
 		}
 	}

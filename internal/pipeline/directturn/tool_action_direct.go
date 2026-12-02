@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -19,35 +19,35 @@ func isDirectRandomToolUseRequest(prompt string) bool {
 		strings.Contains(lower, "use it")
 }
 
-func (p *Pipeline) stageToolActionDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("tool_action_direct")
-	if !isDirectRandomToolUseRequest(pc.content) {
-		pc.tr.EndSpan("skipped")
+func (rt Runtime) StageToolActionDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginSpan("tool_action_direct")
+	if !isDirectRandomToolUseRequest(t.Content) {
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
-	if p.store == nil {
-		pc.tr.EndSpan("error")
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for tool action proof")
 	}
-	target := pc.session.Workspace
+	target := t.Session.Workspace
 	if strings.TrimSpace(target) == "" {
-		target = p.workspace
+		target = rt.Workspace
 	}
 	if strings.TrimSpace(target) == "" {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
-	resolved, err := agenttools.ResolvePath(target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
+	resolved, err := agenttools.ResolvePath(target, t.Session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: t.Session.AllowedPaths})
 	if err != nil {
 		// Unresolvable/out-of-sandbox target: decline to the normal pipeline instead of 500-ing.
-		return p.declineDirectStageOnTargetError(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), err.Error(), 0)
+		return rt.declineDirectStageOnTargetError(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), err.Error(), 0)
 	}
 	start := time.Now()
 	entries, err := os.ReadDir(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
 		// Missing/inaccessible directory: same decline contract.
-		return p.declineDirectStageOnTargetError(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), err.Error(), duration)
+		return rt.declineDirectStageOnTargetError(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), err.Error(), duration)
 	}
 	names := visibleEntryNames(entries, 5)
 	sort.Strings(names)
@@ -55,24 +55,24 @@ func (p *Pipeline) stageToolActionDirect(ctx context.Context, pc *pipelineContex
 	if output == "" {
 		output = "empty directory"
 	}
-	if err := p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), output, "success", duration); err != nil {
-		pc.tr.EndSpan("error")
+	if err := rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
 	content := fmt.Sprintf("Available tool class used: `list_directory`. I inspected the workspace and observed: `%s`.", strings.Join(names, "`, `"))
 	if len(names) == 0 {
 		content = "Available tool class used: `list_directory`. I inspected the workspace and observed an empty directory."
 	}
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("tool", "list_directory")
-	pc.tr.Annotate("target", resolved)
-	pc.tr.EndSpan("ok")
-	if pc.dr != nil {
-		pc.dr.RecordEvent("tool_action_direct", "ok",
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("tool", "list_directory")
+	t.Trace.Annotate("target", resolved)
+	t.Trace.EndSpan("ok")
+	if t.Diag != nil {
+		t.Diag.RecordEvent("tool_action_direct", "ok",
 			"random tool-use request executed by runtime",
 			"The pipeline satisfied a deterministic tool-action proof request with a harmless filesystem inspection and recorded tool evidence.",
 			map[string]any{"tool": "list_directory", "target": resolved},
 		)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeToolAction)
+	return &Reply{Content: content, Model: ModelRuntimeToolAction}, nil
 }

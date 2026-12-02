@@ -12,6 +12,7 @@ import (
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
+	"kopos/internal/pipeline/turntext"
 
 	"github.com/rs/zerolog/log"
 )
@@ -305,7 +306,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	}
 	if len(inspectionRoots) == 0 && len(previousInspectionRoots) == 1 && referencesPriorInspectionRoot(pc.content) {
 		inspectionRoots = previousInspectionRoots
-		inspectionSummary = inspectionShapingContinuation(previousInspectionRoots[0])
+		inspectionSummary = turntext.InspectionShapingContinuation(previousInspectionRoots[0])
 		pc.session.SetInspectionTargetSummary(inspectionSummary)
 	}
 	pc.session.SetInspectionTargetRoots(inspectionRoots)

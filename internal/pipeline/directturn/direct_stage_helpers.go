@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -20,13 +20,13 @@ import (
 // recordDirectToolExecution persists a tool-call row for a deterministic stage
 // that executed a real tool (write/read/list) so the evidence chain and
 // truthfulness guards see the same proof an inference turn would record.
-func (p *Pipeline) recordDirectToolExecution(ctx context.Context, pc *pipelineContext, toolName, input, output, status string, durationMs int64) error {
-	if p.store == nil || pc == nil {
+func (rt Runtime) recordDirectToolExecution(ctx context.Context, t Turn, toolName, input, output, status string, durationMs int64) error {
+	if rt.Store == nil {
 		return nil
 	}
-	err := db.NewToolsRepository(p.store).Record(ctx, db.ToolCallRow{
-		ID:         pc.turnID + ":direct:" + toolName,
-		TurnID:     pc.turnID,
+	err := db.NewToolsRepository(rt.Store).Record(ctx, db.ToolCallRow{
+		ID:         t.TurnID + ":direct:" + toolName,
+		TurnID:     t.TurnID,
 		ToolName:   toolName,
 		Input:      input,
 		Output:     output,
@@ -36,7 +36,7 @@ func (p *Pipeline) recordDirectToolExecution(ctx context.Context, pc *pipelineCo
 	if err != nil {
 		log.Warn().
 			Err(err).
-			Str("turn", pc.turnID).
+			Str("turn", t.TurnID).
 			Str("tool", toolName).
 			Str("status", status).
 			Msg("failed to record direct tool execution")
@@ -56,13 +56,13 @@ func (p *Pipeline) recordDirectToolExecution(ctx context.Context, pc *pipelineCo
 // raw "absolute paths must be in allowed_paths list" error for an out-of-sandbox target. Genuine
 // internal errors (nil store, failed evidence write) are NOT routed through here — they stay
 // terminal.
-func (p *Pipeline) declineDirectStageOnTargetError(ctx context.Context, pc *pipelineContext, toolName, input, errMsg string, durationMs int64) (*Outcome, error) {
-	_ = p.recordDirectToolExecution(ctx, pc, toolName, input, "Error: "+errMsg, "error", durationMs)
-	pc.tr.EndSpan("declined")
+func (rt Runtime) declineDirectStageOnTargetError(ctx context.Context, t Turn, toolName, input, errMsg string, durationMs int64) (*Reply, error) {
+	_ = rt.recordDirectToolExecution(ctx, t, toolName, input, "Error: "+errMsg, "error", durationMs)
+	t.Trace.EndSpan("declined")
 	return nil, nil
 }
 
-func mustJSON(v any) string {
+func MustJSON(v any) string {
 	buf, err := json.Marshal(v)
 	if err != nil {
 		return "{}"

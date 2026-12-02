@@ -1,13 +1,14 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/classify/classifytest"
-	"kopos/internal/pipeline/turntext"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/classify/classifytest"
+	"kopos/internal/pipeline/turntext"
 )
 
 func platformTestPath(parts ...string) string {
@@ -332,6 +333,23 @@ func TestLooksLikeFocusedInspectionTurn_NoLeanNoPathIsNotInspection(t *testing.T
 		}
 		if got := ResolveInspectionTarget(content, "/ws", nil, classify.TurnClassification{}); got.PromptSummary != "" || got.ClarificationRequired || len(got.ResolvedPaths) > 0 {
 			t.Errorf("ResolveInspectionTarget marked an inspection turn without a lean or a path: %q", content)
+		}
+	}
+}
+
+// ResolveInspectionTarget must route through the owner rather than composing its own wording.
+func TestResolveInspectionTarget_UsesTheOwnedShaping(t *testing.T) {
+	cases := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"unresolved", ResolveInspectionTarget("what is in my vault", "/ws", nil, inspectionLeaningTurn).PromptSummary, turntext.InspectionShapingUnresolved()},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s: ResolveInspectionTarget composed its own text instead of using the "+
+				"owner.\n got: %s\nwant: %s", c.name, c.got, c.want)
 		}
 	}
 }

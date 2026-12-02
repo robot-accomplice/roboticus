@@ -1,6 +1,6 @@
-// Code organization: part of package pipeline, split by responsibility (~500-line cap).
+// Code organization: part of package turntext, split by responsibility (~500-line cap).
 
-package pipeline
+package turntext
 
 import (
 	"strings"
@@ -19,17 +19,17 @@ import (
 // everyShaping returns each string the pipeline can inject as the inspection-target hint.
 func everyShaping() map[string]string {
 	return map[string]string{
-		"resolved":     inspectionShapingResolved("/ws/Vault"),
-		"candidates":   inspectionShapingCandidates([]string{"/ws/Vault", "/ws/notes"}),
-		"unresolved":   inspectionShapingUnresolved(),
-		"continuation": inspectionShapingContinuation("/ws"),
-		"inspected":    inspectionShapingInspected("/ws"),
+		"resolved":     InspectionShapingResolved("/ws/Vault"),
+		"candidates":   InspectionShapingCandidates([]string{"/ws/Vault", "/ws/notes"}),
+		"unresolved":   InspectionShapingUnresolved(),
+		"continuation": InspectionShapingContinuation("/ws"),
+		"inspected":    InspectionShapingInspected("/ws"),
 	}
 }
 
 func TestInspectionShaping_NeverAsksBeforeLooking(t *testing.T) {
 	for name, s := range everyShaping() {
-		if !strings.Contains(s, inspectionEvidenceRule) {
+		if !strings.Contains(s, InspectionEvidenceRule) {
 			t.Errorf("%s shaping omits the evidence rule; a variant that does not carry it is how "+
 				"the contradiction returns, one wording at a time:\n  %s", name, s)
 		}
@@ -41,7 +41,7 @@ func TestInspectionShaping_AskingIsAlwaysAFallback(t *testing.T) {
 	for name, s := range everyShaping() {
 		// Analyse each hint's OWN instruction, not the rule they all share: the shared rule
 		// contains "do not ask the user for a path", which would otherwise trip every string.
-		own := strings.ToLower(strings.ReplaceAll(s, inspectionEvidenceRule, ""))
+		own := strings.ToLower(strings.ReplaceAll(s, InspectionEvidenceRule, ""))
 		lower := own
 		if !strings.Contains(lower, "ask") {
 			continue
@@ -60,7 +60,7 @@ func TestInspectionShaping_AskingIsAlwaysAFallback(t *testing.T) {
 // The unresolved case is the one that regressed, so it gets its own assertion: no target does not
 // mean no evidence, it means search.
 func TestInspectionShaping_UnresolvedSearchesRatherThanInterrogates(t *testing.T) {
-	s := strings.ToLower(strings.ReplaceAll(inspectionShapingUnresolved(), inspectionEvidenceRule, ""))
+	s := strings.ToLower(strings.ReplaceAll(InspectionShapingUnresolved(), InspectionEvidenceRule, ""))
 	if !strings.Contains(s, "search") {
 		t.Errorf("the unresolved hint must instruct a SEARCH; ambiguity is a reason to look, not a "+
 			"reason to interrogate the user:\n  %s", s)
@@ -69,22 +69,5 @@ func TestInspectionShaping_UnresolvedSearchesRatherThanInterrogates(t *testing.T
 	searchAt := strings.Index(s, "search")
 	if askAt >= 0 && askAt < searchAt {
 		t.Errorf("the unresolved hint leads with asking rather than searching:\n  %s", s)
-	}
-}
-
-// ResolveInspectionTarget must route through the owner rather than composing its own wording.
-func TestResolveInspectionTarget_UsesTheOwnedShaping(t *testing.T) {
-	cases := []struct {
-		name string
-		got  string
-		want string
-	}{
-		{"unresolved", ResolveInspectionTarget("what is in my vault", "/ws", nil, inspectionLeaningTurn).PromptSummary, inspectionShapingUnresolved()},
-	}
-	for _, c := range cases {
-		if c.got != c.want {
-			t.Errorf("%s: ResolveInspectionTarget composed its own text instead of using the "+
-				"owner.\n got: %s\nwant: %s", c.name, c.got, c.want)
-		}
 	}
 }

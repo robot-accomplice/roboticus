@@ -13,6 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turntext"
 
 	"github.com/rs/zerolog/log"
 )
@@ -347,7 +348,7 @@ func (p *Pipeline) restoreRecentInspectionRoot(ctx context.Context, sess *Sessio
 			continue
 		}
 		sess.SetInspectionTargetRoots([]string{root})
-		sess.SetInspectionTargetSummary(inspectionShapingContinuation(root))
+		sess.SetInspectionTargetSummary(turntext.InspectionShapingContinuation(root))
 		return
 	}
 }

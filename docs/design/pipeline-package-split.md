@@ -34,6 +34,7 @@ growing back.
 | `pipeline/botcmd` | The in-chat slash commands: `BotCommandHandler`, `CommandFunc`, the `/status`, `/model`, `/breaker`, `/memory` and `/clear` handlers, and the cron status counts. The 2 `bot_commands*.go` files and `cron_status.go` moved whole. `Reply` is new: a command returns only a session ID and text, and `pipeline.Outcome` has unexported fields, so it cannot move. `SetEmbeddings` is new, because the pipeline set the unexported `embeddings` field. | No field change. `botCmds` now holds a `*botcmd.BotCommandHandler`. |
 | `pipeline/turndiag` | The turn diagnostics: `TurnDiagnosticsRecorder`, `TurnDiagnosticSummary`, `TurnDiagnosticEvent`, `TurnError`, `TurnIdentity`, the status rules, the reconciliation, the rate-limit fold and the retry cost ceiling. The 9 `turn_diagnostics*.go` production files, `turn_error.go` and `retry_cost_ceiling.go` moved whole. `Sink` is new: it holds the store, the flush timeout and the balance probe. Its `Flush` and `AppendEvent` methods replace 2 of the 3 `*Pipeline` methods, and the third became the function `foldRateLimitObservation`. The status constants (`StatusRunning`, `StatusOK`, `StatusDegraded`, `StatusError`, `StatusWarning`), `NeedsDerivedNarrative`, `DiagnosticFinalRoute`, `AnnotateTurnError`, `GuardRetryDecisionWithCostCeiling`, `BoolToInt` and `DiagnosticToInt` are now exported, because the stages call them. | No field change. `dr` and `rateLimits` stay in `pipelineContext`. Only their types moved. `balanceProbe` stays in `Pipeline`, and `diagSink` copies it into each `Sink`. |
 | `pipeline/posturn` | The post-turn memory writers: `Ingest`, the chunker, the executive growth, the procedure promotion, the reflection, the quality gate, the tool facts and the unresolved-question filter. The 5 `post_turn*.go` files, `quality_gate.go`, `tool_facts.go` and `unresolved_question_filter.go` moved whole. `ExecutiveContext` and the verification helpers moved out of `executive_subgoals.go`. `Ingestor` is new: it holds the store, the background worker, the error bus, the embedding client, the diagnostics sink and 2 function fields (`ExecutiveContext` and `Checkpoint`). The 15 `*Pipeline` methods became methods on `Ingestor`. `Ingest`, `DispatchToObservers`, `ReflectOnTurn`, `GrowExecutiveState`, `PromoteProcedureToWorkflow`, `TruncatePreview` and `TurnUnsafeToIngest` are now exported, because `pipeline` or its tests call them. | No field change. It removes 15 methods from `*Pipeline`. |
+| `pipeline/directturn` | The direct stages: the 9 stages that answer a turn from runtime state without inference (tool action, filesystem count, blocked artifact destination, artifact write, file existence, filesystem listing, memory intake, filesystem distribution and architecture inspection) and their helpers. The 9 `*_direct.go` files and `direct_stage_helpers.go` moved whole. The `ModelRuntime*` labels moved out of `direct_turn_completion.go`. `Runtime`, `Turn` and `Reply` are new. `Runtime` holds the store, the workspace and the current root. `Turn` holds the turn content, the stored content, the turn ID, the session, the trace recorder and the diagnostics recorder. A stage returns a `Reply` when it answers the turn. The 15 `*Pipeline` methods became methods on `Runtime`, and the 9 stages are exported as `Runtime.Stage*Direct`. `MustJSON` is now exported, because `pipeline` tests call it. | No field change. It removes 15 methods from `*Pipeline`. |
 
 `turn_policy_filter.go` stays in `pipeline`. It applies the policy to the tool surface through the
 pipeline tool pruner, so `applyToolPolicy` and `applyPersonaToolPolicy` are now functions in that
@@ -59,6 +60,12 @@ The test of `annotateSelectedToolSurfaceForRCA` stays in `pipeline`, in `trace_t
 
 Two side moves go with `posturn`. `ParseInferenceParams` and `InferenceParams` moved to `trace`, and the framework-scaffold output filter moved to `turntext` as `SanitizeFrameworkMemoryScaffold`, because both `posturn` and the stages call them. `truncate` moved to `turntext` as `Truncate` for the same reason.
 
+`directturn_runtime.go` in `pipeline` holds `directRuntime`, `directTurn` and `viaDirectTurn`. `directRuntime` builds the `Runtime` on each call, like `diagSink`. `directTurn` copies the turn fields into a `Turn` value. The session and the recorders stay pointers, so a stage writes to the recorders of the turn. `viaDirectTurn` adapts a stage to the dispatch table. When a stage returns an error or no reply, the adapter returns without completing the turn, as the stages did before the move. When a stage returns a reply, the adapter calls `completeDirectTurn`.
+
+These parts stay in `pipeline`: the dispatch table and the authority gate in `direct_stage_authority.go`, `completeDirectTurn` in `direct_turn_completion.go`, `direct_persistence.go`, and the scheduler stages (`scheduler_direct_mutation.go` and `pipeline_run_stages_scheduler.go`). `completeDirectTurn` builds the `Outcome`, which has unexported fields. The scheduler stages read the scheduler on `Pipeline`. The tests that drive a real `Pipeline` stay in `pipeline`. `TestParseDirectArchitectureInspectionIntentUsesPriorDocsRoot` moved to `directturn`.
+
+Two side moves go with `directturn`. `inspection_shaping.go` and its test moved to `turntext`, because both `directturn` and the stages call the shaping text. Its functions are now exported as `InspectionShaping*` and `InspectionEvidenceRule`. `TestResolveInspectionTarget_UsesTheOwnedShaping` stays in `pipeline`, in `inspection_turn_test.go`, because `ResolveInspectionTarget` is in `pipeline`. The private `shortcutContainsAny` is removed. Its callers use `turntext.ContainsAny`, which does the same plain substring match.
+
 The action gate (`ActionGateDecision` and `MapPlannedAction`) stays in `pipeline`, in
 `action_gate.go`. It reads `DecompositionResult`, and the decomposition stage owns that type. The
 turn-classification test fixtures moved to `pipeline/classify/classifytest`, so that `pipeline`
@@ -66,13 +73,7 @@ and its sub-packages share one copy. Production code does not import that packag
 
 ## Planned
 
-The table gives the candidates in the planned order. The two count columns show the methods on
-`*Pipeline` and the references to `pipelineContext` in the files. A cluster with methods on
-`*Pipeline` must first take its inputs as parameters or through a small interface.
-
-| Order | Package | Files | Lines | `*Pipeline` methods | `pipelineContext` refs |
-|-------|---------|-------|-------|---------------------|------------------------|
-| 1 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
+No cluster is planned. `directturn` was the last cluster in the plan.
 
 Zero on both counts does not make a cluster a leaf. The first plan put `turnpolicy` first because
 both counts are zero. A trial move showed that `turnpolicy` calls more than 20 predicates and
@@ -80,12 +81,9 @@ both counts are zero. A trial move showed that `turnpolicy` calls more than 20 p
 `pipeline` declare. Measure each cluster before the move: compute the closure of the names it
 calls, then confirm with `go build -gcflags=-e` after a trial move.
 
-Expected effect on the structs:
-
-- `directturn` does not remove fields directly. Like `posturn`, it removes a large group of
-  `*Pipeline` methods, which is the other half of the god-package problem.
-
 ## Order constraints
+
+These constraints set the order of the extractions that are done. Keep them for a new cluster.
 
 - `turnpolicy` comes before the later clusters. `pipelineContext` holds `policy` and
   `synthesis`, and the later clusters read both types.

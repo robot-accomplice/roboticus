@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/pipeline/turntext"
+	"kopos/internal/session"
 )
 
 const directArchitectureInspectionLimit = 50
@@ -21,12 +22,12 @@ type directArchitectureInspectionIntent struct {
 	ReviewCode bool
 }
 
-func parseDirectArchitectureInspectionIntent(prompt string, sess *Session, currentRoot string) (directArchitectureInspectionIntent, bool) {
+func parseDirectArchitectureInspectionIntent(prompt string, sess *session.Session, currentRoot string) (directArchitectureInspectionIntent, bool) {
 	lower := strings.ToLower(prompt)
 	if !strings.Contains(lower, "architecture") {
 		return directArchitectureInspectionIntent{}, false
 	}
-	if !shortcutContainsAny(lower, []string{"locate", "identify", "review", "architecture-related docs", "architecture documentation"}) {
+	if !turntext.ContainsAny(lower, []string{"locate", "identify", "review", "architecture-related docs", "architecture documentation"}...) {
 		return directArchitectureInspectionIntent{}, false
 	}
 	root := firstAbsolutePath(prompt)
@@ -51,7 +52,7 @@ func parseDirectArchitectureInspectionIntent(prompt string, sess *Session, curre
 	return directArchitectureInspectionIntent{
 		Root:       root,
 		DocsOnly:   docsOnly,
-		ReviewCode: shortcutContainsAny(lower, []string{"compare", "code", "implementation"}),
+		ReviewCode: turntext.ContainsAny(lower, []string{"compare", "code", "implementation"}...),
 	}, true
 }
 
@@ -64,25 +65,25 @@ func pathBaseAnySeparator(value string) string {
 	return value
 }
 
-func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("architecture_inspection_direct")
-	intent, ok := parseDirectArchitectureInspectionIntent(pc.content, pc.session, p.currentRoot)
+func (rt Runtime) StageArchitectureInspectionDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginSpan("architecture_inspection_direct")
+	intent, ok := parseDirectArchitectureInspectionIntent(t.Content, t.Session, rt.CurrentRoot)
 	if !ok {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
-	if p.store == nil {
-		pc.tr.EndSpan("error")
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for architecture inspection proof")
 	}
-	resolved, err := agenttools.ResolvePath(intent.Root, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
+	resolved, err := agenttools.ResolvePath(intent.Root, t.Session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: t.Session.AllowedPaths})
 	if err != nil {
 		// Unresolvable/out-of-sandbox root: decline to the normal pipeline instead of 500-ing
 		// (consistent with the non-project-root decline just below).
-		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), err.Error(), 0)
+		return rt.declineDirectStageOnTargetError(ctx, t, "glob_files", MustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), err.Error(), 0)
 	}
 	if !intent.DocsOnly && !turntext.LooksLikeProjectRoot(resolved) {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
 	start := time.Now()
@@ -90,28 +91,28 @@ func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pi
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
 		// Missing/inaccessible root (WalkDir error): decline to the normal pipeline, not a 500.
-		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), err.Error(), duration)
+		return rt.declineDirectStageOnTargetError(ctx, t, "glob_files", MustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), err.Error(), duration)
 	}
 	output := architectureDocsToolOutput(resolved, docs)
-	if err := p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), output, "success", duration); err != nil {
-		pc.tr.EndSpan("error")
+	if err := rt.recordDirectToolExecution(ctx, t, "glob_files", MustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
 	content := architectureInspectionSummary(resolved, docs, intent)
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("root", resolved)
-	pc.tr.Annotate("doc_count", len(docs))
-	pc.tr.EndSpan("ok")
-	if pc.dr != nil {
-		pc.dr.IncrementSummaryCounter("tool_call_count", 1)
-		pc.dr.RecordEvent("architecture_inspection_direct", "ok",
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("root", resolved)
+	t.Trace.Annotate("doc_count", len(docs))
+	t.Trace.EndSpan("ok")
+	if t.Diag != nil {
+		t.Diag.IncrementSummaryCounter("tool_call_count", 1)
+		t.Diag.RecordEvent("architecture_inspection_direct", "ok",
 			"architecture documentation located by runtime",
 			"The pipeline handled an explicit architecture-inspection request by scanning the requested project/docs root and recording filesystem proof.",
 			map[string]any{"root": resolved, "doc_count": len(docs)},
 		)
 	}
 	// Assistant reply is persisted centrally in Run via persistDirectStageReply.
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeInspection)
+	return &Reply{Content: content, Model: ModelRuntimeInspection}, nil
 }
 
 func findArchitectureDocs(root string, limit int) ([]string, error) {

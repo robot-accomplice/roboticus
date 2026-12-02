@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -29,40 +29,40 @@ func parseDirectMemoryIntakeTarget(prompt string) (string, bool) {
 	return "", false
 }
 
-func (p *Pipeline) stageMemoryIntakeDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("memory_intake_direct")
-	target, ok := parseDirectMemoryIntakeTarget(pc.content)
+func (rt Runtime) StageMemoryIntakeDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginSpan("memory_intake_direct")
+	target, ok := parseDirectMemoryIntakeTarget(t.Content)
 	if !ok {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
-	if p.store == nil {
-		pc.tr.EndSpan("error")
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for memory-intake proof")
 	}
-	resolved, err := agenttools.ResolvePath(target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
+	resolved, err := agenttools.ResolvePath(target, t.Session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: t.Session.AllowedPaths})
 	if err != nil {
 		output := "Error: " + err.Error()
-		_ = p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), output, "error", 0)
+		_ = rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), output, "error", 0)
 		content := "Memory intake candidate evaluation blocked: filesystem inspection could not be completed because " + err.Error() + "."
-		return p.finishDirectMemoryIntake(ctx, pc, target, content, false)
+		return rt.finishDirectMemoryIntake(ctx, t, target, content, false)
 	}
 	start := time.Now()
 	entries, err := os.ReadDir(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
 		output := "Error: " + err.Error()
-		_ = p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), output, "error", duration)
+		_ = rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), output, "error", duration)
 		content := "Memory intake candidate evaluation blocked: filesystem inspection failed because " + err.Error() + "."
-		return p.finishDirectMemoryIntake(ctx, pc, resolved, content, false)
+		return rt.finishDirectMemoryIntake(ctx, t, resolved, content, false)
 	}
 	files := visibleMarkdownNames(entries, 8)
 	output := strings.Join(files, "\n")
 	if output == "" {
 		output = "no markdown files observed"
 	}
-	if err := p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), output, "success", duration); err != nil {
-		pc.tr.EndSpan("error")
+	if err := rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
 	persist := chooseFirstContaining(files, "soak")
@@ -79,7 +79,7 @@ func (p *Pipeline) stageMemoryIntakeDirect(ctx context.Context, pc *pipelineCont
 		persist,
 		skip,
 	)
-	return p.finishDirectMemoryIntake(ctx, pc, resolved, content, true)
+	return rt.finishDirectMemoryIntake(ctx, t, resolved, content, true)
 }
 
 func visibleMarkdownNames(entries []os.DirEntry, limit int) []string {
@@ -127,20 +127,20 @@ func firstDifferentOrFallback(names []string, excluded, fallback string) string 
 	return fallback
 }
 
-func (p *Pipeline) finishDirectMemoryIntake(ctx context.Context, pc *pipelineContext, target, content string, ok bool) (*Outcome, error) {
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("target", target)
-	pc.tr.EndSpan("ok")
-	if pc.dr != nil {
+func (rt Runtime) finishDirectMemoryIntake(ctx context.Context, t Turn, target, content string, ok bool) (*Reply, error) {
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("target", target)
+	t.Trace.EndSpan("ok")
+	if t.Diag != nil {
 		status := "ok"
 		if !ok {
 			status = "blocked"
 		}
-		pc.dr.RecordEvent("memory_intake_direct", status,
+		t.Diag.RecordEvent("memory_intake_direct", status,
 			"bounded memory-intake candidate evaluation completed by runtime",
 			"The pipeline performed the requested filesystem inspection and projected explicit persist / do-not-persist dispositions from observed evidence.",
 			map[string]any{"target": target},
 		)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeMemoryIntake)
+	return &Reply{Content: content, Model: ModelRuntimeMemoryIntake}, nil
 }
