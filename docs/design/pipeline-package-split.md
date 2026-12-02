@@ -41,6 +41,8 @@ growing back.
 | `pipeline/sessionlock` | The per-session serialization locks: `Locks` and `Acquire`. The zero value is ready to use. | 2 fields (`sessionLocksMu`, `sessionLocks`) became `sessionLocks`. 34 to 33 fields. |
 | `pipeline/grounding` | The grounding seams: `ConfiguredAccessSummarizer`, `ProductKnowledgeGrounder` and `Seams`. A later commit removed the capability seam (`CapabilitySummarizer`), because it had no reader after the introspection shortcut was removed (3dd524ff). The daemon prompt builder makes the capability snapshot from the tools of the turn. | 3 seam fields (`capabilities`, `configuredAccess`, `productKnowledge`) became `grounding`. 33 to 31 fields. |
 | `pipeline/pathroots` | The filesystem roots of a pipeline: `Roots`. | 4 fields (`workspace`, `currentRoot`, `allowedPaths`, `obsidianVault`) became `roots`. 31 to 28 fields. |
+| `pipeline/inflight` | The in-flight registries of a pipeline: `DedupTracker`, `Fingerprint`, `TaskTracker`, `Task`, `TaskState`, `TaskClassification` and `TurnCanceller`. `dedup.go`, `task_state.go`, `turn_canceller.go` and their tests moved whole. `Trackers` and `NewTrackers` are new. `TaskTracker.All` is new, because a `pipeline` test read the unexported task map. | 3 fields (`dedup`, `tasks`, `turnCanceller`) became `inflight`. 28 to 26 fields. |
+| `pipeline/turnsettings` | The per-turn operator settings: `Settings` and `CheckpointPolicy`. | 4 fields (`toolWorkLedgerEntries`, `delegationDisabled`, `checkpointPolicy`, `securityClaimCfg`) became `settings`. 26 to 23 fields. |
 
 `turn_policy_filter.go` stays in `pipeline`. It applies the policy to the tool surface through the
 pipeline tool pruner, so `applyToolPolicy` and `applyPersonaToolPolicy` are now functions in that
@@ -83,6 +85,8 @@ in `tool_work_ledger.go`, because `findingsNote` reads the pipeline predicate `r
 `annotateModelShiftNotice` stays in `model_shift_notice.go` as the adapter to `modelshift.Detect`.
 `acquireSessionSerializationLock` keeps the lock key rule and calls `Locks.Acquire`. The
 `PipelineDeps` grounding fields now have the `grounding` interface types.
+
+The `inflight` and `turnsettings` packages own `Pipeline` fields too. A nil member of `inflight.Trackers` disables its registry, as the nil fields did before, and the tests that build a bare `Pipeline` set only the member they need. `Pipeline.TurnCanceller` stays as the accessor, and the daemon listen wiring and the listen barge-in tests now name `*inflight.TurnCanceller`. `PipelineDeps.CheckpointPolicy` now has the type `*turnsettings.CheckpointPolicy`. `New` keeps the defaults for the checkpoint policy and the claim authority, and fills `Settings` from them.
 
 ## Planned
 
