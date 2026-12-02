@@ -43,6 +43,12 @@ func TestHelperProcess(t *testing.T) {
 		os.Exit(1)
 	case "echo-env": // report resolved env (inherited parent var | override) to stdout
 		_, _ = fmt.Fprintf(os.Stdout, "%s|%s\n", os.Getenv("PROC_PARENT_FIXTURE"), os.Getenv("PROC_CHILD_FIXTURE"))
+	case "tee-lines": // 40 stderr lines of about 20 bytes each, far more than a small ring, then exit 0
+		for i := 0; i < 40; i++ {
+			fmt.Fprintf(os.Stderr, "line-%d-padpadpadpad\n", i)
+		}
+	case "stderr-ok": // one stderr line, then exit 0
+		fmt.Fprint(os.Stderr, "boom\n")
 	case "out-and-err": // write to stdout and stderr (interleaved capture), then exit
 		_, _ = fmt.Fprint(os.Stdout, "OUT-MARKER\n")
 		fmt.Fprint(os.Stderr, "ERR-MARKER\n")
