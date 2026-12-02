@@ -8,6 +8,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/artifacts"
 )
 
 var directArtifactUnderPathRE = regexp.MustCompile(`(?i)\bunder\s+((?:(?:[a-z]:)?[\\/]|/)[^\s,.;)]+)`)
@@ -34,7 +35,7 @@ func requestedMarkdownFilename(prompt string) string {
 	for _, field := range fields {
 		candidate := strings.Trim(field, "`'\".,:;()[]{}")
 		if strings.HasSuffix(strings.ToLower(candidate), ".md") {
-			return artifactBaseName(candidate)
+			return artifacts.ArtifactBaseName(candidate)
 		}
 	}
 	return ""
@@ -42,7 +43,7 @@ func requestedMarkdownFilename(prompt string) string {
 
 func (p *Pipeline) stageArtifactBlockedDestinationDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("artifact_blocked_destination_direct")
-	if looksLikeArtifactWriteRetryTurn(pc.storedContent) {
+	if artifacts.LooksLikeArtifactWriteRetryTurn(pc.storedContent) {
 		pc.tr.EndSpan("skipped")
 		return nil, nil
 	}

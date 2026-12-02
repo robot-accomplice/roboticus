@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from artifact_expectations.go (~500-line cap).
-package pipeline
+package artifacts
 
 import (
 	agenttools "kopos/internal/agent/tools"
@@ -54,7 +54,7 @@ func CompareArtifactConformance(expected []ExpectedArtifactSpec, proofs []agentt
 		if _, ok := matchedProofs[i]; ok {
 			continue
 		}
-		base := artifactBaseName(key)
+		base := ArtifactBaseName(key)
 		if _, ok := expectedSet[key]; ok {
 			continue
 		}
@@ -128,7 +128,7 @@ func CompareArtifactClaims(content string, expected []ExpectedArtifactSpec, sour
 
 	for _, claim := range claims {
 		key := normalizeArtifactPath(claim)
-		base := artifactBaseName(key)
+		base := ArtifactBaseName(key)
 		if _, ok := supported[key]; ok {
 			continue
 		}
@@ -179,7 +179,7 @@ func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) 
 		if key == "" {
 			continue
 		}
-		base := artifactBaseName(key)
+		base := ArtifactBaseName(key)
 		if _, ok := expectedSet[key]; ok {
 			continue
 		}

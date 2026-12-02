@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turntext"
 	"strings"
@@ -29,8 +30,8 @@ type turnPolicySignals struct {
 // verbatim from DeriveTurnEnvelopePolicyClassified's preamble (~120-line cap).
 func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
 	lower := strings.ToLower(content)
-	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
-		looksLikeArtifactWriteRetryTurn(content) ||
+	requiresArtifactWrite := len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
+		artifacts.LooksLikeArtifactWriteRetryTurn(content) ||
 		turntext.LooksLikeBoundedAuthoringTask(lower) ||
 		turntext.LooksLikeFilesystemAuthoringTurn(lower)
 	requiresInspection := turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection())

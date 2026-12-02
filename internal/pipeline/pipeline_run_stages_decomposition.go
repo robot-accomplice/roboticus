@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
 
 	"github.com/rs/zerolog/log"
@@ -265,7 +266,7 @@ func summarizePlanChange(added, removed []string) string {
 // perception artifact onto the session. Returns the normalized subgoal hints.
 // Extracted verbatim from stageDecomposition (~120-line function cap).
 func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl classify.TurnClassification, verificationSubgoalsHint []string) []string {
-	artifactContract := ParseArtifactPromptContract(pc.content)
+	artifactContract := artifacts.ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
 	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths, turnCl)
 	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
@@ -287,8 +288,8 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 		len(pc.session.RequiredActionEvidence()) == 0 &&
 		turnCl.RequiresToolGrounding()
 	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
-	pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
-	pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))
+	pc.session.SetExpectedArtifactPaths(artifacts.ExpectedArtifactPaths(pc.content))
+	pc.session.SetExpectedSourceURLs(artifacts.ExpectedSourceURLs(pc.content))
 	inspectionSummary := inspectionTarget.PromptSummary
 	if strings.TrimSpace(inspectionSummary) == "" {
 		inspectionSummary = sourceCodeTarget.PromptSummary

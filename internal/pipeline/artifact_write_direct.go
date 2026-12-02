@@ -9,6 +9,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/artifacts"
 )
 
 type directArtifactWriteIntent struct {
@@ -26,10 +27,10 @@ type directArtifactWriteIntent struct {
 // the engine).
 func parseDirectArtifactWriteIntent(prompt string, _ *Session) (directArtifactWriteIntent, bool) {
 	lower := strings.ToLower(prompt)
-	if len(ExpectedSourceURLs(prompt)) > 0 {
+	if len(artifacts.ExpectedSourceURLs(prompt)) > 0 {
 		return directArtifactWriteIntent{}, false
 	}
-	specs := ParseExpectedArtifactSpecs(prompt)
+	specs := artifacts.ParseExpectedArtifactSpecs(prompt)
 	paths := expectedArtifactSpecPaths(specs)
 	if len(paths) != 1 {
 		return directArtifactWriteIntent{}, false
@@ -46,7 +47,7 @@ func parseDirectArtifactWriteIntent(prompt string, _ *Session) (directArtifactWr
 	return directArtifactWriteIntent{Path: paths[0], ExactContent: exact}, true
 }
 
-func expectedArtifactSpecPaths(specs []ExpectedArtifactSpec) []string {
+func expectedArtifactSpecPaths(specs []artifacts.ExpectedArtifactSpec) []string {
 	seen := map[string]struct{}{}
 	var paths []string
 	for _, spec := range specs {
@@ -64,7 +65,7 @@ func expectedArtifactSpecPaths(specs []ExpectedArtifactSpec) []string {
 	return paths
 }
 
-func expectedArtifactExactContentForPath(specs []ExpectedArtifactSpec, path string) string {
+func expectedArtifactExactContentForPath(specs []artifacts.ExpectedArtifactSpec, path string) string {
 	key := strings.ToLower(strings.TrimSpace(path))
 	for _, spec := range specs {
 		if strings.ToLower(strings.TrimSpace(spec.Path)) == key {

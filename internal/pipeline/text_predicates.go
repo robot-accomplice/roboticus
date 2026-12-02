@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/textutil"
@@ -225,7 +226,7 @@ func requestedActionClasses(ctx *guards.GuardContext) []agenttools.OperationClas
 		return classes
 	}
 	switch {
-	case looksLikeArtifactWriteTurn(ctx.UserPrompt):
+	case artifacts.LooksLikeArtifactWriteTurn(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationArtifactWrite}
 	case turntext.LooksLikePublicWebReadTurn(ctx.UserPrompt, ctx.TurnLeansLiveWeb):
 		return []agenttools.OperationClass{agenttools.OperationWebRead}
@@ -315,16 +316,4 @@ func inspectionPromptHasResolvableTarget(prompt string) bool {
 		"desktop folder",
 		"documents folder",
 	})
-}
-
-// Lifted verbatim from guards_behavioral_deferral_evidence.go (deleted with the guards/verifier).
-func looksLikeArtifactWriteTurn(content string) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" {
-		return false
-	}
-	return len(ParseExpectedArtifactSpecs(content)) > 0 ||
-		looksLikeArtifactWriteRetryTurn(content) ||
-		turntext.LooksLikeBoundedAuthoringTask(lower) ||
-		turntext.LooksLikeFilesystemAuthoringTurn(lower)
 }

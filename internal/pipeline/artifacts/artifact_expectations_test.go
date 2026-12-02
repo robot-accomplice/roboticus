@@ -1,4 +1,4 @@
-package pipeline
+package artifacts
 
 import (
 	"testing"
@@ -285,7 +285,7 @@ func TestExpectedSourceURLs_ExtractsHTTPURLs(t *testing.T) {
 func TestLooksLikeArtifactWriteRetryTurn_ExplicitArtifactPath(t *testing.T) {
 	prompt := "Please retry using the explicit path tmp/acme-interview-prep-soak.md."
 
-	if !looksLikeArtifactWriteRetryTurn(prompt) {
+	if !LooksLikeArtifactWriteRetryTurn(prompt) {
 		t.Fatal("explicit artifact-path retry should preserve artifact-write intent")
 	}
 }
