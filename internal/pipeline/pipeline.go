@@ -21,6 +21,7 @@ import (
 	"kopos/internal/pipeline/slowpath"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/pipeline/turnsettings"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
@@ -212,20 +213,10 @@ type Pipeline struct {
 	errBus       *errbus.ErrorBus
 	dashboard    DashboardNotifier
 	slowPath     *slowpath.Informer
-	// toolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
-	// session replays as work already done (0 = auto, negative disables).
-	toolWorkLedgerEntries int
-	grounding             grounding.Seams
-	delegationDisabled    bool
-	roots                 pathroots.Roots // filesystem roots: workspace, current root, allowed paths, Obsidian vault
-	checkpointPolicy      CheckpointPolicy
-	// securityClaimCfg holds the config-derived authority levels
-	// (security.allowlist_authority / trusted_authority / api_authority) used by
-	// the claim resolver. Built once from core.Config at construction so the
-	// operator's authority knobs actually govern runtime claim resolution instead
-	// of the hardcoded defaults.
-	securityClaimCfg core.ClaimSecurityConfig
-	sessionLocks     sessionlock.Locks
+	grounding    grounding.Seams
+	roots        pathroots.Roots       // filesystem roots: workspace, current root, allowed paths, Obsidian vault
+	settings     turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
+	sessionLocks sessionlock.Locks
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
@@ -275,13 +266,7 @@ type PipelineDeps struct {
 
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
-	CheckpointPolicy *CheckpointPolicy
-}
-
-// CheckpointPolicy controls periodic context checkpoint behavior.
-type CheckpointPolicy struct {
-	Enabled       bool
-	IntervalTurns int
+	CheckpointPolicy *turnsettings.CheckpointPolicy
 }
 
 // New creates the unified pipeline.
@@ -290,7 +275,7 @@ func New(deps PipelineDeps) *Pipeline {
 	if bgw == nil {
 		bgw = core.NewBackgroundWorker(16)
 	}
-	cp := CheckpointPolicy{
+	cp := turnsettings.CheckpointPolicy{
 		Enabled:       true,
 		IntervalTurns: checkpointIntervalTurns,
 	}
@@ -317,39 +302,41 @@ func New(deps PipelineDeps) *Pipeline {
 	// n-gram fallback) instead of hiding a silently-degraded embedder.
 	botCmds.SetEmbeddings(deps.Embeddings)
 	return &Pipeline{
-		store:                 deps.Store,
-		llmSvc:                deps.LLM,
-		balanceProbe:          balanceProbeFor(deps.LLM),
-		injection:             deps.Injection,
-		retriever:             deps.Retriever,
-		skills:                deps.Skills,
-		executor:              deps.Executor,
-		ingestor:              deps.Ingestor,
-		refiner:               deps.Refiner,
-		streamer:              deps.Streamer,
-		pruner:                deps.Pruner,
-		guards:                guards.NewSource(deps.Guards),
-		bgWorker:              bgw,
-		inflight:              inflight.NewTrackers(),
-		classifiers:           classify.NewSet(deps.Embeddings),
-		errBus:                deps.ErrBus,
-		dashboard:             deps.Dashboard,
-		slowPath:              slowpath.NewInformer(deps.SlowPathNotifier),
-		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
+		store:        deps.Store,
+		llmSvc:       deps.LLM,
+		balanceProbe: balanceProbeFor(deps.LLM),
+		injection:    deps.Injection,
+		retriever:    deps.Retriever,
+		skills:       deps.Skills,
+		executor:     deps.Executor,
+		ingestor:     deps.Ingestor,
+		refiner:      deps.Refiner,
+		streamer:     deps.Streamer,
+		pruner:       deps.Pruner,
+		guards:       guards.NewSource(deps.Guards),
+		bgWorker:     bgw,
+		inflight:     inflight.NewTrackers(),
+		classifiers:  classify.NewSet(deps.Embeddings),
+		errBus:       deps.ErrBus,
+		dashboard:    deps.Dashboard,
+		slowPath:     slowpath.NewInformer(deps.SlowPathNotifier),
 		grounding: grounding.Seams{
 			ConfiguredAccess: deps.Access,
 			ProductKnowledge: deps.ProductKnowledge,
 		},
-		botCmds:            botCmds,
-		delegationDisabled: deps.DelegationDisabled,
+		botCmds: botCmds,
 		roots: pathroots.Roots{
 			Workspace:     deps.Workspace,
 			CurrentRoot:   currentRoot,
 			AllowedPaths:  deps.AllowedPaths,
 			ObsidianVault: deps.ObsidianVault,
 		},
-		checkpointPolicy: cp,
-		securityClaimCfg: secClaimCfg,
+		settings: turnsettings.Settings{
+			ToolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
+			DelegationDisabled:    deps.DelegationDisabled,
+			Checkpoint:            cp,
+			SecurityClaim:         secClaimCfg,
+		},
 	}
 }
 

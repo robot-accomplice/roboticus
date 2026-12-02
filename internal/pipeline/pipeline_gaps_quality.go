@@ -163,10 +163,10 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 	if p.store == nil {
 		return
 	}
-	if !p.checkpointPolicy.Enabled {
+	if !p.settings.Checkpoint.Enabled {
 		return
 	}
-	interval := p.checkpointPolicy.IntervalTurns
+	interval := p.settings.Checkpoint.IntervalTurns
 	if interval <= 0 {
 		interval = checkpointIntervalTurns
 	}

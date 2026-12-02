@@ -9,6 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline/turnpolicy"
+	"kopos/internal/pipeline/turnsettings"
 	"kopos/internal/pipeline/workledger"
 )
 
@@ -27,7 +28,7 @@ func TestToolWorkLedger_LimitResolution(t *testing.T) {
 		{-1, 0},
 	}
 	for _, tc := range cases {
-		p := &Pipeline{toolWorkLedgerEntries: tc.configured}
+		p := &Pipeline{settings: turnsettings.Settings{ToolWorkLedgerEntries: tc.configured}}
 		if got := p.toolWorkLedgerLimit(); got != tc.want {
 			t.Errorf("toolWorkLedgerLimit(%d) = %d, want %d", tc.configured, got, tc.want)
 		}
