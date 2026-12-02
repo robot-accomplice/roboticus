@@ -15,6 +15,7 @@ import (
 	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/slowpath"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/productknowledge"
@@ -211,25 +212,25 @@ type Pipeline struct {
 	// fail: it called the fold helper directly, so the ordering inside turndiag.Sink.Flush
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
 	// same reason the original KOP-191 (#439) defects were only catchable at the database.
-	balanceProbe     func(context.Context, string) *bool
-	injection        InjectionChecker
-	retriever        MemoryRetriever
-	skills           SkillMatcher
-	executor         ToolExecutor
-	ingestor         Ingestor
-	refiner          NicknameRefiner
-	streamer         StreamPreparer
-	pruner           ToolPruner
-	guards           guards.Source
-	bgWorker         *core.BackgroundWorker
-	dedup            *DedupTracker
-	tasks            *TaskTracker
-	turnCanceller    *TurnCanceller
-	botCmds          *botcmd.BotCommandHandler
-	classifiers      classify.Set
-	errBus           *errbus.ErrorBus
-	dashboard        DashboardNotifier
-	slowPathNotifier SlowPathNotifier
+	balanceProbe  func(context.Context, string) *bool
+	injection     InjectionChecker
+	retriever     MemoryRetriever
+	skills        SkillMatcher
+	executor      ToolExecutor
+	ingestor      Ingestor
+	refiner       NicknameRefiner
+	streamer      StreamPreparer
+	pruner        ToolPruner
+	guards        guards.Source
+	bgWorker      *core.BackgroundWorker
+	dedup         *DedupTracker
+	tasks         *TaskTracker
+	turnCanceller *TurnCanceller
+	botCmds       *botcmd.BotCommandHandler
+	classifiers   classify.Set
+	errBus        *errbus.ErrorBus
+	dashboard     DashboardNotifier
+	slowPath      *slowpath.Informer
 	// toolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
 	// session replays as work already done (0 = auto, negative disables).
 	toolWorkLedgerEntries int
@@ -250,17 +251,7 @@ type Pipeline struct {
 	securityClaimCfg core.ClaimSecurityConfig
 	sessionLocksMu   sync.Mutex
 	sessionLocks     map[string]*pipelineSessionLock
-	// slowPathSessions records session IDs that have already seen the slow-path
-	// "still working" interstitial, so it fires once per CONVERSATION, not once per
-	// turn (consecutive slow turns previously repeated it). Bounded (slowPathSessionsCap)
-	// so a long-lived daemon cannot leak. Written/read under slowPathSessionsMu.
-	slowPathSessionsMu sync.Mutex
-	slowPathSessions   map[string]struct{}
 }
-
-// slowPathSessionsCap bounds the slow-path dedup set. On overflow the set resets, so the
-// worst case is one extra interstitial for an already-informed session — never a leak.
-const slowPathSessionsCap = 4096
 
 type pipelineSessionLock struct {
 	mu   sync.Mutex
@@ -288,7 +279,7 @@ type PipelineDeps struct {
 	// user's channel mid-turn (feedback_failure_ux_inform_not_giveup). Nil (the
 	// zero value) is a safe no-op for tests and non-channel callers; the daemon
 	// wires a concrete notifier that routes to the channel router.
-	SlowPathNotifier SlowPathNotifier
+	SlowPathNotifier slowpath.Notifier
 	// ToolWorkLedgerEntries mirrors session.tool_work_ledger_entries (0 = auto, negative disables).
 	ToolWorkLedgerEntries int
 	Capabilities          CapabilitySummarizer
@@ -377,7 +368,7 @@ func New(deps PipelineDeps) *Pipeline {
 		classifiers:           classify.NewSet(deps.Embeddings),
 		errBus:                deps.ErrBus,
 		dashboard:             deps.Dashboard,
-		slowPathNotifier:      deps.SlowPathNotifier,
+		slowPath:              slowpath.NewInformer(deps.SlowPathNotifier),
 		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
