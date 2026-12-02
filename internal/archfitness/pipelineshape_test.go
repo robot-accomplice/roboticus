@@ -15,7 +15,7 @@ import (
 // Field ceilings for the two structs KOP-441 shrinks. A count may only go
 // down: lower the ceiling in the same change that removes a field.
 const (
-	pipelineFieldCeiling        = 35 // KOP-441 slice 13: 3 slow-path fields became slowpath.Informer
+	pipelineFieldCeiling        = 34 // KOP-441 slice 13: slowpath.Informer (-2), modelHistory removed (-1)
 	pipelineContextFieldCeiling = 31 // measured at KOP-441 slice 1
 )
 

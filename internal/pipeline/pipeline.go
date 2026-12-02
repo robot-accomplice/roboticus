@@ -199,9 +199,8 @@ var _ Runner = (*Pipeline)(nil)
 // Pipeline is the unified factory. Connectors call Run() with a Config preset
 // and an Input — the pipeline handles everything else.
 type Pipeline struct {
-	store        *db.Store
-	modelHistory modelSelectionHistory
-	llmSvc       *llm.Service
+	store  *db.Store
+	llmSvc *llm.Service
 	// balanceProbe is the provider-balance lookup folded into turn diagnostics. It is a
 	// field rather than a direct llmSvc method call so the diagnostics write path can be
 	// exercised with a probe that behaves badly (slow, failing) without standing up an
@@ -349,7 +348,6 @@ func New(deps PipelineDeps) *Pipeline {
 	botCmds.SetEmbeddings(deps.Embeddings)
 	return &Pipeline{
 		store:                 deps.Store,
-		modelHistory:          db.NewModelSelectionRepository(deps.Store),
 		llmSvc:                deps.LLM,
 		balanceProbe:          balanceProbeFor(deps.LLM),
 		injection:             deps.Injection,
