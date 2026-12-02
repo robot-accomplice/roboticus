@@ -36,6 +36,12 @@ const (
 	maxEmDashesOther = 1103
 )
 
+// codeGraphIndex is generated: it copies the Go doc comments into the Architext data, so each
+// em-dash in it is also an em-dash in a .go file that the Go budget already counts. Counting the
+// copy as well charged 478 em-dashes to the "other" budget when the index was added, with no new
+// prose. Fix an em-dash in the Go source and the regenerated index loses it too.
+const codeGraphIndex = "docs/architext/data/code-graph.json"
+
 // oversizedGoFiles are the non-test Go files over the ~500-line cap that architecture_rules §6.1
 // sets, each frozen at the length it had when it was listed. Splitting them is real refactoring
 // work with real regression risk, so the cap is held where it is rather than waived: no NEW file
@@ -113,6 +119,9 @@ func TestSlopRatchet_EmDashCountDoesNotGrow(t *testing.T) {
 
 	counts := map[string]int{}
 	for _, path := range trackedFiles(t) {
+		if relPath(t, path) == codeGraphIndex {
+			continue
+		}
 		src, err := os.ReadFile(path)
 		if err != nil {
 			continue
