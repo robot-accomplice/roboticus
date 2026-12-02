@@ -8,94 +8,15 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/turnpolicy"
+	"kopos/internal/pipeline/workledger"
 )
 
-// The defect this closes: a session rebuilt after a suspend, restart, or approval had NO record of
-// what the agent already did (session_messages holds only user/assistant/system rows), so a resumed
-// web workflow re-navigated and re-filled work it had completed. The ledger must name the actions,
-// in execution order, and say plainly not to repeat them.
-func TestToolWorkLedger_TellsTheAgentWhatItAlreadyDid(t *testing.T) {
-	ledger := buildToolWorkLedger([]db.ToolWorkRow{
-		{ToolName: "browser_navigate", Input: `{"url":"https://example-target.test/listings/12345"}`, Status: "success"},
-		{ToolName: "browser_click", Input: `{"ref":"e12"}`, Status: "success"},
-		{ToolName: "browser_type", Input: `{"ref":"e19","text":"Jordan"}`, Status: "success"},
-	})
-
-	if !strings.Contains(ledger, "Do NOT repeat") {
-		t.Errorf("the ledger must instruct against redoing the work, got:\n%s", ledger)
-	}
-	for _, want := range []string{"browser_navigate", "browser_click", "browser_type", "example-target.test/listings/12345", "e12"} {
-		if !strings.Contains(ledger, want) {
-			t.Errorf("ledger missing %q, got:\n%s", want, ledger)
-		}
-	}
-	// Order carries the meaning: it is how the agent knows where the workflow got to.
-	navAt, clickAt := strings.Index(ledger, "browser_navigate"), strings.Index(ledger, "browser_click")
-	if navAt > clickAt {
-		t.Errorf("actions must stay in execution order, got:\n%s", ledger)
-	}
-}
-
-// Tool input is arbitrary JSON that routinely carries typed credentials (browser_type's `text`,
-// `identity_ref`), file bodies, and message content. The ledger is rendered straight into the model
-// prompt, so anything not on the allowlist must never appear -- this is the leak boundary.
-func TestToolWorkLedger_NeverLeaksNonAllowlistedArguments(t *testing.T) {
-	ledger := buildToolWorkLedger([]db.ToolWorkRow{
-		{ToolName: "browser_type", Input: `{"ref":"e19","text":"hunter2","identity_ref":"identity.vendor.password"}`, Status: "success"},
-		{ToolName: "send_email", Input: `{"to":"x@y.z","body":"private contents","subject":"secret subject"}`, Status: "success"},
-		{ToolName: "write_file", Input: `{"path":"/tmp/a.txt","content":"SECRET PAYLOAD"}`, Status: "success"},
-	})
-	for _, leaked := range []string{"hunter2", "identity.vendor.password", "private contents", "secret subject", "SECRET PAYLOAD"} {
-		if strings.Contains(ledger, leaked) {
-			t.Errorf("ledger leaked %q into the prompt:\n%s", leaked, ledger)
-		}
-	}
-	// It must still be USEFUL: the allowlisted identifying args survive.
-	for _, want := range []string{"browser_type", "e19", "send_email", "/tmp/a.txt"} {
-		if !strings.Contains(ledger, want) {
-			t.Errorf("ledger dropped safe identifier %q:\n%s", want, ledger)
-		}
-	}
-}
-
-// A FAILED action must be reported as failed. Rendering it like a success would read as "already
-// done" and stop the agent from retrying something that never actually happened.
-func TestToolWorkLedger_FailedActionsAreNotReportedAsDone(t *testing.T) {
-	ledger := buildToolWorkLedger([]db.ToolWorkRow{
-		{ToolName: "browser_click", Input: `{"ref":"e5"}`, Status: "error"},
-	})
-	if !strings.Contains(ledger, "FAILED") {
-		t.Errorf("a failed action must be marked failed, got:\n%s", ledger)
-	}
-}
-
-// An unbounded ledger would crowd out the turn's real context, but silently dropping actions would
-// misreport history as complete. Cap the named lines AND declare the remainder.
-func TestToolWorkLedger_IsBoundedAndDeclaresWhatItOmitted(t *testing.T) {
-	rows := make([]db.ToolWorkRow, maxLedgerLines+9)
-	for i := range rows {
-		rows[i] = db.ToolWorkRow{ToolName: "read_file", Input: `{"path":"/tmp/f"}`, Status: "success"}
-	}
-	ledger := buildToolWorkLedger(rows)
-	if lines := strings.Count(ledger, "read_file"); lines != maxLedgerLines {
-		t.Errorf("named actions = %d, want the cap %d", lines, maxLedgerLines)
-	}
-	if !strings.Contains(ledger, "9 earlier actions omitted") {
-		t.Errorf("truncation must be declared, not silent, got:\n%s", ledger)
-	}
-}
-
-// Rendering must be deterministic. Map iteration order varying the prompt would break the stable
-// system-prefix the KV cache depends on and make the block unreviewable.
-func TestToolWorkLedger_RenderingIsDeterministic(t *testing.T) {
-	row := db.ToolWorkRow{ToolName: "browser_click", Input: `{"ref":"e1","selector":"#go","name":"submit","id":"btn"}`, Status: "success"}
-	first := buildToolWorkLedger([]db.ToolWorkRow{row})
-	for i := 0; i < 20; i++ {
-		if got := buildToolWorkLedger([]db.ToolWorkRow{row}); got != first {
-			t.Fatalf("ledger rendering varies between runs:\n%s\nvs\n%s", first, got)
-		}
-	}
-}
+// RECORDED (suite at c914f0db, long_mixed_topic_continuity, session e9e6bcb9): the roadmap search,
+// exact recorded input and output. pipeline/workledger holds the full recorded enumeration set.
+var recordedRoadmapSearch = db.ToolWorkRow{ToolName: "glob_files", Status: "success",
+	Input:  `{"pattern": "**/*roadmap*", "limit": 10, "path": "/Users/jmachen/code/outrider/kopos-engine/docs"}`,
+	Output: "../../../../../code/outrider/kopos-engine/docs/architext/data/roadmap.json\n../../../../../code/outrider/kopos-engine/docs/parity-forensics/v1.0.7-roadmap.md"}
 
 // 0 means auto (the operator's convention), and a negative is the explicit opt-out. Reading 0
 // literally would disable the ledger for every default install, silently restoring the defect.
@@ -167,40 +88,76 @@ func TestLoadSession_RestoresPriorToolWorkFromTheDurableRecord(t *testing.T) {
 	}
 }
 
-// F-AU-2: the allowlist answers "which argument NAMES may be shown" and says nothing about what a
-// permitted VALUE can carry. A URL is the clearest case -- userinfo and presigned signatures are
-// credentials sitting in a field the allowlist admits by design, and neither matches the
-// keyword-shaped patterns the general redactor looks for.
-func TestToolWorkLedger_StripsCredentialsInsideAllowlistedURLs(t *testing.T) {
-	ledger := buildToolWorkLedger([]db.ToolWorkRow{
-		{ToolName: "http_fetch", Input: `{"url":"https://alice:hunter2@api.example.com/v1/data"}`, Status: "success"},
-		{ToolName: "http_fetch", Input: `{"url":"https://s3.example.com/obj?X-Amz-Signature=deadbeefcafe&X-Amz-Expires=900"}`, Status: "success"},
-	})
-	for _, leaked := range []string{"hunter2", "alice:hunter2", "deadbeefcafe"} {
-		if strings.Contains(ledger, leaked) {
-			t.Errorf("credential %q survived into the model-facing ledger:\n%s", leaked, ledger)
+// The findings must also reach the model AFTER the question on a turn that refers back. Replay of
+// the recorded final request (session e9e6bcb9): as recorded 0/6 named a roadmap file; with the
+// findings in the ledger, in front of the question, still 0/6; with them as a note after the question
+// 6/6, and 6/6 with both. The same placement rule as the session-names note.
+func TestFindingsNote_OnlyAfterARefersBackTurn(t *testing.T) {
+	findings := workledger.Findings([]db.ToolWorkRow{recordedRoadmapSearch})
+	if len(findings) != 1 {
+		t.Fatalf("findings = %d, want 1 (the roadmap search found files): %q", len(findings), findings)
+	}
+	const back = "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
+	note := findingsNote(findings, back)
+	for _, want := range []string{"[Observed earlier in this session, with tools]", "roadmap.json", "v1.0.7-roadmap.md", "pattern=**/*roadmap*"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note lacks %q:\n%s", want, note)
 		}
 	}
-	// It must stay USEFUL: the host and path are what say which action already happened, and the
-	// presence of a query distinguishes two otherwise identical requests.
-	if !strings.Contains(ledger, "api.example.com/v1/data") {
-		t.Errorf("stripping removed the identity of the action:\n%s", ledger)
-	}
-	// Keys survive; the web-source fingerprint lowercases, hence the fold.
-	if !strings.Contains(strings.ToLower(ledger), "x-amz-signature") {
-		t.Errorf("query KEYS should survive (they distinguish requests); only values are secret:\n%s", ledger)
+	for _, p := range []string{
+		"What would a regression look like?",
+		"Before the final question, answer with only READY if you still know the original narrowed topic.",
+	} {
+		if got := findingsNote(findings, p); got != "" {
+			t.Errorf("a turn that does not refer back (or is literal-only) got a findings note for %q", p)
+		}
 	}
 }
 
-// Non-URL allowlisted values are untouched: the sanitizer must be targeted, not a blanket mangler.
-func TestToolWorkLedger_LeavesNonURLValuesIntact(t *testing.T) {
-	ledger := buildToolWorkLedger([]db.ToolWorkRow{
-		{ToolName: "read_file", Input: `{"path":"/tmp/report.md"}`, Status: "success"},
-		{ToolName: "browser_click", Input: `{"ref":"e42"}`, Status: "success"},
-	})
-	for _, want := range []string{"/tmp/report.md", "e42"} {
-		if !strings.Contains(ledger, want) {
-			t.Errorf("a non-URL allowlisted value was mangled; %q missing:\n%s", want, ledger)
-		}
+// The pipeline renders the note from the session's findings every turn, and clears it otherwise.
+func TestPrepareForInference_SetsAndClearsTheFindingsNote(t *testing.T) {
+	p := New(PipelineDeps{})
+	s := NewSession("s-findings", "a1", "TestBot")
+	s.SetPriorFindings(workledger.Findings([]db.ToolWorkRow{recordedRoadmapSearch}))
+	s.AddUserMessage("Return to the original topic. What docs facts interrupted us?")
+	p.PrepareForInference(t.Context(), s, 1, turnpolicy.TurnEnvelopePolicy{})
+	if !strings.Contains(s.SessionFindingsNote(), "v1.0.7-roadmap.md") {
+		t.Fatalf("refer-back turn lacks the findings note: %q", s.SessionFindingsNote())
+	}
+	s.AddAssistantMessage("ok", nil)
+	s.AddUserMessage("What would a regression look like?")
+	p.PrepareForInference(t.Context(), s, 1, turnpolicy.TurnEnvelopePolicy{})
+	if s.SessionFindingsNote() != "" {
+		t.Fatalf("a turn that does not refer back kept the note: %q", s.SessionFindingsNote())
+	}
+}
+
+// Through the real store: a rebuilt session carries the findings of its recorded enumerations.
+func TestLoadSession_RestoresFindingsFromTheDurableRecord(t *testing.T) {
+	store, err := db.Open(t.TempDir() + "/work.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	ctx := context.Background()
+	const sid, tid = "sess-findings", "turn-1"
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
+		 VALUES (?, 'a', 'api:1', 'active', datetime('now'), datetime('now'))`, sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx, `INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, datetime('now'))`, tid, sid); err != nil {
+		t.Fatal(err)
+	}
+	r := recordedRoadmapSearch
+	if _, err := store.ExecContext(ctx, `INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status, created_at)
+		 VALUES (?, ?, ?, ?, ?, 'success', datetime('now'))`, db.NewID(), tid, r.ToolName, r.Input, r.Output); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := (&Pipeline{store: store}).loadSession(ctx, Input{SessionID: sid, AgentID: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(sess.PriorFindings(), "\n"); !strings.Contains(got, "v1.0.7-roadmap.md") {
+		t.Fatalf("restored findings lack the recorded result: %q", got)
 	}
 }

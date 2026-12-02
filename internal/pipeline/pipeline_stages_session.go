@@ -286,7 +286,7 @@ func redactSourcesForLog(sources []string) []string {
 
 func redactSourceForLog(s string) string {
 	if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
-		return truncateChars(s, 32) // a search query, not a URL
+		return turntext.TruncateChars(s, 32) // a search query, not a URL
 	}
 	if q := strings.IndexByte(s, '?'); q >= 0 {
 		s = s[:q]
