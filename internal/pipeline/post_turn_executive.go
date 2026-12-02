@@ -4,6 +4,7 @@ package pipeline
 import (
 	"context"
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -58,7 +59,7 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 	result.TaskID = taskID
 	lowerResponse := strings.ToLower(content)
 
-	uncertaintyPresent := containsAny(lowerResponse,
+	uncertaintyPresent := turntext.ContainsAny(lowerResponse,
 		"don't know", "do not know", "unclear", "not enough", "insufficient",
 		"need more", "i'm not certain", "we're not certain", "cannot confirm",
 	)

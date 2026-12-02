@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turntext"
 )
 
 const directArchitectureInspectionLimit = 50
@@ -80,7 +81,7 @@ func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pi
 		// (consistent with the non-project-root decline just below).
 		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), err.Error(), 0)
 	}
-	if !intent.DocsOnly && !looksLikeProjectRoot(resolved) {
+	if !intent.DocsOnly && !turntext.LooksLikeProjectRoot(resolved) {
 		pc.tr.EndSpan("skipped")
 		return nil, nil
 	}
@@ -111,15 +112,6 @@ func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pi
 	}
 	// Assistant reply is persisted centrally in Run via persistDirectStageReply.
 	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeInspection)
-}
-
-func looksLikeProjectRoot(root string) bool {
-	for _, marker := range []string{"go.mod", "docs", "ARCHITECTURE.md", "architecture_rules.md"} {
-		if _, err := os.Stat(filepath.Join(root, marker)); err == nil {
-			return true
-		}
-	}
-	return false
 }
 
 func findArchitectureDocs(root string, limit int) ([]string, error) {

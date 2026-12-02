@@ -3,6 +3,7 @@ package pipeline
 import (
 	"fmt"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 	"strings"
 )
@@ -76,9 +77,9 @@ func buildFollowupContextMessage(sess *Session, content, previousAssistant strin
 					"Original user task: %s\n"+
 					"Prior assistant excerpt: %s\n"+
 					"Operator follow-up: %s",
-				quoteOrUnknown(pending.ProposedAction),
-				quoteOrUnknown(originalTask),
-				quoteOrUnknown(pending.SourceAssistantExcerpt),
+				turntext.QuoteOrUnknown(pending.ProposedAction),
+				turntext.QuoteOrUnknown(originalTask),
+				turntext.QuoteOrUnknown(pending.SourceAssistantExcerpt),
 				content,
 			), rankingFocus: pendingRankingFocus(pending.ProposedAction, originalTask)}
 		}
@@ -128,12 +129,4 @@ func lastUserBeforeLastAssistant(messages []llm.Message) string {
 		}
 	}
 	return ""
-}
-
-func quoteOrUnknown(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "(unknown)"
-	}
-	return fmt.Sprintf("%q", s)
 }

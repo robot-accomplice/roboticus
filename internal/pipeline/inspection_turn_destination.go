@@ -3,7 +3,7 @@ package pipeline
 
 import (
 	"fmt"
-	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"path/filepath"
 	"strings"
 )
@@ -13,7 +13,7 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 	if lower == "" {
 		return FilesystemDestinationResolution{}
 	}
-	if !looksLikeFilesystemAuthoringTurn(lower) {
+	if !turntext.LooksLikeFilesystemAuthoringTurn(lower) {
 		return FilesystemDestinationResolution{}
 	}
 
@@ -31,7 +31,7 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 		}
 	}
 
-	for _, candidate := range extractInspectionPathCandidates(content) {
+	for _, candidate := range turntext.ExtractInspectionPathCandidates(content) {
 		if path, ok := qualifyDestinationPath(candidate, workspace, allowedPaths, configuredVault); ok {
 			return FilesystemDestinationResolution{
 				ResolvedRoot:       path,
@@ -81,62 +81,8 @@ func qualifyDestinationPath(candidate, workspace string, allowedPaths []string, 
 	return qualifyInspectionPath(candidate, workspace, allowedPaths)
 }
 
-func looksLikeFilesystemAuthoringTurn(lower string) bool {
-	if lower == "" {
-		return false
-	}
-	actionMarkers := []string{
-		"write", "create", "generate", "save", "draft",
-		"capture", "capturing",
-	}
-	targetMarkers := []string{
-		"document", "report", "note", "file", "markdown",
-		"vault", "folder", "directory",
-	}
-	return containsAnyMarker(lower, actionMarkers) && containsAnyMarker(lower, targetMarkers)
-}
-
-func looksLikeInspectionBackedArtifactAuthoring(content string, cl classify.TurnClassification) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" || !looksLikeFilesystemAuthoringTurn(lower) {
-		return false
-	}
-
-	reportMarkers := []string{
-		"report", "inventory", "summary", "table", "fields",
-		"ordered by", "sorted by", "order them",
-	}
-	sourceMarkers := []string{
-		"project", "projects", "repo", "repos", "repository", "repositories",
-		"code folder", "code directory", "workspace", "vault", "folder", "directory",
-		"remote origin", "origin repo", "git",
-	}
-	targetBacked := looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) ||
-		containsAnyMarker(lower, []string{"code folder", "code directory", "workspace", "desktop vault", "desktop"}) ||
-		len(extractInspectionPathCandidates(content)) > 0
-	return targetBacked && containsAnyMarker(lower, reportMarkers) && containsAnyMarker(lower, sourceMarkers)
-}
-
-func looksLikeSourceBackedCodeTask(content string) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" {
-		return false
-	}
-	actionMarkers := []string{
-		"refactor", "fix", "debug", "modify", "update", "extend",
-		"rewrite", "migrate", "optimize", "support hot-reload",
-		"add support", "rollback on failure", "emit structured change events",
-	}
-	targetMarkers := []string{
-		"parser", "implementation", "codebase", "repository", "repo",
-		"module", "function", "service", "handler", "pipeline",
-		"config", "configuration", "current repository", "current codebase",
-	}
-	return containsAnyMarker(lower, actionMarkers) && containsAnyMarker(lower, targetMarkers)
-}
-
 func ResolveSourceCodeTarget(content, currentRoot string, allowedPaths []string) SourceCodeTargetResolution {
-	if !looksLikeSourceBackedCodeTask(content) {
+	if !turntext.LooksLikeSourceBackedCodeTask(content) {
 		return SourceCodeTargetResolution{}
 	}
 	if currentRoot == "" {

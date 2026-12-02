@@ -6,6 +6,7 @@ import (
 
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 )
 
 // maxPriorLiveWebLookback bounds how many DISTINCT prior user turns the
@@ -72,7 +73,7 @@ func resolvePriorLiveWebTurn(leans liveWebLean, content string, messages []llm.M
 		seen[prior] = struct{}{}
 		// A literal URL is the unambiguous web signal. Embedding it would be
 		// waste, and the head could still abstain on it.
-		if HasExplicitWebURL(prior) || leans(prior) {
+		if turntext.HasExplicitWebURL(prior) || leans(prior) {
 			return prior
 		}
 	}

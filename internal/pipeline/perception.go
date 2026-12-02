@@ -24,6 +24,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 )
 
@@ -52,28 +53,6 @@ type PerceptionArtifact struct {
 	Confidence            float64
 }
 
-func HasExplicitWebURL(content string) bool {
-	normalized := strings.ToLower(stripMediaReferenceProjectionLines(content))
-	return strings.Contains(normalized, "http://") || strings.Contains(normalized, "https://") || strings.Contains(normalized, "www.")
-}
-
-func stripMediaReferenceProjectionLines(content string) string {
-	var kept []string
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.ToLower(strings.TrimSpace(line))
-		if strings.HasPrefix(trimmed, "[image url:") ||
-			strings.HasPrefix(trimmed, "[image:") ||
-			strings.HasPrefix(trimmed, "[audio:") ||
-			strings.HasPrefix(trimmed, "[camera frame:") ||
-			strings.HasPrefix(trimmed, "[file:") ||
-			strings.HasPrefix(trimmed, "[media:") {
-			continue
-		}
-		kept = append(kept, line)
-	}
-	return strings.Join(kept, "\n")
-}
-
 // BuildPerception produces a PerceptionArtifact from the raw user content
 // plus the already-computed task synthesis. The function is deterministic:
 // given identical inputs it returns an identical artifact, so traces and
@@ -94,7 +73,7 @@ func BuildPerceptionClassified(content string, synthesis TaskSynthesis, cl class
 		Confidence:            synthesis.Confidence,
 	}
 
-	liveWeb := HasExplicitWebURL(content) || cl.LeansLiveWeb()
+	liveWeb := turntext.HasExplicitWebURL(content) || cl.LeansLiveWeb()
 	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb)
 	art.FreshnessRequired = classifyFreshness(lower, synthesis, liveWeb)
 	art.RequiredMemoryTiers = classifyRequiredTiers(art, lower)

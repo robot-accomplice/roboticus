@@ -1,0 +1,25 @@
+package turntext
+
+import "strings"
+
+// Lifted verbatim from guards_behavioral.go (deleted with the guards/verifier).
+func ReturnToPriorTopicPrompt(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return ContainsAnyMarker(lower, []string{
+		"return to",
+		"back to",
+		"narrowed topic",
+		"what did we narrow",
+		"restate the narrowed",
+		"resume",
+	})
+}
+
+// Lifted verbatim from guards_behavioral_deferral.go (deleted with the guards/verifier).
+func LooksLikeCronInventoryIdentifier(identifier string) bool {
+	lower := strings.ToLower(identifier)
+	if strings.Contains(lower, "*") {
+		return false
+	}
+	return ContainsAnyMarker(lower, []string{"-", "_", ".sh", ".py", "check", "monitor", "cleanup", "backup", "health", "cron", "security", "briefing", "daily"})
+}

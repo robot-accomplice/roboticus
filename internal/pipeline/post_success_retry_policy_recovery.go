@@ -5,6 +5,7 @@ import (
 	"fmt"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 )
 
@@ -17,7 +18,7 @@ func contentIsNonAnswer(content string) bool {
 	if trimmed == "" || responseIsPureTaskDeferral(trimmed) {
 		return true
 	}
-	return containsAnyMarker(strings.ToLower(trimmed), investigateLaterMetaProseMarkers)
+	return turntext.ContainsAnyMarker(strings.ToLower(trimmed), investigateLaterMetaProseMarkers)
 }
 
 func projectWebReadResultFromToolEvidence(result guards.ApplyResult, ctx *guards.GuardContext) (string, bool) {

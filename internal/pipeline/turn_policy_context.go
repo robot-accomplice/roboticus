@@ -1,13 +1,11 @@
 package pipeline
 
 import (
-	"regexp"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 )
 
 const priorLiveInfoPolicyNote = "\n\n[Prior live-info request context for turn policy only]\n"
-
-var spelledOutTokenPattern = regexp.MustCompile(`(?i)\b[a-z](?:-[a-z]){2,}\b`)
 
 // EffectiveTurnPolicyContent preserves the control-plane obligation for short
 // corrections. It is deliberately used only for policy/perception; the model
@@ -40,7 +38,7 @@ func LooksLikeFreshExternalInfoContinuation(content string) bool {
 	if signalsTopicChange(content) {
 		return false
 	}
-	return looksLikeCorrectionTurn(content) || looksLikeSourceDatasetContinuation(content)
+	return turntext.LooksLikeCorrectionTurn(content) || turntext.LooksLikeSourceDatasetContinuation(content)
 }
 
 // signalsTopicChange reports whether the turn explicitly announces a switch to a
@@ -61,57 +59,4 @@ func signalsTopicChange(content string) bool {
 		}
 	}
 	return false
-}
-
-func looksLikeSourceDatasetContinuation(content string) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" || len(strings.Fields(lower)) > 18 {
-		return false
-	}
-	if strings.Contains(lower, "dataset") || strings.Contains(lower, "data set") {
-		return true
-	}
-	if strings.Contains(lower, "source") || strings.Contains(lower, "sources") {
-		return containsAnyMarker(lower, []string{"show", "give", "list", "include", "used", "using", "cite", "citation"})
-	}
-	if strings.Contains(lower, "evidence") {
-		return containsAnyMarker(lower, []string{"show", "give", "list", "include", "used", "using"})
-	}
-	return false
-}
-
-func looksLikeCorrectionTurn(content string) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" {
-		return false
-	}
-	cues := []string{
-		"i asked",
-		"i meant",
-		"i said",
-		"you heard",
-		"you misheard",
-		"misheard",
-		"misspelled",
-		"spelled",
-		"pronounced",
-		"correction",
-		"wires crossed",
-		"there is no",
-	}
-	for _, cue := range cues {
-		if strings.Contains(lower, cue) {
-			return true
-		}
-	}
-	if spelledOutTokenPattern.MatchString(lower) && containsAnyMarker(lower, []string{
-		"name is",
-		"spelled",
-		"not ",
-		"instead",
-		"correct",
-	}) {
-		return true
-	}
-	return strings.HasPrefix(lower, "no, ") || strings.HasPrefix(lower, "actually, ")
 }

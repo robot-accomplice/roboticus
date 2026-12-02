@@ -3,44 +3,9 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 )
-
-func looksLikePublicWebReadTurn(content string, leansLiveWeb bool) bool {
-	return leansLiveWeb || HasExplicitWebURL(content)
-}
-
-// looksLikeSubagentDelegationTask detects a turn whose explicit intent is to
-// hand work to a sub-agent (delegate/orchestrate). High precision: an explicit
-// sub-agent reference is the primary signal; "delegate"/"orchestrate" paired
-// with an agent/roster reference is the secondary signal. Generic "agent"
-// mentions without a delegation verb do not qualify.
-//
-// KOP-428 P2a keeps this predicate. Unlike the predicates deleted in this
-// change, it WIDENS the tool surface: ToolProfileFocusedDelegation is the only
-// profile that admits the orchestration tools. The planner does not mark an
-// explicitly-worded delegation turn as delegation (measured: planned_action =
-// execute_directly), so deleting the predicate strips orchestration tools from
-// the turn that needs them. Removal waits for a trained delegation head.
-func looksLikeSubagentDelegationTask(lower string) bool {
-	if strings.TrimSpace(lower) == "" {
-		return false
-	}
-	// Substring (not word-boundary) matching so plurals/variants register:
-	// "sub-agents", "subagents". An explicit sub-agent reference is decisive.
-	if strings.Contains(lower, "subagent") ||
-		strings.Contains(lower, "sub-agent") ||
-		strings.Contains(lower, "sub agent") {
-		return true
-	}
-	hasDelegationVerb := strings.Contains(lower, "delegate") ||
-		strings.Contains(lower, "delegation") ||
-		strings.Contains(lower, "orchestrate")
-	hasAgentRef := strings.Contains(lower, "agent") ||
-		strings.Contains(lower, "roster") ||
-		strings.Contains(lower, "specialist")
-	return hasDelegationVerb && hasAgentRef
-}
 
 // requiresSubagentDelegationTurn reports whether the turn belongs on the
 // focused-delegation tool surface. Two layers, floor plus extension.
@@ -63,7 +28,7 @@ func looksLikeSubagentDelegationTask(lower string) bool {
 // the same tools present. The OBLIGATION to delegate is set by the planner through
 // RequireDelegation, never by this predicate.
 func requiresSubagentDelegationTurn(lower string, cl classify.TurnClassification) bool {
-	return looksLikeSubagentDelegationTask(lower) || cl.LeansDelegationTask()
+	return turntext.LooksLikeSubagentDelegationTask(lower) || cl.LeansDelegationTask()
 }
 
 // containsExplicitURL reports whether the turn carries a literal URL — the
@@ -99,36 +64,6 @@ func containsExplicitURL(lower string) bool {
 //
 // Revisit only with live evidence of a MISS that costs something: a turn that defines
 // a convention, asks for no work, and still spends a tool budget.
-
-func isContextSettingOnlyTurn(lower string) bool {
-	lower = strings.ToLower(strings.TrimSpace(lower))
-	if lower == "" {
-		return false
-	}
-	hasContextDefinition := containsAnyMarker(lower, []string{
-		"for the rest of this session",
-		"from now on",
-		"going forward",
-		"when i say",
-		"when i mention",
-		"means ",
-		"refer to",
-		"call this",
-		"call it",
-	})
-	if !hasContextDefinition {
-		return false
-	}
-	return containsAnyMarker(lower, []string{
-		"reply only",
-		"respond only",
-		"answer only",
-		"reply with only",
-		"respond with only",
-		"acknowledge",
-		"say noted",
-	})
-}
 
 func directExecutionPolicyReason(requireArtifactWrite, requiresInspection, requiresAnalysisAuthoring bool) string {
 	switch {

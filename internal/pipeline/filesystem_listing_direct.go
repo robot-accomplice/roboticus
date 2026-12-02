@@ -11,6 +11,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turntext"
 )
 
 type directFilesystemListingIntent struct {
@@ -29,7 +30,7 @@ func parseDirectFilesystemListingIntent(prompt string) (directFilesystemListingI
 				return directFilesystemListingIntent{Target: candidate, Kind: "child_path"}, true
 			}
 		}
-		for _, candidate := range extractInspectionPathCandidates(prompt) {
+		for _, candidate := range turntext.ExtractInspectionPathCandidates(prompt) {
 			candidate = strings.TrimSpace(candidate)
 			if candidate != "" {
 				return directFilesystemListingIntent{Target: candidate, Kind: "child_path"}, true

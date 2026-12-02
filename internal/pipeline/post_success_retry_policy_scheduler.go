@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turntext"
 )
 
 func projectSchedulerInventoryResultFromEvidence(content string, ctx *guards.GuardContext) (string, bool) {
@@ -65,14 +66,14 @@ func schedulerInventoryProjectionContext(ctx *guards.GuardContext) bool {
 	if slices.Contains(requestedActionClasses(ctx), agenttools.OperationScheduling) {
 		return true
 	}
-	if !containsAnyMarker(lowerPrompt, []string{
+	if !turntext.ContainsAnyMarker(lowerPrompt, []string{
 		"different things", "redundant", "duplicates", "duplicate", "overlap",
 		"each of them", "those jobs", "these jobs", "they don't", "they do not",
 	}) {
 		return false
 	}
 	prior := strings.ToLower(strings.Join(ctx.PriorAssistantMessages, "\n"))
-	return containsAnyMarker(prior, []string{"cron job", "cron jobs", "schedule", "scheduled"})
+	return turntext.ContainsAnyMarker(prior, []string{"cron job", "cron jobs", "schedule", "scheduled"})
 }
 
 func schedulerInventoryEvidence(ctx *guards.GuardContext) []schedulerInventoryJobEvidence {
@@ -137,7 +138,7 @@ func schedulerInventoryEvidenceFromPriorAssistant(messages []string) []scheduler
 	var jobs []schedulerInventoryJobEvidence
 	for _, msg := range messages {
 		lower := strings.ToLower(msg)
-		if !containsAnyMarker(lower, []string{"cron job", "cron jobs", "schedule", "scheduled"}) {
+		if !turntext.ContainsAnyMarker(lower, []string{"cron job", "cron jobs", "schedule", "scheduled"}) {
 			continue
 		}
 		for _, match := range inlineCodeIdentifierRe.FindAllStringSubmatch(msg, -1) {
@@ -145,7 +146,7 @@ func schedulerInventoryEvidenceFromPriorAssistant(messages []string) []scheduler
 				continue
 			}
 			name := strings.TrimSpace(match[1])
-			if !looksLikeCronInventoryIdentifier(name) {
+			if !turntext.LooksLikeCronInventoryIdentifier(name) {
 				continue
 			}
 			jobs = append(jobs, schedulerInventoryJobEvidence{Name: name})
@@ -182,7 +183,7 @@ func schedulerInventoryContentIsSufficient(content string, ctx *guards.GuardCont
 		return false
 	}
 	lower := strings.ToLower(trimmed)
-	if containsAnyMarker(lower, investigateLaterMetaProseMarkers) && !contentMentionsSchedulerEvidence(trimmed, jobs) {
+	if turntext.ContainsAnyMarker(lower, investigateLaterMetaProseMarkers) && !contentMentionsSchedulerEvidence(trimmed, jobs) {
 		return false
 	}
 	if !contentMentionsSchedulerEvidence(trimmed, jobs) {
@@ -192,7 +193,7 @@ func schedulerInventoryContentIsSufficient(content string, ctx *guards.GuardCont
 	if ctx != nil {
 		lowerPrompt = strings.ToLower(ctx.UserPrompt)
 	}
-	if schedulerInventoryFollowupAsksComparison(lowerPrompt) && !containsAnyMarker(lower, []string{
+	if schedulerInventoryFollowupAsksComparison(lowerPrompt) && !turntext.ContainsAnyMarker(lower, []string{
 		"redundant", "duplicate", "overlap", "different", "distinct", "same schedule",
 		"consolidat", "keep", "merge",
 	}) {
@@ -202,7 +203,7 @@ func schedulerInventoryContentIsSufficient(content string, ctx *guards.GuardCont
 }
 
 func schedulerInventoryFollowupAsksComparison(lowerPrompt string) bool {
-	return containsAnyMarker(lowerPrompt, []string{
+	return turntext.ContainsAnyMarker(lowerPrompt, []string{
 		"different things", "redundant", "duplicates", "duplicate", "overlap",
 		"each of them", "those jobs", "these jobs",
 	})

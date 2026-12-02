@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
 
@@ -334,7 +335,7 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 // a false positive merely skips the brevity suppression (harmless), while a false
 // negative re-introduces the false-"everything's-fine" fidelity bug.
 func promptAsksOperationalStatus(lowerPrompt string) bool {
-	return containsAny(lowerPrompt,
+	return turntext.ContainsAny(lowerPrompt,
 		"broken", "is anything wrong", "anything wrong", "what's wrong", "whats wrong",
 		"not working", "isn't working", "isnt working", "is it working", "are you working",
 		"any error", "any issue", "any problem", "everything ok", "everything okay",

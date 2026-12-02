@@ -11,6 +11,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turntext"
 )
 
 func parseDirectFileDistributionTarget(prompt string) (string, bool) {
@@ -21,7 +22,7 @@ func parseDirectFileDistributionTarget(prompt string) (string, bool) {
 	if !strings.Contains(lower, "folder") && !strings.Contains(lower, "directory") {
 		return "", false
 	}
-	for _, candidate := range extractInspectionPathCandidates(prompt) {
+	for _, candidate := range turntext.ExtractInspectionPathCandidates(prompt) {
 		if strings.TrimSpace(candidate) != "" {
 			return candidate, true
 		}

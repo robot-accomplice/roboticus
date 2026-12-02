@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 )
 
@@ -132,7 +133,7 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 			Reason:              "filesystem-inspection turn retains inspection tools even when phrased as a short conversational continuation",
 		}
 	case synthesis.Intent == "question" &&
-		looksLikeDerivableDirectFactQuestion(content):
+		turntext.LooksLikeDerivableDirectFactQuestion(content):
 		return TurnEnvelopePolicy{
 			Weight:                 TurnWeightLight,
 			ContextBudget:          1536,
@@ -247,7 +248,7 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content s
 	requiresSubagentDelegation := sig.requiresSubagentDelegation
 	synthesisDelegation := synthesisRequestsDelegation(synthesis)
 	switch {
-	case isContextSettingOnlyTurn(lower):
+	case turntext.IsContextSettingOnlyTurn(lower):
 		return policyTrue(TurnEnvelopePolicy{
 			Weight:                 TurnWeightLight,
 			ContextBudget:          1536,
@@ -329,7 +330,7 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, 
 	switch {
 	case synthesis.Intent == "task" &&
 		synthesis.PlannedAction == "execute_directly" &&
-		looksLikeSourceBackedCodeTask(content):
+		turntext.LooksLikeSourceBackedCodeTask(content):
 		return policyTrue(TurnEnvelopePolicy{
 			Weight:              TurnWeightStandard,
 			ContextBudget:       3072,

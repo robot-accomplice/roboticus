@@ -3,7 +3,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
-	"regexp"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 	"unicode"
 )
@@ -17,7 +17,7 @@ import (
 func classifyIntent(content string, cl classify.TurnClassification) string {
 	artifactContract := ParseArtifactPromptContract(content)
 
-	if looksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
+	if turntext.LooksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
 		return "question"
 	}
 
@@ -38,11 +38,11 @@ func classifyIntent(content string, cl classify.TurnClassification) string {
 		return "task"
 	}
 
-	if looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
+	if turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
 		return "task"
 	}
 
-	if looksLikeInspectionBackedArtifactAuthoring(content, cl) {
+	if turntext.LooksLikeInspectionBackedArtifactAuthoring(content, cl) {
 		return "task"
 	}
 
@@ -58,41 +58,14 @@ func classifyIntent(content string, cl classify.TurnClassification) string {
 	return "task"
 }
 
-func normalizeIntentLexicon(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	lastSpace := false
-	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-			lastSpace = false
-			continue
-		}
-		if !lastSpace {
-			b.WriteByte(' ')
-			lastSpace = true
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
-func containsIntentMarker(lower, marker string) bool {
-	if strings.TrimSpace(lower) == "" || strings.TrimSpace(marker) == "" {
-		return false
-	}
-	padded := " " + normalizeIntentLexicon(lower) + " "
-	needle := " " + normalizeIntentLexicon(marker) + " "
-	return strings.Contains(padded, needle)
-}
-
 // classifyComplexity estimates task complexity from content and session context.
 // Matches Rust's classify_complexity with feature extraction.
 func classifyComplexity(content string, sessionTurns int) string {
 	words := len(strings.Fields(content))
 	lower := strings.ToLower(content)
 	expectedArtifacts := ParseExpectedArtifactSpecs(content)
-	if looksLikeSourceBackedCodeTask(content) {
-		if words > 40 || len(extractSubtasks(content)) >= 2 {
+	if turntext.LooksLikeSourceBackedCodeTask(content) {
+		if words > 40 || len(turntext.ExtractSubtasks(content)) >= 2 {
 			return "complex"
 		}
 		return "moderate"
@@ -106,19 +79,19 @@ func classifyComplexity(content string, sessionTurns int) string {
 	if looksLikeArtifactWriteRetryTurn(content) {
 		return "simple"
 	}
-	artifactCount := boundedAuthoringArtifactCount(lower)
+	artifactCount := turntext.BoundedAuthoringArtifactCount(lower)
 
 	// Direct artifact authoring/editing requests should not get upcast on word
 	// count or embedded artifact-body structure alone. Multiple explicit
 	// artifacts can still be bounded direct work.
-	if looksLikeBoundedAuthoringTask(lower) {
+	if turntext.LooksLikeBoundedAuthoringTask(lower) {
 		if artifactCount > 1 {
 			return "moderate"
 		}
 		return "simple"
 	}
 
-	subtasks := extractSubtasks(content)
+	subtasks := turntext.ExtractSubtasks(content)
 
 	// Multi-step tasks are inherently more complex.
 	if len(subtasks) >= 3 {
@@ -147,71 +120,6 @@ func classifyComplexity(content string, sessionTurns int) string {
 	}
 
 	return "simple"
-}
-
-func looksLikeBoundedAuthoringTask(lower string) bool {
-	actionMarkers := []string{
-		"create", "write", "draft", "make", "add", "update", "edit",
-		"capture", "capturing",
-	}
-	artifactMarkers := []string{
-		"note", "document", "doc", "markdown", ".md", "file", "vault", "obsidian",
-	}
-	artifactCount := boundedAuthoringArtifactCount(lower)
-	hasArtifactSignal := containsAnyMarker(lower, artifactMarkers) || artifactCount > 0
-	if !containsAnyMarker(lower, actionMarkers) || !hasArtifactSignal {
-		return false
-	}
-	if artifactCount == 0 || artifactCount > 3 {
-		return false
-	}
-
-	complexityEscalators := []string{
-		"analyze", "analysis", "investigate", "report", "summarize", "summary",
-		"root cause", "compare", "evaluate", "plan", "strategy", "workflow",
-		"system", "architecture", "pipeline", "debug", "fix bug", "implement",
-	}
-	return !containsAnyMarker(lower, complexityEscalators)
-}
-
-var authoringFilePattern = regexp.MustCompile(`\b(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(md|markdown|txt|json|yaml|yml|toml)\b`)
-
-func boundedAuthoringArtifactCount(lower string) int {
-	matches := authoringFilePattern.FindAllString(lower, -1)
-	if len(matches) > 0 {
-		seen := make(map[string]struct{}, len(matches))
-		for _, match := range matches {
-			seen[match] = struct{}{}
-		}
-		return len(seen)
-	}
-
-	quantifiedArtifacts := []struct {
-		markers []string
-		count   int
-	}{
-		{[]string{"two notes", "two files", "two documents", "2 notes", "2 files", "2 documents"}, 2},
-		{[]string{"three notes", "three files", "three documents", "3 notes", "3 files", "3 documents"}, 3},
-	}
-	for _, qa := range quantifiedArtifacts {
-		if containsAnyMarker(lower, qa.markers) {
-			return qa.count
-		}
-	}
-
-	if containsAnyMarker(lower, []string{"note", "notes", "file", "files", "document", "documents", "doc", "docs"}) {
-		return 1
-	}
-	return 0
-}
-
-func containsAnyMarker(lower string, markers []string) bool {
-	for _, marker := range markers {
-		if containsIntentMarker(lower, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 // capabilityTokens extracts capability-relevant tokens from user content.

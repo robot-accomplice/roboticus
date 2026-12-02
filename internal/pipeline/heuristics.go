@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
 
@@ -52,7 +53,7 @@ func isShortStructuralActionReference(content string) bool {
 	if lower == "" || len(lower) > 160 || strings.Contains(lower, "?") {
 		return false
 	}
-	if isClearlyNegativeContinuation(lower) {
+	if turntext.IsClearlyNegativeContinuation(lower) {
 		return false
 	}
 	return hasExecutionVerb(lower) && referencesPriorAssistantAction(lower)
@@ -77,7 +78,7 @@ func isShortRetryClarificationFollowup(content string) bool {
 	if !strings.Contains(lower, "retry") && !strings.Contains(lower, "try again") {
 		return false
 	}
-	return containsAny(lower,
+	return turntext.ContainsAny(lower,
 		"explicit path", "using the path", "with the path", "at /", "/users/",
 		"vault", "directory", "folder",
 	)
@@ -130,7 +131,7 @@ func isShortStateContinuation(content string) bool {
 	if strings.Contains(lower, "?") {
 		return false
 	}
-	if isClearlyNegativeContinuation(lower) {
+	if turntext.IsClearlyNegativeContinuation(lower) {
 		return false
 	}
 	// A bare social greeting carries no continuation intent: it must not
@@ -171,27 +172,6 @@ func isGreetingOrSocialOpener(content string) bool {
 	return false
 }
 
-func isClearlyNegativeContinuation(lower string) bool {
-	trimmed := strings.Trim(lower, " \t\r\n.!;:")
-	negative := []string{
-		"no",
-		"no thanks",
-		"not yet",
-		"stop",
-		"cancel",
-		"don't",
-		"do not",
-		"never mind",
-		"nevermind",
-	}
-	for _, marker := range negative {
-		if trimmed == marker || strings.HasPrefix(trimmed, marker+" ") {
-			return true
-		}
-	}
-	return false
-}
-
 func assistantProposedNextAction(content string) bool {
 	return session.DetectPendingActionArtifact(content) != nil
 }
@@ -224,7 +204,7 @@ func previousReplyInvitesSarcasm(previousAssistant string) bool {
 	if lower == "" {
 		return false
 	}
-	return containsAnyMarker(lower, []string{
+	return turntext.ContainsAnyMarker(lower, []string{
 		"i couldn't", "i could not", "i wasn't able", "i was not able",
 		"i'm unable", "i am unable", "i can't", "i cannot",
 		"sorry", "apolog", "my mistake", "i was wrong", "that was incorrect",
@@ -282,7 +262,7 @@ type followupExpansion struct {
 
 // pendingRankingFocus is the tool-ranking text for a resumed pending action.
 func pendingRankingFocus(action, originalTask string) string {
-	return fmt.Sprintf("Resolved pending action: %s\nOriginal user task: %s", quoteOrUnknown(action), quoteOrUnknown(originalTask))
+	return fmt.Sprintf("Resolved pending action: %s\nOriginal user task: %s", turntext.QuoteOrUnknown(action), turntext.QuoteOrUnknown(originalTask))
 }
 
 // expandShortFollowup is the implementation. topicDiverges, when
@@ -333,7 +313,7 @@ func expandShortFollowup(session *Session, content string, topicDiverges func(co
 	//      is a deterministic lexical judgement, so it does not require the
 	//      optional embedder (fires even when topicDiverges is nil).
 	topicShifted := pending != nil && topicDiverges != nil && topicDiverges(content, pending.ProposedAction)
-	pendingDisplaced := pending != nil && (topicShifted || isExplicitCancellation(content))
+	pendingDisplaced := pending != nil && (topicShifted || turntext.IsExplicitCancellation(content))
 	if pendingDisplaced {
 		pending = nil
 	}
@@ -363,7 +343,7 @@ func expandShortFollowup(session *Session, content string, topicDiverges func(co
 			"The user sent a social greeting while an earlier task remains unfinished. "+
 				"Greet them back briefly and offer to resume that task; do NOT execute it or call any tools until they explicitly confirm.\n"+
 				"Unfinished pending action: %s\nUser greeting: %s",
-			quoteOrUnknown(pending.ProposedAction), content,
+			turntext.QuoteOrUnknown(pending.ProposedAction), content,
 		)}
 	}
 
