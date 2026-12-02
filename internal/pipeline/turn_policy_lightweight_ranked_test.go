@@ -7,6 +7,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -34,7 +35,7 @@ func slackRankedPruner() *countingPolicyPruner {
 // still choose which tools those are. Word count must not hide a tool.
 func TestLightTurn_StillRankedByEmbedder(t *testing.T) {
 	prompt := "Please message Zack and let him know we're still working out some issues."
-	policy := DeriveTurnEnvelopePolicy(prompt, tasksynth.SynthesizeTaskState(prompt, 3, nil), 3)
+	policy := turnpolicy.DeriveTurnEnvelopePolicy(prompt, tasksynth.SynthesizeTaskState(prompt, 3, nil), 3)
 	if !policy.LightweightToolSurface {
 		t.Skipf("policy no longer light for this prompt (%q); replay does not apply", policy.Reason)
 	}
@@ -42,7 +43,7 @@ func TestLightTurn_StillRankedByEmbedder(t *testing.T) {
 	sess := session.New("sess-slack", "agent-1", "Duncan")
 	sess.AddUserMessage(prompt)
 	pruner := slackRankedPruner()
-	stats, err := policy.applyToolPolicy(context.Background(), sess, pruner)
+	stats, err := applyToolPolicy(context.Background(), policy, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}

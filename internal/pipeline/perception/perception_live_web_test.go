@@ -1,4 +1,4 @@
-package pipeline
+package perception
 
 import (
 	"kopos/internal/pipeline/classify"

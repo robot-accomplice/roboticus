@@ -1,6 +1,9 @@
 package pipeline
 
-import "fmt"
+import (
+	"fmt"
+	"kopos/internal/pipeline/turnpolicy"
+)
 
 // TurnData holds structured data about a single turn for analysis.
 type TurnData struct {
@@ -56,7 +59,7 @@ func NewContextAnalyzer() *ContextAnalyzer {
 func (a *ContextAnalyzer) AnalyzeTurn(td *TurnData) []Tip {
 	budget := td.TokenBudget
 	if budget == 0 {
-		budget = defaultTokenBudget // default assumption
+		budget = turnpolicy.DefaultTokenBudget // default assumption
 	}
 	tips := analyzeTurnContextRules(td, budget)
 	tips = append(tips, analyzeTurnCostRules(td, budget)...)

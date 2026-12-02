@@ -1,12 +1,12 @@
 // Code organization: part of package pipeline, split from turn_policy.go (~500-line cap).
-package pipeline
+package turnpolicy
 
 import (
 	agenttools "kopos/internal/agent/tools"
 	"strings"
 )
 
-func toolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
+func ToolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
 	switch policy.ToolProfile {
 	case ToolProfileFocusedDelegation:
 		return toolPriorityFocusedDelegation(name)
@@ -222,7 +222,7 @@ func toolProfileForTurn(requireArtifactWrite bool) ToolProfile {
 	return ToolProfileDefault
 }
 
-func toolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
+func ToolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 	switch policy.ToolProfile {
 	case ToolProfileFocusedSourceCode:
 		switch agenttools.OperationClassForName(name) {

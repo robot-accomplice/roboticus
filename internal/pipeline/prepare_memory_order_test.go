@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"kopos/internal/pipeline/turnpolicy"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,7 @@ func TestPrepareForInference_DoesNotDuplicateMemoryIntoHistory(t *testing.T) {
 	s := NewSession("s", "a", "n")
 	s.AddUserMessage("Before the final question, answer with only READY.")
 	s.SetMemoryContext("facts the memory stage retrieved")
-	p.PrepareForInference(context.Background(), s, 1, TurnEnvelopePolicy{})
+	p.PrepareForInference(context.Background(), s, 1, turnpolicy.TurnEnvelopePolicy{})
 
 	for _, m := range s.Messages() {
 		if strings.Contains(m.Content, "facts the memory stage retrieved") {

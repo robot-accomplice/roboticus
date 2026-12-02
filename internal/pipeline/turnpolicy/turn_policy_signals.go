@@ -1,11 +1,12 @@
 // Code organization: part of package pipeline, split from turn_policy.go (~500-line cap).
 // Holds the routing-predicate derivation for a turn; turn_policy.go holds the decision
 // table that consumes it.
-package pipeline
+package turnpolicy
 
 import (
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/turntext"
 	"strings"
 )
@@ -28,7 +29,7 @@ type turnPolicySignals struct {
 
 // deriveTurnPolicySignals computes the routing predicates for a turn. Extracted
 // verbatim from DeriveTurnEnvelopePolicyClassified's preamble (~120-line cap).
-func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
+func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
 	lower := strings.ToLower(content)
 	requiresArtifactWrite := len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
 		artifacts.LooksLikeArtifactWriteRetryTurn(content) ||
@@ -53,7 +54,7 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl c
 	requiresScheduling := cl.LeansScheduling() && !cl.LeansSocial() && !turntext.IsContextSettingOnlyTurn(lower) &&
 		!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring &&
 		!turntext.ReturnToPriorTopicPrompt(lower) && !turntext.RecallsPriorObservationTurn(lower)
-	requiresWebRead := perception.SourceOfTruth == SourceExternal && (cl.LeansLiveWeb() || containsExplicitURL(lower))
+	requiresWebRead := percept.SourceOfTruth == perception.SourceExternal && (cl.LeansLiveWeb() || containsExplicitURL(lower))
 	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
 	// the live-verified misroute for scheduler questions that also smell like
 	// live info. A decisive scheduling margin flips the tie — except for turns

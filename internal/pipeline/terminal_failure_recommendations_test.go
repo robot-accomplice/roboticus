@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/testutil"
 )
 
@@ -97,7 +98,7 @@ func TestStageInference_AttachesTerminalFailureRecommendations(t *testing.T) {
 		session: NewSession("sess-terminal-rec", "agent-1", "Duncan"),
 		msgID:   "msg-terminal-rec",
 		turnID:  "turn-terminal-rec",
-		policy:  TurnEnvelopePolicy{Weight: TurnWeightStandard, AllowRetryExpansion: true},
+		policy:  turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard, AllowRetryExpansion: true},
 	}
 	pc.session.AddUserMessage("do something expensive")
 	pc.dr.SetSummaryField("final_provider", "openrouter")

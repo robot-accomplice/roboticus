@@ -1905,8 +1905,8 @@
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
-        "internal/pipeline/perception.go",
-        "internal/pipeline/turn_policy.go",
+        "internal/pipeline/perception/perception.go",
+        "internal/pipeline/turnpolicy/turn_policy.go",
         "internal/pipeline/turn_policy_context.go",
         "internal/pipeline/turn_policy_filter.go"
       ],

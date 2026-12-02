@@ -5,6 +5,7 @@ import (
 	"context"
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turnpolicy"
 	"math"
 	"strings"
 
@@ -72,19 +73,19 @@ func WithDiagnosticsRecorder(ctx context.Context, dr *TurnDiagnosticsRecorder) c
 
 type turnEnvelopePolicyKey struct{}
 
-func WithTurnEnvelopePolicy(ctx context.Context, policy TurnEnvelopePolicy) context.Context {
+func WithTurnEnvelopePolicy(ctx context.Context, policy turnpolicy.TurnEnvelopePolicy) context.Context {
 	return context.WithValue(ctx, turnEnvelopePolicyKey{}, policy)
 }
 
-func turnEnvelopePolicyFromContext(ctx context.Context) TurnEnvelopePolicy {
+func turnEnvelopePolicyFromContext(ctx context.Context) turnpolicy.TurnEnvelopePolicy {
 	if ctx == nil {
-		return TurnEnvelopePolicy{}
+		return turnpolicy.TurnEnvelopePolicy{}
 	}
 	v := ctx.Value(turnEnvelopePolicyKey{})
 	if v == nil {
-		return TurnEnvelopePolicy{}
+		return turnpolicy.TurnEnvelopePolicy{}
 	}
-	policy, _ := v.(TurnEnvelopePolicy)
+	policy, _ := v.(turnpolicy.TurnEnvelopePolicy)
 	return policy
 }
 
@@ -98,13 +99,13 @@ func turnEnvelopePolicyFromContext(ctx context.Context) TurnEnvelopePolicy {
 // widen trigger. Returns false (no widen) for non-light / non-expandable
 // envelopes — a full surface already exposes the tool, so there is nothing to
 // widen.
-func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy TurnEnvelopePolicy, dr *TurnDiagnosticsRecorder) bool {
+func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy turnpolicy.TurnEnvelopePolicy, dr *TurnDiagnosticsRecorder) bool {
 	// Fire for any NARROW per-turn surface (a light budget OR a focused admission
 	// list / tool cap), not only the light band: a focused envelope can withhold a
 	// real registered tool the model needs just as a light budget can, and the model
 	// must not stay hard-blocked for the whole turn. A full default surface already
 	// exposes every tool, so there is nothing to widen.
-	if session == nil || !policy.AllowRetryExpansion || !policy.allowsToolSurfaceWiden() {
+	if session == nil || !policy.AllowRetryExpansion || !policy.AllowsToolSurfaceWiden() {
 		return false
 	}
 	blockedTools := append([]string(nil), session.OffSurfaceRealToolBlockedTools()...)
@@ -112,7 +113,7 @@ func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session 
 		return false
 	}
 	expanded := policy.Expanded()
-	if _, err := expanded.applyToolPolicy(ctx, session, p.pruner); err != nil {
+	if _, err := applyToolPolicy(ctx, expanded, session, p.pruner); err != nil {
 		log.Debug().Err(err).Str("session", session.ID).Msg("tool-not-selected envelope expansion tool policy failed")
 	}
 	if dr != nil {

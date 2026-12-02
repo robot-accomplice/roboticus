@@ -20,7 +20,7 @@
 //   - freshness_required: whether the answer depends on current state.
 //   - confidence: classifier confidence 0-1.
 
-package pipeline
+package perception
 
 import (
 	"kopos/internal/pipeline/classify"
@@ -201,4 +201,13 @@ func classifyRequiredTiers(art PerceptionArtifact, lower string) []string {
 	}
 
 	return tiers
+}
+
+// Lifted verbatim from verifier_topic.go (deleted with the guards/verifier).
+func verificationRequiresFreshness(prompt, intent string) bool {
+	lower := strings.ToLower(prompt + " " + intent)
+	return turntext.ContainsAny(lower,
+		"latest", "current", "today", "now", "recent", "recently",
+		"up-to-date", "updated", "newest", "version",
+	)
 }

@@ -6,6 +6,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -37,7 +38,7 @@ func (p *Pipeline) stageToolPruning(ctx context.Context, pc *pipelineContext) {
 		return
 	}
 	pc.tr.BeginSpan("tool_pruning")
-	stats, err := pc.policy.applyToolPolicy(ctx, pc.session, p.pruner)
+	stats, err := applyToolPolicy(ctx, pc.policy, pc.session, p.pruner)
 	if err != nil {
 		log.Warn().Err(err).Str("session", pc.session.ID).
 			Msg("tool pruning failed; buildAgentContext will fall back to defensive pruning")
@@ -63,10 +64,10 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.RequireArtifactWrite {
 		notes = append(notes, artifactWriteExecutionNote(pc.content, pc.session))
 	}
-	if pc.policy.ToolProfile == ToolProfileFocusedWebRead {
+	if pc.policy.ToolProfile == turnpolicy.ToolProfileFocusedWebRead {
 		notes = append(notes, focusedWebReadExecutionNote(pc.session))
 	}
-	if pc.policy.ToolProfile == ToolProfileFocusedMemoryAction {
+	if pc.policy.ToolProfile == turnpolicy.ToolProfileFocusedMemoryAction {
 		notes = append(notes, focusedMemoryActionExecutionNote(pc.session))
 	}
 	if pc.policy.RequireCommunication {
@@ -138,7 +139,7 @@ func focusedMemoryActionExecutionNote(session *Session) string {
 // keeps its obligation and absent synthesis is not a way to shed one; and a DELEGATING planned
 // action overrides the label, because dropping that obligation would re-open the recorded defect
 // where an explicit "have a subagent do X" turn never delegated.
-func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis tasksynth.TaskSynthesis) []string {
+func requiredActionEvidenceForTurn(policy turnpolicy.TurnEnvelopePolicy, synthesis tasksynth.TaskSynthesis) []string {
 	// A send COMMAND outranks the conversational label, for the same reason a delegating
 	// planned action does (see turnIsConversational). The override above exists because a
 	// PROFILE is derived from which tools were retrieved, which is not evidence of what was
@@ -168,15 +169,15 @@ func turnIsConversational(synthesis tasksynth.TaskSynthesis) bool {
 	return synthesis.Intent == "conversational"
 }
 
-func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
+func requiredActionEvidenceForTurnPolicy(policy turnpolicy.TurnEnvelopePolicy) []string {
 	var evidence []string
 	if policy.RequireArtifactWrite {
 		evidence = append(evidence, string(agenttools.OperationArtifactWrite))
 	}
-	if policy.ToolProfile == ToolProfileFocusedWebRead {
+	if policy.ToolProfile == turnpolicy.ToolProfileFocusedWebRead {
 		evidence = append(evidence, string(agenttools.OperationWebRead))
 	}
-	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
+	if policy.ToolProfile == turnpolicy.ToolProfileFocusedMemoryAction {
 		evidence = append(evidence, string(agenttools.OperationMemoryRead))
 	}
 	// A delegation-imperative turn requires delegation evidence so the delegation-phase
@@ -194,7 +195,7 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	// pruned off the surface, so the agent is asked to "schedule X" but never receives the
 	// cron tool and can only narrate it. The single cron tool serves both list and create,
 	// so any cron use satisfies this — no command-vs-query conflation.
-	if policy.ToolProfile == ToolProfileFocusedScheduling {
+	if policy.ToolProfile == turnpolicy.ToolProfileFocusedScheduling {
 		evidence = append(evidence, string(agenttools.OperationScheduling))
 	}
 	// A send-imperative turn requires data-write evidence, so a turn that only

@@ -12,6 +12,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
@@ -195,7 +196,7 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 			"inventory_projects", "list_directory", "bash", "search_files", "glob_files", "read_file",
 			"write_file", "edit_file", "get_runtime_context",
 		)
-	case string(pipeline.ToolProfileFocusedMemoryAction):
+	case string(turnpolicy.ToolProfileFocusedMemoryAction):
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude,
 			"recall_memory", "get_memory_stats", "get_runtime_context", "get_subagent_status",
 		)

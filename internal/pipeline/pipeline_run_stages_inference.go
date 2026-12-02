@@ -9,6 +9,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
@@ -101,7 +102,7 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	{
 		budget := pc.policy.ContextBudget
 		if budget <= 0 {
-			budget = defaultTokenBudget
+			budget = turnpolicy.DefaultTokenBudget
 			switch pc.cfg.BudgetTier {
 			case 0:
 				budget = 4096

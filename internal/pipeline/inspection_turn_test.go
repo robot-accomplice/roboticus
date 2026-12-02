@@ -24,7 +24,7 @@ var (
 	inspectionLeaningTurn = classifytest.InspectionLeaning
 	schedulingLeaningTurn = classifytest.SchedulingLeaning
 	questionLeaningTurn   = classifytest.QuestionLeaning
-	actionLeaningTurn     = classifytest.ActionLeaning
+	liveWebLeaningTurn    = classifytest.LiveWebLeaning
 )
 
 func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {

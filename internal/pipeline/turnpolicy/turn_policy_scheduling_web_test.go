@@ -1,7 +1,8 @@
-package pipeline
+package turnpolicy
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
 	"testing"
 )
@@ -14,7 +15,7 @@ import (
 func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	derive := func(content string, cl classify.TurnClassification) TurnEnvelopePolicy {
 		synthesis := tasksynth.SynthesizeTaskState(content, 1, nil)
-		return DeriveTurnEnvelopePolicyClassified(content, synthesis, BuildPerception(content, synthesis), 1, cl)
+		return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception.BuildPerception(content, synthesis), 1, cl)
 	}
 	schedCl := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold}
 
@@ -33,14 +34,14 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	// (lexical web-read fires) must flip to scheduling on a decisive margin.
 	tie := "what's the latest status of my cron jobs, did the news briefing run?"
 	synthesis := tasksynth.SynthesizeTaskState(tie, 1, nil)
-	base := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, classify.TurnClassification{})
+	base := DeriveTurnEnvelopePolicyClassified(tie, synthesis, perception.BuildPerception(tie, synthesis), 1, classify.TurnClassification{})
 	// The tie-break only has something to break when the unclassified fixture still
 	// reaches the web-read envelope. Probe the derived profile itself: the lexical
 	// web-read predicate this used to call is gone.
 	if base.ToolProfile != ToolProfileFocusedWebRead {
 		t.Skipf("fixture no longer reaches the web-read envelope (%q); pick a new tie-break probe", base.ToolProfile)
 	}
-	withMargin := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, schedCl)
+	withMargin := DeriveTurnEnvelopePolicyClassified(tie, synthesis, perception.BuildPerception(tie, synthesis), 1, schedCl)
 	if withMargin.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("decisive scheduling margin must win the scheduling-vs-web tie, got %q", withMargin.ToolProfile)
 	}
@@ -48,7 +49,7 @@ func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
 	// (c) An explicit URL is unambiguously web: the tie-break must not fire.
 	urlTurn := "schedule says check https://status.example.com for the cron outage news"
 	urlSynthesis := tasksynth.SynthesizeTaskState(urlTurn, 1, nil)
-	urlPolicy := DeriveTurnEnvelopePolicyClassified(urlTurn, urlSynthesis, BuildPerception(urlTurn, urlSynthesis), 1, schedCl)
+	urlPolicy := DeriveTurnEnvelopePolicyClassified(urlTurn, urlSynthesis, perception.BuildPerception(urlTurn, urlSynthesis), 1, schedCl)
 	if urlPolicy.ToolProfile == ToolProfileFocusedScheduling {
 		t.Fatalf("explicit-URL turn must not be hijacked to the scheduling envelope")
 	}

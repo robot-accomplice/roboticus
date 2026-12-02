@@ -8,6 +8,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -25,12 +26,12 @@ func TestApplyToolPolicy_FocusedMemoryActionExcludesUnrelatedWebAndWriteTools(t 
 			}, agenttools.ToolSearchStats{CandidatesSelected: 6, EmbeddingStatus: "ok"}, nil
 		},
 	}
-	_, err := (TurnEnvelopePolicy{
-		Weight:         TurnWeightStandard,
+	_, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:         turnpolicy.TurnWeightStandard,
 		MaxTools:       8,
-		ToolProfile:    ToolProfileFocusedMemoryAction,
+		ToolProfile:    turnpolicy.ToolProfileFocusedMemoryAction,
 		AllowRetrieval: true,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -51,9 +52,9 @@ func TestApplyToolPolicy_FocusedMemoryActionExcludesUnrelatedWebAndWriteTools(t 
 func TestTurnEnvelopePolicy_ApplyToolPolicyStandardUsesPruner(t *testing.T) {
 	sess := session.New("sess-1", "agent-1", "Test")
 	pruner := &countingPolicyPruner{}
-	stats, err := (TurnEnvelopePolicy{
-		Weight: TurnWeightStandard,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight: turnpolicy.TurnWeightStandard,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -86,10 +87,10 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyCapsFocusedToolSurface(t *testing.T) 
 			EmbeddingStatus:    "ok",
 		}, nil
 	}
-	stats, err := (TurnEnvelopePolicy{
-		Weight:   TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:   turnpolicy.TurnWeightStandard,
 		MaxTools: 6,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -117,12 +118,12 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFiltersAuthorityMutationForArtifactWr
 		}, nil
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:               TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:               turnpolicy.TurnWeightStandard,
 		MaxTools:             6,
 		RequireArtifactWrite: true,
-		ToolProfile:          ToolProfileFocusedAuthoring,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+		ToolProfile:          turnpolicy.ToolProfileFocusedAuthoring,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -167,13 +168,13 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedAuthoringKeepsMemoryOnlyWhenRe
 		}, nil
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:               TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:               turnpolicy.TurnWeightStandard,
 		MaxTools:             6,
 		AllowRetrieval:       true,
 		RequireArtifactWrite: true,
-		ToolProfile:          ToolProfileFocusedAuthoring,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+		ToolProfile:          turnpolicy.ToolProfileFocusedAuthoring,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -215,13 +216,13 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedAuthoringKeepsArtifactReadForS
 		}, nil
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:               TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:               turnpolicy.TurnWeightStandard,
 		MaxTools:             6,
 		AllowRetrieval:       false,
 		RequireArtifactWrite: true,
-		ToolProfile:          ToolProfileFocusedAuthoring,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+		ToolProfile:          turnpolicy.ToolProfileFocusedAuthoring,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -264,13 +265,13 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyWebSourcedAuthoringKeepsWebAndWriteTo
 		}, nil
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:               TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:               turnpolicy.TurnWeightStandard,
 		MaxTools:             8,
 		AllowRetrieval:       false,
 		RequireArtifactWrite: true,
-		ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+		ToolProfile:          turnpolicy.ToolProfileFocusedAnalysisAuthoring,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -293,20 +294,20 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyWebSourcedAuthoringKeepsWebAndWriteTo
 }
 
 func TestShouldKeepSocialTurnAmbientContextMinimal(t *testing.T) {
-	if !shouldKeepSocialTurnAmbientContextMinimal(
-		TurnEnvelopePolicy{Weight: TurnWeightLight},
+	if !turnpolicy.ShouldKeepSocialTurnAmbientContextMinimal(
+		turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightLight},
 		tasksynth.TaskSynthesis{Intent: "conversational"},
 	) {
 		t.Fatal("expected lightweight conversational turn to keep ambient context minimal")
 	}
-	if shouldKeepSocialTurnAmbientContextMinimal(
-		TurnEnvelopePolicy{Weight: TurnWeightStandard},
+	if turnpolicy.ShouldKeepSocialTurnAmbientContextMinimal(
+		turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard},
 		tasksynth.TaskSynthesis{Intent: "conversational"},
 	) {
 		t.Fatal("standard conversational turn should not force minimal ambient context")
 	}
-	if shouldKeepSocialTurnAmbientContextMinimal(
-		TurnEnvelopePolicy{Weight: TurnWeightLight},
+	if turnpolicy.ShouldKeepSocialTurnAmbientContextMinimal(
+		turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightLight},
 		tasksynth.TaskSynthesis{Intent: "question"},
 	) {
 		t.Fatal("light non-conversational turn should not force minimal ambient context")

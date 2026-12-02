@@ -10,7 +10,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -212,7 +212,7 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 			obligations = append(obligations, "- Selected web-read tool(s): "+strings.Join(webReadTools, " or ")+".")
 		}
 	}
-	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(pipeline.ToolProfileFocusedMemoryAction) {
+	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(turnpolicy.ToolProfileFocusedMemoryAction) {
 		inspectionTools := selectedOperationNames(defs, agenttools.OperationMemoryRead)
 		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationRuntimeContextRead)...)
 		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationTaskInspection)...)

@@ -6,6 +6,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -35,19 +36,19 @@ func (floorTestPruner) MandatoryFloorDefs() []llm.ToolDef {
 // confinement. The keystone fix for the tool-starvation lockout / false-confession
 // cascade (request_tools denied 372x overnight while surface_widen_signaled fired).
 func TestApplyToolPolicy_MandatoryFloorOnEveryEnvelope(t *testing.T) {
-	policies := map[string]TurnEnvelopePolicy{
+	policies := map[string]turnpolicy.TurnEnvelopePolicy{
 		"lightweight-zero":    {LightweightToolSurface: true, MaxTools: 0},
 		"lightweight-nonzero": {LightweightToolSurface: true, MaxTools: 2},
-		"focused-web-read":    {ToolProfile: ToolProfileFocusedWebRead},
-		"focused-delegation":  {ToolProfile: ToolProfileFocusedDelegation, MaxTools: 8},
-		"focused-inspection":  {ToolProfile: ToolProfileFocusedInspection, MaxTools: 1},
+		"focused-web-read":    {ToolProfile: turnpolicy.ToolProfileFocusedWebRead},
+		"focused-delegation":  {ToolProfile: turnpolicy.ToolProfileFocusedDelegation, MaxTools: 8},
+		"focused-inspection":  {ToolProfile: turnpolicy.ToolProfileFocusedInspection, MaxTools: 1},
 		"widened-default":     {WidenedSurface: true},
-		"standard":            {Weight: TurnWeightStandard, MaxTools: 4},
+		"standard":            {Weight: turnpolicy.TurnWeightStandard, MaxTools: 4},
 	}
 	for name, policy := range policies {
 		t.Run(name, func(t *testing.T) {
 			sess := session.New("sess-floor-"+name, "agent-1", "Test")
-			if _, err := policy.applyToolPolicy(context.Background(), sess, floorTestPruner{}); err != nil {
+			if _, err := applyToolPolicy(context.Background(), policy, sess, floorTestPruner{}); err != nil {
 				t.Fatalf("applyToolPolicy: %v", err)
 			}
 			names := map[string]bool{}
