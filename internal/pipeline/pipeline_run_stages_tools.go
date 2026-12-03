@@ -5,6 +5,7 @@ import (
 	"context"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/artifacts"
+	"kopos/internal/pipeline/tasksynth"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -137,7 +138,7 @@ func focusedMemoryActionExecutionNote(session *Session) string {
 // keeps its obligation and absent synthesis is not a way to shed one; and a DELEGATING planned
 // action overrides the label, because dropping that obligation would re-open the recorded defect
 // where an explicit "have a subagent do X" turn never delegated.
-func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis TaskSynthesis) []string {
+func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis tasksynth.TaskSynthesis) []string {
 	// A send COMMAND outranks the conversational label, for the same reason a delegating
 	// planned action does (see turnIsConversational). The override above exists because a
 	// PROFILE is derived from which tools were retrieved, which is not evidence of what was
@@ -160,7 +161,7 @@ func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis TaskSynt
 // turnIsConversational reports a turn the framework classified as social/colloquial rather than as
 // a request for an action. Same predicate PrepareForInference uses to enter Conversation Mode, read
 // from the synthesis rather than the session so it is available where the obligation is set.
-func turnIsConversational(synthesis TaskSynthesis) bool {
+func turnIsConversational(synthesis tasksynth.TaskSynthesis) bool {
 	if synthesis.PlannedAction == "delegate_to_specialist" || synthesis.PlannedAction == "compose_subagent" {
 		return false
 	}

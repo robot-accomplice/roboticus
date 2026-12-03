@@ -1,4 +1,4 @@
-package pipeline
+package tasksynth
 
 import (
 	"kopos/internal/pipeline/classify"

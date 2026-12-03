@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/turntext"
 	"strings"
 )
@@ -52,11 +53,11 @@ type TurnEnvelopePolicy struct {
 	WidenedSurface bool
 }
 
-func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
+func DeriveTurnEnvelopePolicy(content string, synthesis tasksynth.TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
 	return DeriveTurnEnvelopePolicyWithPerception(content, synthesis, BuildPerception(content, synthesis), sessionTurns)
 }
 
-func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
+func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis tasksynth.TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
 	return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, classify.TurnClassification{})
 }
 
@@ -64,9 +65,9 @@ func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthe
 // this turn should hand work to a subagent — the model's own classification, robust to any
 // phrasing. This is the semantic signal that drives the delegation evidence requirement;
 // the keyword profile signal only governs which tools stay on the surface.
-func synthesisRequestsDelegation(synthesis TaskSynthesis) bool {
-	kind := PlannedActionToKind(synthesis.PlannedAction)
-	return kind == PlannedActionDelegateToSpecialist || kind == PlannedActionComposeSubagent
+func synthesisRequestsDelegation(synthesis tasksynth.TaskSynthesis) bool {
+	kind := tasksynth.PlannedActionToKind(synthesis.PlannedAction)
+	return kind == tasksynth.PlannedActionDelegateToSpecialist || kind == tasksynth.PlannedActionComposeSubagent
 }
 
 // DeriveTurnEnvelopePolicyClassified is DeriveTurnEnvelopePolicyWithPerception
@@ -75,7 +76,7 @@ func synthesisRequestsDelegation(synthesis TaskSynthesis) bool {
 // scheduling-vs-web tie that the web-read case otherwise takes by case order —
 // unless the turn carries an explicit URL, which is unambiguously web. A zero
 // classification degrades to the lexical-only behavior.
-func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
+func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
 	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, cl)
 	// Set at the single exit, not in the branches: the decision table below has seven
 	// return points plus focusedTurnPolicy, and a send imperative can land in any of
@@ -86,7 +87,7 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 	return policy
 }
 
-func deriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
+func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
 	sig := deriveTurnPolicySignals(content, perception, cl)
 	if policy, ok := focusedTurnPolicy(sig, synthesis, content); ok {
 		return policy
@@ -216,7 +217,7 @@ func (p TurnEnvelopePolicy) hasFocusedToolProfile() bool {
 	return p.ToolProfile != "" && p.ToolProfile != ToolProfileDefault
 }
 
-func shouldKeepSocialTurnAmbientContextMinimal(policy TurnEnvelopePolicy, synthesis TaskSynthesis) bool {
+func shouldKeepSocialTurnAmbientContextMinimal(policy TurnEnvelopePolicy, synthesis tasksynth.TaskSynthesis) bool {
 	return policy.Weight == TurnWeightLight && synthesis.Intent == "conversational"
 }
 
@@ -240,7 +241,7 @@ type AlwaysIncluder interface {
 // direct-execution cases). matched=false means none applied and the caller
 // falls through to the adaptive weight tiers. Extracted verbatim from
 // DeriveTurnEnvelopePolicyClassified (~120-line function cap).
-func focusedTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
+func focusedTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
 	lower := sig.lower
 	requiresWebRead := sig.requiresWebRead
 	requiresWebSourceAuthoring := sig.requiresWebSourceAuthoring
@@ -322,7 +323,7 @@ func policyTrue(p TurnEnvelopePolicy) (TurnEnvelopePolicy, bool) { return p, tru
 // focusedExecutionTurnPolicy resolves the source-code, scheduling, and
 // authoring-execution focused routes. matched=false falls through to the
 // adaptive tiers. Extracted verbatim from focusedTurnPolicy (~120-line cap).
-func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
+func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
 	requiresArtifactWrite := sig.requiresArtifactWrite
 	requiresInspection := sig.requiresInspection
 	requiresAnalysisAuthoring := sig.requiresAnalysisAuthoring

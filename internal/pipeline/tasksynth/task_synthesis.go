@@ -1,4 +1,4 @@
-package pipeline
+package tasksynth
 
 import (
 	"kopos/internal/pipeline/artifacts"
@@ -183,7 +183,7 @@ func appliedLearningHelpful(intent, content, lower string, capabilityFit float64
 	if turntext.LooksLikeBoundedAuthoringTask(lower) {
 		return false
 	}
-	if hasProceduralLearningCue(lower) {
+	if HasProceduralLearningCue(lower) {
 		return true
 	}
 	if plannedAction != "execute_directly" {
@@ -215,7 +215,10 @@ func schedulingAliasNeedsContinuity(lower string, sessionTurns int, leansSchedul
 	return turntext.ContainsAnyMarker(lower, aliasMarkers)
 }
 
-func hasProceduralLearningCue(lower string) bool {
+// HasProceduralLearningCue reports whether the lower-cased turn asks how to do
+// something or names a procedure (a runbook, a playbook, a workflow). Perception
+// reads it too.
+func HasProceduralLearningCue(lower string) bool {
 	proceduralMarkers := []string{
 		"how do i", "how to", "steps to", "procedure", "runbook",
 		"playbook", "workflow", "process for",

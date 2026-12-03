@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
@@ -41,7 +42,7 @@ func TestRecordTaskSynthesisPlan_RecordsCheckpointOnSubgoalChange(t *testing.T) 
 
 	pc := &pipelineContext{
 		taskID: "t-plan",
-		synthesis: TaskSynthesis{
+		synthesis: tasksynth.TaskSynthesis{
 			Intent:     "analysis",
 			Complexity: "complex",
 		},

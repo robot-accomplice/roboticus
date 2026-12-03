@@ -8,6 +8,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/session"
 )
 
@@ -22,7 +23,7 @@ func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *test
 		t.Fatal("dataset continuation should not be classified as correction")
 	}
 
-	synthesis := SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
+	synthesis := tasksynth.SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
 	policyContent := EffectiveTurnPolicyContent(expanded, sess)
 	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
 
@@ -50,7 +51,7 @@ func TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo(t *
 	if !strings.Contains(got, "weather and political conditions") || !strings.Contains(got, "impact my flights") {
 		t.Fatalf("policy content did not preserve prior live-info task: %q", got)
 	}
-	synthesis := SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
+	synthesis := tasksynth.SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
 	policy := DeriveTurnEnvelopePolicyClassified(got, synthesis, BuildPerceptionClassified(got, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
 	if policy.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", policy.ToolProfile, ToolProfileFocusedWebRead)

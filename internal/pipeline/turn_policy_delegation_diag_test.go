@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/tasksynth"
 )
 
 // A turn the PLANNER marked as delegation must require delegation evidence — the signal the
@@ -15,7 +16,7 @@ import (
 func TestDelegationPlan_RequiresDelegationEvidence(t *testing.T) {
 	prompt := "Please have a subagent create a brief global geopolitical situation report and save it to the workspace."
 
-	delegated := DeriveTurnEnvelopePolicy(prompt, TaskSynthesis{Intent: "task", PlannedAction: "delegate_to_specialist"}, 0)
+	delegated := DeriveTurnEnvelopePolicy(prompt, tasksynth.TaskSynthesis{Intent: "task", PlannedAction: "delegate_to_specialist"}, 0)
 	if delegated.ToolProfile != ToolProfileFocusedDelegation {
 		t.Fatalf("planner-delegation turn should resolve to focused_delegation, got %v", delegated.ToolProfile)
 	}
@@ -25,7 +26,7 @@ func TestDelegationPlan_RequiresDelegationEvidence(t *testing.T) {
 
 	// A subagent QUERY (planner: execute_directly) shares the profile but must NOT be forced
 	// to delegate.
-	query := DeriveTurnEnvelopePolicy("what can your subagents do?", TaskSynthesis{Intent: "question", PlannedAction: "execute_directly"}, 0)
+	query := DeriveTurnEnvelopePolicy("what can your subagents do?", tasksynth.TaskSynthesis{Intent: "question", PlannedAction: "execute_directly"}, 0)
 	if hasEvidence(requiredActionEvidenceForTurnPolicy(query), string(agenttools.OperationDelegation)) {
 		t.Fatalf("a subagent capability query must not require delegation evidence, got %v", requiredActionEvidenceForTurnPolicy(query))
 	}

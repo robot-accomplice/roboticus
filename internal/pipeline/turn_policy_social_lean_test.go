@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/tasksynth"
 	"testing"
 )
 
@@ -21,7 +22,7 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToSocialLean(t *testi
 		IntentActionMargin:   -0.0324,
 		IntentQuestionMargin: -0.0650,
 	}
-	syn := SynthesizeTaskStateClassified(prompt, 1, nil, social)
+	syn := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, social)
 	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, BuildPerception(prompt, syn), 1, social)
 	if pol.ToolProfile == ToolProfileFocusedScheduling {
 		t.Fatalf("a social-leaning greeting must not route to scheduling on a margin-only lean: reason=%q", pol.Reason)
@@ -43,7 +44,7 @@ func TestDeriveTurnEnvelopePolicy_SchedulingLeanHoldsWhenNotSocial(t *testing.T)
 		SchedulingMargin:   classify.TurnSchedulingThreshold + 0.1,
 		IntentSocialMargin: classify.TurnIntentSocialThreshold - 0.06,
 	}
-	syn := SynthesizeTaskStateClassified(prompt, 1, nil, sched)
+	syn := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, sched)
 	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, BuildPerception(prompt, syn), 1, sched)
 	if pol.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("a non-social scheduling lean must still route to scheduling; got %q (%s)", pol.ToolProfile, pol.Reason)

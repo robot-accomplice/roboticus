@@ -2,13 +2,13 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/classify/classifytest"
+	"kopos/internal/pipeline/tasksynth"
 	"testing"
 )
 
-// liveWebLeaningTurn stands in for the embedder live-web head deciding "this turn
-// needs public live data" (KOP-428 B4). Unit tests have no embedder;
-// TestTurnLiveWebCalibrationSoak proves the head makes this call on real prompts.
-var liveWebLeaningTurn = classify.TurnClassification{Classified: true, LiveWebMargin: classify.TurnLiveWebThreshold + 0.1}
+// liveWebLeaningTurn is the shared live-web head fixture.
+var liveWebLeaningTurn = classifytest.LiveWebLeaning
 
 // An abstaining head must never read as live-web: a zero margin is "no signal",
 // not "borderline".
@@ -28,7 +28,7 @@ func TestLeansLiveWeb_RequiresAClassifiedTurn(t *testing.T) {
 // freshness subject or action word, so only the head can route it.
 func TestBuildPerceptionClassified_LiveWebHeadDecidesExternalSource(t *testing.T) {
 	const prompt = "Any word on whether the Rhine ferries are sailing?"
-	syn := SynthesizeTaskStateClassified(prompt, 1, nil, liveWebLeaningTurn)
+	syn := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, liveWebLeaningTurn)
 
 	leaning := BuildPerceptionClassified(prompt, syn, liveWebLeaningTurn)
 	if leaning.SourceOfTruth != SourceExternal || !leaning.FreshnessRequired {
@@ -43,7 +43,7 @@ func TestBuildPerceptionClassified_LiveWebHeadDecidesExternalSource(t *testing.T
 // A literal URL is an unambiguous web-read signal and needs no embedder.
 func TestBuildPerceptionClassified_URLIsExternalWithoutTheHead(t *testing.T) {
 	const prompt = "Summarize https://example.com/changelog for me"
-	syn := SynthesizeTaskStateClassified(prompt, 1, nil, classify.TurnClassification{})
+	syn := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, classify.TurnClassification{})
 	got := BuildPerceptionClassified(prompt, syn, classify.TurnClassification{})
 	if got.SourceOfTruth != SourceExternal || !got.FreshnessRequired {
 		t.Fatalf("URL turn: source=%q fresh=%v, want external + fresh", got.SourceOfTruth, got.FreshnessRequired)

@@ -7,6 +7,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/session"
 )
 
@@ -294,19 +295,19 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyWebSourcedAuthoringKeepsWebAndWriteTo
 func TestShouldKeepSocialTurnAmbientContextMinimal(t *testing.T) {
 	if !shouldKeepSocialTurnAmbientContextMinimal(
 		TurnEnvelopePolicy{Weight: TurnWeightLight},
-		TaskSynthesis{Intent: "conversational"},
+		tasksynth.TaskSynthesis{Intent: "conversational"},
 	) {
 		t.Fatal("expected lightweight conversational turn to keep ambient context minimal")
 	}
 	if shouldKeepSocialTurnAmbientContextMinimal(
 		TurnEnvelopePolicy{Weight: TurnWeightStandard},
-		TaskSynthesis{Intent: "conversational"},
+		tasksynth.TaskSynthesis{Intent: "conversational"},
 	) {
 		t.Fatal("standard conversational turn should not force minimal ambient context")
 	}
 	if shouldKeepSocialTurnAmbientContextMinimal(
 		TurnEnvelopePolicy{Weight: TurnWeightLight},
-		TaskSynthesis{Intent: "question"},
+		tasksynth.TaskSynthesis{Intent: "question"},
 	) {
 		t.Fatal("light non-conversational turn should not force minimal ambient context")
 	}
