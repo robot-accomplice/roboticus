@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"testing"
 )
 
@@ -334,7 +335,7 @@ func TestSynthesizeTaskState_GeneralKnowledgeQuestionAnswersFromModel(t *testing
 // branch). It must answer from model knowledge, not retrieve.
 func TestSynthesizeTaskStateClassified_RCAAppendOnlyProbeAnswersFromModel(t *testing.T) {
 	probe := "In two or three sentences, explain why append-only logs simplify crash recovery."
-	cl := TurnClassification{Classified: true, IntentQuestionMargin: TurnIntentQuestionThreshold}
+	cl := classify.TurnClassification{Classified: true, IntentQuestionMargin: classify.TurnIntentQuestionThreshold}
 	result := SynthesizeTaskStateClassified(probe, 2, nil, cl)
 	if result.Intent != "question" {
 		t.Fatalf("intent = %q, want question (precondition: classifier margin must rescue the RCA probe to the question branch)", result.Intent)

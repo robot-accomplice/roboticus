@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/pipeline/classify"
 
 	"github.com/rs/zerolog/log"
 )
@@ -57,7 +58,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// session: intent synthesis (fallthrough rescue), policy-content derivation
 	// (semantic topic-shift breaking live-info inheritance), and the
 	// force-tool-call decision below all consume the same classification.
-	turnCl := p.turnClassifier.Classify(ctx, pc.content)
+	turnCl := p.classifiers.Turn.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.session.SetTurnLeansLiveWeb(turnCl.LeansLiveWeb())
@@ -68,8 +69,8 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// the default execute-directly plan — the agent must not silently do the work itself when
 	// told to hand it off. The embedding classifier (not a keyword) separates a delegation
 	// command from a query ABOUT subagents, so "what can your subagents do" is unaffected.
-	if p.intentSemantic != nil && pc.synthesis.PlannedAction == "execute_directly" {
-		if intent, conf := p.intentSemantic.Classify(ctx, pc.content); intent == IntentDelegation && conf > 0 {
+	if p.classifiers.Intent != nil && pc.synthesis.PlannedAction == "execute_directly" {
+		if intent, conf := p.classifiers.Intent.Classify(ctx, pc.content); intent == classify.IntentDelegation && conf > 0 {
 			pc.synthesis.PlannedAction = "delegate_to_specialist"
 		}
 	}
@@ -79,7 +80,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	priorLiveWeb := ""
 	if shouldInheritPriorLiveWeb(pc.content, pc.session) {
 		priorLiveWeb = resolvePriorLiveWebTurn(
-			func(turn string) bool { return p.turnClassifier.Classify(ctx, turn).LeansLiveWeb() },
+			func(turn string) bool { return p.classifiers.Turn.Classify(ctx, turn).LeansLiveWeb() },
 			pc.content, pc.session.Messages())
 	}
 	pc.session.SetPriorLiveWebTurn(priorLiveWeb)
@@ -263,7 +264,7 @@ func summarizePlanChange(added, removed []string) string {
 // targets and writes the per-turn verification hints, force-tool-call flag, and
 // perception artifact onto the session. Returns the normalized subgoal hints.
 // Extracted verbatim from stageDecomposition (~120-line function cap).
-func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl TurnClassification, verificationSubgoalsHint []string) []string {
+func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl classify.TurnClassification, verificationSubgoalsHint []string) []string {
 	artifactContract := ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
 	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths, turnCl)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 	"strings"
 	"testing"
 	"time"
@@ -148,7 +149,7 @@ func TestPostTurnIngest_EmptyContent(t *testing.T) {
 	sess.AddUserMessage("what is the deployment procedure")
 
 	worker := testutil.BGWorker(t, 2)
-	p := &Pipeline{store: store, bgWorker: worker, embeddings: llm.NewEmbeddingClient(nil)}
+	p := &Pipeline{store: store, bgWorker: worker, classifiers: classify.Set{Embeddings: llm.NewEmbeddingClient(nil)}}
 	p.PostTurnIngest(context.Background(), sess, "t-empty", "")
 	worker.Drain(5 * time.Second)
 	if n := chunkEmbeddingCount(t, store, "t-empty"); n != 0 {
@@ -156,7 +157,7 @@ func TestPostTurnIngest_EmptyContent(t *testing.T) {
 	}
 
 	worker2 := testutil.BGWorker(t, 2)
-	p2 := &Pipeline{store: store, bgWorker: worker2, embeddings: llm.NewEmbeddingClient(nil)}
+	p2 := &Pipeline{store: store, bgWorker: worker2, classifiers: classify.Set{Embeddings: llm.NewEmbeddingClient(nil)}}
 	p2.PostTurnIngest(context.Background(), sess, "t-real", "Promote the release branch, then run the migration.")
 	worker2.Drain(5 * time.Second)
 	if n := chunkEmbeddingCount(t, store, "t-real"); n == 0 {

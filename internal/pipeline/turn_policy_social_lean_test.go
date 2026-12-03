@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"kopos/internal/pipeline/classify"
+	"testing"
+)
 
 // KOP-217 (recorded turn 657cdfe6, validate-route soak): "Greet me briefly." was
 // put on the focused-scheduling envelope. The scheduling envelope pins the cron
@@ -9,10 +12,10 @@ import "testing"
 // evidence: when the turn leans social, the margin-only scheduling lean yields.
 func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToSocialLean(t *testing.T) {
 	prompt := "Greet me briefly."
-	social := TurnClassification{
+	social := classify.TurnClassification{
 		Classified:         true,
-		SchedulingMargin:   TurnSchedulingThreshold + 0.1,
-		IntentSocialMargin: TurnIntentSocialThreshold + 0.08, // measured +0.0825 on nomic
+		SchedulingMargin:   classify.TurnSchedulingThreshold + 0.1,
+		IntentSocialMargin: classify.TurnIntentSocialThreshold + 0.08, // measured +0.0825 on nomic
 		// Upper bounds of the held-out social set on nomic (action max -0.0324,
 		// question max -0.0650): a greeting does not lean action or question.
 		IntentActionMargin:   -0.0324,
@@ -35,10 +38,10 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToSocialLean(t *testi
 // (held-out scheduler max -0.0565), so the lean still routes it to scheduling.
 func TestDeriveTurnEnvelopePolicy_SchedulingLeanHoldsWhenNotSocial(t *testing.T) {
 	prompt := "every weekday at seven, pull the overnight alerts into a summary for me"
-	sched := TurnClassification{
+	sched := classify.TurnClassification{
 		Classified:         true,
-		SchedulingMargin:   TurnSchedulingThreshold + 0.1,
-		IntentSocialMargin: TurnIntentSocialThreshold - 0.06,
+		SchedulingMargin:   classify.TurnSchedulingThreshold + 0.1,
+		IntentSocialMargin: classify.TurnIntentSocialThreshold - 0.06,
 	}
 	syn := SynthesizeTaskStateClassified(prompt, 1, nil, sched)
 	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, BuildPerception(prompt, syn), 1, sched)

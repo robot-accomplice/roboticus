@@ -46,7 +46,7 @@ func (p *Pipeline) buildExecutiveContext(session *Session) executiveContext {
 	if len(subgoals) == 0 {
 		subgoals = normalizeSemanticSubgoals(verificationSubgoals(latestUserMessageContentForPipeline(session)))
 	}
-	ectx.Subgoals = taskSubgoals(classifySubgoals(p.intentSemantic, subgoals))
+	ectx.Subgoals = taskSubgoals(classifySubgoals(p.classifiers.Intent, subgoals))
 	return ectx
 }
 

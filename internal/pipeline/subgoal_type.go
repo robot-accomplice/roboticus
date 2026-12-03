@@ -1,5 +1,7 @@
 package pipeline
 
+import "kopos/internal/pipeline/classify"
+
 // SubgoalKind types a derived subgoal so executive-state population can treat it by kind. The untyped subgoal list was the root of the pronoun-scramble
 // defect (foundation RCA CC-2): a conversational identity question captured as an executive-state
 // "subgoal verified" entry scrambled the model's operator-vs-agent pronoun resolution. Kinds are
@@ -27,11 +29,11 @@ type TypedSubgoal struct {
 
 // conversationalIntents are the SemanticIntentClassifier categories that are not verifiable task
 // steps. A subgoal the embedder confidently places in one of these is conversational.
-var conversationalIntents = map[Intent]bool{
-	IntentModelIdentity:   true,
-	IntentChat:            true,
-	IntentAcknowledgement: true,
-	IntentRolePlay:        true,
+var conversationalIntents = map[classify.Intent]bool{
+	classify.IntentModelIdentity:   true,
+	classify.IntentChat:            true,
+	classify.IntentAcknowledgement: true,
+	classify.IntentRolePlay:        true,
 }
 
 // subgoalKindForIntent maps a semantic-classifier verdict to a SubgoalKind. Only a CONFIDENT
@@ -39,7 +41,7 @@ var conversationalIntents = map[Intent]bool{
 // sentinel) or any task-ish intent defaults to SubgoalTask (the safe, coverage-preserving
 // direction). This is the deterministic, unit-testable part; the embedding accuracy behind the
 // verdict is covered by the classifier's own calibration soak, not re-derived here.
-func subgoalKindForIntent(intent Intent, conf float64) SubgoalKind {
+func subgoalKindForIntent(intent classify.Intent, conf float64) SubgoalKind {
 	if conf > 0 && conversationalIntents[intent] {
 		return SubgoalConversational
 	}
@@ -50,10 +52,10 @@ func subgoalKindForIntent(intent Intent, conf float64) SubgoalKind {
 // language- and phrasing-robust — no string matching). Uses ClassifyIntent (cached centroids,
 // background context) so callers without a context.Context can classify. A nil/unavailable
 // classifier abstains and every subgoal defaults to SubgoalTask (fail-open toward more coverage).
-func classifySubgoals(classifier *SemanticIntentClassifier, goals []string) []TypedSubgoal {
+func classifySubgoals(classifier *classify.SemanticIntentClassifier, goals []string) []TypedSubgoal {
 	typed := make([]TypedSubgoal, 0, len(goals))
 	for _, g := range goals {
-		var intent Intent
+		var intent classify.Intent
 		var conf float64
 		if classifier != nil {
 			intent, conf = classifier.ClassifyIntent(g)

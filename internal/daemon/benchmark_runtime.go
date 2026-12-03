@@ -19,6 +19,7 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/classify"
 )
 
 // LocalPipelineRuntime is the local, non-HTTP runtime used by CLI commands that
@@ -362,7 +363,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		Store:     p.store,
 		LLM:       p.llmSvc,
 		Injection: &injectionAdapter{det: p.injection},
-		Retriever: &retrieverAdapter{r: p.retriever, intent: pipeline.NewSemanticIntentClassifier(p.embedClient)},
+		Retriever: &retrieverAdapter{r: p.retriever, intent: classify.NewSemanticIntentClassifier(p.embedClient)},
 		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store, policy: p.policyEngine, approvals: p.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:                   p.llmSvc,

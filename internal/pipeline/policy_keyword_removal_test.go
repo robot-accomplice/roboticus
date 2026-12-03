@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"strings"
 	"testing"
 )
@@ -174,7 +175,7 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 	if !looksLikeSubagentDelegationTask(strings.ToLower(explicit)) {
 		t.Fatalf("test premise broken: %q must be matched by the lexical floor", explicit)
 	}
-	unclassified := TurnClassification{} // no embedder, or an embed failure
+	unclassified := classify.TurnClassification{} // no embedder, or an embed failure
 	policy := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 1, unclassified)
 	if policy.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("the floor must select the delegation surface without the head; got profile %q. An embedder outage would strip the orchestration tools from the explicit class", policy.ToolProfile)
@@ -184,11 +185,11 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 	if looksLikeSubagentDelegationTask(strings.ToLower(paraphrase)) {
 		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
 	}
-	quiet := TurnClassification{Classified: true, DelegationMargin: TurnDelegationThreshold - 0.01}
+	quiet := classify.TurnClassification{Classified: true, DelegationMargin: classify.TurnDelegationThreshold - 0.01}
 	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 1, quiet); p.ToolProfile == ToolProfileFocusedDelegation {
 		t.Errorf("a floor miss below the cut must not reach the delegation surface: the profile is exclusive and would strip web, file and authoring tools")
 	}
-	firing := TurnClassification{Classified: true, DelegationMargin: TurnDelegationThreshold + 0.01}
+	firing := classify.TurnClassification{Classified: true, DelegationMargin: classify.TurnDelegationThreshold + 0.01}
 	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 1, firing); p.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("a firing head must extend the surface to a floor miss; got profile %q", p.ToolProfile)
 	}
@@ -230,10 +231,10 @@ func TestContinuityFloorAndHeadAreIndependent(t *testing.T) {
 	// An elliptical imperative leans ACTION, so the turn reaches the task arm of
 	// shouldRetrieveForTurn. Without this the intent classifier reads it as a
 	// question, and the question arm retrieves before the head is consulted.
-	action := TurnIntentActionThreshold + 0.01
-	unclassified := TurnClassification{} // no embedder, or an embed failure
-	quiet := TurnClassification{Classified: true, IntentActionMargin: action, ContinuityMargin: TurnContinuityThreshold - 0.01}
-	firing := TurnClassification{Classified: true, IntentActionMargin: action, ContinuityMargin: TurnContinuityThreshold + 0.01}
+	action := classify.TurnIntentActionThreshold + 0.01
+	unclassified := classify.TurnClassification{} // no embedder, or an embed failure
+	quiet := classify.TurnClassification{Classified: true, IntentActionMargin: action, ContinuityMargin: classify.TurnContinuityThreshold - 0.01}
+	firing := classify.TurnClassification{Classified: true, IntentActionMargin: action, ContinuityMargin: classify.TurnContinuityThreshold + 0.01}
 
 	// 1. Floor alone.
 	if got := SynthesizeTaskStateClassified(explicit, 2, nil, unclassified); !got.RetrievalNeeded {
@@ -296,9 +297,9 @@ func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
 		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
 	}
 
-	unclassified := TurnClassification{} // no embedder, or an embed failure
-	quiet := TurnClassification{Classified: true, MemoryActionMargin: TurnMemoryActionThreshold - 0.01}
-	firing := TurnClassification{Classified: true, MemoryActionMargin: TurnMemoryActionThreshold + 0.01}
+	unclassified := classify.TurnClassification{} // no embedder, or an embed failure
+	quiet := classify.TurnClassification{Classified: true, MemoryActionMargin: classify.TurnMemoryActionThreshold - 0.01}
+	firing := classify.TurnClassification{Classified: true, MemoryActionMargin: classify.TurnMemoryActionThreshold + 0.01}
 
 	// 1. Floor alone.
 	p := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 2, unclassified)
@@ -322,10 +323,10 @@ func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
 	}
 
 	// 4. The firing head pre-empts the inspection misroute.
-	leansInspection := TurnClassification{
+	leansInspection := classify.TurnClassification{
 		Classified:         true,
-		InspectionMargin:   TurnInspectionThreshold + 0.01,
-		MemoryActionMargin: TurnMemoryActionThreshold + 0.01,
+		InspectionMargin:   classify.TurnInspectionThreshold + 0.01,
+		MemoryActionMargin: classify.TurnMemoryActionThreshold + 0.01,
 	}
 	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 2, leansInspection)
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {

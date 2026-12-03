@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,13 +20,13 @@ func platformTestPath(parts ...string) string {
 // "inspection". Unit tests have no embedder; TestTurnInspectionCalibrationSoak
 // proves the head makes this call on real prompts. Tests that pass
 // TurnClassification{} instead prove the literal path parse alone suffices.
-var inspectionLeaningTurn = TurnClassification{Classified: true, InspectionMargin: 0.1}
+var inspectionLeaningTurn = classify.TurnClassification{Classified: true, InspectionMargin: 0.1}
 
 // schedulingLeaningTurn stands in for the embedder scheduling head deciding
 // a turn is scheduling work (KOP-428 B2). No word list decides it.
-var schedulingLeaningTurn = TurnClassification{
+var schedulingLeaningTurn = classify.TurnClassification{
 	Classified:           true,
-	SchedulingMargin:     TurnSchedulingThreshold + 0.1,
+	SchedulingMargin:     classify.TurnSchedulingThreshold + 0.1,
 	IntentActionMargin:   0.1,
 	IntentQuestionMargin: -0.1,
 	IntentSocialMargin:   -0.1,
@@ -35,13 +36,13 @@ var schedulingLeaningTurn = TurnClassification{
 // embedder intent heads deciding a turn. Each margin is cos(turn, head) minus the
 // best competitor, so the leaning head is positive and the others negative.
 var (
-	socialLeaningTurn = TurnClassification{
+	socialLeaningTurn = classify.TurnClassification{
 		Classified: true, IntentSocialMargin: 0.1, IntentActionMargin: -0.1, IntentQuestionMargin: -0.1,
 	}
-	questionLeaningTurn = TurnClassification{
+	questionLeaningTurn = classify.TurnClassification{
 		Classified: true, IntentQuestionMargin: 0.1, IntentActionMargin: -0.1, IntentSocialMargin: -0.1,
 	}
-	actionLeaningTurn = TurnClassification{
+	actionLeaningTurn = classify.TurnClassification{
 		Classified: true, IntentActionMargin: 0.1, IntentQuestionMargin: -0.1, IntentSocialMargin: -0.1,
 	}
 )
@@ -80,7 +81,7 @@ func TestResolveInspectionTarget_ExplicitAllowedPath(t *testing.T) {
 			platformTestPath("Users", "operator", "Desktop", "My Vault"),
 			codeRoot,
 		},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 
 	if resolution.ClarificationRequired {
@@ -105,7 +106,7 @@ func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
 			desktopVault,
 			filepath.Join(workspace, "Vault"),
 		},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("path clarification follow-up should resolve without clarification")
@@ -176,7 +177,7 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 			platformTestPath("Users", "operator", "code"),
 			home,
 		},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("tilde home alias should resolve without clarification")
@@ -200,7 +201,7 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 		content,
 		platformTestPath("Users", "operator", ".kopos", "workspace"),
 		[]string{filepath.Join(home, "code")},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("tilde project path should resolve without clarification")
@@ -222,7 +223,7 @@ func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t
 		content,
 		workspace,
 		[]string{codeRoot},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("explicit docs path should resolve without clarification")
@@ -356,7 +357,7 @@ func TestLooksLikeFocusedInspectionTurn_NoLeanNoPathIsNotInspection(t *testing.T
 		if looksLikeFocusedInspectionTurn(content, false) {
 			t.Errorf("forced onto the inspection path without an embedder lean or a path: %q", content)
 		}
-		if got := ResolveInspectionTarget(content, "/ws", nil, TurnClassification{}); got.PromptSummary != "" || got.ClarificationRequired || len(got.ResolvedPaths) > 0 {
+		if got := ResolveInspectionTarget(content, "/ws", nil, classify.TurnClassification{}); got.PromptSummary != "" || got.ClarificationRequired || len(got.ResolvedPaths) > 0 {
 			t.Errorf("ResolveInspectionTarget marked an inspection turn without a lean or a path: %q", content)
 		}
 	}

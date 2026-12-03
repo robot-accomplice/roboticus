@@ -1,4 +1,4 @@
-package pipeline
+package classify
 
 // Intent represents a classified user intent.
 type Intent string

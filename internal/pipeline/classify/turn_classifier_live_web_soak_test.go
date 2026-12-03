@@ -1,6 +1,6 @@
 //go:build soak
 
-package pipeline
+package classify
 
 import (
 	"context"

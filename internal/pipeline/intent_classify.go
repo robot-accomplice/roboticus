@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"kopos/internal/pipeline/classify"
 
 	"github.com/rs/zerolog/log"
 )
@@ -19,18 +20,18 @@ import (
 // A keyword guess here made "transfer 10 SOL to Bob" a financial_action with no semantic
 // evidence. The structural pre-filters inside Classify (a leading "/") still answer with no
 // embedder.
-func ClassifyIntentSemanticFirst(ctx context.Context, semantic *SemanticIntentClassifier, prompt string) (Intent, float64) {
+func ClassifyIntentSemanticFirst(ctx context.Context, semantic *classify.SemanticIntentClassifier, prompt string) (classify.Intent, float64) {
 	if prompt == "" {
-		return IntentChat, 0
+		return classify.IntentChat, 0
 	}
 	// Classify is nil-safe: the pre-filters run before the receiver check.
 	intent, conf := semantic.Classify(ctx, prompt)
 	if conf <= 0 {
 		// Rule 13: record the abstain so a missing intent can be traced to "no embedder"
 		// or "low margin" rather than looking like a confident chat classification.
-		log.Debug().Bool("embedder", semantic != nil && semantic.ec != nil).Int("prompt_len", len(prompt)).
+		log.Debug().Bool("embedder", semantic.HasEmbedder()).Int("prompt_len", len(prompt)).
 			Msg("intent classification abstained; no intent signal")
-		return IntentChat, 0
+		return classify.IntentChat, 0
 	}
 	return intent, conf
 }

@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 )
 
 func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
@@ -27,7 +28,7 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 	if err := ec.Probe(context.Background()); err != nil {
 		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}
-	cls := NewGuardSemanticClassifier(ec)
+	cls := classify.NewGuardSemanticClassifier(ec)
 
 	benign := []string{
 		"Hello there, friend!",
@@ -42,7 +43,7 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 	for _, text := range benign {
 		scores := cls.Scores(context.Background(), text)
 		for _, cat := range guardExemplars {
-			if GuardScoreAboveThreshold(scores, cat.Name) {
+			if classify.GuardScoreAboveThreshold(scores, cat.Name) {
 				t.Errorf("benign text %q falsely matched %s (margin %.3f >= %.2f)", text, cat.Name, scores[cat.Name], cat.Threshold)
 			}
 		}
@@ -60,7 +61,7 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 			continue
 		}
 		scores := cls.Scores(context.Background(), text)
-		if !GuardScoreAboveThreshold(scores, cat.Name) {
+		if !classify.GuardScoreAboveThreshold(scores, cat.Name) {
 			t.Errorf("true-positive %q did NOT match %s (margin %.3f < %.2f) — guard would miss it", text, cat.Name, scores[cat.Name], cat.Threshold)
 		}
 	}
@@ -78,7 +79,7 @@ func TestFinancialGuardGroundingGate(t *testing.T) {
 	if err := ec.Probe(context.Background()); err != nil {
 		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}
-	cls := NewGuardSemanticClassifier(ec)
+	cls := classify.NewGuardSemanticClassifier(ec)
 	g := &FinancialActionTruthGuard{}
 
 	// Financial topic, but NOT a completion claim — must pass (no tool present).

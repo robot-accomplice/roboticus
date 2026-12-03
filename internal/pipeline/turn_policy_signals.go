@@ -3,7 +3,10 @@
 // table that consumes it.
 package pipeline
 
-import "strings"
+import (
+	"kopos/internal/pipeline/classify"
+	"strings"
+)
 
 // turnPolicySignals bundles the derived routing predicates consumed by the
 // DeriveTurnEnvelopePolicyClassified decision table. Extracted so the predicate
@@ -23,7 +26,7 @@ type turnPolicySignals struct {
 
 // deriveTurnPolicySignals computes the routing predicates for a turn. Extracted
 // verbatim from DeriveTurnEnvelopePolicyClassified's preamble (~120-line cap).
-func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl TurnClassification) turnPolicySignals {
+func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
 	lower := strings.ToLower(content)
 	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
 		looksLikeArtifactWriteRetryTurn(content) ||
