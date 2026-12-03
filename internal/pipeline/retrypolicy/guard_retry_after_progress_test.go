@@ -1,4 +1,4 @@
-package pipeline
+package retrypolicy
 
 import (
 	"kopos/internal/pipeline/guards"
@@ -25,7 +25,7 @@ func TestDecideGuardRetryAfterProgress_SuppressesNonSafetyFindingAfterProgress(t
 		Violations:     []string{"some_non_safety_finding"},
 	}
 
-	if decideGuardRetryAfterProgress(result, ctx).Allow {
+	if DecideGuardRetryAfterProgress(result, ctx).Allow {
 		t.Fatal("a non-safety guard finding after tool progress should stay suppressed")
 	}
 }
@@ -47,7 +47,7 @@ func TestDecideGuardRetryAfterProgress_NeverSuppressesHardSafetyFinding(t *testi
 			RetryReason:    "claimed a financial action without tool evidence",
 			Violations:     []string{name},
 		}
-		if !decideGuardRetryAfterProgress(result, ctx).Allow {
+		if !DecideGuardRetryAfterProgress(result, ctx).Allow {
 			t.Fatalf("%s must remain blocking after progress", name)
 		}
 	}

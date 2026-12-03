@@ -6,6 +6,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -248,7 +249,7 @@ func guardDecisionInputs(session *Session, gc *guards.GuardContext) map[string]a
 		for _, tr := range gc.ToolResults {
 			names = append(names, tr.ToolName)
 		}
-		progress := executionProgressFromGuardContext(gc)
+		progress := retrypolicy.ExecutionProgressFromGuardContext(gc)
 		out["tool_results_seen"] = len(gc.ToolResults)
 		out["tool_names_seen"] = names
 		out["successful_tool_results"] = progress.SuccessfulToolResults

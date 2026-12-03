@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from post_success_retry_policy.go (~500-line cap).
-package pipeline
+package retrypolicy
 
 import (
 	"fmt"
@@ -21,11 +21,11 @@ func contentIsNonAnswer(content string) bool {
 	return turntext.ContainsAnyMarker(strings.ToLower(trimmed), investigateLaterMetaProseMarkers)
 }
 
-func projectWebReadResultFromToolEvidence(result guards.ApplyResult, ctx *guards.GuardContext) (string, bool) {
+func ProjectWebReadResultFromToolEvidence(result guards.ApplyResult, ctx *guards.GuardContext) (string, bool) {
 	if !result.RetryRequested || ctx == nil {
 		return "", false
 	}
-	if requestedActionClass(ctx) != agenttools.OperationWebRead {
+	if RequestedActionClass(ctx) != agenttools.OperationWebRead {
 		return "", false
 	}
 	if !webReadRetryReasonRecoverableFromEvidence(result.RetryReason) {

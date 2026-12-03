@@ -1,7 +1,7 @@
 // Code organization: regression tests for the v1.2.0 answer-fidelity audit
 // (2026-06-17). The class: the framework must not discard, corrupt, or degrade a
 // correct model answer. Each test locks one audit fix.
-package pipeline
+package retrypolicy
 
 import (
 	"strings"

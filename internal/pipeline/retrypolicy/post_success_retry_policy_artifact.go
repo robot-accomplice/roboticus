@@ -1,13 +1,14 @@
 // Code organization: part of package pipeline, split from post_success_retry_policy.go (~500-line cap).
-package pipeline
+package retrypolicy
 
 import (
 	"fmt"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 )
 
-func recoveredOutcomeForTerminalInferenceError(ctx *guards.GuardContext) (string, bool) {
+func RecoveredOutcomeForTerminalInferenceError(ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false
 	}
@@ -64,11 +65,11 @@ func parseCronCreateEvidence(output string) (cronCreateEvidence, bool) {
 	return evidence, true
 }
 
-func projectReplyOnlyLiteralResult(content string, ctx *guards.GuardContext) (string, bool) {
+func ProjectReplyOnlyLiteralResult(content string, ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false
 	}
-	literal := replyOnlyLiteralCased(ctx.UserPrompt)
+	literal := ReplyOnlyLiteralCased(ctx.UserPrompt)
 	if literal == "" {
 		return "", false
 	}
@@ -82,11 +83,11 @@ func projectReplyOnlyLiteralResult(content string, ctx *guards.GuardContext) (st
 	return literal, true
 }
 
-func replyOnlyLiteralCased(prompt string) string {
-	if promptDirectiveIsUntrusted(prompt, replyOnlyLiteralRe) {
+func ReplyOnlyLiteralCased(prompt string) string {
+	if turntext.PromptDirectiveIsUntrusted(prompt, turntext.ReplyOnlyLiteralRe) {
 		return ""
 	}
-	matches := replyOnlyLiteralRe.FindStringSubmatch(prompt)
+	matches := turntext.ReplyOnlyLiteralRe.FindStringSubmatch(prompt)
 	if len(matches) < 2 {
 		return ""
 	}

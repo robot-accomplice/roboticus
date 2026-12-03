@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
 	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
@@ -182,7 +183,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		p.storeTurnDiagnostics(ctx, dr)
 	}
 	if dr != nil && guardRun.RetrySuppressed {
-		progress := executionProgressFromGuardContext(p.buildGuardContext(session))
+		progress := retrypolicy.ExecutionProgressFromGuardContext(p.buildGuardContext(session))
 		dr.RecordEvent("guard_retry_suppressed", "ok",
 			"guard retry suppressed after substantive execution progress",
 			"The initial answer had already made real tool-backed progress, so the system recorded the guard concern without reusing the route again.",
@@ -258,7 +259,7 @@ func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *Guard
 // the recovered result/turns/guardRetried/finalGuardResult on the recovery
 // path. Extracted verbatim from runStandardInferenceWithTrace (~120-line cap).
 func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *TurnDiagnosticsRecorder) (string, int, bool, guards.ApplyResult, error, bool) {
-	if recovered, ok := recoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
+	if recovered, ok := retrypolicy.RecoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
 		guardRun.Content = recovered
 		if dr != nil {
 			dr.RecordEvent("terminal_inference_error_recovered_outcome", "ok",
@@ -312,13 +313,13 @@ func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session 
 			"strict output contract satisfied from tool evidence",
 			"The model returned a non-conforming count answer after current-turn inspection. The runtime emitted the bare aggregate from typed tool evidence instead of leaking raw tool output.")
 	}
-	if projected, ok := projectReplyOnlyLiteralResult(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
+	if projected, ok := retrypolicy.ProjectReplyOnlyLiteralResult(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_contract",
 			"reply-only literal contract satisfied deterministically",
 			"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.")
 	}
-	if projected, ok := projectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
+	if projected, ok := retrypolicy.ProjectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_scheduler_evidence",
 			"scheduler inventory answer satisfied from observed cron evidence",

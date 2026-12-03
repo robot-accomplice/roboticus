@@ -1,4 +1,4 @@
-package pipeline
+package retrypolicy
 
 import (
 	"kopos/internal/pipeline/guards"
@@ -23,7 +23,7 @@ func TestProjectSchedulerInventory_AugmentsSubstantiveAnswer(t *testing.T) {
 	// A correct verdict that does NOT name the jobs, so the brittle name match misses.
 	modelAnswer := "Your two scheduled jobs run completely different task payloads, so they are not redundant. Keep both."
 
-	projected, ok := projectSchedulerInventoryResultFromEvidence(modelAnswer, ctx)
+	projected, ok := ProjectSchedulerInventoryResultFromEvidence(modelAnswer, ctx)
 	if !ok {
 		t.Fatal("expected scheduler projection to fire (answer omits literal job names)")
 	}
@@ -45,7 +45,7 @@ func TestProjectSchedulerInventory_ReplacesNonAnswer(t *testing.T) {
 			Output:   `[{"name":"Morning Digest","schedule":"0 6 * * *","task":"send digest"}]`,
 		}},
 	}
-	projected, ok := projectSchedulerInventoryResultFromEvidence("Let me check the cron jobs and compare them.", ctx)
+	projected, ok := ProjectSchedulerInventoryResultFromEvidence("Let me check the cron jobs and compare them.", ctx)
 	if !ok {
 		t.Fatal("expected projection to fire for a meta-prose non-answer")
 	}

@@ -29,10 +29,18 @@ growing back.
 | `pipeline/tasksynth` | Task synthesis: `TaskSynthesis`, `SynthesizeTaskState`, the planned-action names, the retrieval decision and `DecideRetrievalStrategy`. The 3 `task_synthesis*.go` files moved whole, less the action gate. | No field change. It removes `TaskSynthesis`, which `turnpolicy` and the later clusters read. |
 | `pipeline/perception` | The perception artifact of a turn: `PerceptionArtifact`, `SourceOfTruth`, `BuildPerception` and `BuildPerceptionClassified`. `perception.go` moved whole. `verificationRequiresFreshness` moved out of `text_predicates.go`. | No field change. It removes `PerceptionArtifact`, which `turnpolicy` reads. |
 | `pipeline/turnpolicy` | The turn envelope policy: `TurnEnvelopePolicy`, `DeriveTurnEnvelopePolicy`, `DeriveTurnEnvelopePolicyClassified`, the tool profiles, the turn weights and `DefaultTokenBudget`. The 5 `turn_policy*.go` production files moved whole, less `turn_policy_filter.go`. | No field change. It removes the policy type that `pipelineContext` holds and the later clusters read. |
+| `pipeline/retrypolicy` | The post-success retry policy: `ExecutionProgress`, `RetryDisposition`, `DecideGuardRetryAfterProgress`, `GuardExhaustionMustFailClosed`, the outcome recovery and the projections of web-read, scheduler and reply-only-literal evidence. The 6 `post_success_retry_policy*.go` files moved whole. `RequestedActionClass`, `RequestedActionClasses` and 5 retry-only predicates moved out of `text_predicates.go`. `FormatWebEvidenceAttribution` and its prefix moved out of `projection_passthrough_guard.go`. | No field change. It removes the retry decision that the guard-retry loop and the inference stage call. |
 
 `turn_policy_filter.go` stays in `pipeline`. It applies the policy to the tool surface through the
 pipeline tool pruner, so `applyToolPolicy` and `applyPersonaToolPolicy` are now functions in that
 file, not methods on `TurnEnvelopePolicy`. `AlwaysIncluder` stays there too.
+
+`retry_cost_ceiling.go` stays in `pipeline`. It declares a method on `TurnDiagnosticsRecorder`
+and takes that recorder as a parameter, and the `turndiag` cluster owns that type. It moves with
+`turndiag`. The retry policy shares 3 quoting helpers (`PromptDirectiveIsUntrusted`,
+`OffsetInQuotedSpan` and `ReplyOnlyLiteralRe`) with the output-contract code in `pipeline`, and 2
+HTML helpers (`ContainsHTMLMarkup` and `StripHTML`) with the direct stages. These 5 helpers moved
+to `turntext`, so that both packages call one copy.
 
 `guard_retry.go` and `guard_retry_instructions.go` stay in `pipeline`. They drive inference again
 after a guard asks for a retry, so they are stage code. `guard_contract.go` also stays, because
@@ -51,12 +59,11 @@ The table gives the candidates in the planned order. The two count columns show 
 
 | Order | Package | Files | Lines | `*Pipeline` methods | `pipelineContext` refs |
 |-------|---------|-------|-------|---------------------|------------------------|
-| 1 | `pipeline/retrypolicy` | `post_success_retry_policy*.go`, `retry_cost_ceiling.go` | 962 | 0 | 0 |
-| 2 | `pipeline/trace` | `trace*.go` | 523 | 0 | 0 |
-| 3 | `pipeline/botcmd` | `bot_commands*.go` | 736 | 0 | 0 |
-| 4 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go` | 1,705 | 3 | 0 |
-| 5 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
-| 6 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
+| 1 | `pipeline/trace` | `trace*.go` | 523 | 0 | 0 |
+| 2 | `pipeline/botcmd` | `bot_commands*.go` | 736 | 0 | 0 |
+| 3 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go`, `retry_cost_ceiling.go` | 1,806 | 3 | 0 |
+| 4 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
+| 5 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
 
 Zero on both counts does not make a cluster a leaf. The first plan put `turnpolicy` first because
 both counts are zero. A trial move showed that `turnpolicy` calls more than 20 predicates and
