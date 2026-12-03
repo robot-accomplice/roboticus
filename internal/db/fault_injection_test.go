@@ -141,11 +141,5 @@ func TestDBFault_ConcurrentReads(t *testing.T) {
 // tempStore creates a test-only store (internal to this package).
 func faultTempStore(t *testing.T) *Store {
 	t.Helper()
-	dir := t.TempDir()
-	store, err := Open(dir + "/test.db")
-	if err != nil {
-		t.Fatalf("open test store: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
+	return openTestStore(t)
 }

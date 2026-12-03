@@ -7,12 +7,7 @@ import (
 
 func testTempStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := Open(":memory:")
-	if err != nil {
-		t.Fatalf("testTempStore: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
+	return openTestStore(t)
 }
 
 // seedTurnForTrace creates the parent session+turn rows needed for FK constraints.

@@ -13,14 +13,7 @@ import (
 
 func testStore(t *testing.T) *Store {
 	t.Helper()
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "test.db")
-	store, err := Open(dbPath)
-	if err != nil {
-		t.Fatalf("failed to open test store: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
+	return openTestStore(t)
 }
 
 func TestOpenAndClose(t *testing.T) {

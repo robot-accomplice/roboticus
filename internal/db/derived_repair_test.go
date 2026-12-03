@@ -305,11 +305,5 @@ func mustExecDB(t *testing.T, store *Store, query string, args ...any) {
 
 func tempDerivedRepairStore(t *testing.T) *Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "state.db")
-	store, err := Open(path)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
+	return openTestStore(t)
 }

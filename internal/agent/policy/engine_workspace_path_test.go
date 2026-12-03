@@ -49,8 +49,11 @@ func TestPathProtection_AllowsAbsolutePathInsideWorkspace(t *testing.T) {
 // The workspace grant must not widen confinement: a sibling of the workspace, and a path
 // that only shares its prefix, stay denied.
 func TestPathProtection_WorkspaceGrantDoesNotLeak(t *testing.T) {
-	parent := t.TempDir()
-	ws := filepath.Join(parent, "ws")
+	// Not t.TempDir(): on Linux it is under /tmp, which workspace_only mode always allows, so
+	// a sibling there is allowed by the /tmp rule and the test proves nothing about the grant.
+	// The rule only compares strings, so the root need not exist.
+	parent := "/kopos-policy-test"
+	ws := parent + "/ws"
 	engine := NewEngine(Config{WorkspaceOnly: true, Workspace: ws})
 	var rule *pathProtectionRule
 	for _, r := range engine.rules {
@@ -58,7 +61,7 @@ func TestPathProtection_WorkspaceGrantDoesNotLeak(t *testing.T) {
 			rule = pr
 		}
 	}
-	for _, p := range []string{filepath.Join(parent, "other", "x.go"), ws + "-evil/x.go", "/Users/someone/secret.txt"} {
+	for _, p := range []string{parent + "/other/x.go", ws + "-evil/x.go", "/Users/someone/secret.txt"} {
 		args, _ := json.Marshal(map[string]string{"path": p})
 		if got := rule.Evaluate(&ToolCallRequest{ToolName: "write_file", Arguments: string(args)}, nil); got.Allowed {
 			t.Errorf("%q outside the workspace was allowed", p)

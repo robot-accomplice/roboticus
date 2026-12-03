@@ -86,9 +86,11 @@ func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
 // waiting to be reintroduced. Anchoring with a leading "/" before Clean means
 // leading ".." segments are discarded (climb above root is a no-op) rather than
 // surviving as a ".." basename, so filepath.Base then yields a contained name for
-// every input; an empty/traversal-only path collapses to "/" (rejected on write).
+// every input; an empty/traversal-only path collapses to the separator (rejected on write).
+// Leading separators are trimmed first: on Windows "//host/share" is a UNC volume, so an
+// input that already starts with "/" would gain a second one and Base would return `\`.
 func SafeArtifactBasename(file string) string {
-	return filepath.Base(filepath.Clean("/" + file))
+	return filepath.Base(filepath.Clean("/" + strings.TrimLeft(file, `/\`)))
 }
 
 // ProvisionGGUF ensures destPath holds the exact pinned GGUF, downloading it

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -139,6 +140,11 @@ func (e *orphaningExecutor) RunLoop(ctx context.Context, _ *Session) (string, in
 // it has waited on it -- so the turn-context binding is pinned separately, by
 // TestRun_ReapsASubprocessStillRunningWhenTheTurnEnds.
 func TestRun_ReapsAGrandchildATooLeftBehind(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// proc.InGroup is a no-op on Windows and proc.KillGroup kills only the direct child
+		// (internal/proc/group.go), so a grandchild whose parent has exited is not reaped there.
+		t.Skip("Windows does not reap a grandchild after its parent exits; see proc.InGroup")
+	}
 	store := testutil.TempStore(t)
 	ex := &orphaningExecutor{}
 	p := New(PipelineDeps{Store: store, Executor: ex})
