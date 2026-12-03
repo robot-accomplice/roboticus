@@ -21,7 +21,7 @@ import (
 
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("authority_resolution")
-	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, p.securityClaimCfg)
+	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, p.settings.SecurityClaim)
 	// Cron creator cap: a cron run can never exceed the authority of whoever created or last
 	// changed the job. Applied to the RESOLVED claim, whatever path produced it, for the same
 	// reason the caution cap below is: a cap applied inside one resolution branch is bypassed
@@ -36,7 +36,7 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	// authority + RiskCaution tools on injection-suspicious input while the config path was
 	// downgraded to External — privilege escalation in the wrong direction.
 	if pc.threatCaution {
-		if capped, changed := applyThreatCautionCeiling(pc.secClaim.Authority, p.securityClaimCfg.ThreatCautionCeiling); changed {
+		if capped, changed := applyThreatCautionCeiling(pc.secClaim.Authority, p.settings.SecurityClaim.ThreatCautionCeiling); changed {
 			pc.secClaim.Authority = capped
 			pc.secClaim.ThreatDowngraded = true
 			log.Warn().Str("session", pc.session.ID).Str("ceiling", capped.String()).Msg("authority reduced due to injection caution")

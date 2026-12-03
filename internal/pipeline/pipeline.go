@@ -15,11 +15,13 @@ import (
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/grounding"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/inflight"
 	"kopos/internal/pipeline/pathroots"
 	"kopos/internal/pipeline/sessionlock"
 	"kopos/internal/pipeline/slowpath"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/pipeline/turnsettings"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
@@ -194,39 +196,27 @@ type Pipeline struct {
 	// fail: it called the fold helper directly, so the ordering inside turndiag.Sink.Flush
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
 	// same reason the original KOP-191 (#439) defects were only catchable at the database.
-	balanceProbe  func(context.Context, string) *bool
-	injection     InjectionChecker
-	retriever     MemoryRetriever
-	skills        SkillMatcher
-	executor      ToolExecutor
-	ingestor      Ingestor
-	refiner       NicknameRefiner
-	streamer      StreamPreparer
-	pruner        ToolPruner
-	guards        guards.Source
-	bgWorker      *core.BackgroundWorker
-	dedup         *DedupTracker
-	tasks         *TaskTracker
-	turnCanceller *TurnCanceller
-	botCmds       *botcmd.BotCommandHandler
-	classifiers   classify.Set
-	errBus        *errbus.ErrorBus
-	dashboard     DashboardNotifier
-	slowPath      *slowpath.Informer
-	// toolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
-	// session replays as work already done (0 = auto, negative disables).
-	toolWorkLedgerEntries int
-	grounding             grounding.Seams
-	delegationDisabled    bool
-	roots                 pathroots.Roots // filesystem roots: workspace, current root, allowed paths, Obsidian vault
-	checkpointPolicy      CheckpointPolicy
-	// securityClaimCfg holds the config-derived authority levels
-	// (security.allowlist_authority / trusted_authority / api_authority) used by
-	// the claim resolver. Built once from core.Config at construction so the
-	// operator's authority knobs actually govern runtime claim resolution instead
-	// of the hardcoded defaults.
-	securityClaimCfg core.ClaimSecurityConfig
-	sessionLocks     sessionlock.Locks
+	balanceProbe func(context.Context, string) *bool
+	injection    InjectionChecker
+	retriever    MemoryRetriever
+	skills       SkillMatcher
+	executor     ToolExecutor
+	ingestor     Ingestor
+	refiner      NicknameRefiner
+	streamer     StreamPreparer
+	pruner       ToolPruner
+	guards       guards.Source
+	bgWorker     *core.BackgroundWorker
+	inflight     inflight.Trackers // dedup fingerprints, task states and turn cancels
+	botCmds      *botcmd.BotCommandHandler
+	classifiers  classify.Set
+	errBus       *errbus.ErrorBus
+	dashboard    DashboardNotifier
+	slowPath     *slowpath.Informer
+	grounding    grounding.Seams
+	roots        pathroots.Roots       // filesystem roots: workspace, current root, allowed paths, Obsidian vault
+	settings     turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
+	sessionLocks sessionlock.Locks
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
@@ -276,13 +266,7 @@ type PipelineDeps struct {
 
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
-	CheckpointPolicy *CheckpointPolicy
-}
-
-// CheckpointPolicy controls periodic context checkpoint behavior.
-type CheckpointPolicy struct {
-	Enabled       bool
-	IntervalTurns int
+	CheckpointPolicy *turnsettings.CheckpointPolicy
 }
 
 // New creates the unified pipeline.
@@ -291,7 +275,7 @@ func New(deps PipelineDeps) *Pipeline {
 	if bgw == nil {
 		bgw = core.NewBackgroundWorker(16)
 	}
-	cp := CheckpointPolicy{
+	cp := turnsettings.CheckpointPolicy{
 		Enabled:       true,
 		IntervalTurns: checkpointIntervalTurns,
 	}
@@ -318,49 +302,49 @@ func New(deps PipelineDeps) *Pipeline {
 	// n-gram fallback) instead of hiding a silently-degraded embedder.
 	botCmds.SetEmbeddings(deps.Embeddings)
 	return &Pipeline{
-		store:                 deps.Store,
-		llmSvc:                deps.LLM,
-		balanceProbe:          balanceProbeFor(deps.LLM),
-		injection:             deps.Injection,
-		retriever:             deps.Retriever,
-		skills:                deps.Skills,
-		executor:              deps.Executor,
-		ingestor:              deps.Ingestor,
-		refiner:               deps.Refiner,
-		streamer:              deps.Streamer,
-		pruner:                deps.Pruner,
-		guards:                guards.NewSource(deps.Guards),
-		bgWorker:              bgw,
-		dedup:                 NewDedupTracker(defaultDedupTTL),
-		tasks:                 NewTaskTracker(),
-		turnCanceller:         NewTurnCanceller(),
-		classifiers:           classify.NewSet(deps.Embeddings),
-		errBus:                deps.ErrBus,
-		dashboard:             deps.Dashboard,
-		slowPath:              slowpath.NewInformer(deps.SlowPathNotifier),
-		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
+		store:        deps.Store,
+		llmSvc:       deps.LLM,
+		balanceProbe: balanceProbeFor(deps.LLM),
+		injection:    deps.Injection,
+		retriever:    deps.Retriever,
+		skills:       deps.Skills,
+		executor:     deps.Executor,
+		ingestor:     deps.Ingestor,
+		refiner:      deps.Refiner,
+		streamer:     deps.Streamer,
+		pruner:       deps.Pruner,
+		guards:       guards.NewSource(deps.Guards),
+		bgWorker:     bgw,
+		inflight:     inflight.NewTrackers(),
+		classifiers:  classify.NewSet(deps.Embeddings),
+		errBus:       deps.ErrBus,
+		dashboard:    deps.Dashboard,
+		slowPath:     slowpath.NewInformer(deps.SlowPathNotifier),
 		grounding: grounding.Seams{
 			ConfiguredAccess: deps.Access,
 			ProductKnowledge: deps.ProductKnowledge,
 		},
-		botCmds:            botCmds,
-		delegationDisabled: deps.DelegationDisabled,
+		botCmds: botCmds,
 		roots: pathroots.Roots{
 			Workspace:     deps.Workspace,
 			CurrentRoot:   currentRoot,
 			AllowedPaths:  deps.AllowedPaths,
 			ObsidianVault: deps.ObsidianVault,
 		},
-		checkpointPolicy: cp,
-		securityClaimCfg: secClaimCfg,
+		settings: turnsettings.Settings{
+			ToolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
+			DelegationDisabled:    deps.DelegationDisabled,
+			Checkpoint:            cp,
+			SecurityClaim:         secClaimCfg,
+		},
 	}
 }
 
 // TurnCanceller exposes the run-cancellation registry so a co-located surface (the listen session's
 // barge-in) can cancel a turn this pipeline has in flight by its id. It is the SAME registry Run
 // registers into, so a Cancel here stops the exact context that turn runs under.
-func (p *Pipeline) TurnCanceller() *TurnCanceller {
-	return p.turnCanceller
+func (p *Pipeline) TurnCanceller() *inflight.TurnCanceller {
+	return p.inflight.Canceller
 }
 
 func (p *Pipeline) guardsForPreset(preset guards.GuardSetPreset) *guards.GuardChain {

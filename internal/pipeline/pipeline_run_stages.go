@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/inflight"
 )
 
 // ── Stage 1: Input validation ──────────────────────────────────────────
@@ -134,11 +135,11 @@ func (p *Pipeline) stageInjectionDefense(_ context.Context, pc *pipelineContext)
 // The caller (Run) is responsible for deferring dedup.Release via pc.dedupFP.
 
 func (p *Pipeline) stageDedup(_ context.Context, pc *pipelineContext) error {
-	if pc.cfg.DedupTracking && p.dedup != nil {
+	if pc.cfg.DedupTracking && p.inflight.Dedup != nil {
 		pc.tr.BeginSpan("dedup_check")
-		pc.dedupFP = Fingerprint(pc.input.Content, pc.input.AgentID, pc.input.SessionID)
+		pc.dedupFP = inflight.Fingerprint(pc.input.Content, pc.input.AgentID, pc.input.SessionID)
 		pc.tr.Annotate("fingerprint", pc.dedupFP)
-		if !p.dedup.CheckAndTrack(pc.dedupFP) {
+		if !p.inflight.Dedup.CheckAndTrack(pc.dedupFP) {
 			pc.tr.Annotate("duplicate", true)
 			pc.tr.EndSpan("rejected")
 			return core.NewError(core.ErrDuplicate, "duplicate request already in flight")
@@ -148,7 +149,7 @@ func (p *Pipeline) stageDedup(_ context.Context, pc *pipelineContext) error {
 
 	// Create task for lifecycle tracking.
 	pc.taskID = db.NewID()
-	p.tasks.Create(pc.taskID, pc.input.SessionID, pc.input.Content)
+	p.inflight.Tasks.Create(pc.taskID, pc.input.SessionID, pc.input.Content)
 	return nil
 }
 

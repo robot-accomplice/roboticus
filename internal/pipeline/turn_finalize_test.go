@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/inflight"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
@@ -36,11 +37,11 @@ func TestFinalizeTurn_CancelledTurnStillPersistsItsRecord(t *testing.T) {
 
 	p.finalizeTurn(ctx, pc, ctx.Err())
 
-	task := p.tasks.Get(pc.taskID)
+	task := p.inflight.Tasks.Get(pc.taskID)
 	if task == nil {
 		t.Fatal("the task must still be tracked")
 	}
-	if task.State != TaskInterrupted {
+	if task.State != inflight.TaskInterrupted {
 		t.Errorf("task state = %v, want TaskInterrupted", task.State)
 	}
 	if !tracePersisted(t, p, pc.turnID) {
@@ -70,11 +71,11 @@ func TestFinalizeTurn_SuspendedTurnIsNotFinalized(t *testing.T) {
 
 	p.finalizeTurn(context.Background(), pc, suspended)
 
-	task := p.tasks.Get(pc.taskID)
+	task := p.inflight.Tasks.Get(pc.taskID)
 	if task == nil {
 		t.Fatal("the task must still be tracked")
 	}
-	if task.State != TaskRunning {
+	if task.State != inflight.TaskRunning {
 		t.Errorf("task state = %v, want TaskRunning: a parked turn has not ended, so its task must not be moved to a terminal state",
 			task.State)
 	}
@@ -94,11 +95,11 @@ func TestFinalizeTurn_SuccessfulTurnCompletesItsTask(t *testing.T) {
 
 	p.finalizeTurn(context.Background(), pc, nil)
 
-	task := p.tasks.Get(pc.taskID)
+	task := p.inflight.Tasks.Get(pc.taskID)
 	if task == nil {
 		t.Fatal("the task must still be tracked")
 	}
-	if task.State != TaskCompleted {
+	if task.State != inflight.TaskCompleted {
 		t.Errorf("task state = %v, want TaskCompleted", task.State)
 	}
 	if interruptionRecorded(t, p, pc.turnID) {
@@ -111,11 +112,11 @@ func TestFinalizeTurn_FailedTurnFailsItsTask(t *testing.T) {
 
 	p.finalizeTurn(context.Background(), pc, errFinalizeFixture)
 
-	task := p.tasks.Get(pc.taskID)
+	task := p.inflight.Tasks.Get(pc.taskID)
 	if task == nil {
 		t.Fatal("the task must still be tracked")
 	}
-	if task.State != TaskFailed {
+	if task.State != inflight.TaskFailed {
 		t.Errorf("task state = %v, want TaskFailed: a failure is the task's own, not an interruption",
 			task.State)
 	}
@@ -199,7 +200,7 @@ func TestEndTurnTask_EndsTaskExactlyOncePerTurn(t *testing.T) {
 
 	// The success stage (completeDirectTurn / stagePostInference) moves the task terminally.
 	p.endTurnTask(pc, nil)
-	if task := p.tasks.Get(pc.taskID); task == nil || task.State != TaskCompleted {
+	if task := p.inflight.Tasks.Get(pc.taskID); task == nil || task.State != inflight.TaskCompleted {
 		t.Fatalf("a success stage must complete its task; got %v", task)
 	}
 
@@ -207,7 +208,7 @@ func TestEndTurnTask_EndsTaskExactlyOncePerTurn(t *testing.T) {
 	// the discriminator: a missing guard re-transitions the already-completed task and the flip is
 	// observable in state, not just in a timestamp a unit test cannot see move without sleeping.
 	p.endTurnTask(pc, context.Canceled)
-	if task := p.tasks.Get(pc.taskID); task.State != TaskCompleted {
+	if task := p.inflight.Tasks.Get(pc.taskID); task.State != inflight.TaskCompleted {
 		t.Errorf("task state = %v, want TaskCompleted: once a turn's task has ended, the deferred finalizeTurn must not end it a second time", task.State)
 	}
 }
@@ -225,8 +226,8 @@ func TestFinalizeTurn_SuccessThenDeferredFinalizeEndsTaskOnce(t *testing.T) {
 	// Run's deferred finalizeTurn then runs on the nil (success) err.
 	p.finalizeTurn(context.Background(), pc, nil)
 
-	task := p.tasks.Get(pc.taskID)
-	if task == nil || task.State != TaskCompleted {
+	task := p.inflight.Tasks.Get(pc.taskID)
+	if task == nil || task.State != inflight.TaskCompleted {
 		t.Fatalf("a successful turn's task must stay Completed after the deferred finalize; got %v", task)
 	}
 	if interruptionRecorded(t, p, pc.turnID) {
@@ -364,8 +365,8 @@ func TestRun_PanickingStageIsRecordedAsFailedNotCompleted(t *testing.T) {
 	}
 
 	// Exactly one task was created inside Run; read it directly from the tracker (same-package test).
-	var got *Task
-	for _, tsk := range p.tasks.tasks {
+	var got *inflight.Task
+	for _, tsk := range p.inflight.Tasks.All() {
 		got = tsk
 	}
 	if got == nil {
@@ -374,7 +375,7 @@ func TestRun_PanickingStageIsRecordedAsFailedNotCompleted(t *testing.T) {
 	// Feeding finalizeTurn a nil err (no recover) completes the task; feeding it a
 	// context.Canceled-shaped error interrupts it. Only a synthesized non-interruption failure
 	// leaves it FAILED. Either mutation -> RED.
-	if got.State != TaskFailed {
+	if got.State != inflight.TaskFailed {
 		t.Errorf("task state = %v, want TaskFailed: a panic is the turn's own crash, not a clean completion and not a cancellation", got.State)
 	}
 	// A panic classified as an interruption would leave a turn_interruptions row. Synthesizing a
@@ -393,9 +394,9 @@ func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 	turnID := db.NewID()
 	taskID := db.NewID()
 
-	p := &Pipeline{store: store, tasks: NewTaskTracker()}
-	p.tasks.Create(taskID, sess.ID, "finalize fixture turn")
-	p.tasks.Start(taskID, turnID)
+	p := &Pipeline{store: store, inflight: inflight.Trackers{Tasks: inflight.NewTaskTracker()}}
+	p.inflight.Tasks.Create(taskID, sess.ID, "finalize fixture turn")
+	p.inflight.Tasks.Start(taskID, turnID)
 
 	pc := &pipelineContext{
 		cfg:       Config{ChannelLabel: "test"},
@@ -423,8 +424,8 @@ func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 func TestFinalizeTurn_PreTurnAbortWritesNoJunkRows(t *testing.T) {
 	store := testutil.TempStore(t)
 	taskID := db.NewID()
-	p := &Pipeline{store: store, tasks: NewTaskTracker()}
-	p.tasks.Create(taskID, "sess-preturn", "pre-turn abort")
+	p := &Pipeline{store: store, inflight: inflight.Trackers{Tasks: inflight.NewTaskTracker()}}
+	p.inflight.Tasks.Create(taskID, "sess-preturn", "pre-turn abort")
 
 	// No turnID and no session: the turn was never created. taskID is set because dedup (stage 3)
 	// runs before turn creation (stage 6).
@@ -446,8 +447,8 @@ func TestFinalizeTurn_PreTurnAbortWritesNoJunkRows(t *testing.T) {
 		t.Errorf("turn_interruptions rows = %d, want 0: an empty-turn_id interruption row is junk that violates one-row-per-interrupted-turn", n)
 	}
 	// The task, unlike the turn, does exist and must still reach a terminal state.
-	task := p.tasks.Get(taskID)
-	if task == nil || task.State != TaskInterrupted {
+	task := p.inflight.Tasks.Get(taskID)
+	if task == nil || task.State != inflight.TaskInterrupted {
 		t.Errorf("task state = %v, want TaskInterrupted: a task created before the abort must still be closed", task)
 	}
 }
@@ -540,7 +541,7 @@ func TestFinalizeTurn_TraceWriteFailureKeepsTheOtherRecords(t *testing.T) {
 	if !interruptionRecorded(t, p, pc.turnID) {
 		t.Error("interruption record lost with the trace: the finalize writes must stay independent")
 	}
-	if task := p.tasks.Get(pc.taskID); task == nil || task.State != TaskInterrupted {
+	if task := p.inflight.Tasks.Get(pc.taskID); task == nil || task.State != inflight.TaskInterrupted {
 		t.Errorf("task = %+v, want TaskInterrupted after a trace write failure", task)
 	}
 }

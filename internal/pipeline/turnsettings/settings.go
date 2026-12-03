@@ -1,0 +1,28 @@
+// Package turnsettings holds the operator settings that a pipeline applies to each turn. The
+// pipeline builds one Settings value at construction from its deps and does not change it later.
+package turnsettings
+
+import "kopos/internal/core"
+
+// CheckpointPolicy controls periodic context checkpoint behavior.
+type CheckpointPolicy struct {
+	Enabled       bool
+	IntervalTurns int
+}
+
+// Settings is the set of per-turn operator settings for one pipeline.
+type Settings struct {
+	// ToolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
+	// session replays as work already done (0 = auto, negative disables).
+	ToolWorkLedgerEntries int
+	// DelegationDisabled stops the dispatch of delegated subagent work. Unset means enabled.
+	DelegationDisabled bool
+	// Checkpoint is the periodic context checkpoint policy.
+	Checkpoint CheckpointPolicy
+	// SecurityClaim holds the config-derived authority levels
+	// (security.allowlist_authority / trusted_authority / api_authority) used by
+	// the claim resolver. Built once from core.Config at construction so the
+	// operator's authority knobs actually govern runtime claim resolution instead
+	// of the hardcoded defaults.
+	SecurityClaim core.ClaimSecurityConfig
+}

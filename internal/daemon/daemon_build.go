@@ -23,6 +23,7 @@ import (
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turnsettings"
 )
 
 // ── Phase 8: Channel adapters ───────────────────────────────────────────────
@@ -338,7 +339,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		AllowedPaths:     b.cfg.Security.AllowedPaths,
 		ObsidianVault:    b.cfg.Obsidian.VaultPath,
 		SecurityClaimCfg: core.ClaimSecurityConfigFromConfig(b.cfg),
-		CheckpointPolicy: &pipeline.CheckpointPolicy{
+		CheckpointPolicy: &turnsettings.CheckpointPolicy{
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},

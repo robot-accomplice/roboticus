@@ -20,6 +20,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turnsettings"
 )
 
 // LocalPipelineRuntime is the local, non-HTTP runtime used by CLI commands that
@@ -423,7 +424,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		Workspace:     p.modelWorkspace,
 		AllowedPaths:  cfg.Security.AllowedPaths,
 		ObsidianVault: cfg.Obsidian.VaultPath,
-		CheckpointPolicy: &pipeline.CheckpointPolicy{
+		CheckpointPolicy: &turnsettings.CheckpointPolicy{
 			Enabled:       cfg.Context.CheckpointEnabled,
 			IntervalTurns: cfg.Context.CheckpointIntervalTurns,
 		},

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/inflight"
 	"kopos/internal/pipeline/trace"
 	"kopos/testutil"
 )
@@ -248,8 +249,8 @@ func TestFitness_DedupRejectsDuplicateInFlight(t *testing.T) {
 	input := Input{Content: "dedup fitness test", AgentID: "default"}
 
 	// Pre-track the fingerprint to simulate in-flight.
-	fp := Fingerprint(input.Content, input.AgentID, input.SessionID)
-	pipe.dedup.CheckAndTrack(fp)
+	fp := inflight.Fingerprint(input.Content, input.AgentID, input.SessionID)
+	pipe.inflight.Dedup.CheckAndTrack(fp)
 
 	// Second run should be rejected.
 	_, err := RunPipeline(context.Background(), pipe, cfg, input)
@@ -261,7 +262,7 @@ func TestFitness_DedupRejectsDuplicateInFlight(t *testing.T) {
 	}
 
 	// Release and try again — should succeed.
-	pipe.dedup.Release(fp)
+	pipe.inflight.Dedup.Release(fp)
 	outcome, err := RunPipeline(context.Background(), pipe, cfg, input)
 	if err != nil {
 		t.Fatalf("after release, should succeed: %v", err)

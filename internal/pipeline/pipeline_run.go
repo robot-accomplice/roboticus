@@ -164,7 +164,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		return nil, err
 	}
 	if pc.dedupFP != "" {
-		defer p.dedup.Release(pc.dedupFP)
+		defer p.inflight.Dedup.Release(pc.dedupFP)
 	}
 
 	releaseSessionLock := p.acquireSessionSerializationLock(pc.cfg, pc.input)
@@ -183,8 +183,8 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// The turn id now exists (stage 6). Register the run's cancel under it so a barge-in or an
 	// operator stop can cancel THIS turn by id. Registration waits for a non-empty turn id: a
 	// pre-turn abort has nothing to cancel and an empty-key entry would be un-clearable junk.
-	if pc.turnID != "" && p.turnCanceller != nil && pc.cancelRun != nil {
-		pc.cancelToken, _ = p.turnCanceller.Register(pc.turnID, pc.cancelRun)
+	if pc.turnID != "" && p.inflight.Canceller != nil && pc.cancelRun != nil {
+		pc.cancelToken, _ = p.inflight.Canceller.Register(pc.turnID, pc.cancelRun)
 	}
 
 	// Stage 7 + 7.5: decomposition gate + task synthesis.

@@ -41,7 +41,7 @@ func TestDirectStages_DoNotReimplementTheCompletionEpilogue(t *testing.T) {
 		// file, with an inline Outcome carrying a runtime model label. Sites that legitimately
 		// differ (an existing Outcome, a delegation path that records an event first) do not match.
 		if strings.Contains(text, "p.storeTurnTrace(ctx, pc,") &&
-			strings.Contains(text, "p.tasks.Complete(pc.taskID)") &&
+			strings.Contains(text, "p.inflight.Tasks.Complete(pc.taskID)") &&
 			strings.Contains(text, "Model:     ModelRuntime") {
 			offenders = append(offenders, name)
 		}
