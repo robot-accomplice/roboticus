@@ -270,7 +270,7 @@ func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*
 	)
 	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
-	return result, true
+	return &Outcome{SessionID: result.SessionID, Content: result.Content}, true
 }
 
 // ── Stage 6: Turn creation ─────────────────────────────────────────────

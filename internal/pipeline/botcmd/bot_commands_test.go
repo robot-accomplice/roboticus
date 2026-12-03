@@ -1,4 +1,4 @@
-package pipeline
+package botcmd
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/session"
 	"kopos/testutil"
 )
 
@@ -35,8 +36,8 @@ func TestBotCommandHandler_Match(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			session := NewSession("s1", "agent1", "TestBot")
-			result, matched := handler.TryHandle(context.Background(), tt.input, session)
+			sess := session.New("s1", "agent1", "TestBot")
+			result, matched := handler.TryHandle(context.Background(), tt.input, sess)
 
 			if matched != tt.wantMatch {
 				t.Errorf("matched = %v, want %v", matched, tt.wantMatch)
@@ -56,12 +57,12 @@ func TestBotCommandHandler_Match(t *testing.T) {
 
 func TestBotCommandHandler_RegisterCustom(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	handler.Register("ping", func(_ context.Context, _ string, s *Session) (*Outcome, error) {
-		return &Outcome{SessionID: s.ID, Content: "pong"}, nil
+	handler.Register("ping", func(_ context.Context, _ string, s *session.Session) (*Reply, error) {
+		return &Reply{SessionID: s.ID, Content: "pong"}, nil
 	})
 
-	session := NewSession("s1", "agent1", "TestBot")
-	result, matched := handler.TryHandle(context.Background(), "/ping", session)
+	sess := session.New("s1", "agent1", "TestBot")
+	result, matched := handler.TryHandle(context.Background(), "/ping", sess)
 
 	if !matched {
 		t.Fatal("expected /ping to match")
@@ -75,7 +76,7 @@ func TestBotCommandHandler_RegisterCustom(t *testing.T) {
 
 func TestBotCommand_BotNameStripping(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
+	sess := session.New("s1", "agent1", "TestBot")
 
 	tests := []struct {
 		input     string
@@ -88,7 +89,7 @@ func TestBotCommand_BotNameStripping(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			_, matched := handler.TryHandle(context.Background(), tt.input, session)
+			_, matched := handler.TryHandle(context.Background(), tt.input, sess)
 			if matched != tt.wantMatch {
 				t.Errorf("matched = %v, want %v for %q", matched, tt.wantMatch, tt.input)
 			}
@@ -105,8 +106,8 @@ func TestBotCommand_Status_UsesTreasuryStateUSDCBalance(t *testing.T) {
 	}
 
 	handler := NewBotCommandHandler(nil, store)
-	session := NewSession("s1", "agent1", "TestBot")
-	result, matched := handler.TryHandle(context.Background(), "/status", session)
+	sess := session.New("s1", "agent1", "TestBot")
+	result, matched := handler.TryHandle(context.Background(), "/status", sess)
 	if !matched {
 		t.Fatal("/status should match")
 	}
@@ -129,8 +130,8 @@ func TestBotCommand_Status_UsesAuthoritativeCronTimestamp(t *testing.T) {
 	}
 
 	handler := NewBotCommandHandler(nil, store)
-	session := NewSession("s1", "agent1", "TestBot")
-	result, matched := handler.TryHandle(context.Background(), "/status", session)
+	sess := session.New("s1", "agent1", "TestBot")
+	result, matched := handler.TryHandle(context.Background(), "/status", sess)
 	if !matched {
 		t.Fatal("/status should match")
 	}
@@ -143,10 +144,10 @@ func TestBotCommand_Status_UsesAuthoritativeCronTimestamp(t *testing.T) {
 
 func TestBotCommand_ModelSetRequiresOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
-	session.Authority = core.AuthorityPeer // Below Operator
+	sess := session.New("s1", "agent1", "TestBot")
+	sess.Authority = core.AuthorityPeer // Below Operator
 
-	result, matched := handler.TryHandle(context.Background(), "/model openai/gpt-4o", session)
+	result, matched := handler.TryHandle(context.Background(), "/model openai/gpt-4o", sess)
 	if !matched {
 		t.Fatal("/model should match")
 	}
@@ -157,10 +158,10 @@ func TestBotCommand_ModelSetRequiresOperator(t *testing.T) {
 
 func TestBotCommand_ModelSetAllowedForOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
-	session.Authority = core.AuthorityOperator
+	sess := session.New("s1", "agent1", "TestBot")
+	sess.Authority = core.AuthorityOperator
 
-	result, matched := handler.TryHandle(context.Background(), "/model openai/gpt-4o", session)
+	result, matched := handler.TryHandle(context.Background(), "/model openai/gpt-4o", sess)
 	if !matched {
 		t.Fatal("/model should match")
 	}
@@ -174,10 +175,10 @@ func TestBotCommand_ModelSetAllowedForOperator(t *testing.T) {
 
 func TestBotCommand_ModelResetRequiresOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
-	session.Authority = core.AuthorityExternal
+	sess := session.New("s1", "agent1", "TestBot")
+	sess.Authority = core.AuthorityExternal
 
-	result, matched := handler.TryHandle(context.Background(), "/model reset", session)
+	result, matched := handler.TryHandle(context.Background(), "/model reset", sess)
 	if !matched {
 		t.Fatal("/model should match")
 	}
@@ -188,10 +189,10 @@ func TestBotCommand_ModelResetRequiresOperator(t *testing.T) {
 
 func TestBotCommand_BreakerResetRequiresOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
-	session.Authority = core.AuthorityPeer
+	sess := session.New("s1", "agent1", "TestBot")
+	sess.Authority = core.AuthorityPeer
 
-	result, matched := handler.TryHandle(context.Background(), "/breaker reset", session)
+	result, matched := handler.TryHandle(context.Background(), "/breaker reset", sess)
 	if !matched {
 		t.Fatal("/breaker should match")
 	}
@@ -204,9 +205,9 @@ func TestBotCommand_BreakerResetRequiresOperator(t *testing.T) {
 
 func TestBotCommand_RetryWithNoHistory(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
+	sess := session.New("s1", "agent1", "TestBot")
 
-	result, matched := handler.TryHandle(context.Background(), "/retry", session)
+	result, matched := handler.TryHandle(context.Background(), "/retry", sess)
 	if !matched {
 		t.Fatal("/retry should match")
 	}
@@ -217,10 +218,10 @@ func TestBotCommand_RetryWithNoHistory(t *testing.T) {
 
 func TestBotCommand_RetryReplaysLastAssistant(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
-	session.AddAssistantMessage("Here is the answer you asked for.", nil)
+	sess := session.New("s1", "agent1", "TestBot")
+	sess.AddAssistantMessage("Here is the answer you asked for.", nil)
 
-	result, matched := handler.TryHandle(context.Background(), "/retry", session)
+	result, matched := handler.TryHandle(context.Background(), "/retry", sess)
 	if !matched {
 		t.Fatal("/retry should match")
 	}
@@ -233,9 +234,9 @@ func TestBotCommand_RetryReplaysLastAssistant(t *testing.T) {
 
 func TestBotCommand_HelpListsAllCommands(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
-	session := NewSession("s1", "agent1", "TestBot")
+	sess := session.New("s1", "agent1", "TestBot")
 
-	result, matched := handler.TryHandle(context.Background(), "/help", session)
+	result, matched := handler.TryHandle(context.Background(), "/help", sess)
 	if !matched {
 		t.Fatal("/help should match")
 	}

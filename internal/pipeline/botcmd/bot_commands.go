@@ -1,4 +1,4 @@
-package pipeline
+package botcmd
 
 import (
 	"context"
@@ -9,11 +9,18 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/session"
 	"kopos/internal/version"
 )
 
+// Reply is the result of a bot command. The pipeline turns it into a pipeline.Outcome.
+type Reply struct {
+	SessionID string
+	Content   string
+}
+
 // CommandFunc handles a bot command. Args is everything after the command name.
-type CommandFunc func(ctx context.Context, args string, session *Session) (*Outcome, error)
+type CommandFunc func(ctx context.Context, args string, s *session.Session) (*Reply, error)
 
 // BotCommandHandler manages /command handlers that bypass LLM inference.
 // Rust parity: all in-chat slash commands flow through a single handler
@@ -57,13 +64,18 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 }
 
 // Register adds a command handler.
+// SetEmbeddings gives /status the embedder, so that it can report the active tier.
+func (h *BotCommandHandler) SetEmbeddings(c *llm.EmbeddingClient) {
+	h.embeddings = c
+}
+
 func (h *BotCommandHandler) Register(name string, fn CommandFunc) {
 	h.commands[strings.ToLower(name)] = fn
 }
 
 // TryHandle attempts to handle content as a bot command.
 // Returns (result, true) if matched, (nil, false) if not a command.
-func (h *BotCommandHandler) TryHandle(ctx context.Context, content string, session *Session) (*Outcome, bool) {
+func (h *BotCommandHandler) TryHandle(ctx context.Context, content string, s *session.Session) (*Reply, bool) {
 	content = strings.TrimSpace(content)
 	if !strings.HasPrefix(content, "/") {
 		return nil, false
@@ -88,19 +100,19 @@ func (h *BotCommandHandler) TryHandle(ctx context.Context, content string, sessi
 		return nil, false
 	}
 
-	result, err := fn(ctx, args, session)
+	result, err := fn(ctx, args, s)
 	if err != nil {
-		return &Outcome{
-			SessionID: session.ID,
+		return &Reply{
+			SessionID: s.ID,
 			Content:   fmt.Sprintf("Command error: %v", err),
 		}, true
 	}
 	return result, true
 }
 
-// requireAuthority returns a denial Outcome if the session's authority is below
+// requireAuthority returns a denial Reply if the session's authority is below
 // the required level. Returns nil if authority is sufficient.
-func requireAuthority(s *Session, required core.AuthorityLevel) *Outcome {
+func requireAuthority(s *session.Session, required core.AuthorityLevel) *Reply {
 	if s.Authority >= required {
 		return nil
 	}
@@ -113,7 +125,7 @@ func requireAuthority(s *Session, required core.AuthorityLevel) *Outcome {
 	default:
 		levelName = "elevated"
 	}
-	return &Outcome{
+	return &Reply{
 		SessionID: s.ID,
 		Content:   fmt.Sprintf("This command requires %s authority.", levelName),
 	}
@@ -121,8 +133,8 @@ func requireAuthority(s *Session, required core.AuthorityLevel) *Outcome {
 
 // ── /help ─────────────────────────────────────────────────────────────────────
 
-func (h *BotCommandHandler) cmdHelp(_ context.Context, _ string, s *Session) (*Outcome, error) {
-	return &Outcome{
+func (h *BotCommandHandler) cmdHelp(_ context.Context, _ string, s *session.Session) (*Reply, error) {
+	return &Reply{
 		SessionID: s.ID,
 		Content: fmt.Sprintf("%s can help with:\n"+
 			"- General conversation and reasoning\n"+
@@ -285,7 +297,7 @@ func chatBackendDisplay(backend string) string {
 	}
 }
 
-func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *session.Session) (*Reply, error) {
 	var b strings.Builder
 
 	// ── Header: identity, liveness, build, uptime ─────────────────────────────
@@ -384,7 +396,7 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 		writeStatusSection(&b, "Activity", strings.Join(activityParts, " · "))
 	}
 
-	return &Outcome{
+	return &Reply{
 		SessionID: s.ID,
 		Content:   strings.TrimRight(b.String(), "\n"),
 	}, nil
@@ -393,16 +405,16 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 // ── /model [provider/model | reset | clear] ───────────────────────────────────
 // Rust parity: show current model, set override, or clear override.
 
-func (h *BotCommandHandler) cmdModel(_ context.Context, args string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdModel(_ context.Context, args string, s *session.Session) (*Reply, error) {
 	args = strings.TrimSpace(args)
 
 	// No args: show current model info.
 	if args == "" {
 		if h.llmSvc == nil {
-			return &Outcome{SessionID: s.ID, Content: "LLM service not available."}, nil
+			return &Reply{SessionID: s.ID, Content: "LLM service not available."}, nil
 		}
 		primary := h.llmSvc.Primary()
-		return &Outcome{
+		return &Reply{
 			SessionID: s.ID,
 			Content:   fmt.Sprintf("Current model: %s", primary),
 		}, nil
@@ -416,14 +428,14 @@ func (h *BotCommandHandler) cmdModel(_ context.Context, args string, s *Session)
 
 	lower := strings.ToLower(args)
 	if lower == "reset" || lower == "clear" {
-		return &Outcome{
+		return &Reply{
 			SessionID: s.ID,
 			Content:   "Model override cleared. Routing will use default selection.",
 		}, nil
 	}
 
 	// Set model override.
-	return &Outcome{
+	return &Reply{
 		SessionID: s.ID,
 		Content:   fmt.Sprintf("Model override set to: %s\nNote: override applies to this session's next inference.", args),
 	}, nil
@@ -432,9 +444,9 @@ func (h *BotCommandHandler) cmdModel(_ context.Context, args string, s *Session)
 // ── /models ───────────────────────────────────────────────────────────────────
 // Rust parity: list primary + fallback models.
 
-func (h *BotCommandHandler) cmdModels(_ context.Context, _ string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdModels(_ context.Context, _ string, s *session.Session) (*Reply, error) {
 	if h.llmSvc == nil {
-		return &Outcome{SessionID: s.ID, Content: "LLM service not available."}, nil
+		return &Reply{SessionID: s.ID, Content: "LLM service not available."}, nil
 	}
 
 	var b strings.Builder
@@ -471,5 +483,5 @@ func (h *BotCommandHandler) cmdModels(_ context.Context, _ string, s *Session) (
 		}
 	}
 
-	return &Outcome{SessionID: s.ID, Content: b.String()}, nil
+	return &Reply{SessionID: s.ID, Content: b.String()}, nil
 }

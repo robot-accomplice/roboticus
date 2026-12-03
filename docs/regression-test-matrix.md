@@ -219,11 +219,11 @@ Blocking commands for feature-complete releases:
 
 | ID | Regression Class | Required Coverage | Layer |
 | --- | --- | --- | --- |
-| R-BOT-01 | All 11 bot commands match and return expected content | `internal/pipeline/bot_commands_test.go` | L1 |
-| R-BOT-02 | /model set and /breaker reset require Operator authority | `internal/pipeline/bot_commands_test.go` | L1 |
-| R-BOT-03 | @bot_name stripping works for Telegram-style mentions | `internal/pipeline/bot_commands_test.go` | L1 |
-| R-BOT-04 | /retry replays last assistant message or reports no history | `internal/pipeline/bot_commands_test.go` | L1 |
-| R-BOT-05 | /help lists all registered commands | `internal/pipeline/bot_commands_test.go` | L1 |
+| R-BOT-01 | All 11 bot commands match and return expected content | `internal/pipeline/botcmd/bot_commands_test.go` | L1 |
+| R-BOT-02 | /model set and /breaker reset require Operator authority | `internal/pipeline/botcmd/bot_commands_test.go` | L1 |
+| R-BOT-03 | @bot_name stripping works for Telegram-style mentions | `internal/pipeline/botcmd/bot_commands_test.go` | L1 |
+| R-BOT-04 | /retry replays last assistant message or reports no history | `internal/pipeline/botcmd/bot_commands_test.go` | L1 |
+| R-BOT-05 | /help lists all registered commands | `internal/pipeline/botcmd/bot_commands_test.go` | L1 |
 
 ### R-TOOLS: Tools, Policy, Browser, Plugins, MCP
 
@@ -949,7 +949,7 @@ Blocking commands for feature-complete releases:
 | R-DBM-03 | `mechanic --repair` resolves the daemon endpoint from `gateway.url`/bind+port and routes maintenance through the daemon when reachable, else runs locally with a full VACUUM; the retired `defrag` subcommand is absent and CLI surfaces make no internal `/api/**` calls. | `cmd/admin/mechanic_maintenance_test.go`, `cmd/subcommands_test.go`, `internal/api/architecture_test.go::TestArchitecture_ProductSurfacesDoNotUseInternalREST` | L1 |
 | R-DBM-04 | quick_check failures that name an fts5 shadow table or an `fts5:` engine error are classified repairable (`memory_fts` rebuilds from the authoritative tables) instead of `needs_manual_action`; unrelated/authoritative corruption stays unrepairable. | `internal/db/derived_repair_fts5_test.go::TestAssessQuickCheck_FTS5CorruptionIsRepairable`, `::TestAssessQuickCheck_UnrelatedCorruptionIsNotRepairable` | L1 |
 | R-DBM-05 | `Store.RunHygiene` runs the operator hygiene repairs (orphan react-traces, false capability-denial quarantine, inactive derived-row pruning, quarantine retention) idempotently; `mechanic --repair` routes hygiene through the daemon when up (skipping local writes) and runs it locally otherwise. | `internal/db/hygiene_test.go` | L1 |
-| R-CRON-01 | `/status` reports cron executions in the last 24h (`ran/24h`) alongside failures, using the authoritative `cron_runs.timestamp`; a job inventory with zero runs shows `0 ran/24h` (a dead scheduler is not hidden by `0 failed/24h`). | `internal/pipeline/cron_status_test.go`, `internal/pipeline/bot_commands_test.go::TestBotCommand_Status_UsesAuthoritativeCronTimestamp` | L1 |
+| R-CRON-01 | `/status` reports cron executions in the last 24h (`ran/24h`) alongside failures, using the authoritative `cron_runs.timestamp`; a job inventory with zero runs shows `0 ran/24h` (a dead scheduler is not hidden by `0 failed/24h`). | `internal/pipeline/botcmd/cron_status_test.go`, `internal/pipeline/botcmd/bot_commands_test.go::TestBotCommand_Status_UsesAuthoritativeCronTimestamp` | L1 |
 | R-CRON-02 | The agent's injected cron inventory carries per-job `last_run`/`last_status`/`next_run`, and the answer-from-inventory guard instructs the agent to report real execution status and not claim jobs are "functioning as designed" without evidence. | `internal/pipeline/guard_retry_test.go::TestSchedulerInventoryRetryInstructionUsesPriorEvidence` | L1 |
 | R-CRON-03 | Cron job creation rejects an inert `action:"noop"` payload (a job that runs but performs no work / produces no output) at the `CronRepository.CreateJob` boundary; real task payloads are accepted. | `internal/db/cron_repo_validation_test.go` | L1 |
 | R-BPS-1 | Brittle-phrase sweep: user-prompt intent is classified by an embedding `SemanticIntentClassifier` (not keyword matching), separating product homographs ("what model of laptop") from model-identity; behavioral guards key off semantic/turn-local evidence rather than substring triggers. | `internal/pipeline/semantic_intent_classifier_test.go`, `internal/pipeline/semantic_intent_classifier_soak_test.go` (`//go:build soak`) | L1/L4 |
