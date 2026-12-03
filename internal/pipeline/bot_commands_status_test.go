@@ -8,6 +8,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/botcmd"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/version"
 	"kopos/testutil"
 )
@@ -23,7 +24,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 
 	// Executing model (distinct from configured primary).
 	pipe := New(PipelineDeps{Store: store})
-	dr := NewTurnDiagnosticsRecorder("sess-x", "turn-x", "telegram")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-x", "turn-x", "telegram")
 	dr.RecordEvent("model_attempt_finished", "ok", "ok", "ok", nil)
 	dr.SetSummaryField("final_provider", "bundled-llama.cpp")
 	dr.SetSummaryField("final_model", "bundled-local")

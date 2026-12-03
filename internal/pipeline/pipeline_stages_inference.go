@@ -9,6 +9,7 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // runStandardInference executes the full ReAct loop via the ToolExecutor interface.
@@ -90,7 +91,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 // Extracted verbatim from runStandardInferenceWithTrace's finalize tail; the
 // former `goto finalizeResponse` sites now call this directly (~500-line cap,
 // ~120-line function cap).
-func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult guards.ApplyResult, responseRejected bool, tr *trace.TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
+func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult guards.ApplyResult, responseRejected bool, tr *trace.TraceRecorder, dr *turndiag.TurnDiagnosticsRecorder) (*Outcome, error) {
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
 	// Route through the single persist seam (non-cancellable ctx so a disconnect
 	// can't drop it). On failure, RECORD LOUDLY (assistant_persist_failed
@@ -200,7 +201,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 // On loyd (2026-11-18) it read 2,114 tokens for a prompt of about 10.3k. The
 // event makes that gap visible on every turn, so nobody reads the estimate as
 // the real size.
-func recordPromptEstimateCheck(dr *TurnDiagnosticsRecorder) {
+func recordPromptEstimateCheck(dr *turndiag.TurnDiagnosticsRecorder) {
 	if dr == nil {
 		return
 	}
@@ -219,7 +220,7 @@ func recordPromptEstimateCheck(dr *TurnDiagnosticsRecorder) {
 		})
 }
 
-func turnTokenTotals(dr *TurnDiagnosticsRecorder) (int, int) {
+func turnTokenTotals(dr *turndiag.TurnDiagnosticsRecorder) (int, int) {
 	if dr == nil {
 		return 0, 0
 	}

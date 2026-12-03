@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from turn_diagnostics_db.go (~500-line cap).
-package pipeline
+package turndiag
 
 import (
 	"fmt"
@@ -82,7 +82,7 @@ func diagnosticRouteFromEvent(ev TurnDiagnosticEvent) string {
 	}
 }
 
-func diagnosticFinalRoute(summary TurnDiagnosticSummary, attempts []diagnosticAttemptInfo) string {
+func DiagnosticFinalRoute(summary TurnDiagnosticSummary, attempts []diagnosticAttemptInfo) string {
 	switch {
 	case strings.TrimSpace(summary.FinalProvider) != "" && strings.TrimSpace(summary.FinalModel) != "":
 		return summary.FinalProvider + "/" + summary.FinalModel
@@ -130,7 +130,7 @@ func diagnosticDetailInt(ev *TurnDiagnosticEvent, key string) int {
 	if !ok || value == nil {
 		return 0
 	}
-	return diagnosticToInt(value)
+	return DiagnosticToInt(value)
 }
 
 func diagnosticDetailStrings(ev *TurnDiagnosticEvent, key string) []string {
@@ -230,7 +230,7 @@ func appendLearningNarrative(base string, appliedLearning, learningCaptured, kno
 	return strings.TrimSpace(base) + " " + strings.Join(clauses, " ")
 }
 
-func needsDerivedNarrative(text string) bool {
+func NeedsDerivedNarrative(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return true
@@ -261,7 +261,7 @@ func maxDiagnosticFloat64(a, b float64) float64 {
 	return b
 }
 
-func boolToInt(v bool) int {
+func BoolToInt(v bool) int {
 	if v {
 		return 1
 	}
@@ -270,14 +270,14 @@ func boolToInt(v bool) int {
 
 func diagnosticsStatusFromEvents(events []TurnDiagnosticEvent) string {
 	if diagnosticsEventsShowCleanGuardRecovery(events) {
-		return diagStatusOK
+		return StatusOK
 	}
 	for _, ev := range events {
 		if diagnosticEventMarksTurnDegraded(ev) {
-			return diagStatusDegraded
+			return StatusDegraded
 		}
 	}
-	return diagStatusOK
+	return StatusOK
 }
 
 // finalTurnStatus derives the turn status from events, then applies the F-A3
@@ -290,8 +290,8 @@ func diagnosticsStatusFromEvents(events []TurnDiagnosticEvent) string {
 // that trips the liveness timer while answering from recall — stays ok (RCA CC-1 fix).
 func finalTurnStatus(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) string {
 	status := diagnosticsStatusFromEvents(events)
-	if status == diagStatusOK && toollessStallSilentFailure(summary, events) {
-		return diagStatusDegraded
+	if status == StatusOK && toollessStallSilentFailure(summary, events) {
+		return StatusDegraded
 	}
 	return status
 }
@@ -351,14 +351,14 @@ func diagnosticsEventsShowCleanGuardRecovery(events []TurnDiagnosticEvent) bool 
 		return false
 	}
 	finalized := latestDiagnosticEvent(events, "response_finalized")
-	if finalized == nil || finalized.Status != diagStatusOK {
+	if finalized == nil || finalized.Status != StatusOK {
 		return false
 	}
 	return len(diagnosticDetailStrings(finalized, "guard_violations")) == 0
 }
 
 func diagnosticEventMarksTurnDegraded(ev TurnDiagnosticEvent) bool {
-	if ev.Status != diagStatusError {
+	if ev.Status != StatusError {
 		return false
 	}
 	switch ev.Type {

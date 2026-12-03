@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import "testing"
 
@@ -12,7 +12,7 @@ import "testing"
 // recall — finalizes a non-empty response and must stay ok. Gating on the liveness
 // coincidence ALONE (the original) stamped those correct turns degraded on prod.
 func TestFinalTurnStatus_ToollessStallIsDegraded(t *testing.T) {
-	stall := []TurnDiagnosticEvent{{Type: "stage_liveness_warning", Status: diagStatusError}}
+	stall := []TurnDiagnosticEvent{{Type: "stage_liveness_warning", Status: StatusError}}
 
 	cases := []struct {
 		name     string
@@ -24,25 +24,25 @@ func TestFinalTurnStatus_ToollessStallIsDegraded(t *testing.T) {
 			name:     "offered tools, none run, stalled -> degraded",
 			summary:  TurnDiagnosticSummary{RequestTools: 8, ToolCallCount: 0},
 			events:   stall,
-			expected: diagStatusDegraded,
+			expected: StatusDegraded,
 		},
 		{
 			name:     "offered tools, none run, NO stall (legit conversational) -> ok",
 			summary:  TurnDiagnosticSummary{RequestTools: 8, ToolCallCount: 0},
 			events:   nil,
-			expected: diagStatusOK,
+			expected: StatusOK,
 		},
 		{
 			name:     "no tools offered, stalled -> ok (pure conversational, not a tool failure)",
 			summary:  TurnDiagnosticSummary{RequestTools: 0, ToolCallCount: 0},
 			events:   stall,
-			expected: diagStatusOK,
+			expected: StatusOK,
 		},
 		{
 			name:     "tools offered AND executed, stalled -> ok (the tool ran)",
 			summary:  TurnDiagnosticSummary{RequestTools: 8, ToolCallCount: 2},
 			events:   stall,
-			expected: diagStatusOK,
+			expected: StatusOK,
 		},
 		{
 			// RCA CC-1 / F-A3 false positive, confirmed live on Duncan: a slow local
@@ -52,15 +52,15 @@ func TestFinalTurnStatus_ToollessStallIsDegraded(t *testing.T) {
 			name:    "offered tools, none run, stalled, but finalized a non-empty answer -> ok",
 			summary: TurnDiagnosticSummary{RequestTools: 3, ToolCallCount: 0},
 			events: append(append([]TurnDiagnosticEvent{}, stall...),
-				TurnDiagnosticEvent{Type: "response_finalized", Status: diagStatusOK, Details: map[string]any{"selected_len": 412}}),
-			expected: diagStatusOK,
+				TurnDiagnosticEvent{Type: "response_finalized", Status: StatusOK, Details: map[string]any{"selected_len": 412}}),
+			expected: StatusOK,
 		},
 		{
 			name:    "streaming finalize path (content_len) also proves an answer -> ok",
 			summary: TurnDiagnosticSummary{RequestTools: 3, ToolCallCount: 0},
 			events: append(append([]TurnDiagnosticEvent{}, stall...),
-				TurnDiagnosticEvent{Type: "response_finalized", Status: diagStatusOK, Details: map[string]any{"content_len": 88}}),
-			expected: diagStatusOK,
+				TurnDiagnosticEvent{Type: "response_finalized", Status: StatusOK, Details: map[string]any{"content_len": 88}}),
+			expected: StatusOK,
 		},
 		{
 			// The true silent failure survives the guard: offered tools, ran none,
@@ -68,8 +68,8 @@ func TestFinalTurnStatus_ToollessStallIsDegraded(t *testing.T) {
 			name:    "offered tools, none run, stalled, finalized empty answer -> degraded",
 			summary: TurnDiagnosticSummary{RequestTools: 8, ToolCallCount: 0},
 			events: append(append([]TurnDiagnosticEvent{}, stall...),
-				TurnDiagnosticEvent{Type: "response_finalized", Status: diagStatusOK, Details: map[string]any{"selected_len": 0}}),
-			expected: diagStatusDegraded,
+				TurnDiagnosticEvent{Type: "response_finalized", Status: StatusOK, Details: map[string]any{"selected_len": 0}}),
+			expected: StatusDegraded,
 		},
 	}
 	for _, tc := range cases {

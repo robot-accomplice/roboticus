@@ -3,7 +3,7 @@
 // provider tokens a single turn may spend on retry cycles (guard retries,
 // react-loop retries / provider fallbacks) and FAIL CLOSED on
 // breach rather than spinning more paid calls.
-package pipeline
+package turndiag
 
 import (
 	"kopos/internal/pipeline/guards"
@@ -67,7 +67,7 @@ func recordRetryTokenCeilingBreach(dr *TurnDiagnosticsRecorder, retryStage strin
 	)
 }
 
-// guardRetryDecisionWithCostCeiling wraps decideGuardRetryAfterProgress with a
+// GuardRetryDecisionWithCostCeiling wraps decideGuardRetryAfterProgress with a
 // fail-closed per-turn retry cost ceiling. It is the production guard-retry
 // decision: when the turn has already spent its retry token budget on earlier
 // repair attempts, it refuses the next retry (Allow=false) and surfaces the
@@ -75,7 +75,7 @@ func recordRetryTokenCeilingBreach(dr *TurnDiagnosticsRecorder, retryStage strin
 // spinning another paid model call. Otherwise it defers to the normal
 // after-progress decision. A nil recorder never breaches, so non-diagnostic
 // contexts behave exactly as before.
-func guardRetryDecisionWithCostCeiling(dr *TurnDiagnosticsRecorder) func(guards.ApplyResult, *guards.GuardContext) retrypolicy.RetryDisposition {
+func GuardRetryDecisionWithCostCeiling(dr *TurnDiagnosticsRecorder) func(guards.ApplyResult, *guards.GuardContext) retrypolicy.RetryDisposition {
 	return func(result guards.ApplyResult, ctx *guards.GuardContext) retrypolicy.RetryDisposition {
 		if retryTokenCeilingBreached(dr) {
 			recordRetryTokenCeilingBreach(dr, "guard")

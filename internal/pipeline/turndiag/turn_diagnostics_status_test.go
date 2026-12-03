@@ -1,5 +1,5 @@
 // Code organization: test file split from turn_diagnostics_test.go by responsibility (~500-line cap).
-package pipeline
+package turndiag
 
 import (
 	"testing"

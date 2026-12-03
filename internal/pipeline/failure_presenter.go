@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/voice"
 )
 
@@ -16,8 +17,8 @@ import (
 // terminal pipeline failure has to be explained to the operator.
 type FailurePresentationInput struct {
 	Err     error
-	Summary *TurnDiagnosticSummary
-	Events  []TurnDiagnosticEvent
+	Summary *turndiag.TurnDiagnosticSummary
+	Events  []turndiag.TurnDiagnosticEvent
 }
 
 // TerminalFailure carries the terminal error plus the diagnostics captured for
@@ -25,15 +26,15 @@ type FailurePresentationInput struct {
 // Unwrap while preserving the RCA facts needed for user-facing synthesis.
 type TerminalFailure struct {
 	Err     error
-	Summary TurnDiagnosticSummary
-	Events  []TurnDiagnosticEvent
+	Summary turndiag.TurnDiagnosticSummary
+	Events  []turndiag.TurnDiagnosticEvent
 }
 
-func NewTerminalFailure(err error, summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) *TerminalFailure {
+func NewTerminalFailure(err error, summary turndiag.TurnDiagnosticSummary, events []turndiag.TurnDiagnosticEvent) *TerminalFailure {
 	return &TerminalFailure{
 		Err:     err,
 		Summary: summary,
-		Events:  append([]TurnDiagnosticEvent(nil), events...),
+		Events:  append([]turndiag.TurnDiagnosticEvent(nil), events...),
 	}
 }
 
@@ -65,7 +66,7 @@ func (e *TerminalFailure) FinalRoute() string {
 	if strings.TrimSpace(e.Summary.FinalProvider) == "" && strings.TrimSpace(e.Summary.FinalModel) == "" {
 		return ""
 	}
-	return diagnosticFinalRoute(e.Summary, nil)
+	return turndiag.DiagnosticFinalRoute(e.Summary, nil)
 }
 
 // ContentOriginFrameworkFailureNotice marks a turn whose assistant content was
@@ -276,7 +277,7 @@ func localSpeedRemedy(backend string) string {
 	}
 }
 
-func modelsIgnoredRequiredToolDuringTurn(events []TurnDiagnosticEvent) bool {
+func modelsIgnoredRequiredToolDuringTurn(events []turndiag.TurnDiagnosticEvent) bool {
 	for _, ev := range events {
 		if ev.Type != "fallback_triggered" {
 			continue
@@ -288,7 +289,7 @@ func modelsIgnoredRequiredToolDuringTurn(events []TurnDiagnosticEvent) bool {
 	return false
 }
 
-func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
+func providerDegradationDuringTurn(events []turndiag.TurnDiagnosticEvent) bool {
 	for _, ev := range events {
 		if ev.Type != "fallback_triggered" {
 			continue
@@ -307,7 +308,7 @@ func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
 // slow local model exceeding its deadline — a deterministic speed limit, not the
 // "providers unreachable (network or credit limits)" the generic message claims,
 // and not necessarily temporary. Answer-fidelity: name the real, durable cause.
-func timeoutOnlyDegradation(events []TurnDiagnosticEvent) bool {
+func timeoutOnlyDegradation(events []turndiag.TurnDiagnosticEvent) bool {
 	sawTimeout := false
 	for _, ev := range events {
 		if ev.Type != "fallback_triggered" {
@@ -333,7 +334,7 @@ func timeoutOnlyDegradation(events []TurnDiagnosticEvent) bool {
 // circuit-open skip was recorded. This lets the presenter name the stuck-breaker
 // outage distinctly instead of the generic "providers unreachable" line, which
 // misattributes a self-recovering local breaker to a network/credit outage.
-func breakerOpenBlockedTurnProvider(summary *TurnDiagnosticSummary, events []TurnDiagnosticEvent) string {
+func breakerOpenBlockedTurnProvider(summary *turndiag.TurnDiagnosticSummary, events []turndiag.TurnDiagnosticEvent) string {
 	if summary != nil && summary.InferenceAttempts > 0 {
 		return ""
 	}
@@ -354,7 +355,7 @@ func breakerOpenBlockedTurnProvider(summary *TurnDiagnosticSummary, events []Tur
 // attemptCount returns how many model attempts this turn made, for honest
 // "after N attempts" framing. It prefers total inference attempts, falling
 // back to the guard retry count (+1 for the initial attempt).
-func attemptCount(summary *TurnDiagnosticSummary) int {
+func attemptCount(summary *turndiag.TurnDiagnosticSummary) int {
 	if summary == nil {
 		return 0
 	}
@@ -369,7 +370,7 @@ func attemptCount(summary *TurnDiagnosticSummary) int {
 // It prefixes the honest attempt count only when the turn actually retried
 // (>= 2 attempts). rest continues the sentence after "we " — e.g.
 // "couldn't get an answer we were confident enough to send.".
-func framedAttempt(summary *TurnDiagnosticSummary, rest string) string {
+func framedAttempt(summary *turndiag.TurnDiagnosticSummary, rest string) string {
 	if n := attemptCount(summary); n >= 2 {
 		return fmt.Sprintf("After %d attempts, we %s", n, rest)
 	}
@@ -394,14 +395,14 @@ func voiceDisabledMessage(err *voice.Error) string {
 // turnElapsedSuffix renders " (the turn ran ~Ns)" from the recorded turn duration so a
 // timeout message can state concretely how long the model worked before the limit, or
 // "" when the duration is unknown.
-func turnElapsedSuffix(summary *TurnDiagnosticSummary) string {
+func turnElapsedSuffix(summary *turndiag.TurnDiagnosticSummary) string {
 	if summary == nil || summary.TotalMs <= 0 {
 		return ""
 	}
 	return fmt.Sprintf(" (the turn ran ~%ds)", summary.TotalMs/1000)
 }
 
-func appendFailureRecommendation(message string, summary *TurnDiagnosticSummary) string {
+func appendFailureRecommendation(message string, summary *turndiag.TurnDiagnosticSummary) string {
 	rec := sanitizedFailureRecommendation(summary)
 	if rec == "" {
 		return message
@@ -409,11 +410,11 @@ func appendFailureRecommendation(message string, summary *TurnDiagnosticSummary)
 	return strings.TrimSpace(message) + " Suggested next step: " + rec
 }
 
-func sanitizedFailureRecommendation(summary *TurnDiagnosticSummary) string {
+func sanitizedFailureRecommendation(summary *turndiag.TurnDiagnosticSummary) string {
 	if summary == nil || strings.TrimSpace(summary.RecommendationsJSON) == "" {
 		return ""
 	}
-	var recs []TurnRecommendation
+	var recs []turndiag.TurnRecommendation
 	if err := json.Unmarshal([]byte(summary.RecommendationsJSON), &recs); err != nil {
 		return ""
 	}
@@ -459,12 +460,12 @@ func isNoModelConfiguredFailure(lower string) bool {
 		strings.Contains(lower, "models.primary must be non-empty")
 }
 
-func sanitizedFailureNarrative(summary *TurnDiagnosticSummary) string {
+func sanitizedFailureNarrative(summary *turndiag.TurnDiagnosticSummary) string {
 	if summary == nil {
 		return ""
 	}
 	narrative := strings.TrimSpace(summary.UserNarrative)
-	if narrative == "" || needsDerivedNarrative(narrative) {
+	if narrative == "" || turndiag.NeedsDerivedNarrative(narrative) {
 		return ""
 	}
 	lower := strings.ToLower(narrative)

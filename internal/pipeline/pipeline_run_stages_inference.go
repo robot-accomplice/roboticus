@@ -10,6 +10,7 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
@@ -236,8 +237,8 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		pc.tr.EndSpan("error")
 		pc.dr.SetSummaryField("session_id", pc.session.ID)
 		pc.dr.SetSummaryField("turn_id", pc.turnID)
-		pc.dr.SetSummaryField("status", diagStatusDegraded)
-		pc.dr.RecordEvent("turn_failed", diagStatusError,
+		pc.dr.SetSummaryField("status", turndiag.StatusDegraded)
+		pc.dr.RecordEvent("turn_failed", turndiag.StatusError,
 			"inference stage failed",
 			"The system could not complete this turn cleanly.",
 			map[string]any{"error": err.Error()},
@@ -246,7 +247,7 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 			pc.dr.AddRecommendation(rec)
 		}
-		summary, events := pc.dr.Finish(diagStatusDegraded)
+		summary, events := pc.dr.Finish(turndiag.StatusDegraded)
 		p.storeTurnTrace(ctx, pc, nil)
 		p.storeTurnDiagnostics(ctx, pc.dr)
 		terminal := NewTerminalFailure(err, summary, events)

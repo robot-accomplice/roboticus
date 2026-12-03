@@ -15,7 +15,7 @@ import (
 // TestSummaryFieldSink_EveryWrittenKeyIsRecorded is the gate for a whole CLASS of silent
 // instrumentation loss.
 //
-// TurnDiagnosticsRecorder.SetSummaryField and IncrementSummaryCounter dispatch on a string key through
+// turndiag.TurnDiagnosticsRecorder.SetSummaryField and IncrementSummaryCounter dispatch on a string key through
 // a switch with NO default case. An unrecognized key is therefore discarded without a compile error, a
 // log line, or a test failure -- the call looks like instrumentation and records nothing.
 //
@@ -105,7 +105,7 @@ func TestSummaryFieldSink_EveryWrittenKeyIsRecorded(t *testing.T) {
 	}
 
 	for _, method := range []string{"SetSummaryField", "IncrementSummaryCounter"} {
-		handled := handledSummaryKeys(t, filepath.Join(root, "internal", "pipeline", "turn_diagnostics.go"), method)
+		handled := handledSummaryKeys(t, filepath.Join(root, "internal", "pipeline", "turndiag", "turn_diagnostics.go"), method)
 		if len(handled) == 0 {
 			t.Fatalf("could not read the handled key set for %s; the gate cannot verify anything", method)
 		}

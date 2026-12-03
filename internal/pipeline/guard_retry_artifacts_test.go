@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
@@ -243,15 +244,16 @@ func TestGuardOutcome_RecordsContentRewriteForFidelityRCA(t *testing.T) {
 	sess.AddUserMessage("context please")
 
 	pipe := &Pipeline{guards: guards.NewSource(guards.NewGuardChain(&promptEchoContextGuard{}))}
-	dr := NewTurnDiagnosticsRecorder("s1", "t1", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("s1", "t1", "api")
 	outcome := &Outcome{Content: "original correct answer"}
 
 	pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: guards.GuardSetFull}, session: sess, dr: dr}, outcome)
 
-	var ev *TurnDiagnosticEvent
-	for i := range dr.events {
-		if dr.events[i].Type == "guard_content_rewrite" {
-			ev = &dr.events[i]
+	_, events := dr.Finish("")
+	var ev *turndiag.TurnDiagnosticEvent
+	for i := range events {
+		if events[i].Type == "guard_content_rewrite" {
+			ev = &events[i]
 			break
 		}
 	}

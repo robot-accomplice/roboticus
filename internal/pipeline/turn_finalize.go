@@ -22,6 +22,7 @@ import (
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
 )
 
@@ -228,7 +229,7 @@ func (p *Pipeline) recordInterruption(pc *pipelineContext, sessionID, stage stri
 		db.NewID(), pc.turnID, sessionID, cause.Error(), stage,
 		time.Since(pc.start).Milliseconds(),
 		completed, inFlight, sideEffects,
-		reaped, boolToInt(reapOK), boolToInt(quiesced), quiesceMs,
+		reaped, turndiag.BoolToInt(reapOK), turndiag.BoolToInt(quiesced), quiesceMs,
 	); execErr != nil {
 		log.Warn().Err(execErr).Str("turn", pc.turnID).
 			Msg("pipeline: could not record the turn interruption")

@@ -13,6 +13,7 @@ import (
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/retrypolicy"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
@@ -23,7 +24,7 @@ import (
 // event. Mutates result/finalGuardResult/guardRun in place via pointers so the
 // four projection call sites in runStandardInferenceWithTrace collapse to one
 // shared implementation (verbatim behavior; ~120-line function cap).
-func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
+func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *turndiag.TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
 	previous := *result
 	*result = projected
 	guardRun.Content = projected
@@ -50,7 +51,7 @@ func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Ses
 // the diagnostics recorder as the inference observer. Returns the (possibly
 // observer-augmented) context. Extracted verbatim from
 // runStandardInferenceWithTrace (~120-line function cap).
-func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *Session, cfg Config, policy turnpolicy.TurnEnvelopePolicy, turnID string, dr *TurnDiagnosticsRecorder) context.Context {
+func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *Session, cfg Config, policy turnpolicy.TurnEnvelopePolicy, turnID string, dr *turndiag.TurnDiagnosticsRecorder) context.Context {
 	if dr != nil {
 		messages := session.Messages()
 		msgCount := len(messages)
@@ -135,7 +136,7 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 // dashboard trace. Extracted verbatim from runStandardInferenceWithTrace's
 // guard-chain tail; reads guard state only, never mutating the response
 // (~120-line function cap).
-func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *trace.TraceRecorder, dr *TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult guards.ApplyResult, guardRetried bool, activeGuards *guards.GuardChain, guardStart time.Time) {
+func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *trace.TraceRecorder, dr *turndiag.TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult guards.ApplyResult, guardRetried bool, activeGuards *guards.GuardChain, guardStart time.Time) {
 	// A turn-ceiling stop is recorded WHETHER OR NOT a guard retried, because the two facts are
 	// unrelated. This block used to be nested inside `if guardRetried`, which meant the PRIMARY case
 	// -- a run that exhausts its turn budget on the first attempt with no guard ever firing -- wrote
@@ -247,7 +248,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 // guards, all of which were deleted, so no violation can select one. What is
 // left is the F25 passthrough: fabrication safety is a generation-time shaping
 // concern, not a terminal substitution.
-func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *GuardRetryRun, result string, finalGuardResult guards.ApplyResult, guardExhaustedBlocked bool, _ *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
+func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *GuardRetryRun, result string, finalGuardResult guards.ApplyResult, guardExhaustedBlocked bool, _ *turndiag.TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
 	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
 		Int("delivered_len", len(result)).
 		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
@@ -259,7 +260,7 @@ func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *Guard
 // blocking contract events and signals a terminal failure (done=true). Returns
 // the recovered result/turns/guardRetried/finalGuardResult on the recovery
 // path. Extracted verbatim from runStandardInferenceWithTrace (~120-line cap).
-func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *TurnDiagnosticsRecorder) (string, int, bool, guards.ApplyResult, error, bool) {
+func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *turndiag.TurnDiagnosticsRecorder) (string, int, bool, guards.ApplyResult, error, bool) {
 	if recovered, ok := retrypolicy.RecoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
 		guardRun.Content = recovered
 		if dr != nil {
@@ -307,7 +308,7 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 // (count-only, reply-only literal, scheduler inventory) in
 // order, each replacing the model output when its typed evidence applies.
 // Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
-func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *TurnDiagnosticsRecorder) {
+func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *turndiag.TurnDiagnosticsRecorder) {
 	if projected, ok := projectCountOnlyResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_tool_evidence",

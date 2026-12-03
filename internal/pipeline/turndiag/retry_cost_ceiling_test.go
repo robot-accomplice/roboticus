@@ -1,8 +1,9 @@
-package pipeline
+package turndiag
 
 import (
-	"kopos/internal/pipeline/guards"
 	"testing"
+
+	"kopos/internal/pipeline/guards"
 )
 
 // finishAttempt drives the recorder through one model attempt the way the
@@ -63,7 +64,7 @@ func TestGuardRetryDecisionWithCostCeiling_UnderCeilingProceeds(t *testing.T) {
 	r.RecordEvent("guard_retry_scheduled", "error", "", "", nil)
 	finishAttempt(r, defaultPerTurnRetryTokenCeiling/4, 0)
 
-	decide := guardRetryDecisionWithCostCeiling(r)
+	decide := GuardRetryDecisionWithCostCeiling(r)
 	// No execution progress yet => the normal decision allows the retry.
 	disp := decide(guards.ApplyResult{RetryRequested: true, Violations: []string{"output_contract"}}, &guards.GuardContext{})
 	if !disp.Allow {
@@ -80,7 +81,7 @@ func TestGuardRetryDecisionWithCostCeiling_OverCeilingFailsClosed(t *testing.T) 
 	r.RecordEvent("guard_retry_scheduled", "error", "", "", nil)
 	finishAttempt(r, defaultPerTurnRetryTokenCeiling, 1) // at/over ceiling
 
-	decide := guardRetryDecisionWithCostCeiling(r)
+	decide := GuardRetryDecisionWithCostCeiling(r)
 	disp := decide(guards.ApplyResult{RetryRequested: true, Violations: []string{"output_contract"}}, &guards.GuardContext{})
 	if disp.Allow {
 		t.Fatal("over-ceiling retry must fail closed (Allow=false)")
@@ -97,7 +98,7 @@ func TestGuardRetryDecisionWithCostCeiling_OverCeilingFailsClosed(t *testing.T) 
 			if got, _ := ev.Details["retry_stage"].(string); got != "guard" {
 				t.Fatalf("breach event retry_stage = %q, want guard", got)
 			}
-			if got := diagnosticToInt(ev.Details["ceiling"]); got != defaultPerTurnRetryTokenCeiling {
+			if got := DiagnosticToInt(ev.Details["ceiling"]); got != defaultPerTurnRetryTokenCeiling {
 				t.Fatalf("breach event ceiling = %d, want %d", got, defaultPerTurnRetryTokenCeiling)
 			}
 		}

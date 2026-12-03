@@ -4,12 +4,14 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
+
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
-	"strings"
-	"time"
 
 	"github.com/rs/zerolog/log"
 )
@@ -62,7 +64,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		input:      input,
 		start:      time.Now(),
 		tr:         trace.NewTraceRecorder(),
-		dr:         NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+		dr:         turndiag.NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
 		procGroup:  proc.NewTurnGroup(),
 		rateLimits: llm.NewRateLimitCollector(),
 	}
@@ -93,7 +95,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// without anyone remembering. See TurnError.
 	defer func() {
 		if pc.session != nil {
-			err = annotateTurnError(err, pc.session.ID, pc.turnID)
+			err = turndiag.AnnotateTurnError(err, pc.session.ID, pc.turnID)
 		}
 	}()
 	// Every exit path ends the turn here: success, error and cancellation alike. See

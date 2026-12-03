@@ -6,6 +6,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/session"
 )
 
@@ -25,7 +26,7 @@ func newSkillStageContext() *pipelineContext {
 		input:   Input{AgentID: "a1"},
 		session: NewSession("s1", "a1", "TestBot"),
 		tr:      trace.NewTraceRecorder(),
-		dr:      NewTurnDiagnosticsRecorder("s1", "t1", "api"),
+		dr:      turndiag.NewTurnDiagnosticsRecorder("s1", "t1", "api"),
 		turnID:  "t1",
 		content: "explain the ghola skill",
 	}

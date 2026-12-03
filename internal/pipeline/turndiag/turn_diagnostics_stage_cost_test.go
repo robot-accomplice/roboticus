@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split by responsibility to honor the ~500-line cap.
-package pipeline
+package turndiag
 
 import (
 	"testing"

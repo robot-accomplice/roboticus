@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import (
 	"context"
@@ -60,7 +60,7 @@ func TestSnapshotForFlush_AggregatesInferenceTiming(t *testing.T) {
 // can read the cache-miss fingerprint straight from turn_diagnostics.
 func TestStoreTurnDiagnostics_PersistsInferenceTiming(t *testing.T) {
 	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{Store: store})
+	sink := Sink{Store: store, FlushTimeout: testFlushTimeout}
 	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-prefill-db", "api")
 	dr.SetSummaryField("final_provider", "bundled-llama.cpp")
 	dr.SetSummaryField("final_model", "Qwen2.5-7B-Instruct-Q4_K_M.gguf")
@@ -69,7 +69,7 @@ func TestStoreTurnDiagnostics_PersistsInferenceTiming(t *testing.T) {
 			"tokens_in": 3900, "tokens_out": 20, "latency_ms": int64(25000),
 		})
 	}
-	pipe.storeTurnDiagnostics(context.Background(), dr)
+	sink.Flush(context.Background(), dr)
 
 	var totalInf, maxAttempt, promptTok, decodeTok int64
 	err := store.QueryRowContext(context.Background(),

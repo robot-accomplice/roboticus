@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 // Type-coercion + map helpers for turn-diagnostics detail bags (map[string]any
 // carried on lifecycle events). Split out of turn_diagnostics.go to keep that file
@@ -20,7 +20,7 @@ func diagnosticToString(v any) string {
 	return s
 }
 
-func diagnosticToInt(v any) int {
+func DiagnosticToInt(v any) int {
 	switch x := v.(type) {
 	case int:
 		return x

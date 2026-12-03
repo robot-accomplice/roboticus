@@ -4,7 +4,7 @@
 // pipeline stage, because the diagnostics flush is the one path every turn takes -- including
 // turns that die in inference before any post-inference stage runs, which are precisely the
 // turns whose provider failure needs explaining.
-package pipeline
+package turndiag
 
 import "kopos/internal/llm"
 

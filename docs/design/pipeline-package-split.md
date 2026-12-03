@@ -32,14 +32,14 @@ growing back.
 | `pipeline/retrypolicy` | The post-success retry policy: `ExecutionProgress`, `RetryDisposition`, `DecideGuardRetryAfterProgress`, `GuardExhaustionMustFailClosed`, the outcome recovery and the projections of web-read, scheduler and reply-only-literal evidence. The 6 `post_success_retry_policy*.go` files moved whole. `RequestedActionClass`, `RequestedActionClasses` and 5 retry-only predicates moved out of `text_predicates.go`. `FormatWebEvidenceAttribution` and its prefix moved out of `projection_passthrough_guard.go`. | No field change. It removes the retry decision that the guard-retry loop and the inference stage call. |
 | `pipeline/trace` | The trace recorder of a turn: `TraceRecorder`, `TraceSpan`, `PipelineTrace`, the `TraceNS*` namespaces and the `Annotate*Trace` helpers. The 4 `trace*.go` files moved whole. `TraceRecorder.Start` is new, because the inference stage read the unexported start time. | No field change. It removes the recorder type that `pipelineContext` holds and every stage writes to. |
 | `pipeline/botcmd` | The in-chat slash commands: `BotCommandHandler`, `CommandFunc`, the `/status`, `/model`, `/breaker`, `/memory` and `/clear` handlers, and the cron status counts. The 2 `bot_commands*.go` files and `cron_status.go` moved whole. `Reply` is new: a command returns only a session ID and text, and `pipeline.Outcome` has unexported fields, so it cannot move. `SetEmbeddings` is new, because the pipeline set the unexported `embeddings` field. | No field change. `botCmds` now holds a `*botcmd.BotCommandHandler`. |
+| `pipeline/turndiag` | The turn diagnostics: `TurnDiagnosticsRecorder`, `TurnDiagnosticSummary`, `TurnDiagnosticEvent`, `TurnError`, `TurnIdentity`, the status rules, the reconciliation, the rate-limit fold and the retry cost ceiling. The 9 `turn_diagnostics*.go` production files, `turn_error.go` and `retry_cost_ceiling.go` moved whole. `Sink` is new: it holds the store, the flush timeout and the balance probe. Its `Flush` and `AppendEvent` methods replace 2 of the 3 `*Pipeline` methods, and the third became the function `foldRateLimitObservation`. The status constants (`StatusRunning`, `StatusOK`, `StatusDegraded`, `StatusError`, `StatusWarning`), `NeedsDerivedNarrative`, `DiagnosticFinalRoute`, `AnnotateTurnError`, `GuardRetryDecisionWithCostCeiling`, `BoolToInt` and `DiagnosticToInt` are now exported, because the stages call them. | No field change. `dr` and `rateLimits` stay in `pipelineContext`. Only their types moved. `balanceProbe` stays in `Pipeline`, and `diagSink` copies it into each `Sink`. |
 
 `turn_policy_filter.go` stays in `pipeline`. It applies the policy to the tool surface through the
 pipeline tool pruner, so `applyToolPolicy` and `applyPersonaToolPolicy` are now functions in that
 file, not methods on `TurnEnvelopePolicy`. `AlwaysIncluder` stays there too.
 
-`retry_cost_ceiling.go` stays in `pipeline`. It declares a method on `TurnDiagnosticsRecorder`
-and takes that recorder as a parameter, and the `turndiag` cluster owns that type. It moves with
-`turndiag`. The retry policy shares 3 quoting helpers (`PromptDirectiveIsUntrusted`,
+`retry_cost_ceiling.go` moved with `turndiag`, not with `retrypolicy`, because it declares a
+method on `TurnDiagnosticsRecorder`. The retry policy shares 3 quoting helpers (`PromptDirectiveIsUntrusted`,
 `OffsetInQuotedSpan` and `ReplyOnlyLiteralRe`) with the output-contract code in `pipeline`, and 2
 HTML helpers (`ContainsHTMLMarkup` and `StripHTML`) with the direct stages. These 5 helpers moved
 to `turntext`, so that both packages call one copy.
@@ -51,6 +51,8 @@ only `pipeline` reads it.
 The test of `annotateSelectedToolSurfaceForRCA` stays in `pipeline`, in `trace_test.go`, because that function is in `pipeline_stages_envelope.go` and reads the pipeline `Session`. In `pipeline`, local variables named `trace` are now `pt`, so that they do not hide the package name.
 
 `TestCmdStatus_TellsTheTruth` stays in `pipeline`, in `bot_commands_status_test.go`, because it writes the turn diagnostics row through the pipeline and reads it back through `/status`. The `isBotCommand` flag stays in `pipelineContext`: stage 1 sets it from the input and the config, and it is a decision about the turn, not about the handler.
+
+`diagnostics_sink.go` in `pipeline` holds `diagSink`, `storeTurnDiagnostics` and `appendTurnDiagnosticEvent`. They wrap `turndiag.Sink`. `diagSink` builds the `Sink` on each call, so a test that sets `store` or `balanceProbe` on a `Pipeline` sees the change. `turn_error_test.go` stays in `pipeline`, because it drives a real `Pipeline`. The 2 full-turn tests that read the persisted diagnostics row (`TestPipelineRun_PersistsTaskSynthesisDecisionFacts` and `TestPipelineRun_PersistsAppliedLearningRetrievalPlanEvent`) stay in `pipeline`, in `pipeline_run_diagnostics_test.go`, for the same reason.
 
 The action gate (`ActionGateDecision` and `MapPlannedAction`) stays in `pipeline`, in
 `action_gate.go`. It reads `DecompositionResult`, and the decomposition stage owns that type. The
@@ -65,9 +67,8 @@ The table gives the candidates in the planned order. The two count columns show 
 
 | Order | Package | Files | Lines | `*Pipeline` methods | `pipelineContext` refs |
 |-------|---------|-------|-------|---------------------|------------------------|
-| 1 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go`, `retry_cost_ceiling.go` | 1,806 | 3 | 0 |
-| 2 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
-| 3 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
+| 1 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
+| 2 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
 
 Zero on both counts does not make a cluster a leaf. The first plan put `turnpolicy` first because
 both counts are zero. A trial move showed that `turnpolicy` calls more than 20 predicates and
@@ -77,8 +78,6 @@ calls, then confirm with `go build -gcflags=-e` after a trial move.
 
 Expected effect on the structs:
 
-- `turndiag` removes `dr` and `rateLimits` from `pipelineContext`. It can also take
-  `balanceProbe` and `modelHistory` from `Pipeline`.
 - `posturn` and `directturn` do not remove fields directly. They remove the largest groups of
   `*Pipeline` methods, which is the other half of the god-package problem.
 

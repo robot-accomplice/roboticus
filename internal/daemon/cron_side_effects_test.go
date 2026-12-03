@@ -9,7 +9,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/schedule"
 )
 
@@ -108,7 +108,7 @@ func TestMarkUnsafeToRetry_CommittedSideEffectBlocksTheRetry(t *testing.T) {
 	seedTurn(t, store, ctx, "s1", "turn-1")
 	seedToolCall(t, store, ctx, "turn-1", "send_mail", "success")
 
-	runErr := &pipeline.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("guard tripped")}
+	runErr := &turndiag.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("guard tripped")}
 	got := d.markUnsafeToRetry(ctx, "digest", runErr)
 
 	if !errors.Is(got, schedule.ErrSideEffectCommitted) {
@@ -136,7 +136,7 @@ func TestMarkUnsafeToRetry_ReadOnlyToolsStayRetryable(t *testing.T) {
 	seedToolCall(t, store, ctx, "turn-1", "read_page", "success")
 
 	got := d.markUnsafeToRetry(ctx, "digest",
-		&pipeline.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("provider timeout")})
+		&turndiag.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("provider timeout")})
 
 	if errors.Is(got, schedule.ErrSideEffectCommitted) {
 		t.Error("a turn that only read must stay retryable: retries exist for exactly this failure")
@@ -152,7 +152,7 @@ func TestMarkUnsafeToRetry_AFailedSideEffectingCallIsNotACommit(t *testing.T) {
 	seedToolCall(t, store, ctx, "turn-1", "send_mail", "error")
 
 	got := d.markUnsafeToRetry(ctx, "digest",
-		&pipeline.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("later failure")})
+		&turndiag.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("later failure")})
 
 	if errors.Is(got, schedule.ErrSideEffectCommitted) {
 		t.Error("the send FAILED; nothing was committed, so the run is still retryable")
@@ -181,7 +181,7 @@ func TestMarkUnsafeToRetry_AnUnanswerableProbeFailsClosed(t *testing.T) {
 	}
 
 	got := d.markUnsafeToRetry(ctx, "digest",
-		&pipeline.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("later failure")})
+		&turndiag.TurnError{SessionID: "s1", TurnID: "turn-1", Err: errors.New("later failure")})
 
 	if !errors.Is(got, schedule.ErrSideEffectCommitted) {
 		t.Error("with no way to tell whether a side effect committed, the run must NOT be replayed")

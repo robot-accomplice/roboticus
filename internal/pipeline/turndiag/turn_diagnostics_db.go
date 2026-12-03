@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -13,16 +14,36 @@ import (
 	"kopos/internal/db"
 )
 
-func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventType, status, operatorSummary, userSummary string, details map[string]any) {
-	if p.store == nil || strings.TrimSpace(turnID) == "" {
+// balanceProbeBudget bounds the diagnostics balance probe, which is an external HTTP call
+// folded into the turn record. It is deliberately its OWN budget rather than a share of
+// the flush timeout: a probe running on the write's budget can consume all of it, and
+// because the events are drained before the write they are not retried, so a slow balance
+// endpoint would cost the entire diagnostics record on the failure path.
+const balanceProbeBudget = 5 * time.Second
+
+// Sink is where turn diagnostics are written. The pipeline builds one from its store, its
+// flush timeout and its balance probe.
+type Sink struct {
+	Store        *db.Store
+	FlushTimeout time.Duration
+	BalanceProbe func(context.Context, string) *bool
+}
+
+func (s Sink) persistenceContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), s.FlushTimeout)
+}
+
+// AppendEvent appends one event to a turn whose diagnostics row already exists.
+func (s Sink) AppendEvent(ctx context.Context, turnID, eventType, status, operatorSummary, userSummary string, details map[string]any) {
+	if s.Store == nil || strings.TrimSpace(turnID) == "" {
 		return
 	}
-	persistCtx, cancel := p.persistenceContext()
+	persistCtx, cancel := s.persistenceContext()
 	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
 	defer cancel()
 
 	var atMs int64
-	err := p.store.QueryRowContext(persistCtx,
+	err := s.Store.QueryRowContext(persistCtx,
 		`SELECT COALESCE(total_ms, 0)
 		   FROM turn_diagnostics
 		  WHERE turn_id = ?
@@ -37,7 +58,7 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 	}
 
 	var nextSeq int
-	if err := p.store.QueryRowContext(persistCtx,
+	if err := s.Store.QueryRowContext(persistCtx,
 		`SELECT COALESCE(MAX(seq), 0) + 1
 		   FROM turn_diagnostic_events
 		  WHERE turn_id = ?`,
@@ -48,7 +69,7 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 	}
 
 	var lastAtMs sql.NullInt64
-	if err := p.store.QueryRowContext(persistCtx,
+	if err := s.Store.QueryRowContext(persistCtx,
 		`SELECT MAX(at_ms)
 		   FROM turn_diagnostic_events
 		  WHERE turn_id = ?`,
@@ -64,7 +85,7 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 		}
 	}
 
-	if _, err := p.store.ExecContext(persistCtx,
+	if _, err := s.Store.ExecContext(persistCtx,
 		`INSERT INTO turn_diagnostic_events (
 			id, turn_id, seq, event_type, at_ms, duration_ms, parent_event_id, status,
 			operator_summary, user_summary, details_json
@@ -78,9 +99,9 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 // foldRateLimitObservation attaches the turn's provider rate-limit observation to the
 // recorder, consulting the balance probe on a context of its own.
 //
-// Separated from storeTurnDiagnostics so the network call is bounded independently of the
+// Separated from Flush so the network call is bounded independently of the
 // database write, and so a test can drive a deliberately slow probe without an llm.Service.
-func (p *Pipeline) foldRateLimitObservation(dr *TurnDiagnosticsRecorder, probe func(context.Context, string) *bool) {
+func foldRateLimitObservation(dr *TurnDiagnosticsRecorder, probe func(context.Context, string) *bool) {
 	collector := dr.RateLimitCollector()
 	if collector == nil {
 		return
@@ -96,8 +117,9 @@ func (p *Pipeline) foldRateLimitObservation(dr *TurnDiagnosticsRecorder, probe f
 	}
 }
 
-func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnosticsRecorder) {
-	if p.store == nil || dr == nil {
+// Flush writes the recorder's summary and its new events.
+func (s Sink) Flush(ctx context.Context, dr *TurnDiagnosticsRecorder) {
+	if s.Store == nil || dr == nil {
 		return
 	}
 	// Fold the provider rate-limit observation in BEFORE the dirty gate. It is new
@@ -110,9 +132,9 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 	// because SnapshotForFlush had already drained the events they were never retried. The
 	// whole diagnostics record was lost on the failure path, which is the only path it exists
 	// for. The clock that bounds the database write must start after the network call.
-	p.foldRateLimitObservation(dr, p.balanceProbe)
+	foldRateLimitObservation(dr, s.BalanceProbe)
 
-	persistCtx, cancel := p.persistenceContext()
+	persistCtx, cancel := s.persistenceContext()
 	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
 	defer cancel()
 
@@ -129,13 +151,13 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 	summary = DeriveInterpretiveDiagnosticsSummary(summary, events)
 
 	var existingID string
-	err := p.store.QueryRowContext(persistCtx,
+	err := s.Store.QueryRowContext(persistCtx,
 		`SELECT id FROM turn_diagnostics WHERE turn_id = ? LIMIT 1`,
 		summary.TurnID,
 	).Scan(&existingID)
 	switch {
 	case err == nil:
-		_, err = p.store.ExecContext(persistCtx,
+		_, err = s.Store.ExecContext(persistCtx,
 			`UPDATE turn_diagnostics SET
 				session_id = ?, channel = ?, status = ?, final_model = ?, final_provider = ?, total_ms = ?,
 				inference_attempts = ?, total_inference_ms = ?, max_attempt_ms = ?, tool_ms = ?, framework_stage_ms = ?, residual_ms = ?, prompt_tokens_total = ?, decode_tokens_total = ?, fallback_count = ?, tool_call_count = ?, guard_retry_count = ?, replay_suppression_count = ?,
@@ -151,7 +173,7 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 			summary.TurnID,
 		)
 	case errors.Is(err, sql.ErrNoRows):
-		_, err = p.store.ExecContext(persistCtx,
+		_, err = s.Store.ExecContext(persistCtx,
 			`INSERT INTO turn_diagnostics (
 				id, turn_id, session_id, channel, status, final_model, final_provider, total_ms,
 				inference_attempts, total_inference_ms, max_attempt_ms, tool_ms, framework_stage_ms, residual_ms, prompt_tokens_total, decode_tokens_total, fallback_count, tool_call_count, guard_retry_count, replay_suppression_count,
@@ -183,7 +205,7 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 				detailsJSON = string(buf)
 			}
 		}
-		_, err := p.store.ExecContext(persistCtx,
+		_, err := s.Store.ExecContext(persistCtx,
 			`INSERT INTO turn_diagnostic_events (
 				id, turn_id, seq, event_type, at_ms, duration_ms, parent_event_id, status,
 				operator_summary, user_summary, details_json

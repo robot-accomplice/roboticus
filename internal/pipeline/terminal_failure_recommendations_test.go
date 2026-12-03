@@ -10,6 +10,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/testutil"
 )
@@ -17,7 +18,7 @@ import (
 func TestTerminalFailureRecommendations_CreditExhaustedUsesRouteEvidence(t *testing.T) {
 	recs := TerminalFailureRecommendations(
 		core.WrapError(core.ErrLLM, "all providers failed", core.NewError(core.ErrCreditExhausted, "insufficient credits")),
-		TurnDiagnosticSummary{FinalProvider: "openrouter", FinalModel: "openai/gpt-4o-mini"},
+		turndiag.TurnDiagnosticSummary{FinalProvider: "openrouter", FinalModel: "openai/gpt-4o-mini"},
 	)
 
 	if len(recs) != 1 {
@@ -42,7 +43,7 @@ func TestTerminalFailureRecommendations_CreditExhaustedUsesRouteEvidence(t *test
 func TestTerminalFailureRecommendations_NoModelConfiguredIncludesApplyPayload(t *testing.T) {
 	recs := TerminalFailureRecommendations(
 		core.WrapError(core.ErrLLM, "inference failed", core.NewError(core.ErrLLM, "no providers available")),
-		TurnDiagnosticSummary{},
+		turndiag.TurnDiagnosticSummary{},
 	)
 
 	if len(recs) != 1 {
@@ -58,14 +59,14 @@ func TestTerminalFailureRecommendations_NoModelConfiguredIncludesApplyPayload(t 
 }
 
 func TestTerminalFailureRecommendations_IgnoresUnknownFailure(t *testing.T) {
-	recs := TerminalFailureRecommendations(errors.New("some unrelated failure"), TurnDiagnosticSummary{})
+	recs := TerminalFailureRecommendations(errors.New("some unrelated failure"), turndiag.TurnDiagnosticSummary{})
 	if len(recs) != 0 {
 		t.Fatalf("recommendations = %+v, want none", recs)
 	}
 }
 
 func TestTurnDiagnosticsRecorder_SummarySnapshotDoesNotMarkEventsFlushed(t *testing.T) {
-	dr := NewTurnDiagnosticsRecorder("s1", "t1", "telegram")
+	dr := turndiag.NewTurnDiagnosticsRecorder("s1", "t1", "telegram")
 	dr.RecordEvent("turn_failed", "error", "operator", "user", nil)
 
 	summary := dr.SummarySnapshot()
@@ -95,7 +96,7 @@ func TestStageInference_AttachesTerminalFailureRecommendations(t *testing.T) {
 	pc := &pipelineContext{
 		cfg:     Config{InferenceMode: InferenceStandard, GuardSet: guards.GuardSetNone, ChannelLabel: "telegram"},
 		tr:      trace.NewTraceRecorder(),
-		dr:      NewTurnDiagnosticsRecorder("sess-terminal-rec", "turn-terminal-rec", "telegram"),
+		dr:      turndiag.NewTurnDiagnosticsRecorder("sess-terminal-rec", "turn-terminal-rec", "telegram"),
 		session: NewSession("sess-terminal-rec", "agent-1", "Duncan"),
 		msgID:   "msg-terminal-rec",
 		turnID:  "turn-terminal-rec",
@@ -120,7 +121,7 @@ func TestStageInference_AttachesTerminalFailureRecommendations(t *testing.T) {
 		t.Fatalf("terminal summary recommendations = %q, want credit recovery", terminal.Summary.RecommendationsJSON)
 	}
 
-	var recs []TurnRecommendation
+	var recs []turndiag.TurnRecommendation
 	if err := json.Unmarshal([]byte(terminal.Summary.RecommendationsJSON), &recs); err != nil {
 		t.Fatalf("recommendations JSON invalid: %v", err)
 	}

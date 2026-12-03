@@ -7,6 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/db"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/textutil"
 )
 
@@ -26,7 +27,7 @@ func diagSnippet(s string, max int) string {
 // visible in turn_diagnostic_events (Rule 14) rather than reading as a clean
 // "ok" finalize. The answer was delivered to the user but is absent from durable
 // history, so a later turn may reconstruct a hole and confabulate.
-func (p *Pipeline) recordAssistantPersistFailed(ctx context.Context, dr *TurnDiagnosticsRecorder, sess *Session, content string, err error) {
+func (p *Pipeline) recordAssistantPersistFailed(ctx context.Context, dr *turndiag.TurnDiagnosticsRecorder, sess *Session, content string, err error) {
 	log.Error().Err(err).Str("session", sess.ID).Msg("failed to persist assistant message to durable history")
 	if dr == nil {
 		return

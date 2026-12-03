@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"kopos/internal/pipeline/turndiag"
+
 	"github.com/rs/zerolog"
 )
 
@@ -15,7 +17,7 @@ import (
 func TestLogStageLiveness_NamesTheTurn(t *testing.T) {
 	var buf bytes.Buffer
 	logger := zerolog.New(&buf)
-	live := LivenessSnapshot{
+	live := turndiag.LivenessSnapshot{
 		Scope:   "model_attempt",
 		Phase:   "multi_step_model_call_wait",
 		Message: "waiting on a later model call in the same turn",

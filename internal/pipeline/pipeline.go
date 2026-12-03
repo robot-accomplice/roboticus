@@ -15,17 +15,11 @@ import (
 	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/productknowledge"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
-
-// balanceProbeBudget bounds the diagnostics balance probe, which is an external HTTP call
-// folded into the turn record. It is deliberately its OWN budget rather than a share of
-// persistenceFlushTimeout: a probe running on the write's budget can consume all of it, and
-// because the events are drained before the write they are not retried, so a slow balance
-// endpoint would cost the entire diagnostics record on the failure path.
-const balanceProbeBudget = 5 * time.Second
 
 // Outcome represents the result of a pipeline run.
 type Outcome struct {
@@ -84,7 +78,7 @@ type Outcome struct {
 
 	// streamDiagnostics carries the same turn diagnostics recorder used by the
 	// pre-stream pipeline path so post-stream finalization cannot fork RCA truth.
-	streamDiagnostics *TurnDiagnosticsRecorder `json:"-"`
+	streamDiagnostics *turndiag.TurnDiagnosticsRecorder `json:"-"`
 }
 
 // StreamContext returns ctx carrying this turn's diagnostics recorder as the inference observer, so
@@ -213,7 +207,7 @@ type Pipeline struct {
 	// llmSvc == nil already carried.
 	//
 	// Introduced because the first test for the probe/persistence budget split could not
-	// fail: it called the fold helper directly, so the ordering inside storeTurnDiagnostics
+	// fail: it called the fold helper directly, so the ordering inside turndiag.Sink.Flush
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
 	// same reason the original KOP-191 (#439) defects were only catchable at the database.
 	balanceProbe     func(context.Context, string) *bool

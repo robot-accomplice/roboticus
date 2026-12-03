@@ -1,4 +1,4 @@
-package pipeline
+package turndiag
 
 // Turn-diagnostic status tokens. These are the closed vocabulary used for the
 // Status field on TurnDiagnosticEvent / TurnDiagnosticSummary and for the
@@ -6,9 +6,9 @@ package pipeline
 // assigning these as named constants keeps a typo from silently breaking status
 // derivation (e.g. an event that should mark a turn degraded going unrecognized).
 const (
-	diagStatusRunning  = "running"
-	diagStatusOK       = "ok"
-	diagStatusDegraded = "degraded"
-	diagStatusError    = "error"
-	diagStatusWarning  = "warning"
+	StatusRunning  = "running"
+	StatusOK       = "ok"
+	StatusDegraded = "degraded"
+	StatusError    = "error"
+	StatusWarning  = "warning"
 )

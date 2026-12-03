@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/testutil"
 )
 
@@ -186,7 +187,7 @@ func TestListSessions_QueryFailureReturnsServerError(t *testing.T) {
 func TestPostMessage_TerminalPipelineFailureIsAnsweredNotFiveHundred(t *testing.T) {
 	termErr := pipeline.NewTerminalFailure(
 		core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content"),
-		pipeline.TurnDiagnosticSummary{
+		turndiag.TurnDiagnosticSummary{
 			SessionID:     "s-burst",
 			TurnID:        "t-burst",
 			FinalProvider: "bundled-llama.cpp",
