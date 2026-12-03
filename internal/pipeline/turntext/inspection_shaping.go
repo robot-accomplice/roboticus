@@ -1,6 +1,6 @@
-// Code organization: part of package pipeline, split by responsibility (~500-line cap).
+// Code organization: part of package turntext, split by responsibility (~500-line cap).
 
-package pipeline
+package turntext
 
 import (
 	"fmt"
@@ -28,48 +28,48 @@ import (
 // after inspection has failed to resolve the target, and every string below says so in the same
 // words, because the previous arrangement proved that two ways of saying it become two ways of
 // meaning it.
-const inspectionEvidenceRule = "Do not claim inability, and do not ask the user for a path, " +
+const InspectionEvidenceRule = "Do not claim inability, and do not ask the user for a path, " +
 	"until at least one tool call against a candidate has failed to answer."
 
-// inspectionShapingResolved is the unambiguous case: one target, inspect it.
-func inspectionShapingResolved(path string) string {
+// InspectionShapingResolved is the unambiguous case: one target, inspect it.
+func InspectionShapingResolved(path string) string {
 	return fmt.Sprintf("This turn is a filesystem inspection request. Resolved target path: %s. "+
 		"Inspect this target directly with list_directory, glob_files, or read_file before answering. %s",
-		path, inspectionEvidenceRule)
+		path, InspectionEvidenceRule)
 }
 
-// inspectionShapingCandidates is several plausible targets. Previously this asked the user to
+// InspectionShapingCandidates is several plausible targets. Previously this asked the user to
 // choose before anything was inspected; inspecting them is cheap and usually answers the question
 // outright, so the question becomes a fallback rather than the first move.
-func inspectionShapingCandidates(paths []string) string {
+func InspectionShapingCandidates(paths []string) string {
 	return fmt.Sprintf("This turn is a filesystem inspection request. The target may refer to one "+
 		"of these paths: %s. Inspect them with list_directory or glob_files before answering, and "+
 		"ask the user to choose between them only if inspecting them does not answer the question. %s",
-		strings.Join(paths, ", "), inspectionEvidenceRule)
+		strings.Join(paths, ", "), InspectionEvidenceRule)
 }
 
-// inspectionShapingUnresolved is no candidate at all. Previously this instructed an immediate
+// InspectionShapingUnresolved is no candidate at all. Previously this instructed an immediate
 // clarifying question, which is how the agent came to say "I need the exact location" about a
 // workspace it had never searched. Searching first also produces a better question when one is
 // still needed, because it can name what WAS found.
-func inspectionShapingUnresolved() string {
+func InspectionShapingUnresolved() string {
 	return "This turn is a filesystem inspection request and no target path is resolved yet. " +
 		"Search the workspace with glob_files or list_directory before answering. Ask one precise " +
 		"clarifying question only if that search does not locate a plausible target, and say what " +
-		"you searched. " + inspectionEvidenceRule
+		"you searched. " + InspectionEvidenceRule
 }
 
-// inspectionShapingContinuation carries a prior turn's root into a follow-up turn.
-func inspectionShapingContinuation(root string) string {
+// InspectionShapingContinuation carries a prior turn's root into a follow-up turn.
+func InspectionShapingContinuation(root string) string {
 	return fmt.Sprintf("This turn continues the prior filesystem inspection root: %s. "+
 		"Inspect this target directly with list_directory, glob_files, or read_file before answering. %s",
-		root, inspectionEvidenceRule)
+		root, InspectionEvidenceRule)
 }
 
-// inspectionShapingInspected records a root a completed inspection established, so a follow-up
+// InspectionShapingInspected records a root a completed inspection established, so a follow-up
 // question continues from it rather than starting over.
-func inspectionShapingInspected(root string) string {
+func InspectionShapingInspected(root string) string {
 	return fmt.Sprintf("This turn inspected filesystem root: %s. Follow-up filesystem questions "+
 		"should continue from this target unless the user names a different root. %s",
-		root, inspectionEvidenceRule)
+		root, InspectionEvidenceRule)
 }

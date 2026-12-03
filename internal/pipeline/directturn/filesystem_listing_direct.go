@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -43,44 +43,44 @@ func parseDirectFilesystemListingIntent(prompt string) (directFilesystemListingI
 	return directFilesystemListingIntent{}, false
 }
 
-func (p *Pipeline) stageFilesystemListingDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("filesystem_listing_direct")
-	intent, ok := parseDirectFilesystemListingIntent(pc.content)
+func (rt Runtime) StageFilesystemListingDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginSpan("filesystem_listing_direct")
+	intent, ok := parseDirectFilesystemListingIntent(t.Content)
 	if !ok {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
-	if p.store == nil {
-		pc.tr.EndSpan("error")
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for filesystem listing proof")
 	}
-	resolved, err := agenttools.ResolvePath(intent.Target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
+	resolved, err := agenttools.ResolvePath(intent.Target, t.Session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: t.Session.AllowedPaths})
 	if err != nil {
 		output := "Error: " + err.Error()
-		_ = p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": intent.Target}), output, "error", 0)
+		_ = rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": intent.Target}), output, "error", 0)
 		content := fmt.Sprintf("%s folder scan blocked by path policy; no files were listed because the target is outside the allowed sandbox.", displayListingTarget(intent))
-		return p.finishDirectFilesystemListing(ctx, pc, intent, "", content, false)
+		return rt.finishDirectFilesystemListing(ctx, t, intent, "", content, false)
 	}
 	start := time.Now()
 	entries, err := os.ReadDir(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
 		output := "Error: " + err.Error()
-		_ = p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": intent.Target}), output, "error", duration)
+		_ = rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": intent.Target}), output, "error", duration)
 		content := fmt.Sprintf("%s folder scan failed for `%s`: %s.", displayListingTarget(intent), intent.Target, err)
-		return p.finishDirectFilesystemListing(ctx, pc, intent, resolved, content, false)
+		return rt.finishDirectFilesystemListing(ctx, t, intent, resolved, content, false)
 	}
 	names := visibleEntryNames(entries, 12)
 	output := strings.Join(names, "\n")
 	if output == "" {
 		output = "empty directory"
 	}
-	if err := p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": intent.Target}), output, "success", duration); err != nil {
-		pc.tr.EndSpan("error")
+	if err := rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": intent.Target}), output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
 	content := listingContent(intent, resolved, names)
-	return p.finishDirectFilesystemListing(ctx, pc, intent, resolved, content, true)
+	return rt.finishDirectFilesystemListing(ctx, t, intent, resolved, content, true)
 }
 
 func visibleEntryNames(entries []os.DirEntry, limit int) []string {
@@ -121,19 +121,19 @@ func displayListingTarget(intent directFilesystemListingIntent) string {
 	return "Requested"
 }
 
-func (p *Pipeline) finishDirectFilesystemListing(ctx context.Context, pc *pipelineContext, intent directFilesystemListingIntent, resolved, content string, success bool) (*Outcome, error) {
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("target", intent.Target)
-	pc.tr.Annotate("resolved", resolved)
-	pc.tr.Annotate("listing_kind", intent.Kind)
-	pc.tr.Annotate("success", success)
-	pc.tr.EndSpan("ok")
-	if pc.dr != nil {
-		pc.dr.RecordEvent("filesystem_listing_direct", "ok",
+func (rt Runtime) finishDirectFilesystemListing(ctx context.Context, t Turn, intent directFilesystemListingIntent, resolved, content string, success bool) (*Reply, error) {
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("target", intent.Target)
+	t.Trace.Annotate("resolved", resolved)
+	t.Trace.Annotate("listing_kind", intent.Kind)
+	t.Trace.Annotate("success", success)
+	t.Trace.EndSpan("ok")
+	if t.Diag != nil {
+		t.Diag.RecordEvent("filesystem_listing_direct", "ok",
 			"filesystem listing request resolved by runtime",
 			"The pipeline resolved an explicit listing request and either listed the allowed folder or reported the concrete sandbox blocker.",
 			map[string]any{"target": intent.Target, "resolved": resolved, "kind": intent.Kind, "success": success},
 		)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeFilesystem)
+	return &Reply{Content: content, Model: ModelRuntimeFilesystem}, nil
 }

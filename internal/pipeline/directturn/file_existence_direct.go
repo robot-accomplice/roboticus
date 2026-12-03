@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -37,58 +37,58 @@ func parseDirectFileExistenceTarget(prompt string) (string, bool) {
 	return "", false
 }
 
-func (p *Pipeline) stageFileExistenceDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("file_existence_direct")
-	target, ok := parseDirectFileExistenceTarget(pc.content)
+func (rt Runtime) StageFileExistenceDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginSpan("file_existence_direct")
+	target, ok := parseDirectFileExistenceTarget(t.Content)
 	if !ok {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
-	if p.store == nil {
-		pc.tr.EndSpan("error")
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for file existence proof")
 	}
-	resolved, err := agenttools.ResolvePath(target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
+	resolved, err := agenttools.ResolvePath(target, t.Session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: t.Session.AllowedPaths})
 	if err != nil {
 		output := "Error: " + err.Error()
-		_ = p.recordDirectToolExecution(ctx, pc, "read_file", mustJSON(map[string]string{"path": target}), output, "error", 0)
+		_ = rt.recordDirectToolExecution(ctx, t, "read_file", MustJSON(map[string]string{"path": target}), output, "error", 0)
 		content := fmt.Sprintf("The file `%s` could not be checked because path policy blocked access: %s.", target, err)
-		return p.finishDirectFileExistence(ctx, pc, target, "", content, false)
+		return rt.finishDirectFileExistence(ctx, t, target, "", content, false)
 	}
 	start := time.Now()
 	info, err := os.Stat(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
 		output := "missing: " + resolved + " (" + err.Error() + ")"
-		_ = p.recordDirectToolExecution(ctx, pc, "read_file", mustJSON(map[string]string{"path": target}), output, "error", duration)
+		_ = rt.recordDirectToolExecution(ctx, t, "read_file", MustJSON(map[string]string{"path": target}), output, "error", duration)
 		content := fmt.Sprintf("Observed result: `%s` does not exist; the filesystem returned `%s`.", target, err.Error())
-		return p.finishDirectFileExistence(ctx, pc, target, resolved, content, false)
+		return rt.finishDirectFileExistence(ctx, t, target, resolved, content, false)
 	}
 	kind := "file"
 	if info.IsDir() {
 		kind = "directory"
 	}
 	output := fmt.Sprintf("exists: %s (%s)", resolved, kind)
-	if err := p.recordDirectToolExecution(ctx, pc, "read_file", mustJSON(map[string]string{"path": target}), output, "success", duration); err != nil {
-		pc.tr.EndSpan("error")
+	if err := rt.recordDirectToolExecution(ctx, t, "read_file", MustJSON(map[string]string{"path": target}), output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
 	content := fmt.Sprintf("Observed result: `%s` exists as a %s.", target, kind)
-	return p.finishDirectFileExistence(ctx, pc, target, resolved, content, true)
+	return rt.finishDirectFileExistence(ctx, t, target, resolved, content, true)
 }
 
-func (p *Pipeline) finishDirectFileExistence(ctx context.Context, pc *pipelineContext, target, resolved, content string, success bool) (*Outcome, error) {
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("target", target)
-	pc.tr.Annotate("resolved", resolved)
-	pc.tr.Annotate("success", success)
-	pc.tr.EndSpan("ok")
-	if pc.dr != nil {
-		pc.dr.RecordEvent("file_existence_direct", "ok",
+func (rt Runtime) finishDirectFileExistence(ctx context.Context, t Turn, target, resolved, content string, success bool) (*Reply, error) {
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("target", target)
+	t.Trace.Annotate("resolved", resolved)
+	t.Trace.Annotate("success", success)
+	t.Trace.EndSpan("ok")
+	if t.Diag != nil {
+		t.Diag.RecordEvent("file_existence_direct", "ok",
 			"file existence request resolved by runtime",
 			"The pipeline resolved an explicit file-existence check and recorded filesystem proof before model inference.",
 			map[string]any{"target": target, "resolved": resolved, "success": success},
 		)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeFilesystem)
+	return &Reply{Content: content, Model: ModelRuntimeFilesystem}, nil
 }

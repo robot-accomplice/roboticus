@@ -167,19 +167,6 @@ func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
 	}
 }
 
-func TestParseDirectArchitectureInspectionIntentUsesPriorDocsRoot(t *testing.T) {
-	sess := NewSession("sess-arch-root", "test", "Test")
-	sess.SetInspectionTargetRoots([]string{"/Users/operator/code/kopos/docs"})
-
-	intent, ok := parseDirectArchitectureInspectionIntent("Still in the docs tree, identify architecture-related docs you see.", sess, "/Users/operator/code/kopos")
-	if !ok {
-		t.Fatal("expected direct architecture docs intent")
-	}
-	if intent.Root != "/Users/operator/code/kopos/docs" || !intent.DocsOnly {
-		t.Fatalf("intent = %+v", intent)
-	}
-}
-
 func TestPipeline_ArchitectureInspectionDirectExecutesBeforeInference(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {

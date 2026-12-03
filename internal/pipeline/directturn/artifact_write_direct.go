@@ -1,4 +1,4 @@
-package pipeline
+package directturn
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline/artifacts"
+	"kopos/internal/pipeline/turntext"
+	"kopos/internal/session"
 )
 
 type directArtifactWriteIntent struct {
@@ -25,7 +27,7 @@ type directArtifactWriteIntent struct {
 // inference rather than short-circuiting to a hardcoded template (the prior
 // behavior baked operator-specific prose — a Acme interview-prep note — into
 // the engine).
-func parseDirectArtifactWriteIntent(prompt string, _ *Session) (directArtifactWriteIntent, bool) {
+func parseDirectArtifactWriteIntent(prompt string, _ *session.Session) (directArtifactWriteIntent, bool) {
 	lower := strings.ToLower(prompt)
 	if len(artifacts.ExpectedSourceURLs(prompt)) > 0 {
 		return directArtifactWriteIntent{}, false
@@ -35,8 +37,8 @@ func parseDirectArtifactWriteIntent(prompt string, _ *Session) (directArtifactWr
 	if len(paths) != 1 {
 		return directArtifactWriteIntent{}, false
 	}
-	isWrite := shortcutContainsAny(lower, []string{"create", "write", "retry", "try again"})
-	isArtifact := shortcutContainsAny(lower, []string{"markdown", ".md", "file", "note", "artifact", "document", "explicit path"})
+	isWrite := turntext.ContainsAny(lower, []string{"create", "write", "retry", "try again"}...)
+	isArtifact := turntext.ContainsAny(lower, []string{"markdown", ".md", "file", "note", "artifact", "document", "explicit path"}...)
 	if !isWrite || !isArtifact {
 		return directArtifactWriteIntent{}, false
 	}
@@ -75,50 +77,50 @@ func expectedArtifactExactContentForPath(specs []artifacts.ExpectedArtifactSpec,
 	return ""
 }
 
-func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("artifact_write_direct")
-	intent, ok := parseDirectArtifactWriteIntent(pc.storedContent, pc.session)
+func (rt Runtime) StageArtifactWriteDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginSpan("artifact_write_direct")
+	intent, ok := parseDirectArtifactWriteIntent(t.StoredContent, t.Session)
 	if !ok {
-		intent, ok = parseDirectArtifactWriteIntent(pc.content, pc.session)
+		intent, ok = parseDirectArtifactWriteIntent(t.Content, t.Session)
 	}
 	if !ok {
-		pc.tr.EndSpan("skipped")
+		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}
-	if p.store == nil {
-		pc.tr.EndSpan("error")
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for artifact write proof")
 	}
 	content := intent.ExactContent
 	tctx := &agenttools.Context{
-		SessionID:             pc.session.ID,
-		AgentID:               pc.session.AgentID,
-		AgentName:             pc.session.AgentName,
-		Workspace:             pc.session.Workspace,
-		DestinationRoot:       pc.session.DestinationTargetRoot(),
-		ExpectedArtifactPaths: pc.session.ExpectedArtifactPaths(),
-		AllowedPaths:          pc.session.AllowedPaths,
-		Store:                 db.QuerierOrNil(p.store),
+		SessionID:             t.Session.ID,
+		AgentID:               t.Session.AgentID,
+		AgentName:             t.Session.AgentName,
+		Workspace:             t.Session.Workspace,
+		DestinationRoot:       t.Session.DestinationTargetRoot(),
+		ExpectedArtifactPaths: t.Session.ExpectedArtifactPaths(),
+		AllowedPaths:          t.Session.AllowedPaths,
+		Store:                 db.QuerierOrNil(rt.Store),
 	}
-	input := mustJSON(map[string]string{"path": intent.Path, "content": content})
+	input := MustJSON(map[string]string{"path": intent.Path, "content": content})
 	start := time.Now()
 	result, err := (&agenttools.WriteFileTool{}).Execute(ctx, input, tctx)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
-		_ = p.recordDirectToolExecution(ctx, pc, "write_file", input, "Error: "+err.Error(), "error", duration)
-		pc.tr.EndSpan("error")
+		_ = rt.recordDirectToolExecution(ctx, t, "write_file", input, "Error: "+err.Error(), "error", duration)
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
-	if err := p.recordDirectToolExecution(ctx, pc, "write_file", input, result.Output, "success", duration); err != nil {
-		pc.tr.EndSpan("error")
+	if err := rt.recordDirectToolExecution(ctx, t, "write_file", input, result.Output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
 		return nil, err
 	}
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("artifact_path", intent.Path)
-	pc.tr.EndSpan("ok")
-	if pc.dr != nil {
-		pc.dr.IncrementSummaryCounter("tool_call_count", 1)
-		pc.dr.RecordEvent("artifact_write_direct", "ok",
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("artifact_path", intent.Path)
+	t.Trace.EndSpan("ok")
+	if t.Diag != nil {
+		t.Diag.IncrementSummaryCounter("tool_call_count", 1)
+		t.Diag.RecordEvent("artifact_write_direct", "ok",
 			"artifact request executed by runtime",
 			"The pipeline executed a fully specified artifact-write request through the canonical write tool and recorded typed proof before finalizing.",
 			map[string]any{"path": intent.Path},
@@ -126,5 +128,5 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 	}
 	out := fmt.Sprintf("Created `%s` with the exact content you specified (typed artifact-write proof recorded).", intent.Path)
 	// Assistant reply is persisted centrally in Run via persistDirectStageReply.
-	return p.completeDirectTurn(ctx, pc, out, ModelRuntimeArtifact)
+	return &Reply{Content: out, Model: ModelRuntimeArtifact}, nil
 }

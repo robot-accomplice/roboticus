@@ -71,7 +71,7 @@ var domainFacts = []domainFact{
 	},
 	{
 		name:  "what to instruct when a filesystem inspection target is ambiguous",
-		owner: "internal/pipeline/inspection_shaping.go",
+		owner: "internal/pipeline/turntext/inspection_shaping.go",
 		// Five call sites wrote this hint with their own wording and did not agree on the POLICY:
 		// two branches told the model to ask the user before inspecting anything, while the others
 		// told it to inspect first and never claim inability without a failed tool call. Both

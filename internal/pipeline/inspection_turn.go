@@ -1,11 +1,12 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/turntext"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 )
 
 type InspectionTargetResolution struct {
@@ -49,18 +50,18 @@ func ResolveInspectionTarget(content, workspace string, allowedPaths []string, c
 	case 0:
 		return InspectionTargetResolution{
 			ClarificationRequired: true,
-			PromptSummary:         inspectionShapingUnresolved(),
+			PromptSummary:         turntext.InspectionShapingUnresolved(),
 		}
 	case 1:
 		return InspectionTargetResolution{
 			ResolvedPaths: resolved,
-			PromptSummary: inspectionShapingResolved(resolved[0]),
+			PromptSummary: turntext.InspectionShapingResolved(resolved[0]),
 		}
 	default:
 		return InspectionTargetResolution{
 			ResolvedPaths:         resolved,
 			ClarificationRequired: true,
-			PromptSummary:         inspectionShapingCandidates(resolved),
+			PromptSummary:         turntext.InspectionShapingCandidates(resolved),
 		}
 	}
 }

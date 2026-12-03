@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/cronstate"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/directturn"
 	"kopos/internal/pipeline/trace"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -200,7 +202,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 		if errors.Is(err, cronstate.ErrInvalidDeliveryTarget) || errors.Is(err, db.ErrInvalidCronJob) {
 			pc.tr.EndSpan("blocked")
 			blocked := fmt.Sprintf("I couldn't schedule `%s`: it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
-			return p.completeDirectTurn(ctx, pc, blocked, ModelRuntimeScheduler)
+			return p.completeDirectTurn(ctx, pc, blocked, directturn.ModelRuntimeScheduler)
 		}
 		pc.tr.EndSpan("error")
 		return nil, err
@@ -225,7 +227,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 			},
 		)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
+	return p.completeDirectTurn(ctx, pc, content, directturn.ModelRuntimeScheduler)
 }
 
 func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
@@ -304,7 +306,7 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 			map[string]any{"count": count},
 		)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
+	return p.completeDirectTurn(ctx, pc, content, directturn.ModelRuntimeScheduler)
 }
 
 func (p *Pipeline) recordSchedulerDirectMutationProof(ctx context.Context, pc *pipelineContext, intent directCronCreateIntent, jobID, output string) error {

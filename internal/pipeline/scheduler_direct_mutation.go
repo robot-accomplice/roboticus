@@ -3,6 +3,8 @@ package pipeline
 import (
 	"strings"
 	"unicode"
+
+	"kopos/internal/pipeline/turntext"
 )
 
 const (
@@ -24,10 +26,10 @@ func parseDirectCronCreateIntent(content string) (directCronCreateIntent, bool) 
 	if lower == "" || isSchedulerInventoryRequest(lower) {
 		return directCronCreateIntent{}, false
 	}
-	if !shortcutContainsAny(lower, []string{"cron job", "schedule a cron", "schedule a job"}) {
+	if !turntext.ContainsAny(lower, []string{"cron job", "schedule a cron", "schedule a job"}...) {
 		return directCronCreateIntent{}, false
 	}
-	if !shortcutContainsAny(lower, []string{"create", "schedule", "set up", "setup", "add"}) {
+	if !turntext.ContainsAny(lower, []string{"create", "schedule", "set up", "setup", "add"}...) {
 		return directCronCreateIntent{}, false
 	}
 	name := extractDirectCronName(content)
@@ -44,7 +46,7 @@ func parseDirectCronAliasCreateIntent(content string, sess *Session) (directCron
 		return directCronCreateIntent{}, false
 	}
 	current := strings.ToLower(strings.Join(strings.Fields(content), " "))
-	if current == "" || !shortcutContainsAny(current, []string{"create", "set up", "setup", "schedule"}) {
+	if current == "" || !turntext.ContainsAny(current, []string{"create", "set up", "setup", "schedule"}...) {
 		return directCronCreateIntent{}, false
 	}
 	for i := len(sess.Messages()) - 1; i >= 0; i-- {

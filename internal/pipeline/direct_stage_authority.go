@@ -5,6 +5,7 @@ import (
 
 	"kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/directturn"
 )
 
 // directStage pairs a short-circuit stage with the effect risk it actually performs.
@@ -40,15 +41,15 @@ func directStages() []directStage {
 		// Risk is an annotation on each row, never a sort key.
 		{"skill_first", tools.RiskCaution, (*Pipeline).stageSkillFirst},
 		{"scheduler_direct_mutation", tools.RiskCaution, (*Pipeline).stageSchedulerDirectMutation},
-		{"tool_action_direct", tools.RiskCaution, (*Pipeline).stageToolActionDirect},
-		{"filesystem_count_direct", tools.RiskSafe, (*Pipeline).stageFilesystemCountDirect},
-		{"artifact_blocked_destination_direct", tools.RiskSafe, (*Pipeline).stageArtifactBlockedDestinationDirect},
-		{"artifact_write_direct", tools.RiskCaution, (*Pipeline).stageArtifactWriteDirect},
-		{"file_existence_direct", tools.RiskSafe, (*Pipeline).stageFileExistenceDirect},
-		{"filesystem_listing_direct", tools.RiskSafe, (*Pipeline).stageFilesystemListingDirect},
-		{"memory_intake_direct", tools.RiskCaution, (*Pipeline).stageMemoryIntakeDirect},
-		{"filesystem_distribution_direct", tools.RiskSafe, (*Pipeline).stageFilesystemDistributionDirect},
-		{"architecture_inspection_direct", tools.RiskSafe, (*Pipeline).stageArchitectureInspectionDirect},
+		{"tool_action_direct", tools.RiskCaution, viaDirectTurn(directturn.Runtime.StageToolActionDirect)},
+		{"filesystem_count_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFilesystemCountDirect)},
+		{"artifact_blocked_destination_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageArtifactBlockedDestinationDirect)},
+		{"artifact_write_direct", tools.RiskCaution, viaDirectTurn(directturn.Runtime.StageArtifactWriteDirect)},
+		{"file_existence_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFileExistenceDirect)},
+		{"filesystem_listing_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFilesystemListingDirect)},
+		{"memory_intake_direct", tools.RiskCaution, viaDirectTurn(directturn.Runtime.StageMemoryIntakeDirect)},
+		{"filesystem_distribution_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFilesystemDistributionDirect)},
+		{"architecture_inspection_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageArchitectureInspectionDirect)},
 		{"shortcut", tools.RiskSafe, (*Pipeline).stageShortcut},
 	}
 }

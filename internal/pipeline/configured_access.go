@@ -255,8 +255,8 @@ func IsConfiguredAccessQuery(content string) bool {
 	if lower == "" {
 		return false
 	}
-	if !shortcutContainsAny(lower, []string{"access", "configured", "connected", "permission", "permissions", "read", "send"}) {
+	if !turntext.ContainsAny(lower, []string{"access", "configured", "connected", "permission", "permissions", "read", "send"}...) {
 		return false
 	}
-	return shortcutContainsAny(lower, []string{"calendar", "email", "mail", "imap", "pop3", "smtp", "proton"})
+	return turntext.ContainsAny(lower, []string{"calendar", "email", "mail", "imap", "pop3", "smtp", "proton"}...)
 }

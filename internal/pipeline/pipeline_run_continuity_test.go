@@ -11,6 +11,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/directturn"
 	"kopos/testutil"
 )
 
@@ -226,7 +227,7 @@ func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testi
 		 VALUES (?, ?, 'glob_files', ?, 'docs/architecture-gap-report.md', 'success')`,
 		"durable-inspection-root-call",
 		turnID,
-		mustJSON(map[string]string{"path": docsRoot, "pattern": "**/*roadmap*"}),
+		directturn.MustJSON(map[string]string{"path": docsRoot, "pattern": "**/*roadmap*"}),
 	); err != nil {
 		t.Fatal(err)
 	}
