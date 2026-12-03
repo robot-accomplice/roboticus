@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/grounding"
 	"kopos/testutil"
 )
 
@@ -309,14 +310,6 @@ func TestTryShortcut_Help(t *testing.T) {
 	}
 }
 
-type stubCapabilitySummarizer struct {
-	summary string
-}
-
-func (s stubCapabilitySummarizer) Summarize(_ context.Context, _ *Session, _ string) string {
-	return s.summary
-}
-
 type stubConfiguredAccessSummarizer struct {
 	summary string
 }
@@ -327,10 +320,9 @@ func (s stubConfiguredAccessSummarizer) SummarizeConfiguredAccess(_ context.Cont
 
 func TestTryShortcut_IntrospectionRoutesToModel(t *testing.T) {
 	// Intent: introspection/capability questions are no longer answered by a
-	// shortcut that dumps runtime-owned scaffolding verbatim. Even with a
-	// capability summarizer wired, tryShortcut must return nil so the turn is
-	// grounded in the model prompt and answered by the model in platform voice.
-	pipe := &Pipeline{capabilities: stubCapabilitySummarizer{summary: "Enabled subagents: researcher\nLive tool surface: introspection, get_subagent_status"}}
+	// shortcut that dumps runtime-owned scaffolding verbatim.
+	// tryShortcut must return nil so the turn is grounded in the model prompt and answered by the model in platform voice.
+	pipe := &Pipeline{}
 	sess := NewSession("s1", "a1", "Bot")
 
 	result := pipe.tryShortcut(context.Background(), sess, "use your introspection tool to discover your current subagent functionality and summarize it for me", false, "test")
@@ -344,8 +336,9 @@ func TestTryShortcut_ConfiguredAccessRoutesToModel(t *testing.T) {
 	// short-circuited with the verbatim authoritative-state snapshot (which is
 	// model-facing scaffolding and leaked to the user). tryShortcut returns nil.
 	pipe := &Pipeline{
-		capabilities:     stubCapabilitySummarizer{summary: "generic capability summary"},
-		configuredAccess: stubConfiguredAccessSummarizer{summary: "Configured access snapshot\n- email: configured=false"},
+		grounding: grounding.Seams{
+			ConfiguredAccess: stubConfiguredAccessSummarizer{summary: "Configured access snapshot\n- email: configured=false"},
+		},
 	}
 	sess := NewSession("s1", "a1", "Bot")
 

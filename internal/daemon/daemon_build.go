@@ -326,13 +326,6 @@ func (b *daemonBuilder) phasePipeline() error {
 			toolSearchCfg:    b.toolSearchCfg,
 			personaToolNames: b.personaSurface.names,
 		},
-		Capabilities: &capabilitySummaryAdapter{
-			store:      b.store,
-			tools:      b.tools,
-			promptBase: b.basePromptCfg,
-			skillNames: b.skillInv.Names,
-			access:     pipeline.ConfiguredAccessFromConfig(b.cfg),
-		},
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(b.cfg),
 		},

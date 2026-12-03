@@ -362,7 +362,7 @@ func (s *Session) SetProductKnowledgeGrounding(text string) {
 func (s *Session) ProductKnowledgeGrounding() string { return s.productKnowledge }
 
 // SetPriorFindings records what this session's earlier read-only enumerations found, one rendered
-// line each (pipeline ledgerFindings). The pipeline turns them into a trailing note on a turn that
+// line each (workledger.Findings). The pipeline turns them into a trailing note on a turn that
 // refers back.
 func (s *Session) SetPriorFindings(lines []string) { s.priorFindings = append([]string(nil), lines...) }
 

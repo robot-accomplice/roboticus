@@ -414,13 +414,6 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			toolSearchCfg:    toolSearchCfg,
 			personaToolNames: personaToolNames,
 		},
-		Capabilities: &capabilitySummaryAdapter{
-			store:      p.store,
-			tools:      p.tools,
-			promptBase: p.basePromptCfg,
-			skillNames: p.skillInv.Names,
-			access:     pipeline.ConfiguredAccessFromConfig(cfg),
-		},
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(cfg),
 		},

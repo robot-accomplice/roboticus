@@ -312,28 +312,7 @@ func (p *Pipeline) acquireSessionSerializationLock(cfg Config, input Input) func
 	if key == "" {
 		return func() {}
 	}
-	p.sessionLocksMu.Lock()
-	if p.sessionLocks == nil {
-		p.sessionLocks = make(map[string]*pipelineSessionLock)
-	}
-	lock := p.sessionLocks[key]
-	if lock == nil {
-		lock = &pipelineSessionLock{}
-		p.sessionLocks[key] = lock
-	}
-	lock.refs++
-	p.sessionLocksMu.Unlock()
-
-	lock.mu.Lock()
-	return func() {
-		lock.mu.Unlock()
-		p.sessionLocksMu.Lock()
-		lock.refs--
-		if lock.refs == 0 {
-			delete(p.sessionLocks, key)
-		}
-		p.sessionLocksMu.Unlock()
-	}
+	return p.sessionLocks.Acquire(key)
 }
 
 func pipelineSessionSerializationKey(cfg Config, input Input) string {

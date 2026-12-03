@@ -57,6 +57,7 @@ import (
 	"testing"
 
 	"kopos/internal/agent/tools"
+	"kopos/internal/pipeline/pathroots"
 	"kopos/testutil"
 )
 
@@ -68,13 +69,12 @@ func TestSandboxPropagation_LessRestrictive(t *testing.T) {
 	allowedDir := filepath.Join(tmp, "allowed")
 
 	p := &Pipeline{
-		workspace:    tmp,
-		allowedPaths: []string{allowedDir},
+		roots: pathroots.Roots{Workspace: tmp, AllowedPaths: []string{allowedDir}},
 	}
 
 	sess := NewSession("s1", "agent", "Test")
-	sess.Workspace = p.workspace
-	sess.AllowedPaths = p.allowedPaths
+	sess.Workspace = p.roots.Workspace
+	sess.AllowedPaths = p.roots.AllowedPaths
 
 	if !reflect.DeepEqual(sess.AllowedPaths, []string{allowedDir}) {
 		t.Fatalf("expected session.AllowedPaths to mirror pipeline.allowedPaths; got %v", sess.AllowedPaths)
@@ -109,13 +109,12 @@ func TestSandboxPropagation_MoreRestrictive(t *testing.T) {
 	tmp := t.TempDir()
 
 	p := &Pipeline{
-		workspace:    tmp,
-		allowedPaths: nil, // strictest possible — workspace only
+		roots: pathroots.Roots{Workspace: tmp, AllowedPaths: nil}, // strictest possible — workspace only
 	}
 
 	sess := NewSession("s1", "agent", "Test")
-	sess.Workspace = p.workspace
-	sess.AllowedPaths = p.allowedPaths
+	sess.Workspace = p.roots.Workspace
+	sess.AllowedPaths = p.roots.AllowedPaths
 
 	if len(sess.AllowedPaths) != 0 {
 		t.Fatalf("expected session.AllowedPaths to be empty under no-allowlist config; got %v", sess.AllowedPaths)
@@ -150,13 +149,12 @@ func TestSandboxPropagation_BidirectionalReconfiguration(t *testing.T) {
 
 	// Phase 1: pipeline starts with only codeDir allowed.
 	p := &Pipeline{
-		workspace:    tmp,
-		allowedPaths: []string{codeDir},
+		roots: pathroots.Roots{Workspace: tmp, AllowedPaths: []string{codeDir}},
 	}
 
 	sessA := NewSession("sA", "agent", "Test")
-	sessA.Workspace = p.workspace
-	sessA.AllowedPaths = append([]string(nil), p.allowedPaths...)
+	sessA.Workspace = p.roots.Workspace
+	sessA.AllowedPaths = append([]string(nil), p.roots.AllowedPaths...)
 
 	if !reflect.DeepEqual(sessA.AllowedPaths, []string{codeDir}) {
 		t.Fatalf("phase 1: expected sessA.AllowedPaths=[%q]; got %v", codeDir, sessA.AllowedPaths)
@@ -164,11 +162,11 @@ func TestSandboxPropagation_BidirectionalReconfiguration(t *testing.T) {
 
 	// Phase 2: widen the pipeline's allowed paths (simulates a
 	// config reload that adds Downloads).
-	p.allowedPaths = []string{codeDir, downloadsDir}
+	p.roots.AllowedPaths = []string{codeDir, downloadsDir}
 
 	sessB := NewSession("sB", "agent", "Test")
-	sessB.Workspace = p.workspace
-	sessB.AllowedPaths = append([]string(nil), p.allowedPaths...)
+	sessB.Workspace = p.roots.Workspace
+	sessB.AllowedPaths = append([]string(nil), p.roots.AllowedPaths...)
 
 	if !reflect.DeepEqual(sessB.AllowedPaths, []string{codeDir, downloadsDir}) {
 		t.Fatalf("phase 2: expected sessB to see widened allowlist; got %v", sessB.AllowedPaths)
@@ -185,11 +183,11 @@ func TestSandboxPropagation_BidirectionalReconfiguration(t *testing.T) {
 
 	// Phase 3: narrow the pipeline (simulates removal). New session
 	// sees the narrower view.
-	p.allowedPaths = nil
+	p.roots.AllowedPaths = nil
 
 	sessC := NewSession("sC", "agent", "Test")
-	sessC.Workspace = p.workspace
-	sessC.AllowedPaths = append([]string(nil), p.allowedPaths...)
+	sessC.Workspace = p.roots.Workspace
+	sessC.AllowedPaths = append([]string(nil), p.roots.AllowedPaths...)
 
 	if len(sessC.AllowedPaths) != 0 {
 		t.Fatalf("phase 3: expected sessC to see empty allowlist; got %v", sessC.AllowedPaths)
@@ -205,7 +203,7 @@ func TestSandboxPropagation_BidirectionalReconfiguration(t *testing.T) {
 // TestSandboxPropagation_SnapshotIsolation guards against an easy-
 // to-introduce bug: if session.AllowedPaths is assigned by sharing
 // the slice header with the pipeline, a future mutation of either
-// would corrupt the other. The fix is `append([]string(nil), p.allowedPaths...)`
+// would corrupt the other. The fix is `append([]string(nil), p.roots.AllowedPaths...)`
 // (or any other deep-copy mechanism) — and this test fails if that
 // gets removed.
 //
@@ -215,8 +213,7 @@ func TestSandboxPropagation_BidirectionalReconfiguration(t *testing.T) {
 func TestSandboxPropagation_SnapshotIsolation(t *testing.T) {
 	tmp := t.TempDir()
 	p := &Pipeline{
-		workspace:    tmp,
-		allowedPaths: []string{filepath.Join(tmp, "a")},
+		roots: pathroots.Roots{Workspace: tmp, AllowedPaths: []string{filepath.Join(tmp, "a")}},
 	}
 
 	sess := NewSession("s", "agent", "Test")
@@ -224,7 +221,7 @@ func TestSandboxPropagation_SnapshotIsolation(t *testing.T) {
 
 	// Mutate the pipeline's slice in-place. If session shared the
 	// header, sess.AllowedPaths would observe the mutation.
-	p.allowedPaths[0] = filepath.Join(tmp, "MUTATED")
+	p.roots.AllowedPaths[0] = filepath.Join(tmp, "MUTATED")
 
 	if sess.AllowedPaths[0] != filepath.Join(tmp, "a") {
 		t.Fatalf("session sees pipeline's in-place mutation — slice header was shared; expected snapshot semantics, got %v", sess.AllowedPaths)
@@ -301,11 +298,11 @@ func TestSandboxPropagation_EveryDepsSandboxFieldIsPropagated(t *testing.T) {
 	extra := filepath.Join(tmp, "a")
 	p := New(PipelineDeps{Workspace: tmp, AllowedPaths: []string{extra}})
 
-	if p.workspace != tmp {
-		t.Errorf("workspace = %q, want %q: the sandbox root never reached the pipeline", p.workspace, tmp)
+	if p.roots.Workspace != tmp {
+		t.Errorf("workspace = %q, want %q: the sandbox root never reached the pipeline", p.roots.Workspace, tmp)
 	}
-	if len(p.allowedPaths) != 1 || p.allowedPaths[0] != extra {
-		t.Errorf("allowedPaths = %v, want [%s]: the operator's extra path never reached the pipeline", p.allowedPaths, extra)
+	if len(p.roots.AllowedPaths) != 1 || p.roots.AllowedPaths[0] != extra {
+		t.Errorf("allowedPaths = %v, want [%s]: the operator's extra path never reached the pipeline", p.roots.AllowedPaths, extra)
 	}
 }
 

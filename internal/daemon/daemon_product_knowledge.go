@@ -8,7 +8,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/grounding"
 	"kopos/internal/productknowledge"
 )
 
@@ -19,7 +19,7 @@ import (
 // product; the grounding gate puts a passage in front of the model when one is about the turn
 // (productknowledge.Grounder). Without an embedder the gate cannot decide, so the turn keeps the
 // tool only.
-func (b *daemonBuilder) loadProductKnowledge() pipeline.ProductKnowledgeGrounder {
+func (b *daemonBuilder) loadProductKnowledge() grounding.ProductKnowledgeGrounder {
 	svc, err := productknowledge.NewServiceFromCandidates(
 		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
 	)

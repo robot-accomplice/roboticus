@@ -68,8 +68,8 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// emitted this snapshot verbatim, leaking model-facing scaffolding to the
 	// user; the grounding now lives in the prompt and the model produces the
 	// user-facing answer (capability-truth guards prevent confabulation).
-	if p.configuredAccess != nil {
-		if summary := strings.TrimSpace(p.configuredAccess.SummarizeConfiguredAccess(ctx, pc.session, pc.content)); summary != "" {
+	if p.grounding.ConfiguredAccess != nil {
+		if summary := strings.TrimSpace(p.grounding.ConfiguredAccess.SummarizeConfiguredAccess(ctx, pc.session, pc.content)); summary != "" {
 			pc.session.SetConfiguredAccessSummary(summary)
 			pc.tr.Annotate("configured_access.grounding_injected", true)
 		}

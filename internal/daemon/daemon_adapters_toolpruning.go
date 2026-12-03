@@ -9,7 +9,6 @@ import (
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
-	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/turnpolicy"
@@ -36,27 +35,7 @@ type prunerAdapter struct {
 }
 
 type capabilitySummaryAdapter struct {
-	store      *db.Store
-	tools      *agent.ToolRegistry
-	promptBase agent.PromptConfig
-	skillNames func() []string
-	access     pipeline.ConfiguredAccessSnapshot
-}
-
-func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.Session, query string) string {
-	if a == nil {
-		return ""
-	}
-	cfg := a.promptBase
-	if sess != nil && sess.AgentName != "" && sess.AgentName != "default" {
-		cfg.AgentName = sess.AgentName
-	}
-	if a.tools != nil {
-		cfg.ToolNames = a.tools.Names()
-		cfg.ToolDescs = a.tools.NamesWithDescriptions()
-	}
-	cfg.Skills = skillNamesForPrompt(sess, a.skillNames)
-	return buildCapabilitySummary(ctx, a.store, cfg, nil, query)
+	access pipeline.ConfiguredAccessSnapshot
 }
 
 func (a *capabilitySummaryAdapter) SummarizeConfiguredAccess(_ context.Context, _ *session.Session, query string) string {

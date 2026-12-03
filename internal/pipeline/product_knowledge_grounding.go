@@ -10,10 +10,10 @@ import "context"
 // first: a passage belongs to the turn it was granted for.
 func (p *Pipeline) groundProductKnowledge(ctx context.Context, pc *pipelineContext) {
 	pc.session.SetProductKnowledgeGrounding("")
-	if p.productKnowledge == nil {
+	if p.grounding.ProductKnowledge == nil {
 		return
 	}
-	g := p.productKnowledge.Ground(ctx, pc.content)
+	g := p.grounding.ProductKnowledge.Ground(ctx, pc.content)
 	pc.session.SetProductKnowledgeGrounding(g.Text)
 	if pc.dr == nil {
 		return

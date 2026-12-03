@@ -36,3 +36,12 @@ func Truncate(s string, maxLen int) string {
 	}
 	return textutil.TruncateBytes(s, maxLen) + "..."
 }
+
+// TruncateChars truncates a string to at most maxChars characters (runes, not bytes).
+func TruncateChars(s string, maxChars int) string {
+	runes := []rune(s)
+	if len(runes) <= maxChars {
+		return s
+	}
+	return string(runes[:maxChars])
+}
