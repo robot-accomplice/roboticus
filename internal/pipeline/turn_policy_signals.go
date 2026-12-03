@@ -5,6 +5,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 )
 
@@ -30,10 +31,10 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl c
 	lower := strings.ToLower(content)
 	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
 		looksLikeArtifactWriteRetryTurn(content) ||
-		looksLikeBoundedAuthoringTask(lower) ||
-		looksLikeFilesystemAuthoringTurn(lower)
-	requiresInspection := looksLikeFocusedInspectionTurn(content, cl.LeansInspection())
-	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content, cl)
+		turntext.LooksLikeBoundedAuthoringTask(lower) ||
+		turntext.LooksLikeFilesystemAuthoringTurn(lower)
+	requiresInspection := turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection())
+	requiresAnalysisAuthoring := turntext.LooksLikeInspectionBackedArtifactAuthoring(content, cl)
 	// KOP-428: the scheduling head (LeansScheduling) alone decides; the scheduling
 	// keyword list is gone. The lean yields to:
 	//   - an explicit filesystem obligation (artifact-write, inspection, or
@@ -48,9 +49,9 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl c
 	//   - a social lean (KOP-217): "Greet me briefly." crossed the scheduling margin;
 	//     the social head scores it +0.0825 against a 0.0 cut, while every held-out
 	//     scheduler turn scores <= -0.0565 (TestTurnSocialCalibrationSoak).
-	requiresScheduling := cl.LeansScheduling() && !cl.LeansSocial() && !isContextSettingOnlyTurn(lower) &&
+	requiresScheduling := cl.LeansScheduling() && !cl.LeansSocial() && !turntext.IsContextSettingOnlyTurn(lower) &&
 		!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring &&
-		!returnToPriorTopicPrompt(lower) && !recallsPriorObservationTurn(lower)
+		!turntext.ReturnToPriorTopicPrompt(lower) && !turntext.RecallsPriorObservationTurn(lower)
 	requiresWebRead := perception.SourceOfTruth == SourceExternal && (cl.LeansLiveWeb() || containsExplicitURL(lower))
 	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
 	// the live-verified misroute for scheduler questions that also smell like
@@ -68,7 +69,7 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl c
 		requiresScheduling:         requiresScheduling,
 		requiresWebRead:            requiresWebRead,
 		requiresWebSourceAuthoring: requiresArtifactWrite && requiresWebRead,
-		requiresMemoryBackedAction: looksLikeMemoryBackedActionTask(lower) || cl.LeansMemoryBackedAction(),
+		requiresMemoryBackedAction: turntext.LooksLikeMemoryBackedActionTask(lower) || cl.LeansMemoryBackedAction(),
 		requiresSubagentDelegation: requiresSubagentDelegationTurn(lower, cl),
 	}
 }

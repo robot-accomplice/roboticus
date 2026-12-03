@@ -13,8 +13,9 @@ growing back.
 2. The field counts of `Pipeline` and `pipelineContext` only go down. `TestPipelineFieldCounts`
    fails when a count goes above its ceiling. It also fails when a count goes below its ceiling, so
    each change that removes a field lowers the ceiling in the same commit.
-3. One extraction is one commit. Each commit moves files with `git mv`, so `git log --follow` keeps
-   the history.
+3. One extraction is one commit. A commit that moves whole files uses `git mv`, so
+   `git log --follow` keeps the history. A commit that moves functions out of a mixed file puts
+   them in a file with the same base name in the new package, so `git log -S` finds the history.
 4. An extraction does not change behavior. A behavior change goes in a separate commit.
 
 ## Done
@@ -23,6 +24,7 @@ growing back.
 |---------|----------|----------------------|
 | `pipeline/classify` | The semantic classifiers, the intent classifier and `ClassifyIntentSemanticFirst`. | 4 classifier fields became `classify.Set`. 42 to 39 fields. |
 | `pipeline/guards` | The guard chain, the guard registry, `GuardContext`, the hard-safety guards, the guard presets and `precomputeGuardScores`. | 3 guard fields (`guards`, `guardRegistry`, `usePresetGuards`) became `guards.Source`. 39 to 37 fields. |
+| `pipeline/turntext` | The turn-text predicates: the intent lexicon (`ContainsAnyMarker`), the inspection path parser and 44 `looksLike*` and helper functions from 15 files. The package declares no types. | No field change. It removes the shared base that `turnpolicy`, `tasksynth` and `artifacts` all call. |
 
 `guard_retry.go` and `guard_retry_instructions.go` stay in `pipeline`. They drive inference again
 after a guard asks for a retry, so they are stage code. `guard_contract.go` also stays, because
@@ -30,27 +32,27 @@ only `pipeline` reads it.
 
 ## Planned
 
-The table gives the candidates in the planned order. The measure of coupling is the count of
-methods on `*Pipeline` and the count of references to `pipelineContext` in the files. A cluster
-with zero on both counts can move first. A cluster with methods on `*Pipeline` must first take its
-inputs as parameters or through a small interface.
+The table gives the candidates in the planned order. The two count columns show the methods on
+`*Pipeline` and the references to `pipelineContext` in the files. A cluster with methods on
+`*Pipeline` must first take its inputs as parameters or through a small interface.
 
 | Order | Package | Files | Lines | `*Pipeline` methods | `pipelineContext` refs |
 |-------|---------|-------|-------|---------------------|------------------------|
-| 1 | `pipeline/turnpolicy` | `turn_policy*.go` | 1,676 | 0 | 0 |
-| 2 | `pipeline/tasksynth` | `task_synthesis*.go` | 784 | 0 | 0 |
-| 3 | `pipeline/retrypolicy` | `post_success_retry_policy*.go`, `retry_cost_ceiling.go` | 960 | 0 | 0 |
-| 4 | `pipeline/artifacts` | `artifact_expectations*.go` | 673 | 0 | 0 |
+| 1 | `pipeline/artifacts` | `artifact_expectations*.go` | 675 | 0 | 0 |
+| 2 | `pipeline/tasksynth` | `task_synthesis*.go` | 591 | 0 | 0 |
+| 3 | `pipeline/turnpolicy` | `turn_policy*.go` | 1,558 | 0 | 0 |
+| 4 | `pipeline/retrypolicy` | `post_success_retry_policy*.go`, `retry_cost_ceiling.go` | 962 | 0 | 0 |
 | 5 | `pipeline/trace` | `trace*.go` | 523 | 0 | 0 |
 | 6 | `pipeline/botcmd` | `bot_commands*.go` | 736 | 0 | 0 |
 | 7 | `pipeline/turndiag` | `turn_diagnostics*.go`, `turn_error.go` | 1,705 | 3 | 0 |
-| 8 | `pipeline/posturn` | `post_turn*.go` | 1,149 | 15 | 0 |
-| 9 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,438 | 18 | 17 |
+| 8 | `pipeline/posturn` | `post_turn*.go` | 1,150 | 15 | 0 |
+| 9 | `pipeline/directturn` | `*_direct.go`, `direct_*.go` | 1,435 | 18 | 17 |
 
-Zero on both counts does not prove that a cluster is free of `pipeline` types. A cluster can still
-use a type that `pipeline` declares, for example `TurnEnvelopePolicy` or `TaskSynthesis`. In that
-case the type moves with the cluster, and `pipeline` imports it. Measure each cluster with
-`go build` after the move, not with this table alone.
+Zero on both counts does not make a cluster a leaf. The first plan put `turnpolicy` first because
+both counts are zero. A trial move showed that `turnpolicy` calls more than 20 predicates and
+4 types (`TaskSynthesis`, `ToolPruner`, `Session`, `PerceptionArtifact`) that other files in
+`pipeline` declare. Measure each cluster before the move: compute the closure of the names it
+calls, then confirm with `go build -gcflags=-e` after a trial move.
 
 Expected effect on the structs:
 
@@ -62,8 +64,12 @@ Expected effect on the structs:
 
 ## Order constraints
 
-- `turnpolicy` and `tasksynth` come first. `pipelineContext` holds `policy` and `synthesis`, and
-  later clusters read both types.
+- `artifacts` comes before `tasksynth`. `ParseExpectedArtifactSpecs`, `ParseArtifactPromptContract`
+  and the artifact-write predicates need `ExpectedArtifactSpec`, `ArtifactPromptContract` and
+  `artifactTargetMatch`, and task synthesis calls them.
+- `tasksynth` comes before `turnpolicy`. The turn policy reads `TaskSynthesis`.
+- `turnpolicy` and `tasksynth` come before the later clusters. `pipelineContext` holds `policy`
+  and `synthesis`, and the later clusters read both types.
 - `posturn` and `directturn` come last. They need the earlier types in leaf packages before their
   methods can leave `*Pipeline`.
 - KOP-428 merged ahead of KOP-441 (ruling of 2026-11-28). New topic-detection code goes into the

@@ -12,6 +12,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
 
@@ -304,7 +305,7 @@ func requestedWebReadRegisteredTools(query string, sess *session.Session, regist
 	if normalizedQuery == "" || len(registered) == 0 {
 		return nil
 	}
-	if sess == nil || (!sess.TurnLeansLiveWeb() && sess.PriorLiveWebTurn() == "" && !pipeline.HasExplicitWebURL(query)) {
+	if sess == nil || (!sess.TurnLeansLiveWeb() && sess.PriorLiveWebTurn() == "" && !turntext.HasExplicitWebURL(query)) {
 		return nil
 	}
 	preferBrowser := containsNormalizedPhrase(normalizedQuery, "playwright") ||

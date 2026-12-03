@@ -7,6 +7,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turntext"
 )
 
 const (
@@ -168,7 +169,7 @@ func configuredEmailAccess(email *core.EmailConfig) ConfiguredAccessSurface {
 	} else {
 		evidence = append(evidence, "username is missing")
 	}
-	if looksLikeLocalMailEndpoint(email.IMAPHost) || looksLikeLocalMailEndpoint(email.SMTPHost) || looksLikeLocalMailEndpoint(email.POP3Host) {
+	if turntext.LooksLikeLocalMailEndpoint(email.IMAPHost) || turntext.LooksLikeLocalMailEndpoint(email.SMTPHost) || turntext.LooksLikeLocalMailEndpoint(email.POP3Host) {
 		evidence = append(evidence, "local mail endpoint detected")
 	}
 
@@ -223,11 +224,6 @@ func credentialProofState(email *core.EmailConfig) string {
 		return "credential_reference_configured_auth_unverified"
 	}
 	return "username_configured_secret_unverified"
-}
-
-func looksLikeLocalMailEndpoint(host string) bool {
-	host = strings.TrimSpace(strings.ToLower(host))
-	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 func (s ConfiguredAccessSnapshot) SummaryFor(query string) string {

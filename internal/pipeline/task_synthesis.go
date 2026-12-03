@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -57,9 +58,9 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 			confidence = 0.65
 		}
 	}
-	if looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) ||
-		looksLikeInspectionBackedArtifactAuthoring(content, cl) ||
-		looksLikeSourceBackedCodeTask(content) {
+	if turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection()) ||
+		turntext.LooksLikeInspectionBackedArtifactAuthoring(content, cl) ||
+		turntext.LooksLikeSourceBackedCodeTask(content) {
 		action = "execute_directly"
 		if confidence < 0.8 {
 			confidence = 0.8
@@ -101,23 +102,23 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	lower := strings.ToLower(content)
 	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity, cl.LeansScheduling())
 
-	if looksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
+	if turntext.LooksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
 		return false, "none", false
 	}
 
-	if looksLikeSourceBackedCodeTask(content) {
+	if turntext.LooksLikeSourceBackedCodeTask(content) {
 		return false, "none", false
 	}
 
-	if looksLikeInspectionBackedArtifactAuthoring(content, cl) {
+	if turntext.LooksLikeInspectionBackedArtifactAuthoring(content, cl) {
 		return false, "none", proceduralUncertainty
 	}
 
-	if looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
+	if turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
 		return false, "none", proceduralUncertainty
 	}
 
-	if looksLikeDerivableDirectFactQuestion(content) {
+	if turntext.LooksLikeDerivableDirectFactQuestion(content) {
 		return false, "none", false
 	}
 
@@ -128,7 +129,7 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		// information ..."), the v1.4.1 fidelity regression. Genuine recall
 		// questions (referencing what the user stored or told the agent) still
 		// fall through to retrieval.
-		if looksLikeGeneralKnowledgeQuestion(content) {
+		if turntext.LooksLikeGeneralKnowledgeQuestion(content) {
 			return false, "none", false
 		}
 		return true, "question_default", proceduralUncertainty
@@ -178,7 +179,7 @@ func appliedLearningHelpful(intent, content, lower string, capabilityFit float64
 	if len(ParseExpectedArtifactSpecs(content)) > 0 {
 		return false
 	}
-	if looksLikeBoundedAuthoringTask(lower) {
+	if turntext.LooksLikeBoundedAuthoringTask(lower) {
 		return false
 	}
 	if hasProceduralLearningCue(lower) {
@@ -204,13 +205,13 @@ func schedulingAliasNeedsContinuity(lower string, sessionTurns int, leansSchedul
 		"cron", "every ", "minute", "minutes", "hour", "hours",
 		"daily", "weekly", "monthly", "*/", "0 ",
 	}
-	if containsAnyMarker(lower, explicitScheduleMarkers) {
+	if turntext.ContainsAnyMarker(lower, explicitScheduleMarkers) {
 		return false
 	}
 	aliasMarkers := []string{
 		"quiet ticker", "ticker", "the reminder", "that reminder", "that job",
 	}
-	return containsAnyMarker(lower, aliasMarkers)
+	return turntext.ContainsAnyMarker(lower, aliasMarkers)
 }
 
 func hasProceduralLearningCue(lower string) bool {
@@ -218,11 +219,11 @@ func hasProceduralLearningCue(lower string) bool {
 		"how do i", "how to", "steps to", "procedure", "runbook",
 		"playbook", "workflow", "process for",
 	}
-	return containsAnyMarker(lower, proceduralMarkers)
+	return turntext.ContainsAnyMarker(lower, proceduralMarkers)
 }
 
 func taskNeedsPriorContext(lower string) bool {
-	if looksLikeMemoryBackedActionTask(lower) {
+	if turntext.LooksLikeMemoryBackedActionTask(lower) {
 		return true
 	}
 	contextMarkers := []string{
@@ -237,12 +238,6 @@ func taskNeedsPriorContext(lower string) bool {
 		}
 	}
 	return false
-}
-
-func looksLikeMemoryBackedActionTask(lower string) bool {
-	return containsAnyMarker(lower, []string{"review your memories", "review my memories", "check your memories", "search your memories"}) ||
-		(containsAnyMarker(lower, []string{"memory", "memories"}) &&
-			containsAnyMarker(lower, []string{"proactive action", "proactive", "without requiring substantial input", "without asking"}))
 }
 
 func taskNeedsEvidence(lower string) bool {
@@ -271,100 +266,4 @@ func turnCarriesContinuityCue(lower string) bool {
 		}
 	}
 	return false
-}
-
-func looksLikeDerivableDirectFactQuestion(content string) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	return looksLikeTimeQuestion(lower) || looksLikeSimpleArithmeticQuestion(lower) || looksLikeLanguageRuntimeFactQuestion(lower)
-}
-
-func looksLikeTimeQuestion(lower string) bool {
-	timeMarkers := []string{
-		"what time is it",
-		"current time",
-		"time is it",
-		"what's the time",
-		"what is today's date",
-		"what day is it",
-	}
-	return containsAnyMarker(lower, timeMarkers)
-}
-
-func looksLikeSimpleArithmeticQuestion(lower string) bool {
-	if strings.Contains(lower, "what is 2 + 2") || strings.Contains(lower, "what's 2 + 2") {
-		return true
-	}
-	if strings.Contains(lower, "return only the number") || strings.Contains(lower, "reply only with the number") {
-		for _, op := range []string{"+", "-", "*", "/"} {
-			if strings.Contains(lower, op) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// looksLikeGeneralKnowledgeQuestion reports whether a question is answerable from
-// the model's own world knowledge: a conceptual "why/how/explain" question with no
-// reference to the user's own stored facts or the session's history. These must
-// answer from model knowledge rather than routing into memory recall, which
-// deflects with a false capability denial on empty memory. The user/session-context
-// guard keeps genuine recall questions ("what did I tell you to remember?", "how
-// does the access code I gave you work?") on the retrieval path.
-func looksLikeGeneralKnowledgeQuestion(content string) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if !hasConceptualExplanationShape(lower) {
-		return false
-	}
-	return !referencesUserOrSessionContext(lower)
-}
-
-func hasConceptualExplanationShape(lower string) bool {
-	conceptualMarkers := []string{
-		"explain", "why do", "why does", "why is", "why are", "why can",
-		"how do", "how does", "how is", "how are", "how can", "how would",
-		"difference between", "what is the purpose of", "what causes",
-		"what does it mean", "describe how", "describe why",
-	}
-	return containsAnyMarker(lower, conceptualMarkers)
-}
-
-// referencesUserOrSessionContext reports whether a question points at the user's
-// own stored facts or the conversation's history — the signal that the answer
-// lives in memory, not the model's world knowledge. Bare assistant-addressee
-// "you" ("can you explain ...") is deliberately excluded; only recall
-// collocations ("you told me", "did you tell") and first-person/possessive
-// references count.
-func referencesUserOrSessionContext(lower string) bool {
-	recallMarkers := []string{
-		"remember", "recall",
-		"you told me", "you said", "you mentioned", "you noted",
-		"you stored", "you saved", "did you tell", "you already",
-		"i told you", "i already told", "did i tell", "what did i", "have i told",
-		"i mentioned", "i gave you", "i gave", "i shared",
-		"we discussed", "we discuss", "we talked", "we agreed", "we established",
-		"earlier", "last time", "previously", "as before", "same as before",
-		"my", "mine",
-	}
-	return containsAnyMarker(lower, recallMarkers)
-}
-
-func looksLikeLanguageRuntimeFactQuestion(lower string) bool {
-	runtimeMarkers := []string{
-		"in go, what does",
-		"in go what does",
-		"in python, what does",
-		"in python what does",
-		"in javascript, what does",
-		"in javascript what does",
-		"in rust, what does",
-		"in rust what does",
-		"what does `len(",
-		"what does len(",
-		"when the slice is nil",
-	}
-	if !containsAnyMarker(lower, runtimeMarkers) {
-		return false
-	}
-	return strings.Contains(lower, "return")
 }

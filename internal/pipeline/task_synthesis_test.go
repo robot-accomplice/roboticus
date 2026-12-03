@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"testing"
 )
 
@@ -174,7 +175,7 @@ func TestSynthesizeTaskState_SimpleDirectTaskDoesNotRequireRetrieval(t *testing.
 
 func TestSynthesizeTaskState_FilesystemAliasDefinitionIsContextSettingNotInspection(t *testing.T) {
 	prompt := "For the rest of this session, 'target docs dir' means /Users/operator/code/kopos/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup."
-	if looksLikeFocusedInspectionTurn(prompt, true) {
+	if turntext.LooksLikeFocusedInspectionTurn(prompt, true) {
 		t.Fatal("filesystem alias definition should not be classified as focused inspection")
 	}
 

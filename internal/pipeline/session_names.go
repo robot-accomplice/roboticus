@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turntext"
 )
 
 // sessionName is a name the user gave something in this session, kept in the user's own words.
@@ -74,7 +75,7 @@ func sessionNamesNote(names []sessionName, prompt string) string {
 		return ""
 	}
 	lower := strings.ToLower(prompt)
-	refersBack := returnToPriorTopicPrompt(prompt)
+	refersBack := turntext.ReturnToPriorTopicPrompt(prompt)
 	for _, n := range names {
 		if strings.Contains(lower, strings.ToLower(n.Name)) {
 			refersBack = true

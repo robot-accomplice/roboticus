@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/textutil"
 
 	agenttools "kopos/internal/agent/tools"
@@ -62,7 +63,7 @@ func includedPhraseContract(prompt string) string {
 // Lifted verbatim from guards_quality_contract.go (deleted with the guards/verifier).
 func isFutureScopedOutputContract(prompt string) bool {
 	lower := strings.ToLower(prompt)
-	return isContextSettingOnlyTurn(lower) && containsAnyMarker(lower, []string{
+	return turntext.IsContextSettingOnlyTurn(lower) && turntext.ContainsAnyMarker(lower, []string{
 		"when i ask",
 		"when i request",
 		"when i say",
@@ -159,7 +160,7 @@ func replyOnlyLiteral(prompt string) string {
 // Lifted verbatim from verifier_topic.go (deleted with the guards/verifier).
 func verificationRequiresFreshness(prompt, intent string) bool {
 	lower := strings.ToLower(prompt + " " + intent)
-	return containsAny(lower,
+	return turntext.ContainsAny(lower,
 		"latest", "current", "today", "now", "recent", "recently",
 		"up-to-date", "updated", "newest", "version",
 	)
@@ -168,7 +169,7 @@ func verificationRequiresFreshness(prompt, intent string) bool {
 // Lifted verbatim from verifier_topic.go (deleted with the guards/verifier).
 func artifactContentHasPlaceholderScaffolding(content string) bool {
 	lower := strings.ToLower(content)
-	return containsAny(lower,
+	return turntext.ContainsAny(lower,
 		"[your ", "[current ", "[list ", "[any ", "[hobbies", "[your degree", "[your university",
 		"(if publicly available)", "(if applicable)", "placeholder", "fill in based on your knowledge",
 	)
@@ -191,19 +192,6 @@ func dedupeStringsPreserveOrder(values []string) []string {
 		out = append(out, trimmed)
 	}
 	return out
-}
-
-// Lifted verbatim from guards_behavioral.go (deleted with the guards/verifier).
-func returnToPriorTopicPrompt(prompt string) bool {
-	lower := strings.ToLower(prompt)
-	return containsAnyMarker(lower, []string{
-		"return to",
-		"back to",
-		"narrowed topic",
-		"what did we narrow",
-		"restate the narrowed",
-		"resume",
-	})
 }
 
 // Lifted verbatim from guards_behavioral_deferral_evidence.go (deleted with the guards/verifier).
@@ -239,9 +227,9 @@ func requestedActionClasses(ctx *guards.GuardContext) []agenttools.OperationClas
 	switch {
 	case looksLikeArtifactWriteTurn(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationArtifactWrite}
-	case looksLikePublicWebReadTurn(ctx.UserPrompt, ctx.TurnLeansLiveWeb):
+	case turntext.LooksLikePublicWebReadTurn(ctx.UserPrompt, ctx.TurnLeansLiveWeb):
 		return []agenttools.OperationClass{agenttools.OperationWebRead}
-	case looksLikeFocusedInspectionTurn(ctx.UserPrompt, ctx.TurnLeansInspection) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
+	case turntext.LooksLikeFocusedInspectionTurn(ctx.UserPrompt, ctx.TurnLeansInspection) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
 		return []agenttools.OperationClass{agenttools.OperationWorkspaceInspect}
 	default:
 		return nil
@@ -272,7 +260,7 @@ func responseIsPureTaskDeferral(content string) bool {
 	if !matched {
 		return false
 	}
-	return !containsAnyMarker(lower, []string{
+	return !turntext.ContainsAnyMarker(lower, []string{
 		"found ", "observed ", "result:", "results:", "because ", "therefore ",
 		"these are ", "the evidence ",
 	})
@@ -280,15 +268,6 @@ func responseIsPureTaskDeferral(content string) bool {
 
 // Lifted verbatim from guards_behavioral_deferral.go (deleted with the guards/verifier).
 var inlineCodeIdentifierRe = regexp.MustCompile("`([^`]{2,120})`")
-
-// Lifted verbatim from guards_behavioral_deferral.go (deleted with the guards/verifier).
-func looksLikeCronInventoryIdentifier(identifier string) bool {
-	lower := strings.ToLower(identifier)
-	if strings.Contains(lower, "*") {
-		return false
-	}
-	return containsAnyMarker(lower, []string{"-", "_", ".sh", ".py", "check", "monitor", "cleanup", "backup", "health", "cron", "security", "briefing", "daily"})
-}
 
 // Lifted verbatim from guards_truthfulness_webread.go (deleted with the guards/verifier).
 func currentInfoWebReadValueGroundingRequired(ctx *guards.GuardContext) bool {
@@ -308,16 +287,16 @@ func currentInfoWebReadValueGroundingRequired(ctx *guards.GuardContext) bool {
 		"flight", "airport", "departures", "arrivals", "delay", "delays", "cancellations", "disruptions",
 		"route", "trip", "traffic", "road conditions", "price", "score", "news", "status",
 	}
-	return containsAnyMarker(lower, liveMarkers)
+	return turntext.ContainsAnyMarker(lower, liveMarkers)
 }
 
 // Lifted verbatim from guards_truthfulness_capability.go (deleted with the guards/verifier).
 func inspectionPromptHasResolvableTarget(prompt string) bool {
-	if len(extractInspectionPathCandidates(prompt)) > 0 {
+	if len(turntext.ExtractInspectionPathCandidates(prompt)) > 0 {
 		return true
 	}
 	lower := strings.ToLower(prompt)
-	return containsAnyMarker(lower, []string{
+	return turntext.ContainsAnyMarker(lower, []string{
 		"current working directory",
 		"current directory",
 		"current repository",
@@ -346,6 +325,6 @@ func looksLikeArtifactWriteTurn(content string) bool {
 	}
 	return len(ParseExpectedArtifactSpecs(content)) > 0 ||
 		looksLikeArtifactWriteRetryTurn(content) ||
-		looksLikeBoundedAuthoringTask(lower) ||
-		looksLikeFilesystemAuthoringTurn(lower)
+		turntext.LooksLikeBoundedAuthoringTask(lower) ||
+		turntext.LooksLikeFilesystemAuthoringTurn(lower)
 }

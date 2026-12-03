@@ -1,8 +1,8 @@
-package pipeline
+package turntext
 
 import "strings"
 
-// isExplicitCancellation reports whether a short follow-up is a clear
+// IsExplicitCancellation reports whether a short follow-up is a clear
 // cancellation or redirection speech act against the pending action, as opposed
 // to a continuation that merely contains a lexicon word. Precision matters: a
 // cancellation marker must GOVERN the utterance (it is the whole message, or it
@@ -11,15 +11,15 @@ import "strings"
 // run the pending action — is correctly NOT a cancellation. An explicit "do X
 // instead" redirection also cancels the pending action and is treated as such.
 //
-// Reuses the isClearlyNegativeContinuation lexicon as the cancellation
+// Reuses the IsClearlyNegativeContinuation lexicon as the cancellation
 // vocabulary rather than duplicating it.
-func isExplicitCancellation(content string) bool {
+func IsExplicitCancellation(content string) bool {
 	lower := strings.Trim(strings.TrimSpace(strings.ToLower(content)), " \t\r\n.!;:,")
 	if lower == "" || len(strings.Fields(lower)) > 8 {
 		return false
 	}
 	// Bare cancellation: "stop", "cancel", "never mind", "don't", "no" alone.
-	if isClearlyNegativeContinuation(lower) && !hasTrailingActionObject(lower) {
+	if IsClearlyNegativeContinuation(lower) && !hasTrailingActionObject(lower) {
 		return true
 	}
 	// Referential cancellation: a negative marker followed by a pronoun that

@@ -12,6 +12,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turntext"
 )
 
 var directMarkdownCountInRE = regexp.MustCompile(`(?i)\bcount\s+markdown\s+files\s+recursively\s+in\s+(.+?)\s+and\s+return\s+only\s+the\s+number\b`)
@@ -27,7 +28,7 @@ func parseDirectMarkdownCountRequest(prompt string, sess *Session, currentRoot s
 		return directMarkdownCountRequest{}, false
 	}
 	countOnly := strings.Contains(lower, "return only the number")
-	if !countOnly && !containsAnyMarker(lower, []string{"report the count", "report count", "tool-backed method", "method"}) {
+	if !countOnly && !turntext.ContainsAnyMarker(lower, []string{"report the count", "report count", "tool-backed method", "method"}) {
 		return directMarkdownCountRequest{}, false
 	}
 	makeRequest := func(target string) (directMarkdownCountRequest, bool) {
@@ -54,7 +55,7 @@ func parseDirectMarkdownCountRequest(prompt string, sess *Session, currentRoot s
 			return makeRequest(candidate)
 		}
 	}
-	if candidates := extractInspectionPathCandidates(prompt); len(candidates) == 1 {
+	if candidates := turntext.ExtractInspectionPathCandidates(prompt); len(candidates) == 1 {
 		return makeRequest(candidates[0])
 	}
 	if match := directMarkdownCountInRE.FindStringSubmatch(prompt); len(match) == 2 {
@@ -84,7 +85,7 @@ func findSessionAliasPath(sess *Session, marker string) string {
 			continue
 		}
 		after := msg.Content[idx+len(marker):]
-		for _, candidate := range extractInspectionPathCandidates(after) {
+		for _, candidate := range turntext.ExtractInspectionPathCandidates(after) {
 			candidate = strings.TrimSpace(candidate)
 			if candidate != "" {
 				return candidate

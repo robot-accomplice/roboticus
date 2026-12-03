@@ -2,12 +2,13 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/turntext"
 	"path/filepath"
 	"strings"
 )
 
 func artifactContextBaseDir(context, fallback string) string {
-	for _, candidate := range extractInspectionPathCandidates(context) {
+	for _, candidate := range turntext.ExtractInspectionPathCandidates(context) {
 		candidate = strings.TrimSpace(candidate)
 		if candidate != "" && filepath.IsAbs(candidate) {
 			return candidate

@@ -18,7 +18,10 @@
 
 package pipeline
 
-import "strings"
+import (
+	"kopos/internal/pipeline/turntext"
+	"strings"
+)
 
 // executiveContext is the narrow replacement for VerificationContext: exactly the two fields
 // the post-turn writers read, and nothing a model has to be asked for.
@@ -54,7 +57,7 @@ func (p *Pipeline) buildExecutiveContext(session *Session) executiveContext {
 func verificationSubgoals(prompt string) []string {
 	prompt = stripOutputShapeDirectives(prompt)
 	var goals []string
-	for _, task := range extractSubtasks(prompt) {
+	for _, task := range turntext.ExtractSubtasks(prompt) {
 		if trimmed := strings.TrimSpace(task); trimmed != "" {
 			goals = append(goals, trimmed)
 		}
@@ -97,7 +100,7 @@ func verificationGoalCovered(goal, response string) bool {
 		return true
 	}
 	if verificationGoalNeedsEntitySupport(goal) {
-		if containsAny(response,
+		if turntext.ContainsAny(response,
 			"affected", "impacted", "impact to", "impact on", "blast radius", "needs verification",
 		) {
 			return true
@@ -125,7 +128,7 @@ func verificationGoalCovered(goal, response string) bool {
 
 func verificationOutputRulesGoalCovered(goal, response string) bool {
 	lowerGoal := strings.ToLower(goal)
-	if !containsAny(lowerGoal,
+	if !turntext.ContainsAny(lowerGoal,
 		"output rule", "output rules", "format rule", "format rules",
 		"formatting rule", "formatting rules", "reply rule", "reply rules",
 	) {
@@ -176,7 +179,7 @@ func verificationKeywords(goal string) []string {
 
 func verificationGoalAllowsPlanInference(goal string) bool {
 	lower := strings.ToLower(goal)
-	return containsAny(lower,
+	return turntext.ContainsAny(lower,
 		"remediation", "fix", "mitigation", "next step", "next steps",
 		"recommend", "recommendation", "plan", "propose", "action", "actions",
 	)
@@ -184,7 +187,7 @@ func verificationGoalAllowsPlanInference(goal string) bool {
 
 func verificationGoalNeedsEntitySupport(goal string) bool {
 	lower := strings.ToLower(goal)
-	return containsAny(lower,
+	return turntext.ContainsAny(lower,
 		"affected system", "affected systems", "impacted system", "impacted systems",
 		"system affected", "systems affected", "systems were affected",
 		"service affected", "services affected", "services were affected",
@@ -259,18 +262,9 @@ func verificationStemKeyword(token string) string {
 }
 
 func verificationHasActionPlan(response string) bool {
-	return containsAny(response,
+	return turntext.ContainsAny(response,
 		"recommend", "recommended", "should", "next step", "next steps",
 		"plan", "fix", "mitigation", "remediation", "action", "actions",
 		"add ", "update ", "change ", "remove ", "invalidate ", "deploy ",
 	)
-}
-
-func containsAny(s string, needles ...string) bool {
-	for _, needle := range needles {
-		if strings.Contains(s, needle) {
-			return true
-		}
-	}
-	return false
 }

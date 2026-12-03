@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turntext"
 )
 
 func parseDirectMemoryIntakeTarget(prompt string) (string, bool) {
@@ -20,7 +21,7 @@ func parseDirectMemoryIntakeTarget(prompt string) (string, bool) {
 		!strings.Contains(lower, "rather than answering from memory") {
 		return "", false
 	}
-	for _, candidate := range extractInspectionPathCandidates(prompt) {
+	for _, candidate := range turntext.ExtractInspectionPathCandidates(prompt) {
 		if strings.TrimSpace(candidate) != "" {
 			return strings.TrimSpace(candidate), true
 		}

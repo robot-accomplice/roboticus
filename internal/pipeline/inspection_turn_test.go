@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,7 +97,7 @@ func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
 	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	content := "are you sure about that? the vault in question is at " + strings.Replace(desktopVault, string(filepath.Separator)+"My Vault", " My Vault", 1)
-	if !looksLikeFocusedInspectionTurn(content, false) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, false) {
 		t.Fatal("path clarification follow-up should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
@@ -140,7 +141,7 @@ func TestResolveInspectionTarget_CodeFolderAlias(t *testing.T) {
 	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	codeRoot := platformTestPath("Users", "operator", "code")
 	content := "Duncan, what are the ten most recently update projects in my code folder?"
-	if !looksLikeFocusedInspectionTurn(content, true) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, true) {
 		t.Fatal("code folder inventory question should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
@@ -166,7 +167,7 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
 	content := "give me the file distribution in the folder ~"
-	if !looksLikeFocusedInspectionTurn(content, false) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, false) {
 		t.Fatal("tilde home inspection should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
@@ -194,7 +195,7 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 	}
 	want := filepath.Join(home, "code", "kopos")
 	content := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation."
-	if !looksLikeFocusedInspectionTurn(content, false) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, false) {
 		t.Fatal("repo architecture review should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
@@ -238,18 +239,11 @@ func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t
 }
 
 func TestReferencesPriorInspectionRoot_SameDocsTree(t *testing.T) {
-	if !looksLikeFocusedInspectionTurn("Still in the docs tree, identify architecture-related docs you see.", true) {
+	if !turntext.LooksLikeFocusedInspectionTurn("Still in the docs tree, identify architecture-related docs you see.", true) {
 		t.Fatal("same docs-tree follow-up should be a focused inspection turn")
 	}
 	if !referencesPriorInspectionRoot("Still in the docs tree, identify architecture-related docs you see.") {
 		t.Fatal("same docs-tree follow-up should reference prior inspection root")
-	}
-}
-
-func TestLooksLikeFocusedInspectionTurn_ReturnToTopicUsesPriorToolFactsIsSynthesis(t *testing.T) {
-	content := "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
-	if looksLikeFocusedInspectionTurn(content, true) {
-		t.Fatal("return-to-topic synthesis over prior tool-backed facts should not become a fresh inspection turn")
 	}
 }
 
@@ -326,7 +320,7 @@ func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
 	codeRoot := platformTestPath("Users", "operator", "code")
 	currentRoot := filepath.Join(codeRoot, "kopos-v1.0.8-verifier")
 	content := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
-	if !looksLikeSourceBackedCodeTask(content) {
+	if !turntext.LooksLikeSourceBackedCodeTask(content) {
 		t.Fatal("source-backed refactor prompt should be detected")
 	}
 	resolution := ResolveSourceCodeTarget(
@@ -354,7 +348,7 @@ func TestLooksLikeFocusedInspectionTurn_NoLeanNoPathIsNotInspection(t *testing.T
 		"you have a draft email in gmail, please show me the contents so I can approve them for sending",
 		"great, show me the content of that one draft",
 	} {
-		if looksLikeFocusedInspectionTurn(content, false) {
+		if turntext.LooksLikeFocusedInspectionTurn(content, false) {
 			t.Errorf("forced onto the inspection path without an embedder lean or a path: %q", content)
 		}
 		if got := ResolveInspectionTarget(content, "/ws", nil, classify.TurnClassification{}); got.PromptSummary != "" || got.ClarificationRequired || len(got.ResolvedPaths) > 0 {

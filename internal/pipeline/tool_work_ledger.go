@@ -16,6 +16,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/turntext"
 )
 
 const (
@@ -282,7 +283,7 @@ func ledgerFindings(rows []db.ToolWorkRow) []string {
 // note after the question 6/6. Context after the question also changes turns that need nothing
 // from it, so the note is never placed on a turn that does not refer back, nor on a literal-only turn.
 func findingsNote(findings []string, prompt string) string {
-	if len(findings) == 0 || replyOnlyLiteral(prompt) != "" || !returnToPriorTopicPrompt(prompt) {
+	if len(findings) == 0 || replyOnlyLiteral(prompt) != "" || !turntext.ReturnToPriorTopicPrompt(prompt) {
 		return ""
 	}
 	return "[Observed earlier in this session, with tools]\n- " + strings.Join(findings, "\n- ")

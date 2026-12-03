@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turntext"
 )
 
 var directFileExistenceRE = regexp.MustCompile(`(?i)\bcheck\s+whether\s+(.+?)\s+exists\b`)
@@ -28,7 +29,7 @@ func parseDirectFileExistenceTarget(prompt string) (string, bool) {
 			return candidate, true
 		}
 	}
-	for _, candidate := range extractInspectionPathCandidates(prompt) {
+	for _, candidate := range turntext.ExtractInspectionPathCandidates(prompt) {
 		if strings.TrimSpace(candidate) != "" {
 			return candidate, true
 		}

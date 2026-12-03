@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 	"testing"
 )
@@ -172,7 +173,7 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 	synthesis := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
 
 	explicit := "Delegate this research to a subagent from the roster."
-	if !looksLikeSubagentDelegationTask(strings.ToLower(explicit)) {
+	if !turntext.LooksLikeSubagentDelegationTask(strings.ToLower(explicit)) {
 		t.Fatalf("test premise broken: %q must be matched by the lexical floor", explicit)
 	}
 	unclassified := classify.TurnClassification{} // no embedder, or an embed failure
@@ -182,7 +183,7 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 	}
 
 	paraphrase := "Break this into parts and give each part to a separate helper."
-	if looksLikeSubagentDelegationTask(strings.ToLower(paraphrase)) {
+	if turntext.LooksLikeSubagentDelegationTask(strings.ToLower(paraphrase)) {
 		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
 	}
 	quiet := classify.TurnClassification{Classified: true, DelegationMargin: classify.TurnDelegationThreshold - 0.01}
@@ -289,11 +290,11 @@ func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
 	synthesis := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
 
 	const explicit = "Review your memories and take a proactive action."
-	if !looksLikeMemoryBackedActionTask(strings.ToLower(explicit)) {
+	if !turntext.LooksLikeMemoryBackedActionTask(strings.ToLower(explicit)) {
 		t.Fatalf("test premise broken: %q must be matched by the lexical floor", explicit)
 	}
 	const paraphrase = "Look through what you have saved about me and act on it."
-	if looksLikeMemoryBackedActionTask(strings.ToLower(paraphrase)) {
+	if turntext.LooksLikeMemoryBackedActionTask(strings.ToLower(paraphrase)) {
 		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
 	}
 

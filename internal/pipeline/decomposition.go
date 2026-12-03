@@ -1,8 +1,8 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/turntext"
 	"strings"
-	"unicode"
 )
 
 // DecompositionDecision represents the outcome of the decomposition gate.
@@ -65,7 +65,7 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 	}
 
 	// Detect numbered lists or bullet points as potential subtasks.
-	subtasks := extractSubtasks(content)
+	subtasks := turntext.ExtractSubtasks(content)
 
 	// Long messages with 3+ distinct subtasks may benefit from delegation.
 	if len(subtasks) >= 3 && len(content) > 200 {
@@ -113,40 +113,6 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 		Decision:  DecompCentralized,
 		Rationale: "standard single-agent execution",
 	}
-}
-
-// extractSubtasks identifies numbered or bulleted items in the content.
-func extractSubtasks(content string) []string {
-	lines := strings.Split(content, "\n")
-	var tasks []string
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-
-		// Numbered list: "1. ...", "2) ...", etc.
-		if len(trimmed) >= 3 && unicode.IsDigit(rune(trimmed[0])) {
-			rest := strings.TrimLeft(trimmed, "0123456789")
-			if len(rest) > 0 && (rest[0] == '.' || rest[0] == ')') {
-				task := strings.TrimSpace(rest[1:])
-				if task != "" {
-					tasks = append(tasks, task)
-				}
-				continue
-			}
-		}
-
-		// Bulleted list: "- ...", "* ...", "• ..."
-		if trimmed[0] == '-' || trimmed[0] == '*' {
-			task := strings.TrimSpace(trimmed[1:])
-			if task != "" {
-				tasks = append(tasks, task)
-			}
-		}
-	}
-	return tasks
 }
 
 func min(a, b int) int {

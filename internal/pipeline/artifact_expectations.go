@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/turntext"
 	"regexp"
 	"strings"
 )
@@ -155,14 +156,14 @@ func looksLikeArtifactWriteRetryTurn(content string) bool {
 	if lower == "" {
 		return false
 	}
-	if !containsAnyMarker(lower, []string{"retry", "try again"}) {
+	if !turntext.ContainsAnyMarker(lower, []string{"retry", "try again"}) {
 		return false
 	}
 	if len(ExpectedArtifactPaths(content)) > 0 &&
-		containsAnyMarker(lower, []string{"explicit path", "destination", "artifact", "write", "document", "note", "markdown", "file"}) {
+		turntext.ContainsAnyMarker(lower, []string{"explicit path", "destination", "artifact", "write", "document", "note", "markdown", "file"}) {
 		return true
 	}
-	return containsAnyMarker(lower, []string{
+	return turntext.ContainsAnyMarker(lower, []string{
 		"requested artifact write",
 		"same document objective",
 		"operator-provided destination/path",
