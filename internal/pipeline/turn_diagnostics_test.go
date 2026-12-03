@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -91,7 +92,7 @@ func TestPipelineRun_PersistsTaskSynthesisDecisionFacts(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	cfg := PresetAPI()
@@ -99,7 +100,7 @@ func TestPipelineRun_PersistsTaskSynthesisDecisionFacts(t *testing.T) {
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.TaskOperatingState = "test"
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	outcome, err := pipe.Run(context.Background(), cfg, Input{
 		Content: "Why do Go closures capture variables?",
@@ -151,14 +152,14 @@ func TestPipelineRun_PersistsAppliedLearningRetrievalPlanEvent(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	cfg := PresetAPI()
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.TaskOperatingState = "test"
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	outcome, err := pipe.Run(context.Background(), cfg, Input{
 		Content: "Set up a canary release workflow for the auth service with rollout and rollback gates.",

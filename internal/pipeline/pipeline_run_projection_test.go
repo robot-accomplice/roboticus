@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -24,7 +25,7 @@ func TestPipeline_Run_CountOnlyOutputProjectsInspectionCount(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: &countOnlyRawListingExecutor{},
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	cfg := PresetAPI()
@@ -108,7 +109,7 @@ func TestPipeline_Run_CountOnlyProjectionPrefersExactNumericToolEvidence(t *test
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: &countOnlyExactToolResultExecutor{},
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	cfg := PresetAPI()

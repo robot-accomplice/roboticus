@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -132,7 +133,7 @@ func TestFitness_SpanTimingRecorded(t *testing.T) {
 
 func TestFitness_GuardChainEvaluated(t *testing.T) {
 	store := testutil.TempStore(t)
-	guards := DefaultGuardChain()
+	guards := guards.DefaultGuardChain()
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: &stubExecutor{response: "This is a thoughtful and substantive response that exercises the full guard chain evaluation path"},

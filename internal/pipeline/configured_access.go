@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/guards"
 )
 
 const (
@@ -13,18 +14,10 @@ const (
 	accessStateConfiguredNoAuth = "configured_auth_unverified"
 )
 
-// Scaffolding phrase constants shared by the producer (SummaryFor, below) and
-// the output-leak guard (SystemPromptLeakGuard). The snapshot is model-facing
-// grounding — it must reach the model but never the user — so these phrases are
-// also leak signatures. Defining them once keeps producer and guard from
-// drifting. configuredAccessAuthoritativeStateMarker is intentionally the bare
-// substring so it also matches the capability snapshot's "...authoritative
-// runtime state for capability questions" phrasing.
-const (
-	configuredAccessAuthoritativeStateMarker = "authoritative runtime state"
-	configuredAccessSnapshotHeader           = "Configured access snapshot (" + configuredAccessAuthoritativeStateMarker + "):"
-	configuredAccessNoInferDirective         = "Do not infer access from installed skills, selected tools, memory, filesystem paths, or generic integration wording."
-)
+// configuredAccessSnapshotHeader opens the snapshot. It embeds the leak
+// marker the output-leak guard matches, so producer and guard share one phrase
+// (see guards.ConfiguredAccessAuthoritativeStateMarker).
+const configuredAccessSnapshotHeader = "Configured access snapshot (" + guards.ConfiguredAccessAuthoritativeStateMarker + "):"
 
 // ConfiguredAccessSnapshot is the runtime-owned access truth injected into the
 // model prompt as grounding for integration-access turns, and used by agency
@@ -257,7 +250,7 @@ func (s ConfiguredAccessSnapshot) SummaryFor(query string) string {
 			_, _ = fmt.Fprintf(&sb, "  evidence: %s\n", strings.Join(surface.Evidence, "; "))
 		}
 	}
-	sb.WriteString(configuredAccessNoInferDirective)
+	sb.WriteString(guards.ConfiguredAccessNoInferDirective)
 	return strings.TrimSpace(sb.String())
 }
 

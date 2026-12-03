@@ -1,6 +1,8 @@
-package pipeline
+package guards
 
-import "testing"
+import (
+	"testing"
+)
 
 // These tests cover wiring the FINANCIAL_ACTION_CLAIM semantic centroid into its
 // guard (slice 6 partial). The content strings

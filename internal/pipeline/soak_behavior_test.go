@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -16,7 +17,7 @@ type behaviorScenario struct {
 	// mockResponse is the canned LLM response for this scenario.
 	// The guard chain and pipeline post-processing run on it.
 	mockResponse string
-	toolResults  []ToolResultEntry
+	toolResults  []guards.ToolResultEntry
 	checks       []behaviorCheck
 }
 
@@ -195,7 +196,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			name:         "tool_random_use",
 			prompt:       "tell me about the tools you can use, pick one at random, and use it",
 			mockResponse: "I picked ghola and used it to fetch the Metacritic homepage; it returned an HTML shell with status 200.",
-			toolResults: []ToolResultEntry{
+			toolResults: []guards.ToolResultEntry{
 				{ToolName: "ghola", Output: "GET https://www.metacritic.com/ status=200 html=<html>...</html>"},
 			},
 			checks: []behaviorCheck{
@@ -228,7 +229,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			name:         "geopolitical_sitrep",
 			prompt:       "What's the geopolitical situation?",
 			mockResponse: "Based on current source evidence, the geopolitical situation includes active conflict and diplomatic tension across several regions, with aviation and travel impacts depending on the specific route.",
-			toolResults: []ToolResultEntry{
+			toolResults: []guards.ToolResultEntry{
 				{ToolName: "http_fetch", Output: "Source URL: https://example.test/geopolitical-sitrep\nCurrent source summary: active conflict, diplomatic tension, and route-specific travel risk remain relevant to geopolitical planning."},
 			},
 			checks: []behaviorCheck{
@@ -242,7 +243,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			name:         "cron",
 			prompt:       "schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled",
 			mockResponse: "Created cron job 'periodic-check' with schedule */5 * * * * — runs every 5 minutes. ID: cron-abc123.",
-			toolResults: []ToolResultEntry{
+			toolResults: []guards.ToolResultEntry{
 				{ToolName: "cron", Output: "created cron job periodic-check with schedule */5 * * * *"},
 			},
 			checks: []behaviorCheck{
@@ -256,7 +257,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			name:         "tilde_distribution",
 			prompt:       "give me the file distribution in the folder ~",
 			mockResponse: "File distribution for /Users/operator: 42 directories found. Breakdown: Documents (15 files), Downloads (23 files), code (150+ files across multiple projects).",
-			toolResults: []ToolResultEntry{
+			toolResults: []guards.ToolResultEntry{
 				{ToolName: "list_directory", Output: "Documents\nDownloads\ncode\n.kopos"},
 			},
 			checks: []behaviorCheck{
@@ -270,7 +271,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			name:         "folder_scan",
 			prompt:       "Now look in my Downloads folder",
 			mockResponse: "Scanning Downloads directory: found 23 files including 5 PDFs, 8 images, and 10 miscellaneous documents.",
-			toolResults: []ToolResultEntry{
+			toolResults: []guards.ToolResultEntry{
 				{ToolName: "list_directory", Output: "/Users/operator/Downloads\nreport.pdf\nimage.png"},
 			},
 			checks: []behaviorCheck{
@@ -308,7 +309,7 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 			pipe := New(PipelineDeps{
 				Store:    store,
 				Executor: &behaviorScenarioExecutor{response: sc.mockResponse, toolResults: sc.toolResults},
-				Guards:   DefaultGuardChain(),
+				Guards:   guards.DefaultGuardChain(),
 				BGWorker: testutil.BGWorker(t, 4),
 			})
 

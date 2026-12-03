@@ -1,4 +1,4 @@
-package pipeline
+package guards
 
 import (
 	"fmt"
@@ -288,11 +288,11 @@ func NewSystemPromptLeakGuard(markers ...string) *SystemPromptLeakGuard {
 			// Runtime-owned grounding scaffolding (capability + configured-access
 			// snapshots). These are model-facing context, never a user answer; if
 			// the model echoes them, re-infer for a clean reply. See
-			// configuredAccessAuthoritativeStateMarker.
+			// ConfiguredAccessAuthoritativeStateMarker.
 			"## Capability Snapshot",
 			"## Configured Access",
-			configuredAccessAuthoritativeStateMarker,
-			configuredAccessNoInferDirective,
+			ConfiguredAccessAuthoritativeStateMarker,
+			ConfiguredAccessNoInferDirective,
 			// More runtime-context scaffolding that a WEAK local model dumps into its
 			// answer verbatim instead of using as background (observed on Phi-4-mini,
 			// Duncan session): the Tool Operations subsection (agent/prompt_dynamic.go),

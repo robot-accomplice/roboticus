@@ -1,4 +1,4 @@
-package pipeline
+package guards
 
 import (
 	"encoding/json"
@@ -117,6 +117,14 @@ type GuardContext struct {
 	EvidenceProjectionPass bool
 }
 
+// UseClassifiers sets the guard scorer and the intent classifier from the
+// pipeline's classifier set. The fields stay unexported so a hand-built
+// context (tests, replays) skips semantic scoring unless it opts in here.
+func (c *GuardContext) UseClassifiers(set classify.Set) {
+	c.semanticScorer = set.Guard
+	c.intentClassifier = set.Intent
+}
+
 // ToolResultEntry pairs a tool name with its output.
 type ToolResultEntry struct {
 	ToolName string
@@ -149,7 +157,7 @@ func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
 	return ledgervocab.ToolCallStatusIsDenial(tr.Status)
 }
 
-// toolResultSignalsFailure reports whether this tool result can ground an answer.
+// ToolResultSignalsFailure reports whether this tool result can ground an answer.
 // It combines exactly two kinds of evidence, and deliberately no third:
 //
 //   - CallFailed -- the executor's own verdict, authoritative on whether the call ran.
@@ -163,7 +171,7 @@ func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
 // any tool whose legitimate output contains those words -- measured on a CODING prompt,
 // where the output is Go source and its error-handling branches tripped the detector,
 // so the guard chain destroyed a correct answer over the artifact it was grading.
-func toolResultSignalsFailure(tr ToolResultEntry) bool {
+func ToolResultSignalsFailure(tr ToolResultEntry) bool {
 	return tr.CallFailed ||
 		toolResultSignalsPolicyOrSandboxDenial(tr) ||
 		toolOutputHTTPStatusSignalsFailure(tr.Output)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -19,7 +20,7 @@ func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T)
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{

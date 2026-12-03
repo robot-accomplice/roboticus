@@ -122,16 +122,3 @@ func TestMin_EdgeCases(t *testing.T) {
 		t.Error("min(5,5) != 5")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// guards_quality.go — edge cases for tokenOverlapRatio, commonPrefixRatio
-// ---------------------------------------------------------------------------
-
-func TestTokenOverlapRatio_EmptyInputs(t *testing.T) {
-	if tokenOverlapRatio("", "hello") != 0 {
-		t.Error("empty a should return 0")
-	}
-	if tokenOverlapRatio("hello", "") != 0 {
-		t.Error("empty b should return 0")
-	}
-}

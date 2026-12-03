@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -69,7 +70,7 @@ func TestPipelineSerializesSameChannelScope(t *testing.T) {
 		BGWorker: testutil.BGWorker(t, 4),
 	})
 	cfg := PresetChannel("telegram")
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	run := func(content string) error {
 		_, err := RunPipeline(context.Background(), pipe, cfg, Input{
@@ -123,7 +124,7 @@ func TestPipelineDoesNotSerializeDifferentChannelScopes(t *testing.T) {
 		BGWorker: testutil.BGWorker(t, 4),
 	})
 	cfg := PresetChannel("telegram")
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	var wg sync.WaitGroup
 	for _, chatID := range []string{"chat-1", "chat-2"} {

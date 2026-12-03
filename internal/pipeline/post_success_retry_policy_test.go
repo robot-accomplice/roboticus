@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 )
 
 func TestDecideGuardRetryAfterProgress_SuppressesNarrativeOnlyGuard(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{ToolName: "obsidian_write", Output: "wrote 32 bytes"}},
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{{ToolName: "obsidian_write", Output: "wrote 32 bytes"}},
 	}
-	result := ApplyResult{
+	result := guards.ApplyResult{
 		Content:        "Created the note.",
 		RetryRequested: true,
 		RetryReason:    "response repeats previous assistant message",
@@ -28,14 +29,14 @@ func TestDecideGuardRetryAfterProgress_SuppressesNarrativeOnlyGuard(t *testing.T
 }
 
 func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{ToolName: "obsidian_write", Output: "wrote 32 bytes"}},
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{{ToolName: "obsidian_write", Output: "wrote 32 bytes"}},
 	}
 	// This case was written against execution_truth, which is deleted. The
 	// contract under test survives it: a guard on the hard-safety list must keep
 	// its retry even after the turn made substantive tool progress, while a
 	// narrative-only finding has it suppressed (the test above).
-	result := ApplyResult{
+	result := guards.ApplyResult{
 		Content:        "Created the note.",
 		RetryRequested: true,
 		RetryReason:    "claimed an action it did not verify",
@@ -113,8 +114,8 @@ func TestLatestSuccessfulWebReadEvidence_SkipsScreenshotArtifacts(t *testing.T) 
 	// Live Telegram regression: "Source evidence from mcp__playwright__browser_take_screenshot:
 	// Screenshot of viewport." A screenshot is a visual artifact, not textual
 	// evidence, and must not be surfaced as a grounded answer.
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "mcp__playwright__browser_take_screenshot",
 			Output:   "Screenshot of viewport.",
 		}},
@@ -129,8 +130,8 @@ func TestWebReadOutcomeFromEvidence_PrefersRetrievedValueOverMetadata(t *testing
 	// content read never ships "has page title X" scaffolding when actual content
 	// was retrieved. (A bare reachability/title request, where the title is the
 	// answer, still surfaces it — covered by the recovery-projection tests.)
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "http_fetch",
 			Output:   "Source URL: https://example.com\nTitle: Example Domain\nThe ethereum price is 2001 USD right now.",
 		}},
@@ -148,8 +149,8 @@ func TestWebReadOutcomeFromEvidence_PrefersRetrievedValueOverMetadata(t *testing
 }
 
 func TestWebReadOutcomeFromEvidence_DoesNotLeakRawHTML(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "http_fetch",
 			Output: "Source URL: https://www.meteoswiss.admin.ch\n" +
 				`<!DOCTYPE html><html lang="en"><head><title>MeteoSwiss</title></head><body><p>Geneve: 22 sunny</p></body></html>`,
@@ -191,12 +192,12 @@ func TestRecoveredOutcomeForTerminalInferenceError_RejectsStatusOnlyWebEvidenceV
 		"Observed web evidence from https://apis.google.com: Cross-Origin-Opener-Policy: same-origin-allow-popups.",
 		"Result",
 	} {
-		ctx := &GuardContext{
+		ctx := &guards.GuardContext{
 			UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
 			Intents:                []string{"current_events"},
 			SelectedToolNames:      []string{"http_fetch"},
 			RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-			ToolResults: []ToolResultEntry{{
+			ToolResults: []guards.ToolResultEntry{{
 				ToolName: "http_fetch",
 				Output:   output,
 			}},
@@ -210,12 +211,12 @@ func TestRecoveredOutcomeForTerminalInferenceError_RejectsStatusOnlyWebEvidenceV
 }
 
 func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStaticAssetWebEvidence(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt:             "Reconcile whether the weather timestamp was UTC, stale source data, or your own mistake.",
 		Intents:                []string{"current_events"},
 		SelectedToolNames:      []string{"http_fetch"},
 		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "http_fetch",
 			Output:   "Observed web evidence from `https://cdn.worldweatheronline.com/images/wsymbols01_png_64/wsymbol_0001_sunny.png`: {.",
 		}},

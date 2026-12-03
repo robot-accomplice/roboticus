@@ -8,6 +8,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 )
 
 // stubExecutor is a minimal ToolExecutor for pipeline tests.
@@ -114,7 +115,7 @@ func (e *deferralThenFalseCapabilityDenialExecutor) RunLoop(_ context.Context, s
 
 type executionNoteCaptureExecutor struct {
 	responses     []string
-	toolResultsBy [][]ToolResultEntry
+	toolResultsBy [][]guards.ToolResultEntry
 	notes         []string
 	users         []string
 	calls         int
@@ -137,7 +138,7 @@ func (e *executionNoteCaptureExecutor) RunLoop(_ context.Context, session *Sessi
 	}
 	if e.calls < len(e.toolResultsBy) {
 		for i, tr := range e.toolResultsBy[e.calls] {
-			session.AddToolResult("execution-note-capture-"+strconv.Itoa(e.calls)+"-"+strconv.Itoa(i), tr.ToolName, tr.Output, toolResultSignalsFailure(tr))
+			session.AddToolResult("execution-note-capture-"+strconv.Itoa(e.calls)+"-"+strconv.Itoa(i), tr.ToolName, tr.Output, guards.ToolResultSignalsFailure(tr))
 		}
 	}
 	e.calls++

@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"kopos/internal/pipeline/guards"
+	"testing"
+)
 
 // finishAttempt drives the recorder through one model attempt the way the
 // inference observer does: a model_attempt_started (which the recorder annotates
@@ -62,7 +65,7 @@ func TestGuardRetryDecisionWithCostCeiling_UnderCeilingProceeds(t *testing.T) {
 
 	decide := guardRetryDecisionWithCostCeiling(r)
 	// No execution progress yet => the normal decision allows the retry.
-	disp := decide(ApplyResult{RetryRequested: true, Violations: []string{"output_contract"}}, &GuardContext{})
+	disp := decide(guards.ApplyResult{RetryRequested: true, Violations: []string{"output_contract"}}, &guards.GuardContext{})
 	if !disp.Allow {
 		t.Fatalf("under-ceiling retry must proceed, got Allow=false reason=%q", disp.Reason)
 	}
@@ -78,7 +81,7 @@ func TestGuardRetryDecisionWithCostCeiling_OverCeilingFailsClosed(t *testing.T) 
 	finishAttempt(r, defaultPerTurnRetryTokenCeiling, 1) // at/over ceiling
 
 	decide := guardRetryDecisionWithCostCeiling(r)
-	disp := decide(ApplyResult{RetryRequested: true, Violations: []string{"output_contract"}}, &GuardContext{})
+	disp := decide(guards.ApplyResult{RetryRequested: true, Violations: []string{"output_contract"}}, &guards.GuardContext{})
 	if disp.Allow {
 		t.Fatal("over-ceiling retry must fail closed (Allow=false)")
 	}

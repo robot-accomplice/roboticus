@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"strings"
 	"testing"
 )
@@ -11,9 +12,9 @@ import (
 // brittle name-substring match) must survive — discarding it is the answer-fidelity
 // defect: the framework overwriting the model's correct cognition.
 func TestProjectSchedulerInventory_AugmentsSubstantiveAnswer(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt: "do these cron jobs do different things, or are they redundant duplicates?",
-		ToolResults: []ToolResultEntry{{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "cron",
 			Output: `[{"name":"Morning Digest","schedule":"0 6 * * *","task":"send digest"},` +
 				`{"name":"Quiet Ticker","schedule":"0 6 * * *","task":"record tick"}]`,
@@ -37,9 +38,9 @@ func TestProjectSchedulerInventory_AugmentsSubstantiveAnswer(t *testing.T) {
 // A non-answer (investigate-later meta-prose) is REPLACED with the observed
 // inventory — there is no correct cognition to preserve.
 func TestProjectSchedulerInventory_ReplacesNonAnswer(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt: "do these cron jobs do different things, or are they redundant?",
-		ToolResults: []ToolResultEntry{{
+		ToolResults: []guards.ToolResultEntry{{
 			ToolName: "cron",
 			Output:   `[{"name":"Morning Digest","schedule":"0 6 * * *","task":"send digest"}]`,
 		}},

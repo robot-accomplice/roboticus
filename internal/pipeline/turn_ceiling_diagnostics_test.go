@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"kopos/internal/pipeline/guards"
 	"testing"
 	"time"
 )
@@ -27,7 +28,7 @@ func ceilingDiagnostics(t *testing.T, guardRetried bool, ceilingHit bool) (TurnD
 		}(),
 	}
 	p.recordGuardOutcomeDiagnostics(context.Background(), NewSession("sess-1", "a1", "Bot"), PresetAPI(),
-		NewTraceRecorder(), dr, run, ApplyResult{}, guardRetried, nil, time.Now())
+		NewTraceRecorder(), dr, run, guards.ApplyResult{}, guardRetried, nil, time.Now())
 
 	summary, events, ok := dr.SnapshotForFlush("")
 	if !ok {

@@ -13,6 +13,7 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/productknowledge"
 )
 
@@ -223,9 +224,7 @@ type Pipeline struct {
 	refiner          NicknameRefiner
 	streamer         StreamPreparer
 	pruner           ToolPruner
-	guards           *GuardChain
-	guardRegistry    *GuardRegistry
-	usePresetGuards  bool
+	guards           guards.Source
 	bgWorker         *core.BackgroundWorker
 	dedup            *DedupTracker
 	tasks            *TaskTracker
@@ -284,7 +283,7 @@ type PipelineDeps struct {
 	Refiner    NicknameRefiner
 	Streamer   StreamPreparer
 	Pruner     ToolPruner
-	Guards     *GuardChain
+	Guards     *guards.GuardChain
 	BGWorker   *core.BackgroundWorker
 	Embeddings *llm.EmbeddingClient
 	ErrBus     *errbus.ErrorBus
@@ -374,9 +373,7 @@ func New(deps PipelineDeps) *Pipeline {
 		refiner:               deps.Refiner,
 		streamer:              deps.Streamer,
 		pruner:                deps.Pruner,
-		guards:                deps.Guards,
-		guardRegistry:         NewDefaultGuardRegistry(),
-		usePresetGuards:       deps.Guards == nil,
+		guards:                guards.NewSource(deps.Guards),
 		bgWorker:              bgw,
 		dedup:                 NewDedupTracker(defaultDedupTTL),
 		tasks:                 NewTaskTracker(),
@@ -407,28 +404,8 @@ func (p *Pipeline) TurnCanceller() *TurnCanceller {
 	return p.turnCanceller
 }
 
-func (p *Pipeline) guardsForPreset(preset GuardSetPreset) *GuardChain {
-	if preset == GuardSetNone {
-		return nil
-	}
-	if p.usePresetGuards && p.guardRegistry != nil {
-		chain := p.guardRegistry.Chain(preset)
-		if chain == nil || chain.Len() == 0 {
-			return nil
-		}
-		return chain
-	}
-	if p.guards != nil {
-		return p.guards
-	}
-	if p.guardRegistry != nil {
-		chain := p.guardRegistry.Chain(preset)
-		if chain == nil || chain.Len() == 0 {
-			return nil
-		}
-		return chain
-	}
-	return nil
+func (p *Pipeline) guardsForPreset(preset guards.GuardSetPreset) *guards.GuardChain {
+	return p.guards.For(preset)
 }
 
 // RunPipeline is the canonical package-level entry point for all connectors.

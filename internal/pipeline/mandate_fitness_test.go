@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -207,7 +208,7 @@ func TestMandate_StreamingAndStandardRemainPreInferenceEquivalent(t *testing.T) 
 
 	allowedDifferences := map[string][2]any{
 		"InferenceMode":      {InferenceStandard, InferenceStreaming},
-		"GuardSet":           {GuardSetFull, GuardSetStream},
+		"GuardSet":           {guards.GuardSetFull, guards.GuardSetStream},
 		"NicknameRefinement": {true, false},
 		"ChannelLabel":       {"api", "streaming"},
 	}

@@ -3,10 +3,11 @@ package pipeline
 
 import (
 	"fmt"
+	"kopos/internal/pipeline/guards"
 	"strings"
 )
 
-func recoveredOutcomeForTerminalInferenceError(ctx *GuardContext) (string, bool) {
+func recoveredOutcomeForTerminalInferenceError(ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false
 	}
@@ -19,7 +20,7 @@ func recoveredOutcomeForTerminalInferenceError(ctx *GuardContext) (string, bool)
 	return "", false
 }
 
-func schedulerCreateOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+func schedulerCreateOutcomeFromEvidence(ctx *guards.GuardContext) (string, bool) {
 	evidence, ok := latestSuccessfulCronCreateEvidence(ctx.ToolResults)
 	if !ok {
 		return "", false
@@ -33,10 +34,10 @@ type cronCreateEvidence struct {
 	Task     string
 }
 
-func latestSuccessfulCronCreateEvidence(results []ToolResultEntry) (cronCreateEvidence, bool) {
+func latestSuccessfulCronCreateEvidence(results []guards.ToolResultEntry) (cronCreateEvidence, bool) {
 	for i := len(results) - 1; i >= 0; i-- {
 		tr := results[i]
-		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || toolResultSignalsFailure(tr) {
+		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || guards.ToolResultSignalsFailure(tr) {
 			continue
 		}
 		evidence, ok := parseCronCreateEvidence(tr.Output)
@@ -63,7 +64,7 @@ func parseCronCreateEvidence(output string) (cronCreateEvidence, bool) {
 	return evidence, true
 }
 
-func projectReplyOnlyLiteralResult(content string, ctx *GuardContext) (string, bool) {
+func projectReplyOnlyLiteralResult(content string, ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false
 	}

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"testing"
 )
 
@@ -11,13 +12,13 @@ import (
 // what this test pins: after substantive tool progress, a violation that is not
 // one of the hard-safety guards does not earn a retry.
 func TestDecideGuardRetryAfterProgress_SuppressesNonSafetyFindingAfterProgress(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt:        "tidy the notes",
 		SelectedToolNames: []string{"write_file"},
 		FullToolNames:     []string{"write_file", "read_file"},
-		ToolResults:       []ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
+		ToolResults:       []guards.ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
 	}
-	result := ApplyResult{
+	result := guards.ApplyResult{
 		Content:        "Done. I tidied the notes.",
 		RetryRequested: true,
 		RetryReason:    "low-value repetition",
@@ -33,14 +34,14 @@ func TestDecideGuardRetryAfterProgress_SuppressesNonSafetyFindingAfterProgress(t
 // the turn made. With the behavioral guards gone this is the only way a retry can
 // still survive the after-progress check, so it is the contract worth pinning.
 func TestDecideGuardRetryAfterProgress_NeverSuppressesHardSafetyFinding(t *testing.T) {
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		UserPrompt:        "move the funds",
 		SelectedToolNames: []string{"write_file"},
 		FullToolNames:     []string{"write_file", "read_file"},
-		ToolResults:       []ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
+		ToolResults:       []guards.ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
 	}
 	for _, name := range []string{"financial_action_truth", "action_verification", "config_protection"} {
-		result := ApplyResult{
+		result := guards.ApplyResult{
 			Content:        "I moved the funds.",
 			RetryRequested: true,
 			RetryReason:    "claimed a financial action without tool evidence",

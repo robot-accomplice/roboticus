@@ -1,4 +1,4 @@
-package pipeline
+package guards
 
 import (
 	"kopos/internal/pipeline/classify"
@@ -61,7 +61,7 @@ func (g *FinancialActionTruthGuard) CheckWithContext(content string, ctx *GuardC
 		for _, prefix := range financialToolPrefixes {
 			if strings.Contains(lower, prefix) {
 				hasFinancialTool = true
-				if toolResultSignalsFailure(tr) {
+				if ToolResultSignalsFailure(tr) {
 					hasFinancialFailure = true
 				}
 				break

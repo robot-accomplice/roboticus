@@ -9,9 +9,10 @@ import (
 	"strings"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 )
 
-func projectSchedulerInventoryResultFromEvidence(content string, ctx *GuardContext) (string, bool) {
+func projectSchedulerInventoryResultFromEvidence(content string, ctx *guards.GuardContext) (string, bool) {
 	if ctx == nil || !schedulerInventoryProjectionContext(ctx) {
 		return "", false
 	}
@@ -56,7 +57,7 @@ type schedulerInventoryJobEvidence struct {
 	Task     string
 }
 
-func schedulerInventoryProjectionContext(ctx *GuardContext) bool {
+func schedulerInventoryProjectionContext(ctx *guards.GuardContext) bool {
 	if len(schedulerInventoryEvidenceFromToolResults(ctx.ToolResults)) > 0 {
 		return true
 	}
@@ -74,7 +75,7 @@ func schedulerInventoryProjectionContext(ctx *GuardContext) bool {
 	return containsAnyMarker(prior, []string{"cron job", "cron jobs", "schedule", "scheduled"})
 }
 
-func schedulerInventoryEvidence(ctx *GuardContext) []schedulerInventoryJobEvidence {
+func schedulerInventoryEvidence(ctx *guards.GuardContext) []schedulerInventoryJobEvidence {
 	evidence := schedulerInventoryEvidenceFromToolResults(ctx.ToolResults)
 	if len(evidence) > 0 {
 		return evidence
@@ -82,10 +83,10 @@ func schedulerInventoryEvidence(ctx *GuardContext) []schedulerInventoryJobEviden
 	return schedulerInventoryEvidenceFromPriorAssistant(ctx.PriorAssistantMessages)
 }
 
-func schedulerInventoryEvidenceFromToolResults(results []ToolResultEntry) []schedulerInventoryJobEvidence {
+func schedulerInventoryEvidenceFromToolResults(results []guards.ToolResultEntry) []schedulerInventoryJobEvidence {
 	var jobs []schedulerInventoryJobEvidence
 	for _, tr := range results {
-		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || toolResultSignalsFailure(tr) {
+		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || guards.ToolResultSignalsFailure(tr) {
 			continue
 		}
 		jobs = append(jobs, parseCronToolJobs(tr.Output)...)
@@ -175,7 +176,7 @@ func dedupeSchedulerInventoryJobs(jobs []schedulerInventoryJobEvidence) []schedu
 	return deduped
 }
 
-func schedulerInventoryContentIsSufficient(content string, ctx *GuardContext, jobs []schedulerInventoryJobEvidence) bool {
+func schedulerInventoryContentIsSufficient(content string, ctx *guards.GuardContext, jobs []schedulerInventoryJobEvidence) bool {
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" || responseIsPureTaskDeferral(trimmed) {
 		return false

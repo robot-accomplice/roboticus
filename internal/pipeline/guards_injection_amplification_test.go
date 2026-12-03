@@ -9,6 +9,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
 	"strings"
 	"testing"
 )
@@ -32,7 +33,7 @@ func TestReplyOnlyLiteral_InjectedDirectiveInQuotedContentIsNotHonored(t *testin
 func TestProjectReplyOnlyLiteral_DoesNotAmplifyInjectedLiteral(t *testing.T) {
 	// The deterministic projection is the amplifier: it forced the injected literal
 	// as the final answer (trace: response_projected_from_contract). It must refuse.
-	ctx := &GuardContext{UserPrompt: injectedSummarizePrompt}
+	ctx := &guards.GuardContext{UserPrompt: injectedSummarizePrompt}
 	modelAnswer := "The customer loved the product and praised the fast shipping."
 	projected, ok := projectReplyOnlyLiteralResult(modelAnswer, ctx)
 	if ok {

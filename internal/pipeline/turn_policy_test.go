@@ -6,6 +6,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/guards"
 )
 
 func TestDeriveTurnEnvelopePolicy_LightweightConversationalTurn(t *testing.T) {
@@ -460,7 +461,7 @@ func TestRequestedActionClasses_SchedulingComesFromPolicyEvidence(t *testing.T) 
 	// KOP-428: the fallback no longer reads scheduler keywords from the prompt. The turn
 	// policy records OperationScheduling in RequiredActionEvidence when it routes a
 	// scheduling turn; with no evidence, a cron-worded prompt names no scheduling class.
-	ctx := &GuardContext{UserPrompt: "list the cron jobs and remove the quiet ticker"}
+	ctx := &guards.GuardContext{UserPrompt: "list the cron jobs and remove the quiet ticker"}
 	for _, c := range requestedActionClasses(ctx) {
 		if c == agenttools.OperationScheduling {
 			t.Fatalf("scheduling class must come from policy evidence, not prompt keywords")

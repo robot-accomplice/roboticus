@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 )
 
 // TestToolEvidenceProjections_KeepGroundedModelAnswer replays loyd turn 1
@@ -34,7 +35,7 @@ func TestToolEvidenceProjections_KeepGroundedModelAnswer(t *testing.T) {
 	answer := "I found **1 draft** in `[Gmail]/Drafts`:\n\n- **To:** zack@outrider.ae\n- **Subject:** EA setup instructions\n\nHi Zack,\n\nHere are the setup steps for the EA."
 	result := answer
 	p := &Pipeline{}
-	p.applyAllToolEvidenceProjections(context.Background(), sess, nil, &GuardRetryRun{}, &result, &ApplyResult{}, nil)
+	p.applyAllToolEvidenceProjections(context.Background(), sess, nil, &GuardRetryRun{}, &result, &guards.ApplyResult{}, nil)
 
 	if result != answer {
 		t.Fatalf("the model's grounded answer was replaced by a projection:\n got: %q\nwant: %q", result, answer)

@@ -4,9 +4,10 @@ import (
 	"strings"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
 )
 
-func currentTurnToolResults(sess *Session) []ToolResultEntry {
+func currentTurnToolResults(sess *Session) []guards.ToolResultEntry {
 	if sess == nil {
 		return nil
 	}
@@ -21,12 +22,12 @@ func currentTurnToolResults(sess *Session) []ToolResultEntry {
 	if lastUserIdx < 0 {
 		return nil
 	}
-	var results []ToolResultEntry
+	var results []guards.ToolResultEntry
 	for i := lastUserIdx + 1; i < len(msgs); i++ {
 		if msgs[i].Role != "tool" {
 			continue
 		}
-		entry := ToolResultEntry{
+		entry := guards.ToolResultEntry{
 			ToolName:   msgs[i].Name,
 			Output:     msgs[i].Content,
 			CallFailed: msgs[i].ToolFailed,
@@ -47,7 +48,7 @@ func currentTurnToolResults(sess *Session) []ToolResultEntry {
 	return results
 }
 
-func toolResultEvidenceItems(results []ToolResultEntry) []string {
+func toolResultEvidenceItems(results []guards.ToolResultEntry) []string {
 	var items []string
 	for _, tr := range results {
 		if tr.ArtifactProof == nil {

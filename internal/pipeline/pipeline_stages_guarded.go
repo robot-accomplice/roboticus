@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"kopos/internal/agent"
+	"kopos/internal/pipeline/guards"
 	"time"
 )
 
@@ -18,7 +19,7 @@ type guardedInference struct {
 	guardRetried          bool
 	guardExhaustedBlocked bool
 	responseRejected      bool
-	finalGuardResult      ApplyResult
+	finalGuardResult      guards.ApplyResult
 }
 
 // runGuardedInference runs the guard chain with full context and retry support.
@@ -28,11 +29,11 @@ type guardedInference struct {
 // done=true means the turn ends here and err is the caller's return value —
 // including the agent.ErrTurnSuspended sentinel, which must reach RunPipeline
 // untouched so the turn parks rather than being "recovered" into an answer.
-func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session *Session, policy TurnEnvelopePolicy, activeGuards *GuardChain, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (out guardedInference, done bool, err error) {
+func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session *Session, policy TurnEnvelopePolicy, activeGuards *guards.GuardChain, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (out guardedInference, done bool, err error) {
 	guardStart := time.Now()
 	liveRetryPolicy := liveGuardRetryPolicy(p.inferenceRouteIsLocal(ctx, session.SelectedToolDefs()))
 
-	guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
+	guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *guards.GuardContext {
 		return p.buildGuardContext(session)
 	}, guardRetryDecisionWithCostCeiling(dr),
 		func() bool { return p.widenEnvelopeForToolNotSelected(ctx, session, policy, dr) })

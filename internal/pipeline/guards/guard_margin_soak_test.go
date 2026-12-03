@@ -11,7 +11,7 @@
 // fail-closed with "answer could not be verified safely". This proves, on the
 // production semantic embedder, that benign text stays below every category's
 // margin while genuine category claims stay above.
-package pipeline
+package guards
 
 import (
 	"context"
