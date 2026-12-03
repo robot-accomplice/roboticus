@@ -159,15 +159,6 @@ func replyOnlyLiteral(prompt string) string {
 }
 
 // Lifted verbatim from verifier_topic.go (deleted with the guards/verifier).
-func verificationRequiresFreshness(prompt, intent string) bool {
-	lower := strings.ToLower(prompt + " " + intent)
-	return turntext.ContainsAny(lower,
-		"latest", "current", "today", "now", "recent", "recently",
-		"up-to-date", "updated", "newest", "version",
-	)
-}
-
-// Lifted verbatim from verifier_topic.go (deleted with the guards/verifier).
 func artifactContentHasPlaceholderScaffolding(content string) bool {
 	lower := strings.ToLower(content)
 	return turntext.ContainsAny(lower,

@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/textutil"
 	"sync"
@@ -276,7 +277,7 @@ func previewForTrace(s string, max int) string {
 // current span under the perception.* namespace so operators can see the
 // exact risk, source-of-truth, and tier requirements the pipeline used for
 // every turn.
-func AnnotatePerceptionTrace(tr *TraceRecorder, artifact PerceptionArtifact) {
+func AnnotatePerceptionTrace(tr *TraceRecorder, artifact perception.PerceptionArtifact) {
 	if tr == nil {
 		return
 	}

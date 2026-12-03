@@ -1,7 +1,6 @@
-package pipeline
+package perception
 
 import (
-	"encoding/json"
 	"kopos/internal/pipeline/tasksynth"
 	"strings"
 	"testing"
@@ -100,38 +99,6 @@ func TestBuildPerception_ProceduralUncertaintyPullsProceduralAndEpisodic(t *test
 	}
 	if !containsTier(art.RequiredMemoryTiers, "episodic") {
 		t.Fatalf("expected episodic tier required for prior outcome evidence, got %+v", art.RequiredMemoryTiers)
-	}
-}
-
-func TestAnnotatePerceptionTrace_EmitsFullArtifact(t *testing.T) {
-	tr := NewTraceRecorder()
-	tr.BeginSpan("task_synthesis")
-	art := PerceptionArtifact{
-		Intent:                "financial_action",
-		SourceOfTruth:         SourceSemantic,
-		RequiredMemoryTiers:   []string{"semantic", "relationship"},
-		DecompositionNeeded:   true,
-		ProceduralUncertainty: true,
-		FreshnessRequired:     true,
-		Confidence:            0.8,
-	}
-	AnnotatePerceptionTrace(tr, art)
-	tr.EndSpan("ok")
-
-	meta := tr.Finish("turn-1", "test").Stages[0].Metadata
-	for _, key := range []string{
-		"perception.intent", "perception.source_of_truth",
-		"perception.required_tiers", "perception.decomposition_needed",
-		"perception.procedural_uncertainty", "perception.freshness_required", "perception.confidence",
-	} {
-		if _, ok := meta[key]; !ok {
-			t.Fatalf("expected %s annotation, got %+v", key, meta)
-		}
-	}
-
-	// Serialising the metadata to JSON should not fail.
-	if _, err := json.Marshal(meta); err != nil {
-		t.Fatalf("metadata not JSON-serialisable: %v", err)
 	}
 }
 

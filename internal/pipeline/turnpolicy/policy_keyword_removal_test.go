@@ -1,7 +1,8 @@
-package pipeline
+package turnpolicy
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/turntext"
 	"strings"
@@ -20,7 +21,7 @@ const authorityMutatingToolName = "ingest_policy"
 // The pipeline field AllowAuthorityMutation is a NAMESAKE of the real gate in
 // internal/core/config_service.go. The real gate is fed by an operator confirmation.
 // The pipeline field is fed only by requiresExplicitAuthorityMutation, a prose match,
-// and its sole effect is to OPEN toolConfinedOutOfSurface. Deleting the prose match
+// and its sole effect is to OPEN ToolConfinedOutOfSurface. Deleting the prose match
 // can therefore only tighten confinement. These prompts carry both a persistence verb
 // and an authority target, which is exactly what the deleted predicate matched.
 func TestPolicyNeverAllowsAuthorityMutationFromProse(t *testing.T) {
@@ -36,12 +37,12 @@ func TestPolicyNeverAllowsAuthorityMutationFromProse(t *testing.T) {
 		"Create a Markdown note at tmp/f.md and store it in the authority layer.",
 	}
 	for _, prompt := range prompts {
-		policy := DeriveTurnEnvelopePolicyWithPerception(prompt, synthesis, BuildPerception(prompt, synthesis), 1)
+		policy := DeriveTurnEnvelopePolicyWithPerception(prompt, synthesis, perception.BuildPerception(prompt, synthesis), 1)
 		if !policy.RequireArtifactWrite {
 			t.Errorf("prompt %q must route to an artifact-write envelope for this test to bind; got profile %q", prompt, policy.ToolProfile)
 			continue
 		}
-		if !toolConfinedOutOfSurface(authorityMutatingToolName, policy) {
+		if !ToolConfinedOutOfSurface(authorityMutatingToolName, policy) {
 			t.Errorf("prompt %q left %q admissible on an artifact-write surface; authority-mutating tools must stay confined whatever the wording", prompt, authorityMutatingToolName)
 		}
 		if policy.ToolProfile != ToolProfileFocusedAuthoring {
@@ -64,7 +65,7 @@ func TestDelegationObligationFollowsThePlannerNotThePhrase(t *testing.T) {
 	prompt := "Delegate this research to a subagent specialist from the roster."
 
 	direct := tasksynth.TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
-	policy := DeriveTurnEnvelopePolicyWithPerception(prompt, direct, BuildPerception(prompt, direct), 1)
+	policy := DeriveTurnEnvelopePolicyWithPerception(prompt, direct, perception.BuildPerception(prompt, direct), 1)
 	if policy.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("the phrase must keep the orchestration surface reachable; got profile %q", policy.ToolProfile)
 	}
@@ -73,7 +74,7 @@ func TestDelegationObligationFollowsThePlannerNotThePhrase(t *testing.T) {
 	}
 
 	planned := tasksynth.TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "delegate_to_specialist"}
-	delegated := DeriveTurnEnvelopePolicyWithPerception(prompt, planned, BuildPerception(prompt, planned), 1)
+	delegated := DeriveTurnEnvelopePolicyWithPerception(prompt, planned, perception.BuildPerception(prompt, planned), 1)
 	if delegated.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("planner-decided delegation must keep the delegation profile; got %q", delegated.ToolProfile)
 	}
@@ -92,7 +93,7 @@ func TestNoToolDemonstrationProfileFromPhrase(t *testing.T) {
 	// so the pin is a comparison: a phrased demonstration must take the same envelope
 	// as a neutral simple task of the same synthesis.
 	const neutralPrompt = "Tell me what you did."
-	neutral := DeriveTurnEnvelopePolicyWithPerception(neutralPrompt, synthesis, BuildPerception(neutralPrompt, synthesis), 1)
+	neutral := DeriveTurnEnvelopePolicyWithPerception(neutralPrompt, synthesis, perception.BuildPerception(neutralPrompt, synthesis), 1)
 
 	prompts := []string{
 		"Pick one of your tools at random and use it.",
@@ -100,7 +101,7 @@ func TestNoToolDemonstrationProfileFromPhrase(t *testing.T) {
 		"Select one tool at random.",
 	}
 	for _, prompt := range prompts {
-		policy := DeriveTurnEnvelopePolicyWithPerception(prompt, synthesis, BuildPerception(prompt, synthesis), 1)
+		policy := DeriveTurnEnvelopePolicyWithPerception(prompt, synthesis, perception.BuildPerception(prompt, synthesis), 1)
 		if policy.ToolProfile != neutral.ToolProfile {
 			t.Errorf("prompt %q took profile %q; a tool-demonstration phrase must route like the neutral task, which took %q", prompt, policy.ToolProfile, neutral.ToolProfile)
 		}
@@ -123,8 +124,8 @@ func TestRequiredTiersDoNotVaryWithRiskKeywords(t *testing.T) {
 		PlannedAction:   "execute_directly",
 		RetrievalNeeded: true,
 	}
-	risky := BuildPerception("Process the refund for order 42 in production.", synthesis)
-	neutral := BuildPerception("Process the order 42 acknowledgement.", synthesis)
+	risky := perception.BuildPerception("Process the refund for order 42 in production.", synthesis)
+	neutral := perception.BuildPerception("Process the order 42 acknowledgement.", synthesis)
 
 	if risky.SourceOfTruth != neutral.SourceOfTruth {
 		t.Fatalf("the two prompts must share a source of truth for this test to bind; got %q and %q", risky.SourceOfTruth, neutral.SourceOfTruth)
@@ -178,7 +179,7 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 		t.Fatalf("test premise broken: %q must be matched by the lexical floor", explicit)
 	}
 	unclassified := classify.TurnClassification{} // no embedder, or an embed failure
-	policy := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 1, unclassified)
+	policy := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 1, unclassified)
 	if policy.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("the floor must select the delegation surface without the head; got profile %q. An embedder outage would strip the orchestration tools from the explicit class", policy.ToolProfile)
 	}
@@ -188,11 +189,11 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
 	}
 	quiet := classify.TurnClassification{Classified: true, DelegationMargin: classify.TurnDelegationThreshold - 0.01}
-	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 1, quiet); p.ToolProfile == ToolProfileFocusedDelegation {
+	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 1, quiet); p.ToolProfile == ToolProfileFocusedDelegation {
 		t.Errorf("a floor miss below the cut must not reach the delegation surface: the profile is exclusive and would strip web, file and authoring tools")
 	}
 	firing := classify.TurnClassification{Classified: true, DelegationMargin: classify.TurnDelegationThreshold + 0.01}
-	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 1, firing); p.ToolProfile != ToolProfileFocusedDelegation {
+	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 1, firing); p.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("a firing head must extend the surface to a floor miss; got profile %q", p.ToolProfile)
 	}
 }
@@ -236,22 +237,22 @@ func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
 	firing := classify.TurnClassification{Classified: true, MemoryActionMargin: classify.TurnMemoryActionThreshold + 0.01}
 
 	// 1. Floor alone.
-	p := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 2, unclassified)
+	p := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 2, unclassified)
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("the floor must select the memory surface without the head; got profile %q. An embedder outage would otherwise strip the memory tools from the explicit class", p.ToolProfile)
 	}
 	// 3. The head never vetoes the floor.
-	p = DeriveTurnEnvelopePolicyClassified(explicit, synthesis, BuildPerception(explicit, synthesis), 2, quiet)
+	p = DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 2, quiet)
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("a quiet head must not veto the floor; got profile %q", p.ToolProfile)
 	}
 
 	// 2. The head extends the floor, and only when it fires.
-	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 2, quiet)
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, quiet)
 	if p.ToolProfile == ToolProfileFocusedMemoryAction {
 		t.Errorf("a floor miss below the cut must not reach the memory surface: the profile admits no write tool")
 	}
-	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 2, firing)
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, firing)
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("a firing head must extend the surface to a floor miss; got profile %q", p.ToolProfile)
 	}
@@ -262,7 +263,7 @@ func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
 		InspectionMargin:   classify.TurnInspectionThreshold + 0.01,
 		MemoryActionMargin: classify.TurnMemoryActionThreshold + 0.01,
 	}
-	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, BuildPerception(paraphrase, synthesis), 2, leansInspection)
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, leansInspection)
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("the memory head must pre-empt the inspection head on a personal-memory turn; got profile %q. This is the measured misroute: a focused-inspection envelope offers a filesystem surface to a turn that needs memory", p.ToolProfile)
 	}

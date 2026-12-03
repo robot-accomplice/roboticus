@@ -7,6 +7,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -56,10 +57,10 @@ func surfaceNames(sess *session.Session) []string {
 	return out
 }
 
-func applyFreeze(t *testing.T, policy TurnEnvelopePolicy, pruner ToolPruner, id string) (*session.Session, agenttools.ToolSearchStats) {
+func applyFreeze(t *testing.T, policy turnpolicy.TurnEnvelopePolicy, pruner ToolPruner, id string) (*session.Session, agenttools.ToolSearchStats) {
 	t.Helper()
 	sess := session.New(id, "agent-1", "Test")
-	stats, err := policy.applyToolPolicy(context.Background(), sess, pruner)
+	stats, err := applyToolPolicy(context.Background(), policy, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -73,7 +74,7 @@ func applyFreeze(t *testing.T, policy TurnEnvelopePolicy, pruner ToolPruner, id 
 // identical on every turn of a session, so this test compares the exact
 // sequence, not the set.
 func TestApplyToolPolicy_FrozenPersonaSurfaceIsIdenticalAcrossTurns(t *testing.T) {
-	policy := TurnEnvelopePolicy{Weight: TurnWeightStandard, MaxTools: 2}
+	policy := turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard, MaxTools: 2}
 	pruner := freezeTestPruner()
 
 	first, stats := applyFreeze(t, policy, pruner, "sess-freeze-1")
@@ -123,7 +124,7 @@ func TestApplyToolPolicy_FrozenPersonaSurfaceIsIdenticalAcrossTurns(t *testing.T
 // widen tool can no longer rescue itself from a misconfigured [toolset], and in exchange the
 // frozen prefix holds.
 func TestApplyToolPolicy_FrozenSurfaceKeepsRecallMemoryButNotRequestTools(t *testing.T) {
-	sess, _ := applyFreeze(t, TurnEnvelopePolicy{Weight: TurnWeightStandard}, freezeTestPruner(), "sess-freeze-floor")
+	sess, _ := applyFreeze(t, turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard}, freezeTestPruner(), "sess-freeze-floor")
 	names := strings.Join(surfaceNames(sess), ",")
 	if !strings.Contains(names, "recall_memory") {
 		t.Errorf("the frozen surface dropped mandatory floor tool %q: %v", "recall_memory", names)
@@ -147,7 +148,7 @@ func TestApplyToolPolicy_FrozenSurfaceKeepsRecallMemoryButNotRequestTools(t *tes
 func TestApplyToolPolicy_FrozenSurfaceKeepsAnOperatorDeclaredRequestTools(t *testing.T) {
 	pruner := freezeTestPruner()
 	pruner.persona = append(pruner.persona, def(agenttools.RequestToolsName))
-	sess, _ := applyFreeze(t, TurnEnvelopePolicy{Weight: TurnWeightStandard}, pruner, "sess-freeze-widenable")
+	sess, _ := applyFreeze(t, turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard}, pruner, "sess-freeze-widenable")
 	names := strings.Join(surfaceNames(sess), ",")
 	if !strings.Contains(names, agenttools.RequestToolsName) {
 		t.Errorf("the frozen surface dropped the operator-declared %q: %v",
@@ -160,8 +161,8 @@ func TestApplyToolPolicy_FrozenSurfaceKeepsAnOperatorDeclaredRequestTools(t *tes
 func TestApplyToolPolicy_FrozenSurfaceStillObeysReadOnlyConfinement(t *testing.T) {
 	sess := session.New("sess-freeze-ro", "agent-1", "Test")
 	sess.SetReadOnlyToolSurface(true)
-	policy := TurnEnvelopePolicy{Weight: TurnWeightStandard}
-	if _, err := policy.applyToolPolicy(context.Background(), sess, freezeTestPruner()); err != nil {
+	policy := turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard}
+	if _, err := applyToolPolicy(context.Background(), policy, sess, freezeTestPruner()); err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
 	names := strings.Join(surfaceNames(sess), ",")
@@ -189,9 +190,9 @@ func TestApplyToolPolicy_FrozenSurfaceStillObeysReadOnlyConfinement(t *testing.T
 //
 // This test fails if anyone reintroduces a second tool-surface resolution path.
 func TestApplyToolPolicy_PerTurnNarrowingNeverOverridesTheFreeze(t *testing.T) {
-	for name, policy := range map[string]TurnEnvelopePolicy{
+	for name, policy := range map[string]turnpolicy.TurnEnvelopePolicy{
 		"lightweight":      {LightweightToolSurface: true, MaxTools: 2},
-		"focused-web-read": {ToolProfile: ToolProfileFocusedWebRead},
+		"focused-web-read": {ToolProfile: turnpolicy.ToolProfileFocusedWebRead},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sess, stats := applyFreeze(t, policy, freezeTestPruner(), "sess-freeze-"+name)
@@ -212,7 +213,7 @@ func TestApplyToolPolicy_PerTurnNarrowingNeverOverridesTheFreeze(t *testing.T) {
 func TestApplyToolPolicy_LightweightWithoutPersonaKeepsTheFloor(t *testing.T) {
 	pruner := freezeTestPruner()
 	pruner.persona = nil
-	sess, stats := applyFreeze(t, TurnEnvelopePolicy{LightweightToolSurface: true}, pruner, "sess-freeze-light-none")
+	sess, stats := applyFreeze(t, turnpolicy.TurnEnvelopePolicy{LightweightToolSurface: true}, pruner, "sess-freeze-light-none")
 	if stats.EmbeddingStatus != "policy_lightweight" {
 		t.Fatalf("a lightweight turn with no persona reported %q, want policy_lightweight", stats.EmbeddingStatus)
 	}
@@ -226,7 +227,7 @@ func TestApplyToolPolicy_LightweightWithoutPersonaKeepsTheFloor(t *testing.T) {
 func TestApplyToolPolicy_NoPersonaConfiguredFallsBackToTheRank(t *testing.T) {
 	pruner := freezeTestPruner()
 	pruner.persona = nil
-	sess, stats := applyFreeze(t, TurnEnvelopePolicy{Weight: TurnWeightStandard, MaxTools: 8}, pruner, "sess-freeze-none")
+	sess, stats := applyFreeze(t, turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard, MaxTools: 8}, pruner, "sess-freeze-none")
 	if stats.EmbeddingStatus == "persona_frozen" {
 		t.Fatal("an empty persona surface must not report a freeze")
 	}
@@ -246,10 +247,10 @@ func TestApplyToolPolicy_NoPersonaConfiguredFallsBackToTheRank(t *testing.T) {
 func TestApplyToolPolicy_FrozenSurfaceStillConfinesAuthoringTurns(t *testing.T) {
 	pruner := freezeTestPruner()
 	pruner.persona = append(pruner.persona, def("bash"))
-	policy := TurnEnvelopePolicy{
-		Weight:               TurnWeightStandard,
+	policy := turnpolicy.TurnEnvelopePolicy{
+		Weight:               turnpolicy.TurnWeightStandard,
 		RequireArtifactWrite: true,
-		ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
+		ToolProfile:          turnpolicy.ToolProfileFocusedAnalysisAuthoring,
 	}
 	sess, stats := applyFreeze(t, policy, pruner, "sess-freeze-authoring")
 	if stats.EmbeddingStatus != "persona_frozen" {
@@ -271,8 +272,8 @@ func TestApplyToolPolicy_FrozenSurfaceStillConfinesAuthoringTurns(t *testing.T) 
 // mandatory floor and the floor holds no write tool. The freeze removed the accident, so
 // the rule is now stated and enforced through the read-only filter.
 func TestApplyToolPolicy_FrozenSurfaceConfinesContextSettingTurns(t *testing.T) {
-	policy := TurnEnvelopePolicy{
-		Weight:                 TurnWeightLight,
+	policy := turnpolicy.TurnEnvelopePolicy{
+		Weight:                 turnpolicy.TurnWeightLight,
 		LightweightToolSurface: true,
 		MaxTools:               0,
 	}

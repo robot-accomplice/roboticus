@@ -11,6 +11,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
@@ -111,7 +112,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// When the turn envelope explicitly disables retrieval, long-term memory
 	// handles must stay out of the prompt; otherwise stale prior episodes can
 	// steer a focused action surface away from the current request.
-	if pc.policy.AllowRetrieval && p.store != nil && !shouldKeepSocialTurnAmbientContextMinimal(pc.policy, pc.synthesis) {
+	if pc.policy.AllowRetrieval && p.store != nil && !turnpolicy.ShouldKeepSocialTurnAmbientContextMinimal(pc.policy, pc.synthesis) {
 		// Usefulness gate (#1): inject the index only when it has real rows. The old "No
 		// memories stored yet" fallback was itself echoable scaffold (a weak model could parrot
 		// it as its answer); an absent block is strictly better — the recall_memory tool stays

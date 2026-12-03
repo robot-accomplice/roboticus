@@ -499,7 +499,7 @@ func TestReturnsThirdPartyText_FailClosedForUnclassifiedAndMarksMail(t *testing.
 // Intent 1: the EA must be able to read the diary it manages. Before the
 // classification the six calendar tools fell to OperationUnknown.
 // filterReadOnlyToolDefs fails CLOSED, so it dropped the three reads from every
-// read-only surface, and toolAllowedForPolicy rejects OperationUnknown on every
+// read-only surface, and turnpolicy.ToolAllowedForPolicy rejects OperationUnknown on every
 // focused profile.
 //
 // Intent 2: calendar event text comes from other people and stays untrusted.

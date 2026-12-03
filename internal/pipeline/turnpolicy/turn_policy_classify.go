@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from turn_policy.go (~500-line cap).
-package pipeline
+package turnpolicy
 
 import (
 	"kopos/internal/pipeline/classify"
@@ -17,7 +17,7 @@ import (
 //
 // The extension is PRECISION-biased, which is the opposite of the usual rescue head.
 // ToolProfileFocusedDelegation is EXCLUSIVE, not a pure widener: its arm of
-// toolAllowedForPolicy in turn_policy_priority.go admits only delegation,
+// ToolAllowedForPolicy in turn_policy_priority.go admits only delegation,
 // capability-inventory, task-inspection, runtime-context-read and (with
 // AllowRetrieval) memory-read tools. Web read, filesystem and authoring are stripped.
 // The delegation branch also sits EARLY in the focusedTurnPolicy switch, ahead of the

@@ -1,4 +1,4 @@
-package pipeline
+package turnpolicy
 
 import (
 	"strings"
@@ -21,9 +21,9 @@ import (
 // path calls ONLY this: the operator declared the set, relevance is what the freeze
 // exists to remove, and confinement is what it must never remove.
 
-// toolConfinedOutOfSurface reports whether the turn envelope forbids this tool outright,
+// ToolConfinedOutOfSurface reports whether the turn envelope forbids this tool outright,
 // as opposed to merely ranking it low. Pins do not override any rule here.
-func toolConfinedOutOfSurface(name string, policy TurnEnvelopePolicy) bool {
+func ToolConfinedOutOfSurface(name string, policy TurnEnvelopePolicy) bool {
 	switch {
 	// Authority-layer mutation is the one admission rule that overrides pinning: on an
 	// artifact-write turn a pinned authority-mutating tool stays confined, because the
@@ -58,9 +58,9 @@ func (p TurnEnvelopePolicy) ConfinesToReadOnly() bool {
 	return p.LightweightToolSurface && p.MaxTools == 0
 }
 
-// filterConfinedToolDefs applies confinement and nothing else. It is the frozen persona
+// FilterConfinedToolDefs applies confinement and nothing else. It is the frozen persona
 // path's only filter.
-func filterConfinedToolDefs(defs []llm.ToolDef, policy TurnEnvelopePolicy) ([]llm.ToolDef, int) {
+func FilterConfinedToolDefs(defs []llm.ToolDef, policy TurnEnvelopePolicy) ([]llm.ToolDef, int) {
 	if len(defs) == 0 {
 		return defs, 0
 	}
@@ -71,7 +71,7 @@ func filterConfinedToolDefs(defs []llm.ToolDef, policy TurnEnvelopePolicy) ([]ll
 		// request_tools is the universal catalog-hydration bootstrap and survives every
 		// filter (mirrors the focused-web-read invariant).
 		if name != "" && !strings.EqualFold(name, "request_tools") &&
-			toolConfinedOutOfSurface(name, policy) {
+			ToolConfinedOutOfSurface(name, policy) {
 			removed++
 			continue
 		}

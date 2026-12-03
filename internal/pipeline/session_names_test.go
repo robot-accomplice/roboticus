@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/turnpolicy"
 	"strings"
 	"testing"
 )
@@ -76,13 +77,13 @@ func TestPrepareForInference_SetsAndClearsTheSessionNamesNote(t *testing.T) {
 	p := New(PipelineDeps{})
 	s := longMixedSession()
 	s.AddUserMessage("Return to the original topic. What did we narrow the discussion down to?")
-	p.PrepareForInference(t.Context(), s, 1, TurnEnvelopePolicy{})
+	p.PrepareForInference(t.Context(), s, 1, turnpolicy.TurnEnvelopePolicy{})
 	if !strings.Contains(s.SessionNamesNote(), "continuity-under-interruption") {
 		t.Fatalf("a turn that refers back must carry the names, got %q", s.SessionNamesNote())
 	}
 	s.AddAssistantMessage("We narrowed it to continuity-under-interruption.", nil)
 	s.AddUserMessage("What would a regression look like?")
-	p.PrepareForInference(t.Context(), s, 1, TurnEnvelopePolicy{})
+	p.PrepareForInference(t.Context(), s, 1, turnpolicy.TurnEnvelopePolicy{})
 	if s.SessionNamesNote() != "" {
 		t.Fatalf("a turn that does not refer back must carry no names note, got %q", s.SessionNamesNote())
 	}

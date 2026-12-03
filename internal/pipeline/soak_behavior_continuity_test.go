@@ -12,6 +12,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/testutil"
 )
 
@@ -145,7 +146,7 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 		expectSessionContains("architecture documents", "ghola", "Playwright", "pending extraction")(e.t, session)
 	}
 	if strings.Contains(latest, "review all of the subdirectories associated with the project") {
-		expectTurnToolProfile(ToolProfileFocusedInspection)(e.t, session)
+		expectTurnToolProfile(turnpolicy.ToolProfileFocusedInspection)(e.t, session)
 	}
 
 	if strings.Contains(latest, "where are the architecture documents") {
@@ -374,7 +375,7 @@ func expectSessionContains(markers ...string) func(*testing.T, *Session) {
 	}
 }
 
-func expectTurnToolProfile(profile ToolProfile) func(*testing.T, *Session) {
+func expectTurnToolProfile(profile turnpolicy.ToolProfile) func(*testing.T, *Session) {
 	return func(t *testing.T, sess *Session) {
 		t.Helper()
 		if got := sess.TurnToolProfile(); got != string(profile) {

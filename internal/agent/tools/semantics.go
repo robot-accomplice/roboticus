@@ -99,7 +99,7 @@ func OperationClassForName(name string) OperationClass {
 		"search_mail", "read_mail", "list_mail_folders",
 		// The calendar reads were classified nowhere, so they fell to
 		// OperationUnknown. filterReadOnlyToolDefs fails CLOSED, so that dropped all
-		// three from EVERY read-only surface, and toolAllowedForPolicy rejects
+		// three from EVERY read-only surface, and turnpolicy.ToolAllowedForPolicy rejects
 		// OperationUnknown on every focused profile, so they were invisible there too.
 		// The EA could not read the diary it was built to manage. Same defect shape as
 		// browser_close_tab below.

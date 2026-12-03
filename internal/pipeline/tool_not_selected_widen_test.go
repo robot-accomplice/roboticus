@@ -6,6 +6,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -67,7 +68,7 @@ func TestRetryWithGuardsDetailed_WidensOnRealToolNotSelected(t *testing.T) {
 		degradedAnswer:  "I can't do that on this surface.",
 		satisfiedAnswer: "Deleted the temp files.",
 	}
-	light := TurnEnvelopePolicy{Weight: TurnWeightLight, LightweightToolSurface: true, MaxTools: 4, AllowRetryExpansion: true}
+	light := turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightLight, LightweightToolSurface: true, MaxTools: 4, AllowRetryExpansion: true}
 
 	policy := DefaultRetryPolicy()
 	policy.ErrorOnExhaust = false
@@ -110,7 +111,7 @@ func TestRetryWithGuardsDetailed_NoWidenWithoutSignal(t *testing.T) {
 	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}}})
 	// No NoteOffSurfaceRealToolBlocked => no signal.
 	exec := &countingExecutor{results: []string{"done", "should-not-run"}}
-	light := TurnEnvelopePolicy{Weight: TurnWeightLight, LightweightToolSurface: true, MaxTools: 4, AllowRetryExpansion: true}
+	light := turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightLight, LightweightToolSurface: true, MaxTools: 4, AllowRetryExpansion: true}
 
 	policy := DefaultRetryPolicy()
 	policy.ErrorOnExhaust = false
@@ -144,7 +145,7 @@ func TestRetryWithGuardsDetailed_NoWidenForFullEnvelope(t *testing.T) {
 		degradedAnswer:  "I can't do that.",
 		satisfiedAnswer: "should-not-run",
 	}
-	standard := TurnEnvelopePolicy{Weight: TurnWeightStandard, AllowRetryExpansion: true}
+	standard := turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard, AllowRetryExpansion: true}
 
 	policy := DefaultRetryPolicy()
 	policy.ErrorOnExhaust = false

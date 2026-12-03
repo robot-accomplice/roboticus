@@ -6,7 +6,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/agent/tools"
 	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 	"strings"
 	"testing"
@@ -166,7 +166,7 @@ func TestBuildAgentContext_DoesNotAddWebProofObligationsForAvailableWebToolOnly(
 func TestBuildAgentContext_AddsMemoryActionProofObligations(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.AddUserMessage("Review your memories and see if there is some proactive action you can take without requiring substantial input from me.")
-	sess.SetTurnEnvelopePolicy("standard", string(pipeline.ToolProfileFocusedMemoryAction), "memory-backed proactive action should use focused memory and runtime evidence")
+	sess.SetTurnEnvelopePolicy("standard", string(turnpolicy.ToolProfileFocusedMemoryAction), "memory-backed proactive action should use focused memory and runtime evidence")
 	sess.SetRequiredActionEvidence([]string{string(tools.OperationMemoryRead)})
 	sess.SetSelectedToolDefs([]llm.ToolDef{
 		{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory", Description: "Recall memories"}},
@@ -265,8 +265,8 @@ func TestBuildAgentContext_PropagatesTurnWeight(t *testing.T) {
 func TestEffectiveLoopDuration_RaisesAnalysisAuthoringFloor(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.SetTurnEnvelopePolicy(
-		string(pipeline.TurnWeightStandard),
-		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		string(turnpolicy.TurnWeightStandard),
+		string(turnpolicy.ToolProfileFocusedAnalysisAuthoring),
 		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
 	)
 
@@ -279,8 +279,8 @@ func TestEffectiveLoopDuration_RaisesAnalysisAuthoringFloor(t *testing.T) {
 func TestEffectiveLoopDuration_RaisesFocusedAuthoringFloor(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.SetTurnEnvelopePolicy(
-		string(pipeline.TurnWeightStandard),
-		string(pipeline.ToolProfileFocusedAuthoring),
+		string(turnpolicy.TurnWeightStandard),
+		string(turnpolicy.ToolProfileFocusedAuthoring),
 		"artifact authoring should retain write-proof tools",
 	)
 
@@ -293,8 +293,8 @@ func TestEffectiveLoopDuration_RaisesFocusedAuthoringFloor(t *testing.T) {
 func TestEffectiveLoopDuration_PreservesHigherConfiguredBudget(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.SetTurnEnvelopePolicy(
-		string(pipeline.TurnWeightStandard),
-		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		string(turnpolicy.TurnWeightStandard),
+		string(turnpolicy.ToolProfileFocusedAnalysisAuthoring),
 		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
 	)
 

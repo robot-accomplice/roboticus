@@ -8,7 +8,9 @@ import (
 	agentmemory "kopos/internal/agent/memory"
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
@@ -87,8 +89,8 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	}
 	pc.session.SetPriorLiveWebTurn(priorLiveWeb)
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
-	perception := BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
-	pc.policy = DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, perception, pc.session.TurnCount(), turnCl)
+	percept := perception.BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
+	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
 	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
@@ -115,10 +117,10 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		verificationSubgoalsHint = verificationSubgoals(pc.operatorText())
 	}
 	if pc.session != nil {
-		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, perception, turnCl, verificationSubgoalsHint)
+		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, percept, turnCl, verificationSubgoalsHint)
 	}
-	AnnotatePerceptionTrace(pc.tr, perception)
-	p.recordTaskSynthesisDiagnostics(pc, perception)
+	AnnotatePerceptionTrace(pc.tr, percept)
+	p.recordTaskSynthesisDiagnostics(pc, percept)
 
 	// Persist the synthesis as a plan entry in working memory so later turns
 	// can see the current task's executive state. Record only
@@ -266,7 +268,7 @@ func summarizePlanChange(added, removed []string) string {
 // targets and writes the per-turn verification hints, force-tool-call flag, and
 // perception artifact onto the session. Returns the normalized subgoal hints.
 // Extracted verbatim from stageDecomposition (~120-line function cap).
-func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl classify.TurnClassification, verificationSubgoalsHint []string) []string {
+func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept perception.PerceptionArtifact, turnCl classify.TurnClassification, verificationSubgoalsHint []string) []string {
 	artifactContract := artifacts.ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
 	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths, turnCl)
@@ -285,7 +287,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	// becomes a note in the first request (stageToolExecutionNote). It does not
 	// set tool_choice=required: on loyd (turns 554ea9c0, 0d2e2cba, 2026-11-18)
 	// the forced request was ignored, rejected and retried, and the turn failed.
-	pc.toolGrounded = pc.policy.Weight != TurnWeightLight &&
+	pc.toolGrounded = pc.policy.Weight != turnpolicy.TurnWeightLight &&
 		len(pc.session.RequiredActionEvidence()) == 0 &&
 		turnCl.RequiresToolGrounding()
 	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
@@ -312,9 +314,9 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	// Build and stash the unified perception artifact (Milestone 2)
 	// so downstream stages consume a single classifier output.
 	pc.session.SetPerception(
-		string(perception.SourceOfTruth),
-		perception.RequiredMemoryTiers,
-		perception.FreshnessRequired,
+		string(percept.SourceOfTruth),
+		percept.RequiredMemoryTiers,
+		percept.FreshnessRequired,
 	)
 	return verificationSubgoalsHint
 }
@@ -322,7 +324,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 // recordTaskSynthesisDiagnostics emits the task_synthesis_completed event and,
 // on procedural uncertainty, the applied_learning_retrieval_planned event.
 // Extracted verbatim from stageDecomposition (~120-line function cap).
-func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, perception PerceptionArtifact) {
+func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, percept perception.PerceptionArtifact) {
 	if pc.dr != nil && pc.session != nil {
 		pc.dr.RecordEvent("task_synthesis_completed", "ok",
 			"task synthesis classified the turn before routing",
@@ -357,8 +359,8 @@ func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, perceptio
 				map[string]any{
 					"retrieval_decision":     retrievalDecision,
 					"retrieval_reason":       pc.synthesis.RetrievalReason,
-					"source_of_truth":        string(perception.SourceOfTruth),
-					"required_memory_tiers":  append([]string(nil), perception.RequiredMemoryTiers...),
+					"source_of_truth":        string(percept.SourceOfTruth),
+					"required_memory_tiers":  append([]string(nil), percept.RequiredMemoryTiers...),
 					"outcome_scope":          []string{"success", "failure", "partial"},
 					"procedural_uncertainty": true,
 				},

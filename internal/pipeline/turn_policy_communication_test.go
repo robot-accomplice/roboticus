@@ -6,17 +6,19 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 )
 
 // communicationPolicy derives a turn policy the way production does: through the
 // CLASSIFIED entry point. KOP-428 P2b moved the positive send signal from a keyword
 // list to the communication head, so the unclassified entry point can no longer
 // produce a send obligation and is the wrong seam for these tests.
-func communicationPolicy(prompt string, cl classify.TurnClassification) TurnEnvelopePolicy {
+func communicationPolicy(prompt string, cl classify.TurnClassification) turnpolicy.TurnEnvelopePolicy {
 	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, cl)
-	perception := BuildPerceptionClassified(prompt, synthesis, cl)
-	return DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception, 2, cl)
+	percept := perception.BuildPerceptionClassified(prompt, synthesis, cl)
+	return turnpolicy.DeriveTurnEnvelopePolicyClassified(prompt, synthesis, percept, 2, cl)
 }
 
 // firingCommunicationHead is a classification the communication head would produce on

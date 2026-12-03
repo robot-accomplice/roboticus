@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
@@ -47,7 +48,7 @@ func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Ses
 // the diagnostics recorder as the inference observer. Returns the (possibly
 // observer-augmented) context. Extracted verbatim from
 // runStandardInferenceWithTrace (~120-line function cap).
-func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *Session, cfg Config, policy TurnEnvelopePolicy, turnID string, dr *TurnDiagnosticsRecorder) context.Context {
+func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *Session, cfg Config, policy turnpolicy.TurnEnvelopePolicy, turnID string, dr *TurnDiagnosticsRecorder) context.Context {
 	if dr != nil {
 		messages := session.Messages()
 		msgCount := len(messages)

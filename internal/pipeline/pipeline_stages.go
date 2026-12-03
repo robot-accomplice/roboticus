@@ -8,18 +8,10 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
-
-// defaultTokenBudget is the target context window size in tokens for compaction.
-const defaultTokenBudget = 8192
-
-// lightweightRankedMaxTools caps the tool surface of a light turn. A light turn
-// gets fewer tools, but the embedder still ranks which tools those are: the
-// turn's word count must never decide which capabilities the model can see
-// (loyd 2026-11-18: a short "message Zack" turn got no Slack send tool).
-const lightweightRankedMaxTools = 6
 
 // FinalizeStream runs post-turn pipeline work after streaming completes.
 // This is the streaming-parity guarantee (Rule 7.2): the same post-turn
@@ -349,14 +341,14 @@ func promptAsksOperationalStatus(lowerPrompt string) bool {
 // injects retrieval context as system notes and leaves final prompt compaction
 // to request assembly.
 // Matches Rust's prepare_for_inference().
-func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, budgetTier int, policy TurnEnvelopePolicy) {
+func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, budgetTier int, policy turnpolicy.TurnEnvelopePolicy) {
 	// A short affirmation/continuation of a pending action is contextualized into
 	// a continuation directive (SetTurnExecutionNote). Such a turn is NOT social
 	// chitchat — framing it as a lightweight greeting makes the model answer with
 	// a non-sequitur ("yes, go ahead" -> "Hey there!") and drops the pending
 	// action. Suppress Conversation Mode whenever a continuation/correction
 	// directive is active for the turn.
-	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" &&
+	if session != nil && policy.Weight == turnpolicy.TurnWeightLight && session.TaskIntent() == "conversational" &&
 		strings.TrimSpace(session.TurnExecutionNote()) == "" &&
 		!promptAsksOperationalStatus(strings.ToLower(latestUserMessageContentForPipeline(session))) {
 		// #9 (answer-fidelity): never inject the status-suppression directive when the

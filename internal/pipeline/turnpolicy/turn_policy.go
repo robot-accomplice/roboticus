@@ -1,7 +1,8 @@
-package pipeline
+package turnpolicy
 
 import (
 	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/turntext"
 	"strings"
@@ -54,11 +55,11 @@ type TurnEnvelopePolicy struct {
 }
 
 func DeriveTurnEnvelopePolicy(content string, synthesis tasksynth.TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
-	return DeriveTurnEnvelopePolicyWithPerception(content, synthesis, BuildPerception(content, synthesis), sessionTurns)
+	return DeriveTurnEnvelopePolicyWithPerception(content, synthesis, perception.BuildPerception(content, synthesis), sessionTurns)
 }
 
-func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis tasksynth.TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
-	return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, classify.TurnClassification{})
+func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
+	return DeriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, classify.TurnClassification{})
 }
 
 // synthesisRequestsDelegation reports whether the PLANNER (not a keyword heuristic) decided
@@ -76,8 +77,8 @@ func synthesisRequestsDelegation(synthesis tasksynth.TaskSynthesis) bool {
 // scheduling-vs-web tie that the web-read case otherwise takes by case order —
 // unless the turn carries an explicit URL, which is unambiguously web. A zero
 // classification degrades to the lexical-only behavior.
-func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
-	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, cl)
+func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
+	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, cl)
 	// Set at the single exit, not in the branches: the decision table below has seven
 	// return points plus focusedTurnPolicy, and a send imperative can land in any of
 	// them (the recorded sends classified as intent "task", which carries no profile
@@ -87,8 +88,8 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	return policy
 }
 
-func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
-	sig := deriveTurnPolicySignals(content, perception, cl)
+func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
+	sig := deriveTurnPolicySignals(content, percept, cl)
 	if policy, ok := focusedTurnPolicy(sig, synthesis, content); ok {
 		return policy
 	}
@@ -99,7 +100,7 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	case synthesis.Complexity == "complex" || synthesis.Intent == "code":
 		return TurnEnvelopePolicy{
 			Weight:              TurnWeightHeavy,
-			ContextBudget:       defaultTokenBudget,
+			ContextBudget:       DefaultTokenBudget,
 			AllowRetrieval:      true,
 			AllowRetryExpansion: false,
 			Reason:              "complex or action-oriented turn requires the full adaptive envelope",
@@ -107,7 +108,7 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	case synthesis.Intent == "task":
 		return TurnEnvelopePolicy{
 			Weight:              TurnWeightHeavy,
-			ContextBudget:       defaultTokenBudget,
+			ContextBudget:       DefaultTokenBudget,
 			AllowRetrieval:      true,
 			AllowRetryExpansion: false,
 			Reason:              "multi-step task requires the full adaptive envelope",
@@ -157,7 +158,7 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 			Reason:                 "simple conversational turn should start with a minimal envelope",
 		}
 	default:
-		budget := defaultTokenBudget
+		budget := DefaultTokenBudget
 		if sessionTurns <= 3 {
 			budget = 4096
 		}
@@ -190,7 +191,7 @@ func (p TurnEnvelopePolicy) Expanded() TurnEnvelopePolicy {
 	// shipped ZERO orchestration tools while its reason claimed to retain them, and the
 	// grounding judge twice certified the model was truthfully blocked. AllowRetryExpansion
 	// is cleared so the surface widens at most once.
-	if p.hasFocusedToolProfile() || p.MaxTools > 0 {
+	if p.HasFocusedToolProfile() || p.MaxTools > 0 {
 		widened := p
 		widened.ToolProfile = ToolProfileDefault
 		widened.MaxTools = 0
@@ -203,37 +204,22 @@ func (p TurnEnvelopePolicy) Expanded() TurnEnvelopePolicy {
 	return p
 }
 
-// allowsToolSurfaceWiden reports whether this is a NARROW per-turn tool surface — a
+// AllowsToolSurfaceWiden reports whether this is a NARROW per-turn tool surface — a
 // light budget, a focused admission profile, or a tool cap — that can be widened when
 // the model deliberately reaches for a real registered tool the surface withheld. A
 // full default surface already exposes every tool, so there is nothing to widen.
-func (p TurnEnvelopePolicy) allowsToolSurfaceWiden() bool {
-	return p.Weight == TurnWeightLight || p.hasFocusedToolProfile() || p.MaxTools > 0
+func (p TurnEnvelopePolicy) AllowsToolSurfaceWiden() bool {
+	return p.Weight == TurnWeightLight || p.HasFocusedToolProfile() || p.MaxTools > 0
 }
 
-// hasFocusedToolProfile reports whether a focused admission profile is set. The zero
+// HasFocusedToolProfile reports whether a focused admission profile is set. The zero
 // value ("") and ToolProfileDefault both mean "no focused restriction" (full surface).
-func (p TurnEnvelopePolicy) hasFocusedToolProfile() bool {
+func (p TurnEnvelopePolicy) HasFocusedToolProfile() bool {
 	return p.ToolProfile != "" && p.ToolProfile != ToolProfileDefault
 }
 
-func shouldKeepSocialTurnAmbientContextMinimal(policy TurnEnvelopePolicy, synthesis tasksynth.TaskSynthesis) bool {
+func ShouldKeepSocialTurnAmbientContextMinimal(policy TurnEnvelopePolicy, synthesis tasksynth.TaskSynthesis) bool {
 	return policy.Weight == TurnWeightLight && synthesis.Intent == "conversational"
-}
-
-// AlwaysIncluder is the optional interface a ToolPruner may implement to
-// declare which tool names are operator-pinned for a given session. The
-// pin set survives both `filterToolDefsForPolicy` (operation-class admit
-// list) and `MaxTools` truncation: a pinned name that the upstream pruner
-// returned must always reach the turn surface, regardless of policy
-// admission or truncation order.
-//
-// An authority-mutating pin stays confined on an artifact-write surface.
-// Confinement is decided by the tool's own operation class, not by the turn
-// policy, so a pinned name that mutates the authority layer is honored in the
-// loop's `OperationAuthorityWrite` filter rather than at admission time.
-type AlwaysIncluder interface {
-	AlwaysIncluded(session *Session) []string
 }
 
 // focusedTurnPolicy resolves the focused/specific tool-envelope routes
@@ -411,3 +397,12 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskS
 	}
 	return TurnEnvelopePolicy{}, false
 }
+
+// DefaultTokenBudget is the target context window size in tokens for compaction.
+const DefaultTokenBudget = 8192
+
+// lightweightRankedMaxTools caps the tool surface of a light turn. A light turn
+// gets fewer tools, but the embedder still ranks which tools those are: the
+// turn's word count must never decide which capabilities the model can see
+// (loyd 2026-11-18: a short "message Zack" turn got no Slack send tool).
+const lightweightRankedMaxTools = 6

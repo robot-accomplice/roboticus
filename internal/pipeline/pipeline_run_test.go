@@ -10,6 +10,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 )
 
 // stubExecutor is a minimal ToolExecutor for pipeline tests.
@@ -228,8 +229,8 @@ func TestStageMemoryRetrieval_AllowRetrievalFalseSuppressesMemoryHandles(t *test
 			Complexity:      "simple",
 			RetrievalNeeded: true,
 		},
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedInspection,
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedInspection,
 			AllowRetrieval: false,
 		},
 	}
@@ -251,8 +252,8 @@ func TestStageToolExecutionNote_FocusedWebReadRequiresLiveEvidenceOrBlocker(t *t
 		session: sess,
 		content: "What is the weather in Mayran, Switzerland right now?",
 		tr:      NewTraceRecorder(),
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedWebRead,
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedWebRead,
 			MaxTools:       6,
 			AllowRetrieval: false,
 		},
@@ -280,8 +281,8 @@ func TestStageToolExecutionNote_FocusedWebReadDirectsSelectedWebToolUse(t *testi
 		session: sess,
 		content: "What is the weather in Mayran, Switzerland right now?",
 		tr:      NewTraceRecorder(),
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedWebRead,
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedWebRead,
 			MaxTools:       6,
 			AllowRetrieval: false,
 		},
@@ -312,8 +313,8 @@ func TestStageToolExecutionNote_FocusedMemoryActionDirectsEvidenceUse(t *testing
 		session: sess,
 		content: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
 		tr:      NewTraceRecorder(),
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedMemoryAction,
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedMemoryAction,
 			MaxTools:       8,
 			AllowRetrieval: true,
 		},

@@ -15,7 +15,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -249,13 +249,13 @@ func minimumLoopDurationForTurn(sess *session.Session) time.Duration {
 		return 0
 	}
 	switch sess.TurnWeight() {
-	case string(pipeline.TurnWeightHeavy):
+	case string(turnpolicy.TurnWeightHeavy):
 		return 300 * time.Second
 	}
 	switch sess.TurnToolProfile() {
-	case string(pipeline.ToolProfileFocusedAuthoring),
-		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
-		string(pipeline.ToolProfileFocusedSourceCode):
+	case string(turnpolicy.ToolProfileFocusedAuthoring),
+		string(turnpolicy.ToolProfileFocusedAnalysisAuthoring),
+		string(turnpolicy.ToolProfileFocusedSourceCode):
 		return 300 * time.Second
 	default:
 		return 0
