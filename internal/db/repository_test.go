@@ -2,19 +2,12 @@ package db
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 )
 
 func tempStore(t *testing.T) *Store {
 	t.Helper()
-	dir := t.TempDir()
-	s, err := Open(filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	return openTestStore(t)
 }
 
 func TestSessionRepository_CreateAndFind(t *testing.T) {
