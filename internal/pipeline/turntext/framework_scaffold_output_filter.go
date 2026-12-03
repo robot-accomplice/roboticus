@@ -1,4 +1,4 @@
-package pipeline
+package turntext
 
 import (
 	"regexp"
@@ -18,7 +18,7 @@ import (
 //     record lines, and "(recall: <hash>)" tails), surfacing internal
 //     turn-metadata as the reply instead of synthesizing one.
 //
-// Both collapse to the same finalization seam: sanitizeFrameworkMemoryScaffold
+// Both collapse to the same finalization seam: SanitizeFrameworkMemoryScaffold
 // strips a leading scaffold block (DEFECT 1, answer-fidelity recovery: a genuine
 // answer trailing the records is preserved) and reports whether what remains is
 // still substantially a raw record dump (DEFECT 2), so the caller can treat it
@@ -96,7 +96,7 @@ func lineIsMemoryScaffold(line string) bool {
 	return recallTailRe.MatchString(trimmed)
 }
 
-// sanitizeFrameworkMemoryScaffold strips a leading framework memory-scaffold
+// SanitizeFrameworkMemoryScaffold strips a leading framework memory-scaffold
 // block from assistant output and reports whether what remains is still
 // substantially a raw recalled-record dump.
 //
@@ -110,7 +110,7 @@ func lineIsMemoryScaffold(line string) bool {
 //   - If, after stripping, nothing authored remains — empty, or the residue is
 //     still dominated by record-format lines — isDump=true is returned so the
 //     caller treats the turn as a non-answer (DEFECT 2).
-func sanitizeFrameworkMemoryScaffold(content string) (cleaned string, isDump bool) {
+func SanitizeFrameworkMemoryScaffold(content string) (cleaned string, isDump bool) {
 	if !strings.HasPrefix(strings.TrimSpace(content), memoryScaffoldHeaderPrefix) {
 		return content, false
 	}

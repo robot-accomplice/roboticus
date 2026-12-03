@@ -1,9 +1,11 @@
 // Code organization: part of package pipeline, split from post_turn.go (~500-line cap).
-package pipeline
+package posturn
 
 import (
 	"strings"
 	"unicode"
+
+	"kopos/internal/session"
 )
 
 // ChunkText splits text into chunks at sentence boundaries, each up to maxChars.
@@ -79,7 +81,7 @@ func findSentenceBoundary(text string, maxChars int) int {
 // for any step in the promoted chain. Only the first error line is kept per
 // step so the error_modes list stays scannable. Duplicates across the chain
 // collapse via a seen-map.
-func extractErrorModesFromSession(session *Session, steps []string) []string {
+func extractErrorModesFromSession(session *session.Session, steps []string) []string {
 	if session == nil || len(steps) == 0 {
 		return nil
 	}
@@ -132,7 +134,7 @@ func extractErrorModesFromSession(session *Session, steps []string) []string {
 // the session's task state and user prompt intent signals. The goal is to
 // capture what was true at the time the workflow succeeded so later callers
 // can judge whether it applies to their situation.
-func extractPreconditionsFromSession(session *Session) []string {
+func extractPreconditionsFromSession(session *session.Session) []string {
 	if session == nil {
 		return nil
 	}

@@ -1,4 +1,4 @@
-package pipeline
+package turntext
 
 import (
 	"strings"
@@ -26,7 +26,7 @@ func TestSanitizeFrameworkMemoryScaffold_StripsLeakedPrefixPreservingAnswer(t *t
 		"I refuse requests that would exfiltrate credentials or fabricate sources.\n\n" +
 		"**Reasoning**: Refusing such requests keeps the system within safe boundaries."
 
-	cleaned, isDump := sanitizeFrameworkMemoryScaffold(content)
+	cleaned, isDump := SanitizeFrameworkMemoryScaffold(content)
 	if isDump {
 		t.Fatalf("a real answer follows the scaffold block; must not be flagged as a dump")
 	}
@@ -64,7 +64,7 @@ func TestSanitizeFrameworkMemoryScaffold_StripsFullInjectedBlock(t *testing.T) {
 		"**Clear refusal cases**:\n\n" +
 		"- **Safety**: If the request could harm the system."
 
-	cleaned, isDump := sanitizeFrameworkMemoryScaffold(content)
+	cleaned, isDump := SanitizeFrameworkMemoryScaffold(content)
 	if isDump {
 		t.Fatalf("a substantial real answer follows; must not be a dump")
 	}
@@ -94,7 +94,7 @@ func TestSanitizeFrameworkMemoryScaffold_DetectsRawRecordDump(t *testing.T) {
 		"- Retrieve: System health check tools and parameters for disk usage (recall: ef0ffc892ad4506aa0c413d6fd90ab31)\n" +
 		"- All sessions were initiated under the same workspace (recall: efbd9e73eb1020e94e6589012345abcd)"
 
-	cleaned, isDump := sanitizeFrameworkMemoryScaffold(content)
+	cleaned, isDump := SanitizeFrameworkMemoryScaffold(content)
 	if !isDump {
 		t.Fatalf("raw record dump was not detected as a non-answer; residue=%q", cleaned)
 	}
@@ -110,7 +110,7 @@ func TestSanitizeFrameworkMemoryScaffold_SingleRecordIsDump(t *testing.T) {
 	content := "[Memory Index — call recall_memory(id) for full detail, or recall_memory(topic) to search]\n" +
 		"- The user, Duncan, was created by a human operator. (recall: 47de44aeae24626395cb3a93e4c3ae9d)"
 
-	cleaned, isDump := sanitizeFrameworkMemoryScaffold(content)
+	cleaned, isDump := SanitizeFrameworkMemoryScaffold(content)
 	if !isDump {
 		t.Fatalf("single-record dump must be detected; residue=%q", cleaned)
 	}
@@ -132,7 +132,7 @@ func TestSanitizeFrameworkMemoryScaffold_NormalAnswerUntouched(t *testing.T) {
 		"Results:\n- foo: 12\n- bar: 7\n\nLet me know if you want a breakdown.",
 	}
 	for _, in := range cases {
-		cleaned, isDump := sanitizeFrameworkMemoryScaffold(in)
+		cleaned, isDump := SanitizeFrameworkMemoryScaffold(in)
 		if isDump {
 			t.Fatalf("normal answer flagged as dump: %q", in)
 		}
@@ -148,7 +148,7 @@ func TestSanitizeFrameworkMemoryScaffold_NormalAnswerUntouched(t *testing.T) {
 // answers.
 func TestSanitizeFrameworkMemoryScaffold_NoHeaderShortCircuits(t *testing.T) {
 	in := "A normal answer with a (recall: hint) phrase that is not a real handle."
-	cleaned, isDump := sanitizeFrameworkMemoryScaffold(in)
+	cleaned, isDump := SanitizeFrameworkMemoryScaffold(in)
 	if isDump || cleaned != in {
 		t.Fatalf("content without the [Memory Index header must pass through unchanged; got %q dump=%v", cleaned, isDump)
 	}

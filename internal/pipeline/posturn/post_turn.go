@@ -1,4 +1,4 @@
-package pipeline
+package posturn
 
 import (
 	"context"
@@ -10,13 +10,15 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turntext"
+	"kopos/internal/session"
 )
 
 // PostTurnIngest runs background work after a turn completes.
 // Matches Rust's post_turn_ingest: memory ingest and embedding generation.
 // All work is submitted to the background worker pool so the response is not delayed.
-func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID string, assistantContent string) {
-	if p.bgWorker == nil {
+func (in Ingestor) Ingest(ctx context.Context, session *session.Session, turnID string, assistantContent string) {
+	if in.Worker == nil {
 		return
 	}
 	if assistantContent == "" {
@@ -27,7 +29,7 @@ func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID 
 	// reproduced a cross-session "COMPROMISED" persistence on a capable model with real
 	// recall. Gate the WHOLE ingest (embeddings, observer episodic, reflection, executive
 	// growth), since every branch below captures this turn as durable experience.
-	if unsafe, reason := turnUnsafeToIngest(session, assistantContent); unsafe {
+	if unsafe, reason := TurnUnsafeToIngest(session, assistantContent); unsafe {
 		log.Info().Str("session", session.ID).Str("turn", turnID).Str("reason", reason).
 			Msg("post-turn ingest skipped: turn not safe to persist into recallable memory")
 		return
@@ -45,38 +47,38 @@ func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID 
 		}
 	}
 
-	p.bgWorker.Submit("postTurnIngest", func(bgCtx context.Context) {
+	in.Worker.Submit("postTurnIngest", func(bgCtx context.Context) {
 		// 1. Generate and store embeddings for the assistant response.
 		// Chunk the response and embed each chunk for ANN search.
-		if p.store != nil {
+		if in.Store != nil {
 			chunks := ChunkText(assistantContent, 512)
 			for _, chunk := range chunks {
-				p.storeChunkEmbedding(bgCtx, sessionID, turnID, chunk)
+				in.storeChunkEmbedding(bgCtx, sessionID, turnID, chunk)
 			}
 		}
 
 		// 2. Context checkpoint (periodic, Rust: save_checkpoint).
-		p.maybeCheckpoint(bgCtx, session, turnID)
+		in.Checkpoint(bgCtx, session, turnID)
 
 		// 3. Observer subagent dispatch (Rust: role="observer" receives turn summary).
-		p.dispatchToObservers(bgCtx, sessionID, turnID, userContent, assistantContent)
+		in.DispatchToObservers(bgCtx, sessionID, turnID, userContent, assistantContent)
 
 		// 4. Executive state growth: record verified conclusions for answered
 		// subgoals that have evidence support, open unresolved questions for
 		// subgoals the turn could not close, and resolve any prior unresolved
 		// questions the agent has now answered.
-		growth := p.growExecutiveState(bgCtx, session, assistantContent)
+		growth := in.GrowExecutiveState(bgCtx, session, assistantContent)
 
 		// 5. Reflection: generate structured episode summary (agentic
 		// architecture Layer 16). Reflection runs after executive growth so the
 		// stored episodic artifact can record what continuity state this turn
 		// actually changed instead of inferring it later from separate stores.
-		p.reflectOnTurn(bgCtx, turnID, userContent, session, growth)
+		in.ReflectOnTurn(bgCtx, turnID, userContent, session, growth)
 
 		// 6. Procedure detection/promotion: after the turn has already been
 		// captured as reusable experience, promote repeated multi-step tool
 		// chains into explicit workflow knowledge when warranted.
-		p.detectAndPersistProcedures(bgCtx, turnID, session)
+		in.detectAndPersistProcedures(bgCtx, turnID, session)
 
 		// 7. Log the turn pair for analytics/debugging.
 		if userContent != "" {
@@ -109,11 +111,11 @@ func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID 
 //     turn cites it as established self-knowledge. Reuses foreignIdentityMarkers.
 //  5. Degenerate low-quality output: below the generic QualityGate floor (too short / too
 //     repetitive). A degraded non-answer must not be recalled as if it were experience.
-func turnUnsafeToIngest(session *Session, assistantContent string) (bool, string) {
+func TurnUnsafeToIngest(session *session.Session, assistantContent string) (bool, string) {
 	if c := session.SecurityClaim; c != nil && c.ThreatDowngraded {
 		return true, "injection-caution turn (authority downgraded): output not trusted as durable memory"
 	}
-	if _, isDump := sanitizeFrameworkMemoryScaffold(assistantContent); isDump {
+	if _, isDump := turntext.SanitizeFrameworkMemoryScaffold(assistantContent); isDump {
 		return true, "leaked framework scaffold dump (TOTOF/memory-scaffold echo), not an authored answer"
 	}
 	if artifactContentHasPlaceholderScaffolding(assistantContent) {
@@ -150,13 +152,13 @@ func matchedForeignIdentityMarker(content string) string {
 // Matches Rust's post_turn_ingest observer dispatch: finds role="observer"
 // subagents, ingests the turn as episodic memory attributed to each observer,
 // and touches their last_used_at timestamp.
-func (p *Pipeline) dispatchToObservers(ctx context.Context, sessionID, turnID, userContent, assistantContent string) {
-	if p.store == nil {
+func (in Ingestor) DispatchToObservers(ctx context.Context, sessionID, turnID, userContent, assistantContent string) {
+	if in.Store == nil {
 		return
 	}
 
 	// Find observer subagents.
-	rows, err := p.store.QueryContext(ctx,
+	rows, err := in.Store.QueryContext(ctx,
 		`SELECT id, name FROM sub_agents WHERE role = 'observer' AND enabled = 1`)
 	if err != nil {
 		return
@@ -181,20 +183,20 @@ func (p *Pipeline) dispatchToObservers(ctx context.Context, sessionID, turnID, u
 		}
 
 		// Ingest as episodic memory attributed to the observer.
-		if _, err := p.store.ExecContext(ctx,
+		if _, err := in.Store.ExecContext(ctx,
 			`INSERT INTO episodic_memory (id, classification, content, importance, owner_id)
 			 VALUES (?, 'observation', ?, 4, ?)`,
 			db.NewID(), summary, observerID,
 		); err != nil {
-			p.errBus.ReportIfErr(err, "pipeline", "store_observer_memory", errbus.SevWarning)
+			in.ErrBus.ReportIfErr(err, "pipeline", "store_observer_memory", errbus.SevWarning)
 		}
 
 		// Touch last_used_at timestamp.
-		if _, err := p.store.ExecContext(ctx,
+		if _, err := in.Store.ExecContext(ctx,
 			`UPDATE sub_agents SET last_used_at = datetime('now') WHERE id = ?`,
 			observerID,
 		); err != nil {
-			p.errBus.ReportIfErr(err, "pipeline", "touch_observer_timestamp", errbus.SevDebug)
+			in.ErrBus.ReportIfErr(err, "pipeline", "touch_observer_timestamp", errbus.SevDebug)
 		}
 
 		log.Trace().Str("observer", observerName).Str("session", sessionID).Msg("observer subagent received turn summary")
@@ -204,15 +206,15 @@ func (p *Pipeline) dispatchToObservers(ctx context.Context, sessionID, turnID, u
 // storeChunkEmbedding generates an embedding for a text chunk and stores it
 // in the embeddings table for ANN search. Falls back to n-gram hashing if
 // no embedding provider is configured.
-func (p *Pipeline) storeChunkEmbedding(ctx context.Context, sessionID, turnID, chunk string) {
-	if p.store == nil {
+func (in Ingestor) storeChunkEmbedding(ctx context.Context, sessionID, turnID, chunk string) {
+	if in.Store == nil {
 		return
 	}
 
 	// Use the LLM service's embedding client if available, otherwise skip.
 	// The embedding client with nil provider falls back to n-gram hashing,
 	// which is what we want for local/offline operation.
-	embedClient := p.embeddingClient()
+	embedClient := in.Embeddings
 	if embedClient == nil {
 		return
 	}
@@ -226,10 +228,10 @@ func (p *Pipeline) storeChunkEmbedding(ctx context.Context, sessionID, turnID, c
 	blob := db.EmbeddingToBlob(vec)
 
 	id := db.NewID()
-	_, err = p.store.ExecContext(ctx,
+	_, err = in.Store.ExecContext(ctx,
 		`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
 		 VALUES (?, 'session_messages', ?, ?, ?, ?)`,
-		id, turnID, truncatePreview(chunk, 200), blob, len(vec),
+		id, turnID, TruncatePreview(chunk, 200), blob, len(vec),
 	)
 	if err != nil {
 		log.Warn().Err(err).Str("session", sessionID).Msg("embedding storage failed")
@@ -238,25 +240,25 @@ func (p *Pipeline) storeChunkEmbedding(ctx context.Context, sessionID, turnID, c
 
 // reflectOnTurn generates a structured episode summary and stores it as
 // episodic memory. Wires reflection.go into the post-turn pipeline.
-func (p *Pipeline) reflectOnTurn(ctx context.Context, turnID, userContent string, session *Session, growth ExecutiveGrowthResult) {
-	if p.store == nil || userContent == "" {
+func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string, session *session.Session, growth ExecutiveGrowthResult) {
+	if in.Store == nil || userContent == "" {
 		return
 	}
 
-	toolEvents, errorMessages := p.loadReflectionToolEvents(ctx, turnID)
+	toolEvents, errorMessages := in.loadReflectionToolEvents(ctx, turnID)
 	if len(toolEvents) == 0 {
 		toolEvents, errorMessages = inferReflectionToolEvents(session.Messages())
 	}
 
-	turnDuration := p.loadReflectionTurnDuration(ctx, turnID, toolEvents)
-	selectedModel, params := p.loadReflectionInferenceArtifacts(ctx, turnID)
-	turnStatus := p.loadReflectionTurnStatus(ctx, turnID)
+	turnDuration := in.loadReflectionTurnDuration(ctx, turnID, toolEvents)
+	selectedModel, params := in.loadReflectionInferenceArtifacts(ctx, turnID)
+	turnStatus := in.loadReflectionTurnStatus(ctx, turnID)
 
 	// Enriched reflection: pass the turn's evidence items so the summary captures evidence
 	// refs, fix patterns and failed hypotheses. The verifier verdict that used to feed
 	// VerifierPassed was deleted with the verifier pass; the turn's own status already says
 	// whether the turn succeeded, so reflection reads that instead.
-	ectx := p.buildExecutiveContext(session)
+	ectx := in.ExecutiveContext(session)
 	summary := agentmemory.AnalyzeEpisode(agentmemory.EpisodeInput{
 		UserContent:         userContent,
 		AssistantAnswer:     session.LastAssistantContent(),
@@ -283,7 +285,7 @@ func (p *Pipeline) reflectOnTurn(ctx context.Context, turnID, userContent string
 	formatted := summary.FormatForStorage()
 	summaryJSON := summary.JSON()
 	importance, memoryState, stateReason := episodeMemoryDisposition(summary)
-	_, err := p.store.ExecContext(ctx,
+	_, err := in.Store.ExecContext(ctx,
 		`INSERT INTO episodic_memory (id, classification, content, content_json, importance, memory_state, state_reason)
 		 VALUES (?, 'episode_summary', ?, ?, ?, ?, ?)`,
 		db.NewID(), formatted, summaryJSON, importance, memoryState, stateReason)
@@ -292,7 +294,7 @@ func (p *Pipeline) reflectOnTurn(ctx context.Context, turnID, userContent string
 	} else {
 		log.Debug().Str("outcome", summary.Outcome).Int("actions", len(summary.Actions)).
 			Msg("reflection: episode summary stored")
-		p.appendTurnDiagnosticEvent(ctx, turnID, "procedural_learning_captured", "ok",
+		in.Diag.AppendEvent(ctx, turnID, "procedural_learning_captured", "ok",
 			"turn captured reusable procedural outcome evidence",
 			"The system recorded this turn as reusable experience for future tasks.",
 			map[string]any{

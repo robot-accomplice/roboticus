@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/posturn"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnpolicy"
@@ -226,7 +227,7 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			Str("turn_id", turnID).
 			Strs("violations", guardResult.Violations).
 			Str("reason", reason).
-			Str("rejected_preview", truncatePreview(assembledContent, rejectedStreamPreviewBytes)).
+			Str("rejected_preview", posturn.TruncatePreview(assembledContent, rejectedStreamPreviewBytes)).
 			Msg("stream finalization rejected assistant content")
 		if dr := outcome.streamDiagnostics; dr != nil {
 			dr.SetSummaryField("session_id", session.ID)

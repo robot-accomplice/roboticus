@@ -41,7 +41,7 @@ func TestGrowExecutiveState_CoveredSubgoalOpensNoQuestion(t *testing.T) {
 	sess.SetTaskVerificationHints("analysis", "moderate", "execute_directly", []string{"identify affected systems"})
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing service depends on Ledger service\n")
 
-	p.growExecutiveState(context.Background(), sess,
+	p.postTurn().GrowExecutiveState(context.Background(), sess,
 		"The affected systems are billing and ledger based on the dependency evidence.")
 
 	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
@@ -65,7 +65,7 @@ func TestGrowExecutiveState_OpensUnresolvedQuestion(t *testing.T) {
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing service depends on Ledger service\n")
 
 	// Response only covers the first subgoal; the second remains unresolved.
-	p.growExecutiveState(context.Background(), sess,
+	p.postTurn().GrowExecutiveState(context.Background(), sess,
 		"The affected systems are billing and ledger.")
 
 	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
@@ -89,7 +89,7 @@ func TestGrowExecutiveState_DoesNotOpenFormattingOnlyUnresolvedQuestion(t *testi
 	sess.AddUserMessage("Reply with only the number 1.")
 	sess.SetTaskVerificationHints("task", "simple", "execute_directly", []string{"Reply with only the number 1."})
 
-	p.growExecutiveState(context.Background(), sess, "1")
+	p.postTurn().GrowExecutiveState(context.Background(), sess, "1")
 
 	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
 	state, err := mm.LoadExecutiveState(context.Background(), "s1", "t1")
@@ -118,7 +118,7 @@ func TestGrowExecutiveState_ResolvesPriorOpenQuestion(t *testing.T) {
 	sess.SetTaskVerificationHints("analysis", "moderate", "execute_directly", []string{"identify affected systems"})
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing and ledger are affected\n")
 
-	p.growExecutiveState(ctx, sess,
+	p.postTurn().GrowExecutiveState(ctx, sess,
 		"The affected systems are billing and ledger, with the ledger service downstream.")
 
 	state, err := mm.LoadExecutiveState(ctx, "s1", "t1")
@@ -148,7 +148,7 @@ func TestGrowExecutiveState_DoesNotResolveWhenResponseIsUncertain(t *testing.T) 
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing may be affected\n[Gaps]\n- No relevant procedures\n")
 
 	// Response uses hedged language — must not auto-resolve the open question.
-	p.growExecutiveState(ctx, sess,
+	p.postTurn().GrowExecutiveState(ctx, sess,
 		"Based on the available evidence, I'm not certain which systems were affected. We need more data before we can confirm.")
 
 	state, err := mm.LoadExecutiveState(ctx, "s1", "t1")
@@ -174,7 +174,7 @@ func TestGrowExecutiveState_ReturnsCountsForTelemetry(t *testing.T) {
 		[]string{"identify affected systems", "propose remediation plan"})
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing and ledger affected\n")
 
-	result := p.growExecutiveState(ctx, sess,
+	result := p.postTurn().GrowExecutiveState(ctx, sess,
 		"The affected systems are billing and ledger.")
 
 	if result.TaskID != "t1" {
@@ -226,30 +226,6 @@ func TestAnnotateExecutivePlanWrite_OmitsCheckpointWhenUnchanged(t *testing.T) {
 	}
 }
 
-func TestExtractAssumptions_PicksUpExplicitMarkers(t *testing.T) {
-	response := "I'll assume that production uses postgres 15. Presumably, the ledger service is available. Assuming we have admin access, the upgrade is straightforward."
-	got := extractAssumptions(response)
-	if len(got) != 3 {
-		t.Fatalf("expected 3 assumptions, got %d: %+v", len(got), got)
-	}
-}
-
-func TestExtractAssumptions_IgnoresFalsePositives(t *testing.T) {
-	response := "Reassuming the prior session is a bad idea."
-	got := extractAssumptions(response)
-	if len(got) != 0 {
-		t.Fatalf("expected no assumptions (word-boundary false positive), got %+v", got)
-	}
-}
-
-func TestExtractAssumptions_Deduplicates(t *testing.T) {
-	response := "I'll assume the service is up. I will assume the service is up."
-	got := extractAssumptions(response)
-	if len(got) != 1 {
-		t.Fatalf("expected deduplicated assumptions, got %+v", got)
-	}
-}
-
 func TestGrowExecutiveState_RecordsAssumptionsFromResponse(t *testing.T) {
 	p := newGrowthTestPipeline(t)
 	ctx := context.Background()
@@ -260,7 +236,7 @@ func TestGrowExecutiveState_RecordsAssumptionsFromResponse(t *testing.T) {
 	sess.SetTaskVerificationHints("analysis", "complex", "execute_directly", []string{"migrate auth service"})
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] auth service migration runbook\n")
 
-	result := p.growExecutiveState(ctx, sess,
+	result := p.postTurn().GrowExecutiveState(ctx, sess,
 		"I'll assume that the new auth service runs on the same ports. Presumably, the ledger team has signed off on the rollout.")
 
 	if result.AssumptionsRecorded != 2 {
@@ -289,7 +265,7 @@ func TestGrowExecutiveState_IdempotentOnRepeatedRuns(t *testing.T) {
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing and ledger affected\n")
 
 	for i := 0; i < 3; i++ {
-		p.growExecutiveState(ctx, sess,
+		p.postTurn().GrowExecutiveState(ctx, sess,
 			"The affected systems are billing and ledger.")
 	}
 

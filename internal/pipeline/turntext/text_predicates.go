@@ -1,6 +1,10 @@
 package turntext
 
-import "strings"
+import (
+	"strings"
+
+	"kopos/internal/textutil"
+)
 
 // Lifted verbatim from guards_behavioral.go (deleted with the guards/verifier).
 func ReturnToPriorTopicPrompt(prompt string) bool {
@@ -22,4 +26,13 @@ func LooksLikeCronInventoryIdentifier(identifier string) bool {
 		return false
 	}
 	return ContainsAnyMarker(lower, []string{"-", "_", ".sh", ".py", "check", "monitor", "cleanup", "backup", "health", "cron", "security", "briefing", "daily"})
+}
+
+// Lifted verbatim from guards_truthfulness.go (deleted with the guards/verifier).
+// Truncate shortens a string to maxLen, appending "..." if truncated.
+func Truncate(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return textutil.TruncateBytes(s, maxLen) + "..."
 }

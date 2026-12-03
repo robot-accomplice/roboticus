@@ -3,109 +3,19 @@ package pipeline
 import (
 	"context"
 	"database/sql"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
+
+	"kopos/internal/db"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/posturn"
+	"kopos/internal/pipeline/trace"
 
 	"kopos/internal/session"
 	"kopos/testutil"
 )
-
-func TestChunkText_SmallInput(t *testing.T) {
-	chunks := ChunkText("Hello world.", 512)
-	if len(chunks) != 1 {
-		t.Errorf("small input should produce 1 chunk, got %d", len(chunks))
-	}
-	if chunks[0] != "Hello world." {
-		t.Errorf("chunk = %q, want %q", chunks[0], "Hello world.")
-	}
-}
-
-func TestChunkText_Empty(t *testing.T) {
-	chunks := ChunkText("", 512)
-	if chunks != nil {
-		t.Errorf("empty input should return nil, got %v", chunks)
-	}
-}
-
-func TestChunkText_SentenceBoundary(t *testing.T) {
-	// Create a text with clear sentence boundaries.
-	text := "First sentence here. Second sentence here. Third sentence here. Fourth sentence here. Fifth sentence here."
-	chunks := ChunkText(text, 50)
-
-	if len(chunks) < 2 {
-		t.Fatalf("expected multiple chunks, got %d: %v", len(chunks), chunks)
-	}
-
-	// Each chunk should be <= 50 chars (plus a small tolerance for sentence boundary search).
-	for i, c := range chunks {
-		if len(c) > 60 { // allow some slack for sentence boundary not being perfect
-			t.Errorf("chunk %d too long: %d chars: %q", i, len(c), c)
-		}
-	}
-
-	// Reconstructing all chunks should cover the full original text.
-	var totalLen int
-	for _, c := range chunks {
-		totalLen += len(c)
-	}
-	// Some whitespace may be trimmed, so just check we got most of the content.
-	if totalLen < len(text)-len(chunks)*2 {
-		t.Errorf("chunks lost too much content: total %d, original %d", totalLen, len(text))
-	}
-}
-
-func TestChunkText_NoSentenceBoundary(t *testing.T) {
-	// Long text without sentence-ending punctuation.
-	text := "this is a long string without any sentence boundaries that keeps going on and on and on and on forever"
-	chunks := ChunkText(text, 30)
-
-	if len(chunks) < 2 {
-		t.Fatalf("expected multiple chunks, got %d", len(chunks))
-	}
-
-	// Verify all content is captured.
-	var totalLen int
-	for _, c := range chunks {
-		totalLen += len(c)
-	}
-	if totalLen < len(text)-len(chunks)*2 {
-		t.Errorf("chunks lost content: total %d, original %d", totalLen, len(text))
-	}
-}
-
-func TestChunkText_ZeroMaxChars(t *testing.T) {
-	chunks := ChunkText("hello", 0)
-	if len(chunks) != 1 {
-		t.Errorf("zero maxChars should default, got %d chunks", len(chunks))
-	}
-}
-
-func TestFindSentenceBoundary_AtPunctuation(t *testing.T) {
-	text := "First sentence. Second sentence."
-	cut := findSentenceBoundary(text, 20)
-	// Should find the period after "First sentence."
-	if cut < 1 || cut > 20 {
-		t.Errorf("sentence boundary at %d, expected within budget", cut)
-	}
-}
-
-func TestTruncatePreview(t *testing.T) {
-	short := "hello"
-	if got := truncatePreview(short, 200); got != "hello" {
-		t.Errorf("short string: got %q, want %q", got, "hello")
-	}
-
-	long := "a" + string(make([]byte, 250))
-	got := truncatePreview(long, 200)
-	if len(got) != 203 { // 200 + "..."
-		t.Errorf("long string truncated to %d chars, want 203", len(got))
-	}
-}
 
 func TestPostTurnIngest_NilWorker(t *testing.T) {
 	// No background worker means nothing can run asynchronously, and ingest is entirely async work.
@@ -131,7 +41,7 @@ func TestPostTurnIngest_EmptyContent(t *testing.T) {
 	// clear:
 	//
 	// The `assistantContent == ""` guard is DEFENSE IN DEPTH, not independently observable. Removing
-	// it entirely changes nothing measurable, because ChunkText("") yields no chunks and every
+	// it entirely changes nothing measurable, because posturn.ChunkText("") yields no chunks and every
 	// downstream step is a no-op on empty content. A mutation deleting the guard passes, and no
 	// assertion on the empty turn can fix that -- the guard's value is that it skips the work, not
 	// that it changes the result.
@@ -211,7 +121,7 @@ func TestReflectOnTurn_UsesPersistedTurnArtifacts(t *testing.T) {
 		`UPDATE pipeline_traces
 		    SET inference_params_json = ?
 		  WHERE id = 'pt-1'`,
-		(&InferenceParams{
+		(&trace.InferenceParams{
 			ModelActual:     "ollama/llama3",
 			ReactTurns:      2,
 			GuardViolations: []string{"rewrite_tracking"},
@@ -233,7 +143,7 @@ func TestReflectOnTurn_UsesPersistedTurnArtifacts(t *testing.T) {
 	live.AddUserMessage("find something relevant")
 	live.AddAssistantMessage("final answer after tools", nil)
 
-	p.reflectOnTurn(ctx, "turn-reflect", "find something relevant", live, ExecutiveGrowthResult{
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect", "find something relevant", live, posturn.ExecutiveGrowthResult{
 		QuestionsOpened:     2,
 		QuestionsResolved:   1,
 		AssumptionsRecorded: 3,
@@ -313,7 +223,7 @@ func TestReflectOnTurn_AppendsProceduralLearningCapturedEvent(t *testing.T) {
 		},
 	})
 
-	p.reflectOnTurn(ctx, "turn-reflect-event", "Create a reusable runbook note and capture what worked.", live, ExecutiveGrowthResult{})
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-event", "Create a reusable runbook note and capture what worked.", live, posturn.ExecutiveGrowthResult{})
 
 	var detailsJSON string
 	if err := store.QueryRowContext(ctx,
@@ -373,7 +283,7 @@ func TestReflectOnTurn_UsesTurnDiagnosticsStatusForOutcomePolarity(t *testing.T)
 		},
 	})
 
-	p.reflectOnTurn(ctx, "turn-reflect-degraded", "Create the rollout note exactly.", live, ExecutiveGrowthResult{})
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-degraded", "Create the rollout note exactly.", live, posturn.ExecutiveGrowthResult{})
 
 	var detailsJSON string
 	if err := store.QueryRowContext(ctx,
@@ -416,7 +326,7 @@ func TestReflectOnTurn_GuardViolatingPartialEpisodeIsNonReinforcing(t *testing.T
 		`INSERT INTO pipeline_traces (id, turn_id, session_id, total_ms, stages_json, inference_params_json)
 		 VALUES ('pt-reflect-stale', ?, ?, 1200, '[]', ?)`,
 		"turn-reflect-stale", sess.ID,
-		(&InferenceParams{
+		(&trace.InferenceParams{
 			ModelActual:     "openrouter/openai/gpt-4o-mini",
 			ReactTurns:      2,
 			GuardViolations: []string{"execution_truth"},
@@ -430,7 +340,7 @@ func TestReflectOnTurn_GuardViolatingPartialEpisodeIsNonReinforcing(t *testing.T
 	live.AddUserMessage("Can you use the Playwright MCP to surf the page?")
 	live.AddAssistantMessage("I cannot use Playwright in this session.", nil)
 
-	p.reflectOnTurn(ctx, "turn-reflect-stale", "Can you use the Playwright MCP to surf the page?", live, ExecutiveGrowthResult{})
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-stale", "Can you use the Playwright MCP to surf the page?", live, posturn.ExecutiveGrowthResult{})
 
 	var state, reason string
 	var importance int
@@ -461,18 +371,4 @@ func containsAll(haystack string, needles ...string) bool {
 		}
 	}
 	return true
-}
-
-// TestTruncatePreview_NeverSplitsRune reproduces A5: truncatePreview raw-sliced
-// bytes, so a cut landing mid-multibyte-rune yielded invalid UTF-8 (which broke the
-// sqlite reader + memory-grounding query). The rune-boundary backoff must keep every
-// cut valid.
-func TestTruncatePreview_NeverSplitsRune(t *testing.T) {
-	s := strings.Repeat("a", 8) + "😀�lang漢字" // ascii + 4-byte emoji + multibyte CJK
-	for maxLen := 1; maxLen < len(s); maxLen++ {
-		out := truncatePreview(s, maxLen)
-		if !utf8.ValidString(out) {
-			t.Fatalf("maxLen=%d produced invalid UTF-8: %q", maxLen, out)
-		}
-	}
 }

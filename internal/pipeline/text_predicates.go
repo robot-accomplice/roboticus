@@ -11,24 +11,7 @@ import (
 	"strings"
 
 	"kopos/internal/pipeline/turntext"
-	"kopos/internal/textutil"
-
-	"kopos/internal/core"
 )
-
-// Lifted verbatim from guards_truthfulness.go (deleted with the guards/verifier).
-// truncate shortens a string to maxLen, appending "..." if truncated.
-func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return textutil.TruncateBytes(s, maxLen) + "..."
-}
-
-// Lifted verbatim from guards_truthfulness.go (deleted with the guards/verifier).
-// foreignIdentityMarkers aliases the single canonical list so the ingest gate
-// here and the db hygiene pass can never drift out of lockstep (RCA, 2026-06-29).
-var foreignIdentityMarkers = core.ForeignIdentityMarkers
 
 // Lifted verbatim from guards_quality_contract.go (deleted with the guards/verifier).
 // countOnlyContractRequested reports whether the prompt asks for a bare
@@ -103,15 +86,6 @@ func replyOnlyLiteral(prompt string) string {
 	default:
 		return literal
 	}
-}
-
-// Lifted verbatim from verifier_topic.go (deleted with the guards/verifier).
-func artifactContentHasPlaceholderScaffolding(content string) bool {
-	lower := strings.ToLower(content)
-	return turntext.ContainsAny(lower,
-		"[your ", "[current ", "[list ", "[any ", "[hobbies", "[your degree", "[your university",
-		"(if publicly available)", "(if applicable)", "placeholder", "fill in based on your knowledge",
-	)
 }
 
 // Lifted verbatim from guards_behavioral.go (deleted with the guards/verifier).

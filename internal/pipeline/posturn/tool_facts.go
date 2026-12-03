@@ -19,12 +19,14 @@
 //     verification. This keeps working memory from flooding with ambient
 //     facts the agent saw but never relied on.
 
-package pipeline
+package posturn
 
 import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"kopos/internal/session"
 )
 
 // ToolFactSource categorises a harvested tool fact for per-source scoring
@@ -58,7 +60,7 @@ const toolFactContentLimit = 8000
 // ExtractToolFacts scans the session's tool-result messages via the
 // allowlist harvesters. The caller is expected to pass the result through
 // FilterFactsReferencedByResponse before persisting any of them.
-func ExtractToolFacts(session *Session) []ToolFact {
+func ExtractToolFacts(session *session.Session) []ToolFact {
 	if session == nil {
 		return nil
 	}

@@ -1,11 +1,13 @@
 // Code organization: part of package pipeline, split from post_turn.go (~500-line cap).
-package pipeline
+package posturn
 
 import (
 	"context"
+	"strings"
+
 	agentmemory "kopos/internal/agent/memory"
 	"kopos/internal/pipeline/turntext"
-	"strings"
+	"kopos/internal/session"
 
 	"github.com/rs/zerolog/log"
 )
@@ -28,9 +30,9 @@ type ExecutiveGrowthResult struct {
 // written. All writes are also surfaced via structured logs with the
 // "executive_write" category so operators can audit growth decisions even
 // though post-turn runs after the trace is closed.
-func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, assistantContent string) ExecutiveGrowthResult {
+func (in Ingestor) GrowExecutiveState(ctx context.Context, session *session.Session, assistantContent string) ExecutiveGrowthResult {
 	result := ExecutiveGrowthResult{}
-	if p.store == nil || session == nil {
+	if in.Store == nil || session == nil {
 		return result
 	}
 	content := strings.TrimSpace(assistantContent)
@@ -41,12 +43,12 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 	// Subgoals and evidence are derived deterministically from session state. The verifier
 	// pass that used to run here was deleted: its verdict only ever SUPPRESSED executive
 	// writes, and it cost a post-answer analysis pass plus the retries it drove.
-	ectx := p.buildExecutiveContext(session)
+	ectx := in.ExecutiveContext(session)
 	if len(ectx.Subgoals) == 0 {
 		return result
 	}
 
-	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
+	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), in.Store)
 	state, err := mm.LoadExecutiveState(ctx, session.ID, "")
 	if err != nil {
 		log.Debug().Err(err).Msg("executive: load state for growth failed")
@@ -64,10 +66,10 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 		"need more", "i'm not certain", "we're not certain", "cannot confirm",
 	)
 
-	result.QuestionsOpened += p.recordUnresolvedQuestions(ctx, session, mm, taskID, ectx, lowerResponse, uncertaintyPresent)
-	result.QuestionsResolved += p.resolvePriorQuestions(ctx, session, mm, taskID, state, lowerResponse, uncertaintyPresent)
-	result.AssumptionsRecorded += p.recordNamedAssumptions(ctx, session, mm, taskID, content)
-	result.AssumptionsRecorded += p.recordToolFactAssumptions(ctx, session, mm, taskID, content)
+	result.QuestionsOpened += in.recordUnresolvedQuestions(ctx, session, mm, taskID, ectx, lowerResponse, uncertaintyPresent)
+	result.QuestionsResolved += in.resolvePriorQuestions(ctx, session, mm, taskID, state, lowerResponse, uncertaintyPresent)
+	result.AssumptionsRecorded += in.recordNamedAssumptions(ctx, session, mm, taskID, content)
+	result.AssumptionsRecorded += in.recordToolFactAssumptions(ctx, session, mm, taskID, content)
 
 	if result.QuestionsOpened+result.QuestionsResolved+result.AssumptionsRecorded > 0 {
 		log.Info().
@@ -85,7 +87,7 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 // recordUnresolvedQuestions opens unresolved-question entries for subgoals the
 // response does not cover or explicitly punts on. Returns the count opened.
 // Extracted verbatim from growExecutiveState (~120-line function cap).
-func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID string, ectx executiveContext, lowerResponse string, uncertaintyPresent bool) int {
+func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID string, ectx ExecutiveContext, lowerResponse string, uncertaintyPresent bool) int {
 	opened := 0
 	for _, goal := range ectx.Subgoals {
 		trimmed := strings.TrimSpace(goal)
@@ -101,7 +103,7 @@ func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Sessi
 		if covered && !uncertaintyPresent {
 			continue
 		}
-		contentEntry := "unresolved: " + truncate(trimmed, 120)
+		contentEntry := "unresolved: " + turntext.Truncate(trimmed, 120)
 		exists, err := mm.HasExecutiveEntry(ctx, session.ID, taskID, agentmemory.EntryUnresolvedQuestion, contentEntry)
 		if err != nil {
 			log.Debug().Err(err).Msg("executive: duplicate check failed")
@@ -111,7 +113,7 @@ func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Sessi
 			continue
 		}
 		payload := agentmemory.UnresolvedQuestionPayload{
-			BlockingSubgoal: truncate(trimmed, 120),
+			BlockingSubgoal: turntext.Truncate(trimmed, 120),
 		}
 		if err := mm.RecordUnresolvedQuestion(ctx, session.ID, taskID, contentEntry, payload); err != nil {
 			log.Debug().Err(err).Msg("executive: record unresolved question failed")
@@ -131,7 +133,7 @@ func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Sessi
 // resolvePriorQuestions resolves prior unresolved questions whose keywords now
 // appear in the response with enough confidence. Returns the count resolved.
 // Extracted verbatim from growExecutiveState (~120-line function cap).
-func (p *Pipeline) resolvePriorQuestions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID string, state *agentmemory.ExecutiveState, lowerResponse string, uncertaintyPresent bool) int {
+func (in Ingestor) resolvePriorQuestions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID string, state *agentmemory.ExecutiveState, lowerResponse string, uncertaintyPresent bool) int {
 	resolved := 0
 	for _, q := range state.UnresolvedQuestions {
 		keywords := verificationKeywords(q.Content)
@@ -173,14 +175,14 @@ func (p *Pipeline) resolvePriorQuestions(ctx context.Context, session *Session, 
 // recordNamedAssumptions records assumptions the agent named explicitly in the
 // response. Returns the count recorded. Extracted verbatim from
 // growExecutiveState (~120-line function cap).
-func (p *Pipeline) recordNamedAssumptions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID, content string) int {
+func (in Ingestor) recordNamedAssumptions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID, content string) int {
 	recorded := 0
 	for _, assumption := range extractAssumptions(content) {
 		trimmed := strings.TrimSpace(assumption)
 		if trimmed == "" {
 			continue
 		}
-		entryContent := "assumption: " + truncate(trimmed, 160)
+		entryContent := "assumption: " + turntext.Truncate(trimmed, 160)
 		exists, err := mm.HasExecutiveEntry(ctx, session.ID, taskID, agentmemory.EntryAssumption, entryContent)
 		if err != nil {
 			log.Debug().Err(err).Msg("executive: duplicate check failed for assumption")
@@ -211,10 +213,10 @@ func (p *Pipeline) recordNamedAssumptions(ctx context.Context, session *Session,
 // recordToolFactAssumptions records tool-output assumptions via the narrow
 // allowlist harvester, gated on facts referenced by the response. Returns the
 // count recorded. Extracted verbatim from growExecutiveState (~120-line cap).
-func (p *Pipeline) recordToolFactAssumptions(ctx context.Context, session *Session, mm *agentmemory.Manager, taskID, content string) int {
+func (in Ingestor) recordToolFactAssumptions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID, content string) int {
 	recorded := 0
 	for _, fact := range FilterFactsReferencedByResponse(ExtractToolFacts(session), content) {
-		entryContent := "tool-fact: " + truncate(fact.Value, 160)
+		entryContent := "tool-fact: " + turntext.Truncate(fact.Value, 160)
 		exists, err := mm.HasExecutiveEntry(ctx, session.ID, taskID, agentmemory.EntryAssumption, entryContent)
 		if err != nil {
 			log.Debug().Err(err).Msg("executive: duplicate check failed for tool fact")

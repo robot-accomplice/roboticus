@@ -1,10 +1,12 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/trace"
 	"testing"
 	"time"
+
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/posturn"
+	"kopos/internal/pipeline/trace"
 )
 
 // --- #72 Guard Verdict Tests ---
@@ -192,7 +194,7 @@ func TestEventBus_NonBlocking(t *testing.T) {
 // --- #86 Quality Gate Tests ---
 
 func TestQualityGate(t *testing.T) {
-	qg := NewQualityGate()
+	qg := posturn.NewQualityGate()
 
 	if err := qg.Check(""); err == nil {
 		t.Error("empty string should fail quality gate")
@@ -212,7 +214,7 @@ func TestQualityGate(t *testing.T) {
 }
 
 func TestQualityGateCustom(t *testing.T) {
-	qg := NewQualityGateCustom(5, 0.9)
+	qg := posturn.NewQualityGateCustom(5, 0.9)
 	if err := qg.Check("Hello world"); err != nil {
 		t.Errorf("custom gate should pass: %v", err)
 	}

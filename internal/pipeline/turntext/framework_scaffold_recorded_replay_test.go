@@ -1,4 +1,4 @@
-package pipeline
+package turntext
 
 import (
 	"os"
@@ -35,7 +35,7 @@ func TestSanitizeFrameworkMemoryScaffold_RecordedStateReplay(t *testing.T) {
 			t.Fatalf("read %s: %v", e.Name(), err)
 		}
 		content := strings.TrimRight(string(raw), "\n")
-		cleaned, isDump := sanitizeFrameworkMemoryScaffold(content)
+		cleaned, isDump := SanitizeFrameworkMemoryScaffold(content)
 		checked++
 		if isDump {
 			if cleaned != "" {

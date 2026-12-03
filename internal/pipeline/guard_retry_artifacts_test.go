@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/session"
 	"kopos/testutil"
@@ -129,7 +130,7 @@ func TestStandardInference_GuardRetryUsesFreshContext(t *testing.T) {
 	if pt.InferenceParams == nil {
 		t.Fatal("InferenceParams = nil, want recorded guard metadata")
 	}
-	params, err := ParseInferenceParams(*pt.InferenceParams)
+	params, err := trace.ParseInferenceParams(*pt.InferenceParams)
 	if err != nil {
 		t.Fatalf("ParseInferenceParams: %v", err)
 	}
@@ -170,7 +171,7 @@ func TestStandardInference_InferenceParamsCaptureAppliedGuardViolations(t *testi
 	if pt.InferenceParams == nil {
 		t.Fatal("InferenceParams = nil, want recorded guard metadata")
 	}
-	params, err := ParseInferenceParams(*pt.InferenceParams)
+	params, err := trace.ParseInferenceParams(*pt.InferenceParams)
 	if err != nil {
 		t.Fatalf("ParseInferenceParams: %v", err)
 	}

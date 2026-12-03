@@ -1,12 +1,14 @@
 // Code organization: part of package pipeline, split from post_turn.go (~500-line cap).
-package pipeline
+package posturn
 
 import (
 	"context"
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/llm"
 	"strings"
 	"time"
+
+	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
 )
 
 func episodeMemoryDisposition(summary *agentmemory.EpisodeSummary) (importance int, memoryState, stateReason string) {
@@ -20,12 +22,12 @@ func episodeMemoryDisposition(summary *agentmemory.EpisodeSummary) (importance i
 	return 8, "active", ""
 }
 
-func (p *Pipeline) loadReflectionTurnStatus(ctx context.Context, turnID string) string {
-	if p.store == nil || strings.TrimSpace(turnID) == "" {
+func (in Ingestor) loadReflectionTurnStatus(ctx context.Context, turnID string) string {
+	if in.Store == nil || strings.TrimSpace(turnID) == "" {
 		return ""
 	}
 	var status string
-	if err := p.store.QueryRowContext(ctx,
+	if err := in.Store.QueryRowContext(ctx,
 		`SELECT COALESCE(status, '')
 		   FROM turn_diagnostics
 		  WHERE turn_id = ?
@@ -38,11 +40,11 @@ func (p *Pipeline) loadReflectionTurnStatus(ctx context.Context, turnID string) 
 	return strings.TrimSpace(status)
 }
 
-func (p *Pipeline) loadReflectionToolEvents(ctx context.Context, turnID string) ([]agentmemory.ToolEvent, []string) {
-	if p.store == nil || strings.TrimSpace(turnID) == "" {
+func (in Ingestor) loadReflectionToolEvents(ctx context.Context, turnID string) ([]agentmemory.ToolEvent, []string) {
+	if in.Store == nil || strings.TrimSpace(turnID) == "" {
 		return nil, nil
 	}
-	rows, err := p.store.QueryContext(ctx,
+	rows, err := in.Store.QueryContext(ctx,
 		`SELECT tool_name, status, COALESCE(output, ''), COALESCE(duration_ms, 0)
 		   FROM tool_calls
 		  WHERE turn_id = ?
@@ -103,10 +105,10 @@ func inferReflectionToolEvents(msgs []llm.Message) ([]agentmemory.ToolEvent, []s
 	return toolEvents, errorMessages
 }
 
-func (p *Pipeline) loadReflectionTurnDuration(ctx context.Context, turnID string, toolEvents []agentmemory.ToolEvent) time.Duration {
-	if p.store != nil && strings.TrimSpace(turnID) != "" {
+func (in Ingestor) loadReflectionTurnDuration(ctx context.Context, turnID string, toolEvents []agentmemory.ToolEvent) time.Duration {
+	if in.Store != nil && strings.TrimSpace(turnID) != "" {
 		var totalMs int64
-		err := p.store.QueryRowContext(ctx,
+		err := in.Store.QueryRowContext(ctx,
 			`SELECT total_ms
 			   FROM pipeline_traces
 			  WHERE turn_id = ?
@@ -125,12 +127,12 @@ func (p *Pipeline) loadReflectionTurnDuration(ctx context.Context, turnID string
 	return sum
 }
 
-func (p *Pipeline) loadReflectionInferenceArtifacts(ctx context.Context, turnID string) (string, *InferenceParams) {
-	if p.store == nil || strings.TrimSpace(turnID) == "" {
+func (in Ingestor) loadReflectionInferenceArtifacts(ctx context.Context, turnID string) (string, *trace.InferenceParams) {
+	if in.Store == nil || strings.TrimSpace(turnID) == "" {
 		return "", nil
 	}
 	var selectedModel string
-	_ = p.store.QueryRowContext(ctx,
+	_ = in.Store.QueryRowContext(ctx,
 		`SELECT selected_model
 		   FROM model_selection_events
 		  WHERE turn_id = ?
@@ -140,7 +142,7 @@ func (p *Pipeline) loadReflectionInferenceArtifacts(ctx context.Context, turnID 
 	).Scan(&selectedModel)
 
 	var raw string
-	err := p.store.QueryRowContext(ctx,
+	err := in.Store.QueryRowContext(ctx,
 		`SELECT COALESCE(inference_params_json, '')
 		   FROM pipeline_traces
 		  WHERE turn_id = ?
@@ -151,7 +153,7 @@ func (p *Pipeline) loadReflectionInferenceArtifacts(ctx context.Context, turnID 
 	if err != nil || strings.TrimSpace(raw) == "" {
 		return strings.TrimSpace(selectedModel), nil
 	}
-	params, err := ParseInferenceParams(raw)
+	params, err := trace.ParseInferenceParams(raw)
 	if err != nil {
 		return strings.TrimSpace(selectedModel), nil
 	}
@@ -165,14 +167,14 @@ func (p *Pipeline) loadReflectionInferenceArtifacts(ctx context.Context, turnID 
 	return strings.TrimSpace(selectedModel), params
 }
 
-func reflectionReactTurns(params *InferenceParams) int {
+func reflectionReactTurns(params *trace.InferenceParams) int {
 	if params == nil || params.ReactTurns < 0 {
 		return 0
 	}
 	return params.ReactTurns
 }
 
-func reflectionGuardViolations(params *InferenceParams) []string {
+func reflectionGuardViolations(params *trace.InferenceParams) []string {
 	if params == nil || len(params.GuardViolations) == 0 {
 		return nil
 	}

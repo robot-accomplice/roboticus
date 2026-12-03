@@ -4,7 +4,7 @@
 // model_selected, model_actual, temperature, tokens_in, tokens_out, cost,
 // and escalation metadata per inference call.
 
-package pipeline
+package trace
 
 import "encoding/json"
 
