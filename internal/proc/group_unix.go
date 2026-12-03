@@ -15,6 +15,12 @@ func configureProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// startInGroup starts cmd in its own process group.
+func startInGroup(cmd *exec.Cmd) error {
+	configureProcessGroup(cmd)
+	return cmd.Start()
+}
+
 // killProcessGroup sends SIGKILL to the child's entire process group (negative
 // pid). Falls back to killing just the child if the group signal fails.
 func killProcessGroup(p *os.Process) error {

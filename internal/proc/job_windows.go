@@ -37,24 +37,7 @@ var (
 // can bypass it, and there is no startup-ordering dependency to get wrong.
 func ensureJob() (windows.Handle, error) {
 	jobOnce.Do(func() {
-		h, err := windows.CreateJobObject(nil, nil)
-		if err != nil {
-			jobErr = fmt.Errorf("proc: CreateJobObject: %w", err)
-			return
-		}
-		var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-		info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-		if _, err := windows.SetInformationJobObject(
-			h,
-			windows.JobObjectExtendedLimitInformation,
-			uintptr(unsafe.Pointer(&info)),
-			uint32(unsafe.Sizeof(info)),
-		); err != nil {
-			_ = windows.CloseHandle(h)
-			jobErr = fmt.Errorf("proc: SetInformationJobObject(kill-on-close): %w", err)
-			return
-		}
-		jobHandle = h
+		jobHandle, jobErr = newKillOnCloseJob()
 	})
 	return jobHandle, jobErr
 }
@@ -97,4 +80,25 @@ func assignChildToJobErr(cmd *exec.Cmd) error {
 		return fmt.Errorf("proc: AssignProcessToJobObject(%d): %w", pid, err)
 	}
 	return nil
+}
+
+// newKillOnCloseJob creates a job object that terminates every process in it when its last handle
+// closes. The daemon-wide job and each StartInGroup job (group_windows.go) use it.
+func newKillOnCloseJob() (windows.Handle, error) {
+	h, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, fmt.Errorf("proc: CreateJobObject: %w", err)
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(
+		h,
+		windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)),
+		uint32(unsafe.Sizeof(info)),
+	); err != nil {
+		_ = windows.CloseHandle(h)
+		return 0, fmt.Errorf("proc: SetInformationJobObject(kill-on-close): %w", err)
+	}
+	return h, nil
 }
