@@ -1,4 +1,4 @@
-package pipeline
+package artifacts
 
 import (
 	"kopos/internal/pipeline/turntext"
@@ -151,7 +151,7 @@ func ExpectedSourceURLs(prompt string) []string {
 	return urls
 }
 
-func looksLikeArtifactWriteRetryTurn(content string) bool {
+func LooksLikeArtifactWriteRetryTurn(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {
 		return false

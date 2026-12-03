@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turntext"
 	"strings"
@@ -176,7 +177,7 @@ func appliedLearningHelpful(intent, content, lower string, capabilityFit float64
 	if leansScheduling {
 		return false
 	}
-	if len(ParseExpectedArtifactSpecs(content)) > 0 {
+	if len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 {
 		return false
 	}
 	if turntext.LooksLikeBoundedAuthoringTask(lower) {

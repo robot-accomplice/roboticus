@@ -4,6 +4,7 @@ package pipeline
 import (
 	"context"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/artifacts"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -221,9 +222,9 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 }
 
 func artifactWriteExecutionNote(prompt string, session *Session) string {
-	paths := ExpectedArtifactPaths(prompt)
-	phrases := ExpectedArtifactContentPhrases(prompt)
-	urls := ExpectedSourceURLs(prompt)
+	paths := artifacts.ExpectedArtifactPaths(prompt)
+	phrases := artifacts.ExpectedArtifactContentPhrases(prompt)
+	urls := artifacts.ExpectedSourceURLs(prompt)
 	writeTools := selectedToolsByOperation(session, agenttools.OperationArtifactWrite)
 	sourceTools := selectedToolsByOperation(session, agenttools.OperationWebRead)
 	var sb strings.Builder

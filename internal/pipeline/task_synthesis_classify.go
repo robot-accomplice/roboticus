@@ -2,6 +2,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turntext"
 	"strings"
@@ -15,7 +16,7 @@ import (
 // When no head leans, the turn abstains and routes as "task": the model keeps
 // its full tool surface and judges the turn itself.
 func classifyIntent(content string, cl classify.TurnClassification) string {
-	artifactContract := ParseArtifactPromptContract(content)
+	artifactContract := artifacts.ParseArtifactPromptContract(content)
 
 	if turntext.LooksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
 		return "question"
@@ -34,7 +35,7 @@ func classifyIntent(content string, cl classify.TurnClassification) string {
 		return "task"
 	}
 
-	if looksLikeArtifactWriteRetryTurn(content) {
+	if artifacts.LooksLikeArtifactWriteRetryTurn(content) {
 		return "task"
 	}
 
@@ -63,7 +64,7 @@ func classifyIntent(content string, cl classify.TurnClassification) string {
 func classifyComplexity(content string, sessionTurns int) string {
 	words := len(strings.Fields(content))
 	lower := strings.ToLower(content)
-	expectedArtifacts := ParseExpectedArtifactSpecs(content)
+	expectedArtifacts := artifacts.ParseExpectedArtifactSpecs(content)
 	if turntext.LooksLikeSourceBackedCodeTask(content) {
 		if words > 40 || len(turntext.ExtractSubtasks(content)) >= 2 {
 			return "complex"
@@ -76,7 +77,7 @@ func classifyComplexity(content string, sessionTurns int) string {
 		}
 		return "simple"
 	}
-	if looksLikeArtifactWriteRetryTurn(content) {
+	if artifacts.LooksLikeArtifactWriteRetryTurn(content) {
 		return "simple"
 	}
 	artifactCount := turntext.BoundedAuthoringArtifactCount(lower)

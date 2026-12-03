@@ -1,5 +1,5 @@
 // Code organization: part of package pipeline, split from artifact_expectations.go (~500-line cap).
-package pipeline
+package artifacts
 
 import (
 	"kopos/internal/pipeline/turntext"
@@ -186,7 +186,7 @@ func normalizeArtifactPathForExactMatch(path string) string {
 	return normalizeArtifactPath(trimmed)
 }
 
-func artifactBaseName(path string) string {
+func ArtifactBaseName(path string) string {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" {
 		return ""
@@ -229,7 +229,7 @@ func recordArtifactSupport(path string, supported, supportedBase map[string]stru
 		return
 	}
 	supported[key] = struct{}{}
-	base := artifactBaseName(key)
+	base := ArtifactBaseName(key)
 	if base != "" {
 		supportedBase[base] = struct{}{}
 	}
