@@ -118,7 +118,7 @@ func contextSnapshot(turnID, complexity, model string, budget, systemTokens, mem
 // tracedStage is the minimal shape this package needs out of a persisted pipeline trace's
 // stages_json: the metadata bag, and nothing else.
 //
-// It is declared here rather than importing pipeline.TraceSpan on purpose. turnstate is a
+// It is declared here rather than importing trace.TraceSpan on purpose. turnstate is a
 // PERSISTENCE PROJECTION; depending on the agent pipeline inverts the layering, and it bought
 // nothing -- of TraceSpan's four fields this code reads exactly one. Decoding into a narrow local
 // struct is the idiomatic Go answer for consuming JSON you did not define: encoding/json ignores

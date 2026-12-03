@@ -11,6 +11,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
@@ -166,7 +167,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 			pc.tr.Annotate("personality_boost", true)
 		}
 
-		AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, fragmentCount)
+		trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, fragmentCount)
 
 		// Enriched memory trace: tier breakdown and budget consumption.
 		tiersQueried := []string{retrievalStrat.Strategy}
@@ -184,8 +185,8 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 				}
 			}
 		}
-		AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
-		pc.tr.Annotate(TraceNSRetrieval+".reason", retrievalStrat.Reason)
+		trace.AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
+		pc.tr.Annotate(trace.TraceNSRetrieval+".reason", retrievalStrat.Reason)
 		pc.tr.EndSpan("ok")
 	}
 
@@ -201,7 +202,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	if pc.policy.AllowRetrieval && p.retriever != nil && strings.TrimSpace(pc.session.MemoryContext()) == "" {
 		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
 			pc.session.SetMemoryContext(activeContext)
-			pc.tr.Annotate(TraceNSRetrieval+".active_context", true)
+			pc.tr.Annotate(trace.TraceNSRetrieval+".active_context", true)
 		}
 	}
 }

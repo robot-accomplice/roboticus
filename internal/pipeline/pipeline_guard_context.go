@@ -7,6 +7,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/retrypolicy"
+	"kopos/internal/pipeline/trace"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -174,13 +175,13 @@ func (p *Pipeline) embeddingClient() *llm.EmbeddingClient {
 
 // storeTraceWithArtifacts persists a pipeline trace along with optional
 // ReactTrace and InferenceParams artifacts from the inference stage.
-func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string, outcome *Outcome) {
+func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *trace.TraceRecorder, sessionID, turnID, channel string, outcome *Outcome) {
 	if p.store == nil {
 		return
 	}
 	persistCtx, cancel := p.persistenceContext()
 	defer cancel()
-	trace := tr.Finish(turnID, channel)
+	pt := tr.Finish(turnID, channel)
 
 	var reactJSON, paramsJSON *string
 	if outcome != nil {
@@ -197,7 +198,7 @@ func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorde
 	_, err := p.store.ExecContext(persistCtx,
 		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json, react_trace_json, inference_params_json)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		db.NewID(), trace.TurnID, sessionID, trace.Channel, trace.TotalMs, trace.StagesJSON(), reactJSON, paramsJSON)
+		db.NewID(), pt.TurnID, sessionID, pt.Channel, pt.TotalMs, pt.StagesJSON(), reactJSON, paramsJSON)
 	if err != nil {
 		log.Warn().Err(err).Str("session", sessionID).Str("turn", turnID).Msg("failed to store pipeline trace")
 	}

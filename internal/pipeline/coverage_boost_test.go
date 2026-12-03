@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"testing"
 )
 
@@ -39,7 +40,7 @@ func TestToolDef_EstimateTokens(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestTraceRecorder_AnnotateNilSpan(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 
 	// With no span open there is nothing to annotate, and the annotation must be DROPPED rather than
 	// attached to whatever span opens next -- a note filed against the wrong span is worse for RCA
@@ -56,31 +57,31 @@ func TestTraceRecorder_AnnotateNilSpan(t *testing.T) {
 }
 
 func TestTraceRecorder_EndSpanNoOp(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	// No span active — EndSpan should not panic.
 	tr.EndSpan("ok")
-	trace := tr.Finish("t1", "test")
-	if len(trace.Stages) != 0 {
-		t.Errorf("expected 0 stages, got %d", len(trace.Stages))
+	pt := tr.Finish("t1", "test")
+	if len(pt.Stages) != 0 {
+		t.Errorf("expected 0 stages, got %d", len(pt.Stages))
 	}
 }
 
 func TestTraceRecorder_FinishWithActiveSpan(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("active")
 	tr.Annotate("foo", "bar")
 	// Finish should auto-close the active span.
-	trace := tr.Finish("t2", "api")
-	if len(trace.Stages) != 1 {
-		t.Fatalf("expected 1 stage, got %d", len(trace.Stages))
+	pt := tr.Finish("t2", "api")
+	if len(pt.Stages) != 1 {
+		t.Fatalf("expected 1 stage, got %d", len(pt.Stages))
 	}
-	if trace.Stages[0].Name != "active" {
-		t.Errorf("stage name = %q, want 'active'", trace.Stages[0].Name)
+	if pt.Stages[0].Name != "active" {
+		t.Errorf("stage name = %q, want 'active'", pt.Stages[0].Name)
 	}
-	if trace.Stages[0].Outcome != "ok" {
-		t.Errorf("outcome = %q, want 'ok'", trace.Stages[0].Outcome)
+	if pt.Stages[0].Outcome != "ok" {
+		t.Errorf("outcome = %q, want 'ok'", pt.Stages[0].Outcome)
 	}
-	if trace.Stages[0].Metadata["foo"] != "bar" {
+	if pt.Stages[0].Metadata["foo"] != "bar" {
 		t.Errorf("metadata missing foo annotation")
 	}
 }

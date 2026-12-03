@@ -563,7 +563,6 @@ test-only internal/pipeline/pipeline_stages_synthesis.go Pipeline.expandShortFol
 test-only internal/pipeline/quality_gate.go NewQualityGateCustom
 test-only internal/pipeline/tasksynth/task_synthesis.go SynthesizeTaskState
 test-only internal/pipeline/tasksynth/task_synthesis_action.go FormatPlannedAction
-test-only internal/pipeline/trace.go TraceRecorder.backdateCurrentSpanForTest
 test-only internal/pipeline/turnpolicy/turn_policy.go DeriveTurnEnvelopePolicy
 test-only internal/pipeline/turnpolicy/turn_policy.go DeriveTurnEnvelopePolicyWithPerception
 test-only internal/pipeline/types_pipeline.go DefaultLoopConfig

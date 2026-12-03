@@ -12,6 +12,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/retrypolicy"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
@@ -134,7 +135,7 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 // dashboard trace. Extracted verbatim from runStandardInferenceWithTrace's
 // guard-chain tail; reads guard state only, never mutating the response
 // (~120-line function cap).
-func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *TraceRecorder, dr *TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult guards.ApplyResult, guardRetried bool, activeGuards *guards.GuardChain, guardStart time.Time) {
+func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *trace.TraceRecorder, dr *TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult guards.ApplyResult, guardRetried bool, activeGuards *guards.GuardChain, guardStart time.Time) {
 	// A turn-ceiling stop is recorded WHETHER OR NOT a guard retried, because the two facts are
 	// unrelated. This block used to be nested inside `if guardRetried`, which meant the PRIMARY case
 	// -- a run that exhausts its turn budget on the first attempt with no guard ever firing -- wrote
@@ -210,7 +211,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 
 	// Build per-guard trace entries for the dashboard.
 	if tr != nil && activeGuards != nil {
-		guardResults := make(map[string]GuardTraceEntry)
+		guardResults := make(map[string]trace.GuardTraceEntry)
 		for _, v := range guardResult.Violations {
 			// Violations are in "name: reason" format from ApplyFull,
 			// or just "name" from ApplyFullWithContext.
@@ -224,14 +225,14 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 			if guardResult.RetryRequested && name == guardResult.RetryReason {
 				outcome = "retry"
 			}
-			guardResults[name] = GuardTraceEntry{Outcome: outcome, Reason: reason}
+			guardResults[name] = trace.GuardTraceEntry{Outcome: outcome, Reason: reason}
 		}
 		// Determine chain type based on guard set config.
 		chainType := "full"
 		if cfg.InferenceMode == InferenceStreaming {
 			chainType = "stream"
 		}
-		AnnotateGuardTrace(tr, guardResults, chainType, guardDur, guardResult.SemanticScores)
+		trace.AnnotateGuardTrace(tr, guardResults, chainType, guardDur, guardResult.SemanticScores)
 	}
 }
 

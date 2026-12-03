@@ -1654,7 +1654,7 @@
       "owner": "internal/tracestate, internal/api/routes, internal/pipeline trace/diagnostics",
       "sourcePaths": [
         "internal/tracestate/",
-        "internal/pipeline/trace.go",
+        "internal/pipeline/trace/",
         "internal/api/routes/traces.go",
         "internal/api/logbuffer.go",
         "internal/core/logging.go"
@@ -2145,7 +2145,7 @@
       "owner": "internal/pipeline",
       "sourcePaths": [
         "internal/pipeline/post_turn.go",
-        "internal/pipeline/trace.go",
+        "internal/pipeline/trace/",
         "internal/core/bgwork.go"
       ],
       "runtime": "Go module",

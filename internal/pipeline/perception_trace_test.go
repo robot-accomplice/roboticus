@@ -3,11 +3,12 @@ package pipeline
 import (
 	"encoding/json"
 	"kopos/internal/pipeline/perception"
+	"kopos/internal/pipeline/trace"
 	"testing"
 )
 
 func TestAnnotatePerceptionTrace_EmitsFullArtifact(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("task_synthesis")
 	art := perception.PerceptionArtifact{
 		Intent:                "financial_action",
@@ -18,7 +19,7 @@ func TestAnnotatePerceptionTrace_EmitsFullArtifact(t *testing.T) {
 		FreshnessRequired:     true,
 		Confidence:            0.8,
 	}
-	AnnotatePerceptionTrace(tr, art)
+	trace.AnnotatePerceptionTrace(tr, art)
 	tr.EndSpan("ok")
 
 	meta := tr.Finish("turn-1", "test").Stages[0].Metadata

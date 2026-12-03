@@ -29,10 +29,10 @@ import (
 	"kopos/testutil"
 )
 
-// localTraceSpan mirrors pipeline.TraceSpan's JSON shape for test fixtures.
+// localTraceSpan mirrors trace.TraceSpan's JSON shape for test fixtures.
 // We can't import pipeline here because pipeline depends on memory and
 // that direction is the cycle-safe one — flipping it would break the
-// production build. The struct field tags must match pipeline.TraceSpan
+// production build. The struct field tags must match trace.TraceSpan
 // exactly; if those tags ever change, this fixture will silently produce
 // the wrong shape and the assertions will fail loudly.
 type localTraceSpan struct {

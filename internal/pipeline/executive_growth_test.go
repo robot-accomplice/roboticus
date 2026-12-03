@@ -6,6 +6,7 @@ import (
 
 	agentmemory "kopos/internal/agent/memory"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
@@ -185,20 +186,20 @@ func TestGrowExecutiveState_ReturnsCountsForTelemetry(t *testing.T) {
 }
 
 func TestAnnotateExecutivePlanWrite_RecordsSubgoalsAndDiff(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("task_synthesis")
-	AnnotateExecutivePlanWrite(tr, "t-1",
+	trace.AnnotateExecutivePlanWrite(tr, "t-1",
 		[]string{"diagnose", "remediate", "notify"},
 		[]string{"notify"},
 		[]string{"rollback"},
 	)
 	tr.EndSpan("ok")
 
-	trace := tr.Finish("turn-1", "test")
-	if len(trace.Stages) == 0 {
+	pt := tr.Finish("turn-1", "test")
+	if len(pt.Stages) == 0 {
 		t.Fatal("expected stage to be recorded")
 	}
-	meta := trace.Stages[0].Metadata
+	meta := pt.Stages[0].Metadata
 	if got, ok := meta["executive.plan_recorded"].(bool); !ok || !got {
 		t.Fatalf("expected executive.plan_recorded=true, got %+v", meta["executive.plan_recorded"])
 	}
@@ -214,9 +215,9 @@ func TestAnnotateExecutivePlanWrite_RecordsSubgoalsAndDiff(t *testing.T) {
 }
 
 func TestAnnotateExecutivePlanWrite_OmitsCheckpointWhenUnchanged(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("task_synthesis")
-	AnnotateExecutivePlanWrite(tr, "t-1", []string{"diagnose"}, nil, nil)
+	trace.AnnotateExecutivePlanWrite(tr, "t-1", []string{"diagnose"}, nil, nil)
 	tr.EndSpan("ok")
 
 	meta := tr.Finish("turn-1", "test").Stages[0].Metadata

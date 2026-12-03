@@ -10,6 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"kopos/testutil"
 )
 
@@ -130,7 +131,7 @@ func TestPipeline_SchedulerInventoryContinuationUsesRuntimeInventory(t *testing.
 
 func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	store := testutil.TempStore(t)
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("inference")
 	exec := &routingTraceExecutor{model: "openrouter/openai/gpt-4o-mini", trace: tr}
 	pipe := New(PipelineDeps{

@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/proc"
 	"kopos/testutil"
 )
@@ -398,7 +399,7 @@ func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 	pc := &pipelineContext{
 		cfg:       Config{ChannelLabel: "test"},
 		start:     time.Now(),
-		tr:        NewTraceRecorder(),
+		tr:        trace.NewTraceRecorder(),
 		dr:        NewTurnDiagnosticsRecorder(sess.ID, turnID, "test"),
 		session:   sess,
 		turnID:    turnID,
@@ -429,7 +430,7 @@ func TestFinalizeTurn_PreTurnAbortWritesNoJunkRows(t *testing.T) {
 	pc := &pipelineContext{
 		cfg:       Config{ChannelLabel: "test"},
 		start:     time.Now(),
-		tr:        NewTraceRecorder(),
+		tr:        trace.NewTraceRecorder(),
 		dr:        NewTurnDiagnosticsRecorder("", "", "test"),
 		taskID:    taskID,
 		procGroup: proc.NewTurnGroup(),

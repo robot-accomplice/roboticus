@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 )
 
 // The memory quality gate must keep degraded and injection-suspicious turns OUT of
@@ -65,7 +66,7 @@ func TestMemoryGate_CatchesRBACPathInjectionCaution(t *testing.T) {
 		cfg:           PresetAPI(),
 		input:         Input{Claim: &ChannelClaimContext{PreResolvedPrincipal: &core.PrincipalResolution{Authority: auth}, SenderID: "555", Platform: "telegram"}},
 		session:       NewSession("s-rbac", "agent-1", "Bot"),
-		tr:            NewTraceRecorder(),
+		tr:            trace.NewTraceRecorder(),
 		threatCaution: true,
 	}
 

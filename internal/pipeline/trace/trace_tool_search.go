@@ -1,4 +1,4 @@
-package pipeline
+package trace
 
 // AnnotateToolSearchTrace writes tool-pruning telemetry onto the current
 // trace span under the `tool_search.*` namespace. The `tool_search.*` names are

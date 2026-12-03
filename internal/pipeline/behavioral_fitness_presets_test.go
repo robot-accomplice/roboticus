@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"kopos/testutil"
 )
 
@@ -26,8 +27,8 @@ func TestFitness_CronPresetSkipsDedupAndShortcuts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	names := spanNames(spans)
 
 	// Cron should NOT have dedup_check (DedupTracking=false).
@@ -83,9 +84,9 @@ func TestFitness_TracePersistsChannelLabel(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			trace := extractFullTrace(t, store, outcome.SessionID)
-			if trace.Channel != cfg.ChannelLabel {
-				t.Errorf("trace.Channel = %q, want %q", trace.Channel, cfg.ChannelLabel)
+			pt := extractFullTrace(t, store, outcome.SessionID)
+			if pt.Channel != cfg.ChannelLabel {
+				t.Errorf("trace.Channel = %q, want %q", pt.Channel, cfg.ChannelLabel)
 			}
 		})
 	}
@@ -111,12 +112,12 @@ func TestFitness_SpanTimingRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
 	// Total trace time must be non-negative.
-	if trace.TotalMs < 0 {
-		t.Errorf("TotalMs = %d, should be >= 0", trace.TotalMs)
+	if pt.TotalMs < 0 {
+		t.Errorf("TotalMs = %d, should be >= 0", pt.TotalMs)
 	}
 
 	// Each span must have non-negative duration.
@@ -155,9 +156,9 @@ func TestFitness_GuardChainEvaluated(t *testing.T) {
 	}
 
 	// InferenceParams should exist and record guard metadata.
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	if trace.InferenceParams != nil {
-		params, _ := ParseInferenceParams(*trace.InferenceParams)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	if pt.InferenceParams != nil {
+		params, _ := ParseInferenceParams(*pt.InferenceParams)
 		if params != nil && params.GuardRetried {
 			// If a retry happened, violations should be recorded.
 			if len(params.GuardViolations) == 0 {
@@ -188,8 +189,8 @@ func TestFitness_InjectionScoreAnnotated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
 	// injection_defense stage should always fire.
 	injSpan := findSpan(spans, "injection_defense")
@@ -299,17 +300,17 @@ func TestFitness_TraceCompletenessAcrossPresets(t *testing.T) {
 				t.Fatalf("RunPipeline[%s]: %v", name, err)
 			}
 
-			trace := extractFullTrace(t, store, outcome.SessionID)
-			if trace.TurnID == "" {
+			pt := extractFullTrace(t, store, outcome.SessionID)
+			if pt.TurnID == "" {
 				t.Error("TurnID should not be empty")
 			}
-			if trace.SessionID == "" {
+			if pt.SessionID == "" {
 				t.Error("SessionID should not be empty")
 			}
-			if trace.Channel == "" {
+			if pt.Channel == "" {
 				t.Error("Channel should not be empty")
 			}
-			if trace.StagesJSON == "" {
+			if pt.StagesJSON == "" {
 				t.Error("StagesJSON should not be empty")
 			}
 		})
@@ -335,14 +336,14 @@ func TestFitness_TraceNamespaceConstants(t *testing.T) {
 	}
 
 	actual := map[string]string{
-		"TraceNSPipeline":   TraceNSPipeline,
-		"TraceNSGuard":      TraceNSGuard,
-		"TraceNSInference":  TraceNSInference,
-		"TraceNSRetrieval":  TraceNSRetrieval,
-		"TraceNSToolSearch": TraceNSToolSearch,
-		"TraceNSMCP":        TraceNSMCP,
-		"TraceNSDelegation": TraceNSDelegation,
-		"TraceNSTaskState":  TraceNSTaskState,
+		"TraceNSPipeline":   trace.TraceNSPipeline,
+		"TraceNSGuard":      trace.TraceNSGuard,
+		"TraceNSInference":  trace.TraceNSInference,
+		"TraceNSRetrieval":  trace.TraceNSRetrieval,
+		"TraceNSToolSearch": trace.TraceNSToolSearch,
+		"TraceNSMCP":        trace.TraceNSMCP,
+		"TraceNSDelegation": trace.TraceNSDelegation,
+		"TraceNSTaskState":  trace.TraceNSTaskState,
 	}
 
 	for name, want := range expected {

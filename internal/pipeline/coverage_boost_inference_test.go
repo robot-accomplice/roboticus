@@ -10,6 +10,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"kopos/testutil"
 )
 
@@ -55,7 +56,7 @@ func TestGuardOutcome_NilOutcome(t *testing.T) {
 func TestStoreTraceWithArtifacts_WithStore(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := &Pipeline{store: store}
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("test")
 	tr.EndSpan("ok")
 
@@ -83,7 +84,7 @@ func TestStoreTraceWithArtifacts_WithStore(t *testing.T) {
 func TestStoreTraceWithArtifacts_PersistsAuthoritativeTurnID(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := &Pipeline{store: store}
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("test")
 	tr.EndSpan("ok")
 
@@ -101,7 +102,7 @@ func TestStoreTraceWithArtifacts_PersistsAuthoritativeTurnID(t *testing.T) {
 func TestStoreTraceWithArtifacts_PersistsWhenCallerContextCanceled(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := &Pipeline{store: store}
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("test")
 	tr.EndSpan("ok")
 

@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/testutil"
 )
@@ -93,7 +94,7 @@ func TestStageInference_AttachesTerminalFailureRecommendations(t *testing.T) {
 	})
 	pc := &pipelineContext{
 		cfg:     Config{InferenceMode: InferenceStandard, GuardSet: guards.GuardSetNone, ChannelLabel: "telegram"},
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 		dr:      NewTurnDiagnosticsRecorder("sess-terminal-rec", "turn-terminal-rec", "telegram"),
 		session: NewSession("sess-terminal-rec", "agent-1", "Duncan"),
 		msgID:   "msg-terminal-rec",

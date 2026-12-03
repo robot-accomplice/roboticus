@@ -21,6 +21,7 @@ package pipeline
 
 import (
 	"context"
+	"kopos/internal/pipeline/trace"
 	"strconv"
 	"strings"
 	"sync"
@@ -194,11 +195,11 @@ func TestRunStageWatchdog_FiresInformOnThresholdCrossing(t *testing.T) {
 	p := &Pipeline{slowPathNotifier: notifier}
 
 	pc := newTestPC()
-	pc.tr = NewTraceRecorder()
+	pc.tr = trace.NewTraceRecorder()
 	pc.tr.BeginSpan("stage_inference")
 	// Backdate the span start so CurrentSpan().Duration is already past the
 	// threshold on the first (immediate) probe — no wall-clock wait.
-	pc.tr.backdateCurrentSpanForTest(stageLivenessThreshold + time.Second)
+	pc.tr.BackdateCurrentSpanForTest(stageLivenessThreshold + time.Second)
 
 	done := make(chan struct{})
 	go p.runStageWatchdog(context.Background(), pc, done)

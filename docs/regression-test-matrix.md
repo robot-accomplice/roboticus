@@ -363,7 +363,7 @@ Blocking commands for feature-complete releases:
 | ID | Regression Class | Required Coverage | Layer |
 | --- | --- | --- | --- |
 | R-PIPE-01 | Pipeline `Run()` orchestrator delegates to 16 named stage methods | `internal/pipeline/pipeline_test.go` | L1/L2 |
-| R-PIPE-02 | All 8 pipeline trace annotations are wired into stage methods | `internal/pipeline/trace_test.go` | L1 |
+| R-PIPE-02 | All 8 pipeline trace annotations are wired into stage methods | `internal/pipeline/trace/trace_test.go`, `internal/pipeline/trace_test.go` | L1 |
 | R-PIPE-03 | `agentSkills` populated from `SkillMatcher.ListEnabled()`, not empty | `internal/pipeline/pipeline_test.go` | L1 |
 | R-PIPE-04 | Cache rejects responses containing `"tool_call"` or `"function_call"` | `internal/pipeline/pipeline_cache_test.go` | L1 |
 | R-PIPE-05 | Cache rejects parroting responses (>60% text overlap) | `internal/pipeline/pipeline_cache_test.go` | L1 |

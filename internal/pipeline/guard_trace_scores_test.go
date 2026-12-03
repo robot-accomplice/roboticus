@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"testing"
 )
 
@@ -16,10 +17,10 @@ func TestGuardTrace_RecordsSemanticScores(t *testing.T) {
 		t.Fatal("ApplyResult carries no semantic scores; the trace cannot show what the guards saw")
 	}
 
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("guards")
-	AnnotateGuardTrace(tr, nil, "full", 0, result.SemanticScores)
-	if tr.MetadataValue(TraceNSGuard+".semantic_scores") == nil {
+	trace.AnnotateGuardTrace(tr, nil, "full", 0, result.SemanticScores)
+	if tr.MetadataValue(trace.TraceNSGuard+".semantic_scores") == nil {
 		t.Fatal("guard trace has no semantic_scores annotation")
 	}
 }

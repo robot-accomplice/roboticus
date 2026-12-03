@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/session"
 )
 
@@ -13,8 +14,8 @@ import (
 // memory context or memory index between the two paths would be caught.
 
 func TestBuildRetrievalArtifact_DeterministicHash(t *testing.T) {
-	art1 := BuildRetrievalArtifact("ctx", "idx")
-	art2 := BuildRetrievalArtifact("ctx", "idx")
+	art1 := trace.BuildRetrievalArtifact("ctx", "idx")
+	art2 := trace.BuildRetrievalArtifact("ctx", "idx")
 	if art1.ArtifactHash != art2.ArtifactHash {
 		t.Fatalf("hash must be deterministic across calls, got %q vs %q", art1.ArtifactHash, art2.ArtifactHash)
 	}
@@ -25,7 +26,7 @@ func TestBuildRetrievalArtifact_DeterministicHash(t *testing.T) {
 }
 
 func TestBuildRetrievalArtifact_EmptyInputsProduceEmptyHashes(t *testing.T) {
-	art := BuildRetrievalArtifact("", "")
+	art := trace.BuildRetrievalArtifact("", "")
 	if art.MemoryContextHash != "" || art.MemoryIndexHash != "" {
 		t.Fatalf("empty inputs should yield empty per-field hashes, got %+v", art)
 	}
@@ -35,12 +36,12 @@ func TestBuildRetrievalArtifact_EmptyInputsProduceEmptyHashes(t *testing.T) {
 }
 
 func TestBuildRetrievalArtifact_DifferentInputsProduceDifferentHashes(t *testing.T) {
-	a := BuildRetrievalArtifact("ctx-a", "idx-a")
-	b := BuildRetrievalArtifact("ctx-b", "idx-a")
+	a := trace.BuildRetrievalArtifact("ctx-a", "idx-a")
+	b := trace.BuildRetrievalArtifact("ctx-b", "idx-a")
 	if a.ArtifactHash == b.ArtifactHash {
 		t.Fatalf("different context inputs must produce different hashes, got %q", a.ArtifactHash)
 	}
-	c := BuildRetrievalArtifact("ctx-a", "idx-b")
+	c := trace.BuildRetrievalArtifact("ctx-a", "idx-b")
 	if a.ArtifactHash == c.ArtifactHash {
 		t.Fatalf("different index inputs must produce different hashes, got %q", a.ArtifactHash)
 	}
@@ -61,8 +62,8 @@ func TestRetrievalArtifact_StandardAndStreamingSessionsMatch(t *testing.T) {
 	streaming.SetMemoryContext("[Active Memory]\n- refund 30 days\n")
 	streaming.SetMemoryIndex("[Memory Index]\n- refund policy v1\n")
 
-	artStandard := BuildRetrievalArtifact(standard.MemoryContext(), standard.MemoryIndex())
-	artStreaming := BuildRetrievalArtifact(streaming.MemoryContext(), streaming.MemoryIndex())
+	artStandard := trace.BuildRetrievalArtifact(standard.MemoryContext(), standard.MemoryIndex())
+	artStreaming := trace.BuildRetrievalArtifact(streaming.MemoryContext(), streaming.MemoryIndex())
 
 	if artStandard.ArtifactHash != artStreaming.ArtifactHash {
 		t.Fatalf("standard vs streaming artifact drift: %q != %q",
@@ -83,8 +84,8 @@ func TestRetrievalArtifact_DetectsContextDrift(t *testing.T) {
 	streaming := session.New("s2", "a1", "Bot")
 	streaming.SetMemoryContext("[Active Memory]\n- refund 60 days\n") // DRIFT
 
-	artStandard := BuildRetrievalArtifact(standard.MemoryContext(), "")
-	artStreaming := BuildRetrievalArtifact(streaming.MemoryContext(), "")
+	artStandard := trace.BuildRetrievalArtifact(standard.MemoryContext(), "")
+	artStreaming := trace.BuildRetrievalArtifact(streaming.MemoryContext(), "")
 
 	if artStandard.ArtifactHash == artStreaming.ArtifactHash {
 		t.Fatal("parity test must detect content drift between paths")
@@ -92,13 +93,13 @@ func TestRetrievalArtifact_DetectsContextDrift(t *testing.T) {
 }
 
 func TestAnnotateRetrievalArtifact_EmitsOnTrace(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("inference")
-	art := BuildRetrievalArtifact(
+	art := trace.BuildRetrievalArtifact(
 		"[Active Memory]\n- a\n",
 		"[Memory Index]\n- x\n",
 	)
-	AnnotateRetrievalArtifact(tr, art)
+	trace.AnnotateRetrievalArtifact(tr, art)
 	tr.EndSpan("ok")
 
 	meta := tr.Finish("turn-1", "test").Stages[0].Metadata
@@ -120,7 +121,7 @@ func TestAnnotateRetrievalArtifact_EmitsOnTrace(t *testing.T) {
 
 func TestBuildRetrievalArtifact_PreviewIsBounded(t *testing.T) {
 	long := strings.Repeat("x", 1024)
-	art := BuildRetrievalArtifact(long, long)
+	art := trace.BuildRetrievalArtifact(long, long)
 	// Preview is capped at 200 runes plus the three-byte ellipsis; allow
 	// a handful of extra bytes so the assertion survives any future
 	// whitespace normalization without becoming brittle.

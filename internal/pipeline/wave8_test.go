@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"testing"
 	"time"
 )
@@ -236,8 +237,8 @@ var (
 
 func TestTraceNamespaceConstants(t *testing.T) {
 	constants := []string{
-		TraceNSPipeline, TraceNSGuard, TraceNSInference, TraceNSRetrieval,
-		TraceNSToolSearch, TraceNSMCP, TraceNSDelegation, TraceNSTaskState,
+		trace.TraceNSPipeline, trace.TraceNSGuard, trace.TraceNSInference, trace.TraceNSRetrieval,
+		trace.TraceNSToolSearch, trace.TraceNSMCP, trace.TraceNSDelegation, trace.TraceNSTaskState,
 	}
 	seen := make(map[string]bool)
 	for _, c := range constants {

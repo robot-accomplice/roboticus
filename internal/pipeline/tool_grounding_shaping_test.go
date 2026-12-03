@@ -3,6 +3,7 @@ package pipeline
 import (
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/perception"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"strings"
 	"testing"
@@ -19,7 +20,7 @@ func TestToolGroundedTurn_ShapesFirstRequestWithoutForcing(t *testing.T) {
 	pc := &pipelineContext{
 		session: sess,
 		content: "what changed in the repo today?",
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 		policy:  turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard},
 	}
 	grounded := classify.TurnClassification{RequiresToolMargin: classify.TurnRequiresToolThreshold + 0.01}
@@ -47,7 +48,7 @@ func TestToolGroundedTurn_NoNoteWhenNotGrounded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pipe := New(PipelineDeps{})
 			sess := NewSession("sess-ungrounded", "agent-1", "Test")
-			pc := &pipelineContext{session: sess, content: "what changed in the repo today?", tr: NewTraceRecorder(), policy: turnpolicy.TurnEnvelopePolicy{Weight: tc.weight}}
+			pc := &pipelineContext{session: sess, content: "what changed in the repo today?", tr: trace.NewTraceRecorder(), policy: turnpolicy.TurnEnvelopePolicy{Weight: tc.weight}}
 			pipe.populateSessionVerificationHints(pc, perception.PerceptionArtifact{}, classify.TurnClassification{RequiresToolMargin: tc.margin}, nil)
 			pipe.stageToolExecutionNote(pc)
 			if strings.Contains(sess.TurnExecutionNote(), toolGroundingExecutionNote) {

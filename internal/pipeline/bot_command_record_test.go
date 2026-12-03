@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/proc"
 	"kopos/testutil"
 )
@@ -92,7 +93,7 @@ func newBotCommandFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 	pc := &pipelineContext{
 		cfg:       Config{ChannelLabel: "test"},
 		start:     time.Now(),
-		tr:        NewTraceRecorder(),
+		tr:        trace.NewTraceRecorder(),
 		dr:        NewTurnDiagnosticsRecorder(sess.ID, "", "test"),
 		session:   sess,
 		procGroup: proc.NewTurnGroup(),

@@ -14,7 +14,7 @@ type RoutingTracer interface {
 type routingTracerKey struct{}
 
 // WithRoutingTracer attaches a routing tracer to ctx. Production callers pass
-// *pipeline.TraceRecorder; tests can pass a fixture that satisfies Annotate.
+// *trace.TraceRecorder; tests can pass a fixture that satisfies Annotate.
 func WithRoutingTracer(ctx context.Context, tracer RoutingTracer) context.Context {
 	if tracer == nil {
 		return ctx
