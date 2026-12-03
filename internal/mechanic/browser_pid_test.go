@@ -326,7 +326,14 @@ func TestCheckStrandedBrowsers_ReportsABrowserNothingWillEverAdopt(t *testing.T)
 	d.checkStrandedBrowsers(&report, &a, dir, []string{root})
 
 	if len(report.Proposed) != 1 {
-		t.Fatalf("a live browser with the browser disabled is stranded; got %+v", report.Proposed)
+		// This failed once under the all-packages race run and never alone. Record each input the
+		// check skips on, read again now, so the next failure names the step that came back empty.
+		cmdline, readable := proc.CommandLine(pid)
+		rec, recOK := browser.ReadOwnerRecord(dir)
+		t.Fatalf("a live browser with the browser disabled is stranded; got %+v\n"+
+			"now: alive=%v cmdline_readable=%v names_profile=%v cmdline=%q owner_record=%+v owner_record_ok=%v BrowserPIDsChecked=%d",
+			report.Proposed, proc.IsAlive(pid), readable, browser.CommandLineNamesProfile(cmdline, dir),
+			cmdline, rec, recOK, a.BrowserPIDsChecked)
 	}
 	if len(a.StrandedBrowserPIDs) != 1 || a.StrandedBrowserPIDs[0] != pid {
 		t.Errorf("the analysis must carry the exact pid %d; got %v", pid, a.StrandedBrowserPIDs)
