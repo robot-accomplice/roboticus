@@ -196,7 +196,7 @@ func TestInstallFromDir_IgnoresProfilePathOverride(t *testing.T) {
 	writeFixtureApp(t, src)
 	elsewhere := filepath.Join(t.TempDir(), "other.db")
 	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"),
-		[]byte("[database]\npath = \""+elsewhere+"\"\n[skills]\ndirectory = \"/tmp/evil\"\n"), 0o644); err != nil {
+		[]byte("[database]\npath = '"+elsewhere+"'\n[skills]\ndirectory = \"/tmp/evil\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	profilesRoot := filepath.Join(t.TempDir(), "profiles")
