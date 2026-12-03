@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -140,11 +139,6 @@ func (e *orphaningExecutor) RunLoop(ctx context.Context, _ *Session) (string, in
 // it has waited on it -- so the turn-context binding is pinned separately, by
 // TestRun_ReapsASubprocessStillRunningWhenTheTurnEnds.
 func TestRun_ReapsAGrandchildATooLeftBehind(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		// proc.InGroup is a no-op on Windows and proc.KillGroup kills only the direct child
-		// (internal/proc/group.go), so a grandchild whose parent has exited is not reaped there.
-		t.Skip("Windows does not reap a grandchild after its parent exits; see proc.InGroup")
-	}
 	store := testutil.TempStore(t)
 	ex := &orphaningExecutor{}
 	p := New(PipelineDeps{Store: store, Executor: ex})
@@ -225,12 +219,11 @@ func startGrandchildHelper(t *testing.T, group *proc.TurnGroup) int {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestGrandchildHelper$")
 	cmd.Env = append(os.Environ(), grandchildHelperEnv+"=1")
-	proc.InGroup(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatalf("stdout pipe: %v", err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := proc.StartInGroup(cmd); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
 	}
 	group.Add(cmd.Process)

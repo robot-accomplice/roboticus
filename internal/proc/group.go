@@ -12,28 +12,24 @@ import (
 	"os/exec"
 )
 
-// InGroup asks for cmd to be reapable as a group. What that buys differs by platform, so read the
-// per-platform paragraphs below before relying on it.
+// StartInGroup starts cmd so that KillGroup can reap it and everything it starts. It replaces
+// cmd.Start: grouping and starting are one call, because on Windows the child must not run until it
+// is in its group.
 //
-// It must be called before Start. A nil cmd is ignored: callers reach this on paths where the
-// command may not have been built.
+// A nil cmd is ignored: callers reach this on paths where the command may not have been built.
 //
 // Unix: cmd and everything it spawns join one process group, so KillGroup can reap the whole
 // subtree with a single signal.
 //
-// Windows: this is a no-op. Grouping through the Windows job object this daemon has (see
-// job_windows.go) needs a running child - AssignProcessToJobObject takes a PID, and that PID does
-// not exist until after Start returns, but InGroup runs before Start. So a command grouped only
-// through InGroup gets no per-turn cleanup guarantee on Windows: it is not in any job, and it is
-// killed alone (see KillGroup below), so any grandchildren it spawns are not reaped when the turn
-// ends. Only children started through proc.Start get Windows job-object coverage, and that job's
-// lifetime is the daemon's, not the turn's - it guarantees the child dies when the daemon exits, not
-// when the turn that spawned it ends.
-func InGroup(cmd *exec.Cmd) {
+// Windows: the child starts suspended, joins a job object of its own, and then resumes. A process
+// that the child starts later joins the same job, so KillGroup reaps the subtree by terminating the
+// job. If the job cannot be made, the child still runs, a warning is logged, and KillGroup kills
+// only the child.
+func StartInGroup(cmd *exec.Cmd) error {
 	if cmd == nil {
-		return
+		return nil
 	}
-	configureProcessGroup(cmd)
+	return startInGroup(cmd)
 }
 
 // KillGroup kills the process, and on platforms that support it everything the process spawned.
@@ -44,8 +40,8 @@ func InGroup(cmd *exec.Cmd) {
 // Unix: kills the process's entire process group (the process plus everything it spawned),
 // falling back to killing just the process if the group signal fails.
 //
-// Windows: kills only the process itself. There is no process-group or job-object teardown wired
-// into this call, so any grandchildren the process spawned survive it.
+// Windows: a process started through StartInGroup is reaped with its job: the process and everything
+// it started. Any other process is killed alone, so its grandchildren survive.
 func KillGroup(p *os.Process) error {
 	if p == nil {
 		return nil

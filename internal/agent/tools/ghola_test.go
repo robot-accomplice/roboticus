@@ -154,7 +154,7 @@ const gholaGrandchildPrefix = "ghola-grandchild-pid="
 // with it. Under cmd.Run there is no group and nothing to reap, and it runs on: RED.
 func TestGholaTool_ExecuteReapsWhatTheChildLeftBehind(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("proc.InGroup is a no-op on Windows, so there is no group to reap and nothing to assert")
+		t.Skip("the stand-in is a /bin/sh script, which Windows cannot run")
 	}
 	orig := privateHostResolver
 	privateHostResolver = &sequenceResolver{answers: [][]net.IPAddr{{{IP: net.ParseIP("93.184.216.34")}}}}
