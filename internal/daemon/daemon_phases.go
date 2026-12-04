@@ -251,6 +251,9 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 			func() { log.Warn().Err(err).Msg("failed to load firmware, using defaults") })
 		fwCfg = core.DefaultFirmwareConfig()
 	}
+	if msg := core.FirmwareApprovalsAdvisory(cfg.Agent.Workspace, "FIRMWARE.toml"); msg != "" {
+		bootAdvisory(msg, func() { log.Warn().Str("file", "FIRMWARE.toml").Msg(msg) })
+	}
 
 	// Load optional OPERATOR.toml and DIRECTIVES.toml.
 	opCfg, err := core.LoadOperatorConfig(cfg.Agent.Workspace, "OPERATOR.toml")

@@ -142,6 +142,9 @@ func runUpdateMaintenance(configPath string) error {
 			cmdutil.PrintOK("Firmware rules migration OK (%s)", firmwarePath)
 		}
 	}
+	if err := applyFirmwareApprovalsMigration(configPath, collectFirmwarePaths(configPath)); err != nil {
+		fmt.Fprintf(os.Stderr, "MIGRATION SKIPPED -- config needs manual attention before migrations can apply: firmware approvals: %v\n", err)
+	}
 
 	// Step 4: Local config validation. Update maintenance must remain useful
 	// even when the daemon is stopped or broken, so this deliberately avoids

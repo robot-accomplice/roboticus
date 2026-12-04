@@ -73,6 +73,9 @@ type ApprovalsConfig struct {
 	Rules []ApprovalRule `toml:"rules"`
 	// Approvers are the operator ids that may decide a request. Empty means every operator.
 	Approvers []string `toml:"approvers"`
+	// SpendThreshold and RequireConfirmation: see core.ApprovalsConfig.
+	SpendThreshold      float64 `toml:"spend_threshold"`
+	RequireConfirmation string  `toml:"require_confirmation"`
 }
 
 // ApprovalPersister durably records approval lifecycle transitions so the pending

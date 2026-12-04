@@ -70,6 +70,10 @@ type executorAdapter struct {
 	// forgets to set it gets the confined default) and sandbox.allowed_paths into each turn's bash.
 	bashUnconfined         bool
 	bashExtraWritableRoots []string
+	// bashEnvPassthrough and protectedPaths carry sandbox.env_passthrough and Config.ProtectedPaths
+	// into each turn's bash (KOP-313).
+	bashEnvPassthrough []string
+	protectedPaths     []string
 
 	toolRecorder agent.ToolCallRecorder
 	skillNames   func() []string
@@ -161,6 +165,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.BrowserActuation = a.browserActuation
 	loopCfg.BashUnconfined = a.bashUnconfined
 	loopCfg.BashExtraWritableRoots = a.bashExtraWritableRoots
+	loopCfg.BashEnvPassthrough = a.bashEnvPassthrough
+	loopCfg.ProtectedPaths = a.protectedPaths
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,

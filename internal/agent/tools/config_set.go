@@ -56,10 +56,9 @@ var agentProtectedConfigSections = map[string]bool{
 	"workspace": true, // filesystem path confinement
 	"plugins":   true, // code-execution surface
 	// skills holds the VALUES the script/plugin containment is actually built from, even though
-	// the sections NAMED after that boundary are the ones above. skills.sandbox_env feeds
-	// core.buildScriptEnvironment, where !sandbox returns os.Environ() VERBATIM to the script
-	// child instead of the PATH/HOME/LANG/TERM allowlist -- so one set_config call hands a
-	// model-authored script every provider API key the daemon holds. skills.workspace_dir
+	// the sections NAMED after that boundary are the ones above. skills.sandbox_env once made
+	// core.buildScriptEnvironment hand os.Environ() to the script child (fixed in KOP-313, the flag
+	// no longer widens the env). skills.workspace_dir
 	// replaces the script sandbox's writable root (core/config_sandbox.go), and
 	// skills.allowed_interpreters + script_max_memory_bytes are the rest of the same policy
 	// (pluginstate/registry.go reads them for plugin scripts). Protecting `sandbox`/`plugins` by

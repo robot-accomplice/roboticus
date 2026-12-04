@@ -99,6 +99,10 @@ type Context struct {
 	BashUnconfined bool
 	// BashExtraWritableRoots are sandbox.allowed_paths: roots bash may write that file tools may not.
 	BashExtraWritableRoots []string
+	// BashEnvPassthrough is sandbox.env_passthrough: names a bash child keeps beyond the env allowlist.
+	BashEnvPassthrough []string
+	// ProtectedPaths are the keystore and database paths a confined bash command cannot read.
+	ProtectedPaths []string
 
 	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
 	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.

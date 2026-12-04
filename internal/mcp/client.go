@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
 
 	"kopos/internal/proc"
+	"kopos/internal/security"
 )
 
 // Transport abstracts the JSON-RPC communication layer for MCP.
@@ -92,15 +94,17 @@ type StdioTransport struct {
 }
 
 // NewStdioTransport spawns a subprocess and connects via JSON-RPC over stdio.
-// The child's env is the parent environment merged with env overrides, and its
+// The child env is the scrubbed daemon environment (security.ChildEnv: the allowlist plus
+// each passthrough name) merged with the configured env overrides, and its
 // stderr is captured into a bounded ring — both owned by proc.Start. sandbox,
 // when non-nil, confines the child before it starts (built from config via
 // core.Config.SandboxApplier); a nil sandbox leaves the child unconfined.
-func NewStdioTransport(command string, args []string, env map[string]string, sandbox func(*exec.Cmd)) (*StdioTransport, error) {
+func NewStdioTransport(command string, args []string, env map[string]string, passthrough []string, sandbox func(*exec.Cmd)) (*StdioTransport, error) {
 	p, err := proc.Start(context.Background(), proc.Options{
 		Command:     command,
 		Args:        args,
 		Env:         env,
+		BaseEnv:     security.ChildEnv(os.Environ(), passthrough),
 		Stdin:       true,
 		Stdout:      true,
 		StderrLimit: stderrBufferLimit,
@@ -174,8 +178,8 @@ func newConnection(name string, transport Transport) *Connection {
 // to re-run the child manually under strace / dtruss to see what
 // actually went wrong. With the diagnostic appended, a missing
 // dependency or version mismatch is visible in the original error.
-func ConnectStdio(ctx context.Context, name, command string, args []string, env map[string]string, sandbox func(*exec.Cmd)) (*Connection, error) {
-	transport, err := NewStdioTransport(command, args, env, sandbox)
+func ConnectStdio(ctx context.Context, name, command string, args []string, env map[string]string, passthrough []string, sandbox func(*exec.Cmd)) (*Connection, error) {
+	transport, err := NewStdioTransport(command, args, env, passthrough, sandbox)
 	if err != nil {
 		return nil, err
 	}

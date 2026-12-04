@@ -116,8 +116,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 
 	currentTopicMsgs, topicAnchors, topicSummaries := cb.selectTopicContext(messages, st)
 
-	stage := stageFromExcess(float64(cb.sumMessageTokens(currentTopicMsgs)) / float64(max(st.remaining, 1)))
-	historyMessages := cb.selectHistory(currentTopicMsgs, stage, st)
+	historyMessages := cb.selectHistory(currentTopicMsgs, st)
 
 	return cb.assembleRequest(session, st, topicAnchors, topicSummaries, historyMessages)
 }

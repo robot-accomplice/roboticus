@@ -163,14 +163,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	// problem justifies.
 	approvalsCfg := policy.ApprovalsConfig{BlockedTools: cfg.Approvals.BlockedTools}
 	if !opts.noOperator {
-		approvalsCfg = policy.ApprovalsConfig{
-			Enabled:        cfg.Approvals.Enabled,
-			GatedTools:     effectiveGatedTools(cfg),
-			BlockedTools:   cfg.Approvals.BlockedTools,
-			TimeoutSeconds: cfg.Approvals.TimeoutSeconds,
-			Rules:          approvalRules(cfg.Approvals.Rules),
-			Approvers:      cfg.Approvals.Approvers,
-		}
+		approvalsCfg = approvalsConfig(cfg)
 	}
 	approvalMgr := policy.NewApprovalManager(approvalsCfg)
 
@@ -399,6 +392,8 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			browserActuation:         browserActuationLabel(cfg.Browser),
 			bashUnconfined:           bashUnconfined(cfg.Sandbox),
 			bashExtraWritableRoots:   cfg.Sandbox.AllowedPaths,
+			bashEnvPassthrough:       cfg.Sandbox.EnvPassthrough,
+			protectedPaths:           cfg.ProtectedPaths(),
 			toolRecorder:             &toolCallRecorderAdapter{store: p.store},
 			skillNames:               p.skillInv.Names,
 		},

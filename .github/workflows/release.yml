@@ -43,9 +43,10 @@ concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
   cancel-in-progress: false
 
+# Read-only by default. A job that needs more asks for it, so a compromised step in an
+# unrelated job cannot write to the repository (KOP-163).
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 env:
   GO_VERSION_FILE: go.mod
@@ -176,6 +177,9 @@ jobs:
   test:
     name: Pre-release Validation
     needs: [release_preflight]
+    permissions:
+      contents: read
+      actions: read # gh run list: reuse green CI evidence
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -367,7 +371,9 @@ jobs:
 
           PIPER_RELEASE_TAG="2023.11.14-2"
           PIPER_BASE_URL="https://github.com/rhasspy/piper/releases/download/${PIPER_RELEASE_TAG}"
-          PIPER_MODEL_BASE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/low"
+          # A commit, not main: a branch can move to other bytes. The hashes below pin the files.
+          PIPER_VOICES_REV="a2a2ad2739cb8a08e4fca97d6d08cd635d8333b7"
+          PIPER_MODEL_BASE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/${PIPER_VOICES_REV}/en/en_US/lessac/low"
 
           case "${GOOS}/${GOARCH}" in
             linux/amd64) PIPER_ASSET="piper_linux_x86_64.tar.gz" ;;
@@ -381,11 +387,43 @@ jobs:
               ;;
           esac
 
+          # Fail closed before extraction (KOP-163): curl checks TLS, not content. GitHub
+          # reports no `digest` for these assets, so the pins are trust on first use:
+          # downloaded 2026-12-01, sizes matched the release API. The runtime pins are
+          # tied to PIPER_RELEASE_TAG and the phonemize pin to PIPER_PHONEMIZE_TAG.
+          # A tag bump REQUIRES refreshing every hash below.
+          piper_asset_sha256() {
+            case "$1" in
+              piper_linux_x86_64.tar.gz)        echo "a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992" ;;
+              piper_linux_aarch64.tar.gz)       echo "fea0fd2d87c54dbc7078d0f878289f404bd4d6eea6e7444a77835d1537ab88eb" ;;
+              piper_macos_x64.tar.gz)           echo "ced85c0a3df13945b1e623b878a48fdc2854d5c485b4b67f62857cf551deaf8b" ;;
+              piper_macos_aarch64.tar.gz)       echo "6b1eb03b3735946cb35216e063e7eebcc33a6bbf5dd96ec0217959bf1cdcb0cc" ;;
+              piper_windows_amd64.zip)          echo "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea" ;;
+              piper-phonemize_macos_x64.tar.gz) echo "9ec6e300c0d012a663758bc45a097b47ee759761a3b91c7742de042af789d84b" ;;
+              *) echo "" ;;
+            esac
+          }
+          verify_piper_asset() {
+            local file="$1" name="$2" want got
+            want="$(piper_asset_sha256 "${name}")"
+            if [ -z "${want}" ]; then
+              echo "FATAL: no pinned SHA256 for ${name}; refusing to bundle an unverified binary" >&2
+              exit 1
+            fi
+            got="$(sha256sum "${file}" | awk '{print $1}')"
+            if [ "${got}" != "${want}" ]; then
+              echo "FATAL: SHA256 mismatch for ${name}: got ${got}, want ${want}" >&2
+              exit 1
+            fi
+            echo "verified ${name} (sha256 ${want})"
+          }
+
           WORK_DIR="$(mktemp -d)"
           trap 'rm -rf "${WORK_DIR}"' EXIT
           mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin" "${WORK_DIR}/runtime/models/piper"
 
-          curl -fsSL "${PIPER_BASE_URL}/${PIPER_ASSET}" -o "${WORK_DIR}/${PIPER_ASSET}"
+          curl --proto '=https' --tlsv1.2 -fsSL "${PIPER_BASE_URL}/${PIPER_ASSET}" -o "${WORK_DIR}/${PIPER_ASSET}"
+          verify_piper_asset "${WORK_DIR}/${PIPER_ASSET}" "${PIPER_ASSET}"
           if [[ "${PIPER_ASSET}" == *.zip ]]; then
             unzip -q "${WORK_DIR}/${PIPER_ASSET}" -d "${WORK_DIR}/extract"
           else
@@ -408,7 +446,8 @@ jobs:
           if [ "${GOOS}" = "darwin" ]; then
             PIPER_PHONEMIZE_TAG="2023.11.14-4"
             PHZ_URL="https://github.com/rhasspy/piper-phonemize/releases/download/${PIPER_PHONEMIZE_TAG}/piper-phonemize_macos_x64.tar.gz"
-            curl -fsSL "${PHZ_URL}" -o "${WORK_DIR}/piper-phonemize.tar.gz"
+            curl --proto '=https' --tlsv1.2 -fsSL "${PHZ_URL}" -o "${WORK_DIR}/piper-phonemize.tar.gz"
+            verify_piper_asset "${WORK_DIR}/piper-phonemize.tar.gz" "piper-phonemize_macos_x64.tar.gz"
             mkdir -p "${WORK_DIR}/phz"
             tar xzf "${WORK_DIR}/piper-phonemize.tar.gz" -C "${WORK_DIR}/phz"
             # Copy only real dylibs; never the .dSYM debug companion, which shares the
@@ -423,10 +462,24 @@ jobs:
             )
           fi
 
-          curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx" \
+          curl --proto '=https' --tlsv1.2 -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx" \
             -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx"
-          curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx.json" \
+          curl --proto '=https' --tlsv1.2 -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx.json" \
             -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx.json"
+          # Fail closed before bundling (KOP-163). Hugging Face reports the LFS sha256 of the
+          # model and the git blob id of the small JSON file (`git hash-object` computes it).
+          # Source of truth: the paths-info API for PIPER_VOICES_REV. Refresh both on a bump.
+          MODEL_DIR="${WORK_DIR}/runtime/models/piper"
+          GOT_SHA="$(sha256sum "${MODEL_DIR}/en_US-lessac-low.onnx" | awk '{print $1}')"
+          if [ "${GOT_SHA}" != "f7d01dde371555732c4c314111ac79672b1a5ce2fc19266ab42178fd8df7f375" ]; then
+            echo "FATAL: SHA256 mismatch for en_US-lessac-low.onnx: got ${GOT_SHA}" >&2
+            exit 1
+          fi
+          GOT_OID="$(git hash-object "${MODEL_DIR}/en_US-lessac-low.onnx.json")"
+          if [ "${GOT_OID}" != "74579f6dc2d27a63130153a32e0c1224f5ccf24e" ]; then
+            echo "FATAL: git blob id mismatch for en_US-lessac-low.onnx.json: got ${GOT_OID}" >&2
+            exit 1
+          fi
 
           OS_NAME="${GOOS}"
           ARCH_NAME="${GOARCH}"
@@ -513,7 +566,7 @@ jobs:
           trap 'rm -rf "${WORK_DIR}"' EXIT
           mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin"
 
-          curl -fsSL "${LLAMA_BASE_URL}/${LLAMA_ASSET}" -o "${WORK_DIR}/${LLAMA_ASSET}"
+          curl --proto '=https' --tlsv1.2 -fsSL "${LLAMA_BASE_URL}/${LLAMA_ASSET}" -o "${WORK_DIR}/${LLAMA_ASSET}"
           verify_llama_asset "${WORK_DIR}/${LLAMA_ASSET}" "${LLAMA_ASSET}"
           if [[ "${LLAMA_ASSET}" == *.zip ]]; then
             unzip -q "${WORK_DIR}/${LLAMA_ASSET}" -d "${WORK_DIR}/extract"
@@ -617,7 +670,7 @@ jobs:
           trap 'rm -rf "${WORK_DIR}"' EXIT
           mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin"
 
-          curl -fsSL "${WHISPER_BASE_URL}/${WHISPER_ASSET}" -o "${WORK_DIR}/${WHISPER_ASSET}"
+          curl --proto '=https' --tlsv1.2 -fsSL "${WHISPER_BASE_URL}/${WHISPER_ASSET}" -o "${WORK_DIR}/${WHISPER_ASSET}"
           GOT_SHA="$(sha256sum "${WORK_DIR}/${WHISPER_ASSET}" | awk '{print $1}')"
           if [ "${GOT_SHA}" != "${WANT_SHA}" ]; then
             echo "FATAL: SHA256 mismatch for ${WHISPER_ASSET}: got ${GOT_SHA}, want ${WANT_SHA}" >&2
@@ -724,6 +777,8 @@ jobs:
   release:
     name: Publish Release
     needs: [build, build-speech]
+    permissions:
+      contents: write # gh release create and upload
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1137,7 +1192,7 @@ jobs:
               }]
             }')
 
-          curl -fsSL -H "Content-Type: application/json" \
+          curl --proto '=https' --tlsv1.2 -fsSL -H "Content-Type: application/json" \
             -d "$payload" \
             "$DISCORD_WEBHOOK"
 

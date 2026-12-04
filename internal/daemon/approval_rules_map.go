@@ -7,6 +7,23 @@ import (
 	"kopos/internal/core"
 )
 
+// approvalsConfig copies the operator's [approvals] section from the config type to the policy type.
+// Every approval manager that can gate a turn with an operator present builds its config here, so a
+// new setting cannot reach one manager and miss another (KOP-391 missed the local runtime).
+func approvalsConfig(cfg *core.Config) policy.ApprovalsConfig {
+	a := cfg.Approvals
+	return policy.ApprovalsConfig{
+		Enabled:             a.Enabled,
+		GatedTools:          effectiveGatedTools(cfg),
+		BlockedTools:        a.BlockedTools,
+		TimeoutSeconds:      a.TimeoutSeconds,
+		Rules:               approvalRules(a.Rules),
+		Approvers:           a.Approvers,
+		SpendThreshold:      a.SpendThreshold,
+		RequireConfirmation: a.RequireConfirmation,
+	}
+}
+
 // approvalRules copies the operator's [[approvals.rules]] from the config type to the policy type.
 //
 // The two types are deliberately separate: policy must not import core (core loads config, and the

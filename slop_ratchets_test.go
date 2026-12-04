@@ -58,7 +58,6 @@ var oversizedGoFiles = map[string]int{
 	"internal/llm/tool_parsing.go":               652,
 	"internal/daemon/daemon_heartbeats.go":       597,
 	"internal/agent/tools/memory_recall.go":      580,
-	"cmd/configcmd/setup.go":                     537,
 	"internal/agent/memory/scratchpad.go":        519,
 	"internal/mechanic/plugins_skills_domain.go": 511,
 }

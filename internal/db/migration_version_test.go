@@ -1,39 +1,19 @@
 package db
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 )
 
 // TestMigrationVersionsAreUnique is the build-time guard for the dead-migration
-// class: two files sharing a version prefix means the runner (which skips
-// ver <= currentVersion, reading currentVersion once) silently drops the
-// second on any DB already at that version. 051_model_policies and
+// class: two files sharing a version prefix means the second is silently skipped
+// on any DB that recorded that version. 051_model_policies and
 // 051_semantic_fts_enrichment collided this way and the enrichment never ran on
-// upgraded DBs. A duplicate must fail here, loudly, at build time.
+// upgraded DBs. The runner refuses such a set at boot (KOP-378); this fails the
+// build first, with the same check.
 func TestMigrationVersionsAreUnique(t *testing.T) {
-	entries, err := migrationsFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatalf("read migrations: %v", err)
-	}
-	seen := map[int]string{}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		parts := strings.SplitN(e.Name(), "_", 2)
-		if len(parts) < 2 {
-			continue
-		}
-		ver, err := strconv.Atoi(parts[0])
-		if err != nil {
-			continue
-		}
-		if prev, ok := seen[ver]; ok {
-			t.Fatalf("duplicate migration version %d: %q and %q — the second will be silently skipped on upgraded DBs", ver, prev, e.Name())
-		}
-		seen[ver] = e.Name()
+	if _, err := migrationSet(migrationsFS); err != nil {
+		t.Fatal(err)
 	}
 }
 

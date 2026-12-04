@@ -8,6 +8,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent/policy"
+	"kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
@@ -31,7 +32,7 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 	// so the same tool can pass for an internal recipient and ask for an external one. matchedRule
 	// names the rule that decided, and rides into the diagnostics so an operator reading the event
 	// trail can tell which of several rules acted.
-	classification, matchedRule := l.approvals.ClassifyCall(execToolName, execArgs)
+	classification, matchedRule := l.approvals.ClassifyCall(execToolName, execArgs, l.registeredTool(execToolName))
 	switch classification {
 	case policy.ToolBlocked:
 		l.resetReadOnlyExploration()
@@ -157,4 +158,14 @@ func approvalRequester(session *Session) policy.Requester {
 // gate runs is the one the gate reads.
 func (l *Loop) gateApprovalID(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) string {
 	return resolveAsyncApprovalID(ctx, tc, session.ID, execToolName, execArgs)
+}
+
+// registeredTool returns the registered tool for name, or nil when the loop has no registry or
+// the name is not registered. ClassifyCall takes a nil tool and falls back to the name lists, so
+// both approval call sites read the tool through this one nil-safe path.
+func (l *Loop) registeredTool(name string) tools.Tool {
+	if l.tools == nil {
+		return nil
+	}
+	return l.tools.Get(name)
 }

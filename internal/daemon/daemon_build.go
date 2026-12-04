@@ -223,14 +223,7 @@ func (b *daemonBuilder) phasePipeline() error {
 	// this was instantiated in Phase 11 — too late for the loop to
 	// consult `ClassifyTool`, which is why blocked/gated tool lists were
 	// architectural dead code (closed in v1.0.8).
-	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
-		Enabled:        b.cfg.Approvals.Enabled,
-		GatedTools:     effectiveGatedTools(b.cfg),
-		BlockedTools:   b.cfg.Approvals.BlockedTools,
-		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
-		Rules:          approvalRules(b.cfg.Approvals.Rules),
-		Approvers:      b.cfg.Approvals.Approvers,
-	})
+	b.approvalMgr = policy.NewApprovalManager(approvalsConfig(b.cfg))
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)
 	warnPopulatedButDisabledSections(b.cfg)
@@ -300,6 +293,8 @@ func (b *daemonBuilder) phasePipeline() error {
 			browserActuation:         browserActuationLabel(b.cfg.Browser),
 			bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
 			bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,
+			bashEnvPassthrough:       b.cfg.Sandbox.EnvPassthrough,
+			protectedPaths:           b.cfg.ProtectedPaths(),
 			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
 			skillNames:               b.skillInv.Names,
 			littleLamb:               buildConstrainedCaller(b.cfg),
@@ -378,7 +373,7 @@ func (b *daemonBuilder) phaseSupport() error {
 
 	// MCP connection manager. Spawned stdio servers are confined per the
 	// configured sandbox policy (no-op when sandboxing is disabled).
-	b.mcpMgr = mcp.NewConnectionManager(mcp.WithSandbox(b.cfg.SandboxApplier()))
+	b.mcpMgr = mcp.NewConnectionManager(mcp.WithSandbox(b.cfg.SandboxApplier()), mcp.WithEnvPassthrough(b.cfg.Sandbox.EnvPassthrough))
 	pluginRegistry, err := buildPluginRegistry(b.cfg)
 	if err != nil {
 		return err

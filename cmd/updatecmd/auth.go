@@ -1,17 +1,13 @@
 package updatecmd
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"kopos/cmd/internal/cmdutil"
-	"os"
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"kopos/internal/core"
@@ -83,7 +79,7 @@ Examples:
 		if useOAuth {
 			return runOAuthLogin(provider)
 		}
-		return runAPIKeyLogin(provider, readStdinSecret, cmd.OutOrStdout())
+		return runAPIKeyLogin(provider, func() (string, error) { return cmdutil.ReadSecretLine(cmd.InOrStdin(), nil) }, cmd.OutOrStdout())
 	},
 }
 
@@ -107,20 +103,6 @@ func runAPIKeyLogin(provider string, readSecret func() (string, error), out io.W
 
 	_, _ = fmt.Fprintf(out, "API key set for provider %q.\n", provider)
 	return nil
-}
-
-// readStdinSecret reads one line from stdin without echo when stdin is a terminal, and plainly when it is
-// a pipe.
-func readStdinSecret() (string, error) {
-	if term.IsTerminal(os.Stdin.Fd()) {
-		b, err := term.ReadPassword(os.Stdin.Fd())
-		return string(b), err
-	}
-	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
-		return "", err
-	}
-	return line, nil
 }
 
 func runOAuthLogin(provider string) error {

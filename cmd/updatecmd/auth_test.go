@@ -90,20 +90,23 @@ func TestAuthLogoutCmd_MissingProviderKey(t *testing.T) {
 	}
 }
 
-// A provider API key typed at `kopos auth login` must not appear on screen, in scrollback, or in a
-// terminal recording. fmt.Scanln echoes every character, so the login reads through term.ReadPassword
-// instead. Rust has no API-key login (its auth login is OAuth only), so this is a Kopos safeguard.
-func TestAuthLoginCmd_ReadsKeyWithoutEcho(t *testing.T) {
-	src, err := os.ReadFile("auth.go")
-	if err != nil {
-		t.Fatalf("read auth.go: %v", err)
-	}
-	text := string(src)
-	if strings.Contains(text, "fmt.Scanln") {
-		t.Fatal("auth.go reads the API key with fmt.Scanln, which echoes it to the terminal")
-	}
-	if !strings.Contains(text, "term.ReadPassword") {
-		t.Fatal("auth.go does not read the API key with term.ReadPassword")
+// A secret typed at `kopos auth login` or `kopos keystore set` must not appear on screen, in
+// scrollback, or in a terminal recording. fmt.Scanln and a plain bufio.Scanner echo every character,
+// so both prompts read through cmdutil.ReadSecretLine, which uses term.ReadPassword on a terminal
+// (KOP-388). Rust has no API-key login (its auth login is OAuth only), so this is a Kopos safeguard.
+func TestSecretPrompts_ReadWithoutEcho(t *testing.T) {
+	for _, file := range []string{"auth.go", "keystore.go"} {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		text := string(src)
+		if strings.Contains(text, "fmt.Scanln") {
+			t.Errorf("%s reads a secret with fmt.Scanln, which echoes it to the terminal", file)
+		}
+		if !strings.Contains(text, "cmdutil.ReadSecretLine") {
+			t.Errorf("%s does not read its secret with cmdutil.ReadSecretLine", file)
+		}
 	}
 }
 

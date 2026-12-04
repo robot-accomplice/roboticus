@@ -296,9 +296,9 @@ func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityF
 func postureRemediation(check string) string {
 	switch check {
 	case "Provider API keys":
-		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key <VALUE>` then set [providers.<name>].api_key_ref"
+		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key` (type the key at the prompt) then set [providers.<name>].api_key_ref"
 	case "Bind address", "Network exposure":
-		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key <VALUE>`"
+		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key` (type the key at the prompt)"
 	case "Approval workflow":
 		return "turn on operator approval for gated tools: `kopos config set approvals.enabled true`; until then a gated tool runs with only a logged warning"
 	case "Wallet file":

@@ -293,7 +293,7 @@ jobs:
         run: python3 scripts/release_gates.py --parity
 
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           # Pinned, and the pin is coupled to go.mod: golangci-lint refuses to load its
           # config when the Go version it was BUILT with is lower than the version the

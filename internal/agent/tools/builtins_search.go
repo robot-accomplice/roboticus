@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"kopos/internal/security"
 )
 
 // --- List Directory Tool ---
@@ -278,7 +280,8 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	defer cancel()
 
 	shellName, shellArgs := shellCommand(args.Command)
-	var env []string
+	// The unconfined path drops the filesystem rules only: its env is scrubbed too (KOP-313).
+	env := security.ChildEnv(os.Environ(), tctx.BashEnvPassthrough)
 	if !tctx.BashUnconfined {
 		shellName, shellArgs, env, err = confineBash(tctx, shellName, shellArgs)
 		if err != nil {

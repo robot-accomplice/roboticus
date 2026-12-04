@@ -54,9 +54,9 @@ GATES = [
          cmd="bash scripts/check-test-sleeps.sh", ci=True, ci_job="lint"),
     dict(id="lint", phase="fast", title="golangci-lint",
          cmd="golangci-lint run ./...", ci=True,
-         ci_evidence="golangci/golangci-lint-action@v9",
+         ci_evidence="golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a",
          note="ci.yml runs this through golangci-lint-action, not as a raw command, so parity "
-              "asserts the ACTION and its major version rather than the command string. Keep "
+              "asserts the ACTION and its pinned commit (KOP-163) rather than the command string. Keep "
               "the local golangci-lint binary on the version ci.yml pins or the two disagree "
               "about what a lint error is.", ci_job="lint"),
     dict(id="architext", phase="fast", title="architext validate",

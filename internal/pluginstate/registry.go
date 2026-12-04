@@ -225,6 +225,8 @@ func BuildRegistry(cfg *core.Config, initPlugins bool) (*plugin.Registry, error)
 		Sandbox:             cfg.ScriptSandboxApplier(),
 		ConfineScripts:      cfg.Sandbox.ConfineScripts,
 		ScriptWritableRoots: cfg.ScriptWritableRoots(),
+		EnvPassthrough:      cfg.Sandbox.EnvPassthrough,
+		ProtectedPaths:      cfg.ProtectedPaths(),
 		MaxTimeoutSeconds:   cfg.Skills.ScriptTimeoutSeconds,
 	})
 

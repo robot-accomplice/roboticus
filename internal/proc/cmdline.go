@@ -12,6 +12,7 @@
 package proc
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
@@ -36,6 +37,26 @@ func CommandLine(pid int) (string, bool) {
 	return cmd, true
 }
 
+// BlindProcess is a process that made a command-line scan incomplete: it could hold the resource,
+// it is running, it is ours, and its command line did not read.
+type BlindProcess struct {
+	PID  int32
+	Name string // empty when the name did not read either
+	Err  string
+}
+
+// CommandLineScan is the result of AnyCommandLineMatches.
+//
+// Blind and Err say WHY a scan is incomplete. An incomplete scan stops a destructive caller, which
+// is correct, but the caller's only symptom is that nothing happened. Without the reason, a skip
+// caused by one unreadable process cannot be told apart from any other, after the fact.
+type CommandLineScan struct {
+	Found    bool
+	Complete bool
+	Blind    []BlindProcess // each process whose unreadable command line made the scan incomplete
+	Err      string         // set when the process list itself could not be read
+}
+
 // AnyCommandLineMatches reports whether any live process that could plausibly be a match has a
 // command line satisfying match.
 //
@@ -50,41 +71,47 @@ func CommandLine(pid int) (string, bool) {
 // whatever this gates silently stopped working. A `sleep` cannot hold a browser profile and must
 // not get a vote. A nil couldHold admits everything.
 //
-// complete reports whether the scan actually saw every candidate. It is false when the process list
+// Complete reports whether the scan actually saw every candidate. It is false when the process list
 // could not be obtained, and when an admitted, still-running candidate's command line could not be
-// read — that one is exactly the process that might have been the match. So `found=false,
-// complete=false` means UNKNOWN, not absent, and a caller about to destroy something must treat it
-// that way. `found=false, complete=true` is the only result that proves absence.
-func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdline string) bool) (found, complete bool) {
+// read — that one is exactly the process that might have been the match. So `Found=false,
+// Complete=false` means UNKNOWN, not absent, and a caller about to destroy something must treat it
+// that way. `Found=false, Complete=true` is the only result that proves absence.
+func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdline string) bool) CommandLineScan {
 	if match == nil {
-		return false, false
+		return CommandLineScan{Err: "no match predicate"}
 	}
 	all, err := process.Processes()
-	if err != nil || len(all) == 0 {
-		return false, false
+	if err != nil {
+		return CommandLineScan{Err: "list processes: " + err.Error()}
+	}
+	if len(all) == 0 {
+		return CommandLineScan{Err: "list processes: empty list"}
 	}
 	self := uint32(os.Getuid())
-	complete = true
+	var blind []BlindProcess
 	for _, p := range all {
 		// Narrow by name first. Name() reads from the kernel's process table and stays readable
 		// where Cmdline is refused, so this both cuts the work and keeps unrelated processes from
 		// influencing completeness.
+		var name string
 		if couldHold != nil {
-			name, nerr := p.Name()
+			var nerr error
+			name, nerr = p.Name()
 			if nerr != nil {
 				// Cannot name it. The command line may still read, and it answers BOTH questions
 				// the name would have: whether this could hold the thing, and whether it does. Only
 				// when neither reads is there anything to be blind about.
-				if cmd, cerr := p.Cmdline(); cerr == nil {
+				cmd, cerr := p.Cmdline()
+				if cerr == nil {
 					if match(cmd) {
-						return true, true
+						return CommandLineScan{Found: true, Complete: true}
 					}
 					continue
 				}
 				// Neither readable. Absence stops being provable only if this process could be
 				// holding something, and a process that is not RUNNING cannot: see holdsNothing.
 				if !holdsNothing(p) && ownedBySelf(p, self) {
-					complete = false
+					blind = append(blind, BlindProcess{PID: p.Pid, Err: fmt.Sprintf("name: %v; cmdline: %v", nerr, cerr)})
 				}
 				continue
 			}
@@ -95,7 +122,7 @@ func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdl
 		cmd, cerr := p.Cmdline()
 		if cerr == nil {
 			if match(cmd) {
-				return true, true
+				return CommandLineScan{Found: true, Complete: true}
 			}
 			continue
 		}
@@ -114,9 +141,9 @@ func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdl
 		}
 		// Ours, admitted, alive, and opaque. It might have been the match, so absence is no longer
 		// provable. Keep scanning: a positive match elsewhere is still a stronger answer.
-		complete = false
+		blind = append(blind, BlindProcess{PID: p.Pid, Name: name, Err: cerr.Error()})
 	}
-	return false, complete
+	return CommandLineScan{Complete: len(blind) == 0, Blind: blind}
 }
 
 // ownedBySelf reports whether the process belongs to this user. An unreadable owner counts as ours,

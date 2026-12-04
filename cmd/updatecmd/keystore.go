@@ -121,16 +121,19 @@ var keystoreSetCmd = &cobra.Command{
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
+		out := cmd.OutOrStdout()
 		var value string
 		if len(args) > 1 {
 			value = args[1]
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: a value given as an argument stays in shell history and shows in the process list. Run `kopos keystore set %s` and type the value at the prompt, or pipe it on stdin.\n", key)
 		} else {
-			fmt.Printf("Enter value for %s: ", key)
-			scanner := bufio.NewScanner(os.Stdin)
-			if scanner.Scan() {
-				value = strings.TrimSpace(scanner.Text())
+			_, _ = fmt.Fprintf(out, "Enter value for %s: ", key)
+			line, err := cmdutil.ReadSecretLine(cmd.InOrStdin(), nil)
+			_, _ = fmt.Fprintln(out)
+			if err != nil {
+				return fmt.Errorf("read value: %w", err)
 			}
-			if value == "" {
+			if value = strings.TrimSpace(line); value == "" {
 				return fmt.Errorf("no value provided")
 			}
 		}
@@ -146,7 +149,7 @@ var keystoreSetCmd = &cobra.Command{
 		if err := ks.Save(); err != nil {
 			return err
 		}
-		fmt.Printf("Key %q stored as %q.\n", key, secretName)
+		_, _ = fmt.Fprintf(out, "Key %q stored as %q.\n", key, secretName)
 		return nil
 	},
 }

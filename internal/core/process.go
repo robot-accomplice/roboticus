@@ -70,7 +70,9 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 func (r OSProcessRunner) Run(ctx context.Context, name string, args []string, dir string, env []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	if len(env) > 0 {
+	// A nil env inherits the daemon environment. An empty, non-nil env is a scrubbed child env
+	// (security.ChildEnv) that happened to keep nothing, and must not fall back to inheriting.
+	if env != nil {
 		cmd.Env = env
 	}
 	if r.Sandbox != nil {

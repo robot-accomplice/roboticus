@@ -149,35 +149,6 @@ func TestFoldHomoglyph(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// stageFromExcess edge cases (context.go)
-// ---------------------------------------------------------------------------
-
-func TestStageFromExcess_Boundaries(t *testing.T) {
-	// Test exact boundary values.
-	if stageFromExcess(1.0) != StageVerbatim {
-		t.Error("1.0 should be Verbatim")
-	}
-	if stageFromExcess(1.01) != StageSelectiveTrim {
-		t.Error("1.01 should be SelectiveTrim")
-	}
-	if stageFromExcess(1.5) != StageSelectiveTrim {
-		t.Error("1.5 should be SelectiveTrim")
-	}
-	if stageFromExcess(1.51) != StageSemanticCompress {
-		t.Error("1.51 should be SemanticCompress")
-	}
-	if stageFromExcess(2.5) != StageSemanticCompress {
-		t.Error("2.5 should be SemanticCompress")
-	}
-	if stageFromExcess(2.51) != StageTopicExtract {
-		t.Error("2.51 should be TopicExtract")
-	}
-	if stageFromExcess(4.01) != StageSkeleton {
-		t.Error("4.01 should be Skeleton")
-	}
-}
-
-// ---------------------------------------------------------------------------
 // isSocialFiller additional coverage
 // ---------------------------------------------------------------------------
 

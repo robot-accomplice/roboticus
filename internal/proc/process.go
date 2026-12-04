@@ -40,9 +40,12 @@ const stderrDrainGrace = 2 * time.Second
 type Options struct {
 	Command string
 	Args    []string
-	// Env is merged over os.Environ() as KEY=VALUE entries.
+	// Env is merged over the base environment as KEY=VALUE entries.
 	Env map[string]string
-	Dir string
+	// BaseEnv, when non-nil, replaces os.Environ() as the base environment. An MCP server passes
+	// security.ChildEnv here so the daemon secrets never reach the child (KOP-313).
+	BaseEnv []string
+	Dir     string
 
 	// Pipe mode (streaming children, e.g. MCP stdio): Stdin/Stdout request the
 	// corresponding pipe, read/written via Stdin()/Stdout(); accessors return
@@ -120,6 +123,9 @@ func Start(ctx context.Context, opts Options) (*Process, error) {
 	cmd := exec.Command(opts.Command, opts.Args...)
 	cmd.Dir = opts.Dir
 	cmd.Env = os.Environ()
+	if opts.BaseEnv != nil {
+		cmd.Env = append([]string{}, opts.BaseEnv...)
+	}
 	for k, v := range opts.Env {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
 	}

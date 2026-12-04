@@ -119,9 +119,6 @@ func GeneratePersonalityTOML(state *InterviewState) map[string]string {
 
 	// FIRMWARE.toml — guardrails.
 	var fw strings.Builder
-	fw.WriteString("[approvals]\n")
-	fw.WriteString("spending_threshold = 50.0\n")
-	fw.WriteString("require_confirmation = \"risky\"\n\n")
 	if vals, ok := answers[CatBoundaries]; ok {
 		for _, v := range vals {
 			fmt.Fprintf(&fw, "[[rules]]\nrule_type = \"boundary\"\nrule = %q\n\n", v)

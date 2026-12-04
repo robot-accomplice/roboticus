@@ -174,9 +174,6 @@ func GenerateOsTOML(name, formality, proactiveness, domain string) string {
 // Matches Rust's generate_firmware_toml().
 func GenerateFirmwareTOML(boundaries string) string {
 	var sb strings.Builder
-	sb.WriteString("[approvals]\n")
-	sb.WriteString("spending_threshold = 50.0\n")
-	sb.WriteString("require_confirmation = \"risky\"\n\n")
 
 	// Default safety rules.
 	rules := []struct{ ruleType, rule string }{
@@ -303,4 +300,32 @@ func FormatDirectives(dir DirectivesConfig) string {
 		return ""
 	}
 	return strings.Join(sections, "\n\n")
+}
+
+// FirmwareApprovalsAdvisory returns a boot advisory when FIRMWARE.toml still has an [approvals]
+// table, and "" otherwise.
+//
+// That table once held spending_threshold and require_confirmation. Nothing enforced them, so an
+// operator who set a spend limit there got no gate (KOP-391). The enforced settings are now
+// approvals.spend_threshold and approvals.require_confirmation in kopos.toml, and FirmwareConfig
+// no longer reads the table. A file written before that keeps the table until kopos update moves
+// it, and it still looks configured. A file that is missing or does not parse gives "": the
+// firmware loader reports those itself.
+func FirmwareApprovalsAdvisory(workspaceDir, filename string) string {
+	if filename == "" {
+		filename = "FIRMWARE.toml"
+	}
+	data, err := os.ReadFile(filepath.Join(workspaceDir, filename))
+	if err != nil {
+		return ""
+	}
+	var doc map[string]any
+	if toml.Unmarshal(data, &doc) != nil {
+		return ""
+	}
+	if _, ok := doc["approvals"]; !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s has an [approvals] table, which has no effect: set approvals.spend_threshold "+
+		"and approvals.require_confirmation in kopos.toml instead, or run kopos update to move them", filename)
 }

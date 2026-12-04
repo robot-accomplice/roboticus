@@ -61,7 +61,7 @@ func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
 	workflow := string(raw)
 
 	required := []string{
-		"uses: golangci/golangci-lint-action@v9",
+		"uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a",
 		"version: v2.14.0",
 	}
 	for _, marker := range required {

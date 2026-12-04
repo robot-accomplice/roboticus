@@ -11,15 +11,19 @@ type EmbeddingForClustering struct {
 	SourceTable    string
 	SourceID       string
 	ContentPreview string
-	Vec            []float32
+	// Version is the embedding_version the vector was stored under. Vectors with different
+	// versions live in different spaces and must never be compared (KOP-455).
+	Version string
+	Vec     []float32
 }
 
 // LoadEmbeddingsForClustering returns every stored embedding with a decodable vector, ordered
 // deterministically by (source_table, source_id) so the incremental clustering pass is stable
-// run to run. Rows with an empty/unreadable blob are skipped.
+// run to run. Rows with an empty/unreadable blob are skipped. Each row carries its version so the
+// caller can keep vectors from different embedding spaces apart.
 func (s *Store) LoadEmbeddingsForClustering(ctx context.Context) ([]EmbeddingForClustering, error) {
 	rows, err := s.QueryContext(ctx,
-		`SELECT source_table, source_id, COALESCE(content_preview, ''), embedding_blob
+		`SELECT source_table, source_id, COALESCE(content_preview, ''), COALESCE(embedding_version, ''), embedding_blob
 		   FROM embeddings
 		  WHERE embedding_blob IS NOT NULL
 		  ORDER BY source_table, source_id`)
@@ -32,7 +36,7 @@ func (s *Store) LoadEmbeddingsForClustering(ctx context.Context) ([]EmbeddingFor
 	for rows.Next() {
 		var e EmbeddingForClustering
 		var blob []byte
-		if err := rows.Scan(&e.SourceTable, &e.SourceID, &e.ContentPreview, &blob); err != nil {
+		if err := rows.Scan(&e.SourceTable, &e.SourceID, &e.ContentPreview, &e.Version, &blob); err != nil {
 			return nil, err
 		}
 		e.Vec = BlobToEmbedding(blob)

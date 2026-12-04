@@ -18,6 +18,9 @@ type ConnectionManager struct {
 	// children unconfined (sandboxing disabled, or a test manager). Set via
 	// WithSandbox from core.Config.SandboxApplier at construction.
 	sandbox func(*exec.Cmd)
+	// envPassthrough is sandbox.env_passthrough: names a stdio server keeps beyond the child env
+	// allowlist (KOP-313). Set via WithEnvPassthrough.
+	envPassthrough []string
 }
 
 // ManagerOption configures a ConnectionManager at construction.
@@ -28,6 +31,12 @@ type ManagerOption func(*ConnectionManager)
 // no-op, so callers need not branch on it.
 func WithSandbox(sandbox func(*exec.Cmd)) ManagerOption {
 	return func(m *ConnectionManager) { m.sandbox = sandbox }
+}
+
+// WithEnvPassthrough sets the names a stdio MCP server keeps beyond the child env allowlist.
+// Pass cfg.Sandbox.EnvPassthrough.
+func WithEnvPassthrough(names []string) ManagerOption {
+	return func(m *ConnectionManager) { m.envPassthrough = names }
 }
 
 // NewConnectionManager creates a new connection manager.
@@ -57,7 +66,7 @@ func (m *ConnectionManager) Connect(ctx context.Context, cfg McpServerConfig) er
 
 	switch cfg.Transport {
 	case "stdio":
-		conn, err = ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, m.sandbox)
+		conn, err = ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, m.envPassthrough, m.sandbox)
 	case "sse":
 		if cfg.URL == "" {
 			return fmt.Errorf("mcp: SSE transport requires a URL")

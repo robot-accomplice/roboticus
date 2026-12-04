@@ -111,7 +111,7 @@ func TestProfileOwnerLiveness_ALivePIDThatIsNotOursIsNotOurOwner(t *testing.T) {
 	pid := startHelper(t, "--user-data-dir=/somewhere/entirely/different")
 	writeRecord(t, dir, OwnerRecord{Port: 9222, PID: pid, ProfileDir: dir})
 
-	if got := ProfileOwnerLiveness(dir); got == OwnerLive {
+	if got, _ := ProfileOwnerLiveness(dir); got == OwnerLive {
 		t.Fatalf("a live PID whose command line does not name this profile is a REUSED number, not "+
 			"our browser; got %v", got)
 	}
@@ -124,7 +124,7 @@ func TestProfileOwnerLiveness_ARecordedPIDNamingTheProfileIsLive(t *testing.T) {
 	pid := startHelper(t, "--user-data-dir="+dir)
 	writeRecord(t, dir, OwnerRecord{Port: 9222, PID: pid, ProfileDir: dir})
 
-	if got := ProfileOwnerLiveness(dir); got != OwnerLive {
+	if got, _ := ProfileOwnerLiveness(dir); got != OwnerLive {
 		t.Fatalf("ProfileOwnerLiveness = %v, want live: the recorded process is running and its "+
 			"command line names this profile", got)
 	}
@@ -133,7 +133,7 @@ func TestProfileOwnerLiveness_ARecordedPIDNamingTheProfileIsLive(t *testing.T) {
 // An empty path can never be answered for, and the answer must be the conservative one. OwnerGone
 // here would authorise deleting whatever the caller resolved that empty path to.
 func TestProfileOwnerLiveness_UnanswerableIsUnknownNotGone(t *testing.T) {
-	if got := ProfileOwnerLiveness("   "); got != OwnerUnknown {
+	if got, _ := ProfileOwnerLiveness("   "); got != OwnerUnknown {
 		t.Fatalf("ProfileOwnerLiveness(blank) = %v, want unknown; unknown must never degrade into "+
 			"gone, because gone is what authorises deletion", got)
 	}

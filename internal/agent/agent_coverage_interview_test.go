@@ -128,3 +128,17 @@ func TestGeneratePersonalityTOML_EmptyState(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Obsidian tests (all at 0%)
 // ---------------------------------------------------------------------------
+
+// KOP-391: the enforced spend and risk gates live in kopos.toml [approvals]. A FIRMWARE.toml
+// [approvals] table looks enforced and is not, so the interview must not write one.
+func TestGeneratePersonalityTOML_FirmwareHasNoApprovals(t *testing.T) {
+	s := NewInterviewState("s1")
+	s.AddTurn(CatBoundaries, "Limits?", "never email my boss")
+	fw := GeneratePersonalityTOML(s)["FIRMWARE.toml"]
+	if strings.Contains(fw, "[approvals]") || strings.Contains(fw, "spending_threshold") {
+		t.Fatalf("FIRMWARE.toml still carries approvals:\n%s", fw)
+	}
+	if !strings.Contains(fw, "never email my boss") {
+		t.Fatalf("boundary rule lost:\n%s", fw)
+	}
+}

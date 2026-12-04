@@ -263,7 +263,7 @@ func TestConfineCommand_LinuxDeniesSharedTmp(t *testing.T) {
 
 	name, args, env, err := ConfineCommand("/bin/sh",
 		[]string{"-c", "echo ok > " + filepath.Join(root, "in.txt") + " && echo x > " + probe},
-		os.Environ(), []string{root})
+		os.Environ(), []string{root}, nil)
 	if err != nil {
 		t.Fatalf("ConfineCommand: %v", err)
 	}
@@ -283,7 +283,17 @@ func TestConfineCommand_LinuxRefusesWithoutLandlock(t *testing.T) {
 	if v, err := landlockABIVersion(); err == nil && v > 0 {
 		t.Skip("Landlock is available here; the refusal path is exercised only on kernels without it")
 	}
-	if _, _, _, err := ConfineCommand("/bin/sh", []string{"-c", "true"}, nil, []string{t.TempDir()}); err == nil {
+	if _, _, _, err := ConfineCommand("/bin/sh", []string{"-c", "true"}, nil, []string{t.TempDir()}, nil); err == nil {
 		t.Fatal("ConfineCommand ran without Landlock; it must refuse rather than exec unconfined")
+	}
+}
+
+// A shell redirects to /dev/null on almost every command. Before KOP-313 a Linux confined
+// command could not open it for write, so `cmd >/dev/null` failed where macOS succeeded.
+func TestConfineCommand_LinuxAllowsDevNull(t *testing.T) {
+	landlockAvailableForTest(t)
+	out := runConfinedLinux(t, []string{t.TempDir()}, nil, "echo x >/dev/null && echo DONE")
+	if !strings.Contains(out, "DONE") {
+		t.Fatalf("a confined command could not write /dev/null:\n%s", out)
 	}
 }
