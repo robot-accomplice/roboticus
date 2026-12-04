@@ -128,7 +128,7 @@ func (mm *Manager) routeFinding(ctx context.Context, pad ArchivedScratchpad, f D
 	}
 	// A pad entry written in a turn that read outside-author text is tagged (KOP-311). What the
 	// distiller found in it is held for the operator, not written.
-	untrustedSource := untrustedSourceFromTags(pad.Tags)
+	untrustedSource := UntrustedSourceFromTags(pad.Tags)
 	switch strings.ToLower(strings.TrimSpace(f.Kind)) {
 	case DistillFact:
 		if untrustedSource != "" {

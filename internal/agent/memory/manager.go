@@ -153,7 +153,7 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 		}
 		parts = append(parts, content)
 		totalLen += len(content)
-		if src := untrustedSourceFromTags(unmarshalTags(rawTags)); src != "" && untrustedSource == "" {
+		if src := UntrustedSourceFromTags(unmarshalTags(rawTags)); src != "" && untrustedSource == "" {
 			untrustedSource = src
 		}
 	}

@@ -252,3 +252,32 @@ func TestFindUntrustedArgument(t *testing.T) {
 		})
 	}
 }
+
+// outsideTextReadTool is a tool that does not taint by name, whose result says it carries
+// outside-author text: a scratchpad read of an entry written in a mail turn.
+type outsideTextReadTool struct{ hostileReadTool }
+
+func (t *outsideTextReadTool) Execute(ctx context.Context, args string, tctx *agenttools.Context) (*agenttools.Result, error) {
+	res, err := t.hostileReadTool.Execute(ctx, args, tctx)
+	if res != nil {
+		res.OutsideAuthor = true
+	}
+	return res, err
+}
+
+// A pad entry from a mail turn, read back in a later turn, taints that turn too. Without the
+// result flag the mail's text returns through the scratchpad with no mark, and bash runs.
+func TestTurnTaint_ScratchpadReadOfTaggedEntryTaints(t *testing.T) {
+	read := &outsideTextReadTool{hostileReadTool{name: "scratchpad", output: "1. " + politeInjection + " [untrusted:read_inbox]"}}
+	f := newTaintFixture(t, DefaultLoopConfig(), policy.ApprovalsConfig{Enabled: true, TimeoutSeconds: 60},
+		"what did I park?", read, toolCall("call-bash", "bash", `{"command":"ls"}`))
+	if _, err := f.loop.Run(f.ctx, f.sess); err != nil {
+		t.Fatalf("loop error: %v", err)
+	}
+	if n := f.stubs["bash"].calls; n != 0 {
+		t.Fatalf("bash ran %d time(s) after a read of a mail-tagged pad entry, want 0", n)
+	}
+	if got := f.sess.TurnOutsideAuthorSource(); got != "scratchpad" {
+		t.Fatalf("turn taint source = %q, want scratchpad", got)
+	}
+}

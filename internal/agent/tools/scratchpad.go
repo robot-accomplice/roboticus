@@ -119,7 +119,7 @@ func (t *ScratchpadTool) Execute(ctx context.Context, argsJSON string, tctx *Con
 		for i, p := range pads {
 			fmt.Fprintf(&b, "%d. %s%s\n", i+1, p.Content, renderTagSuffix(p.Tags))
 		}
-		return &Result{Output: strings.TrimRight(b.String(), "\n")}, nil
+		return &Result{Output: strings.TrimRight(b.String(), "\n"), OutsideAuthor: padsCarryOutsideText(pads)}, nil
 
 	default:
 		return &Result{Output: "scratchpad: action must be 'write' or 'read'"}, nil

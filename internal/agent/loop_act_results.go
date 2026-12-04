@@ -167,7 +167,7 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	} else {
 		session.AddToolResultWithMetadata(tc.ID, execToolName, modelOutput, result.Metadata, false)
 	}
-	if agenttools.TaintsTurn(execToolName) {
+	if agenttools.TaintsTurn(execToolName) || result.OutsideAuthor {
 		session.MarkOutsideAuthor(tc.ID)
 	}
 	// The SUCCESS path reclaims superseded reads too. It did not until 2026-08-10, which is why the

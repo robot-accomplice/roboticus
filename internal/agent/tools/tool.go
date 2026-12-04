@@ -199,6 +199,11 @@ type Result struct {
 	// tools leave this nil and are unaffected.
 	ContentParts []llm.ContentPart
 
+	// OutsideAuthor says that this output carries text an outside author wrote, although the
+	// tool itself is not one that taints (TaintsTurn). A scratchpad read of an entry written in a
+	// tainted turn sets it, so the text does not return in a later turn without the mark (KOP-311).
+	OutsideAuthor bool
+
 	// Outcome is the tool's OWN report of what happened, for machinery that must not guess.
 	//
 	// Without it, the only structured channel is the (Result, error) pair -- and that pair is

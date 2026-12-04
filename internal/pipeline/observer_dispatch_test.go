@@ -32,7 +32,7 @@ func TestObserverDispatch_SendsToObservers(t *testing.T) {
 	sess.AddUserMessage("test message")
 
 	// Dispatch to observers.
-	pipe.postTurn().DispatchToObservers(ctx, "obs-sess", "turn-1", "user says hello", "bot says hi")
+	pipe.postTurn().DispatchToObservers(ctx, "obs-sess", "turn-1", "user says hello", "bot says hi", "")
 
 	// Verify episodic memory was created with owner_id = observer.
 	var count int
@@ -65,7 +65,7 @@ func TestObserverDispatch_NoObservers(t *testing.T) {
 	// With no observers registered, nothing may be written. The failure worth catching is the
 	// opposite of a panic: an unattributed observation row, owned by nobody, that later recall
 	// surfaces as an observer's finding.
-	pipe.postTurn().DispatchToObservers(context.Background(), "no-sess", "t-1", "hello", "world")
+	pipe.postTurn().DispatchToObservers(context.Background(), "no-sess", "t-1", "hello", "world", "")
 	if n := episodicObservationCount(t, store); n != 0 {
 		t.Errorf("dispatch with NO observers wrote %d observation row(s), want 0", n)
 	}
@@ -76,7 +76,7 @@ func TestObserverDispatch_NoObservers(t *testing.T) {
 		`INSERT INTO sub_agents (id, name, role, enabled) VALUES ('obs-1', 'watcher', 'observer', 1)`); err != nil {
 		t.Fatalf("seed observer: %v", err)
 	}
-	pipe.postTurn().DispatchToObservers(context.Background(), "sess", "t-2", "hello", "world")
+	pipe.postTurn().DispatchToObservers(context.Background(), "sess", "t-2", "hello", "world", "")
 	if n := episodicObservationCount(t, store); n != 1 {
 		t.Errorf("dispatch with ONE observer wrote %d observation row(s), want 1: observers receive nothing, so the no-observer check above proves nothing", n)
 	}

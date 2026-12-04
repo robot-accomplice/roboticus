@@ -79,6 +79,10 @@ type distillationTallies struct {
 // the enriched structured fields, and promotes recurring patterns into
 // semantic_memory. The phase is idempotent: semantic_memory uses UPSERT on
 // (category, key) so re-running never duplicates.
+//
+// An episode from a turn that read outside-author text is skipped (KOP-311). A distilled pattern
+// counts several episodes, so it cannot be held for review as one candidate the way a
+// consolidation group is. The clean episodes still count.
 func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, store *db.Store) int {
 	if store == nil {
 		return 0
@@ -88,6 +92,7 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 		`SELECT content, COALESCE(content_json, '') FROM episodic_memory
 		  WHERE classification = 'episode_summary'
 		    AND memory_state = 'active'
+		    AND id NOT IN (SELECT episodic_id FROM episodic_untrusted_source)
 		  ORDER BY created_at DESC
 		  LIMIT 200`)
 	if err != nil {
