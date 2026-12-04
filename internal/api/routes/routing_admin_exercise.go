@@ -286,8 +286,8 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, preset pipelin
 		IntentFilter: params.IntentFilter,
 		PromptFilter: params.PromptRow,
 		Iterations:   params.Iterations,
-		SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName, preset),
-		SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName, preset),
+		SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName, preset, nil),
+		SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName, preset, nil),
 		OnPromptHeader: func(total int) {
 			promptsTotal = total
 			if onProgress != nil {

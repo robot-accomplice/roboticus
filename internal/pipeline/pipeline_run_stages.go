@@ -72,6 +72,16 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, fmt.Sprintf("message exceeds %d bytes", core.MaxUserMessageBytes))
 	}
+	if pc.input.Workspace != "" {
+		ws, err := resolveTurnWorkspace(p.roots.Workspace, pc.input.Workspace)
+		if err != nil {
+			pc.tr.EndSpan("error")
+			return core.WrapError(core.ErrConfig, "invalid turn workspace", err)
+		}
+		pc.input.Workspace = ws
+		// Recorded so a row's grade can be traced to the directory its tools acted in.
+		pc.tr.Annotate("turn_workspace", ws)
+	}
 	pc.tr.Annotate("content_len", len(pc.input.Content))
 	if len(pc.input.ContentParts) > 0 {
 		pc.tr.Annotate("content_part_count", len(pc.input.ContentParts))

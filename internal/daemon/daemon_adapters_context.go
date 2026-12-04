@@ -194,6 +194,11 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 // the tail as its own post-catalog message so msg[0] stays byte-stable for prefix caching.
 func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *session.Session, promptCfg agent.PromptConfig, selectedDefs []llm.ToolDef, selectedSet bool) (cfgOut agent.PromptConfig, promptProfileOut, systemPromptOut, dynamicTailOut string) {
 	cfg, promptProfile := applyPromptProfileForSession(ctx, store, sess, promptCfg)
+	// The model is told the workspace its tools act in. A turn may narrow it
+	// (pipeline.Input.Workspace), so the session, not the boot config, is the authority.
+	if ws := strings.TrimSpace(sess.Workspace); ws != "" {
+		cfg.Workspace = ws
+	}
 	// Keep the prompt-layer roster aligned with the structured tool surface
 	// sent in llm.Request.Tools. Pre-v1.0.6 this block kept the daemon boot's
 	// full registry roster in PromptConfig while the request carried a pruned
