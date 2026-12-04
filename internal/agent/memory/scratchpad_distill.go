@@ -69,6 +69,8 @@ const (
 	destSemanticMemory   = "semantic_memory"
 	destProceduralMemory = "procedural_memory"
 	destNone             = "none"
+	// destReviewQueue: held for the operator because the pad entry was tagged untrusted (KOP-311).
+	destReviewQueue = "memory_review_queue"
 )
 
 // DistillArchivedScratchpad extracts durable value from one archived pad and routes it. It returns
@@ -124,8 +126,16 @@ func (mm *Manager) routeFinding(ctx context.Context, pad ArchivedScratchpad, f D
 	if key == "" || value == "" {
 		return false, destNone, "finding has no key or no value"
 	}
+	// A pad entry written in a turn that read outside-author text is tagged (KOP-311). What the
+	// distiller found in it is held for the operator, not written.
+	untrustedSource := untrustedSourceFromTags(pad.Tags)
 	switch strings.ToLower(strings.TrimSpace(f.Kind)) {
 	case DistillFact:
+		if untrustedSource != "" {
+			mm.holdForReview(ctx, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginDistillation,
+				Category: "scratchpad_distilled", Key: key, Value: value, Provenance: ProvenanceDistilled, UntrustedSource: untrustedSource})
+			return true, destReviewQueue, ""
+		}
 		// DISTILLED provenance, carried on the row rather than encoded in the category string. The
 		// category said "scratchpad_distilled" and recall never rendered it, so the marker existed
 		// and reached nobody -- and procedural_memory below carried no marker at all (KOP-109 (#343)).
@@ -133,6 +143,11 @@ func (mm *Manager) routeFinding(ctx context.Context, pad ArchivedScratchpad, f D
 		return true, destSemanticMemory, ""
 
 	case DistillLesson:
+		if untrustedSource != "" {
+			mm.holdForReview(ctx, ReviewCandidate{Layer: ReviewLayerProcedural, Origin: ReviewOriginDistillation,
+				Key: key, Value: value, Provenance: ProvenanceDistilled, UntrustedSource: untrustedSource})
+			return true, destReviewQueue, ""
+		}
 		// Through the NAMED sink, which scrubs at the write. The inline INSERT this replaces put
 		// model-derived content into a model-readable table unredacted, while the fact branch above
 		// was protected only because storeSemanticMemory happened to be a sink the gate watches.

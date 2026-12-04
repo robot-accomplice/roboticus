@@ -146,6 +146,12 @@ var retentionClassification = map[string]retentionClass{
 	// Retirement disables a subagent; this row is the only record of why it went dark.
 	"subagent_retirements": {retentionUserDecided, "which subagent retirement disabled, the last use the decision saw, why, and who asked; accountability trail, user-set lifetime"},
 
+	// KOP-311. A held candidate is the operator's decision on what enters permanent memory, so the
+	// queue keeps the authority-audit window. A pending row pruned by age was never approved, so
+	// pruning it writes nothing to memory. The episodic mark lives and dies with its row.
+	"memory_review_queue":       {retentionUserDecided, "memory candidates made from outside-author text, held for the operator's approve or reject; the decided rows are the trail of what the operator let into permanent memory"},
+	"episodic_untrusted_source": {retentionStaticExempt, "the outside-author mark on an episodic row; lives and dies with its episodic row (delete trigger), no independent age policy"},
+
 	// --- static / domain-bounded / derived (no independent age-retention) ---
 	"working_memory":              {retentionStaticExempt, "agency executive state; lifecycle owned per entry_type, not by age or recall: executive-state rows by agency-churn repair, scratchpad rows by the mechanic scratchpad-drift domain (TierAutoApply, archives orphaned and stranded pads on the maintenance heartbeat). Session-orphan cleanup deliberately does NOT cascade here -- an orphaned row is kept for forensics -- so the drift domain is what bounds the scratchpad half"},
 	"embeddings":                  {retentionStaticExempt, "derived embedding vectors; pruned with their source row, no independent age policy"},

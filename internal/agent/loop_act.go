@@ -133,6 +133,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		// approval gate actually cleared this call, so a consent-gated tool (camera_capture) submits
 		// granted consent only when a human granted it, never a hardcoded grant.
 		tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName, execArgs)
+		tctx.UntrustedSource = session.TurnOutsideAuthorSource()
 
 		call := &parallelCall{tc: tc, toolName: execToolName, args: execArgs, tool: tool, tctx: tctx, callKey: callKey, fingerprint: replayFingerprint, norm: normFactory}
 		if batch.canJoin(tool) {

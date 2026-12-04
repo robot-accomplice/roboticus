@@ -115,6 +115,10 @@ type Context struct {
 	// granted consent only when a human really granted it, so camera.require_consent is a live gate
 	// in every configuration rather than dead code the tool always satisfies by hardcoding granted.
 	ConsentConfirmed bool
+	// UntrustedSource names the tool whose outside-author text entered this turn, or "" when none
+	// did (KOP-311). The scratchpad tool tags an entry with it, so distillation holds what the
+	// entry may have copied from that text for review.
+	UntrustedSource string
 
 	// Authority is the turn's resolved authority (the session's security claim, after any
 	// injection-caution downgrade). A tool that persists work to run LATER, such as the cron

@@ -212,3 +212,30 @@ func (s *Session) OrderToolResults(callOrder []string) {
 		s.messages[slot] = results[i]
 	}
 }
+
+// MarkOutsideAuthor marks the tool result for callID as text that an outside author wrote
+// (KOP-311). See llm.Message.OutsideAuthor.
+func (s *Session) MarkOutsideAuthor(callID string) {
+	for i := len(s.messages) - 1; i >= 0; i-- {
+		if s.messages[i].Role == "tool" && s.messages[i].ToolCallID == callID {
+			s.messages[i].OutsideAuthor = true
+			return
+		}
+	}
+}
+
+// TurnOutsideAuthorSource names the tool of the latest outside-author result in the current turn,
+// or "" when the turn read none. The turn starts at the last user message: the session is rebuilt
+// for each turn, and only the turn input adds a user message.
+func (s *Session) TurnOutsideAuthorSource() string {
+	msgs := s.messages
+	for i := len(msgs) - 1; i >= 0; i-- {
+		switch {
+		case msgs[i].Role == "user":
+			return ""
+		case msgs[i].Role == "tool" && msgs[i].OutsideAuthor:
+			return msgs[i].Name
+		}
+	}
+	return ""
+}

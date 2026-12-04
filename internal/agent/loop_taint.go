@@ -38,8 +38,9 @@ type untrustedText struct {
 // own text for the turn.
 //
 // The turn starts at the last user message. The session is rebuilt for each turn, and only the
-// turn input adds a user message; reminders inside the turn are system messages. A failed tool
-// result is left out: it carries the framework's error, not the author's text.
+// turn input adds a user message; reminders inside the turn are system messages. Only a result
+// the loop marked OutsideAuthor counts. The loop marks successful results only: a failed or
+// refused result carries the framework's text, not the author's.
 func turnUntrustedText(session *Session) (untrusted []untrustedText, operatorLower string) {
 	if session == nil {
 		return nil, ""
@@ -50,7 +51,7 @@ func turnUntrustedText(session *Session) (untrusted []untrustedText, operatorLow
 		if m.Role == "user" {
 			return untrusted, normalizeForMatch(m.Content)
 		}
-		if m.Role == "tool" && !m.ToolFailed && agenttools.TaintsTurn(m.Name) && strings.TrimSpace(m.Content) != "" {
+		if m.Role == "tool" && m.OutsideAuthor && strings.TrimSpace(m.Content) != "" {
 			untrusted = append(untrusted, untrustedText{tool: m.Name, lower: normalizeForMatch(m.Content)})
 		}
 	}

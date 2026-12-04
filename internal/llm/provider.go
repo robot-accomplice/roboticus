@@ -131,6 +131,11 @@ type Message struct {
 	// denial is distinguishable from a tool that broke without reading the output text. Not sent
 	// to the provider, and not serialized: the only reader is the current turn's message list.
 	ToolStatus string `json:"-"`
+	// OutsideAuthor marks a successful tool result that an outside author wrote: mail, calendar,
+	// web, Slack or MCP text (KOP-311). The agent loop sets it from tools.TaintsTurn when it adds
+	// the result. The turn-taint gate and memory ingestion read this one fact, so they cannot
+	// disagree about which text was untrusted. Not sent and not serialized, like ToolFailed.
+	OutsideAuthor bool `json:"-"`
 }
 
 // ToolCall represents a tool invocation requested by the model.

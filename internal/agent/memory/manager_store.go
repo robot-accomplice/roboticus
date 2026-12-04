@@ -20,6 +20,12 @@ import (
 // without its index row is invisible to retrieval. The embedding is a network
 // call, so it runs after the commit; a miss there is backfilled later.
 func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classification, content string, importance int) {
+	mm.storeEpisodicMemoryMarked(ctx, classification, content, importance, "")
+}
+
+// storeEpisodicMemoryMarked writes an episodic row and, when untrustedSource is set, marks it as
+// made from outside-author text in the same transaction (KOP-311). Consolidation reads the mark.
+func (mm *Manager) storeEpisodicMemoryMarked(ctx context.Context, classification, content string, importance int, untrustedSource string) {
 	entryID := db.NewID()
 	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
@@ -28,6 +34,11 @@ func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classi
 			entryID, classification, content, importance,
 		); err != nil {
 			return err
+		}
+		if untrustedSource != "" {
+			if err := markEpisodicUntrusted(ctx, tx, entryID, untrustedSource); err != nil {
+				return err
+			}
 		}
 		return autoIndex(ctx, tx, "episodic_memory", entryID, content)
 	}); err != nil {
@@ -51,6 +62,14 @@ func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classi
 // from, so a new write path into permanent, cross-session memory cannot inherit "asserted" by
 // forgetting a field (KOP-109 (#343)).
 func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string, provenance Provenance) {
+	if err := mm.writeSemanticMemory(ctx, category, key, value, provenance); err != nil {
+		log.Warn().Err(err).Msg("failed to store semantic memory")
+	}
+}
+
+// writeSemanticMemory is storeSemanticMemory with the error returned, for a caller that must know
+// the write landed: an operator approval from the review queue (KOP-311) is recorded only after it.
+func (mm *Manager) writeSemanticMemory(ctx context.Context, category, key, value string, provenance Provenance) error {
 	// Semantic memory is PERMANENT and is surfaced into future sessions indefinitely, which makes it
 	// the worst place for a credential to land. Callers hand it session content, turn summaries and
 	// distilled pad bodies -- all of which can carry a token the agent read off a page -- so the
@@ -100,10 +119,10 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 		}
 		return storeKnowledgeFacts(ctx, tx, "semantic_memory", actualID, key, value)
 	}); err != nil {
-		log.Warn().Err(err).Msg("failed to store semantic memory")
-		return
+		return err
 	}
 	mm.embedAndStore(ctx, "semantic_memory", actualID, key+": "+value)
+	return nil
 }
 
 // MarkSemanticStale marks semantic entries as stale by category and key prefix.

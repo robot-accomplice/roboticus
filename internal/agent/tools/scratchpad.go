@@ -92,7 +92,13 @@ func (t *ScratchpadTool) Execute(ctx context.Context, argsJSON string, tctx *Con
 		if strings.TrimSpace(args.Content) == "" {
 			return &Result{Output: "scratchpad write needs content"}, nil
 		}
-		if _, err := mm.WriteScratchpad(ctx, tctx.SessionID, taskID, args.Content, args.Tags); err != nil {
+		tags := args.Tags
+		if tctx.UntrustedSource != "" {
+			// The turn read outside-author text, so this entry may copy it. Distillation holds what
+			// it finds in a tagged entry for the operator (KOP-311).
+			tags = append(append([]string(nil), tags...), memory.UntrustedTag(tctx.UntrustedSource))
+		}
+		if _, err := mm.WriteScratchpad(ctx, tctx.SessionID, taskID, args.Content, tags); err != nil {
 			return &Result{Output: "scratchpad write failed: " + err.Error()}, nil
 		}
 		return &Result{Output: fmt.Sprintf("Parked on the scratchpad%s. Read it back with action 'read'.",

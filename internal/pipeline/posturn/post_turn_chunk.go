@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/session"
 )
 
@@ -99,6 +100,11 @@ func extractErrorModesFromSession(session *session.Session, steps []string) []st
 		}
 		for _, tc := range msg.ToolCalls {
 			if _, ok := stepSet[tc.Function.Name]; !ok {
+				continue
+			}
+			// An outside tool's error line is text its server wrote (KOP-311). A workflow is
+			// recalled into later sessions, so that line stays out; the step name stays in.
+			if agenttools.TaintsTurn(tc.Function.Name) {
 				continue
 			}
 			if i+1 >= len(msgs) || msgs[i+1].Role != "tool" {

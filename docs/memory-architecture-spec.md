@@ -725,7 +725,32 @@ kopos memory semantic --session <category>
 kopos memory search --query "example"
 kopos memory consolidate
 kopos memory reindex
+kopos memory review [--all]
+kopos memory review approve <id>
+kopos memory review reject <id> --reason "<text>"
 ```
+
+### 6.4 Candidates Held for Review (KOP-311)
+
+Semantic and procedural memory are recalled into every later session. Mail, calendar, web pages,
+Slack reads and MCP results can carry an instruction. So a candidate made from that text does not
+go to those stores. It goes to `memory_review_queue` with status `pending`, and recall never reads
+that table.
+
+1. The agent loop marks each successful tool result that an outside author wrote
+   (`llm.Message.OutsideAuthor`, from `tools.TaintsTurn`).
+2. Turn ingestion marks the episodic rows made from those results
+   (`episodic_untrusted_source`) and tags the turn summary `untrusted:<tool>`.
+   The scratchpad tool adds the same tag to an entry written in such a turn.
+3. These paths hold their candidate instead of writing it:
+   - a reasoning reply in a marked turn (`turn_knowledge`);
+   - a session summary built from a tagged entry (`session_summary`);
+   - a consolidation group with a marked member (`consolidation`);
+   - a finding distilled from a tagged scratchpad entry (`distillation`).
+4. Workflow promotion keeps the step names and leaves out the error line of an outside tool.
+
+`kopos memory review approve` writes the candidate to the store it was held from. `reject` keeps
+it out. Both record who decided and when. The queue keeps the authority-audit retention window.
 
 ---
 
