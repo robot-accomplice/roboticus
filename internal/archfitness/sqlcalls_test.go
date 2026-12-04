@@ -146,7 +146,7 @@ var knownRawSQL = map[string]int{
 	"internal/pipeline/pipeline_stages_session.go":            4,
 	"internal/pipeline/pipeline_stages_synthesis.go":          1,
 	"internal/pipeline/pipeline_utils.go":                     2,
-	"internal/pipeline/posturn/post_turn.go":                  5,
+	"internal/pipeline/posturn/post_turn.go":                  4,
 	"internal/pipeline/posturn/post_turn_reflection.go":       5,
 	"internal/pipeline/turn_finalize.go":                      1,
 	"internal/pipeline/turndiag/turn_diagnostics_db.go":       8,

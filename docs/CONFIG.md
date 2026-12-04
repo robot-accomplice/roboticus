@@ -314,8 +314,9 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `trusted_authority` | string | `"Operator"` | External \| Peer \| SelfGenerated \| Operator | Authority granted via trusted-sender grant. (healed + validated) | `config_types.go:392` |
 | `api_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to API/dashboard actors. (healed + validated) | `config_types.go:394` |
 | `script_fs_confinement` | bool | `false` | n/a | Confine scripts to workspace directory | `config_types.go:395` |
-| `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:399` |
-| `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:406` |
+| `untrusted_taint` | bool | `true` | n/a | Limits a turn after text that an outside author wrote enters it: mail, calendar, web pages, Slack reads and MCP results (KOP-311). A tainted turn cannot run a RiskDangerous tool, and an outward tool whose argument came from that text needs approval. Default true. false turns the gate off for this agent, and boot logs a warning. | `config_types.go:400` |
+| `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:404` |
+| `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:411` |
 | `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:675` |
 | `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:677` |
 | `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:679` |
@@ -518,13 +519,13 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:638` |
 | `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:640` |
 
-## `[revenue]`: RevenueConfig (`config_types.go:418`)
+## `[revenue]`: RevenueConfig (`config_types.go:423`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables revenue settlement. (gates below) | `config_types.go:420` |
-| `tax_rate` | float64 | `0` | n/a | Revenue tax rate. (with `enabled`) | `config_types.go:422` |
-| `destination_wallet` | string | `unset` | n/a | Settlement wallet. | `config_types.go:424` |
+| `enabled` | bool | `false` | n/a | Enables revenue settlement. (gates below) | `config_types.go:425` |
+| `tax_rate` | float64 | `0` | n/a | Revenue tax rate. (with `enabled`) | `config_types.go:427` |
+| `destination_wallet` | string | `unset` | n/a | Settlement wallet. | `config_types.go:429` |
 
 ## `[heartbeat]`: HeartbeatConfig (`config_subsystems.go:163`)
 
@@ -538,47 +539,47 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `session_interval_seconds` | int | `60` | n/a | Session loop cadence. | `config_subsystems.go:175` |
 | `discovery_interval_seconds` | int | `300` | n/a | Discovery loop cadence. | `config_subsystems.go:177` |
 
-## `[circuit_breaker]`: CircuitBreakerConfig (`config_types.go:428`)
+## `[circuit_breaker]`: CircuitBreakerConfig (`config_types.go:433`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `threshold` | int | `3` | n/a | How many consecutive provider failures trip the breaker open. | `config_types.go:430` |
-| `window_seconds` | int | `60` | n/a | Rolling window over which failures are counted toward the threshold. | `config_types.go:432` |
-| `cooldown_seconds` | int | `60` | n/a | Initial wait before an open breaker retries the provider. | `config_types.go:434` |
-| `max_cooldown_seconds` | int | `900` | n/a | Caps the backoff so a breaker cannot wait indefinitely before re-probing. | `config_types.go:436` |
+| `threshold` | int | `3` | n/a | How many consecutive provider failures trip the breaker open. | `config_types.go:435` |
+| `window_seconds` | int | `60` | n/a | Rolling window over which failures are counted toward the threshold. | `config_types.go:437` |
+| `cooldown_seconds` | int | `60` | n/a | Initial wait before an open breaker retries the provider. | `config_types.go:439` |
+| `max_cooldown_seconds` | int | `900` | n/a | Caps the backoff so a breaker cannot wait indefinitely before re-probing. | `config_types.go:441` |
 
-## `[self_funding]`: SelfFundingConfig (`config_types.go:450`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `tax.enabled` | bool | `false` | n/a | Turns on the self-funding tax that diverts a share of revenue. | `config_types.go:442` |
-| `tax.rate` | float64 | `0` | n/a | Fraction of revenue diverted to the destination wallet (with enabled). | `config_types.go:444` |
-| `tax.destination_wallet` | string | `unset` | n/a | Receives the diverted share (with enabled). | `config_types.go:446` |
-
-## `[yield]`: YieldConfig (`config_types.go:455`)
+## `[self_funding]`: SelfFundingConfig (`config_types.go:455`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables DeFi yield. | `config_types.go:457` |
-| `protocol` | string | `"aave"` | aave | Yield protocol. | `config_types.go:459` |
-| `chain` | string | `"base"` | base | Yield chain. | `config_types.go:461` |
-| `min_deposit` | float64 | `50` | n/a | Min deposit. | `config_types.go:463` |
-| `withdrawal_threshold` | float64 | `30` | n/a | Withdrawal threshold. | `config_types.go:465` |
-| `chain_rpc_url` | string | `unset` | n/a | Yield chain RPC. | `config_types.go:467` |
-| `pool_address` | string | `unset` | n/a | Aave pool address. | `config_types.go:469` |
-| `usdc_address` | string | `unset` | n/a | USDC contract. | `config_types.go:471` |
-| `atoken_address` | string | `unset` | n/a | AToken contract. | `config_types.go:473` |
+| `tax.enabled` | bool | `false` | n/a | Turns on the self-funding tax that diverts a share of revenue. | `config_types.go:447` |
+| `tax.rate` | float64 | `0` | n/a | Fraction of revenue diverted to the destination wallet (with enabled). | `config_types.go:449` |
+| `tax.destination_wallet` | string | `unset` | n/a | Receives the diverted share (with enabled). | `config_types.go:451` |
 
-## `[a2a]`: A2AConfig (`config_types.go:477`)
+## `[yield]`: YieldConfig (`config_types.go:460`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:479` |
-| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:481` |
-| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:483` |
-| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:485` |
-| `require_on_chain_identity` | bool | `true` | n/a | Requires on-chain identity. | `config_types.go:487` |
-| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:489` |
+| `enabled` | bool | `false` | n/a | Enables DeFi yield. | `config_types.go:462` |
+| `protocol` | string | `"aave"` | aave | Yield protocol. | `config_types.go:464` |
+| `chain` | string | `"base"` | base | Yield chain. | `config_types.go:466` |
+| `min_deposit` | float64 | `50` | n/a | Min deposit. | `config_types.go:468` |
+| `withdrawal_threshold` | float64 | `30` | n/a | Withdrawal threshold. | `config_types.go:470` |
+| `chain_rpc_url` | string | `unset` | n/a | Yield chain RPC. | `config_types.go:472` |
+| `pool_address` | string | `unset` | n/a | Aave pool address. | `config_types.go:474` |
+| `usdc_address` | string | `unset` | n/a | USDC contract. | `config_types.go:476` |
+| `atoken_address` | string | `unset` | n/a | AToken contract. | `config_types.go:478` |
+
+## `[a2a]`: A2AConfig (`config_types.go:482`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:484` |
+| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:486` |
+| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:488` |
+| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:490` |
+| `require_on_chain_identity` | bool | `true` | n/a | Requires on-chain identity. | `config_types.go:492` |
+| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:494` |
 
 ## `[context]`: ContextConfig (`config_subsystems.go:376`)
 

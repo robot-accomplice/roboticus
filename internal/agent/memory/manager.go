@@ -133,7 +133,7 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	}
 
 	rows, err := mm.store.QueryContext(ctx,
-		`SELECT content FROM working_memory WHERE session_id = ?
+		`SELECT content, COALESCE(tags, '') FROM working_memory WHERE session_id = ?
 		 ORDER BY importance DESC, created_at DESC LIMIT 5`, sessionID)
 	if err != nil {
 		return
@@ -141,10 +141,11 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	defer func() { _ = rows.Close() }()
 
 	var parts []string
+	untrustedSource := ""
 	totalLen := 0
 	for rows.Next() {
-		var content string
-		if rows.Scan(&content) != nil {
+		var content, rawTags string
+		if rows.Scan(&content, &rawTags) != nil {
 			continue
 		}
 		if totalLen+len(content) > 500 {
@@ -152,6 +153,9 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 		}
 		parts = append(parts, content)
 		totalLen += len(content)
+		if src := UntrustedSourceFromTags(unmarshalTags(rawTags)); src != "" && untrustedSource == "" {
+			untrustedSource = src
+		}
 	}
 	if len(parts) == 0 {
 		return
@@ -160,6 +164,13 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	summary := strings.Join(parts, "; ")
 	// Observed, not asserted: a session summary is the agent's record of a turn it conducted, and
 	// that turn may have handled untrusted material.
+	if untrustedSource != "" {
+		// A summarized entry came from a turn that read outside-author text (KOP-311).
+		mm.holdForReview(ctx, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginSessionSummary,
+			Category: "session_summary", Key: sessionID, Value: summary, Provenance: ProvenanceObserved,
+			UntrustedSource: untrustedSource})
+		return
+	}
 	mm.storeSemanticMemory(ctx, "session_summary", sessionID, summary, ProvenanceObserved)
 }
 
@@ -213,6 +224,12 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 
 	last := messages[len(messages)-1]
 	turnType := classifyTurn(messages)
+	// The outside-author source of this turn, or "" (KOP-311). The agent loop marked each result.
+	taintSource := session.TurnOutsideAuthorSource()
+	var turnTags []string
+	if taintSource != "" {
+		turnTags = []string{UntrustedTag(taintSource)}
+	}
 
 	// Embedding-based classification upgrade: if keyword-based classification
 	// returned a non-ToolUse type and an embed client is available, try
@@ -238,7 +255,7 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 			log.Debug().Msg("skipping low-value turn summary (greeting/ack/self-status) in memory ingestion")
 		} else {
 			summary := safeUTF8Truncate(last.Content, 200)
-			mm.storeWorkingMemoryWithImportance(ctx, session.ID, "turn_summary", summary, 3)
+			mm.storeWorkingMemoryTagged(ctx, session.ID, "turn_summary", summary, 3, turnTags)
 		}
 	}
 
@@ -262,7 +279,11 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 				}
 				// Dedup check: don't store if identical episodic content exists.
 				if !mm.episodicContentExists(ctx, event) {
-					mm.storeEpisodicMemoryWithImportance(ctx, "tool_event", event, 7)
+					source := ""
+					if m.OutsideAuthor {
+						source = m.Name
+					}
+					mm.storeEpisodicMemoryMarked(ctx, "tool_event", event, 7, source)
 				}
 			}
 		}
@@ -281,7 +302,7 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	if turnType == TurnFinancial && contentIsFinancial(last.Content) {
 		content := safeUTF8Truncate(last.Content, 300)
 		if !mm.episodicContentExists(ctx, content) {
-			mm.storeEpisodicMemoryWithImportance(ctx, "financial_event", content, 8)
+			mm.storeEpisodicMemoryMarked(ctx, "financial_event", content, 8, taintSource)
 		}
 	}
 
@@ -289,7 +310,14 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	if (turnType == TurnReasoning || turnType == TurnCreative) && len(last.Content) >= 100 {
 		key := semanticKey(last.Content)
 		// Session message content: observed by the agent during a turn, not asserted by anyone.
-		mm.storeSemanticMemory(ctx, "knowledge", key, safeUTF8Truncate(last.Content, 500), ProvenanceObserved)
+		value := safeUTF8Truncate(last.Content, 500)
+		if taintSource != "" {
+			// The reply may carry what the turn read from an outside author (KOP-311).
+			mm.holdForReview(ctx, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginTurnKnowledge,
+				Category: "knowledge", Key: key, Value: value, Provenance: ProvenanceObserved, UntrustedSource: taintSource})
+		} else {
+			mm.storeSemanticMemory(ctx, "knowledge", key, value, ProvenanceObserved)
+		}
 	}
 
 	// Procedural: tool success/failure tracking.
@@ -339,12 +367,13 @@ func safeUTF8Truncate(s string, maxBytes int) string {
 	return textutil.TruncateBytes(s, maxBytes)
 }
 
-// storeWorkingMemoryWithImportance writes to working_memory with explicit importance.
-func (mm *Manager) storeWorkingMemoryWithImportance(ctx context.Context, sessionID, entryType, content string, importance int) {
+// storeWorkingMemoryTagged writes to working_memory with explicit importance and tags. Tags are the
+// marking primitive working memory shares with the scratchpad (KOP-311).
+func (mm *Manager) storeWorkingMemoryTagged(ctx context.Context, sessionID, entryType, content string, importance int, tags []string) {
 	_, err := mm.store.ExecContext(ctx,
-		`INSERT INTO working_memory (id, session_id, entry_type, content, importance)
-		 VALUES (?, ?, ?, ?, ?)`,
-		db.NewID(), sessionID, entryType, content, importance,
+		`INSERT INTO working_memory (id, session_id, entry_type, content, importance, tags)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		db.NewID(), sessionID, entryType, content, importance, marshalTags(tags),
 	)
 	if err != nil {
 		log.Warn().Err(err).Msg("failed to store working memory")
@@ -352,4 +381,3 @@ func (mm *Manager) storeWorkingMemoryWithImportance(ctx context.Context, session
 }
 
 // storeEpisodicMemory writes to the episodic_memory table with default importance.
-// storeEpisodicMemoryWithImportance writes with explicit importance (Rust parity).

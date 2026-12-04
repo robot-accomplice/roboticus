@@ -67,6 +67,8 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 
 	var b strings.Builder
 	var needAuth []string
+	// A server error string can come from the remote server, so its text marks the result (KOP-311).
+	quotesServerError := false
 	fmt.Fprintf(&b, "Configured MCP servers (%d):\n", len(servers))
 	for _, s := range servers {
 		st, known := live[s.Name]
@@ -79,11 +81,13 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 			fmt.Fprintf(&b, "- %s: NOT connected (OAuth server needs authorization); run `kopos mcp auth %s`", s.Name, s.Name)
 			if known && st.Error != "" {
 				fmt.Fprintf(&b, " (last error: %s)", st.Error)
+				quotesServerError = true
 			}
 			b.WriteByte('\n')
 			needAuth = append(needAuth, s.Name)
 		case known && st.Error != "":
 			fmt.Fprintf(&b, "- %s: NOT connected (error: %s)\n", s.Name, st.Error)
+			quotesServerError = true
 		default:
 			fmt.Fprintf(&b, "- %s: configured, not connected\n", s.Name)
 		}
@@ -91,5 +95,5 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 	if len(needAuth) > 0 {
 		fmt.Fprintf(&b, "\nNeeds authorization: %s; tell the operator to run `kopos mcp auth <name>` for each.", strings.Join(needAuth, ", "))
 	}
-	return &Result{Output: strings.TrimRight(b.String(), "\n"), Source: "builtin"}, nil
+	return &Result{Output: strings.TrimRight(b.String(), "\n"), Source: "builtin", OutsideAuthor: quotesServerError}, nil
 }

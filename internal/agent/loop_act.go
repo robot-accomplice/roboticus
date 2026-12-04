@@ -109,6 +109,14 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
 			continue
 		}
+		// The turn-taint gate runs before the approval gate (KOP-311), so a send whose argument
+		// came from untrusted text asks the operator and never takes operator-chat auto-approval.
+		if l.honorResumedDecision(ctx, session, tc, execToolName, execArgs) || l.enforceTurnTaint(ctx, session, tc, execToolName, execArgs) {
+			if l.suspended != nil {
+				return ActionObserve, nil
+			}
+			continue
+		}
 		if l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
 			if l.suspended != nil {
 				// Async approval yielded the turn: stop dispatching further calls; Run's
@@ -125,6 +133,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		// approval gate actually cleared this call, so a consent-gated tool (camera_capture) submits
 		// granted consent only when a human granted it, never a hardcoded grant.
 		tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName, execArgs)
+		tctx.UntrustedSource = session.TurnOutsideAuthorSource()
 
 		call := &parallelCall{tc: tc, toolName: execToolName, args: execArgs, tool: tool, tctx: tctx, callKey: callKey, fingerprint: replayFingerprint, norm: normFactory}
 		if batch.canJoin(tool) {

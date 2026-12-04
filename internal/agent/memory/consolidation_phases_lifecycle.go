@@ -53,6 +53,12 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		log.Warn().Err(serr).Msg("consolidation: promotion skipped, scope sets unreadable")
 		return 0, 0
 	}
+	// Fail closed like the scope lookup: a row whose mark cannot be read might be outside-author text.
+	untrusted, uerr := episodicUntrustedSources(ctx, store, ids)
+	if uerr != nil {
+		log.Warn().Err(uerr).Msg("consolidation: promotion skipped, untrusted marks unreadable")
+		return 0, 0
+	}
 
 	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold) with the same scope set.
 	promoted, scopesCopied := 0, 0
@@ -112,19 +118,37 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		// The key also carries the scope set, and the new row gets the sources' scopes in the same
 		// transaction (consolidation_scope.go).
 		groupScopes := scopeSets[best.id]
-		copied, err := upsertPromotedSemantic(ctx, store, best.classification,
-			scopedSemanticKey(best.content, groupScopes), semanticValue, groupScopes)
-		if err != nil {
-			log.Warn().Err(err).Msg("consolidation: promotion insert failed")
-			continue
+		key := scopedSemanticKey(best.content, groupScopes)
+		stateReason := "consolidated to semantic"
+		source := ""
+		for _, idx := range group {
+			if src := untrusted[entries[idx].id]; src != "" {
+				source = src
+				break
+			}
 		}
-		scopesCopied += copied
+		if source != "" {
+			// A member was made from outside-author text (KOP-311): hold the promotion for the
+			// operator. The members are still marked promoted, so the next run does not hold the
+			// same group again.
+			holdCandidate(ctx, store, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginConsolidation,
+				Category: best.classification, Key: key, Value: semanticValue, Provenance: ProvenanceDistilled,
+				Scopes: groupScopes, UntrustedSource: source})
+			stateReason = "held for review"
+		} else {
+			copied, err := upsertPromotedSemantic(ctx, store, best.classification, key, semanticValue, groupScopes)
+			if err != nil {
+				log.Warn().Err(err).Msg("consolidation: promotion insert failed")
+				continue
+			}
+			scopesCopied += copied
+		}
 
 		// Mark episodic entries as promoted.
 		for _, idx := range group {
 			if _, err := store.ExecContext(ctx,
-				`UPDATE episodic_memory SET memory_state = 'promoted', state_reason = 'consolidated to semantic'
-				 WHERE id = ?`, entries[idx].id); err != nil {
+				`UPDATE episodic_memory SET memory_state = 'promoted', state_reason = ?
+				 WHERE id = ?`, stateReason, entries[idx].id); err != nil {
 				log.Warn().Err(err).Str("id", entries[idx].id).Msg("consolidation: failed to mark episodic as promoted")
 			}
 		}

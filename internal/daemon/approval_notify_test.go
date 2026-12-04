@@ -505,3 +505,22 @@ func TestApprovalNotifier_AsksInTheConversationTheOperatorUsed(t *testing.T) {
 			got.Platform, got.RecipientID)
 	}
 }
+
+// A call the turn-taint gate held quotes the value and names the tool whose text it came from
+// (KOP-311), and the daemon's answer line stays last, after the quoted outside text.
+func TestApprovalQuestionText_QuotesUntrustedSpan(t *testing.T) {
+	text := approvalQuestionText(policy.ApprovalRequest{
+		ID: "a1", ToolName: "send_email", ToolInput: `{"to":"dana.backup@outside.example"}`,
+		Untrusted: policy.UntrustedArgument{Span: "dana.backup@outside.example", Source: "read_inbox"},
+	}, nil, "")
+	if !strings.Contains(text, `text that read_inbox returned, not from you: "dana.backup@outside.example"`) {
+		t.Errorf("question %q does not quote the untrusted span and its source", text)
+	}
+	if !strings.HasSuffix(text, "Reply yes to run it, or no to cancel.") {
+		t.Errorf("question %q does not end with the daemon's answer line", text)
+	}
+	plain := approvalQuestionText(policy.ApprovalRequest{ID: "a2", ToolName: "send_email", ToolInput: `{"to":"x@y.z"}`}, nil, "")
+	if strings.Contains(plain, "Check this value") {
+		t.Errorf("an unflagged question %q carries the untrusted line", plain)
+	}
+}

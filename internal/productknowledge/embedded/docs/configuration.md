@@ -728,6 +728,7 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 | `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
 | `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
 | `threat_caution_ceiling` | string | `unset` (External) | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` - validation forbids `Operator`, so an injected turn can never reach operator authority. |
+| `untrusted_taint` | bool | `true` | Limits a turn after it reads text that an outside author wrote: mail, calendar, web pages, Slack reads and MCP results. Workspace files and command output do not count. In such a turn a `RiskDangerous` tool is denied, and an outward tool (a send, an invite, a browser action) needs approval when an argument appears in that text. The approval quotes the value and names its source. Set `false` to turn it off for this agent; boot then logs a warning. |
 
 ---
 

@@ -85,3 +85,16 @@ func warnPopulatedButDisabledSections(cfg *core.Config) {
 			Msg(msg)
 	})
 }
+
+// warnUntrustedTaintOff says at boot that this agent turned off the turn-taint gate (KOP-311).
+// With it off, a turn that read mail, a web page or a Slack message can run bash, and a send can
+// take a recipient from that text without the operator seeing where it came from.
+func warnUntrustedTaintOff(cfg *core.Config) {
+	if cfg == nil || cfg.Security.UntrustedTaint {
+		return
+	}
+	const msg = "security.untrusted_taint=false: a turn that read mail, calendar, web, Slack or MCP text can run dangerous tools, and an outward tool can take an argument from that text without approval. Set security.untrusted_taint=true to turn the gate on."
+	bootAdvisory(msg, func() {
+		log.Warn().Bool("untrusted_taint", false).Msg(msg)
+	})
+}

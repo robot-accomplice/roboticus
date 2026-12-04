@@ -115,6 +115,10 @@ type Context struct {
 	// granted consent only when a human really granted it, so camera.require_consent is a live gate
 	// in every configuration rather than dead code the tool always satisfies by hardcoding granted.
 	ConsentConfirmed bool
+	// UntrustedSource names the tool whose outside-author text entered this turn, or "" when none
+	// did (KOP-311). The scratchpad tool tags an entry with it, so distillation holds what the
+	// entry may have copied from that text for review.
+	UntrustedSource string
 
 	// Authority is the turn's resolved authority (the session's security claim, after any
 	// injection-caution downgrade). A tool that persists work to run LATER, such as the cron
@@ -194,6 +198,11 @@ type Result struct {
 	// llm.ContentPart values, the same representation a user-sent image carries. Text-only
 	// tools leave this nil and are unaffected.
 	ContentParts []llm.ContentPart
+
+	// OutsideAuthor says that this output carries text an outside author wrote, although the
+	// tool itself is not one that taints (TaintsTurn). A scratchpad read of an entry written in a
+	// tainted turn sets it, so the text does not return in a later turn without the mark (KOP-311).
+	OutsideAuthor bool
 
 	// Outcome is the tool's OWN report of what happened, for machinery that must not guess.
 	//

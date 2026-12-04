@@ -147,7 +147,7 @@ func TestReflectOnTurn_UsesPersistedTurnArtifacts(t *testing.T) {
 		QuestionsOpened:     2,
 		QuestionsResolved:   1,
 		AssumptionsRecorded: 3,
-	})
+	}, "")
 
 	var content string
 	var contentJSON sql.NullString
@@ -223,7 +223,7 @@ func TestReflectOnTurn_AppendsProceduralLearningCapturedEvent(t *testing.T) {
 		},
 	})
 
-	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-event", "Create a reusable runbook note and capture what worked.", live, posturn.ExecutiveGrowthResult{})
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-event", "Create a reusable runbook note and capture what worked.", live, posturn.ExecutiveGrowthResult{}, "")
 
 	var detailsJSON string
 	if err := store.QueryRowContext(ctx,
@@ -283,7 +283,7 @@ func TestReflectOnTurn_UsesTurnDiagnosticsStatusForOutcomePolarity(t *testing.T)
 		},
 	})
 
-	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-degraded", "Create the rollout note exactly.", live, posturn.ExecutiveGrowthResult{})
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-degraded", "Create the rollout note exactly.", live, posturn.ExecutiveGrowthResult{}, "")
 
 	var detailsJSON string
 	if err := store.QueryRowContext(ctx,
@@ -340,7 +340,7 @@ func TestReflectOnTurn_GuardViolatingPartialEpisodeIsNonReinforcing(t *testing.T
 	live.AddUserMessage("Can you use the Playwright MCP to surf the page?")
 	live.AddAssistantMessage("I cannot use Playwright in this session.", nil)
 
-	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-stale", "Can you use the Playwright MCP to surf the page?", live, posturn.ExecutiveGrowthResult{})
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-stale", "Can you use the Playwright MCP to surf the page?", live, posturn.ExecutiveGrowthResult{}, "")
 
 	var state, reason string
 	var importance int

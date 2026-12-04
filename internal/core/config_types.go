@@ -393,6 +393,11 @@ type SecurityConfig struct {
 	// APIAuthority is authority granted to API/dashboard actors. (healed + validated)
 	APIAuthority        string `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
 	ScriptFsConfinement bool   `json:"script_fs_confinement" toml:"script_fs_confinement" mapstructure:"script_fs_confinement"` // Confine scripts to workspace directory
+	// UntrustedTaint limits a turn after text that an outside author wrote enters it: mail,
+	// calendar, web pages, Slack reads and MCP results (KOP-311). A tainted turn cannot run a
+	// RiskDangerous tool, and an outward tool whose argument came from that text needs approval.
+	// Default true. false turns the gate off for this agent, and boot logs a warning.
+	UntrustedTaint bool `json:"untrusted_taint" toml:"untrusted_taint" mapstructure:"untrusted_taint"`
 	// TrustedSenderIDs lists sender/chat IDs that receive Operator authority via
 	// the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's
 	// channels.trusted_sender_ids configuration.

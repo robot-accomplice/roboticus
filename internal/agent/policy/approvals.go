@@ -57,6 +57,12 @@ type ApprovalRequest struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	DecidedAt       *time.Time `json:"decided_at,omitempty"`
 	TimeoutAt       time.Time  `json:"timeout_at"`
+
+	// Untrusted is set when the turn-taint gate held this call because an argument appears in
+	// text that an outside author wrote (KOP-311). The notice quotes the span so the operator
+	// sees where the value came from. It is held in memory only, like RequesterChatID, because
+	// the notice is sent once, when the request is made.
+	Untrusted UntrustedArgument `json:"untrusted"`
 	// done is closed exactly once, when the request leaves Pending (approved, denied,
 	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
 	// decides, without polling. Unexported: never serialized.
@@ -262,32 +268,7 @@ func (m *ApprovalManager) RestorePending(id, toolName, toolInput, sessionID stri
 
 // RequestApproval creates a new pending approval request and tells the operator about it.
 func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string, requester Requester) *ApprovalRequest {
-	m.mu.Lock()
-	req := m.createLocked(id, toolName, toolInput, sessionID, turnID, requester)
-	notifier := m.notifier
-	// FAIL CLOSED WHEN NOBODY CAN BE TOLD. If no operator can receive the notice, no operator
-	// can decide, so the request can only run out its approvals.timeout_seconds. Measured on
-	// loyd 2026-11-20: two gated calls stalled for 15 and 30 minutes and ended in a timeout
-	// that named nothing. Denying here turns a silent stall into an immediate, named refusal
-	// that the model and the operator both see (Jon, 2026-11-20).
-	//
-	// Reachability is a CONFIGURATION question, not a network one: it asks whether an operator
-	// identity exists and whether an adapter is registered for it. No send happens here, so the
-	// gate pays no round trip, and a channel that is up but slow still gets the notice below.
-	if notifier != nil {
-		if err := notifier.CanReachOperator(requester); err != nil {
-			m.denyUndeliverableLocked(req, err)
-			m.mu.Unlock()
-			return req
-		}
-	}
-	pending := *req
-	m.mu.Unlock()
-	// The notice is sent outside the lock: a slow channel must not stall every gate and decision.
-	if notifier != nil {
-		notifier.NotifyPending(pending)
-	}
-	return req
+	return m.RequestFlaggedApproval(id, toolName, toolInput, sessionID, turnID, requester, UntrustedArgument{})
 }
 
 // denyUndeliverableLocked refuses a request nobody can be told about. The caller holds m.mu.

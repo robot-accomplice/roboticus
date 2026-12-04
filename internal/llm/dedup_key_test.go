@@ -14,6 +14,9 @@ import (
 // answer computed for a different request (KOP-439).
 var messageFieldsOutsideDedupKey = map[string]bool{
 	"TopicTag": true, "ContextKind": true, "ToolFailed": true, "ToolStatus": true,
+	// OutsideAuthor is the loop's in-memory taint mark (json:"-", KOP-311). No provider sees it,
+	// so two requests that differ only in it get the same answer.
+	"OutsideAuthor": true,
 }
 
 func dedupKeyBaseRequest() *Request {

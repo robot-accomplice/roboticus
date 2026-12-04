@@ -106,6 +106,10 @@ type LoopConfig struct {
 	// passed into each turn's ToolContext (KOP-313).
 	BashEnvPassthrough []string
 	ProtectedPaths     []string
+	// UntrustedTaintOff turns off the turn-taint gate (security.untrusted_taint = false). The
+	// zero value keeps the gate on, so a loop built without this field set (a subagent, a test
+	// harness) fails closed (KOP-311).
+	UntrustedTaintOff bool
 
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes

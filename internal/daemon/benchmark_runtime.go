@@ -394,6 +394,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			bashExtraWritableRoots:   cfg.Sandbox.AllowedPaths,
 			bashEnvPassthrough:       cfg.Sandbox.EnvPassthrough,
 			protectedPaths:           cfg.ProtectedPaths(),
+			untrustedTaintOff:        !cfg.Security.UntrustedTaint,
 			toolRecorder:             &toolCallRecorderAdapter{store: p.store},
 			skillNames:               p.skillInv.Names,
 		},

@@ -2,6 +2,7 @@ package posturn
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -36,6 +37,9 @@ func (in Ingestor) Ingest(ctx context.Context, session *session.Session, turnID 
 	}
 
 	sessionID := session.ID
+	// Read the taint mark now, on the caller's goroutine: the episodic rows below are made from
+	// this turn, and a turn that read outside-author text marks them (KOP-311).
+	untrustedSource := session.TurnOutsideAuthorSource()
 
 	// Extract the user content from the last user message for the ingest pair.
 	var userContent string
@@ -61,7 +65,7 @@ func (in Ingestor) Ingest(ctx context.Context, session *session.Session, turnID 
 		in.Checkpoint(bgCtx, session, turnID)
 
 		// 3. Observer subagent dispatch (Rust: role="observer" receives turn summary).
-		in.DispatchToObservers(bgCtx, sessionID, turnID, userContent, assistantContent)
+		in.DispatchToObservers(bgCtx, sessionID, turnID, userContent, assistantContent, untrustedSource)
 
 		// 4. Executive state growth: record verified conclusions for answered
 		// subgoals that have evidence support, open unresolved questions for
@@ -73,7 +77,7 @@ func (in Ingestor) Ingest(ctx context.Context, session *session.Session, turnID 
 		// architecture Layer 16). Reflection runs after executive growth so the
 		// stored episodic artifact can record what continuity state this turn
 		// actually changed instead of inferring it later from separate stores.
-		in.ReflectOnTurn(bgCtx, turnID, userContent, session, growth)
+		in.ReflectOnTurn(bgCtx, turnID, userContent, session, growth, untrustedSource)
 
 		// 6. Procedure detection/promotion: after the turn has already been
 		// captured as reusable experience, promote repeated multi-step tool
@@ -152,7 +156,9 @@ func matchedForeignIdentityMarker(content string) string {
 // Matches Rust's post_turn_ingest observer dispatch: finds role="observer"
 // subagents, ingests the turn as episodic memory attributed to each observer,
 // and touches their last_used_at timestamp.
-func (in Ingestor) DispatchToObservers(ctx context.Context, sessionID, turnID, userContent, assistantContent string) {
+// untrustedSource names the outside-author tool the turn read, or is empty. The observation quotes
+// the assistant's reply, which can carry that text, so the row is marked for consolidation.
+func (in Ingestor) DispatchToObservers(ctx context.Context, sessionID, turnID, userContent, assistantContent, untrustedSource string) {
 	if in.Store == nil {
 		return
 	}
@@ -183,10 +189,10 @@ func (in Ingestor) DispatchToObservers(ctx context.Context, sessionID, turnID, u
 		}
 
 		// Ingest as episodic memory attributed to the observer.
-		if _, err := in.Store.ExecContext(ctx,
+		if err := in.insertEpisodic(ctx, untrustedSource,
 			`INSERT INTO episodic_memory (id, classification, content, importance, owner_id)
 			 VALUES (?, 'observation', ?, 4, ?)`,
-			db.NewID(), summary, observerID,
+			summary, observerID,
 		); err != nil {
 			in.ErrBus.ReportIfErr(err, "pipeline", "store_observer_memory", errbus.SevWarning)
 		}
@@ -240,7 +246,8 @@ func (in Ingestor) storeChunkEmbedding(ctx context.Context, sessionID, turnID, c
 
 // reflectOnTurn generates a structured episode summary and stores it as
 // episodic memory. Wires reflection.go into the post-turn pipeline.
-func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string, session *session.Session, growth ExecutiveGrowthResult) {
+// untrustedSource is the taint mark Ingest read before it handed off, as for DispatchToObservers.
+func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string, session *session.Session, growth ExecutiveGrowthResult, untrustedSource string) {
 	if in.Store == nil || userContent == "" {
 		return
 	}
@@ -285,10 +292,10 @@ func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string
 	formatted := summary.FormatForStorage()
 	summaryJSON := summary.JSON()
 	importance, memoryState, stateReason := episodeMemoryDisposition(summary)
-	_, err := in.Store.ExecContext(ctx,
+	err := in.insertEpisodic(ctx, untrustedSource,
 		`INSERT INTO episodic_memory (id, classification, content, content_json, importance, memory_state, state_reason)
 		 VALUES (?, 'episode_summary', ?, ?, ?, ?, ?)`,
-		db.NewID(), formatted, summaryJSON, importance, memoryState, stateReason)
+		formatted, summaryJSON, importance, memoryState, stateReason)
 	if err != nil {
 		log.Debug().Err(err).Msg("reflection: failed to store episode summary")
 	} else {
@@ -309,4 +316,20 @@ func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string
 			},
 		)
 	}
+}
+
+// insertEpisodic runs one episodic_memory INSERT whose first placeholder is the row id. When the
+// turn read outside-author text, it marks the row in the same transaction, so consolidation and
+// episode distillation never see the row without its mark (KOP-311).
+func (in Ingestor) insertEpisodic(ctx context.Context, untrustedSource, query string, args ...any) error {
+	id := db.NewID()
+	return in.Store.InTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, query, append([]any{id}, args...)...); err != nil {
+			return err
+		}
+		if untrustedSource == "" {
+			return nil
+		}
+		return db.NewMemoryReviewRepository(tx).MarkEpisodicUntrusted(ctx, id, untrustedSource)
+	})
 }
