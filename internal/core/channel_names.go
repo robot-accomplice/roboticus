@@ -115,3 +115,19 @@ func SplitQualifiedAddress(addr string) (platform, id string, ok bool) {
 	}
 	return platform, strings.TrimSpace(id), true
 }
+
+// ChannelCanDecideApproval reports whether a person on this channel may decide a pending approval:
+// answer it, press its buttons, or have their own instruction count as the approval.
+//
+// EMAIL IS A CHAT CONNECTOR AND STILL CANNOT DECIDE (Jonathan Machen, CTO, 2026-11-13, KOP-310).
+// A From address can be forged, and anyone who can read the mailbox can read a code sent to it,
+// so no check on a mail proves the operator chose this call. An email may carry a NOTICE of a
+// pending approval and nothing more. An email reply to one is data, and the question is asked
+// again on a channel that can decide.
+//
+// This is the one place that rule lives. The answer handler, the button path, the operator-chat
+// auto-approval and the notice text all ask it, so they cannot disagree.
+func ChannelCanDecideApproval(name string) bool {
+	name = strings.TrimSpace(strings.ToLower(name))
+	return ChannelIsConnector(name) && name != ChannelEmail
+}

@@ -94,7 +94,12 @@ func (s *SlackAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	}
 	threadTS, _ := msg.Metadata[MetaThreadTS].(string)
 	formatter := FormatFor("slack")
-	for _, chunk := range chunkText(text, slackMaxChunk) {
+	chunks := chunkText(text, slackMaxChunk)
+	for i, chunk := range chunks {
+		// The buttons go on the last chunk, under the whole question.
+		if msg.ApprovalButtonsFor != "" && i == len(chunks)-1 {
+			return s.sendApprovalQuestion(ctx, msg.RecipientID, formatter.Format(chunk), threadTS, msg.ApprovalButtonsFor)
+		}
 		if _, err := s.api.PostMessage(ctx, msg.RecipientID, formatter.Format(chunk), threadTS); err != nil {
 			return err
 		}

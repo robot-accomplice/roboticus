@@ -294,11 +294,18 @@ func (t *TelegramAdapter) ProcessWebhook(data []byte) (*InboundMessage, error) {
 // canonical inbound messages without invoking pipeline behavior.
 func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, error) {
 	var update struct {
-		UpdateID int64                   `json:"update_id"`
-		Message  *telegramMessagePayload `json:"message"`
+		UpdateID      int64                   `json:"update_id"`
+		Message       *telegramMessagePayload `json:"message"`
+		CallbackQuery *telegramCallbackQuery  `json:"callback_query"`
 	}
 	if err := json.Unmarshal(data, &update); err != nil {
 		return nil, fmt.Errorf("telegram webhook decode: %w", err)
+	}
+	if update.CallbackQuery != nil {
+		if press := t.pressFromCallback(update.CallbackQuery); press != nil {
+			return []InboundMessage{*press}, nil
+		}
+		return nil, nil
 	}
 	msg := update.Message
 	if msg == nil || msg.Chat == nil {
