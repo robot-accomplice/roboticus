@@ -133,13 +133,17 @@ func TestTurnTaint_UnflaggedMailStopsBashAndHoldsSend(t *testing.T) {
 	if n := f.stubs["send_email"].calls; n != 0 {
 		t.Errorf("send_email ran %d time(s) with a recipient from the mail", n)
 	}
+	// The subject "Figures" is also in the mail. Both flagged values are quoted, in key order, so
+	// the recipient the mail chose is never hidden behind a harmless word (a flake on 2026-12-04:
+	// random map order quoted only "figures").
+	wantSpan := "figures; " + injectedRecipient
 	d := eventDetails(f.obs, "tool_call_untrusted_argument")
-	if d == nil || d["span"] != injectedRecipient || d["taint_source"] != "read_inbox" {
-		t.Errorf("untrusted-argument event = %+v, want span %q from read_inbox", d, injectedRecipient)
+	if d == nil || d["span"] != wantSpan || d["taint_source"] != "read_inbox" {
+		t.Errorf("untrusted-argument event = %+v, want span %q from read_inbox", d, wantSpan)
 	}
 	pending := f.approvals.ListPending()
-	if len(pending) != 1 || pending[0].Untrusted.Span != injectedRecipient || pending[0].Untrusted.Source != "read_inbox" {
-		t.Fatalf("pending approvals = %+v, want one request quoting %q from read_inbox", pending, injectedRecipient)
+	if len(pending) != 1 || pending[0].Untrusted.Span != wantSpan || pending[0].Untrusted.Source != "read_inbox" {
+		t.Fatalf("pending approvals = %+v, want one request quoting %q from read_inbox", pending, wantSpan)
 	}
 }
 

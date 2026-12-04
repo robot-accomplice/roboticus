@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -71,8 +73,10 @@ func stringLeaves(raw string) []string {
 		case string:
 			out = append(out, t)
 		case map[string]any:
-			for _, c := range t {
-				walk(c)
+			// Sorted keys: map order is random, and the notice must name the same values
+			// for the same call every time.
+			for _, k := range slices.Sorted(maps.Keys(t)) {
+				walk(t[k])
 			}
 		case []any:
 			for _, c := range t {
@@ -100,23 +104,44 @@ func argumentWindows(lower string) []string {
 // tool that returned that text. A span that also appears in the operator's own text for the turn
 // is not flagged: the operator supplied that value.
 func findUntrustedArgument(args string, untrusted []untrustedText, operatorLower string) (policy.UntrustedArgument, bool) {
+	// Every flagged argument is quoted, not only the first. A harmless word the mail also uses
+	// ("figures") must not be the only value the operator sees while the recipient is the one the
+	// mail chose.
+	var flag policy.UntrustedArgument
+	var spans []string
 	for _, value := range stringLeaves(args) {
-		lower := normalizeForMatch(value)
-		if len(lower) < taintMinValueChars {
-			continue
-		}
-		for _, w := range argumentWindows(lower) {
-			if operatorLower != "" && strings.Contains(operatorLower, w) {
-				continue
-			}
-			for _, u := range untrusted {
-				if strings.Contains(u.lower, w) {
-					return policy.UntrustedArgument{Span: displaySpan(w), Source: u.tool}, true
-				}
+		if span, src, ok := untrustedSpan(value, untrusted, operatorLower); ok {
+			spans = append(spans, span)
+			if flag.Source == "" {
+				flag.Source = src
 			}
 		}
 	}
-	return policy.UntrustedArgument{}, false
+	if len(spans) == 0 {
+		return flag, false
+	}
+	flag.Span = strings.Join(spans, "; ")
+	return flag, true
+}
+
+// untrustedSpan returns the first window of one argument value that appears in the untrusted
+// text and not in the operator's own text, and the tool that returned that text.
+func untrustedSpan(value string, untrusted []untrustedText, operatorLower string) (string, string, bool) {
+	lower := normalizeForMatch(value)
+	if len(lower) < taintMinValueChars {
+		return "", "", false
+	}
+	for _, w := range argumentWindows(lower) {
+		if operatorLower != "" && strings.Contains(operatorLower, w) {
+			continue
+		}
+		for _, u := range untrusted {
+			if strings.Contains(u.lower, w) {
+				return displaySpan(w), u.tool, true
+			}
+		}
+	}
+	return "", "", false
 }
 
 // normalizeForMatch lowercases text and collapses each run of white space to one space, so a
