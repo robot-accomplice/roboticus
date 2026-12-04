@@ -271,7 +271,6 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 	return m.RequestFlaggedApproval(id, toolName, toolInput, sessionID, turnID, requester, UntrustedArgument{})
 }
 
-
 // denyUndeliverableLocked refuses a request nobody can be told about. The caller holds m.mu.
 //
 // It does NOT go through Deny: no person decided anything, so approvals.approvers must not be
