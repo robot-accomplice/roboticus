@@ -367,13 +367,8 @@ func safeUTF8Truncate(s string, maxBytes int) string {
 	return textutil.TruncateBytes(s, maxBytes)
 }
 
-// storeWorkingMemoryWithImportance writes to working_memory with explicit importance.
-func (mm *Manager) storeWorkingMemoryWithImportance(ctx context.Context, sessionID, entryType, content string, importance int) {
-	mm.storeWorkingMemoryTagged(ctx, sessionID, entryType, content, importance, nil)
-}
-
-// storeWorkingMemoryTagged is storeWorkingMemoryWithImportance with tags, the marking primitive
-// working memory shares with the scratchpad.
+// storeWorkingMemoryTagged writes to working_memory with explicit importance and tags. Tags are the
+// marking primitive working memory shares with the scratchpad (KOP-311).
 func (mm *Manager) storeWorkingMemoryTagged(ctx context.Context, sessionID, entryType, content string, importance int, tags []string) {
 	_, err := mm.store.ExecContext(ctx,
 		`INSERT INTO working_memory (id, session_id, entry_type, content, importance, tags)
@@ -386,4 +381,3 @@ func (mm *Manager) storeWorkingMemoryTagged(ctx context.Context, sessionID, entr
 }
 
 // storeEpisodicMemory writes to the episodic_memory table with default importance.
-// storeEpisodicMemoryWithImportance writes with explicit importance (Rust parity).

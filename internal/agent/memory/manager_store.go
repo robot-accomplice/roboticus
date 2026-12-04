@@ -16,15 +16,11 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// The entry and its memory_index row go in one transaction (KOP-435): an entry
-// without its index row is invisible to retrieval. The embedding is a network
-// call, so it runs after the commit; a miss there is backfilled later.
-func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classification, content string, importance int) {
-	mm.storeEpisodicMemoryMarked(ctx, classification, content, importance, "")
-}
-
 // storeEpisodicMemoryMarked writes an episodic row and, when untrustedSource is set, marks it as
 // made from outside-author text in the same transaction (KOP-311). Consolidation reads the mark.
+// The entry and its memory_index row go in one transaction too (KOP-435): an entry without its
+// index row is invisible to retrieval. The embedding is a network call, so it runs after the
+// commit; a miss there is backfilled later.
 func (mm *Manager) storeEpisodicMemoryMarked(ctx context.Context, classification, content string, importance int, untrustedSource string) {
 	entryID := db.NewID()
 	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
