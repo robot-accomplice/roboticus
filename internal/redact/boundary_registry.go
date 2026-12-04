@@ -116,6 +116,11 @@ var ContentBoundaries = []BoundarySite{
 		Reason: "storeProceduralMemory scrubs credentials at the sink for BOTH name and steps. Before it existed the lesson branch wrote model-derived content into procedural_memory via a bare ExecContext, unredacted, while the sibling fact branch was covered only because it happened to route through storeSemanticMemory -- and this gate could not tell the difference, because a raw INSERT is not a named sink. Closed KOP-124 (#358).",
 	},
 	{
+		Sink: "storeProceduralMemory", Caller: "Manager.ApproveReviewCandidate",
+		Class:  BoundaryRedacted,
+		Reason: "storeProceduralMemory scrubs credentials at the sink. The held candidate was also scrubbed when holdCandidate queued it (KOP-311), so the review queue never holds a value the sink would remove.",
+	},
+	{
 		Sink: "storeSemanticMemory", Caller: "Manager.IngestTurn",
 		Class:  BoundaryRedacted,
 		Reason: "storeSemanticMemory scrubs credentials at the sink, so session content carrying a page-derived token no longer lands in permanent, cross-session memory. Closed KOP-119 (#353).",

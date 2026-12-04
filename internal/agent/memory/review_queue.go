@@ -74,7 +74,7 @@ func holdCandidate(ctx context.Context, store *db.Store, c ReviewCandidate) {
 	}
 	c.Key, _ = redact.Credentials(c.Key)
 	c.Value, _ = redact.Credentials(c.Value)
-	var scopesJSON any
+	var scopesJSON string
 	if len(c.Scopes) > 0 {
 		b, err := json.Marshal(c.Scopes)
 		if err != nil {
@@ -84,11 +84,10 @@ func holdCandidate(ctx context.Context, store *db.Store, c ReviewCandidate) {
 		scopesJSON = string(b)
 	}
 	id := db.NewID()
-	if _, err := store.ExecContext(ctx,
-		`INSERT INTO memory_review_queue (id, layer, origin, category, key, value, provenance, scopes_json, untrusted_source)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, c.Layer, c.Origin, c.Category, c.Key, c.Value, string(c.Provenance), scopesJSON, c.UntrustedSource,
-	); err != nil {
+	if err := db.NewMemoryReviewRepository(store).Insert(ctx, db.MemoryReviewRow{
+		ID: id, Layer: c.Layer, Origin: c.Origin, Category: c.Category, Key: c.Key, Value: c.Value,
+		Provenance: string(c.Provenance), ScopesJSON: scopesJSON, UntrustedSource: c.UntrustedSource,
+	}); err != nil {
 		log.Warn().Err(err).Str("origin", c.Origin).Msg("memory review: failed to hold candidate")
 		return
 	}
@@ -100,42 +99,29 @@ func holdCandidate(ctx context.Context, store *db.Store, c ReviewCandidate) {
 // ListReviewCandidates returns the candidates with the given status, oldest first. An empty status
 // lists every candidate.
 func (mm *Manager) ListReviewCandidates(ctx context.Context, status string) ([]ReviewCandidate, error) {
-	q := `SELECT id, layer, origin, category, key, value, provenance, COALESCE(scopes_json, ''),
-	             untrusted_source, status, COALESCE(decided_by, ''), COALESCE(decision_reason, '')
-	      FROM memory_review_queue`
-	var args []any
-	if status != "" {
-		q += ` WHERE status = ?`
-		args = append(args, status)
-	}
-	rows, err := mm.store.QueryContext(ctx, q+` ORDER BY created_at, id`, args...)
+	rows, err := db.NewMemoryReviewRepository(mm.store).List(ctx, status)
 	if err != nil {
 		return nil, core.WrapError(core.ErrDatabase, "memory review list", err)
 	}
-	defer func() { _ = rows.Close() }()
-	var out []ReviewCandidate
-	for rows.Next() {
-		c, err := scanReviewCandidate(rows)
+	out := make([]ReviewCandidate, 0, len(rows))
+	for _, row := range rows {
+		c, err := reviewCandidateFromRow(row)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-type rowScanner interface{ Scan(dest ...any) error }
-
-func scanReviewCandidate(r rowScanner) (ReviewCandidate, error) {
-	var c ReviewCandidate
-	var prov, scopes string
-	if err := r.Scan(&c.ID, &c.Layer, &c.Origin, &c.Category, &c.Key, &c.Value, &prov, &scopes,
-		&c.UntrustedSource, &c.Status, &c.DecidedBy, &c.DecisionReason); err != nil {
-		return c, err
+func reviewCandidateFromRow(row db.MemoryReviewRow) (ReviewCandidate, error) {
+	c := ReviewCandidate{
+		ID: row.ID, Layer: row.Layer, Origin: row.Origin, Category: row.Category, Key: row.Key, Value: row.Value,
+		Provenance: Provenance(row.Provenance), UntrustedSource: row.UntrustedSource, Status: row.Status,
+		DecidedBy: row.DecidedBy, DecisionReason: row.DecisionReason,
 	}
-	c.Provenance = Provenance(prov)
-	if scopes != "" {
-		if err := json.Unmarshal([]byte(scopes), &c.Scopes); err != nil {
+	if row.ScopesJSON != "" {
+		if err := json.Unmarshal([]byte(row.ScopesJSON), &c.Scopes); err != nil {
 			return c, fmt.Errorf("memory review %s: scopes unreadable: %w", c.ID, err)
 		}
 	}
@@ -143,15 +129,16 @@ func scanReviewCandidate(r rowScanner) (ReviewCandidate, error) {
 }
 
 func (mm *Manager) pendingReviewCandidate(ctx context.Context, id string) (ReviewCandidate, error) {
-	c, err := scanReviewCandidate(mm.store.QueryRowContext(ctx,
-		`SELECT id, layer, origin, category, key, value, provenance, COALESCE(scopes_json, ''),
-		        untrusted_source, status, COALESCE(decided_by, ''), COALESCE(decision_reason, '')
-		 FROM memory_review_queue WHERE id = ?`, id))
+	row, err := db.NewMemoryReviewRepository(mm.store).Get(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return c, fmt.Errorf("memory review: no candidate %q", id)
+		return ReviewCandidate{}, fmt.Errorf("memory review: no candidate %q", id)
 	}
 	if err != nil {
-		return c, core.WrapError(core.ErrDatabase, "memory review read", err)
+		return ReviewCandidate{}, core.WrapError(core.ErrDatabase, "memory review read", err)
+	}
+	c, err := reviewCandidateFromRow(row)
+	if err != nil {
+		return c, err
 	}
 	if c.Status != ReviewPending {
 		return c, fmt.Errorf("%w: %s is %s", ErrReviewNotPending, id, c.Status)
@@ -191,15 +178,11 @@ func (mm *Manager) RejectReviewCandidate(ctx context.Context, id, decidedBy, rea
 }
 
 func (mm *Manager) decideReview(ctx context.Context, id, status, decidedBy, reason string) error {
-	res, err := mm.store.ExecContext(ctx,
-		`UPDATE memory_review_queue
-		 SET status = ?, decided_by = ?, decision_reason = ?, decided_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
-		 WHERE id = ? AND status = 'pending'`,
-		status, strings.TrimSpace(decidedBy), reason, id)
+	ok, err := db.NewMemoryReviewRepository(mm.store).Decide(ctx, id, status, decidedBy, reason)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "memory review decide", err)
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
+	if !ok {
 		return fmt.Errorf("%w: %s was decided by another caller", ErrReviewNotPending, id)
 	}
 	log.Info().Str("review_id", id).Str("status", status).Str("decided_by", decidedBy).Msg("memory review decided")
@@ -207,39 +190,19 @@ func (mm *Manager) decideReview(ctx context.Context, id, status, decidedBy, reas
 }
 
 // markEpisodicUntrusted records that an episodic row was made from outside-author text, so the
-// consolidation that promotes it holds the group for review.
+// consolidation that promotes it holds the group for review. It runs in the writer's transaction.
 func markEpisodicUntrusted(ctx context.Context, tx *sql.Tx, episodicID, source string) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT OR REPLACE INTO episodic_untrusted_source (episodic_id, source) VALUES (?, ?)`, episodicID, source)
-	return err
+	return db.NewMemoryReviewRepository(tx).MarkEpisodicUntrusted(ctx, episodicID, source)
 }
 
 // episodicUntrustedSources returns the outside-author source of each listed episodic row that has
 // one. A row with no entry was not made from outside-author text.
 func episodicUntrustedSources(ctx context.Context, store *db.Store, ids []string) (map[string]string, error) {
-	out := map[string]string{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	rows, err := store.QueryContext(ctx,
-		`SELECT episodic_id, source FROM episodic_untrusted_source WHERE episodic_id IN (?`+
-			strings.Repeat(",?", len(ids)-1)+`)`, args...)
+	out, err := db.NewMemoryReviewRepository(store).EpisodicUntrustedSources(ctx, ids)
 	if err != nil {
 		return nil, core.WrapError(core.ErrDatabase, "episodic untrusted lookup", err)
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var id, src string
-		if err := rows.Scan(&id, &src); err != nil {
-			return nil, err
-		}
-		out[id] = src
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // UntrustedTagPrefix marks a working-memory entry written in a turn that read outside-author text.
@@ -250,8 +213,8 @@ const UntrustedTagPrefix = "untrusted:"
 // UntrustedTag returns the working-memory tag for an outside-author source.
 func UntrustedTag(source string) string { return UntrustedTagPrefix + source }
 
-// untrustedSourceFromTags returns the source named by the first untrusted tag, or "".
-func untrustedSourceFromTags(tags []string) string {
+// UntrustedSourceFromTags returns the source named by the first untrusted tag, or "".
+func UntrustedSourceFromTags(tags []string) string {
 	for _, t := range tags {
 		if src, ok := strings.CutPrefix(t, UntrustedTagPrefix); ok && src != "" {
 			return src
