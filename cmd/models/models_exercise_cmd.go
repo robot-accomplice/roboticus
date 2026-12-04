@@ -331,8 +331,8 @@ scored latency averages. Cloud models skip warm-up.`,
 				Models:        []string{plan.Model},
 				PromptFilters: plan.PromptFilters,
 				Iterations:    iterations,
-				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
-				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
+				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface(), runtime.NewTurnWorkspace),
+				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface(), runtime.NewTurnWorkspace),
 				OnPromptHeader: func(totalPrompts int) {
 					mu.Lock()
 					defer mu.Unlock()

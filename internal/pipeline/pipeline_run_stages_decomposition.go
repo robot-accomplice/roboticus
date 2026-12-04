@@ -274,9 +274,9 @@ func summarizePlanChange(added, removed []string) string {
 func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept perception.PerceptionArtifact, turnCl classify.TurnClassification, verificationSubgoalsHint []string) []string {
 	artifactContract := artifacts.ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
-	inspectionTarget := ResolveInspectionTarget(pc.content, p.roots.Workspace, p.roots.AllowedPaths, turnCl)
+	inspectionTarget := ResolveInspectionTarget(pc.content, pc.session.Workspace, p.roots.AllowedPaths, turnCl)
 	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.roots.CurrentRoot, p.roots.AllowedPaths)
-	destinationTarget := ResolveFilesystemDestination(pc.content, p.roots.Workspace, p.roots.AllowedPaths, p.roots.ObsidianVault)
+	destinationTarget := ResolveFilesystemDestination(pc.content, pc.session.Workspace, p.roots.AllowedPaths, p.roots.ObsidianVault)
 	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
 	pc.tr.Annotate("verification_subgoals", verificationSubgoalsHint)
 	pc.session.SetTaskVerificationHints(

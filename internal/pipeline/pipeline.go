@@ -110,6 +110,12 @@ type Input struct {
 	ChatID        string // channel chat identifier
 	ModelOverride string // force a specific model, bypassing router
 	NoEscalate    bool   // disable routing escalation/fallback contamination for benchmark paths
+	// Workspace, when set, is the workspace this turn acts in: relative tool paths resolve
+	// against it, the direct stages inspect it, and the model is told it is the workspace root.
+	// It must be an absolute path at or under the pipeline's configured workspace, so a caller
+	// can narrow the sandbox but never widen it (resolveTurnWorkspace); validation refuses the
+	// turn otherwise. The benchmark sets it so that no scored row sees a file another row wrote.
+	Workspace string
 	// ReadOnlyToolSurface confines the turn's tools to read-only operations.
 	// Set for autonomous agency actions whose approved action class is read-only
 	// (observe/summarize/diagnose) so a summarize/diagnose run cannot reach

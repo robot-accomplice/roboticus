@@ -282,9 +282,22 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 // PipelinePromptSender sends each exercise prompt through the pipeline with preset, which carries
 // the authority of the surface that started the exercise (PresetBenchmark for the HTTP route,
 // PresetBenchmarkControlSurface for the CLI and the dashboard control channel).
-func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config) llm.ModelSender {
+//
+// newWorkspace, when non-nil, is called once per turn for the workspace that turn acts in
+// (pipeline.Input.Workspace). The benchmark passes one so that no scored row sees a file another
+// row wrote. A turn that cannot get its own workspace fails rather than run in a shared one. Nil
+// keeps the pipeline's configured workspace.
+func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config, newWorkspace func() (string, error)) llm.ModelSender {
 	return func(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
 		turnID := db.NewID()
+		var workspace string
+		if newWorkspace != nil {
+			ws, err := newWorkspace()
+			if err != nil {
+				return llm.PromptDispatch{TurnID: turnID}, fmt.Errorf("benchmark turn workspace: %w", err)
+			}
+			workspace = ws
+		}
 		callCtx, cancel := context.WithTimeout(ctx, llm.ExerciseTurnTimeout(timeout))
 		defer cancel()
 		callCtx = core.WithModelCallTimeout(callCtx, timeout)
@@ -297,6 +310,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			Platform:      "benchmark",
 			ModelOverride: model,
 			NoEscalate:    true,
+			Workspace:     workspace,
 		})
 		latencyMs := time.Since(start).Milliseconds()
 		// Adopt the turn id the pipeline wrote before any read, so phase timings
@@ -333,8 +347,8 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 	}
 }
 
-func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config) llm.WarmupSender {
-	sendPrompt := PipelinePromptSender(p, store, agentName, preset)
+func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config, newWorkspace func() (string, error)) llm.WarmupSender {
+	sendPrompt := PipelinePromptSender(p, store, agentName, preset, newWorkspace)
 	return func(ctx context.Context, model string, timeout time.Duration) llm.WarmupResult {
 		dispatch, err := sendPrompt(ctx, model, llm.WarmupPrompt, timeout)
 		res := llm.WarmupResult{LatencyMs: dispatch.LatencyMs}

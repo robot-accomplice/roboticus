@@ -46,7 +46,13 @@ func (p *Pipeline) createSessionWithID(ctx context.Context, input Input, id, sco
 func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.Channel = input.Platform
 	sess.ReplyRecipient = input.ChatID
-	sess.Workspace = p.roots.Workspace
+	// Validation has already refused an override outside the root. Falling back to the root
+	// here keeps this helper from ever widening the sandbox should it be reached another way.
+	ws, err := resolveTurnWorkspace(p.roots.Workspace, input.Workspace)
+	if err != nil {
+		ws = p.roots.Workspace
+	}
+	sess.Workspace = ws
 	sess.AllowedPaths = append([]string(nil), p.roots.AllowedPaths...)
 	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
 	sess.SetAutonomous(input.Autonomous)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -41,6 +42,10 @@ type BenchmarkRuntime struct {
 	// stopSidecar tears down a chat host THIS runtime started. Nil when one was already
 	// serving, so a runtime never stops a sidecar it does not own.
 	stopSidecar func()
+	// turnWorkspaceRoot is the run's scratch root when the workspace is isolated, and
+	// empty otherwise. turnSeq numbers the turn workspaces created inside it.
+	turnWorkspaceRoot string
+	turnSeq           atomic.Int64
 }
 
 // pipelineRuntimeOptions distinguishes the isolated benchmark runtime from the
@@ -242,6 +247,9 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	}
 	if startedSidecar {
 		rt.stopSidecar = stopSidecar
+	}
+	if opts.isolateWorkspace {
+		rt.turnWorkspaceRoot = modelWorkspace
 	}
 	return rt, nil
 }
