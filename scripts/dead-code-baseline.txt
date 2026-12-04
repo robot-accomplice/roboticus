@@ -224,7 +224,6 @@ test-only internal/audiocapture/provider.go NewService
 test-only internal/audiocapture/provider.go Service.Stream
 test-only internal/audiocapture/provider.go defaultConfig
 test-only internal/browser/browser_cdp_adopt.go Browser.readCdpOwnerRecord
-test-only internal/browser/browser_cdp_owner_liveness.go OwnerLiveness.String
 test-only internal/bundledsidecar/contract.go Exemptions
 test-only internal/bundledsidecar/contract_types.go Requirement.String
 test-only internal/bundledsidecar/contract_types.go Symbol.String
@@ -588,6 +587,10 @@ test-only internal/redact/boundary_registry.go BoundaryGaps
 test-only internal/schedule/heartbeat.go HeartbeatDaemon.Run
 test-only internal/schedule/heartbeat.go HeartbeatDaemon.Tasks
 test-only internal/schedule/heartbeat.go HeartbeatDaemon.adjustInterval
+test-only internal/security/sandbox_protect.go isWithin
+test-only internal/security/sandbox_protect.go splitAroundProtected
+test-only internal/security/sandbox_protect.go splitDir
+test-only internal/security/sandbox_protect.go symlinkIsSafe
 test-only internal/themestate/catalog.go CatalogThemes
 test-only internal/tui/app.go NewModel
 test-only internal/tui/markdown.go RenderMarkdown

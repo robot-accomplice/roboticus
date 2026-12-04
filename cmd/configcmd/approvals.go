@@ -252,7 +252,7 @@ then spend_threshold and require_confirmation. An "allow" rule lifts the last th
 		if err := toml.Unmarshal(raw, &cfg); err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "Approval policy updated. Restart the daemon to apply it.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Approval policy updated. Restart the daemon to apply it.")
 		return renderApprovals(cmd.OutOrStdout(), cfg.Approvals)
 	},
 }
