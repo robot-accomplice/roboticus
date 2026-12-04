@@ -314,6 +314,12 @@ func approvalQuestionText(req policy.ApprovalRequest, describe func(string) tool
 	var b strings.Builder
 	b.WriteString(approvalCallText(req, describe, reader))
 	b.WriteString("\n\n")
+	// A call the turn-taint gate held names where its value came from (KOP-311). The operator
+	// did not ask for the value. An outside author wrote it, and the model copied it.
+	if req.Untrusted.Span != "" {
+		fmt.Fprintf(&b, "Check this value first. It comes from text that %s returned, not from you: %q\n\n",
+			req.Untrusted.Source, req.Untrusted.Span)
+	}
 	if !req.TimeoutAt.IsZero() {
 		fmt.Fprintf(&b, "I wait for your answer until %s.\n", req.TimeoutAt.Format("15:04"))
 	}

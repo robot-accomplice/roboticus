@@ -227,6 +227,7 @@ func (b *daemonBuilder) phasePipeline() error {
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)
 	warnPopulatedButDisabledSections(b.cfg)
+	warnUntrustedTaintOff(b.cfg)
 	warnUnsupportedConfigKeys(b.opts.ConfigPath)
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
@@ -295,6 +296,7 @@ func (b *daemonBuilder) phasePipeline() error {
 			bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,
 			bashEnvPassthrough:       b.cfg.Sandbox.EnvPassthrough,
 			protectedPaths:           b.cfg.ProtectedPaths(),
+			untrustedTaintOff:        !b.cfg.Security.UntrustedTaint,
 			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
 			skillNames:               b.skillInv.Names,
 			littleLamb:               buildConstrainedCaller(b.cfg),

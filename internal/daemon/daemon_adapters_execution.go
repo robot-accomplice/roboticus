@@ -74,6 +74,9 @@ type executorAdapter struct {
 	// into each turn's bash (KOP-313).
 	bashEnvPassthrough []string
 	protectedPaths     []string
+	// untrustedTaintOff carries security.untrusted_taint, inverted so a site that forgets to set it
+	// keeps the gate on (KOP-311).
+	untrustedTaintOff bool
 
 	toolRecorder agent.ToolCallRecorder
 	skillNames   func() []string
@@ -167,6 +170,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.BashExtraWritableRoots = a.bashExtraWritableRoots
 	loopCfg.BashEnvPassthrough = a.bashEnvPassthrough
 	loopCfg.ProtectedPaths = a.protectedPaths
+	loopCfg.UntrustedTaintOff = a.untrustedTaintOff
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,

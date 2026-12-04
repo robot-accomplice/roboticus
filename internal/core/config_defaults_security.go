@@ -17,6 +17,9 @@ func defaultSecurityConfig() SecurityConfig {
 		// unaffected. An operator who wants the old behavior sets security.api_authority
 		// explicitly; the default no longer decides it for them.
 		APIAuthority: "Peer",
+		// Mail, web pages and Slack messages are hostile input (EA design 6.1). The gate is on
+		// unless an agent turns it off, and boot warns when one does (KOP-311).
+		UntrustedTaint: true,
 		Filesystem: FilesystemSecurityConfig{
 			WorkspaceOnly:        true,
 			DenyOnEmptyAllowlist: true,

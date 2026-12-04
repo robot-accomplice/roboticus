@@ -21,3 +21,8 @@ func (d DecisionResult) EndsToolPath() bool {
 		return false
 	}
 }
+
+// RuleUntrustedTurnTaint names the denial of a RiskDangerous tool in a turn that read text an
+// outside author wrote (KOP-311). It is not in EndsToolPath: the model keeps its read-only tools
+// and can still answer.
+const RuleUntrustedTurnTaint = "untrusted_turn_taint"

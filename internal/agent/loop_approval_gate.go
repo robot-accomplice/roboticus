@@ -98,6 +98,12 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 // SUSPEND the turn (set l.suspended), returning skip so act/Run unwind and Run returns
 // ErrTurnSuspended. The turn goroutine is freed; a reconciler re-runs the turn after approval.
 func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	return l.yieldForFlaggedApproval(ctx, session, tc, execToolName, execArgs, policy.UntrustedArgument{})
+}
+
+// yieldForFlaggedApproval is yieldForApproval for a call the turn-taint gate held. The flag goes
+// on the new request, so the notice quotes the untrusted span.
+func (l *Loop) yieldForFlaggedApproval(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, flag policy.UntrustedArgument) bool {
 	approvalID := resolveAsyncApprovalID(ctx, tc, session.ID, execToolName, execArgs)
 	switch l.approvals.Status(approvalID) {
 	case policy.ApprovalApproved:
@@ -123,7 +129,7 @@ func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.To
 		return true // skip; the loop continues so the model sees the denial
 	default: // pending (already open, re-entered) or unknown (first sight)
 		if l.approvals.Status(approvalID) == policy.ApprovalStatus("") {
-			l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, core.TurnIDFromCtx(ctx), approvalRequester(session))
+			l.approvals.RequestFlaggedApproval(approvalID, execToolName, execArgs, session.ID, core.TurnIDFromCtx(ctx), approvalRequester(session), flag)
 		}
 		l.suspended = &suspendInfo{approvalID: approvalID, toolName: execToolName, toolCallID: tc.ID}
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {

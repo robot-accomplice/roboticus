@@ -57,6 +57,12 @@ type ApprovalRequest struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	DecidedAt       *time.Time `json:"decided_at,omitempty"`
 	TimeoutAt       time.Time  `json:"timeout_at"`
+
+	// Untrusted is set when the turn-taint gate held this call because an argument appears in
+	// text that an outside author wrote (KOP-311). The notice quotes the span so the operator
+	// sees where the value came from. It is held in memory only, like RequesterChatID, because
+	// the notice is sent once, when the request is made.
+	Untrusted UntrustedArgument `json:"untrusted"`
 	// done is closed exactly once, when the request leaves Pending (approved, denied,
 	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
 	// decides, without polling. Unexported: never serialized.
@@ -260,10 +266,24 @@ func (m *ApprovalManager) RestorePending(id, toolName, toolInput, sessionID stri
 	}
 }
 
+// UntrustedArgument names the span of a tool argument that also appears in untrusted text, and
+// the tool that returned that text.
+type UntrustedArgument struct {
+	Span   string `json:"span,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
 // RequestApproval creates a new pending approval request and tells the operator about it.
 func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string, requester Requester) *ApprovalRequest {
+	return m.RequestFlaggedApproval(id, toolName, toolInput, sessionID, turnID, requester, UntrustedArgument{})
+}
+
+// RequestFlaggedApproval is RequestApproval for a call the turn-taint gate held. The flag rides
+// on the request to the notifier, so the notice can quote the untrusted span.
+func (m *ApprovalManager) RequestFlaggedApproval(id, toolName, toolInput, sessionID, turnID string, requester Requester, flag UntrustedArgument) *ApprovalRequest {
 	m.mu.Lock()
 	req := m.createLocked(id, toolName, toolInput, sessionID, turnID, requester)
+	req.Untrusted = flag
 	notifier := m.notifier
 	// FAIL CLOSED WHEN NOBODY CAN BE TOLD. If no operator can receive the notice, no operator
 	// can decide, so the request can only run out its approvals.timeout_seconds. Measured on

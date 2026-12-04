@@ -85,3 +85,29 @@ func TestConfineBashDefaultsOn(t *testing.T) {
 		t.Error("an explicit confine_bash = false must be honoured")
 	}
 }
+
+// security.untrusted_taint is ON unless the agent turns it off (KOP-311). A config written before
+// the key existed must load with the gate on.
+func TestUntrustedTaintDefaultsOn(t *testing.T) {
+	if !DefaultConfig().Security.UntrustedTaint {
+		t.Fatal("DefaultConfig must turn the taint gate on")
+	}
+	load := func(body string) Config {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "kopos.toml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfigFromFile(path)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+		return cfg
+	}
+	if !load("[security]\nallowed_paths = []\n").Security.UntrustedTaint {
+		t.Error("a config that predates untrusted_taint must load with the gate on")
+	}
+	if load("[security]\nuntrusted_taint = false\n").Security.UntrustedTaint {
+		t.Error("an explicit untrusted_taint = false must be honoured")
+	}
+}
