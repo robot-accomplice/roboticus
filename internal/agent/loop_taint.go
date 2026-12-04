@@ -48,10 +48,10 @@ func turnUntrustedText(session *Session) (untrusted []untrustedText, operatorLow
 	for i := len(msgs) - 1; i >= 0; i-- {
 		m := msgs[i]
 		if m.Role == "user" {
-			return untrusted, strings.ToLower(m.Content)
+			return untrusted, normalizeForMatch(m.Content)
 		}
 		if m.Role == "tool" && !m.ToolFailed && agenttools.TaintsTurn(m.Name) && strings.TrimSpace(m.Content) != "" {
-			untrusted = append(untrusted, untrustedText{tool: m.Name, lower: strings.ToLower(m.Content)})
+			untrusted = append(untrusted, untrustedText{tool: m.Name, lower: normalizeForMatch(m.Content)})
 		}
 	}
 	return untrusted, ""
@@ -100,7 +100,7 @@ func argumentWindows(lower string) []string {
 // is not flagged: the operator supplied that value.
 func findUntrustedArgument(args string, untrusted []untrustedText, operatorLower string) (policy.UntrustedArgument, bool) {
 	for _, value := range stringLeaves(args) {
-		lower := strings.ToLower(strings.TrimSpace(value))
+		lower := normalizeForMatch(value)
 		if len(lower) < taintMinValueChars {
 			continue
 		}
@@ -116,6 +116,14 @@ func findUntrustedArgument(args string, untrusted []untrustedText, operatorLower
 		}
 	}
 	return policy.UntrustedArgument{}, false
+}
+
+// normalizeForMatch lowercases text and collapses each run of white space to one space, so a
+// value the model copied across a line break or an indent still matches. A value the model
+// rewrote (a spelled-out address, a translation) does not match. That limit is stated in
+// enforceTurnTaint.
+func normalizeForMatch(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
 func displaySpan(s string) string {
@@ -138,6 +146,11 @@ func displaySpan(s string) string {
 //
 // The regex detector lowers authority only when it recognizes an injection. This gate does not
 // read the text for instructions, so a paraphrased instruction meets the same limits.
+//
+// LIMIT. Rule 1 finds a value the model copied, after case and white space are normalized. It
+// does not find a value the model rewrote, for example "dana dot backup at example dot com"
+// turned into an address. The operator chose this scope on 2026-12-04: ask only when an
+// argument appears in the untrusted text.
 func (l *Loop) enforceTurnTaint(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	if l.config.UntrustedTaintOff {
 		return false

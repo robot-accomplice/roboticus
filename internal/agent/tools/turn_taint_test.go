@@ -9,7 +9,9 @@ func TestTaintsTurn(t *testing.T) {
 		"read_inbox": true, "search_mail": true, "calendar_list_events": true,
 		"http_fetch": true, "web_search": true, "browser_read_page": true,
 		"slack_read_thread": true, "slack_search_messages": true, "mcp__github__get_issue": true,
-		"read_file": false, "bash": false, "recall_memory": false, "send_email": false, "query_table": false,
+		"read_file": false, "list_directory": false, "bash": false, "recall_memory": false, "send_email": false, "query_table": false,
+		// Fail closed: a tool nobody classified taints, like ReturnsThirdPartyText marks it.
+		"some_new_connector_read": true,
 	} {
 		if got := TaintsTurn(name); got != want {
 			t.Errorf("TaintsTurn(%q) = %v, want %v", name, got, want)
@@ -20,7 +22,9 @@ func TestTaintsTurn(t *testing.T) {
 func TestActsOutward(t *testing.T) {
 	for name, want := range map[string]bool{
 		"send_email": true, "slack_post_message": true, "channel_send": true, "calendar_cancel_event": true,
-		"browser_click": true, "browser_type": true, "browser_set_file_input": false,
+		"browser_click": true, "browser_type": true,
+		// Code and file movers stay on the deny path.
+		"browser_evaluate": false, "browser_run_code": false, "browser_file_upload": false, "browser_set_file_input": false,
 		"browser_read_page": false, "bash": false, "draft_email": false,
 	} {
 		if got := ActsOutward(name); got != want {

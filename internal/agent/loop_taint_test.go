@@ -31,10 +31,12 @@ type taintStubTool struct {
 	calls int
 }
 
-func (t *taintStubTool) Name() string                     { return t.name }
-func (t *taintStubTool) Description() string              { return "taint stub" }
-func (t *taintStubTool) Risk() agenttools.RiskLevel       { return t.risk }
-func (t *taintStubTool) ParameterSchema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (t *taintStubTool) Name() string               { return t.name }
+func (t *taintStubTool) Description() string        { return "taint stub" }
+func (t *taintStubTool) Risk() agenttools.RiskLevel { return t.risk }
+func (t *taintStubTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object"}`)
+}
 func (t *taintStubTool) Execute(context.Context, string, *agenttools.Context) (*agenttools.Result, error) {
 	t.calls++
 	return &agenttools.Result{Output: t.name + " ran"}, nil
