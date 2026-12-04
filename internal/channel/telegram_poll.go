@@ -31,7 +31,7 @@ func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 
 	params := map[string]any{
 		"timeout":         t.cfg.PollTimeout,
-		"allowed_updates": []string{"message"},
+		"allowed_updates": []string{"message", "callback_query"},
 	}
 	if lastID > 0 {
 		params["offset"] = lastID + 1
@@ -72,8 +72,9 @@ func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	var result struct {
 		OK     bool `json:"ok"`
 		Result []struct {
-			UpdateID int64                   `json:"update_id"`
-			Message  *telegramMessagePayload `json:"message"`
+			UpdateID      int64                   `json:"update_id"`
+			Message       *telegramMessagePayload `json:"message"`
+			CallbackQuery *telegramCallbackQuery  `json:"callback_query"`
 		} `json:"result"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -95,6 +96,12 @@ func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 		}
 		t.mu.Unlock()
 
+		if update.CallbackQuery != nil {
+			if press := t.pressFromCallback(update.CallbackQuery); press != nil {
+				messages = append(messages, *press)
+			}
+			continue
+		}
 		inbound, err := t.inboundFromUpdate(ctx, update.Message)
 		if err != nil {
 			return nil, err

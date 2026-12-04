@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -69,11 +70,24 @@ func (p approvalPersister) ClaimConsumed(id string) {
 }
 
 // RefuseDecision records a decision the manager refused because the operator is not in
-// approvals.approvers (KOP-374). It is a log record, not a row: the refusal is also kept on the
-// in-memory request, and the request stays pending, so no approvals row changes.
+// approvals.approvers (KOP-374). The request stays pending, so no approvals row changes. The
+// refusal goes to approval_decision_refusals, the one trail of refused decisions (KOP-310).
+//
+// The channel is read from an "operator_chat:<channel>:<sender>" operator. Any other operator
+// string came from the API and names no chat channel.
 func (p approvalPersister) RefuseDecision(id, attempted, operator string) {
 	log.Warn().Str("approval_id", id).Str("attempted", attempted).Str("operator", operator).
 		Msg("refused an approval decision from an operator outside approvals.approvers")
+	var channelName string
+	if rest, ok := strings.CutPrefix(operator, "operator_chat:"); ok {
+		channelName, _, _ = strings.Cut(rest, ":")
+	}
+	if err := p.repo.RecordApprovalRefusal(context.Background(), db.ApprovalRefusal{
+		ApprovalID: id, Attempted: attempted, Channel: channelName, Actor: operator, Reason: db.RefusalNotApprover,
+	}); err != nil {
+		log.Error().Err(err).Str("approval_id", id).
+			Msg("could not record the refused approval decision in the audit trail")
+	}
 }
 
 // wireApprovalPersistence installs durable approval persistence on the manager. No-op

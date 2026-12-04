@@ -9,7 +9,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/approvalstate"
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -46,8 +45,7 @@ func (d *Daemon) handleInboundApprovalDecision(ctx context.Context, msg channel.
 	// AUTHORITY. Resolve from the OPERATOR's configured policy, exactly as /admit does, so an
 	// allowlisted operator is recognized and a stranger is not. It is resolved BEFORE the queue is
 	// filtered, because who the sender is decides which requests they may see at all.
-	isOperator := pipeline.ResolveSecurityClaim(
-		pipeline.AuthorityChannel, claim, core.ClaimSecurityConfigFromConfig(d.cfg)).Authority == core.AuthorityOperator
+	isOperator := d.claimIsOperator(claim)
 
 	mine := pendingForRequester(rows, msg.Platform, msg.SenderID)
 
@@ -104,9 +102,19 @@ func (d *Daemon) handleInboundApprovalDecision(ctx context.Context, msg channel.
 		mine = named
 	}
 
+	if !core.ChannelCanDecideApproval(msg.Platform) {
+		// KOP-310: an answer by email is data, never a decision. Record it, ask again where the
+		// question can be answered, and let the message reach the model as an ordinary one.
+		d.reaskOnDecidingChannels(ctx, repo, mine, decision, msg)
+		return ""
+	}
 	if !isOperator {
 		// Rule 14: a boundary probe must leave a trail. The bypass let this message reach the
 		// daemon precisely so it could be authorized here.
+		for _, r := range mine {
+			d.recordApprovalRefusal(ctx, repo, db.ApprovalRefusal{ApprovalID: r.ID, Attempted: attemptedStatus(decision),
+				Channel: msg.Platform, Actor: msg.SenderID, Reason: db.RefusalNotOperator})
+		}
 		log.Warn().Str("platform", msg.Platform).Str("sender", msg.SenderID).
 			Msg("approval decision: refused, sender is not an operator")
 		return "Refused: only an operator can decide an approval."
@@ -117,37 +125,8 @@ func (d *Daemon) handleInboundApprovalDecision(ctx context.Context, msg channel.
 		// did not mean to run, which is the exact harm the gate exists to prevent.
 		return ambiguousApprovalReply(mine)
 	}
-	row := mine[0]
-	operator := fmt.Sprintf("operator_chat:%s:%s", msg.Platform, msg.SenderID)
-
-	// Rehydrate the row. After a restart the in-memory map is empty, so the decision would be
-	// refused as "not found" even though the request is live in the database. This is the same
-	// one rehydration point the operator surfaces call, so the parse of the stored timestamp and
-	// the shape of a restored request are decided once.
-	d.approvalMgr.RestorePendingApproval(approvalstate.PendingApproval{
-		ID: row.ID, ToolName: row.ToolName, ToolInput: row.ToolInput, SessionID: row.SessionID,
-		RequesterSenderID: row.RequesterSenderID, RequesterPlatform: row.RequesterPlatform,
-		TimeoutAt: row.TimeoutAt,
-	})
-
-	if decision == channel.ApprovalDecisionDeny {
-		if err := d.approvalMgr.Deny(row.ID, operator, "denied in chat by the operator"); err != nil {
-			log.Warn().Err(err).Str("approval_id", row.ID).Msg("approval decision: deny refused")
-			return fmt.Sprintf("I could not record that: %v", err)
-		}
-		log.Info().Str("approval_id", row.ID).Str("tool", row.ToolName).Str("decided_by", operator).
-			Msg("approval denied in chat")
-		return fmt.Sprintf("Understood. I will not run %s.", row.ToolName)
-	}
-	if err := d.approvalMgr.Approve(row.ID, operator); err != nil {
-		log.Warn().Err(err).Str("approval_id", row.ID).Msg("approval decision: approve refused")
-		return fmt.Sprintf("I could not record that: %v", err)
-	}
-	log.Info().Str("approval_id", row.ID).Str("tool", row.ToolName).Str("decided_by", operator).
-		Msg("approval approved in chat")
-	// The reconciler resumes the suspended turn and the agent reports the outcome itself. Saying
-	// more here would put framework words where the agent's own words belong.
-	return fmt.Sprintf("Approved. Running %s now.", row.ToolName)
+	text, _ := d.decideApproval(ctx, repo, mine[0], decision, msg.Platform, msg.SenderID)
+	return text
 }
 
 // pendingForRequester keeps the pending rows this sender's own turn created.

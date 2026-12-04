@@ -174,9 +174,14 @@ func (s *SlackAdapter) socketSession(ctx context.Context) error {
 		case "events_api":
 			reason, ev := s.handleEventsAPI(env.Payload)
 			logSlackEvent(env, reason, ev)
+		case "interactive":
+			// Only the approval buttons (KOP-310). Any other interaction is dropped.
+			reason := s.handleInteractive(env.Payload)
+			log.Info().Str("envelope_id", env.EnvelopeID).Str("outcome", string(reason)).
+				Msg("slack: interactive envelope")
 		default:
-			// slash_commands and interactive envelopes are acknowledged and ignored: the
-			// adapter does not offer them.
+			// slash_commands envelopes are acknowledged and ignored: the adapter does not
+			// offer them.
 			log.Debug().Str("type", env.Type).Str("envelope_id", env.EnvelopeID).Msg("slack: envelope ignored")
 		}
 	}

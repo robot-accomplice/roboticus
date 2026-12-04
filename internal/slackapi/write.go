@@ -92,3 +92,39 @@ func (c *Client) OpenDM(ctx context.Context, users []string) (string, error) {
 	err := c.Call(ctx, "conversations.open", v, &out)
 	return out.Channel.ID, err
 }
+
+// PostMessageBlocks calls chat.postMessage with Block Kit blocks. text is the fallback that
+// notifications and clients without blocks show. blocks is the JSON array, built by the caller.
+func (c *Client) PostMessageBlocks(ctx context.Context, channel, text, threadTS, blocks string) (Posted, error) {
+	v := url.Values{}
+	v.Set("channel", channel)
+	v.Set("text", text)
+	v.Set("blocks", blocks)
+	v.Set("unfurl_links", "false")
+	v.Set("unfurl_media", "false")
+	if threadTS != "" {
+		v.Set("thread_ts", threadTS)
+	}
+	var out Posted
+	err := c.Call(ctx, "chat.postMessage", v, &out)
+	return out, err
+}
+
+// UpdateMessage calls chat.update. blocks replaces the message's blocks (a JSON array).
+func (c *Client) UpdateMessage(ctx context.Context, channel, ts, text, blocks string) error {
+	v := url.Values{}
+	v.Set("channel", channel)
+	v.Set("ts", ts)
+	v.Set("text", text)
+	v.Set("blocks", blocks)
+	return c.Call(ctx, "chat.update", v, nil)
+}
+
+// PostEphemeral calls chat.postEphemeral: user alone sees text, in channel.
+func (c *Client) PostEphemeral(ctx context.Context, channel, user, text string) error {
+	v := url.Values{}
+	v.Set("channel", channel)
+	v.Set("user", user)
+	v.Set("text", text)
+	return c.Call(ctx, "chat.postEphemeral", v, nil)
+}

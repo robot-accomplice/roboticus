@@ -125,6 +125,9 @@ var retentionClassification = map[string]retentionClass{
 	"learned_skills":      {retentionUsageDriven, "skills earn their place by reinforcement (learning.go reinforce success/failure), not age"},
 
 	// --- user-decided audit / security / financial / authority (lifetime configurable; educate) ---
+	// KOP-310: refused approval decisions.
+	"approval_decision_refusals": {retentionUserDecided, "the trail of every refused approval decision (a replayed or spoofed button press, a non-operator answer, an email answer), with channel, actor and time; it is evidence only -- the decision of record is approval_requests -- so it shares the authority-audit window and pruning it never changes what may run"},
+
 	"skill_cli_grant_events": {retentionUserDecided, "the trail of every operator grant, revocation and refusal of a skill cli_allowlist, with who decided and why; it is evidence only -- the live grant is skill_cli_grants -- so it shares the authority-audit window and pruning it never changes what a skill may run"},
 	"rbac_audit_events":      {retentionUserDecided, "RBAC authority audit trail; lifetime is the user's call (compliance), educate on shortening below a forensics floor"},
 	"abuse_events":           {retentionUserDecided, "abuse/security forensics; user-set lifetime, educate on the consequence"},

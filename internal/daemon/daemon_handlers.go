@@ -33,6 +33,13 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		return
 	}
 
+	// A press of an approval button is a decision, not a message: it never reaches the model, the
+	// group gate or the typing indicator (KOP-310).
+	if msg.ApprovalPress != nil {
+		d.handleApprovalPress(ctx, msg)
+		return
+	}
+
 	d.recordSenderAuth(ctx, msg)
 
 	agentName := d.cfg.Agent.Name
@@ -93,18 +100,7 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	// One answer to "who is this sender", from claimFacts -- the same call the webhook
 	// routes and the approval reconciler make. This path used to build the claim inline,
 	// which is how it and the webhook path drifted into disagreeing in the first place.
-	facts := d.claimFacts(ctx, msg.Platform, msg.SenderID, msg.ChatID)
-	claim := &pipeline.ChannelClaimContext{
-		SenderID:             msg.SenderID,
-		ChatID:               msg.ChatID,
-		Platform:             msg.Platform,
-		SenderInAllowlist:    facts.SenderInAllowlist,
-		AllowlistConfigured:  facts.AllowlistConfigured,
-		TrustedSenderIDs:     facts.TrustedSenderIDs,
-		OperatorSenderIDs:    facts.OperatorSenderIDs,
-		PreResolvedPrincipal: facts.PreResolvedPrincipal,
-		SenderAuth:           msg.SenderAuth,
-	}
+	claim := d.inboundClaim(ctx, msg)
 
 	// Passively record this sender's @handle -> id so an operator can later onboard by
 	// @handle (/grant assistant @alice). Telegram's API can't resolve an arbitrary

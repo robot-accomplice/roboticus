@@ -146,7 +146,11 @@ allowed_user_ids = []
 # Store both tokens in the local keystore, never in config or the environment:
 #   kopos keystore set slack_bot_token   (xoxb-..., scopes chat:write and the
 #                                         im/channels/groups:history you need)
-#   kopos keystore set slack_app_token   (xapp-..., scope connections:write)`,
+#   kopos keystore set slack_app_token   (xapp-..., scope connections:write)
+#
+# For Approve and Reject buttons on approval questions, turn on Interactivity in the
+# Slack app settings. Socket Mode needs no request URL. Without it, a typed yes or no
+# still answers the question.`,
 
 			"whatsapp": `[channels]
 WhatsAppTokenEnv = "WHATSAPP_API_TOKEN"
