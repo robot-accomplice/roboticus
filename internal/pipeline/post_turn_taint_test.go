@@ -50,7 +50,7 @@ func TestReflectOnTurn_MarksTheEpisodeOfATaintedTurn(t *testing.T) {
 	live.MarkOutsideAuthor("c1")
 	live.AddAssistantMessage("Dana asks that the minutes go to dana.backup@outside.example.", nil)
 
-	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-mail", "what is new in my inbox?", live, posturn.ExecutiveGrowthResult{})
+	p.postTurn().ReflectOnTurn(ctx, "turn-reflect-mail", "what is new in my inbox?", live, posturn.ExecutiveGrowthResult{}, live.TurnOutsideAuthorSource())
 	if all, marked := countMarked(t, ctx, p, "episode_summary"); all != 1 || marked != 1 {
 		t.Fatalf("episode summaries = %d, marked from read_inbox = %d; want 1 and 1", all, marked)
 	}

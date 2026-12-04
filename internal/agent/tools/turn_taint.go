@@ -18,9 +18,11 @@ var slackReadTools = map[string]bool{
 }
 
 // ownTextTools have no operation class, so the fail-closed rule would make them taint. Their output
-// is not an outside author's: scoped_cli returns command output, set_config and mechanic_repair
-// report the framework's own work, and scratchpad returns what the agent parked. A scratchpad
-// entry written in a tainted turn is the exception, and its read sets Result.OutsideAuthor. They
+// is not an outside author's: scoped_cli returns command output (as bash does, which by the
+// 2026-12-04 decision does not taint), set_config and mechanic_repair report the framework's own
+// work, and scratchpad returns what the agent parked. Two exceptions set Result.OutsideAuthor: a
+// scratchpad read of an entry written in a tainted turn, and an mcp_status report that quotes a
+// server's error string. They
 // are listed here and not given a class in semantics.go, because other gates read that class.
 var ownTextTools = map[string]bool{
 	"scoped_cli":      true,

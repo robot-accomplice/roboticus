@@ -77,7 +77,7 @@ func (in Ingestor) Ingest(ctx context.Context, session *session.Session, turnID 
 		// architecture Layer 16). Reflection runs after executive growth so the
 		// stored episodic artifact can record what continuity state this turn
 		// actually changed instead of inferring it later from separate stores.
-		in.ReflectOnTurn(bgCtx, turnID, userContent, session, growth)
+		in.ReflectOnTurn(bgCtx, turnID, userContent, session, growth, untrustedSource)
 
 		// 6. Procedure detection/promotion: after the turn has already been
 		// captured as reusable experience, promote repeated multi-step tool
@@ -246,7 +246,8 @@ func (in Ingestor) storeChunkEmbedding(ctx context.Context, sessionID, turnID, c
 
 // reflectOnTurn generates a structured episode summary and stores it as
 // episodic memory. Wires reflection.go into the post-turn pipeline.
-func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string, session *session.Session, growth ExecutiveGrowthResult) {
+// untrustedSource is the taint mark Ingest read before it handed off, as for DispatchToObservers.
+func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string, session *session.Session, growth ExecutiveGrowthResult, untrustedSource string) {
 	if in.Store == nil || userContent == "" {
 		return
 	}
@@ -291,7 +292,7 @@ func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string
 	formatted := summary.FormatForStorage()
 	summaryJSON := summary.JSON()
 	importance, memoryState, stateReason := episodeMemoryDisposition(summary)
-	err := in.insertEpisodic(ctx, session.TurnOutsideAuthorSource(),
+	err := in.insertEpisodic(ctx, untrustedSource,
 		`INSERT INTO episodic_memory (id, classification, content, content_json, importance, memory_state, state_reason)
 		 VALUES (?, 'episode_summary', ?, ?, ?, ?, ?)`,
 		formatted, summaryJSON, importance, memoryState, stateReason)
