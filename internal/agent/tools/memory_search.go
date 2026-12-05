@@ -256,6 +256,11 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 // de-scaffolded for (v1.3.10 soak RCA continuity_after_blocked_execution).
 const emptyRecallSignal = "recall_empty"
 
+// recalledToolOutputTag marks a recalled tool_event value: the start of an earlier tool output,
+// kept by memory. The model reads it as what it is. StripMemoryRecallEnvelope drops it, because it
+// never passed that tool's own filters and so is no answer to the user (turn 4576f425, 2026-12-05).
+const recalledToolOutputTag = "[tool output] "
+
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
@@ -288,6 +293,9 @@ func renderMemoryResults(query string, results []memResult) string {
 		suffix := ""
 		if prov := memory.Provenance(r.Provenance); prov.NeedsDisclosure() {
 			suffix = " " + prov.Disclosure()
+		}
+		if r.Category == memory.ToolEventClassification {
+			preview = recalledToolOutputTag + preview
 		}
 		fmt.Fprintf(&b, "%d. %s (recall id: %s)%s\n", i+1, preview, r.SourceID, suffix)
 	}
@@ -378,6 +386,9 @@ func StripMemoryRecallEnvelope(content string) string {
 		}
 		if j := strings.LastIndex(l, " (recall id: "); j > 0 {
 			l = l[:j]
+		}
+		if strings.HasPrefix(l, recalledToolOutputTag) {
+			continue
 		}
 		kept = append(kept, strings.TrimSpace(l))
 	}
