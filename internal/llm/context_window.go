@@ -84,9 +84,10 @@ func ContextWindowForModel(model string) int {
 // the model name that was wrong on both production hosts for three days (see
 // Service.RouteServedByLocalChatHost).
 const (
-	WindowSourceSidecar = "sidecar" // the local chat host's resolved --ctx-size
-	WindowSourceTable   = "table"   // ContextWindowForModel, a static name->window guess
-	WindowSourceUnknown = "unknown" // neither applies; the caller falls back to its tier
+	WindowSourceSidecar  = "sidecar"  // the local chat host's resolved --ctx-size
+	WindowSourceTable    = "table"    // ContextWindowForModel, a static name->window guess
+	WindowSourceProvider = "provider" // a local server's own /v1/models report of the window it accepts
+	WindowSourceUnknown  = "unknown"  // neither applies; the caller falls back to its tier
 )
 
 // ClampContextWindow picks the window to trust for one route, and names its source.
@@ -100,9 +101,14 @@ const (
 // turn with it (applyContextWindow) and the dispatch guard refuses an oversized request with it
 // (guardContextCapacity). A window rule that is written twice is a window rule that will be
 // corrected once.
-func ClampContextWindow(staticWindow, bundledCtxSize int, servedLocally bool) (int, string) {
+func ClampContextWindow(staticWindow, bundledCtxSize int, servedLocally bool, servedWindow int) (int, string) {
 	if servedLocally && bundledCtxSize > 0 {
 		return bundledCtxSize, WindowSourceSidecar
+	}
+	// A local server that reports its own window outranks the name table for the same reason the
+	// sidecar does: it is the window the server will accept (Strata: 32768, table: 262144).
+	if servedWindow > 0 {
+		return servedWindow, WindowSourceProvider
 	}
 	if staticWindow > 0 {
 		return staticWindow, WindowSourceTable
