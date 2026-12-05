@@ -32,15 +32,14 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 	}()
 
-	for _, tc := range pending {
+	for i, tc := range pending {
 		// Check loop detection.
 		if l.detectLoop(tc.Function.Name, tc.Function.Arguments) {
 			l.terminate("loop detected: repeated tool calls")
 			return ActionFinish, nil
 		}
 		if l.shouldTerminateReadOnlyExploration(session, tc) {
-			l.terminateReadOnlyExploration(ctx, session, tc)
-			return ActionFinish, nil
+			return l.stopReadOnlyExploration(ctx, session, pending[i:]), nil
 		}
 
 		// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
