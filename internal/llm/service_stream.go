@@ -105,9 +105,25 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		start := time.Now()
 		logAttemptSend(ctx, pm, streamReq)
 		parentEventID := s.recordStreamAttemptStarted(ctx, obs, client, pm, streamReq)
-		chunks, errs := client.Stream(ctx, &streamReq)
+		// Same turn priority as the complete path. A turn stream holds it until the stream ends.
+		streamCtx, leave, yerr := s.priority.enter(ctx, client.provider.IsLocal)
+		if yerr != nil {
+			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, yerr)
+			lastErr = yerr
+			break
+		}
+		chunks, errs := client.Stream(streamCtx, &streamReq)
 
-		firstChunk, preChunkErr, ok := awaitFirstStreamResult(ctx, chunks, errs)
+		firstChunk, preChunkErr, ok := awaitFirstStreamResult(streamCtx, chunks, errs)
+		if preChunkErr != nil || !ok {
+			leave()
+		}
+		preChunkErr = yieldedErr(streamCtx, preChunkErr)
+		if errors.Is(preChunkErr, ErrYieldedToTurn) {
+			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, preChunkErr)
+			lastErr = preChunkErr
+			break
+		}
 		if preChunkErr != nil {
 			lastErr = preChunkErr
 			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, preChunkErr)
@@ -124,8 +140,11 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		}
 
 		// Wrap to track circuit breaker state.
-		outChunks, outErrs := s.wrapStreamBreaker(ctx, prependStreamChunk(ctx, firstChunk, chunks), errs, cb, pm.provider,
-			func(usage *Usage, err error) { recordStreamAttemptFinished(obs, pm, start, parentEventID, usage, err) })
+		outChunks, outErrs := s.wrapStreamBreaker(streamCtx, prependStreamChunk(streamCtx, firstChunk, chunks), errs, cb, pm.provider,
+			func(usage *Usage, err error) {
+				leave()
+				recordStreamAttemptFinished(obs, pm, start, parentEventID, usage, err)
+			})
 		return outChunks, outErrs
 	}
 

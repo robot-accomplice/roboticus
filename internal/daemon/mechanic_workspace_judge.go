@@ -271,7 +271,11 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 	// caller registry in ARCHITECTURE.md.
 	resp, err := j.llm.Complete(cctx, req)
 	if err != nil {
-		return keep, nil
+		// Return the error, not a verdict: the file was not judged. A timeout or a yield to a
+		// user turn returned (keep, nil) before, so cachingWorkspaceJudge stored "working file"
+		// for every file a slow route timed out on, and the pass went on to the next file and
+		// timed out again. The caller still keeps the file (judgeDetritus never proposes on error).
+		return keep, err
 	}
 	if resp == nil {
 		return keep, nil

@@ -276,6 +276,15 @@ the registry's source-side counterpart. None of these surfaces may evolve into
 agent-turn execution paths. If any ever needs tool execution, memory retrieval,
 or delegation, that behavior must move behind `pipeline.RunPipeline()`.
 
+**Background callers yield to the user's turn on a local model.** A local model
+serves one request at a time, so a background call on it delays the turn. Every
+background caller tags its context with `core.WithLLMCaller` and a name other
+than `core.LLMCallerPipeline`. The llm service (`turnPriority`,
+`internal/llm/service_turn_priority.go`) refuses such a call on a local route
+while a turn call runs, and cancels it in flight when a turn call starts. A
+background caller must expect `llm.ErrYieldedToTurn` and must not retry it in a
+loop. Remote routes are not gated.
+
 ---
 
 ## 2. DRY at the Architectural Level

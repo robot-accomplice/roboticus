@@ -246,3 +246,22 @@ func TestWorkspaceJudge_Safety_RealFilesNeverCandidates(t *testing.T) {
 		}
 	}
 }
+
+// A judge error ends the pass. Recorded 2026-12-05 on the local instance: the judge's local route
+// (Strata) could not answer within the 6s judge deadline, and the pass sent one timed-out call
+// per candidate, back to back, for the whole workspace. Every next file goes to the route that
+// just failed, so the pass stops and the rest wait for the next heartbeat.
+func TestWorkspaceJudge_ErrorEndsThePass(t *testing.T) {
+	root, vault := seedAmbiguousWorkspace(t)
+	judge := &stubWorkspaceJudge{err: context.DeadlineExceeded}
+	dom := workspaceDomain{root: root, vaultRoot: vault, judge: judge}
+	if n := len(dom.gatherAmbiguousCandidates()); n < 2 {
+		t.Fatalf("fixture has %d candidates, need at least 2 for this test to prove anything", n)
+	}
+	if got := dom.judgeDetritus(context.Background()); len(got) != 0 {
+		t.Errorf("a failing judge proposed %v: a judge error must never propose a file", got)
+	}
+	if len(judge.asked) != 1 {
+		t.Errorf("the judge was asked %d times after its first error (%v), want 1", len(judge.asked), judge.asked)
+	}
+}

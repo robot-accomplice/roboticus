@@ -140,7 +140,9 @@ func (m *mechanicScratchpadDistiller) DistillScratchpad(ctx context.Context, ent
 	}
 	b.WriteString("\nWhat, if anything, is durable here?")
 
-	cctx, cancel := context.WithTimeout(ctx, scratchpadDistillTimeout)
+	// Tag the caller: a tagged non-pipeline caller is background, so it yields to a user turn
+	// on a local route (llm turnPriority), and a failure names it.
+	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "mechanic_scratchpad_distiller"), scratchpadDistillTimeout)
 	defer cancel()
 
 	// APPROVED OFF-PIPELINE LLM CALLER: the scratchpad distiller is a bounded, propose-only

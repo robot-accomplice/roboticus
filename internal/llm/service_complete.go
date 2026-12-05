@@ -166,8 +166,18 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			Str("format", string(client.provider.Format)).
 			Msg("sending inference request")
 
+		// A background call on a local route yields to the user's turn: refused here while a turn
+		// call runs, or cancelled in flight when one starts. See turnPriority.
+		callCtx, leave, yerr := s.priority.enter(ctx, client.provider.IsLocal)
+		if yerr != nil {
+			recordAbandonedAttempt(obs, pm, yerr, time.Now(), parentEventID)
+			lastErr = yerr
+			break
+		}
 		start := time.Now()
-		resp, rawResponse, requestBody, err := completePreparedWithToolRetry(ctx, client, req, pm, inferReq, prepared)
+		resp, rawResponse, requestBody, err := completePreparedWithToolRetry(callCtx, client, req, pm, inferReq, prepared)
+		leave()
+		err = yieldedErr(callCtx, err)
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
 			// A CANCELLED caller is not a failed provider, and the chain cannot
@@ -182,7 +192,9 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			// cb.RecordFailure() on a healthy provider for our own shutdown.
 			// RCA 2026-11-23: a deploy pkill cancelled two in-flight turns and both
 			// produced exactly that record.
-			if callerCancelled(err) {
+			// A background call that yielded to a turn is cancelled by design, not a failed
+			// provider: same terminal handling as a cancelled caller.
+			if callerCancelled(err) || errors.Is(err, ErrYieldedToTurn) {
 				recordAbandonedAttempt(obs, pm, err, start, parentEventID)
 				lastErr = err
 				break
