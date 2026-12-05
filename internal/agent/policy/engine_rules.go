@@ -247,6 +247,7 @@ func (r *rateLimitRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decisi
 
 type validationRule struct {
 	maxParamBytes int
+	bashConfined  bool
 }
 
 func (r *validationRule) Name() string  { return "validation" }
@@ -255,7 +256,7 @@ func (r *validationRule) Priority() int { return 6 }
 var dangerousShellChainPattern = regexp.MustCompile(`(?i);\s*(?:[\w./-]*/)?(?:rm|curl|wget)(?:\s|$)`)
 
 // bashToolName is the shell tool. Its command is shell by design, so shell syntax in it is not an
-// injection, and the OS sandbox confines what it can write (turn 88e3aa87, 2026-12-05).
+// injection when the OS sandbox confines what it can write (turn 88e3aa87, 2026-12-05).
 const bashToolName = "bash"
 
 // looksLikeShellInjection detects shell syntax in an argument of a tool that is not a shell.
@@ -283,7 +284,7 @@ func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decis
 
 	// Rust parity: extract string values and check each for malicious patterns.
 	check := looksMalicious
-	if req.ToolName == bashToolName {
+	if req.ToolName == bashToolName && r.bashConfined {
 		check = pathargs.LooksTraversal
 	}
 	for _, value := range validationStringValues(req.Arguments) {

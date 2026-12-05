@@ -22,6 +22,7 @@ func benchmarkPolicyConfig(cfg *core.Config, modelWorkspace string) policy.Confi
 	policyCfg.RateLimitPerMinute = 30
 	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
 	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
+	policyCfg.BashConfined = cfg.Sandbox.ConfineBash
 	policyCfg.Workspace = modelWorkspace
 	return policyCfg
 }

@@ -165,6 +165,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	policyCfg.RateLimitPerMinute = 30
 	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
 	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
+	policyCfg.BashConfined = cfg.Sandbox.ConfineBash
 	// Per-role tool gating (v1.4.0 RBAC): the engine consults each turn's bound-user role
 	// tool policy. Read-through the RBAC repo; a lookup error allows the tool (authority
 	// gating still applies) rather than failing a whole turn on a policy-table hiccup.
