@@ -103,6 +103,7 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		}
 
 		start := time.Now()
+		logAttemptSend(ctx, pm, streamReq)
 		parentEventID := s.recordStreamAttemptStarted(ctx, obs, client, pm, streamReq)
 		chunks, errs := client.Stream(ctx, &streamReq)
 
