@@ -14,10 +14,12 @@ import (
 // failingFetchTool returns no Go error but reports its own failure, as ghola does for a non-zero exit.
 type failingFetchTool struct{}
 
-func (failingFetchTool) Name() string                     { return "ghola" }
-func (failingFetchTool) Description() string              { return "fake ghola" }
-func (failingFetchTool) Risk() agenttools.RiskLevel       { return agenttools.RiskSafe }
-func (failingFetchTool) ParameterSchema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (failingFetchTool) Name() string               { return "ghola" }
+func (failingFetchTool) Description() string        { return "fake ghola" }
+func (failingFetchTool) Risk() agenttools.RiskLevel { return agenttools.RiskSafe }
+func (failingFetchTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object"}`)
+}
 func (failingFetchTool) Execute(context.Context, string, *agenttools.Context) (*agenttools.Result, error) {
 	return &agenttools.Result{Output: "exit status 2\nghola 1.0.0\nUsage: ghola [options] URL...",
 		Source: "builtin", Outcome: agenttools.OutcomeFailed}, nil

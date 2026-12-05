@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -134,7 +135,7 @@ func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, 
 // BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
 func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
 	return func(names []string) (loaded, unknown []string) {
-		current := session.SelectedToolDefs()
+		current := slices.Clone(session.SelectedToolDefs())
 		have := make(map[string]struct{}, len(current))
 		for _, d := range current {
 			have[d.Function.Name] = struct{}{}
@@ -160,10 +161,14 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 				unknown = append(unknown, name)
 				continue
 			}
-			if _, dup := have[canonical]; !dup {
-				current = append(current, reg.DefFor(canonical))
-				have[canonical] = struct{}{}
+			// A tool already listed moves to the tail too. The tool budget keeps the tail, and a
+			// listed tool it evicted stayed evicted while the model was told it was loaded (turn
+			// f5d2fe9a, 2026-12-05: ghola, then a raw <tool_call> as the reply).
+			if _, dup := have[canonical]; dup {
+				current = slices.DeleteFunc(current, func(d llm.ToolDef) bool { return d.Function.Name == canonical })
 			}
+			current = append(current, reg.DefFor(canonical))
+			have[canonical] = struct{}{}
 			loaded = append(loaded, canonical)
 			// KOP-400: load the tools a task needs together with this one, so the
 			// model does not spend a request_tools round trip (and, on a local model,
