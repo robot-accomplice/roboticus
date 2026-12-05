@@ -306,47 +306,6 @@ func buildDSMLToolCall(rawName, rawBody string, index int) (ToolCall, bool) {
 	}, true
 }
 
-// parseXMLInvokeToolCalls recovers the Anthropic-style and plain-XML inline
-// tool-call formats (same invoke/parameter shape as DSML, without the DSML
-// delimiters). invokePat captures (name, body); paramPat captures (name, value)
-// inside the body. Mirrors buildDSMLToolCall.
-func parseXMLInvokeToolCalls(content string, invokePat, paramPat *regexp.Regexp, idPrefix string) []ToolCall {
-	var calls []ToolCall
-	for _, match := range invokePat.FindAllStringSubmatch(content, -1) {
-		if len(match) < 3 {
-			continue
-		}
-		name := strings.TrimSpace(match[1])
-		if name == "" {
-			continue
-		}
-		args := map[string]string{}
-		for _, param := range paramPat.FindAllStringSubmatch(match[2], -1) {
-			if len(param) < 3 {
-				continue
-			}
-			paramName := strings.TrimSpace(param[1])
-			if paramName == "" {
-				continue
-			}
-			args[paramName] = strings.TrimSpace(param[2])
-		}
-		encoded, err := json.Marshal(args)
-		if err != nil {
-			continue
-		}
-		calls = append(calls, ToolCall{
-			ID:   fmt.Sprintf("%s_%d", idPrefix, len(calls)+1),
-			Type: "function",
-			Function: ToolCallFunc{
-				Name:      name,
-				Arguments: string(encoded),
-			},
-		})
-	}
-	return calls
-}
-
 // extractToolInvocation parses a JSON block into a ToolCall.
 // Handles flexible field naming matching Rust's extract_tool_invocation:
 // - name: checks "name", "tool_name", "tool"

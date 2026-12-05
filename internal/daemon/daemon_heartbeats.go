@@ -391,10 +391,8 @@ func (d *Daemon) reportDiskReclaimAvailable(ctx context.Context) string {
 // it logs a nudge and returns a count for the maintenance task message. The
 // risk-tiered choke point in RunMechanic (Apply=false) is what guarantees the
 // propose-tier workspace domain is not applied here. An empty workspace path
-// (embedded/test boot) or a clean workspace returns "". It passes no judge: a
-// judge call each minute took the one local model slot from user turns, and a
-// timed-out call was never cached, so the same file was sent again each cycle.
-// The judge runs only in the operator-run `kopos mechanic`.
+// (embedded/test boot) or a clean workspace returns "". No judge here: its timed-out
+// calls took the model slot each cycle. Only `kopos mechanic` runs the judge.
 func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 	root := strings.TrimSpace(d.cfg.Agent.Workspace)
 	if root == "" {
