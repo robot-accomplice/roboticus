@@ -65,3 +65,18 @@ func parseXMLInvokeToolCalls(content string, invokePat, paramPat *regexp.Regexp,
 	}
 	return calls
 }
+
+// stripUnterminatedToolCall cuts an unfinished <tool_call> block from the end of the model's text.
+// Strata returns a call to a tool the request did not offer as plain content, and the text can stop
+// inside the call (turn f5d2fe9a, 2026-12-05). No matcher recovers it, and it is no answer to the
+// user. A block inside a code fence is the model showing the shape, so it stays.
+func stripUnterminatedToolCall(content string) string {
+	i := strings.LastIndex(content, "<tool_call>")
+	if i < 0 || strings.Contains(content[i:], "</tool_call>") || strings.Contains(content[i:], "</function>") {
+		return content
+	}
+	if strings.Count(content[:i], "```")%2 == 1 {
+		return content
+	}
+	return strings.TrimSpace(content[:i])
+}
