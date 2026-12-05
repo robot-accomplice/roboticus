@@ -115,3 +115,57 @@ func TestCommunicationExecutionNote_NoSendToolNamesTheBlocker(t *testing.T) {
 		t.Errorf("note must name the tool-surface blocker, got %q", note)
 	}
 }
+
+// Recorded defect (local instance, 2026-12-05 09:18, Duncan Idaho over Telegram): the user
+// wrote "good morning, Duncan!". The communication head fired (margin +0.0181 against the
+// +0.016 cut), the turn took a hard send obligation, the pipeline injected "This turn
+// instructs you to send a message, but no message-sending tool is selected. Report that
+// concrete tool-surface blocker", and the agent answered the greeting with that blocker.
+// The margins below are the ones the live bundled embedder gives for those exact bytes.
+//
+// No communication cut separates greetings from greeting-shaped orders, so the social head
+// decides the TIER: a social-leaning turn gets no obligation and only a conditional note.
+func TestCommunicationObligation_GreetingThatFiresTheHeadTakesNoObligation(t *testing.T) {
+	const greeting = "good morning, Duncan!"
+	cl := classify.TurnClassification{Classified: true, CommunicationMargin: 0.0181, IntentSocialMargin: 0.1096}
+	if !cl.LeansCommunicationCommand() {
+		t.Fatal("fixture drift: the recorded margin no longer fires the head, so this test proves nothing")
+	}
+	policy := communicationPolicy(greeting, cl)
+	if policy.RequireCommunication {
+		t.Fatal("a greeting took the hard send obligation: the agent will answer it with a missing-send-tool blocker")
+	}
+	if !policy.SuggestCommunication {
+		t.Fatal("a firing head on a social turn must still leave the conditional note, so a greeting-shaped order (\"tell sarah good morning\") can be sent")
+	}
+	synthesis := tasksynth.SynthesizeTaskStateClassified(greeting, 2, nil, cl)
+	if evidence := requiredActionEvidenceForTurn(policy, synthesis); containsString(evidence, string(agenttools.OperationDataWrite)) {
+		t.Errorf("a greeting carries a %s obligation %v: tool choice is forced and the turn cannot finalize on a greeting", agenttools.OperationDataWrite, evidence)
+	}
+
+	pc := &pipelineContext{session: NewSession("s-greet", "a-greet", "greet"), policy: policy, content: greeting}
+	p := &Pipeline{}
+	p.stageToolExecutionNote(pc)
+	note := pc.session.TurnExecutionNote()
+	if strings.Contains(note, "no message-sending tool is selected") || strings.Contains(note, "This turn instructs you to send") {
+		t.Errorf("a greeting was told it is a send order: %q", note)
+	}
+	if !strings.Contains(note, "answer it normally") {
+		t.Errorf("the conditional note is missing: %q", note)
+	}
+}
+
+// Control: a send order that does NOT lean social keeps the hard obligation. Margins are the
+// live embedder's for "send the draft to the landlord now".
+func TestCommunicationObligation_NonSocialOrderKeepsTheObligation(t *testing.T) {
+	const order = "send the draft to the landlord now"
+	cl := classify.TurnClassification{Classified: true, CommunicationMargin: 0.0329, IntentSocialMargin: -0.0367}
+	policy := communicationPolicy(order, cl)
+	if !policy.RequireCommunication || policy.SuggestCommunication {
+		t.Fatalf("a non-social send order lost the hard obligation: require=%v suggest=%v", policy.RequireCommunication, policy.SuggestCommunication)
+	}
+	synthesis := tasksynth.SynthesizeTaskStateClassified(order, 2, nil, cl)
+	if evidence := requiredActionEvidenceForTurn(policy, synthesis); !containsString(evidence, string(agenttools.OperationDataWrite)) {
+		t.Errorf("want %s obligation, got %v", agenttools.OperationDataWrite, evidence)
+	}
+}
