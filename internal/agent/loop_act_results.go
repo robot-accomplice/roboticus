@@ -138,6 +138,23 @@ func (l *Loop) scanToolOutputForInjection(ctx context.Context, session *Session,
 // therefore invalidates ref-based replay identity (see resetBrowserReplayTracking).
 const browserReadPageToolName = "browser_read_page"
 
+// bashToolName is the bash tool. Its replay fingerprint is "bash:" plus the argument shape.
+const bashToolName = "bash"
+
+// resetOtherBashReplayTracking drops in-turn replay-success entries for every bash command but
+// keep. A bash command reads state that other commands change: `cat f` after `cmd > f` reads a new
+// file, so the earlier `cat f` success must not block it (turn 5eb5278d blocked it twice). An
+// immediate repeat, with no other command between, keeps its entry and stays blocked.
+func (l *Loop) resetOtherBashReplayTracking(keep string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k := range l.successfulCalls {
+		if k != keep && strings.HasPrefix(k, bashToolName+":") {
+			delete(l.successfulCalls, k)
+		}
+	}
+}
+
 // resetBrowserReplayTracking drops in-turn replay-success entries for browser actuation tools (their
 // fingerprint keys are "browser_<tool>:..."). It runs after every page read because refs (eN) are
 // re-assigned per read, so a prior "browser_click:{\"ref\":\"e5\"}" success no longer denotes the same
@@ -182,6 +199,9 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 		l.mu.Lock()
 		l.successfulCalls[key]++
 		l.mu.Unlock()
+		if execToolName == bashToolName {
+			l.resetOtherBashReplayTracking(key)
+		}
 	}
 	// A page read re-assigns element refs (eN now denotes a different element), so any prior
 	// browser-action replay-success keyed on a ref is stale: a later click/type on the same ref number
