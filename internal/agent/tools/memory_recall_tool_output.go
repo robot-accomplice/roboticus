@@ -67,7 +67,23 @@ func (t *MemoryRecallTool) recallToolOutput(ctx context.Context, toolCallID stri
 		note = "\n[truncated: this result was removed from context for its size in the first place]"
 	}
 	return &Result{
-		Output: "Recalled output of " + toolName + " (tool_call_id " + toolCallID + ", " + status + "):\n" + body + note,
+		Output: recalledOutputPrefix + toolName + " (tool_call_id " + toolCallID + ", " + status + "):\n" + body + note,
 		Source: "builtin",
 	}, true
+}
+
+// recalledOutputPrefix opens a recall-by-id result: the recalled tool's name, its id and status,
+// then the stored output on the next line.
+const recalledOutputPrefix = "Recalled output of "
+
+// stripRecalledOutput unwraps a recall-by-id result for StripMemoryRecallEnvelope. A recalled
+// memory lookup is stripped like any other; a recalled result of another tool is dropped, because it
+// skipped that tool's own answer filters on the way in.
+func stripRecalledOutput(trimmed string) string {
+	header, body, _ := strings.Cut(trimmed, "\n")
+	name, _, _ := strings.Cut(strings.TrimPrefix(header, recalledOutputPrefix), " ")
+	if OperationClassForName(name) != OperationMemoryRead {
+		return ""
+	}
+	return StripMemoryRecallEnvelope(body)
 }

@@ -359,6 +359,9 @@ func StripMemoryRecallEnvelope(content string) string {
 	if strings.HasPrefix(trimmed, "No memory entry with id ") {
 		return ""
 	}
+	if strings.HasPrefix(trimmed, recalledOutputPrefix) {
+		return stripRecalledOutput(trimmed)
+	}
 	lines := strings.Split(trimmed, "\n")
 	kept := make([]string, 0, len(lines))
 	for _, line := range lines {
