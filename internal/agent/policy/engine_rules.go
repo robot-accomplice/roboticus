@@ -254,21 +254,24 @@ func (r *validationRule) Priority() int { return 6 }
 
 var dangerousShellChainPattern = regexp.MustCompile(`(?i);\s*(?:[\w./-]*/)?(?:rm|curl|wget)(?:\s|$)`)
 
-// looksMalicious detects shell injection and path traversal patterns.
-// checks, NOT blanket pattern matching. Allows legitimate pipe/redirect/chain usage.
-func looksMalicious(s string) bool {
+// bashToolName is the shell tool. Its command is shell by design, so shell syntax in it is not an
+// injection, and the OS sandbox confines what it can write (turn 88e3aa87, 2026-12-05).
+const bashToolName = "bash"
+
+// looksLikeShellInjection detects shell syntax in an argument of a tool that is not a shell.
+// Allows legitimate pipe/redirect/chain usage.
+func looksLikeShellInjection(s string) bool {
 	// Shell injection: $ combined with ( or ` or ${ (command substitution).
 	if strings.Contains(s, "$(") || strings.Contains(s, "${") || strings.Contains(s, "$`") {
 		return true
 	}
 	// Semicolon chaining only when combined with dangerous commands.
-	if dangerousShellChainPattern.MatchString(s) {
-		return true
-	}
-	if pathargs.LooksTraversal(s) {
-		return true
-	}
-	return false
+	return dangerousShellChainPattern.MatchString(s)
+}
+
+// looksMalicious detects shell injection and path traversal patterns.
+func looksMalicious(s string) bool {
+	return looksLikeShellInjection(s) || pathargs.LooksTraversal(s)
 }
 
 func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
@@ -279,8 +282,12 @@ func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decis
 	}
 
 	// Rust parity: extract string values and check each for malicious patterns.
+	check := looksMalicious
+	if req.ToolName == bashToolName {
+		check = pathargs.LooksTraversal
+	}
 	for _, value := range validationStringValues(req.Arguments) {
-		if looksMalicious(value) {
+		if check(value) {
 			return Deny("validation",
 				"arguments contain potentially malicious pattern (shell injection or path traversal)")
 		}
