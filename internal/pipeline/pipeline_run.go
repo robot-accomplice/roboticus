@@ -325,7 +325,7 @@ func pipelineSessionSerializationKey(cfg Config, input Input) string {
 	switch cfg.SessionResolution {
 	case SessionFromChannel:
 		// AgentID may be empty: the chat channels send none, and session resolution then finds
-		// the session by agent_id ''. Requiring it here skipped the lock for every chat turn, so
+		// the session by an empty agent_id. Requiring it here skipped the lock for every chat turn, so
 		// two messages 10 s apart ran two concurrent pipelines in one session.
 		if strings.TrimSpace(input.Platform) == "" ||
 			strings.TrimSpace(input.ChatID) == "" {
