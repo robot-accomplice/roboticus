@@ -76,6 +76,7 @@ func ParseToolCallsFromTextWithShapes(content string) ([]ToolCall, []string) {
 	unquoted := redactAttributedCalls(redactQuotedRegions(content))
 	record("xml_invoke", parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke"))
 	record("xml_toolcall", parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall"))
+	record("qwen_function", parseXMLInvokeToolCalls(unquoted, qwenFunctionPattern, qwenParameterPattern, "text_qwen_function"))
 	record("bare_tag", parseBareTagToolCalls(unquoted))
 	record("tool_calls_array", parseToolCallsArrayEnvelope(content))
 	// The one shape the system prompt documents.
@@ -122,6 +123,7 @@ func StripToolCallsFromText(content string) string {
 	}
 	content = dsmlToolCallsPattern.ReplaceAllString(content, "")
 	content = xmlInvokePattern.ReplaceAllString(content, "")
+	content = qwenToolCallBlockPattern.ReplaceAllString(content, "")
 	content = xmlToolCallPattern.ReplaceAllString(content, "")
 	content = stripBareTagToolCalls(content)
 	content = xmlFunctionCallsWrapperPattern.ReplaceAllString(content, "")
