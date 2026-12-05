@@ -213,7 +213,7 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 		// The elision marker is injected after selection, so its cost is reserved here too.
 		// Unreserved, it pushed the assembled request back over the budget the elision had just
 		// brought it under: a bound that pays for its own announcement out of nothing.
-		evidenceBudget -= reserved + cb.estimateTokens(currentTurnEvidenceElision)
+		evidenceBudget -= reserved + cb.elisionNoteReserve(chunks, latestUserChunkIdx)
 	}
 
 	// Position of the latest user chunk within selectedChunks (which accumulates newest-first
@@ -227,6 +227,8 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 	keptNewestEvidence := false
 
 	elidedEvidenceChunks := 0
+	var elidedSteps []string
+	elidedStepsOmitted := 0
 	stubbedEvidenceChunks := 0
 	truncatedNewest, newestOriginalTokens := false, 0
 	historyStage := StageVerbatim
@@ -274,6 +276,13 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 				chunkMessages, chunkTokens = cb.stubChunkToolResults(chunkMessages)
 				if usedTokens+chunkTokens > evidenceBudget {
 					elidedEvidenceChunks++
+					for _, s := range elidedSideEffectSteps(chunk.Messages) {
+						if len(elidedSteps) < maxListedElidedSteps {
+							elidedSteps = append(elidedSteps, s)
+						} else {
+							elidedStepsOmitted++
+						}
+					}
 					continue
 				}
 				stubbedEvidenceChunks++
@@ -318,7 +327,7 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 	if elidedEvidenceChunks > 0 && latestUserSelectedIdx >= 0 {
 		marker := []llm.Message{{
 			Role:        "system",
-			Content:     currentTurnEvidenceElision,
+			Content:     elisionNote(elidedSteps, elidedStepsOmitted),
 			ContextKind: llm.ContextKindAmbient,
 		}}
 		selectedChunks = slices.Insert(selectedChunks, latestUserSelectedIdx, marker)
