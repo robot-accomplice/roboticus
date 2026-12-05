@@ -366,7 +366,9 @@ func StripMemoryRecallEnvelope(content string) string {
 	kept := make([]string, 0, len(lines))
 	for _, line := range lines {
 		l := strings.TrimSpace(line)
-		if l == "" || strings.HasPrefix(l, "recall_memory found ") {
+		// A recall with several queries returns one block per query, so the empty signal of a
+		// missed query can follow a hit (turn 4576f425, 2026-12-05). It is narration wherever it is.
+		if l == "" || strings.HasPrefix(l, "recall_memory found ") || strings.HasPrefix(l, emptyRecallSignal) {
 			continue
 		}
 		// "1. value (recall id: abc)" -> "value". The id is a handle for the model to fetch more

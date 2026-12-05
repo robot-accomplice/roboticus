@@ -1,0 +1,1 @@
+recall_empty No memory entry with id 'call_d9e6123f621c45b2b912f8a5'. Recall by topic instead: call recall_memory with a query describing what you need.
