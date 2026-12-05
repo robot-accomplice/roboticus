@@ -71,7 +71,7 @@ var attributionCueRE = regexp.MustCompile(`(?i)(for example|for instance|such as
 // executed. A genuine invocation (the model emits the call as its own action, no
 // quoting lead-in) is untouched.
 func redactAttributedCalls(content string) string {
-	for _, callRE := range []*regexp.Regexp{xmlInvokePattern, xmlToolCallPattern} {
+	for _, callRE := range []*regexp.Regexp{xmlInvokePattern, xmlToolCallPattern, qwenToolCallBlockPattern} {
 		content = redactAttributedSpans(content, callRE)
 	}
 	return content
