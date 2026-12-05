@@ -114,14 +114,6 @@ func plannedModel(ctx context.Context, svc *llm.Service, tools []llm.ToolDef) st
 	return svc.Primary()
 }
 
-// Window-source labels. The rule and the labels live in package llm, because the dispatch guard
-// that refuses an oversized request must resolve the SAME window the budgeter assembled against.
-const (
-	windowSourceSidecar = llm.WindowSourceSidecar
-	windowSourceTable   = llm.WindowSourceTable
-	windowSourceUnknown = llm.WindowSourceUnknown
-)
-
 // applyContextWindow resolves this turn's context window and records it, with its source, on the
 // builder. ONE site, consumed by both adapters: the two call sites held identical code, and a
 // window rule that is written twice is a window rule that will be corrected once.
@@ -131,13 +123,6 @@ func applyContextWindow(ctx context.Context, svc *llm.Service, cb *agent.Context
 	// the budget and the dispatch guard read one answer.
 	cb.SetModelContextWindow(svc.ContextWindowForRoute(primary))
 	cb.SetContextWindowProvenance(primary, bundledCtxSize)
-}
-
-// clampContextWindow is the pure window-selection rule, without a served window. The rule
-// itself is llm.ClampContextWindow; this name is kept so the daemon tests read against the
-// budgeter they cover.
-func clampContextWindow(staticWindow, bundledCtxSize int, servedLocally bool) (int, string) {
-	return llm.ClampContextWindow(staticWindow, bundledCtxSize, servedLocally, 0)
 }
 
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
