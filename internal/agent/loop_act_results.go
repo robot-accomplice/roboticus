@@ -175,14 +175,19 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	// Bound first: a successful result is the one that is large, and the error path alone bounded it.
 	modelOutput := l.noticeUnchangedResult(ctx, execToolName,
 		l.boundToolResultForContext(ctx, session, execToolName, result.Output, false))
+	// A tool that reports its own failure ran without a Go error, but its output is no evidence. It
+	// must reach the session as a failed call, because the fallback, the elision note and the denial
+	// summary read ToolFailed. ghola's usage text became a reply this way (turn 58dbe809, 2026-12-05).
+	// Partial and unconfirmed calls may have taken effect, so they stay unmarked.
+	reportedFailure := result.Outcome == agenttools.OutcomeFailed
 
 	if len(result.ContentParts) > 0 {
 		// A tool that produced perceivable media (e.g. camera_capture) carries it into
 		// the model's context as canonical content parts, the same representation a
 		// user-sent image has, instead of a text reference the model cannot see.
-		session.AddToolResultWithContentParts(tc.ID, execToolName, modelOutput, result.Metadata, result.ContentParts, false)
+		session.AddToolResultWithContentParts(tc.ID, execToolName, modelOutput, result.Metadata, result.ContentParts, reportedFailure)
 	} else {
-		session.AddToolResultWithMetadata(tc.ID, execToolName, modelOutput, result.Metadata, false)
+		session.AddToolResultWithMetadata(tc.ID, execToolName, modelOutput, result.Metadata, reportedFailure)
 	}
 	if agenttools.TaintsTurn(execToolName) || result.OutsideAuthor {
 		session.MarkOutsideAuthor(tc.ID)
