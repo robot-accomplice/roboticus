@@ -160,7 +160,7 @@ func (cb *ContextBuilder) stubChunkToolResults(msgs []llm.Message) ([]llm.Messag
 	tokens := 0
 	for _, m := range msgs {
 		if m.Role == "tool" {
-			m.Content = toolResultStub(m.Name, m.ToolCallID, m.ToolStatus, m.ToolFailed)
+			m.Content = toolResultStub(m.Name, m.ToolCallID, m.ToolStatus, m.ToolFailed) + sideEffectStubSuffix(m)
 			m.ContentParts = nil
 		}
 		out = append(out, m)
@@ -190,7 +190,7 @@ func (cb *ContextBuilder) stubChunkToolResults(msgs []llm.Message) ([]llm.Messag
 //	    while keeping the latest user message: that's the message the user is
 //	    actively waiting for a response to; older history is context that helps
 //	    but is not the request.
-func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buildState) []llm.Message {
+func (cb *ContextBuilder) selectHistory(session *Session, currentTopicMsgs []llm.Message, st *buildState) []llm.Message {
 	chunks := chunkConversationMessages(currentTopicMsgs)
 	var selectedChunks [][]llm.Message
 	usedTokens := 0
@@ -215,6 +215,8 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 		// brought it under: a bound that pays for its own announcement out of nothing.
 		evidenceBudget -= reserved + cb.elisionNoteReserve(chunks, latestUserChunkIdx)
 	}
+
+	floor, recut := cb.planEvidenceFloor(session, chunks, latestUserChunkIdx, evidenceBudget)
 
 	// Position of the latest user chunk within selectedChunks (which accumulates newest-first
 	// and is reversed to chronological order below). The elision marker is inserted HERE so
@@ -264,17 +266,21 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 		// 12288 the whole time). Elided chunks are announced below rather than dropped
 		// silently; a silent drop is the false-no-evidence failure, a declared one is not.
 		if i > latestUserChunkIdx && latestUserChunkIdx >= 0 {
+			// The turn's floor degrades the same oldest chunks on every call (planEvidenceFloor);
+			// the budget checks below remain the guarantee that the request fits.
+			ordinal := i - latestUserChunkIdx - 1
+			forceStub, forceElide := ordinal < floor.Stubbed, ordinal < floor.Elided
 			if !keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
 				// Inviolable is not unbounded: the newest chunk is cut to fit (boundNewestEvidence).
 				truncatedNewest, newestOriginalTokens = true, chunkTokens
 				chunkMessages, chunkTokens = cb.boundNewestEvidence(chunks, chunkMessages, latestUserChunkIdx, i, StageVerbatim, evidenceBudget-usedTokens)
-			} else if keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
+			} else if keptNewestEvidence && (forceStub || usedTokens+chunkTokens > evidenceBudget) {
 				// Degrade before evicting. A cron turn must keep what it is meant to do,
 				// what it reasoned, what it invoked, and how each step came out; the only
 				// term that actually GROWS is the raw result payload. So drop that first
 				// and keep the assistant's reasoning and the tool-call record intact.
 				chunkMessages, chunkTokens = cb.stubChunkToolResults(chunkMessages)
-				if usedTokens+chunkTokens > evidenceBudget {
+				if forceElide || usedTokens+chunkTokens > evidenceBudget {
 					elidedEvidenceChunks++
 					for _, s := range elidedSideEffectSteps(chunk.Messages) {
 						if len(elidedSteps) < maxListedElidedSteps {
@@ -335,6 +341,9 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 || truncatedNewest {
 		log.Warn().
 			Int("stubbed_evidence_chunks", stubbedEvidenceChunks).
+			Int("floor_stubbed", floor.Stubbed).
+			Int("floor_elided", floor.Elided).
+			Bool("floor_recut", recut).
 			Int("elided_evidence_chunks", elidedEvidenceChunks).
 			Bool("truncated_newest_evidence", truncatedNewest).
 			Int("newest_evidence_original_tokens", newestOriginalTokens).

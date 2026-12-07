@@ -383,3 +383,23 @@ func (s *Session) SetSharedChat(v bool) { s.sharedChat = v }
 
 // SharedChat reports whether this session's scope holds more than one sender.
 func (s *Session) SharedChat() bool { return s.sharedChat }
+
+// EvidenceDegradeFloor records, for one turn, how many of the turn's oldest evidence chunks the
+// context builder ships degraded: the first Stubbed chunks lose their tool-result payload, and the
+// first Elided of those are dropped and declared. Turn identifies the turn it belongs to; a floor
+// for another turn does not apply.
+//
+// It exists so that each call of a turn degrades the same chunks as the call before it. A local
+// inference server reuses its prompt cache only up to the first changed message, so a degradation
+// that moves by one chunk per call re-reads the whole turn on every call.
+type EvidenceDegradeFloor struct {
+	Turn    string
+	Stubbed int
+	Elided  int
+}
+
+// EvidenceDegradeFloor returns the degradation floor recorded for the current turn.
+func (s *Session) EvidenceDegradeFloor() EvidenceDegradeFloor { return s.evidenceFloor }
+
+// SetEvidenceDegradeFloor records the degradation floor for the current turn.
+func (s *Session) SetEvidenceDegradeFloor(f EvidenceDegradeFloor) { s.evidenceFloor = f }

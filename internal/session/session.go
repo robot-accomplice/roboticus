@@ -62,6 +62,7 @@ type Session struct {
 	inspectionTarget    string
 	inspectionRoots     []string
 	destinationTarget   string
+	evidenceFloor       EvidenceDegradeFloor // Transient: how far this turn's oldest evidence is degraded (see EvidenceDegradeFloor).
 
 	// priorFailedSources maps a normalized web-source fingerprint (see
 	// agenttools.WebSourceFingerprint) to the number of times it permanently

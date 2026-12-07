@@ -45,8 +45,7 @@ func elidedSideEffectSteps(msgs []llm.Message) []string {
 				if res.ToolFailed {
 					line += " FAILED"
 				}
-				first, _, _ := strings.Cut(strings.TrimSpace(res.Content), "\n")
-				if first != "" {
+				if first := resultFirstLine(res.Content); first != "" {
 					line += ": " + first
 				}
 			}
@@ -91,4 +90,29 @@ func (cb *ContextBuilder) elisionNoteReserve(chunks []conversationChunk, latestU
 		steps = steps[:maxListedElidedSteps]
 	}
 	return cb.estimateTokens(elisionNote(steps, omitted))
+}
+
+// resultFirstLine returns the first line of a tool result: for a step that changed something
+// outside the turn, the line that says what it did ("Sent to ...").
+func resultFirstLine(content string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(content), "\n")
+	return first
+}
+
+// sideEffectStubSuffix returns what a stubbed result of a side-effecting tool keeps of its output:
+// the first line, bounded like an elided step. A stub of such a step that says only "completed"
+// leaves the model unable to tell what was sent or changed, which is the repeat-send failure the
+// elision list exists for. Read-only explorations keep nothing: the model can recall them.
+func sideEffectStubSuffix(m llm.Message) string {
+	if agenttools.IsReadOnlyExploration(m.Name) {
+		return ""
+	}
+	first := resultFirstLine(m.Content)
+	if first == "" {
+		return ""
+	}
+	if len(first) > maxElidedStepLineChars {
+		first = first[:maxElidedStepLineChars] + "..."
+	}
+	return " It reported: " + first
 }

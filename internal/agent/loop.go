@@ -202,6 +202,7 @@ type Loop struct {
 	dynamicTailHash           string        // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
 	refusals                  []turnRefusal // this turn's calls the approval gate or a path-ending policy denial refused (see loop_approval_refusal.go)
 	prevPromptDigests         [][32]byte    // wire-form digest of each message of the previous model call in this turn (KOP-398 prefix check)
+	prevPromptHeads           []string      // first prefixCheckHeadBytes of each message of the previous model call (names what a rewrite changed)
 
 	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
 	scopeCache subagentScopeCache

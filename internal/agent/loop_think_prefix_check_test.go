@@ -43,6 +43,11 @@ func TestRecordPromptPrefix_NamesTheFirstRewrittenMessage(t *testing.T) {
 	if last.details["append_only"] != false || last.details["diverged_at"] != 1 || last.details["diverged_kind"] != "memory_index" {
 		t.Fatalf("a rewrite must name message 1 (memory_index); got %v", last.details)
 	}
+	// And by what changed. Kind alone left the 35B bars turn (2026-12-06, 781e17c7) with three
+	// "reflection" rewrites and no record of which overlay note moved: several notes share a kind.
+	if last.details["diverged_previous_head"] != "idx v1" || last.details["diverged_head"] != "idx v2" {
+		t.Fatalf("a rewrite must record the head of the old and new message; got %v", last.details)
+	}
 	if last.status != "warn" {
 		t.Fatalf("a rewrite costs a full re-read and must warn; got %q", last.status)
 	}

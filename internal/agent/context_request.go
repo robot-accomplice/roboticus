@@ -116,7 +116,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 
 	currentTopicMsgs, topicAnchors, topicSummaries := cb.selectTopicContext(messages, st)
 
-	historyMessages := cb.selectHistory(currentTopicMsgs, st)
+	historyMessages := cb.selectHistory(session, currentTopicMsgs, st)
 
 	return cb.assembleRequest(session, st, topicAnchors, topicSummaries, historyMessages)
 }
