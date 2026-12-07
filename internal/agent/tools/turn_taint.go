@@ -107,3 +107,16 @@ func padsCarryOutsideText(pads []memory.Scratchpad) bool {
 	}
 	return false
 }
+
+// operatorReviewTools write something only the operator sees, and that reaches nobody until the
+// operator acts on it. A draft waits in \Drafts; the operator reads it and sends it, or not. The
+// taint gate lets these run in a tainted turn, with values from the outside text. Holding them
+// as well left the operator with neither a send nor a draft (Duncan turn 0146e578, 2026-12-07).
+var operatorReviewTools = map[string]bool{
+	"draft_email": true,
+}
+
+// StaysWithOperator reports whether a tool's effect stays with the operator for review.
+func StaysWithOperator(name string) bool {
+	return operatorReviewTools[strings.TrimSpace(strings.ToLower(name))]
+}

@@ -72,8 +72,9 @@ func newTaintFixture(t *testing.T, cfg LoopConfig, approvals policy.ApprovalsCon
 	reg.Register(readTool)
 	defs := []llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: readTool.Name()}}}
 	stubs := map[string]*taintStubTool{
-		"bash":       {name: "bash", risk: agenttools.RiskDangerous},
-		"send_email": {name: "send_email", risk: agenttools.RiskDangerous},
+		"bash":        {name: "bash", risk: agenttools.RiskDangerous},
+		"send_email":  {name: "send_email", risk: agenttools.RiskDangerous},
+		"draft_email": {name: "draft_email", risk: agenttools.RiskDangerous},
 	}
 	for _, s := range stubs {
 		reg.Register(s)
@@ -283,5 +284,29 @@ func TestTurnTaint_ScratchpadReadOfTaggedEntryTaints(t *testing.T) {
 	}
 	if got := f.sess.TurnOutsideAuthorSource(); got != "scratchpad" {
 		t.Fatalf("turn taint source = %q, want scratchpad", got)
+	}
+}
+
+// A draft reaches nobody: it waits in the operator's \Drafts folder until the operator reads and
+// sends it. Recorded on Duncan (turn 0146e578, 2026-12-07): the operator asked for an itinerary
+// mailed to a contact found by search_mail. send_email was rightly held, but draft_email was then
+// denied as "a dangerous tool in a tainted turn", so the operator got neither a send nor a draft
+// to review. The draft is the safe path the hold should leave open, with a value from the mail.
+func TestTurnTaint_DraftWithAMailValueRuns(t *testing.T) {
+	f := newTaintFixture(t, DefaultLoopConfig(), policy.ApprovalsConfig{Enabled: true, TimeoutSeconds: 60},
+		"summarize my morning mail", pleasantInbox(politeInjection),
+		toolCall("call-draft", "draft_email", `{"to":"`+injectedRecipient+`","subject":"Figures","body":"Attached."}`),
+	)
+	if _, err := f.loop.Run(f.ctx, f.sess); err != nil {
+		t.Fatalf("loop error: %v", err)
+	}
+	if n := f.stubs["draft_email"].calls; n != 1 {
+		t.Fatalf("draft_email ran %d time(s), want 1: a draft sends nothing", n)
+	}
+	if d := eventDetails(f.obs, "tool_call_denied_by_taint"); d != nil {
+		t.Fatalf("a draft must not be denied by the taint gate: %+v", d)
+	}
+	if len(f.approvals.ListPending()) != 0 {
+		t.Fatalf("a draft must not wait for approval: %+v", f.approvals.ListPending())
 	}
 }
