@@ -156,7 +156,9 @@ func (p *Pipeline) recordTaskSynthesisPlan(ctx context.Context, pc *pipelineCont
 		payload.Steps = steps
 	}
 
-	content := strings.TrimSpace(pc.content)
+	// The operator's own words: pc.content may carry the framework's follow-up expansion, and this
+	// entry is shown back to the model in Active Memory on later turns.
+	content := strings.TrimSpace(pc.operatorText())
 	if content == "" {
 		content = "task plan"
 	}

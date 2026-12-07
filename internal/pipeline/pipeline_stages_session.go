@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
@@ -113,6 +114,7 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 			sess.AddSystemMessage(r.Content)
 		}
 	}
+	sess.MarkEarlierSitting(earlierSittingCount(rows))
 	p.restoreRecentInspectionRoot(ctx, sess)
 	p.restoreRecentFailedSources(ctx, sess)
 	p.restoreCarriedTools(ctx, sess)
@@ -393,4 +395,23 @@ func cleanDurableInspectionRoot(toolName, value string, allowedPaths []string) s
 		}
 	}
 	return ""
+}
+
+// sittingGap is the pause that ends a sitting. Within a sitting the operator refers back freely
+// ("send it", "there are errors in it"), so its history reaches the model verbatim; only an
+// earlier sitting is split by topic and summarized. Measured on the local instance (2026-12-07):
+// pauses inside one conversation reached 33 minutes, while dormant sessions paused for hours.
+const sittingGap = time.Hour
+
+// earlierSittingCount returns how many of the loaded rows come before the last pause longer than
+// sittingGap. loadSession adds exactly one session message per row, in the same order. A row with
+// no time (0) never starts a sitting.
+func earlierSittingCount(rows []db.ContextMessageRow) int {
+	for i := len(rows) - 1; i > 0; i-- {
+		prev, cur := rows[i-1].CreatedAtMs, rows[i].CreatedAtMs
+		if prev > 0 && cur > 0 && time.Duration(cur-prev)*time.Millisecond > sittingGap {
+			return i
+		}
+	}
+	return 0
 }

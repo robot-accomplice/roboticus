@@ -431,3 +431,11 @@ func (s *Session) SetSkillsDispatchable(v bool) { s.skillsDispatchable = v }
 
 // SkillsDispatchable reports whether skill-first dispatch can run for this turn.
 func (s *Session) SkillsDispatchable() bool { return s.skillsDispatchable }
+
+// MarkEarlierSitting marks the first n messages as history from an earlier sitting. The context
+// builder splits only those by topic; the current sitting stays verbatim.
+func (s *Session) MarkEarlierSitting(n int) {
+	for i := 0; i < n && i < len(s.messages); i++ {
+		s.messages[i].EarlierSitting = true
+	}
+}

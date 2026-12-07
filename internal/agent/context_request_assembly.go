@@ -67,7 +67,7 @@ func (cb *ContextBuilder) selectTopicContext(messages []llm.Message, st *buildSt
 		}
 	}
 
-	currentTopicMsgs, offTopicBlocks := PartitionByTopic(messages, currentTopic)
+	currentTopicMsgs, offTopicBlocks := partitionEarlierSittingsByTopic(messages, currentTopic)
 
 	latestUserContent := ""
 	for _, currentTopicMsg := range slices.Backward(currentTopicMsgs) {

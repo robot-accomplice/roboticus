@@ -120,6 +120,10 @@ type Message struct {
 	Metadata         json.RawMessage `json:"metadata,omitempty"`
 	TopicTag         string          `json:"-"` // Set by pipeline; not sent to provider.
 	ContextKind      string          `json:"-"` // Request-footprint category; not sent to provider.
+	// EarlierSitting marks a message from before the session's current sitting (a pause longer
+	// than the sitting gap). Set when history is loaded; not sent to provider. Only such messages
+	// are split by topic and summarized: the current sitting stays verbatim.
+	EarlierSitting bool `json:"-"`
 	// ToolFailed carries the executor's own verdict on a tool result, so downstream
 	// consumers read the call outcome instead of re-deriving it from the output text.
 	// The model-facing rendering of that verdict is the "Error: " prefix
