@@ -415,12 +415,11 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 
 	// Trailing system overlay injection (reflect/continuation brief).
 	//
-	// The resolved overlay notes go right after the first exchange of the current turn, or after
-	// the user message when the turn has no exchange yet. The full history stays visible verbatim.
-	// The fixed anchor keeps each call of a ReAct turn a byte prefix of the next call, so the
-	// local KV cache survives (overlayAnchor says why). The output-contract note is the exception:
-	// it stays the LAST message, the position the replay measured (pipeline outputContractNote).
-	// It is small, so re-reading it on each call costs little. Token accounting was already
+	// The per-turn session notes go right after the first exchange of the current turn (or after
+	// the user message when the turn has no exchange yet), a fixed anchor that keeps each call a byte
+	// prefix of the next. The loop's continuation brief and the output-contract note change or must
+	// be read last, so they go at the tail, where a change costs only the note (placeOverlayNotes).
+	// The full history stays visible verbatim. Token accounting was already
 	// performed above; oversized notes were compacted there so this loop only emits notes that fit.
 	notes := make([]llm.Message, 0, len(st.resolvedOverlay))
 	for _, note := range st.resolvedOverlay {
@@ -430,7 +429,7 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		}
 		notes = append(notes, llm.Message{Role: "system", Content: note, ContextKind: kind})
 	}
-	result = placeOverlayNotes(result, notes, st.contractLast)
+	result = placeOverlayNotes(result, notes, st.anchoredOverlay)
 
 	// Dynamic grounding goes in front of the turn's user message on every call, because the
 	// model must read the tool list before the task and a fixed position keeps the KV prefix.

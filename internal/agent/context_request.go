@@ -20,7 +20,7 @@ type buildState struct {
 	budget          int
 	remaining       int
 	resolvedOverlay []string
-	contractLast    bool // the last resolvedOverlay entry is the output-contract note
+	anchoredOverlay int // the first anchoredOverlay resolvedOverlay entries are per-turn session notes; the rest go at the tail
 	sysTokCount     int
 	memTokCount     int
 	toolTokCount    int
@@ -391,12 +391,13 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 	if note := session.SessionFindingsNote(); strings.TrimSpace(note) != "" {
 		overlayInputs = append(overlayInputs, note)
 	}
+	// The notes above are set by the pipeline once per turn and are anchored; everything from here
+	// on changes within the turn and goes at the tail (placeOverlayNotes says why).
+	sessionNotes := len(overlayInputs)
 	overlayInputs = append(overlayInputs, trailingSystemOverlay...)
 	// The turn's output contracts, LAST: the position the replay measured (pipeline
 	// outputContractNote says why).
-	contractIdx := -1
 	if note := session.OutputContractNote(); strings.TrimSpace(note) != "" {
-		contractIdx = len(overlayInputs)
 		overlayInputs = append(overlayInputs, note)
 	}
 
@@ -431,7 +432,9 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 			noteTokens = cb.estimateTokens(note)
 		}
 		st.resolvedOverlay = append(st.resolvedOverlay, note)
-		st.contractLast = i == contractIdx
+		if i < sessionNotes {
+			st.anchoredOverlay++
+		}
 		overlayTokCount += noteTokens
 	}
 	return overlayTokCount

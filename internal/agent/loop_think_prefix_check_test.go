@@ -52,3 +52,34 @@ func TestRecordPromptPrefix_NamesTheFirstRewrittenMessage(t *testing.T) {
 		t.Fatalf("a rewrite costs a full re-read and must warn; got %q", last.status)
 	}
 }
+
+// A call that replaces only the previous call's trailing overlay notes (the continuation brief and
+// the output contract, which sit at the tail because they change) costs a re-read of those notes
+// alone. Recording it as a rewrite at "warn" buried the real breaks: every small turn warned once.
+func TestRecordPromptPrefix_TailOnlySwapIsNotARewrite(t *testing.T) {
+	l := &Loop{}
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+	msg := func(kind, role, content string) llm.Message {
+		return llm.Message{ContextKind: kind, Role: role, Content: content}
+	}
+	head := []llm.Message{msg("system", "system", "prompt"), msg("history", "user", "hi"), msg("history", "assistant", "call")}
+	l.recordPromptPrefix(ctx, &llm.Request{Messages: append(append([]llm.Message(nil), head...), msg("reflection", "system", "REMAINING WORK a"))})
+	next := append(append([]llm.Message(nil), head...), msg("history", "tool", "result"), msg("reflection", "system", "REMAINING WORK b"))
+	l.recordPromptPrefix(ctx, &llm.Request{Messages: next})
+
+	ev := obs.snapshot()
+	last := ev[len(ev)-1]
+	if last.status != "info" || last.details["tail_only"] != true {
+		t.Fatalf("a swap of the trailing brief must be recorded as tail_only at info; got %s %v", last.status, last.details)
+	}
+
+	// A change inside the turn is still a rewrite.
+	moved := append([]llm.Message(nil), next...)
+	moved[2] = msg("history", "assistant", "call, rewritten")
+	l.recordPromptPrefix(ctx, &llm.Request{Messages: moved})
+	ev = obs.snapshot()
+	if last = ev[len(ev)-1]; last.status != "warn" || last.details["tail_only"] == true {
+		t.Fatalf("a change to the turn's own messages must warn; got %s %v", last.status, last.details)
+	}
+}

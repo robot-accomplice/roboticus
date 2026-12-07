@@ -203,6 +203,7 @@ type Loop struct {
 	refusals                  []turnRefusal // this turn's calls the approval gate or a path-ending policy denial refused (see loop_approval_refusal.go)
 	prevPromptDigests         [][32]byte    // wire-form digest of each message of the previous model call in this turn (KOP-398 prefix check)
 	prevPromptHeads           []string      // first prefixCheckHeadBytes of each message of the previous model call (names what a rewrite changed)
+	prevPromptTailFrom        int           // index where the previous call's trailing overlay notes start (a swap from there on is tail_only)
 
 	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
 	scopeCache subagentScopeCache
