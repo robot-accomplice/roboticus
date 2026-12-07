@@ -41,6 +41,21 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 
 	trimmed := strings.TrimSpace(resp.Content)
 
+	// After a path-ending denial this call writes the reply and nothing else (KOP-394): a request
+	// for more execution or a tool call is not honoured, and its text, if any, is the answer.
+	// With no text, finalizeContent states the refusal from the record: the model wrote nothing.
+	if l.policyStoppedThisTurn() {
+		finalized := strings.TrimSpace(scrubControlSentinels(resp.Content))
+		if taken, remainder := detectContinueExecution(resp.Content); taken {
+			finalized = strings.TrimSpace(remainder)
+		}
+		if finalized != "" {
+			session.AddAssistantMessageWithPhase(finalized, nil, "reflect")
+			recordReflectFinalized(ctx, "policy_stop_model_reply", finalized)
+		}
+		return ActionFinish, nil
+	}
+
 	if taken, remainder := detectContinueExecution(resp.Content); taken {
 		return l.continueReflectionExecution(ctx, session, remainder,
 			"post-observation reflection requested more execution",
@@ -159,6 +174,9 @@ func (l *Loop) continueReflectionWithToolCalls(ctx context.Context, sess *Sessio
 // §6.7 "ReAct Reflection Memory Layering".
 func (l *Loop) buildReflectRequest(ctx context.Context, sess *Session, totof session.TOTOF) *llm.Request {
 	overlay := []string{reflectInstruction, totof.RenderOverlay()}
+	if note := refusalNote(l.refusalsThisTurn()); note != "" {
+		overlay = append(overlay, note)
+	}
 	req := l.context.BuildRequestWithTrailingSystemOverlay(sess, overlay)
 	applyRequestControlsFromContext(ctx, req)
 	req.Tools = nil

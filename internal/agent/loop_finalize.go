@@ -106,12 +106,10 @@ func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 			return unsynthesizableEvidenceFallback
 		}
 	}
-	// A readable answer stands, but it must not hide a refusal: the model's own prose may omit
-	// it (a reflection pass answered "done" over a timed-out call). The statement comes from the
-	// gate's record, never from the answer's text, so it is appended even if the prose repeats it.
-	if refusals := l.refusalsThisTurn(); len(refusals) > 0 {
-		return content + "\n\n" + describeRefusals(refusals)
-	}
+	// A readable answer stands as the model wrote it. It used to get the refusal sentence appended,
+	// because a reflection pass once answered "done" over a timed-out call. The reflect call now
+	// carries the refusal to the model (refusalNote), so the model states it; appending framework
+	// text to the model's reply is an edit of the reply, which the no-canned-replies rule removes.
 	return content
 }
 

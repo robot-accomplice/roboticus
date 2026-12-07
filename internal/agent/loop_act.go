@@ -146,12 +146,12 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		l.finishToolCall(ctx, session, call)
 	}
 
-	// A denial that judged the sender or the tool cannot pass on retry, so the model is not asked
-	// again (KOP-394). The whole batch ran first, so every tool call has its result; finalizeContent
-	// then states the denial from the recorded decision.
+	// A denial that judged the sender or the tool cannot pass on retry, so the model gets no tools
+	// again (KOP-394). It still writes the reply: reflect calls it once without tools and names the
+	// refusal (buildReflectRequest). Ending here put the framework's sentence in place of the answer
+	// and dropped the turn's evidence (35B bars turn 4dbd668a, 2026-12-07).
 	if l.policyStoppedThisTurn() {
-		l.terminate("policy denial ended the tool path")
-		return ActionFinish, nil
+		return ActionReflect, nil
 	}
 	return ActionObserve, nil
 }
