@@ -56,6 +56,8 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// CRITICAL writer (never yields the serialized writer) — the user is waiting on
 	// it. Diagnostics writes inside the pipeline run on their own persistenceContext
 	// and stay tagged "diagnostics" (background), so they remain separable here.
+	turnsInFlight.Add(1)
+	defer turnsInFlight.Add(-1)
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
 	input = withPresetToolSurface(cfg, input)
 

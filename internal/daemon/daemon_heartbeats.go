@@ -65,7 +65,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 			// local host it serializes behind the live turn on the one inference slot
 			// (recorded: distillation ran mid-turn, ~60s each). force bypasses the
 			// interval gate, NOT this quiescence safety — a live turn's latency wins.
-			if d.inFlightTurns.Load() > 0 {
+			if pipeline.TurnsInFlight() > 0 {
 				log.Debug().Msg("memory curation: deferred (user turn in flight)")
 				return "deferred: user turn in flight"
 			}
