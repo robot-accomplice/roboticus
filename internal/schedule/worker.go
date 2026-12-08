@@ -322,8 +322,8 @@ func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
 }
 
 func (w *CronWorker) jobExists(ctx context.Context, id string) bool {
-	var one int
-	return w.store.QueryRowContext(ctx, `SELECT 1 FROM cron_jobs WHERE id = ?`, id).Scan(&one) == nil
+	_, found, err := db.NewCronRepository(w.store).JobEnabled(ctx, id)
+	return err == nil && found
 }
 
 func (w *CronWorker) updateLastRun(ctx context.Context, job *CronJob, now time.Time) {

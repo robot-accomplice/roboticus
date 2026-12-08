@@ -339,21 +339,9 @@ func resolveOneCronJob(ctx context.Context, tctx *Context, action, idOrName stri
 	if idOrName == "" {
 		return "", fmt.Errorf("id is required for %s", action)
 	}
-	rows, err := tctx.Store.QueryContext(ctx, `SELECT id FROM cron_jobs WHERE id = ? OR name = ?`, idOrName, idOrName)
+	ids, err := db.NewCronRepository(tctx.Store).JobIDsByIDOrName(ctx, idOrName)
 	if err != nil {
 		return "", fmt.Errorf("query cron_jobs: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return "", fmt.Errorf("scan cron_jobs row: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return "", fmt.Errorf("iterate cron_jobs: %w", err)
 	}
 	switch len(ids) {
 	case 0:

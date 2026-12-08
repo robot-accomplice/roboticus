@@ -5,27 +5,8 @@ import (
 	"fmt"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/turntext"
 	"strings"
 )
-
-// contentIsNonAnswer reports whether a model answer carries no substantive
-// cognition to preserve: empty, a pure task deferral, or investigate-later
-// meta-prose ("let me examine…"). It is the non-answer gate for evidence recovery.
-func contentIsNonAnswer(content string) bool {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" || responseIsPureTaskDeferral(trimmed) {
-		return true
-	}
-	return turntext.ContainsAnyMarker(strings.ToLower(trimmed), investigateLaterMetaProseMarkers)
-}
-
-// investigateLaterMetaProseMarkers identify a model "I'll go look" non-answer that
-// promises investigation rather than reporting an outcome.
-var investigateLaterMetaProseMarkers = []string{
-	"already checked earlier", "already retrieved earlier", "already inspected earlier",
-	"let me examine", "let me inspect", "let me check", "i'll analyze", "i will analyze",
-}
 
 func ProjectWebReadResultFromToolEvidence(result guards.ApplyResult, ctx *guards.GuardContext) (string, bool) {
 	if !result.RetryRequested || ctx == nil {

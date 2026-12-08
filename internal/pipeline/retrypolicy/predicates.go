@@ -54,39 +54,6 @@ func RequestedActionClasses(ctx *guards.GuardContext) []agenttools.OperationClas
 	}
 }
 
-// Lifted verbatim from guards_behavioral_deferral.go (deleted with the guards/verifier).
-func responseIsPureTaskDeferral(content string) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" {
-		return false
-	}
-	deferralStarts := []string{
-		"i'll investigate", "i will investigate", "let me investigate",
-		"i'll examine", "i will examine", "let me examine",
-		"i'll check", "i will check", "let me check",
-		"i'll inspect", "i will inspect", "let me inspect",
-		"i'll pull", "i will pull", "let me pull",
-		"i need to check", "i need to inspect", "i need to examine",
-	}
-	matched := false
-	for _, prefix := range deferralStarts {
-		if strings.HasPrefix(lower, prefix) {
-			matched = true
-			break
-		}
-	}
-	if !matched {
-		return false
-	}
-	return !turntext.ContainsAnyMarker(lower, []string{
-		"found ", "observed ", "result:", "results:", "because ", "therefore ",
-		"these are ", "the evidence ",
-	})
-}
-
-// Lifted verbatim from guards_behavioral_deferral.go (deleted with the guards/verifier).
-var inlineCodeIdentifierRe = regexp.MustCompile("`([^`]{2,120})`")
-
 // Lifted verbatim from guards_truthfulness_webread.go (deleted with the guards/verifier).
 func currentInfoWebReadValueGroundingRequired(ctx *guards.GuardContext) bool {
 	if ctx == nil || RequestedActionClass(ctx) != agenttools.OperationWebRead {

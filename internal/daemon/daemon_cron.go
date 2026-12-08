@@ -2,11 +2,11 @@ package daemon
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/pipeline"
 	"kopos/internal/schedule"
 	"strings"
@@ -121,14 +121,10 @@ func (d *Daemon) cronJobStillEnabled(ctx context.Context, id string) bool {
 	if d.store == nil {
 		return true
 	}
-	var enabled bool
-	err := d.store.QueryRowContext(ctx, `SELECT enabled != 0 FROM cron_jobs WHERE id = ?`, id).Scan(&enabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false
-	}
+	enabled, found, err := db.NewCronRepository(d.store).JobEnabled(ctx, id)
 	if err != nil {
 		log.Warn().Err(err).Str("job_id", id).Msg("cron: could not re-read job before delivery; delivering")
 		return true
 	}
-	return enabled
+	return found && enabled
 }
