@@ -91,3 +91,19 @@ func TestCronTool_UpdateRefusesAnAmbiguousName(t *testing.T) {
 		t.Fatalf("an ambiguous name must be refused with the matching ids, got %v", err)
 	}
 }
+
+// A live instance (2026-12-08) tried to delete a job that had already run. The tool's raw DELETE
+// hit the cron_runs foreign key and failed, so the agent created a second job beside the first.
+// Delete must remove a job that has run history.
+func TestCronTool_DeleteRemovesAJobThatHasRun(t *testing.T) {
+	tctx := cronContext(t)
+	runCron(t, tctx, `{"action":"create","name":"watch","schedule":"0 * * * *","task":"check mail for invoices"}`)
+	if _, err := tctx.Store.ExecContext(context.Background(),
+		`INSERT INTO cron_runs (job_id, status, duration_ms, timestamp) SELECT id, 'success', 1, 1 FROM cron_jobs`); err != nil {
+		t.Fatal(err)
+	}
+	runCron(t, tctx, `{"action":"delete","id":"watch"}`)
+	if got := readCronJobs(t, tctx); got.count != 0 {
+		t.Fatalf("delete must remove a job that has run history, got %+v", got)
+	}
+}

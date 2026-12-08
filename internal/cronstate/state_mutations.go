@@ -242,7 +242,7 @@ func UpdateJobRecord(ctx context.Context, store db.Querier, id string, input Job
 	return nil
 }
 
-func DeleteJob(ctx context.Context, store *db.Store, id string) error {
+func DeleteJob(ctx context.Context, store db.Querier, id string) error {
 	if store == nil {
 		return ErrNotFound
 	}

@@ -298,7 +298,7 @@ type cronToolUpdate struct {
 // update changes one existing job in place and reports the job as stored afterwards, so the
 // agent's reply rests on saved state, not on what it asked for.
 func (t *CronTool) update(ctx context.Context, idOrName string, in cronToolUpdate, tctx *Context) (*Result, error) {
-	id, err := resolveOneCronJob(ctx, tctx, idOrName)
+	id, err := resolveOneCronJob(ctx, tctx, cronActionUpdate, idOrName)
 	if err != nil {
 		return nil, err
 	}
@@ -330,12 +330,14 @@ func (t *CronTool) update(ctx context.Context, idOrName string, in cronToolUpdat
 	return storedCronJob(ctx, tctx, id)
 }
 
+var errCronJobNotFound = errors.New("no cron job found")
+
 // resolveOneCronJob maps an id or a name to exactly one job id. Names are not unique, so a name
 // that matches more than one job is refused with the ids: the agent must pick one, not guess.
-func resolveOneCronJob(ctx context.Context, tctx *Context, idOrName string) (string, error) {
+func resolveOneCronJob(ctx context.Context, tctx *Context, action, idOrName string) (string, error) {
 	idOrName = strings.TrimSpace(idOrName)
 	if idOrName == "" {
-		return "", fmt.Errorf("id is required for update")
+		return "", fmt.Errorf("id is required for %s", action)
 	}
 	rows, err := tctx.Store.QueryContext(ctx, `SELECT id FROM cron_jobs WHERE id = ? OR name = ?`, idOrName, idOrName)
 	if err != nil {
@@ -355,7 +357,7 @@ func resolveOneCronJob(ctx context.Context, tctx *Context, idOrName string) (str
 	}
 	switch len(ids) {
 	case 0:
-		return "", fmt.Errorf("no cron job found with id or name %q", idOrName)
+		return "", fmt.Errorf("%w with id or name %q", errCronJobNotFound, idOrName)
 	case 1:
 		return ids[0], nil
 	default:
@@ -465,18 +467,17 @@ func deriveCronJobName(task string) string {
 }
 
 func (t *CronTool) delete(ctx context.Context, idOrName string, tctx *Context) (*Result, error) {
-	if strings.TrimSpace(idOrName) == "" {
-		return nil, fmt.Errorf("id is required for delete")
-	}
-
-	res, err := tctx.Store.ExecContext(ctx,
-		`DELETE FROM cron_jobs WHERE id = ? OR name = ?`, idOrName, idOrName)
-	if err != nil {
-		return nil, fmt.Errorf("delete cron_job: %w", err)
-	}
-	affected, _ := res.RowsAffected()
-	if affected == 0 {
+	id, err := resolveOneCronJob(ctx, tctx, cronActionDelete, idOrName)
+	if errors.Is(err, errCronJobNotFound) {
 		return &Result{Output: fmt.Sprintf("No cron job found with id or name %q", idOrName)}, nil
 	}
-	return &Result{Output: fmt.Sprintf("Deleted %d cron job(s) matching %q", affected, idOrName)}, nil
+	if err != nil {
+		return nil, err
+	}
+	// The shared seam removes the job's run history first; a raw DELETE fails on the
+	// cron_runs foreign key once the job has run.
+	if err := cronstate.DeleteJob(ctx, tctx.Store, id); err != nil {
+		return nil, fmt.Errorf("delete cron job: %w", err)
+	}
+	return &Result{Output: fmt.Sprintf("Deleted cron job %s (matched %q)", id, idOrName)}, nil
 }
