@@ -2,9 +2,14 @@ package mechanic
 
 import (
 	"context"
+	"fmt"
+	"sync"
+	"time"
 
 	"kopos/internal/browserruntime"
 	"kopos/internal/core"
+
+	"github.com/rs/zerolog/log"
 )
 
 // RunMechanic is the mechanic shell entry point: it runs the selected repair
@@ -37,7 +42,7 @@ func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, 
 			done = opts.Progress(d.Name(), i+1, len(domains))
 		}
 		apply := shouldApply(d.Tier(), opts)
-		domainReport, _ := repairDomain(ctx, d, apply, opts.Selection, opts.Inputs)
+		domainReport := runDomainBounded(ctx, d, apply, opts.Selection, opts.Inputs)
 		if done != nil {
 			done()
 		}
@@ -182,4 +187,60 @@ func memoryRetentionOf(cfg *core.Config) *core.MemoryRetentionConfig {
 		return nil
 	}
 	return &cfg.Memory.Retention
+}
+
+// domainDeadline bounds one domain's run. A domain can block in a system call that ignores ctx:
+// on 2026-12-08 open() on a vault on an iCloud-synced Desktop never returned, and `kopos mechanic
+// check` hung for hours with no output. The daemon's maintenance heartbeat calls the same domain
+// synchronously. The workspace judge makes one model call per candidate file, so a slow but
+// healthy pass can take minutes; the bound is set well above that. A var only so tests can shorten it.
+var domainDeadline = 10 * time.Minute
+
+// domainsStuck holds the names of domains whose run passed domainDeadline and has not returned. A
+// stuck run keeps one OS thread blocked; starting the domain again on every heartbeat tick would add
+// one more each minute. Only a run past its deadline is marked, so two healthy runs of one domain
+// (two heartbeats at once) do not block each other.
+var domainsStuck sync.Map
+
+// runDomainBounded runs one domain and waits at most domainDeadline for it. A domain still running
+// at the deadline is reported as an error that names it and the pass moves on; the run itself
+// cannot be stopped (a blocked system call ignores ctx), so it is left to finish and the domain is
+// not started again until it does.
+func runDomainBounded(ctx context.Context, d DomainRepairer, apply bool, sel Selection, inputs map[string]ActionInputs) DomainReport {
+	name := d.Name()
+	if _, stuck := domainsStuck.Load(name); stuck {
+		log.Warn().Str("domain", name).Msg("mechanic: domain skipped, its earlier run has not finished")
+		return DomainReport{Domain: name, Tier: d.Tier(),
+			Err: fmt.Errorf("mechanic domain %s: an earlier run has not finished; a path or service it reads is not responding", name)}
+	}
+	dctx, cancel := context.WithTimeout(ctx, domainDeadline)
+	defer cancel()
+	done := make(chan DomainReport, 1)
+	start := time.Now()
+	go func() {
+		rep, err := repairDomain(dctx, d, apply, sel, inputs)
+		if rep.Err == nil && err != nil {
+			rep.Err = err
+		}
+		done <- rep
+		domainsStuck.Delete(name) // after the send: see the timeout branch
+	}()
+	select {
+	case rep := <-done:
+		return rep
+	case <-dctx.Done():
+		// Mark first, then look once more: a run that finished in between has already sent, so it is
+		// received here and unmarked; a run that finishes later deletes the mark itself.
+		domainsStuck.Store(name, struct{}{})
+		select {
+		case rep := <-done:
+			domainsStuck.Delete(name)
+			return rep
+		default:
+		}
+		log.Warn().Str("domain", name).Dur("waited", time.Since(start)).Err(dctx.Err()).
+			Msg("mechanic: domain did not finish; reported and left running")
+		return DomainReport{Domain: name, Tier: d.Tier(),
+			Err: fmt.Errorf("mechanic domain %s did not finish within %s (%v); a path or service it reads is not responding", name, time.Since(start).Round(time.Second), dctx.Err())}
+	}
 }
