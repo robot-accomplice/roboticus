@@ -111,7 +111,7 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 		case "assistant":
 			sess.AddAssistantMessageWithTopic(r.Content, nil, r.TopicTag)
 		case "system":
-			sess.AddSystemMessage(r.Content)
+			sess.AddStoredSystemMessage(r.Content)
 		}
 	}
 	sess.MarkEarlierSitting(earlierSittingCount(rows))

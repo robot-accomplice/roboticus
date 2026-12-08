@@ -48,7 +48,7 @@ type ledgerHistoryMessage struct {
 	digest  [32]byte // wire form
 	role    string   // with head, names the message when the history no longer matches
 	head    string
-	stored  bool // the session store keeps it across turns (not a tool call or tool result)
+	stored  bool // the session store keeps it across turns (not a tool step or a turn-only note)
 	earlier bool // it belonged to an earlier sitting
 }
 
@@ -157,7 +157,7 @@ func ledgerEntryFor(messages, history []llm.Message, head, tools, context [32]by
 			digest:  digestOf(m),
 			role:    m.Role,
 			head:    messageHead(m.Content),
-			stored:  m.Role != "tool" && len(m.ToolCalls) == 0,
+			stored:  m.Role != "tool" && len(m.ToolCalls) == 0 && !m.TurnOnly,
 			earlier: m.EarlierSitting,
 		})
 	}

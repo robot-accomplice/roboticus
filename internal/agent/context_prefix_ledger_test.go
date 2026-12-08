@@ -174,3 +174,32 @@ func TestPromptLedger_NewTurnKeepsTheToolStepsTheStoreDropped(t *testing.T) {
 		t.Fatalf("the final answer and the new question must follow the kept request: %v", wireForm(t, req2.Messages))
 	}
 }
+
+// RECORDED 2026-12-08 (prompt ledger, live instance): the second turn of a session was rebuilt with
+// "the history the previous request holds was edited: message 1 differs: held system
+// \"[Conversation Mode]...\", now assistant". The pipeline adds such notes to the session during a
+// turn, and the store never keeps them, so the next turn's history does not have them. The ledger
+// took every non-tool message as stored, rebuilt the request, and the new memory band went into the
+// first message: the server read the prompt again from byte 18037 of 22096.
+//
+// A system message added during a turn is the turn's own, like a tool step: the next turn keeps the
+// request as it was sent and does not expect the store to have it.
+func TestPromptLedger_NewTurnKeepsTheTurnNotesTheStoreDropped(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-dropped-turn-notes")
+	turn := NewSession("turn-1", "agent-id", "Test")
+	turn.AddUserMessage("What time is it?")
+	turn.AddSystemMessage("[Conversation Mode]\nReply briefly.")
+	req1 := ledgerBuilder("", "g").buildRequestFromMessages(sess, turn.Messages(), nil)
+
+	stored := NewSession("turn-2", "agent-id", "Test")
+	stored.AddUserMessage("What time is it?")
+	stored.AddAssistantMessage("It is 9:31.", nil)
+	stored.AddUserMessage("Which tools can you use?")
+	req2 := ledgerBuilder("[Active Memory] NEW-RECALL", "g").buildRequestFromMessages(sess, stored.Messages(), nil)
+
+	assertExtends(t, req1, req2)
+	mem, user := indexOfContent(req2.Messages, "NEW-RECALL"), indexOfContent(req2.Messages, "Which tools")
+	if mem < indexOfContent(req2.Messages, "It is 9:31.") || mem > user {
+		t.Fatalf("this turn's memory must go where the turn starts, not in front of the kept request: memory=%d user=%d", mem, user)
+	}
+}

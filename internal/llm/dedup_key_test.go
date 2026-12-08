@@ -21,6 +21,8 @@ var messageFieldsOutsideDedupKey = map[string]bool{
 	"EarlierSitting": true,
 	// SessionSeq is set by the context builder for one request (json:"-").
 	"SessionSeq": true,
+	// TurnOnly tells the prompt ledger the store will not keep the message (json:"-").
+	"TurnOnly": true,
 }
 
 func dedupKeyBaseRequest() *Request {

@@ -127,6 +127,9 @@ type Message struct {
 	// SessionSeq is the 1-based position of a message in the session history it was built from, set
 	// by the context builder for one request; 0 marks a message the builder added. Not sent to provider.
 	SessionSeq int `json:"-"`
+	// TurnOnly marks a message the session added during a turn that the store does not keep, so
+	// the next turn's history will not have it (a system note). Not sent to provider.
+	TurnOnly bool `json:"-"`
 	// ToolFailed carries the executor's own verdict on a tool result, so downstream
 	// consumers read the call outcome instead of re-deriving it from the output text.
 	// The model-facing rendering of that verdict is the "Error: " prefix

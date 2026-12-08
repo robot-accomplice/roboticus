@@ -327,8 +327,13 @@ func (s *Session) AddUserMessageWithParts(content string, parts []llm.ContentPar
 	s.messages = append(s.messages, msg)
 }
 
-// AddSystemMessage appends a system message.
+// AddSystemMessage appends a system note for this turn. The store does not keep it.
 func (s *Session) AddSystemMessage(content string) {
+	s.messages = append(s.messages, llm.Message{Role: "system", Content: content, TurnOnly: true})
+}
+
+// AddStoredSystemMessage appends a system message loaded from the store.
+func (s *Session) AddStoredSystemMessage(content string) {
 	s.messages = append(s.messages, llm.Message{Role: "system", Content: content})
 }
 
