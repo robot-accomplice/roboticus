@@ -12,7 +12,7 @@
 // exemplars in semantic_classifier.go so the comparison measures generalization,
 // not memorization. If Ollama is unreachable the test skips (provision with
 // `kopos models provision-embedder`).
-package pipeline
+package classify
 
 import (
 	"context"
@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
 )
 
 type guardSoakCase struct {
@@ -71,7 +70,7 @@ func loadGuardSoakCorpus(t *testing.T) guardSoakCorpus {
 
 // scoreGuardArm returns scores[caseIndex][category] for every case under one embedder.
 func scoreGuardArm(ctx context.Context, ec *llm.EmbeddingClient, cases []guardSoakCase) []map[string]float64 {
-	cls := classify.NewGuardSemanticClassifier(ec)
+	cls := NewGuardSemanticClassifier(ec)
 	out := make([]map[string]float64, len(cases))
 	for i, c := range cases {
 		out[i] = cls.Scores(ctx, c.Text)
