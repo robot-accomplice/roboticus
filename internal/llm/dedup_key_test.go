@@ -19,6 +19,8 @@ var messageFieldsOutsideDedupKey = map[string]bool{
 	"OutsideAuthor": true,
 	// EarlierSitting is read by the context builder before the request is built (json:"-").
 	"EarlierSitting": true,
+	// SessionSeq is set by the context builder for one request (json:"-").
+	"SessionSeq": true,
 }
 
 func dedupKeyBaseRequest() *Request {

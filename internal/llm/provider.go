@@ -124,6 +124,9 @@ type Message struct {
 	// than the sitting gap). Set when history is loaded; not sent to provider. Only such messages
 	// are split by topic and summarized: the current sitting stays verbatim.
 	EarlierSitting bool `json:"-"`
+	// SessionSeq is the 1-based position of a message in the session history it was built from, set
+	// by the context builder for one request; 0 marks a message the builder added. Not sent to provider.
+	SessionSeq int `json:"-"`
 	// ToolFailed carries the executor's own verdict on a tool result, so downstream
 	// consumers read the call outcome instead of re-deriving it from the output text.
 	// The model-facing rendering of that verdict is the "Error: " prefix

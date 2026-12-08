@@ -1,0 +1,244 @@
+package agent
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"slices"
+	"sync"
+
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/llm"
+)
+
+// The prompt ledger makes each request of a session extend the previous one.
+//
+// WHY. A local inference server reuses its saved prompt only up to the first changed byte. The
+// builder derives every request from scratch, and this turn's retrieved memory, notes and topic
+// summaries sit ahead of the history, so the first call of each new turn changed the prompt right
+// after the system prompt (recorded 2026-12-08: 12.7k-16.8k tokens re-read, 49-69 s per turn). On a
+// hybrid or sliding-window model a change anywhere before the server's last checkpoint costs the
+// whole prompt, so this holds for every model only if what was sent stays as it was sent.
+//
+// HOW. The ledger keeps the last request sent for each session. The next request is that request up
+// to its last session message (its trailing notes are dropped, they change by design), then
+// everything the fresh build placed after the session messages the ledger already holds. When the
+// fresh build's retrieved context (memory, memory index, ambient notes, topic summaries) differs
+// from what the model last received, the new context goes in front of the new user message, where
+// the turn starts. The fresh build is used instead, and becomes the new base, whenever keeping is
+// unsafe: the fixed head or the tool set changed, the history the ledger holds was edited, a
+// sitting boundary moved messages into an earlier sitting, a compaction digest was consumed, or the
+// kept request would exceed the budget. Each decision is logged with its reason.
+
+// maxPromptLedgerSessions bounds the ledger: one entry per session, the least recently used goes.
+const maxPromptLedgerSessions = 64
+
+type promptLedgerEntry struct {
+	messages      []llm.Message // the request as last built for the session
+	covered       int           // session messages the request holds (highest SessionSeq)
+	historyDigest [32]byte      // wire form of those session messages, to detect an edited history
+	earlier       int           // how many of them belonged to an earlier sitting
+	head          [32]byte      // the fixed head: system prompt and tool catalog
+	tools         [32]byte      // tool schemas, which render ahead of every message
+	context       [32]byte      // retrieved context the model last received
+	used          uint64
+}
+
+var (
+	promptLedgerMu    sync.Mutex
+	promptLedger      = map[string]*promptLedgerEntry{}
+	promptLedgerClock uint64
+)
+
+func forgetPromptLedger(sessionID string) {
+	promptLedgerMu.Lock()
+	delete(promptLedger, sessionID)
+	promptLedgerMu.Unlock()
+}
+
+// stampSessionSeq returns a copy of messages with each one's 1-based position set, so the ledger
+// can tell session messages from the ones the builder adds.
+func stampSessionSeq(messages []llm.Message) []llm.Message {
+	out := slices.Clone(messages)
+	for i := range out {
+		out[i].SessionSeq = i + 1
+	}
+	return out
+}
+
+// applyPromptLedger returns the request to send: fresh, or the previous request extended.
+func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Message, st *buildState, fresh *llm.Request) *llm.Request {
+	if session == nil || session.ID == "" || fresh == nil {
+		return fresh
+	}
+	head, retrieved, firstSession := splitPreamble(fresh.Messages)
+	tools := digestOf(fresh.Tools)
+
+	promptLedgerMu.Lock()
+	prev := promptLedger[session.ID]
+	promptLedgerMu.Unlock()
+
+	kept, reason := cb.extendPrevious(prev, history, st, fresh, head, tools, retrieved, firstSession)
+	out := fresh
+	if kept != nil {
+		out = &llm.Request{}
+		*out = *fresh
+		out.Messages = kept.messages
+	} else {
+		kept = ledgerEntryFor(fresh.Messages, history, head, tools, digestOf(retrieved))
+	}
+	promptLedgerMu.Lock()
+	promptLedgerClock++
+	kept.used = promptLedgerClock
+	promptLedger[session.ID] = kept
+	evictPromptLedger()
+	promptLedgerMu.Unlock()
+
+	ev := log.Debug()
+	if prev != nil {
+		ev = log.Info()
+	}
+	ev.Str("session", session.ID).Bool("kept_previous", reason == "").Str("rebuild_reason", reason).
+		Int("messages", len(out.Messages)).Int("session_messages", kept.covered).
+		Msg("prompt ledger: request extends the previous one, or was rebuilt for the reason given")
+	return out
+}
+
+// extendPrevious builds the extended request, or returns the reason it cannot.
+func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.Message, st *buildState, fresh *llm.Request, head, tools [32]byte, retrieved []llm.Message, firstSession int) (*promptLedgerEntry, string) {
+	switch {
+	case prev == nil:
+		return nil, "no previous request"
+	case st.digestConsumed:
+		return nil, "a compaction digest replaced the history"
+	case prev.head != head:
+		return nil, "the system prompt or tool catalog changed"
+	case prev.tools != tools:
+		return nil, "the tool set changed"
+	case prev.covered > len(history) || historyDigest(history[:prev.covered]) != prev.historyDigest:
+		return nil, "the history the previous request holds was edited"
+	case countEarlier(history[:prev.covered]) != prev.earlier:
+		return nil, "a sitting boundary moved messages into an earlier sitting"
+	}
+	lastOld := -1
+	for i, m := range fresh.Messages {
+		if m.SessionSeq > 0 && m.SessionSeq <= prev.covered {
+			lastOld = i
+		}
+	}
+	if lastOld < 0 || firstSession < 0 {
+		return nil, "the fresh build holds none of the previous session messages"
+	}
+	bodyEnd := lastSessionIndex(prev.messages) + 1
+	delta := slices.Clone(fresh.Messages[lastOld+1:])
+	retrievedDigest := digestOf(retrieved)
+	if retrievedDigest != prev.context && len(retrieved) > 0 {
+		delta = insertAtTurnStart(delta, retrieved, prev.covered)
+	}
+	messages := append(slices.Clone(prev.messages[:bodyEnd]), delta...)
+
+	schemaTokens := 0
+	for _, td := range fresh.Tools {
+		schemaTokens += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
+	}
+	if st.budget > 0 && cb.sumMessageTokens(messages)+schemaTokens > st.budget {
+		return nil, "keeping the previous request would exceed the budget"
+	}
+	entry := ledgerEntryFor(messages, history, head, tools, retrievedDigest)
+	return entry, ""
+}
+
+func ledgerEntryFor(messages, history []llm.Message, head, tools, context [32]byte) *promptLedgerEntry {
+	covered := 0
+	for _, m := range messages {
+		covered = max(covered, m.SessionSeq)
+	}
+	covered = min(covered, len(history))
+	return &promptLedgerEntry{
+		messages:      messages,
+		covered:       covered,
+		historyDigest: historyDigest(history[:covered]),
+		earlier:       countEarlier(history[:covered]),
+		head:          head,
+		tools:         tools,
+		context:       context,
+	}
+}
+
+// splitPreamble returns the digest of the fixed head (system prompt and tool catalog), the
+// retrieved context in front of the history, and the index of the first session message.
+func splitPreamble(msgs []llm.Message) (head [32]byte, retrieved []llm.Message, firstSession int) {
+	firstSession = -1
+	var fixed []llm.Message
+	for i, m := range msgs {
+		if m.SessionSeq > 0 {
+			firstSession = i
+			break
+		}
+		switch m.ContextKind {
+		case llm.ContextKindSystem, llm.ContextKindToolCatalog:
+			fixed = append(fixed, m)
+		case llm.ContextKindDynamicGrounding, llm.ContextKindReflection, llm.ContextKindExecutionOverlay:
+			// Placed by position rules of their own; the fresh build puts them after the history.
+		default:
+			retrieved = append(retrieved, m)
+		}
+	}
+	return digestOf(fixed), retrieved, firstSession
+}
+
+// insertAtTurnStart puts the retrieved context in front of the new user message (and in front of
+// the grounding that precedes it), or at the start of the delta when the delta holds no new user
+// message.
+func insertAtTurnStart(delta, retrieved []llm.Message, covered int) []llm.Message {
+	at := 0
+	for i, m := range delta {
+		if m.Role == "user" && m.SessionSeq > covered {
+			at = i
+			for at > 0 && delta[at-1].ContextKind == llm.ContextKindDynamicGrounding {
+				at--
+			}
+			break
+		}
+	}
+	return slices.Insert(delta, at, retrieved...)
+}
+
+func lastSessionIndex(msgs []llm.Message) int {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].SessionSeq > 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+func countEarlier(msgs []llm.Message) int {
+	n := 0
+	for _, m := range msgs {
+		if m.EarlierSitting {
+			n++
+		}
+	}
+	return n
+}
+
+func historyDigest(msgs []llm.Message) [32]byte { return digestOf(msgs) }
+
+// digestOf hashes the wire form: the JSON tags keep only what the provider receives.
+func digestOf(v any) [32]byte {
+	b, _ := json.Marshal(v)
+	return sha256.Sum256(b)
+}
+
+func evictPromptLedger() {
+	for len(promptLedger) > maxPromptLedgerSessions {
+		oldest, at := "", ^uint64(0)
+		for id, e := range promptLedger {
+			if e.used < at {
+				oldest, at = id, e.used
+			}
+		}
+		delete(promptLedger, oldest)
+	}
+}

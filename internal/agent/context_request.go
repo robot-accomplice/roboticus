@@ -92,7 +92,9 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// action trail (browser_click/type tool calls) already records what was done. This is the
 	// dominant context-growth source for multi-step web navigation. Request-only; does not mutate
 	// the session history.
-	messages = dropSupersededBrowserReads(messages)
+	// Number the session messages so the prompt ledger can tell them from what the builder adds.
+	history := stampSessionSeq(messages)
+	messages = dropSupersededBrowserReads(history)
 	st := cb.injectPreamble(session, trailingSystemOverlay)
 
 	// Runtime compaction digest consumption (intelligent-parallel-compaction-engine):
@@ -118,7 +120,8 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 
 	historyMessages := cb.selectHistory(session, currentTopicMsgs, st)
 
-	return cb.assembleRequest(session, st, topicAnchors, topicSummaries, historyMessages)
+	req := cb.assembleRequest(session, st, topicAnchors, topicSummaries, historyMessages)
+	return cb.applyPromptLedger(session, history, st, req)
 }
 
 // injectPreamble builds the system-message preamble (system prompt, memory,
