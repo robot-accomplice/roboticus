@@ -404,6 +404,9 @@ const (
 	CronRunDeferredInactive CronRunStatus = "deferred_inactive"
 	// CronRunQuiet: a silent run completed with nothing to report and sent no message. A success.
 	CronRunQuiet CronRunStatus = "quiet"
+	// CronRunStopped: the job was disabled or deleted while the run was in flight, so its result
+	// was not delivered. Not a failure.
+	CronRunStopped CronRunStatus = "stopped"
 )
 
 // CronRun records a single execution of a cron job.

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"kopos/internal/channel"
@@ -46,6 +47,11 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 		// A retry re-runs the whole agentic turn. If a side-effecting tool already committed in
 		// this attempt, say so, so the worker ends the run instead of replaying it (KOP-100 (#334)).
 		return d.markUnsafeToRetry(ctx, job.Name, err)
+	}
+	// A run can take minutes. If the job was disabled or deleted meanwhile, the user has asked for
+	// it to stop: do not deliver what it found.
+	if !d.cronJobStillEnabled(ctx, job.ID) {
+		return schedule.ErrJobStopped
 	}
 
 	// Deliver the pipeline outcome to the configured channel. A quiet silent run returns
@@ -107,4 +113,22 @@ func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.Cron
 		Str("mode", mode).
 		Msg("cron job outcome enqueued for delivery")
 	return nil
+}
+
+// cronJobStillEnabled reports whether the job's row still exists and is enabled. A database error
+// counts as enabled: losing a finding is worse than one message the user no longer wanted.
+func (d *Daemon) cronJobStillEnabled(ctx context.Context, id string) bool {
+	if d.store == nil {
+		return true
+	}
+	var enabled bool
+	err := d.store.QueryRowContext(ctx, `SELECT enabled != 0 FROM cron_jobs WHERE id = ?`, id).Scan(&enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	if err != nil {
+		log.Warn().Err(err).Str("job_id", id).Msg("cron: could not re-read job before delivery; delivering")
+		return true
+	}
+	return enabled
 }

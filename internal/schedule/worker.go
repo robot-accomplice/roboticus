@@ -199,6 +199,16 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 	// A quiet run is a silent job that found nothing to report. It is a success, not an error: it
 	// must not retry, dead-letter or count toward the circuit breaker.
 	quiet := errors.Is(err, ErrQuietRun)
+	if errors.Is(err, ErrJobStopped) {
+		run.Status = CronRunStopped
+		run.Reason = err.Error()
+		log.Info().Str("job", job.Name).Str("job_id", job.ID).Int64("duration_ms", duration.Milliseconds()).Msg("cron job stopped during the run; result not delivered")
+		// A deleted job has no row to attach the run to, so only a disabled job records one.
+		if w.jobExists(ctx, job.ID) {
+			w.recordRun(ctx, run)
+		}
+		return nil
+	}
 	if err != nil && !quiet {
 		run.Status = CronRunFailed
 		run.ErrorMsg = err.Error()
@@ -309,6 +319,11 @@ func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
 	if err != nil {
 		w.errBus.ReportIfErr(err, "scheduler", "record_run", errbus.SevWarning)
 	}
+}
+
+func (w *CronWorker) jobExists(ctx context.Context, id string) bool {
+	var one int
+	return w.store.QueryRowContext(ctx, `SELECT 1 FROM cron_jobs WHERE id = ?`, id).Scan(&one) == nil
 }
 
 func (w *CronWorker) updateLastRun(ctx context.Context, job *CronJob, now time.Time) {
