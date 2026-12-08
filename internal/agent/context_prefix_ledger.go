@@ -3,6 +3,7 @@ package agent
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -45,8 +46,10 @@ type promptLedgerEntry struct {
 // ledgerHistoryMessage is one session message as the ledger compares it.
 type ledgerHistoryMessage struct {
 	digest  [32]byte // wire form
-	stored  bool     // the session store keeps it across turns (not a tool call or tool result)
-	earlier bool     // it belonged to an earlier sitting
+	role    string   // with head, names the message when the history no longer matches
+	head    string
+	stored  bool // the session store keeps it across turns (not a tool call or tool result)
+	earlier bool // it belonged to an earlier sitting
 }
 
 var (
@@ -152,6 +155,8 @@ func ledgerEntryFor(messages, history []llm.Message, head, tools, context [32]by
 	for _, m := range history {
 		entry.history = append(entry.history, ledgerHistoryMessage{
 			digest:  digestOf(m),
+			role:    m.Role,
+			head:    messageHead(m.Content),
 			stored:  m.Role != "tool" && len(m.ToolCalls) == 0,
 			earlier: m.EarlierSitting,
 		})
@@ -164,27 +169,28 @@ func ledgerEntryFor(messages, history []llm.Message, head, tools, context [32]by
 // turn the session store drops the finished turn's tool calls and tool results, so the history
 // holds the previous one minus those; the request keeps them as they were sent.
 func coveredHistory(prev []ledgerHistoryMessage, history []llm.Message) (int, string) {
-	same := func(kept []ledgerHistoryMessage) bool {
-		if len(kept) > len(history) {
-			return false
-		}
+	// mismatch names the first held message the history no longer has, or "" when all are there.
+	mismatch := func(kept []ledgerHistoryMessage) string {
 		for i, p := range kept {
+			if i >= len(history) {
+				return fmt.Sprintf("message %d (%s) is missing: held %q", i, p.role, p.head)
+			}
 			if digestOf(history[i]) != p.digest {
-				return false
+				return fmt.Sprintf("message %d differs: held %s %q, now %s %q", i, p.role, p.head, history[i].Role, messageHead(history[i].Content))
 			}
 		}
-		return true
+		return ""
 	}
 	kept := prev
-	if !same(kept) {
+	if mismatch(kept) != "" {
 		kept = nil
 		for _, p := range prev {
 			if p.stored {
 				kept = append(kept, p)
 			}
 		}
-		if !same(kept) {
-			return 0, "the history the previous request holds was edited"
+		if diff := mismatch(kept); diff != "" {
+			return 0, "the history the previous request holds was edited: " + diff
 		}
 	}
 	for i, p := range kept {
