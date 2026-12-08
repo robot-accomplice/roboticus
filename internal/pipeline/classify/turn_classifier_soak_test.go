@@ -375,7 +375,9 @@ func TestTurnClassifierCalibrationSoak(t *testing.T) {
 	margin := func(turns []string) []float64 {
 		out := make([]float64, 0, len(turns))
 		for _, s := range turns {
-			out = append(out, tc.Classify(ctx, s).RequiresToolMargin)
+			m := tc.Classify(ctx, s).RequiresToolMargin
+			t.Logf("  %+.4f  %q", m, s)
+			out = append(out, m)
 		}
 		sort.Float64s(out)
 		return out
@@ -427,6 +429,14 @@ func TestTurnClassifierCalibrationSoak(t *testing.T) {
 	t.Logf("RECOMMEND TurnRequiresToolThreshold: best-F1=%+.4f (F1=%.2f)  gap-mid=%+.4f", best, bestF1, gapMid)
 	if toolMin <= selfMax {
 		t.Logf("WARNING: classes overlap on held-out set (tool.min <= self.max); threshold will trade precision/recall — review exemplars")
+	}
+	// Regression guard at the shipped threshold, which the threshold comment promises: every
+	// held-out tool turn clears it and every self-contained turn falls below it.
+	if toolMin < TurnRequiresToolThreshold {
+		t.Errorf("a held-out tool turn fell below TurnRequiresToolThreshold (%+.4f < %.4f): it would lose the tool note", toolMin, TurnRequiresToolThreshold)
+	}
+	if selfMax >= TurnRequiresToolThreshold {
+		t.Errorf("a held-out self-contained turn crossed TurnRequiresToolThreshold (%+.4f >= %.4f)", selfMax, TurnRequiresToolThreshold)
 	}
 }
 
