@@ -50,12 +50,6 @@ var (
 	promptLedgerClock uint64
 )
 
-func forgetPromptLedger(sessionID string) {
-	promptLedgerMu.Lock()
-	delete(promptLedger, sessionID)
-	promptLedgerMu.Unlock()
-}
-
 // stampSessionSeq returns a copy of messages with each one's 1-based position set, so the ledger
 // can tell session messages from the ones the builder adds.
 func stampSessionSeq(messages []llm.Message) []llm.Message {

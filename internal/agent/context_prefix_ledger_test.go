@@ -17,6 +17,13 @@ import (
 // that a new request extends the previous one: what was sent stays as it was sent, and new context
 // goes where the new turn starts.
 
+// forgetPromptLedger drops a session's ledger entry so a test starts from no previous request.
+func forgetPromptLedger(sessionID string) {
+	promptLedgerMu.Lock()
+	delete(promptLedger, sessionID)
+	promptLedgerMu.Unlock()
+}
+
 func wireForm(t *testing.T, msgs []llm.Message) []string {
 	t.Helper()
 	out := make([]string, len(msgs))
@@ -86,7 +93,7 @@ func TestPromptLedger_NewTurnExtendsThePreviousRequest(t *testing.T) {
 
 	assertExtends(t, req1, req2)
 	answer, mem, user := indexOfContent(req2.Messages, "dentist"), indexOfContent(req2.Messages, "FACT-TWO"), indexOfContent(req2.Messages, "And tomorrow?")
-	if mem < 0 || !(answer < mem && mem < user) {
+	if mem < 0 || answer >= mem || mem >= user {
 		t.Fatalf("this turn's memory must sit after the last answer and before the new question: answer=%d memory=%d user=%d", answer, mem, user)
 	}
 	if g := indexOfContent(req2.Messages, "grounding two"); g < 0 || g > user {
