@@ -295,6 +295,7 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 	if err != nil {
 		return nil, nil, core.WrapError(core.ErrNetwork, "request failed", err)
 	}
+	c.recordWirePrefix(ctx, requestURL, prepared.body)
 	defer func() { _ = resp.Body.Close() }()
 
 	// x402 micropayment: if an x402-opted-in provider returns 402 and we have a
@@ -411,6 +412,7 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 			errs <- core.WrapError(core.ErrNetwork, "stream request failed", err)
 			return
 		}
+		c.recordWirePrefix(callCtx, requestURL, prepared.body)
 		defer func() { _ = resp.Body.Close() }()
 
 		// Same x402 gate as the non-streaming path: only an x402-opted-in provider's
