@@ -25,50 +25,6 @@ func sessionWithGateRefusalResult(tool string) *Session {
 	return s
 }
 
-func TestFinalizeContent_StatesATimedOutApproval(t *testing.T) {
-	l := &Loop{}
-	l.rememberApprovalRefusal("send_email", policy.ApprovalTimedOut)
-	s := sessionWithGateRefusalResult("send_email")
-
-	got := l.finalizeContent(context.Background(), s)
-
-	if !strings.Contains(got, "send_email") || !strings.Contains(got, "timed out") {
-		t.Fatalf("the reply must name the refused tool and the timeout; got %q", got)
-	}
-	if got == unsynthesizableEvidenceFallback {
-		t.Fatalf("a gate refusal must not hide behind the generic evidence notice")
-	}
-	if !s.AnswerFrameworkAuthored() {
-		t.Fatalf("the framework wrote this reply, so the turn must be marked framework-authored")
-	}
-}
-
-func TestFinalizeContent_StatesADeniedApproval(t *testing.T) {
-	l := &Loop{}
-	l.rememberApprovalRefusal("send_email", policy.ApprovalDenied)
-	s := sessionWithGateRefusalResult("send_email")
-
-	got := l.finalizeContent(context.Background(), s)
-
-	if !strings.Contains(got, "send_email") || !strings.Contains(got, "denied") {
-		t.Fatalf("the reply must name the refused tool and the denial; got %q", got)
-	}
-	if strings.Contains(got, "timed out") {
-		t.Fatalf("a denial must not be reported as a timeout; got %q", got)
-	}
-}
-
-// Without a recorded refusal the existing honest-limitation path is unchanged: the new branch
-// keys on the gate's own record, never on tool output text.
-func TestFinalizeContent_NoRefusalKeepsTheExistingFallback(t *testing.T) {
-	l := &Loop{}
-	s := sessionWithGateRefusalResult("send_email")
-
-	if got := l.finalizeContent(context.Background(), s); got != unsynthesizableEvidenceFallback {
-		t.Fatalf("with no recorded refusal the reply must stay the existing fallback; got %q", got)
-	}
-}
-
 // End to end through the real gate: a timed-out approval reaches the operator as a timeout.
 //
 // Under yield-resume the timeout does NOT happen inside a turn. Run 1 opens the request and

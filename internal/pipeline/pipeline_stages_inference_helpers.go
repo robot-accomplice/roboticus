@@ -261,20 +261,9 @@ func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *Guard
 // the recovered result/turns/guardRetried/finalGuardResult on the recovery
 // path. Extracted verbatim from runStandardInferenceWithTrace (~120-line cap).
 func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *turndiag.TurnDiagnosticsRecorder) (string, int, bool, guards.ApplyResult, error, bool) {
-	if recovered, ok := retrypolicy.RecoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
-		guardRun.Content = recovered
-		if dr != nil {
-			dr.RecordEvent("terminal_inference_error_recovered_outcome", "ok",
-				"terminal model failure recovered from observed tool evidence",
-				"The model failed after a successful tool-backed mutation. The pipeline emitted the observed mutation evidence instead of replacing completed work with generic failure prose.",
-				map[string]any{
-					"reason": guardErr.Error(),
-				},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
-		return recovered, guardRun.Turns, guardRun.GuardRetried, guards.ApplyResult{Content: recovered}, nil, false
-	}
+	// A model failure after tool work no longer gets a framework-written reply built from the tool
+	// evidence (RecoveredOutcomeForTerminalInferenceError, removed 2026-12-08): the turn fails and
+	// the failure is reported. Only the model writes replies.
 	if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
 			"guard contract violation blocked the response",

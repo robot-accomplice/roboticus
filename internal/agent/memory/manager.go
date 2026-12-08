@@ -175,7 +175,7 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 }
 
 // ToolEventClassification marks an episodic row that holds the start of a tool output. A recall
-// shows it to the model, but it is not an answer to the user (see tools.StripMemoryRecallEnvelope).
+// shows it to the model, but it is not an answer to the user The model writes the reply.
 const ToolEventClassification = "tool_event"
 
 // derivableTools are tools whose output is ephemeral and should NOT be stored

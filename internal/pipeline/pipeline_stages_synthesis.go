@@ -4,11 +4,9 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline/guards"
-	"kopos/internal/textutil"
 	"strconv"
 	"strings"
 )
@@ -112,69 +110,6 @@ func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content st
 		SessionID: session.ID,
 		Content:   result.Content,
 	}
-}
-
-func synthesizePipelineResultFromToolObservations(session *Session) string {
-	if session == nil {
-		return ""
-	}
-	msgs := session.Messages()
-	var toolResults []string
-	for i := len(msgs) - 1; i >= 0 && len(toolResults) < 5; i-- {
-		if msgs[i].Role != "tool" {
-			continue
-		}
-		content := strings.TrimSpace(msgs[i].Content)
-		if content == "" {
-			continue
-		}
-		// Skip non-prose machine noise (transport status, browser snapshots,
-		// Playwright echoes, accessibility refs): the same filter the loop's
-		// synthesizeFromToolResults uses, so neither synthesis layer fabricates an
-		// answer out of raw tool output (geopolitical_sitrep RCA, 2026-06-17).
-		if agenttools.ToolOutputLacksReadableContent(content) {
-			continue
-		}
-		// A DISCOVERY tool's output describes what the agent could do, never what it found. The
-		// readability filter above cannot catch it, because a tool catalogue is readable prose:
-		// asked to review a week of email, the agent handed the user the catalogue itself. Which
-		// tool produced the text settles it; how the text looks does not.
-		if agenttools.ToolIsDiscoveryScaffolding(msgs[i].Name) {
-			continue
-		}
-		// A web-read result is judged on its response body, not on the grounding this engine wrote
-		// above it. web.go composes every web result as `Source URL: <url>` then `HTTP <code>
-		// <reason>` then the response, and that header is readable prose, so the filter above is
-		// answered by the header on behalf of whatever follows.
-		//
-		// The same blind spot as the loop's synthesizeFromToolResults, closed here at the same time
-		// because the grammar and the failure are identical, and this layer has the same job: do
-		// not fabricate an answer out of raw tool output. KOP-186 measured the loop's path only (46
-		// turns in retained soak state, 34 of them non-2xx, 12 raw HTML under HTTP 200); this path
-		// is fixed by construction, not by measurement, because the two must not drift apart.
-		if body, ok := agenttools.WebReadResponseBody(content); ok {
-			if agenttools.WebReadOutputFailedAtSource(content) ||
-				agenttools.ToolOutputLacksReadableContent(body) ||
-				agenttools.ToolOutputIsSerializedPayload(body) {
-				continue
-			}
-		}
-		if len(content) > 200 {
-			content = textutil.TruncateBytes(content, 200) + "..."
-		}
-		toolResults = append(toolResults, content)
-	}
-	if len(toolResults) == 0 {
-		return ""
-	}
-	var sb strings.Builder
-	for _, result := range toolResults {
-		if sb.Len() > 0 {
-			sb.WriteString("\n")
-		}
-		sb.WriteString(result)
-	}
-	return sb.String()
 }
 
 func projectCountOnlyResultFromToolEvidence(content string, ctx *guards.GuardContext) (string, bool) {

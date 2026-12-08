@@ -33,7 +33,7 @@ func (l *Loop) finalizeOnDeadline(ctx context.Context, session *Session, loopDur
 }
 
 // stepThinking runs the StateThinking phase: instruction anti-fade injection,
-// the deterministic pre-model finalization shortcut, then a model think. It
+// then a model think. It
 // returns terminal=true (with content/err) when the loop must return; otherwise
 // it transitions state and returns terminal=false.
 func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, error, bool) {
@@ -42,19 +42,6 @@ func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, erro
 	if l.turnCount >= 8 && l.turnCount%4 == 0 {
 		l.injectInstructionReminder(session)
 	}
-	if content := l.synthesizeDeterministicPreModelFinalization(session); content != "" {
-		session.AddAssistantMessageWithPhase(content, nil, "reflect")
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("deterministic_pre_model_finalization", "ok",
-				"evidence-limited follow-up finalized without model inference",
-				"The available inspection evidence fully bounded the follow-up answer, so the loop emitted the deterministic result before opening another model attempt.",
-				map[string]any{"content_len": len(content)},
-			)
-		}
-		l.transition(ActionFinish)
-		return "", nil, false
-	}
-
 	action, err := l.think(ctx, session)
 	if err != nil {
 		// Hard max turn enforcement: return partial content + error.
@@ -71,23 +58,11 @@ func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, erro
 	return "", nil, false
 }
 
-// stepPersisting runs the StatePersisting phase: persist the turn, then take the
-// deterministic post-tool finalization shortcut when the tool observation fully
-// determines the answer; otherwise reflect.
+// stepPersisting runs the StatePersisting phase: persist the turn, then return to think. The
+// deterministic pre-model and post-tool finalization shortcuts that answered here without the model
+// are removed (2026-12-08): the model writes every reply.
 func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 	l.persist(ctx, session)
-	if content := l.synthesizeDeterministicPostToolFinalization(session); content != "" {
-		session.AddAssistantMessageWithPhase(content, nil, "reflect")
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("deterministic_post_tool_finalization", "ok",
-				"proof-shaped post-tool contract finalized without reflection",
-				"The current tool observation fully determined the requested answer, so the loop emitted the bounded result without paying another model reflection attempt.",
-				map[string]any{"content_len": len(content)},
-			)
-		}
-		l.transition(ActionFinish)
-		return
-	}
 	// A-12 shaping: if this observe cycle ONLY hydrated tools via request_tools (no real
 	// tool call yet), return to think with the newly hydrated tools live so the model
 	// CALLS them. reflect disables tools (req.Tools=nil), so reflecting here could only
@@ -186,4 +161,9 @@ func onlyRequestToolsHydratedThisCycle(session *Session) bool {
 		sawHydration = true
 	}
 	return sawHydration
+}
+
+// toolMessageFailed reports whether a tool result message records a failed call.
+func toolMessageFailed(msg llm.Message) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg.Content)), "error:")
 }

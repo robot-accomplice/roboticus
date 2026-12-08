@@ -11,7 +11,7 @@ import (
 )
 
 // On 2026-12-05 (turn 4576f425) the turn hit its deadline with no answer, and the finalizer joined
-// its last five tool results into the reply. Telegram showed the memory subsystem talking to
+// its last five tool results into the reply. The framework no longer writes the reply at all. Telegram showed the memory subsystem talking to
 // itself: "Recalled output of recall_memory (tool_call_id ...)" headers and "recall_empty: no
 // stored memory matched ..." lines. The tool outputs in testdata are the recorded bytes from
 // tool_calls, in call order.
@@ -31,10 +31,17 @@ func TestFinalize_RecordedRecallLoopShipsNoRecallScaffold(t *testing.T) {
 		}
 		msgs = append(msgs, llm.Message{Role: "tool", Name: c.name, ToolCallID: "call_" + c.id, Content: string(out)})
 	}
-	sess := introspectionLeakSession(t, msgs...)
+	sess := NewSession("s", "a", "n")
+	sess.SetMessages(append([]llm.Message{{Role: "user", Content: "What is my mentor's name?"}}, msgs...))
 
-	got := (&Loop{}).finalizeContent(context.Background(), sess)
-	t.Logf("reply: %q", got)
+	// The model writes the reply from the record (requestFinalReply); the recall output is its input,
+	// never the reply.
+	const written = "I could not find your mentor's name in what I have stored."
+	l, _ := finalReplyLoop(&llm.Response{Content: written})
+	got := l.finalizeContent(context.Background(), sess)
+	if got != written {
+		t.Fatalf("reply = %q, want the model's own text", got)
+	}
 
 	for _, leak := range []string{"Recalled output of", "recall_empty", "tool_call_id", "recall id:", "No memory entry"} {
 		if strings.Contains(got, leak) {

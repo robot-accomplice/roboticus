@@ -128,24 +128,6 @@ func TestLoop_RetriesReplayTranscriptDraft(t *testing.T) {
 // no longer string-matched; continuation is handled by shaping (tools live after a tool observation)
 // and the structured evidence gates, with answer fidelity proven by the batched end-soak.
 
-func TestSynthesizeFromToolResults_ConvertsBlockedArtifactWriteErrorIntoOperatorFacingBlocker(t *testing.T) {
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
-	session := NewSession("sess-artifact-blocker-synth", "agent-1", "TestBot")
-	session.AddUserMessage("write the dossier to /private/kopos-soak-denied-vault")
-	session.AddToolResult("call-1", "obsidian_write", "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list", true)
-
-	got := loop.synthesizeFromToolResults(session)
-	if !strings.Contains(strings.ToLower(got), "could not be created") {
-		t.Fatalf("synthesized blocker = %q, want operator-facing blocked-write explanation", got)
-	}
-	if !strings.Contains(strings.ToLower(got), "no verified write was completed") {
-		t.Fatalf("synthesized blocker = %q, want explicit unverified-write statement", got)
-	}
-	if strings.HasPrefix(strings.TrimSpace(got), "Error:") {
-		t.Fatalf("synthesized blocker leaked raw error prefix: %q", got)
-	}
-}
-
 func TestScrubControlSentinels_RemovesInlineSentinelText(t *testing.T) {
 	got := scrubControlSentinels("Useful prefix. CONTINUE_EXECUTION parse the retrieved HTML")
 	if got != "Useful prefix." {
@@ -231,7 +213,7 @@ func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 	}
 }
 
-func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
+func TestLoop_ReflectEmptyAsksTheModelForTheFinalReply(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
 	contextBuilder.SetTools([]llm.ToolDef{{
 		Type: "function",
@@ -242,8 +224,8 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 		},
 	}})
 
-	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> synthesize from
-	// tool evidence. The extra think turn (tools live, for chaining) consumes one response before reflect,
+	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> final-reply
+	// call (requestFinalReply), where the model writes the reply. The extra think turn (tools live, for chaining) consumes one response before reflect,
 	// so an empty answer is scripted for BOTH the post-tool think and the reflect pass.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
@@ -259,6 +241,7 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 			},
 			{Content: ""},
 			{Content: ""},
+			{Content: "The tool returned hello."},
 		},
 	}
 	reg := NewToolRegistry()
@@ -276,8 +259,8 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if strings.TrimSpace(result) != "hello" {
-		t.Fatalf("result = %q, want observed tool evidence (R-AGENT-200)", result)
+	if result != "The tool returned hello." {
+		t.Fatalf("result = %q, want the model's final reply, not raw tool output", result)
 	}
 	if session.LastAssistantPhase() != "reflect" {
 		t.Fatalf("phase = %q, want reflect", session.LastAssistantPhase())

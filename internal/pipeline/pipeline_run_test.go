@@ -173,13 +173,6 @@ func (e *routingTraceExecutor) RunLoop(_ context.Context, session *Session) (str
 	return "routed model response", 1, nil
 }
 
-type emptyFinalExecutor struct{}
-
-func (e *emptyFinalExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	session.AddAssistantMessage("", nil)
-	return "", 1, nil
-}
-
 type countOnlyRawListingExecutor struct{}
 
 func (e *countOnlyRawListingExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {

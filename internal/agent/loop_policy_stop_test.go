@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"kopos/internal/agent/policy"
@@ -27,7 +26,8 @@ func TestLoop_SenderPolicyDenialEndsTheTurnWithOneReply(t *testing.T) {
 			Function: llm.ToolCallFunc{Name: "bash", Arguments: `{"command":"echo hi"}`},
 		}}}
 	}
-	llmMock := &mockCompleter{responses: []*llm.Response{askBash("call-1"), askBash("call-2")}}
+	const written = "I can't run bash for you: running commands needs the operator's authority."
+	llmMock := &mockCompleter{responses: []*llm.Response{askBash("call-1"), askBash("call-2"), {Content: written}}}
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 		LLM:     llmMock,
 		Tools:   reg,
@@ -46,10 +46,11 @@ func TestLoop_SenderPolicyDenialEndsTheTurnWithOneReply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a policy denial is a normal outcome, not a loop error: %v", err)
 	}
-	// Two calls: the denied tool call, then the tool-free call that writes the reply. The second
-	// scripted response asks for bash again; it must not run (bash.calls below) and must not loop.
-	if llmMock.callIdx != 2 {
-		t.Fatalf("model calls = %d, want 2: a denial on who is asking cannot be fixed by retrying, only explained", llmMock.callIdx)
+	// Three calls: the denied tool call, the tool-free reflect (which asks for bash again: it must not
+	// run, see bash.calls below, and must not loop), then the final-reply call where the model writes
+	// the reply (requestFinalReply). The framework writes no reply text.
+	if llmMock.callIdx != 3 {
+		t.Fatalf("model calls = %d, want 3: a denial on who is asking cannot be fixed by retrying, only explained", llmMock.callIdx)
 	}
 	if bash.calls != 0 {
 		t.Fatalf("the denied tool ran %d times", bash.calls)
@@ -63,8 +64,8 @@ func TestLoop_SenderPolicyDenialEndsTheTurnWithOneReply(t *testing.T) {
 	if denied != 1 {
 		t.Fatalf("tool results = %d, want exactly one denial", denied)
 	}
-	if !strings.Contains(reply, "bash") || !strings.Contains(reply, "operator") {
-		t.Fatalf("the reply must name the tool and the authority it needs; got %q", reply)
+	if reply != written {
+		t.Fatalf("the reply must be the model's own text; got %q", reply)
 	}
 	var stop *observerEvent
 	for _, e := range obs.snapshot() {
@@ -183,8 +184,5 @@ func TestLoop_PathEndingDenialLetsTheModelWriteTheReply(t *testing.T) {
 	}
 	if reply != written {
 		t.Fatalf("the reply must be the model's own text; got %q", reply)
-	}
-	if sess.AnswerFrameworkAuthored() {
-		t.Fatalf("the model wrote this reply; it must not be marked framework-authored")
 	}
 }

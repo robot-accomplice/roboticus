@@ -32,11 +32,18 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 	}()
 
+	// Identical calls in one batch are one request (the parallel batch merges them), so the repeat
+	// detector sees each distinct call once per batch. Counting every copy ended turn cf9d12b2
+	// (2026-12-08) on a single batch of three list_mail_folders {} calls, before the model answered.
+	inBatch := make(map[string]bool, len(pending))
 	for i, tc := range pending {
-		// Check loop detection.
-		if l.detectLoop(tc.Function.Name, tc.Function.Arguments) {
-			l.terminate("loop detected: repeated tool calls")
-			return ActionFinish, nil
+		key := tc.Function.Name + ":" + tc.Function.Arguments
+		if !inBatch[key] {
+			inBatch[key] = true
+			if l.detectLoop(tc.Function.Name, tc.Function.Arguments) {
+				l.terminate("loop detected: repeated tool calls")
+				return ActionFinish, nil
+			}
 		}
 		if l.shouldTerminateReadOnlyExploration(session, tc) {
 			return l.stopReadOnlyExploration(ctx, session, pending[i:]), nil

@@ -77,8 +77,9 @@ func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
 			t.Fatalf("advanced off the only route: %+v", ev.details)
 		}
 	}
-	if mock.callIdx != cfg.MaxSameRouteNoProgress {
-		t.Fatalf("inference calls = %d, want %d: a one-route turn must end on the first churn detection", mock.callIdx, cfg.MaxSameRouteNoProgress)
+	// +1: with no answer, the loop asks the model once, tools off, for the reply (requestFinalReply).
+	if want := cfg.MaxSameRouteNoProgress + 1; mock.callIdx != want {
+		t.Fatalf("inference calls = %d, want %d: a one-route turn must end on the first churn detection", mock.callIdx, want)
 	}
 }
 

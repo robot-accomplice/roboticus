@@ -69,14 +69,10 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return l.continueReflectionWithToolCalls(ctx, session, trimmed, resp), nil
 	}
 
+	// An empty reflection commits nothing. finalizeContent then asks the model once more for the
+	// reply (requestFinalReply); the framework no longer joins raw tool output in its place.
 	if trimmed == "" {
-		if toolResultCount(session) > 0 {
-			content := strings.TrimSpace(l.synthesizeFromToolResults(session))
-			if content != "" {
-				session.AddAssistantMessageWithPhase(content, nil, "reflect")
-			}
-		}
-		recordReflectFinalized(ctx, "empty_synthesized_from_tools", session.LastAssistantContent())
+		recordReflectFinalized(ctx, "empty", "")
 		return ActionFinish, nil
 	}
 
@@ -173,7 +169,13 @@ func (l *Loop) continueReflectionWithToolCalls(ctx context.Context, sess *Sessio
 // Architecture-rule anchor: docs/architecture-rules-diagrams.md
 // §6.7 "ReAct Reflection Memory Layering".
 func (l *Loop) buildReflectRequest(ctx context.Context, sess *Session, totof session.TOTOF) *llm.Request {
-	overlay := []string{reflectInstruction, totof.RenderOverlay()}
+	return l.buildToolsOffRequest(ctx, sess, reflectInstruction, totof)
+}
+
+// buildToolsOffRequest is the reflect request shape with its instruction as a parameter, shared by
+// reflect and the final-reply call (loop_final_reply.go) so the two cannot drift apart.
+func (l *Loop) buildToolsOffRequest(ctx context.Context, sess *Session, instruction string, totof session.TOTOF) *llm.Request {
+	overlay := []string{instruction, totof.RenderOverlay()}
 	if note := refusalNote(l.refusalsThisTurn()); note != "" {
 		overlay = append(overlay, note)
 	}

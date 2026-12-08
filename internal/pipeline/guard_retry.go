@@ -197,13 +197,6 @@ func retryWithGuardsDetailed(
 			}
 			guardResult = next
 		}
-		if projected, ok := retrypolicy.ProjectWebReadResultFromToolEvidence(guardResult, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
-			next, err, done := applyProjectedRetryResult(chain, &run, projected, guardCtx, guardResult, attempt)
-			if done {
-				return run, err
-			}
-			guardResult = next
-		}
 		if chain == nil || chain.Len() == 0 || !guardResult.RetryRequested {
 			// No guard requested a retry, but the agent loop may have hard-blocked a
 			// REAL registered tool the model wanted because the embedding-pruned

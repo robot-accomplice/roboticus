@@ -114,61 +114,25 @@ func (p *Pipeline) recordScaffoldDiagnostic(ctx context.Context, dr *turndiag.Tu
 	p.storeTurnDiagnostics(ctx, dr)
 }
 
-// recoverEmptyFinalResponse handles a turn that ended with no authored prose:
-// it prefers the authoritative observed tool output over an empty assistant
-// message, and fails the turn loudly when there is nothing to deliver.
-func (p *Pipeline) recoverEmptyFinalResponse(ctx context.Context, session *Session, result string, dr *turndiag.TurnDiagnosticsRecorder) (string, bool) {
+// rejectEmptyFinalResponse fails a turn that ended with no reply. The agent loop already asked the
+// model once, tools off, to write the reply (agent requestFinalReply), so an empty result here means
+// the model wrote nothing usable. The turn fails and the failure is reported; no framework text is
+// sent in its place.
+//
+// It used to send observed tool output joined together, or for a scheduled task a framework-written
+// account of the run (honestAutonomousDenial). Both put framework text where the model's reply goes,
+// and were removed on 2026-12-08 under the no-canned-replies rule.
+func (p *Pipeline) rejectEmptyFinalResponse(ctx context.Context, result string, dr *turndiag.TurnDiagnosticsRecorder) bool {
 	if strings.TrimSpace(result) != "" {
-		return result, true
+		return true
 	}
-	if observed := synthesizePipelineResultFromToolObservations(session); observed != "" {
-		result = observed
-		if dr != nil {
-			dr.RecordEvent("response_synthesized_from_observation", "warning",
-				"blank final response replaced with observed tool evidence",
-				"The model produced no final prose after tool-backed execution, so the pipeline preserved the authoritative observed tool output instead of storing an empty assistant message.",
-				map[string]any{"content_len": len(result)},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
+	if dr != nil {
+		dr.RecordEvent("turn_failed", "error",
+			"standard inference produced empty assistant content",
+			"The model and guard loop ended without a usable answer, including the tools-off final-reply call. The turn fails; no framework text is sent instead.",
+			map[string]any{"failure_class": "empty_standard_finalization"},
+		)
+		p.storeTurnDiagnostics(ctx, dr)
 	}
-	if strings.TrimSpace(result) == "" {
-		// An AUTONOMOUS turn has nobody to ask and nobody to read the error. Returning false here
-		// raises ErrGuardExhausted at the scheduler, which is the behaviour GuardContext.Autonomous
-		// was introduced to prevent and never did, because nothing read the field. A scheduled task
-		// that honestly could not do the work should complete ONCE with a truthful account of that,
-		// assembled from what actually ran. The event below still records the failure at error
-		// severity, so this substitutes an honest answer for an empty one: it does not turn a
-		// failed run green.
-		if session != nil && session.Autonomous() {
-			if denial := honestAutonomousDenial(session); denial != "" {
-				if dr != nil {
-					dr.RecordEvent("autonomous_turn_denied_honestly", "error",
-						"autonomous turn ended with no answer and reported the failure instead of exhausting the guard",
-						"The scheduled task could not produce a usable result, so the run completed with a factual account of what it attempted rather than being retried until the guard gave up.",
-						map[string]any{
-							"failure_class": "empty_standard_finalization",
-							"denial_len":    len(denial),
-						},
-					)
-					p.storeTurnDiagnostics(ctx, dr)
-				}
-				// The framework composed this account of the run, not the model, so it carries the
-				// same marker as every other framework-authored answer: a scheduled task's honest
-				// denial must not be graded as model output either.
-				session.MarkAnswerFrameworkAuthored()
-				return denial, true
-			}
-		}
-		if dr != nil {
-			dr.RecordEvent("turn_failed", "error",
-				"standard inference produced empty assistant content",
-				"The model and guard loop ended without a usable answer or authoritative tool observation.",
-				map[string]any{"failure_class": "empty_standard_finalization"},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
-		return "", false
-	}
-	return result, true
+	return false
 }

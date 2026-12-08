@@ -162,17 +162,20 @@ func TestLoop_ReturnsCompletedStateBeforeDeadlineCheck(t *testing.T) {
 	}
 }
 
-func TestLoop_DeadlineWithToolResultsSynthesizesInsteadOfEmpty(t *testing.T) {
+func TestLoop_DeadlineWithToolResultsAsksTheModelForTheReply(t *testing.T) {
 	// A tool-using turn whose ReAct deadline fires before the model emits a
-	// final answer must NOT collapse into an empty response: it synthesizes
-	// from the tool results, matching the StateDone path. (Operator directive:
+	// final answer must NOT collapse into an empty response: the model is asked once,
+	// tools off, to write the reply from the tool results, matching the StateDone path. (Operator directive:
 	// shape tool calls so there is never an empty response.)
 	// Negative duration = deadline already expired by construction. A 1ns
 	// deadline races the OS monotonic-clock granularity: on Windows two
 	// adjacent time.Now() reads can be equal, so the deadline branch is
 	// skipped and the loop dies on the unset max-turns limit instead.
 	cfg := LoopConfig{MaxLoopDuration: -time.Second}
-	loop := NewLoop(cfg, LoopDeps{})
+	loop := NewLoop(cfg, LoopDeps{
+		LLM:     &mockCompleter{responses: []*llm.Response{{Content: "Your mentor is Dr. Priya Venkataraman."}}},
+		Context: NewContextBuilder(DefaultContextConfig()),
+	})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-tools", "agent-1", "TestBot")
@@ -183,7 +186,7 @@ func TestLoop_DeadlineWithToolResultsSynthesizesInsteadOfEmpty(t *testing.T) {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if !strings.Contains(content, "Priya Venkataraman") {
-		t.Fatalf("deadline bail with tool results must synthesize from them; got %q", content)
+		t.Fatalf("deadline bail with tool results must return the model's final reply; got %q", content)
 	}
 }
 
@@ -193,7 +196,10 @@ func TestLoop_GenuinelyEmptyResponseReportedAsFailure(t *testing.T) {
 	// silently retries to exhaustion. (Operator directive: if there is an empty
 	// response, report it as a failure.)
 	cfg := LoopConfig{MaxLoopDuration: -time.Second} // expired by construction (see test above)
-	loop := NewLoop(cfg, LoopDeps{})
+	loop := NewLoop(cfg, LoopDeps{
+		LLM:     &mockCompleter{responses: []*llm.Response{{Content: ""}}},
+		Context: NewContextBuilder(DefaultContextConfig()),
+	})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-empty", "agent-1", "TestBot")
@@ -296,14 +302,15 @@ func TestLoop_ToolCallNarrationIsNotReturnedWhenTheLoopRunsOut(t *testing.T) {
 	session.AddToolResult("call-1", "browser_read_page", "Senior Platform Engineer, Zurich", false)
 	session.AddAssistantMessageWithPhase(narration, nil, "think")
 
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
+	const written = "The job title is Senior Platform Engineer, in Zurich."
+	loop, _ := finalReplyLoop(&llm.Response{Content: written})
 	got := loop.finalizeContent(context.Background(), session)
 
 	if got == narration {
-		t.Fatal("the terminal path returned narration the judge rejected as an answer")
+		t.Fatal("the terminal path returned the replay narration as an answer")
 	}
-	if !strings.Contains(got, "Senior Platform Engineer") {
-		t.Fatalf("rejected draft was not replaced by the turn's tool evidence: %q", got)
+	if got != written {
+		t.Fatalf("the narration was not replaced by the model's final reply: %q", got)
 	}
 }
 

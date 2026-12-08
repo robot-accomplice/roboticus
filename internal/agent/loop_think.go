@@ -137,7 +137,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// structured required-evidence gate above — so finalize it directly: no redundant second inference,
 	// no answer drift from re-synthesizing a good answer. Only an EMPTY answer that has tool evidence to
 	// synthesize is handed to the reflect FINALIZER, whose tools-disabled LLM synthesis is a grounded
-	// answer (better than the deterministic synthesizeFromToolResults skeleton) for the weak-model empty
+	// answer for the weak-model empty
 	// case. This is a code-forced refinement of the design vote's "reflect-as-finalizer" (which would
 	// re-infer EVERY no-tool turn, doubling inference and risking drift); see .swarm/bus/escalations.md.
 	if strings.TrimSpace(resp.Content) == "" && toolResultsSeen > 0 {

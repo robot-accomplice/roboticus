@@ -2,79 +2,11 @@
 package retrypolicy
 
 import (
-	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
 )
 
-func TestRecoveredOutcomeForTerminalInferenceError_ProjectsCronCreateProof(t *testing.T) {
-	ctx := &guards.GuardContext{
-		ToolResults: []guards.ToolResultEntry{{
-			ToolName: "cron",
-			Output:   `Created cron job "record-tick" (id=job-1, schedule=*/5 * * * *, task="record tick", delivery=none/, recipient=)`,
-		}},
-	}
-
-	recovered, ok := RecoveredOutcomeForTerminalInferenceError(ctx)
-	if !ok {
-		t.Fatal("expected terminal inference recovery from cron create evidence")
-	}
-	for _, want := range []string{"record-tick", "*/5 * * * *", "record tick"} {
-		if !strings.Contains(recovered, want) {
-			t.Fatalf("recovered outcome %q missing %q", recovered, want)
-		}
-	}
-}
-
-func TestRecoveredOutcomeForTerminalInferenceError_ProjectsValueBearingWebEvidence(t *testing.T) {
-	ctx := &guards.GuardContext{
-		UserPrompt:             "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
-		Intents:                []string{"current_events"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []guards.ToolResultEntry{{
-			ToolName: "http_fetch",
-			Output: "Source URL: https://example.com\n" +
-				"HTTP 200 200 OK\n" +
-				"Content-Type: text/html\n" +
-				"Content-Length: 528\n\n" +
-				"<!doctype html><html lang=\"en\"><head><title>Example Domain</title></head><body><h1>Example Domain</h1></body></html>",
-		}},
-	}
-
-	recovered, ok := RecoveredOutcomeForTerminalInferenceError(ctx)
-	if !ok {
-		t.Fatal("expected terminal inference recovery from value-bearing web evidence")
-	}
-	for _, want := range []string{"https://example.com", "Example Domain"} {
-		if !strings.Contains(recovered, want) {
-			t.Fatalf("recovered outcome %q missing %q", recovered, want)
-		}
-	}
-	if strings.Contains(strings.ToLower(recovered), "model failed") {
-		t.Fatalf("recovered outcome preserved generic model failure: %q", recovered)
-	}
-}
-
-func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
-	ctx := &guards.GuardContext{
-		UserPrompt:             "What is the current weather in Springfield?",
-		Intents:                []string{"current_events"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []guards.ToolResultEntry{{
-			ToolName: "http_fetch",
-			Output: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Springfield\n" +
-				"HTTP 200 200 OK\n" +
-				"Content-Type: text/html; charset=UTF-8\n" +
-				"Content-Length: 0",
-		}},
-	}
-
-	if recovered, ok := RecoveredOutcomeForTerminalInferenceError(ctx); ok {
-		t.Fatalf("status-only web evidence should not recover terminal inference failure: %q", recovered)
-	}
-}
 func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
 	ctx := &guards.GuardContext{
 		UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic.",

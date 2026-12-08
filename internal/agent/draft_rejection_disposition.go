@@ -16,6 +16,10 @@ package agent
 // of what happened. A string parameter could not prevent that; a closed set plus a narrative per
 // member can, and the suite asserts every member carries one.
 //
+// Five members were deleted on 2026-12-08 with the framework-written replies (withheld_stale_prior_turn_content,
+// replaced_by_tool_evidence, replaced_by_honest_limitation, replaced_by_tool_refusal,
+// replaced_by_web_source_failure): the model now writes the reply (loop_final_reply.go).
+//
 // Three members were deleted with the answer judges: retried_with_tools_live,
 // self_adjudicated_retry_exhausted and shipped_unsupported_no_evidence. The first two named
 // think-path outcomes and went with the per-turn judges. The third named the terminal-exit
@@ -24,22 +28,9 @@ package agent
 type draftDisposition string
 
 const (
-	// dispositionWithheldStalePriorTurnContent: the only available text belonged to an earlier
-	// turn, so it was withheld and the honest limitation shipped instead.
-	dispositionWithheldStalePriorTurnContent draftDisposition = "withheld_stale_prior_turn_content"
-	// dispositionReplacedByToolEvidence: the answer was synthesized from this turn's readable tool
-	// results instead.
-	dispositionReplacedByToolEvidence draftDisposition = "replaced_by_tool_evidence"
-	// dispositionReplacedByHonestLimitation: the tool evidence could not be synthesized, so the
-	// framework's honest limitation notice shipped instead.
-	dispositionReplacedByHonestLimitation draftDisposition = "replaced_by_honest_limitation"
-	// dispositionReplacedByToolRefusal: the framework refused a tool call in this turn (the approval
-	// gate denied it or timed out, or a policy denial ended the tool path), so the reply states that
-	// refusal instead of the draft.
-	dispositionReplacedByToolRefusal draftDisposition = "replaced_by_tool_refusal"
-	// dispositionReplacedByWebSourceFailure: every web-read result this turn carried a non-success
-	// status from the source, so the reply states which hosts answered what, built from the record.
-	dispositionReplacedByWebSourceFailure draftDisposition = "replaced_by_web_source_failure"
+	// dispositionReplacedByModelFinalReply: the draft was unreadable as an answer (empty, raw machine
+	// output, or the replay format), so the model was asked once, tools off, to write the reply.
+	dispositionReplacedByModelFinalReply draftDisposition = "replaced_by_model_final_reply"
 	// dispositionRetriedReplayTranscript: the think-phase draft was the engine's tool-history replay
 	// grammar with no real tool call, so it was not persisted and the turn thought again.
 	dispositionRetriedReplayTranscript draftDisposition = "retried_replay_transcript"
@@ -55,34 +46,11 @@ type draftRejectionNarrative struct {
 // draftRejectionNarratives states, for every disposition, what the recorded event says happened.
 // Each entry must describe the SAME outcome its disposition names.
 var draftRejectionNarratives = map[draftDisposition]draftRejectionNarrative{
-	dispositionWithheldStalePriorTurnContent: {
-		summary: "content carried over from an earlier turn was withheld rather than shipped as this turn's answer",
-		detail: "The only assistant text available belonged to a previous turn, and a stale echo is " +
-			"indistinguishable from a real answer once delivered. It was withheld and the framework's honest " +
-			"limitation notice shipped instead.",
-	},
-	dispositionReplacedByToolEvidence: {
-		summary: "draft was unreadable as an answer and replaced by a synthesis of this turn's tool evidence",
-		detail: "The draft held no readable content, and the turn held readable tool results, so the answer was " +
-			"synthesized from that evidence and the draft was not shipped.",
-	},
-	dispositionReplacedByHonestLimitation: {
-		summary: "draft was unreadable as an answer and replaced by the framework's honest limitation notice",
-		detail: "The draft held no readable content, and this turn's tool evidence could not be synthesized into " +
-			"a usable answer, so the framework reported the limitation instead of shipping the draft.",
-	},
-	dispositionReplacedByToolRefusal: {
-		summary: "draft was replaced by a statement that a tool call was refused",
-		detail: "A tool call in this turn did not run: the approval gate denied it or timed out, or a policy denial " +
-			"that no retry can pass ended the tool path. The reply states that fact, built from the recorded decision, " +
-			"instead of shipping the draft or a " +
-			"generic limitation notice.",
-	},
-	dispositionReplacedByWebSourceFailure: {
-		summary: "draft was replaced by a statement of which web sources failed and with what status",
-		detail: "The draft held no readable content, and this turn's web reads all failed at the source. The reply " +
-			"names the hosts and the statuses they returned, taken from the recorded tool results, so the reader " +
-			"learns what to fix instead of reading a generic limitation notice or the engine's own fetch transcript.",
+	dispositionReplacedByModelFinalReply: {
+		summary: "draft was unreadable as an answer; the model was asked to write the reply with tools off",
+		detail: "The draft held no readable content, so it was not shipped. The framework made one tools-off model " +
+			"call for the model to write the reply from the turn's record (see final_reply_requested). If that call " +
+			"also produced nothing usable, the turn failed and no framework text was sent.",
 	},
 	dispositionRetriedReplayTranscript: {
 		summary: "draft echoed the tool-history replay format instead of calling a tool; it was not kept and the turn retried",

@@ -30,7 +30,6 @@ type Session struct {
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
 	sessionNamesNote        string // Transient: the user's names for things, rendered after the current turn when it refers back.
 	toolRankingFocus        string // Transient: the resolved action and task that tool ranking embeds instead of the execution note.
-	answerFrameworkAuthored bool   // This turn's answer was written by the framework, not the model (see MarkAnswerFrameworkAuthored).
 	taskIntent              string
 	taskComplexity          string
 	taskPlannedAction       string

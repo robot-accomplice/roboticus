@@ -257,8 +257,8 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 const emptyRecallSignal = "recall_empty"
 
 // recalledToolOutputTag marks a recalled tool_event value: the start of an earlier tool output,
-// kept by memory. The model reads it as what it is. StripMemoryRecallEnvelope drops it, because it
-// never passed that tool's own filters and so is no answer to the user (turn 4576f425, 2026-12-05).
+// kept by memory. The model reads it as what it is: it never passed
+// that tool's own filters, so it is not an answer to the user (turn 4576f425, 2026-12-05).
 const recalledToolOutputTag = "[tool output] "
 
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
@@ -338,71 +338,4 @@ func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 		return nil
 	}
 	return b
-}
-
-// StripMemoryRecallEnvelope removes renderMemoryResults' self-narrating envelope, returning only
-// the recalled values. It returns "" when there is nothing but narration.
-//
-// It lives here, beside the function that writes that envelope, because it has to know the exact
-// format: a header line, then numbered "N. value (recall id: X)" entries. Anywhere else it would be
-// a guess about another file's output that drifts silently the first time the format changes.
-//
-// Needed because the envelope is written for the MODEL and was reaching the USER. The header and
-// the empty-signal are the memory subsystem describing its own lookup; neither is an answer to
-// anything a user asked. This is the second time this shape has been fixed here -- the first was
-// v1.3.10, when a weak local model echoed an in-result imperative verbatim as its reply, which is
-// why the guidance moved into the tool description. The echo no longer needs a model: the finalize
-// fallback joins tool output into prose directly when the model produced none.
-func StripMemoryRecallEnvelope(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" || strings.HasPrefix(trimmed, emptyRecallSignal) {
-		return ""
-	}
-	// A LOOKUP MISS carries no recalled values, whatever prefix it arrives with. The id-miss
-	// path now emits the empty signal above, but this form shipped as a user's answer before
-	// it did -- "No memory entry with id 'task_status_...'. Recall by topic instead: call
-	// recall_memory with a query describing what you need." was the reply to "What is 2+2?
-	// One word." (reproduced 2026-08-27). Recognising the narration is this function's whole
-	// job, so it is recognised here too rather than relying on one caller's prefix.
-	if strings.HasPrefix(trimmed, "No memory entry with id ") {
-		return ""
-	}
-	if strings.HasPrefix(trimmed, recalledOutputPrefix) {
-		return stripRecalledOutput(trimmed)
-	}
-	lines := strings.Split(trimmed, "\n")
-	kept := make([]string, 0, len(lines))
-	for _, line := range lines {
-		l := strings.TrimSpace(line)
-		// A recall with several queries returns one block per query, so the empty signal of a
-		// missed query can follow a hit (turn 4576f425, 2026-12-05). It is narration wherever it is.
-		if l == "" || strings.HasPrefix(l, "recall_memory found ") || strings.HasPrefix(l, emptyRecallSignal) {
-			continue
-		}
-		// "1. value (recall id: abc)" -> "value". The id is a handle for the model to fetch more
-		// with; to a reader it is noise that makes a recalled fact look like a database dump.
-		if i := strings.Index(l, ". "); i > 0 && i <= 3 && isAllDigits(l[:i]) {
-			l = l[i+2:]
-		}
-		if j := strings.LastIndex(l, " (recall id: "); j > 0 {
-			l = l[:j]
-		}
-		if strings.HasPrefix(l, recalledToolOutputTag) {
-			continue
-		}
-		kept = append(kept, strings.TrimSpace(l))
-	}
-	return strings.TrimSpace(strings.Join(kept, "\n"))
-}
-
-func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
 }
