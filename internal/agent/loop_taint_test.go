@@ -288,7 +288,7 @@ func TestTurnTaint_ScratchpadReadOfTaggedEntryTaints(t *testing.T) {
 }
 
 // A draft reaches nobody: it waits in the operator's \Drafts folder until the operator reads and
-// sends it. Recorded on Duncan (turn 0146e578, 2026-12-07): the operator asked for an itinerary
+// sends it. Recorded on a live instance (turn 0146e578, 2026-12-07): the operator asked for an itinerary
 // mailed to a contact found by search_mail. send_email was rightly held, but draft_email was then
 // denied as "a dangerous tool in a tainted turn", so the operator got neither a send nor a draft
 // to review. The draft is the safe path the hold should leave open, with a value from the mail.

@@ -60,8 +60,8 @@ func TestBuildRequest_StaleOffTopicSummarizedNotRawReplayed(t *testing.T) {
 }
 
 // Within one sitting every earlier exchange stays verbatim, whatever its topic tag. Recorded on
-// Duncan (session 6c62d0d8, 2026-12-07): word-overlap tagging gave each of 18 turns a new topic,
-// so the itinerary Duncan wrote three exchanges back reached the model only as a 120-character
+// A live instance (session 6c62d0d8, 2026-12-07): word-overlap tagging gave each of 18 turns a new topic,
+// so the itinerary the agent wrote three exchanges back reached the model only as a 120-character
 // summary. Asked to find its errors, the model could not see what it had written. The topic
 // classifiers we have misjudged 5 of those 18 turns, so a topic tag must not decide what recent
 // history the model sees. Only a long pause (an earlier sitting) does.

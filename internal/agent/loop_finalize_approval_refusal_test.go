@@ -164,9 +164,9 @@ func TestFinalizeContent_ReturnsAReadableAnswerUnchanged(t *testing.T) {
 	l := NewLoop(DefaultLoopConfig(), LoopDeps{})
 	l.rememberApprovalRefusal("send_email", policy.ApprovalTimedOut)
 	s := sessionWithGateRefusalResult("send_email")
-	s.AddAssistantMessage("I drafted the email to Duncan.", nil)
+	s.AddAssistantMessage("I drafted the email to the client.", nil)
 
-	if got := l.finalizeContent(context.Background(), s); got != "I drafted the email to Duncan." {
+	if got := l.finalizeContent(context.Background(), s); got != "I drafted the email to the client." {
 		t.Fatalf("the model's readable answer must stand unchanged; got %q", got)
 	}
 	note := refusalNote(l.refusalsThisTurn())

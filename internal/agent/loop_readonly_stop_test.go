@@ -41,7 +41,7 @@ func churnSession() *Session {
 
 // The churn guard used to end the turn and write its own reply: "I stopped because this direct
 // execution turn kept gathering context without taking action...". That text reached Telegram as
-// Duncan's answer (turn 5b014470, 2026-12-05) to "Redraft it and send it ASAP". Framework text must
+// A live agent's answer (turn 5b014470, 2026-12-05) to "Redraft it and send it ASAP". Framework text must
 // never stand in for the model's reply. The guard now stops the exploration and makes the MODEL
 // answer: the blocked call returns "not run", and a second blocked call sends the turn to reflect,
 // where tools are off and the model writes the reply.

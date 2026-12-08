@@ -8,13 +8,13 @@ import "testing"
 // (session 14bdbb64, 10:36, 10:40, 10:46). The allowlist is the operator's policy; refusing the
 // agent's own address is a correctness check, so it holds whatever the allowlist says.
 func TestOwnAddressIsNeverAnAllowedSender(t *testing.T) {
-	own := "duncan@example.com"
+	own := "agent@example.com"
 	for name, cfg := range map[string]Config{
 		"listed in the allowlist": {FromAddress: own, AllowedSenders: []string{own, "jon@example.com"}},
 		"empty allowlist, open":   {FromAddress: own},
 	} {
 		svc := NewService(cfg)
-		for _, from := range []string{own, "DUNCAN@example.com", "Duncan <duncan@example.com>"} {
+		for _, from := range []string{own, "AGENT@example.com", "Agent <agent@example.com>"} {
 			if svc.isSenderAllowed(from) {
 				t.Errorf("%s: mail from the agent's own address %q was allowed in", name, from)
 			}

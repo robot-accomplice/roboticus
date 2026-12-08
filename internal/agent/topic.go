@@ -218,7 +218,7 @@ func currentSittingStart(messages []llm.Message) int {
 
 // partitionEarlierSittingsByTopic splits only history from an earlier sitting by topic. Within the
 // current sitting every exchange stays verbatim whatever its tag: the tag is a guess, and a wrong
-// guess hid the reply the operator was asking about (Duncan session 6c62d0d8, 2026-12-07).
+// guess hid the reply the operator was asking about (live session 6c62d0d8, 2026-12-07).
 // selectHistory still degrades the current sitting from its oldest end when the budget runs short.
 func partitionEarlierSittingsByTopic(messages []llm.Message, currentTopic string) (current []llm.Message, offTopic []TopicBlock) {
 	start := currentSittingStart(messages)

@@ -25,7 +25,7 @@ func TestChannelSessionKeyDoesNotNeedAnAgentID(t *testing.T) {
 	if other == first {
 		t.Fatalf("two different chats share the key %q, so one would block the other", first)
 	}
-	agent := pipelineSessionSerializationKey(cfg, Input{AgentID: "duncan", Platform: "telegram", ChatID: "1001"})
+	agent := pipelineSessionSerializationKey(cfg, Input{AgentID: "agent-1", Platform: "telegram", ChatID: "1001"})
 	if agent == first {
 		t.Fatalf("an AgentID changes which session resolves, so it must change the key; both are %q", first)
 	}

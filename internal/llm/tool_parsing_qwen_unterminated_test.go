@@ -13,7 +13,7 @@ import (
 // user as the reply. An unfinished call at the end of the model's own text is not an answer.
 func TestUnterminatedQwenCallIsNotTheReply(t *testing.T) {
 	// The exact content stored as the reply (session_messages, 21:58:32).
-	content := "<tool_call>\n<function=ghola>\n<parameter=url>\nhttps://overpass-api.de/api/interpreter\n</parameter>\n<parameter=method>\nPOST\n</parameter>\n<parameter=headers>\n{\"Content-Type\": \"application/x-www-form-urlencoded\", \"User-Agent\": \"Duncan/1.0 (travel research)\"}\n</parameter>\n<parameter=body>\n[out:json][timeout:25];node(around:1200,32.63740,-16.93440)[amenity~\"\n"
+	content := "<tool_call>\n<function=ghola>\n<parameter=url>\nhttps://overpass-api.de/api/interpreter\n</parameter>\n<parameter=method>\nPOST\n</parameter>\n<parameter=headers>\n{\"Content-Type\": \"application/x-www-form-urlencoded\", \"User-Agent\": \"Agent/1.0 (travel research)\"}\n</parameter>\n<parameter=body>\n[out:json][timeout:25];node(around:1200,32.63740,-16.93440)[amenity~\"\n"
 	quoted, _ := json.Marshal(content)
 	body := `{"choices": [{"index": 0, "message": {"role": "assistant", "content": ` + string(quoted) + `}, "finish_reason": "stop"}]}`
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}

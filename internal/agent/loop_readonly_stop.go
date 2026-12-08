@@ -19,7 +19,7 @@ const readOnlyExplorationNotRun = "Not run. This turn has made %d read-only call
 // execution turn. The calls in blocked (this one and the rest of its batch) are answered "not run".
 //
 // The guard used to end the turn and write its own reply: "I stopped because this direct execution
-// turn kept gathering context without taking action...". That text reached Telegram as Duncan's
+// turn kept gathering context without taking action...". That text reached Telegram as the agent's
 // answer to "Redraft it and send it ASAP" (turn 5b014470, 2026-12-05). Framework text must never
 // stand in for the model's reply, so the guard now escalates and lets the model answer:
 //

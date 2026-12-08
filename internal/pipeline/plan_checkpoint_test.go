@@ -92,7 +92,7 @@ func TestRecordTaskSynthesisPlan_RecordsCheckpointOnSubgoalChange(t *testing.T) 
 }
 
 // The plan entry is shown back to the model in Active Memory on later turns, so it must hold what
-// the operator wrote, not the framework's follow-up expansion around it. Recorded on Duncan (turn
+// the operator wrote, not the framework's follow-up expansion around it. Recorded on a live instance (turn
 // 50881595, 2026-12-07): the follow-up note "User follow-up is a state-based continuation ..."
 // appeared twice in the Plan list in place of the operator's words.
 func TestRecordTaskSynthesisPlan_StoresTheOperatorText(t *testing.T) {
