@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -49,6 +50,7 @@ const (
 	cronActionHistory   = "history"
 	cronActionList      = "list"
 	cronActionRun       = "run"
+	cronActionUpdate    = "update"
 	cronFieldCount      = 5
 	cronMinuteField     = 0
 	cronHourField       = 1
@@ -64,18 +66,20 @@ type CronTool struct{}
 
 func (t *CronTool) Name() string { return "cron" }
 func (t *CronTool) Description() string {
-	return "Manage scheduled cron jobs (create, list, history, run, delete). List returns schedule and task payload evidence. History returns recent run evidence. Run queues an enabled job for immediate scheduler pickup; verify completion with history. Create requires a schedule and task/payload: for a RECURRING task use a cron expression (e.g. */5 * * * *); for a ONE-TIME task use 'now' or an ISO-8601 timestamp: a one-time task runs exactly once and is NOT left as a recurring job. Never use a recurring cron expression for a task meant to run once; ask for missing create inputs before calling."
+	return "Manage scheduled cron jobs (create, update, list, history, run, delete). To change an existing job (schedule, task, pause with enabled=false, alert only on a hit with silent=true), use update on that job: never create a second job to replace one. silent=true makes a run send a message only when it finds something to report. List returns schedule and task payload evidence. History returns recent run evidence. Run queues an enabled job for immediate scheduler pickup; verify completion with history. Create requires a schedule and task/payload: for a RECURRING task use a cron expression (e.g. */5 * * * *); for a ONE-TIME task use 'now' or an ISO-8601 timestamp: a one-time task runs exactly once and is NOT left as a recurring job. Never use a recurring cron expression for a task meant to run once; ask for missing create inputs before calling."
 }
 func (t *CronTool) Risk() RiskLevel { return RiskCaution }
 func (t *CronTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
-			"action":   {"type": "string", "enum": ["create", "list", "history", "run", "delete"], "description": "Action to perform"},
+			"action":   {"type": "string", "enum": ["create", "update", "list", "history", "run", "delete"], "description": "Action to perform"},
 			"name":     {"type": "string", "description": "Job name (for create; derived from task if omitted)"},
 			"schedule": {"type": "string", "description": "Required for create. A cron expression for a RECURRING task (e.g. */5 * * * *), OR 'now' / an ISO-8601 timestamp for a ONE-TIME task that runs exactly once (never a recurring expression for a one-time task)."},
 			"task":     {"type": "string", "description": "Required for create. Concrete task description / payload the cron job should run."},
-			"id":       {"type": "string", "description": "Required for run/delete. Job ID or name."},
+			"id":       {"type": "string", "description": "Required for update/run/delete. Job ID or name."},
+			"silent":   {"type": "boolean", "description": "For create/update. true: a run sends a message only when it finds something; a run that finds nothing stays quiet."},
+			"enabled":  {"type": "boolean", "description": "For update. false pauses the job and keeps it; true resumes it."},
 			"limit":    {"type": "integer", "description": "Maximum rows for history; defaults to 20."}
 		},
 		"required": ["action"]
@@ -91,6 +95,8 @@ func (t *CronTool) Execute(ctx context.Context, params string, tctx *Context) (*
 		Task       string `json:"task"`
 		ID         string `json:"id"`
 		Limit      int    `json:"limit"`
+		Silent     *bool  `json:"silent"`
+		Enabled    *bool  `json:"enabled"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
@@ -108,11 +114,13 @@ func (t *CronTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	case cronActionRun:
 		return t.run(ctx, args.ID, tctx)
 	case cronActionCreate:
-		return t.create(ctx, args.Name, args.Schedule, args.Task, tctx)
+		return t.create(ctx, args.Name, args.Schedule, args.Task, args.Silent != nil && *args.Silent, tctx)
+	case cronActionUpdate:
+		return t.update(ctx, args.ID, cronToolUpdate{Name: args.Name, Schedule: args.Schedule, Task: args.Task, Silent: args.Silent, Enabled: args.Enabled}, tctx)
 	case cronActionDelete:
 		return t.delete(ctx, args.ID, tctx)
 	default:
-		return nil, fmt.Errorf("unknown action %q; use create, list, history, run, or delete", action)
+		return nil, fmt.Errorf("unknown action %q; use create, update, list, history, run, or delete", action)
 	}
 }
 
@@ -224,7 +232,7 @@ func (t *CronTool) run(ctx context.Context, idOrName string, tctx *Context) (*Re
 	return &Result{Output: string(encoded)}, nil
 }
 
-func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx *Context) (*Result, error) {
+func (t *CronTool) create(ctx context.Context, name, schedule, task string, silent bool, tctx *Context) (*Result, error) {
 	name = strings.TrimSpace(name)
 	task = strings.TrimSpace(task)
 	scheduleKind, schedule, err := resolveCronToolSchedule(schedule, time.Now().UTC())
@@ -271,12 +279,116 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 		DeliveryRecipient: deliveryRecipient,
 		// The job's runs are capped at the authority of the turn that wrote it.
 		CreatorAuthority: tctx.Authority,
+		Silent:           silent,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create cron job: %w", err)
 	}
 
-	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, task=%q, delivery=%s/%s, recipient=%s)", name, id, schedule, task, deliveryMode, deliveryChannel, deliveryRecipient)}, nil
+	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, task=%q, delivery=%s/%s, recipient=%s, silent=%t)", name, id, schedule, task, deliveryMode, deliveryChannel, deliveryRecipient, silent)}, nil
+}
+
+// cronToolUpdate holds the fields an update may change. Empty strings and nil pointers mean
+// "leave as stored".
+type cronToolUpdate struct {
+	Name, Schedule, Task string
+	Silent, Enabled      *bool
+}
+
+// update changes one existing job in place and reports the job as stored afterwards, so the
+// agent's reply rests on saved state, not on what it asked for.
+func (t *CronTool) update(ctx context.Context, idOrName string, in cronToolUpdate, tctx *Context) (*Result, error) {
+	id, err := resolveOneCronJob(ctx, tctx, idOrName)
+	if err != nil {
+		return nil, err
+	}
+	change := cronstate.JobUpdate{Silent: in.Silent, Enabled: in.Enabled, UpdaterAuthority: tctx.Authority}
+	if name := strings.TrimSpace(in.Name); name != "" {
+		change.Name = &name
+	}
+	if strings.TrimSpace(in.Schedule) != "" {
+		kind, expr, err := resolveCronToolSchedule(in.Schedule, time.Now().UTC())
+		if err != nil {
+			return nil, err
+		}
+		change.ScheduleKind, change.ScheduleExpr = &kind, &expr
+	}
+	if task := strings.TrimSpace(in.Task); task != "" {
+		payload, err := json.Marshal(map[string]string{"task": task})
+		if err != nil {
+			return nil, fmt.Errorf("marshal payload: %w", err)
+		}
+		encoded := string(payload)
+		change.PayloadJSON = &encoded
+	}
+	if err := cronstate.UpdateJobRecord(ctx, tctx.Store, id, change); err != nil {
+		if errors.Is(err, cronstate.ErrNoChanges) {
+			return nil, fmt.Errorf("update needs at least one of schedule, task, name, silent or enabled")
+		}
+		return nil, fmt.Errorf("update cron job: %w", err)
+	}
+	return storedCronJob(ctx, tctx, id)
+}
+
+// resolveOneCronJob maps an id or a name to exactly one job id. Names are not unique, so a name
+// that matches more than one job is refused with the ids: the agent must pick one, not guess.
+func resolveOneCronJob(ctx context.Context, tctx *Context, idOrName string) (string, error) {
+	idOrName = strings.TrimSpace(idOrName)
+	if idOrName == "" {
+		return "", fmt.Errorf("id is required for update")
+	}
+	rows, err := tctx.Store.QueryContext(ctx, `SELECT id FROM cron_jobs WHERE id = ? OR name = ?`, idOrName, idOrName)
+	if err != nil {
+		return "", fmt.Errorf("query cron_jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return "", fmt.Errorf("scan cron_jobs row: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("iterate cron_jobs: %w", err)
+	}
+	switch len(ids) {
+	case 0:
+		return "", fmt.Errorf("no cron job found with id or name %q", idOrName)
+	case 1:
+		return ids[0], nil
+	default:
+		return "", fmt.Errorf("more than one cron job matches %q (ids: %s); pass one id", idOrName, strings.Join(ids, ", "))
+	}
+}
+
+// storedCronJob reads one job back from the database and returns it as the tool result.
+func storedCronJob(ctx context.Context, tctx *Context, id string) (*Result, error) {
+	var job struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Schedule string `json:"schedule"`
+		Task     string `json:"task,omitempty"`
+		Enabled  bool   `json:"enabled"`
+		Silent   bool   `json:"silent"`
+	}
+	var payload string
+	if err := tctx.Store.QueryRowContext(ctx,
+		`SELECT id, name, COALESCE(schedule_expr, ''), COALESCE(payload_json, ''), enabled != 0, COALESCE(silent, 0) != 0
+		   FROM cron_jobs WHERE id = ?`, id).
+		Scan(&job.ID, &job.Name, &job.Schedule, &payload, &job.Enabled, &job.Silent); err != nil {
+		return nil, fmt.Errorf("read updated cron job: %w", err)
+	}
+	var decoded map[string]string
+	if json.Unmarshal([]byte(payload), &decoded) == nil {
+		job.Task = strings.TrimSpace(decoded["task"])
+	}
+	encoded, err := json.Marshal(job)
+	if err != nil {
+		return nil, fmt.Errorf("marshal cron job: %w", err)
+	}
+	return &Result{Output: "Updated cron job, as stored: " + string(encoded)}, nil
 }
 
 func validateCronToolSchedule(schedule string) (string, error) {

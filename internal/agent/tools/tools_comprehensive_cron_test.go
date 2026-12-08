@@ -237,7 +237,7 @@ func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
 	for _, want := range []string{
 		`"schedule": {"type": "string", "description": "Required for create.`,
 		`"task":     {"type": "string", "description": "Required for create.`,
-		`"id":       {"type": "string", "description": "Required for run/delete.`,
+		`"id":       {"type": "string", "description": "Required for update/run/delete.`,
 		"History returns recent run evidence",
 		"immediate scheduler pickup",
 		"ask for missing create inputs before calling",

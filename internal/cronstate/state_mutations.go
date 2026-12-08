@@ -157,7 +157,7 @@ func logJobCreated(id, name string, creator core.AuthorityLevel) {
 		Msg("cron job created; runs are capped at the creator's authority")
 }
 
-func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobUpdate) error {
+func UpdateJobRecord(ctx context.Context, store db.Querier, id string, input JobUpdate) error {
 	if store == nil {
 		return errors.New("cron database unavailable")
 	}
@@ -181,6 +181,15 @@ func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobU
 	if input.ScheduleExpr != nil {
 		setClauses = append(setClauses, "schedule_expr = ?")
 		args = append(args, *input.ScheduleExpr)
+	}
+	if input.ScheduleKind != nil || input.ScheduleExpr != nil {
+		// The worker trusts a stored next_run_at before it reads the expression, so a slot computed
+		// from the old schedule would fire once more. Clear it: the new schedule decides the next run.
+		setClauses = append(setClauses, "next_run_at = NULL")
+	}
+	if input.Silent != nil {
+		setClauses = append(setClauses, "silent = ?")
+		args = append(args, *input.Silent)
 	}
 	if input.Enabled != nil {
 		setClauses = append(setClauses, "enabled = ?")
