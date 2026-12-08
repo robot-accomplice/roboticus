@@ -212,8 +212,14 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	// the KV prefix up to the first changed token, so putting the tick at the very end lets
 	// the entire session-stable prefix above it cache (recorded-state RCA: this section was
 	// the sole dynamic block whose hash moved cross-turn, capping local KV reuse at ~78%).
-	fmt.Fprintf(&sb, "\n### Current Time\n- Local time: %s\n", time.Now().Format(time.RFC3339))
+	sb.WriteString(localTimeLine(time.Now()))
 	return sb.String()
+}
+
+// localTimeLine renders the clock with the weekday named. The model does not work the weekday out
+// from a date reliably (TestLocalTimeLine_NamesTheWeekday).
+func localTimeLine(now time.Time) string {
+	return fmt.Sprintf("\n### Current Time\n- Local time: %s, %s\n", now.Weekday(), now.Format(time.RFC3339))
 }
 
 func buildAnalysisAuthoringBlock(cfg PromptConfig) string {
