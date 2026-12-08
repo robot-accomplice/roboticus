@@ -305,7 +305,7 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 }
 
 // applyAllToolEvidenceProjections runs the deterministic response projections
-// (count-only, reply-only literal, scheduler inventory) in
+// (count-only, reply-only literal) in
 // order, each replacing the model output when its typed evidence applies.
 // Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
 func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *turndiag.TurnDiagnosticsRecorder) {
@@ -321,10 +321,8 @@ func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session 
 			"reply-only literal contract satisfied deterministically",
 			"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.")
 	}
-	if projected, ok := retrypolicy.ProjectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_scheduler_evidence",
-			"scheduler inventory answer satisfied from observed cron evidence",
-			"The model deferred scheduler investigation after observed cron inventory was already available. The runtime emitted a bounded scheduler-inventory answer from central pipeline evidence instead of retrying into more model churn.")
-	}
+	// The scheduler-inventory projection that ran here is removed (2026-12-08): it appended
+	// "Observed cron inventory: ... Compare the task payloads above ..." to a correct model reply,
+	// an instruction for the model delivered to the user. The cron list it read is already in the
+	// model's view, so it supplied nothing only the framework has.
 }

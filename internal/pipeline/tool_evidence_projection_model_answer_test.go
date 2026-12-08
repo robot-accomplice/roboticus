@@ -41,3 +41,24 @@ func TestToolEvidenceProjections_KeepGroundedModelAnswer(t *testing.T) {
 		t.Fatalf("the model's grounded answer was replaced by a projection:\n got: %q\nwant: %q", result, answer)
 	}
 }
+
+// TestToolEvidenceProjections_KeepModelAnswerAfterCronList replays a live turn (2026-12-08). The
+// user asked to be messaged only on a hit; the model listed the jobs, changed one, and answered.
+// The scheduler-inventory projection did not find the job name in the answer, so it appended
+// "Observed cron inventory: ... Compare the task payloads above ...", an instruction meant for
+// the model, to the user's reply. The model writes the reply; the harness must not add to it.
+func TestToolEvidenceProjections_KeepModelAnswerAfterCronList(t *testing.T) {
+	sess := NewSession("s1", "agent1", "Agent")
+	sess.AddUserMessage("Sounds good but only message me if something new appears")
+	sess.AddAssistantMessage("", []llm.ToolCall{{ID: "c1", Function: llm.ToolCallFunc{Name: "cron"}}})
+	sess.AddToolResult("c1", "cron", `[{"id":"j1","name":"invoice-watch","schedule":"*/10 * * * *","enabled":true,"task":"check mail for invoices"}]`, false)
+
+	answer := "Done. It checks hourly now and messages you only when something new arrives."
+	result := answer
+	p := &Pipeline{}
+	p.applyAllToolEvidenceProjections(context.Background(), sess, nil, &GuardRetryRun{}, &result, &guards.ApplyResult{}, nil)
+
+	if result != answer {
+		t.Fatalf("the harness changed the model's reply:\n got: %q\nwant: %q", result, answer)
+	}
+}
