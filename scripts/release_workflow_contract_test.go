@@ -111,21 +111,13 @@ func TestReleaseWorkflowReusesOnlyExactTreeMatchedCIEvidence(t *testing.T) {
 }
 
 func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
-	testDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("cwd: %v", err)
-	}
-	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
-	raw, err := os.ReadFile(workflowPath)
-	if err != nil {
-		t.Fatalf("read release workflow: %v", err)
-	}
-	workflow := string(raw)
+	workflow := piperReleaseSources(t)
 
 	required := []string{
 		"Build bundled Piper voice runtime",
 		"PIPER_RELEASE_TAG=\"2023.11.14-2\"",
-		"piper_macos_aarch64.tar.gz",
+		"piper_macos_x64.tar.gz",
+		"build-piper-darwin-arm64.sh", // darwin/arm64 is built from source: the upstream asset is x86_64
 		"piper_windows_amd64.zip",
 		"en_US-lessac-low.onnx",
 		"kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
@@ -211,21 +203,13 @@ func TestReleaseWorkflowDoesNotBundleGPUBinary(t *testing.T) {
 // names the binary's @rpath load commands request, or macOS piper aborts at
 // launch with a dyld missing-library error.
 func TestReleaseWorkflowVendorsMacOSPiperDylibs(t *testing.T) {
-	testDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("cwd: %v", err)
-	}
-	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
-	raw, err := os.ReadFile(workflowPath)
-	if err != nil {
-		t.Fatalf("read release workflow: %v", err)
-	}
-	workflow := string(raw)
+	workflow := piperReleaseSources(t)
 
 	required := []string{
 		"piper-phonemize",                  // the dylib source project
 		"2023.11.14-4",                     // pinned piper-phonemize release
-		"piper-phonemize_macos_x64.tar.gz", // x86_64 dylibs (both darwin assets ship x86_64 piper)
+		"piper-phonemize_macos_x64.tar.gz", // x86_64 dylibs for the upstream darwin/amd64 binary
+		"libucd",                           // the arm64 source build ships the lib libespeak-ng links
 		"libespeak-ng.1.dylib",             // leaf-name symlink the binary requests
 		"libpiper_phonemize.1.dylib",       // leaf-name symlink the binary requests
 		".dSYM",                            // dSYM duplicate must be excluded when copying libonnxruntime.1.14.1.dylib
@@ -385,4 +369,20 @@ func TestReleaseWorkflowRefusesOpenReleaseTruthBlockers(t *testing.T) {
 		t.Fatalf("Release Truth blocker step must be inside release_preflight (preflight=%d, step=%d, nextJob=%d)",
 			preflightIndex, stepIndex, nextJobIndex)
 	}
+}
+
+// piperReleaseSources returns the release workflow together with the scripts its Piper steps run,
+// because the Piper runtime build moved out of the workflow into those scripts.
+func piperReleaseSources(t *testing.T) string {
+	t.Helper()
+	var all strings.Builder
+	for _, rel := range []string{"../.github/workflows/release.yml", "build-voice-runtime.sh", "build-piper-darwin-arm64.sh"} {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		all.Write(raw)
+		all.WriteString("\n")
+	}
+	return all.String()
 }

@@ -366,129 +366,9 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           BUILD_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-
-          PIPER_RELEASE_TAG="2023.11.14-2"
-          PIPER_BASE_URL="https://github.com/rhasspy/piper/releases/download/${PIPER_RELEASE_TAG}"
-          # A commit, not main: a branch can move to other bytes. The hashes below pin the files.
-          PIPER_VOICES_REV="a2a2ad2739cb8a08e4fca97d6d08cd635d8333b7"
-          PIPER_MODEL_BASE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/${PIPER_VOICES_REV}/en/en_US/lessac/low"
-
-          case "${GOOS}/${GOARCH}" in
-            linux/amd64) PIPER_ASSET="piper_linux_x86_64.tar.gz" ;;
-            linux/arm64) PIPER_ASSET="piper_linux_aarch64.tar.gz" ;;
-            darwin/amd64) PIPER_ASSET="piper_macos_x64.tar.gz" ;;
-            darwin/arm64) PIPER_ASSET="piper_macos_aarch64.tar.gz" ;;
-            windows/amd64) PIPER_ASSET="piper_windows_amd64.zip" ;;
-            *)
-              echo "unsupported Piper voice runtime platform: ${GOOS}/${GOARCH}" >&2
-              exit 1
-              ;;
-          esac
-
-          # Fail closed before extraction (KOP-163): curl checks TLS, not content. GitHub
-          # reports no `digest` for these assets, so the pins are trust on first use:
-          # downloaded 2026-12-01, sizes matched the release API. The runtime pins are
-          # tied to PIPER_RELEASE_TAG and the phonemize pin to PIPER_PHONEMIZE_TAG.
-          # A tag bump REQUIRES refreshing every hash below.
-          piper_asset_sha256() {
-            case "$1" in
-              piper_linux_x86_64.tar.gz)        echo "a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992" ;;
-              piper_linux_aarch64.tar.gz)       echo "fea0fd2d87c54dbc7078d0f878289f404bd4d6eea6e7444a77835d1537ab88eb" ;;
-              piper_macos_x64.tar.gz)           echo "ced85c0a3df13945b1e623b878a48fdc2854d5c485b4b67f62857cf551deaf8b" ;;
-              piper_macos_aarch64.tar.gz)       echo "6b1eb03b3735946cb35216e063e7eebcc33a6bbf5dd96ec0217959bf1cdcb0cc" ;;
-              piper_windows_amd64.zip)          echo "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea" ;;
-              piper-phonemize_macos_x64.tar.gz) echo "9ec6e300c0d012a663758bc45a097b47ee759761a3b91c7742de042af789d84b" ;;
-              *) echo "" ;;
-            esac
-          }
-          verify_piper_asset() {
-            local file="$1" name="$2" want got
-            want="$(piper_asset_sha256 "${name}")"
-            if [ -z "${want}" ]; then
-              echo "FATAL: no pinned SHA256 for ${name}; refusing to bundle an unverified binary" >&2
-              exit 1
-            fi
-            got="$(sha256sum "${file}" | awk '{print $1}')"
-            if [ "${got}" != "${want}" ]; then
-              echo "FATAL: SHA256 mismatch for ${name}: got ${got}, want ${want}" >&2
-              exit 1
-            fi
-            echo "verified ${name} (sha256 ${want})"
-          }
-
-          WORK_DIR="$(mktemp -d)"
-          trap 'rm -rf "${WORK_DIR}"' EXIT
-          mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin" "${WORK_DIR}/runtime/models/piper"
-
-          curl --proto '=https' --tlsv1.2 -fsSL "${PIPER_BASE_URL}/${PIPER_ASSET}" -o "${WORK_DIR}/${PIPER_ASSET}"
-          verify_piper_asset "${WORK_DIR}/${PIPER_ASSET}" "${PIPER_ASSET}"
-          if [[ "${PIPER_ASSET}" == *.zip ]]; then
-            unzip -q "${WORK_DIR}/${PIPER_ASSET}" -d "${WORK_DIR}/extract"
-          else
-            tar xzf "${WORK_DIR}/${PIPER_ASSET}" -C "${WORK_DIR}/extract"
-          fi
-
-          if [ -d "${WORK_DIR}/extract/piper" ]; then
-            cp -R "${WORK_DIR}/extract/piper/." "${WORK_DIR}/runtime/bin/"
-          else
-            cp -R "${WORK_DIR}/extract/." "${WORK_DIR}/runtime/bin/"
-          fi
-
-          # Upstream rhasspy/piper macOS tarballs ship the piper binary but omit
-          # its @rpath runtime dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime),
-          # so vendor them from rhasspy/piper-phonemize. Both darwin assets carry an
-          # x86_64 piper binary, so the x64 dylibs serve both arches. kopos points
-          # DYLD_LIBRARY_PATH at this bin dir at launch (internal/voice/piper.go), and
-          # the binary references its libs by leaf name via @rpath, so the dylibs are
-          # exposed under the exact leaf names it requests.
-          if [ "${GOOS}" = "darwin" ]; then
-            PIPER_PHONEMIZE_TAG="2023.11.14-4"
-            PHZ_URL="https://github.com/rhasspy/piper-phonemize/releases/download/${PIPER_PHONEMIZE_TAG}/piper-phonemize_macos_x64.tar.gz"
-            curl --proto '=https' --tlsv1.2 -fsSL "${PHZ_URL}" -o "${WORK_DIR}/piper-phonemize.tar.gz"
-            verify_piper_asset "${WORK_DIR}/piper-phonemize.tar.gz" "piper-phonemize_macos_x64.tar.gz"
-            mkdir -p "${WORK_DIR}/phz"
-            tar xzf "${WORK_DIR}/piper-phonemize.tar.gz" -C "${WORK_DIR}/phz"
-            # Copy only real dylibs; never the .dSYM debug companion, which shares the
-            # libonnxruntime.1.14.1.dylib leaf name but is an unloadable mach-o file.
-            find "${WORK_DIR}/phz" -path '*.dSYM*' -prune -o -type f \
-              \( -name 'libespeak-ng*.dylib' -o -name 'libpiper_phonemize*.dylib' -o -name 'libonnxruntime.1.14.1.dylib' \) \
-              -exec cp {} "${WORK_DIR}/runtime/bin/" \;
-            (
-              cd "${WORK_DIR}/runtime/bin"
-              ln -sf libespeak-ng.1.52.0.1.dylib libespeak-ng.1.dylib
-              ln -sf libpiper_phonemize.1.2.0.dylib libpiper_phonemize.1.dylib
-            )
-          fi
-
-          curl --proto '=https' --tlsv1.2 -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx" \
-            -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx"
-          curl --proto '=https' --tlsv1.2 -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx.json" \
-            -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx.json"
-          # Fail closed before bundling (KOP-163). Hugging Face reports the LFS sha256 of the
-          # model and the git blob id of the small JSON file (`git hash-object` computes it).
-          # Source of truth: the paths-info API for PIPER_VOICES_REV. Refresh both on a bump.
-          MODEL_DIR="${WORK_DIR}/runtime/models/piper"
-          GOT_SHA="$(sha256sum "${MODEL_DIR}/en_US-lessac-low.onnx" | awk '{print $1}')"
-          if [ "${GOT_SHA}" != "f7d01dde371555732c4c314111ac79672b1a5ce2fc19266ab42178fd8df7f375" ]; then
-            echo "FATAL: SHA256 mismatch for en_US-lessac-low.onnx: got ${GOT_SHA}" >&2
-            exit 1
-          fi
-          GOT_OID="$(git hash-object "${MODEL_DIR}/en_US-lessac-low.onnx.json")"
-          if [ "${GOT_OID}" != "74579f6dc2d27a63130153a32e0c1224f5ccf24e" ]; then
-            echo "FATAL: git blob id mismatch for en_US-lessac-low.onnx.json: got ${GOT_OID}" >&2
-            exit 1
-          fi
-
-          OS_NAME="${GOOS}"
-          ARCH_NAME="${GOARCH}"
-          ARCHIVE_BASE="kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}"
-          if [ "${GOOS}" = "windows" ]; then
-            (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
-          else
-            tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
-          fi
+        # darwin/arm64 is built from source on the macOS job build-voice-darwin-arm64.
+        if: ${{ !(matrix.goos == 'darwin' && matrix.goarch == 'arm64') }}
+        run: bash scripts/build-voice-runtime.sh
 
       - name: Build bundled embedder sidecar runtime
         env:
@@ -774,9 +654,42 @@ jobs:
           path: artifacts/
           retention-days: 7
 
+  build-voice-darwin-arm64:
+    # WHY a macOS runner: upstream Piper has no native arm64 macOS binary (its
+    # piper_macos_aarch64.tar.gz holds x86_64, which fails with "bad CPU type" on a Mac without
+    # Rosetta), so this runtime is built from pinned sources, which needs macOS. It emits the same
+    # kopos-voice-piper-<version>-darwin-arm64.tar.gz the ubuntu build job emits for the others.
+    name: Build Piper voice runtime (darwin/arm64)
+    needs: [test]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Extract version from tag
+        id: version
+        run: echo "version=${TAG_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build bundled Piper voice runtime
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/build-voice-runtime.sh
+
+      - name: Upload voice runtime artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: kopos-voice-piper-darwin-arm64
+          path: artifacts/
+          retention-days: 7
+
   release:
     name: Publish Release
-    needs: [build, build-speech]
+    needs: [build, build-speech, build-voice-darwin-arm64]
     permissions:
       contents: write # gh release create and upload
     runs-on: ubuntu-latest
