@@ -11,7 +11,7 @@ import (
 //   - for no-escalate (direct measurement) requests rejected for unsupported structured tools,
 //     without tools, so the benchmark measures the model instead of a pre-call eligibility failure;
 //   - for a request rejected for an image part, with each image replaced by imageNotShownNote, and
-//     the client remembers the route cannot read images (Duncan, 2026-12-07: the photo stayed in
+//     the client remembers the route cannot read images (2026-12-07: a photo stayed in
 //     history and every later turn failed on it).
 //
 // It returns the request body that produced the returned result so a failed
@@ -33,7 +33,7 @@ func completePreparedWithRetries(ctx context.Context, client *Client, req *Reque
 		resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.Model, retryReq.ModelCallTimeout)
 	}
 	if err != nil && requestContainsImageContent(&inferReq) && imageInputRejected(err.Error()+string(rawResponse)) {
-		client.imagesRejected.Store(true)
+		client.images.markRejected()
 		log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("provider cannot read images; retrying same target with each image replaced by a note")
 		retryReq := inferReq
 		retryReq.Messages = replaceImageContentWithNote(inferReq.Messages)

@@ -27,6 +27,7 @@ type PromptConfig struct {
 	Directives                string               // optional goals/missions (DIRECTIVES.toml)
 	Version                   string               // runtime version
 	Model                     string               // primary model name
+	ImageSupport              string               // llm.ImageSupport of the active model ("direct", "described", "none", "unknown"); empty omits the line
 	Workspace                 string               // workspace root path
 	Skills                    []string             // active skill names
 	SkillDescriptions         map[string]string    // optional: skill name -> description

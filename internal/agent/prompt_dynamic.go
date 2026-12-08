@@ -153,6 +153,9 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	if cfg.Model != "" {
 		fmt.Fprintf(&sb, "- Active model: %s\n", cfg.Model)
 	}
+	if line := imageSupportLine(cfg.ImageSupport); line != "" {
+		sb.WriteString(line)
+	}
 	if cfg.Workspace != "" {
 		fmt.Fprintf(&sb, "- Workspace root: %s\n", cfg.Workspace)
 	}
@@ -260,4 +263,21 @@ func buildObsidianDirective(cfg PromptConfig) string {
 		"or provide the operator's explicit allowed vault root in `vault_path` when they named a different destination. "+
 		"Do not silently redirect an explicit destination to the configured vault.\n",
 		cfg.Obsidian.VaultPath)
+}
+
+// imageSupportLine tells the model whether it can see an attached image, so it can answer
+// "can you see photos?" from fact and say so when an image reaches it only as a note.
+func imageSupportLine(support string) string {
+	switch support {
+	case "direct":
+		return "- Images: you can see attached images.\n"
+	case "described":
+		return "- Images: you cannot see images yourself. A vision model describes each attached image, and you get that description.\n"
+	case "none":
+		return "- Images: you cannot see images, and no vision model is configured. An attached image reaches you only as a note that it was not shown. Tell the user you cannot see it.\n"
+	case "unknown":
+		return "- Images: not known for this model. If the user asks, say you are not sure you can see images.\n"
+	default:
+		return ""
+	}
 }

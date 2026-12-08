@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// WHY THESE TESTS EXIST. Duncan (2026-12-07) received a photo while his llama-server ran without
+// WHY THESE TESTS EXIST. A live instance (2026-12-07) received a photo while its llama-server ran without
 // --mmproj. Each call answered 500 "image input is not supported", the 500s opened the circuit
 // breaker on the only route, and the photo stayed in session history, so every later turn failed
 // the same way. A route that cannot read an image must still answer: the image becomes a short
@@ -20,6 +20,8 @@ const llamaImageRejection = `{"error":{"code":500,"message":"image input is not 
 type sequencedHTTP struct {
 	responses []scriptedResponse
 	bodies    []string
+	lastURL   string
+	calls     int
 }
 
 type scriptedResponse struct {
@@ -28,6 +30,8 @@ type scriptedResponse struct {
 }
 
 func (m *sequencedHTTP) Do(r *http.Request) (*http.Response, error) {
+	m.lastURL = r.URL.String()
+	m.calls++
 	if r.Body != nil {
 		b, _ := io.ReadAll(r.Body)
 		m.bodies = append(m.bodies, string(b))

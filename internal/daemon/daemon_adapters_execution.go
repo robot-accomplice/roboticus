@@ -128,6 +128,7 @@ func applyContextWindow(ctx context.Context, svc *llm.Service, cb *agent.Context
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
 	promptCfg := a.promptConfig
 	promptCfg.Skills = skillNamesForPrompt(sess, a.skillNames)
+	promptCfg.ImageSupport = string(a.llmSvc.ImageSupport(ctx, a.llmSvc.Primary()))
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 

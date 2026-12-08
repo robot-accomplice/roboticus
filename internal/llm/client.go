@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -97,15 +96,19 @@ type Client struct {
 	defaultTimeout time.Duration
 	apiKey         string
 	paymentHandler PaymentHandler
-	// imagesRejected is set when the provider answered an image part with "image input is not
-	// supported" (llama-server without --mmproj). From then on images go to it as a note.
-	imagesRejected atomic.Bool
+	// images is what this process observed about the route reading images: a /props answer, or an
+	// "image input is not supported" rejection (llama-server without --mmproj).
+	images imageCapability
 }
 
 // rejectsImages reports whether this route cannot read image parts: by config, or because it
 // already rejected one at runtime.
 func (c *Client) rejectsImages() bool {
-	return c.provider.Behavior.RejectImageContent || c.imagesRejected.Load()
+	if c.provider.Behavior.RejectImageContent {
+		return true
+	}
+	known, reads, _ := c.images.state()
+	return known && !reads
 }
 
 // NewClient creates a Client for the given provider, resolving the API key at construction time.
