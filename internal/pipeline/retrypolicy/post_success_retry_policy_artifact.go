@@ -2,28 +2,9 @@
 package retrypolicy
 
 import (
-	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/turntext"
 	"strings"
 )
-
-func ProjectReplyOnlyLiteralResult(content string, ctx *guards.GuardContext) (string, bool) {
-	if ctx == nil {
-		return "", false
-	}
-	literal := ReplyOnlyLiteralCased(ctx.UserPrompt)
-	if literal == "" {
-		return "", false
-	}
-	// A reply-only-literal contract must ship EXACTLY the literal. Only an already-exact
-	// answer needs no projection; any recognizable drift (trailing punctuation like
-	// "READY.", case like "ready", surrounding whitespace, or extra prose) is projected
-	// to the exact literal so downstream exact-match consumers see the bare token.
-	if strings.TrimSpace(content) == literal {
-		return "", false
-	}
-	return literal, true
-}
 
 func ReplyOnlyLiteralCased(prompt string) string {
 	if turntext.PromptDirectiveIsUntrusted(prompt, turntext.ReplyOnlyLiteralRe) {

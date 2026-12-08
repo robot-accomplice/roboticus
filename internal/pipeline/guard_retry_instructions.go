@@ -51,15 +51,3 @@ func applyGuardChainWithOptionalContext(chain *guards.GuardChain, content string
 	}
 	return chain.ApplyFull(content)
 }
-
-// evidenceProjectionContext clones a guard context for re-validating
-// framework-projected evidence content, so provenance-sensitive guards (the
-// raw-echo check) can distinguish projected evidence from model output.
-func evidenceProjectionContext(ctx *guards.GuardContext) *guards.GuardContext {
-	if ctx == nil {
-		return nil
-	}
-	clone := *ctx
-	clone.EvidenceProjectionPass = true
-	return &clone
-}

@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/internal/pipeline/guards"
-	"strconv"
-	"strings"
 )
 
 func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input Input) (*Session, error) {
@@ -110,47 +107,4 @@ func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content st
 		SessionID: session.ID,
 		Content:   result.Content,
 	}
-}
-
-func projectCountOnlyResultFromToolEvidence(content string, ctx *guards.GuardContext) (string, bool) {
-	if ctx == nil || !countOnlyContractRequested(ctx.UserPrompt) || isFutureScopedOutputContract(ctx.UserPrompt) {
-		return content, false
-	}
-	if bareDigitsRe.MatchString(strings.TrimSpace(content)) {
-		return content, false
-	}
-	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
-		tr := ctx.ToolResults[i]
-		if guards.ToolResultSignalsFailure(tr) {
-			continue
-		}
-		if numeric, ok := exactNumericToolOutput(tr.Output); ok {
-			return numeric, true
-		}
-	}
-	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
-		tr := ctx.ToolResults[i]
-		if guards.ToolResultSignalsFailure(tr) || tr.Inspection == nil {
-			continue
-		}
-		return strconv.Itoa(tr.Inspection.Count), true
-	}
-	return content, false
-}
-
-func exactNumericToolOutput(output string) (string, bool) {
-	fields := strings.Fields(strings.TrimSpace(output))
-	if len(fields) == 0 {
-		return "", false
-	}
-	first := fields[0]
-	if !bareDigitsRe.MatchString(first) {
-		return "", false
-	}
-	for _, field := range fields[1:] {
-		if field != first || !bareDigitsRe.MatchString(field) {
-			return "", false
-		}
-	}
-	return first, true
 }

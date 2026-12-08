@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/tasksynth"
@@ -171,27 +170,6 @@ func (e *routingTraceExecutor) RunLoop(_ context.Context, session *Session) (str
 	}
 	session.AddAssistantMessage("routed model response", nil)
 	return "routed model response", 1, nil
-}
-
-type countOnlyRawListingExecutor struct{}
-
-func (e *countOnlyRawListingExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	proof := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 3).WithPattern("**/*.md")
-	raw := "README.md\ndocs/architecture-gap-report.md\ndocs/regression-test-matrix.md"
-	session.AddToolResultWithMetadata("call-1", "glob_files", raw, proof.Metadata(), false)
-	session.AddAssistantMessage(raw, nil)
-	return raw, 1, nil
-}
-
-type countOnlyExactToolResultExecutor struct{}
-
-func (e *countOnlyExactToolResultExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	bounded := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 50).WithPattern("**/*.md")
-	session.AddToolResultWithMetadata("call-1", "glob_files", "matched at least 50 files; showing first 50 due to limit", bounded.Metadata(), false)
-	session.AddToolResult("call-2", "run_command", "97\n97", false)
-	content := "At least 50."
-	session.AddAssistantMessage(content, nil)
-	return content, 1, nil
 }
 
 // stubRetriever is a minimal MemoryRetriever for pipeline tests.

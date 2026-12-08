@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/internal/pipeline/guards"
 	"kopos/testutil"
 )
 
@@ -17,45 +16,8 @@ import (
 // pass fired a SECOND inference on an already-complete answer. The verifier is deleted,
 // so every one of them now asserts a round trip that must never happen again: they are
 // not re-homed, because the behavior they pinned is the behavior being removed.
-// What remains in this file is the count-only output projection, which is a
-// deterministic post-processing step with no model call.
-
-func TestPipeline_Run_CountOnlyOutputProjectsInspectionCount(t *testing.T) {
-	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{
-		Store:    store,
-		Executor: &countOnlyRawListingExecutor{},
-		Guards:   guards.DefaultGuardChain(),
-	})
-
-	cfg := PresetAPI()
-	cfg.DecompositionGate = false
-	cfg.DelegatedExecution = false
-	cfg.PostTurnIngest = false
-	cfg.NicknameRefinement = false
-	cfg.TaskOperatingState = "test"
-
-	outcome, err := pipe.Run(context.Background(), cfg, Input{
-		Content: "Count markdown files recursively in the workspace and return only the number.",
-		AgentID: "test-agent",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if outcome.Content != "3" {
-		t.Fatalf("outcome content = %q, want bare projected count", outcome.Content)
-	}
-
-	var stored string
-	if err := store.QueryRowContext(context.Background(),
-		`SELECT content FROM session_messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1`, outcome.SessionID,
-	).Scan(&stored); err != nil {
-		t.Fatalf("query stored assistant message: %v", err)
-	}
-	if stored != "3" {
-		t.Fatalf("stored assistant message = %q, want projected count", stored)
-	}
-}
+// The count-only output projection tests are removed with the projection (2026-12-08):
+// the model meets an output contract; the framework no longer writes the number.
 
 func TestPipeline_Run_MarkdownCountAndMethodDirect(t *testing.T) {
 	root := t.TempDir()
@@ -101,32 +63,5 @@ func TestPipeline_Run_MarkdownCountAndMethodDirect(t *testing.T) {
 	}
 	if len(calls) != 1 || calls[0].ToolName != "glob_files" || calls[0].Status != "success" {
 		t.Fatalf("tool calls = %+v, want successful glob_files proof", calls)
-	}
-}
-
-func TestPipeline_Run_CountOnlyProjectionPrefersExactNumericToolEvidence(t *testing.T) {
-	store := testutil.TempStore(t)
-	pipe := New(PipelineDeps{
-		Store:    store,
-		Executor: &countOnlyExactToolResultExecutor{},
-		Guards:   guards.DefaultGuardChain(),
-	})
-
-	cfg := PresetAPI()
-	cfg.DecompositionGate = false
-	cfg.DelegatedExecution = false
-	cfg.PostTurnIngest = false
-	cfg.NicknameRefinement = false
-	cfg.TaskOperatingState = "test"
-
-	outcome, err := pipe.Run(context.Background(), cfg, Input{
-		Content: "Count markdown files recursively in the workspace and return only the number.",
-		AgentID: "test-agent",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if outcome.Content != "97" {
-		t.Fatalf("outcome content = %q, want exact numeric tool result", outcome.Content)
 	}
 }

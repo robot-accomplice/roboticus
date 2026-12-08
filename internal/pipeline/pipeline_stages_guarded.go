@@ -64,7 +64,6 @@ func (p *Pipeline) runGuardedInference(ctx context.Context, cfg Config, session 
 	}
 
 	guardResult := guardRun.InitialGuardResult
-	p.applyAllToolEvidenceProjections(ctx, session, activeGuards, &guardRun, &out.content, &out.finalGuardResult, dr)
 	if out.guardRetried && out.finalGuardResult.RetryRequested &&
 		retrypolicy.GuardExhaustionMustFailClosed(out.finalGuardResult.Violations) {
 		var exhErr error

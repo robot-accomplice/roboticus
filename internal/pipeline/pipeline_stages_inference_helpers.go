@@ -19,33 +19,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// applyToolEvidenceProjection installs a deterministically projected response
-// over the model output, re-applies the guard chain, and records a projection
-// event. Mutates result/finalGuardResult/guardRun in place via pointers so the
-// four projection call sites in runStandardInferenceWithTrace collapse to one
-// shared implementation (verbatim behavior; ~120-line function cap).
-func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *turndiag.TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
-	previous := *result
-	*result = projected
-	guardRun.Content = projected
-	if activeGuards != nil {
-		*finalGuardResult = activeGuards.ApplyFullWithContext(*result, p.buildGuardContext(session))
-		guardRun.FinalGuardResult = *finalGuardResult
-	}
-	if dr != nil {
-		// Record the BEFORE and AFTER, not just the after: a projection replaces the
-		// model's answer, so a "wrong projection fired / shouldn't have" RCA needs to
-		// see what was discarded and whether it diverged (audit Group E4, 2026-06-17).
-		dr.RecordEvent(event, "ok", summary, narrative, map[string]any{
-			"selected_head":      diagSnippet(projected, 200),
-			"selected_len":       len(projected),
-			"previous_head":      diagSnippet(previous, 200),
-			"selection_diverged": strings.TrimSpace(projected) != strings.TrimSpace(previous),
-		})
-		p.storeTurnDiagnostics(ctx, dr)
-	}
-}
-
 // recordPreInferenceDiagnostics records request-size/context-pressure summary
 // fields and the context_pressure_assessed event before inference, then wires
 // the diagnostics recorder as the inference observer. Returns the (possibly
@@ -291,27 +264,4 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 		return "", guardRun.Turns, false, guards.ApplyResult{}, core.WrapError(core.ErrTurnBudgetExhausted, "run stopped at the turn ceiling", guardErr), true
 	}
 	return "", 0, false, guards.ApplyResult{}, core.WrapError(core.ErrLLM, "inference failed", guardErr), true
-}
-
-// applyAllToolEvidenceProjections runs the deterministic response projections
-// (count-only, reply-only literal) in
-// order, each replacing the model output when its typed evidence applies.
-// Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
-func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *turndiag.TurnDiagnosticsRecorder) {
-	if projected, ok := projectCountOnlyResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_tool_evidence",
-			"strict output contract satisfied from tool evidence",
-			"The model returned a non-conforming count answer after current-turn inspection. The runtime emitted the bare aggregate from typed tool evidence instead of leaking raw tool output.")
-	}
-	if projected, ok := retrypolicy.ProjectReplyOnlyLiteralResult(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_contract",
-			"reply-only literal contract satisfied deterministically",
-			"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.")
-	}
-	// The scheduler-inventory projection that ran here is removed (2026-12-08): it appended
-	// "Observed cron inventory: ... Compare the task payloads above ..." to a correct model reply,
-	// an instruction for the model delivered to the user. The cron list it read is already in the
-	// model's view, so it supplied nothing only the framework has.
 }
