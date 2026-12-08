@@ -148,3 +148,29 @@ func TestPromptLedger_RebuildsWhenKeepingWouldExceedTheBudget(t *testing.T) {
 		t.Fatalf("the kept request exceeds its budget: %d > %d", cb.sumMessageTokens(req2.Messages), req2.ContextBudget)
 	}
 }
+
+// The session store keeps only each turn's user message and final answer, so the next turn's
+// history arrives without the tool calls and results the previous request held (recorded on the
+// test copy, 2026-12-08: every turn boundary rebuilt with "history ... was edited"). The previous
+// request must still be kept, tool steps and all, because the server holds exactly those bytes.
+func TestPromptLedger_NewTurnKeepsTheToolStepsTheStoreDropped(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-dropped-steps")
+	call := ledgerBuilder("[Active Memory] A", "g")
+	call.SetTools([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "weather", Description: "d", Parameters: json.RawMessage(`{"type":"object"}`)}}})
+	inTurn := []llm.Message{
+		{Role: "user", Content: "Weather?"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Type: "function", Function: llm.ToolCallFunc{Name: "weather", Arguments: "{}"}}}},
+		{Role: "tool", ToolCallID: "c1", Name: "weather", Content: "SUNNY-EVIDENCE"},
+	}
+	req1 := call.buildRequestFromMessages(sess, inTurn, []string{"Answer now."})
+
+	next := ledgerBuilder("[Active Memory] B", "g")
+	next.SetTools(call.toolDefs)
+	stored := []llm.Message{inTurn[0], {Role: "assistant", Content: "It is sunny."}, {Role: "user", Content: "And tomorrow?"}}
+	req2 := next.buildRequestFromMessages(sess, stored, nil)
+
+	assertExtends(t, req1, req2)
+	if indexOfContent(req2.Messages, "It is sunny.") < 0 || indexOfContent(req2.Messages, "And tomorrow?") < 0 {
+		t.Fatalf("the final answer and the new question must follow the kept request: %v", wireForm(t, req2.Messages))
+	}
+}

@@ -34,14 +34,19 @@ import (
 const maxPromptLedgerSessions = 64
 
 type promptLedgerEntry struct {
-	messages      []llm.Message // the request as last built for the session
-	covered       int           // session messages the request holds (highest SessionSeq)
-	historyDigest [32]byte      // wire form of those session messages, to detect an edited history
-	earlier       int           // how many of them belonged to an earlier sitting
-	head          [32]byte      // the fixed head: system prompt and tool catalog
-	tools         [32]byte      // tool schemas, which render ahead of every message
-	context       [32]byte      // retrieved context the model last received
-	used          uint64
+	messages []llm.Message          // the request as last built for the session
+	history  []ledgerHistoryMessage // the session history the request was built from
+	head     [32]byte               // the fixed head: system prompt and tool catalog
+	tools    [32]byte               // tool schemas, which render ahead of every message
+	context  [32]byte               // retrieved context the model last received
+	used     uint64
+}
+
+// ledgerHistoryMessage is one session message as the ledger compares it.
+type ledgerHistoryMessage struct {
+	digest  [32]byte // wire form
+	stored  bool     // the session store keeps it across turns (not a tool call or tool result)
+	earlier bool     // it belonged to an earlier sitting
 }
 
 var (
@@ -93,7 +98,7 @@ func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Mess
 		ev = log.Info()
 	}
 	ev.Str("session", session.ID).Bool("kept_previous", reason == "").Str("rebuild_reason", reason).
-		Int("messages", len(out.Messages)).Int("session_messages", kept.covered).
+		Int("messages", len(out.Messages)).Int("session_messages", len(kept.history)).
 		Msg("prompt ledger: request extends the previous one, or was rebuilt for the reason given")
 	return out
 }
@@ -109,14 +114,14 @@ func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.
 		return nil, "the system prompt or tool catalog changed"
 	case prev.tools != tools:
 		return nil, "the tool set changed"
-	case prev.covered > len(history) || historyDigest(history[:prev.covered]) != prev.historyDigest:
-		return nil, "the history the previous request holds was edited"
-	case countEarlier(history[:prev.covered]) != prev.earlier:
-		return nil, "a sitting boundary moved messages into an earlier sitting"
+	}
+	covered, reason := coveredHistory(prev.history, history)
+	if reason != "" {
+		return nil, reason
 	}
 	lastOld := -1
 	for i, m := range fresh.Messages {
-		if m.SessionSeq > 0 && m.SessionSeq <= prev.covered {
+		if m.SessionSeq > 0 && m.SessionSeq <= covered {
 			lastOld = i
 		}
 	}
@@ -127,7 +132,7 @@ func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.
 	delta := slices.Clone(fresh.Messages[lastOld+1:])
 	retrievedDigest := digestOf(retrieved)
 	if retrievedDigest != prev.context && len(retrieved) > 0 {
-		delta = insertAtTurnStart(delta, retrieved, prev.covered)
+		delta = insertAtTurnStart(delta, retrieved, covered)
 	}
 	messages := append(slices.Clone(prev.messages[:bodyEnd]), delta...)
 
@@ -143,20 +148,51 @@ func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.
 }
 
 func ledgerEntryFor(messages, history []llm.Message, head, tools, context [32]byte) *promptLedgerEntry {
-	covered := 0
-	for _, m := range messages {
-		covered = max(covered, m.SessionSeq)
+	entry := &promptLedgerEntry{messages: messages, head: head, tools: tools, context: context}
+	for _, m := range history {
+		entry.history = append(entry.history, ledgerHistoryMessage{
+			digest:  digestOf(m),
+			stored:  m.Role != "tool" && len(m.ToolCalls) == 0,
+			earlier: m.EarlierSitting,
+		})
 	}
-	covered = min(covered, len(history))
-	return &promptLedgerEntry{
-		messages:      messages,
-		covered:       covered,
-		historyDigest: historyDigest(history[:covered]),
-		earlier:       countEarlier(history[:covered]),
-		head:          head,
-		tools:         tools,
-		context:       context,
+	return entry
+}
+
+// coveredHistory returns how many leading messages of the current history the previous request
+// already holds, or the reason it holds none safely. Inside a turn the history only grows. Across a
+// turn the session store drops the finished turn's tool calls and tool results, so the history
+// holds the previous one minus those; the request keeps them as they were sent.
+func coveredHistory(prev []ledgerHistoryMessage, history []llm.Message) (int, string) {
+	same := func(kept []ledgerHistoryMessage) bool {
+		if len(kept) > len(history) {
+			return false
+		}
+		for i, p := range kept {
+			if digestOf(history[i]) != p.digest {
+				return false
+			}
+		}
+		return true
 	}
+	kept := prev
+	if !same(kept) {
+		kept = nil
+		for _, p := range prev {
+			if p.stored {
+				kept = append(kept, p)
+			}
+		}
+		if !same(kept) {
+			return 0, "the history the previous request holds was edited"
+		}
+	}
+	for i, p := range kept {
+		if history[i].EarlierSitting != p.earlier {
+			return 0, "a sitting boundary moved messages into an earlier sitting"
+		}
+	}
+	return len(kept), ""
 }
 
 // splitPreamble returns the digest of the fixed head (system prompt and tool catalog), the
@@ -206,18 +242,6 @@ func lastSessionIndex(msgs []llm.Message) int {
 	}
 	return -1
 }
-
-func countEarlier(msgs []llm.Message) int {
-	n := 0
-	for _, m := range msgs {
-		if m.EarlierSitting {
-			n++
-		}
-	}
-	return n
-}
-
-func historyDigest(msgs []llm.Message) [32]byte { return digestOf(msgs) }
 
 // digestOf hashes the wire form: the JSON tags keep only what the provider receives.
 func digestOf(v any) [32]byte {
