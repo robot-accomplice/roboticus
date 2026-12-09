@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/core"
 	"strings"
 	"testing"
 
@@ -18,7 +19,7 @@ import (
 func communicationPolicy(prompt string, cl classify.TurnClassification) turnpolicy.TurnEnvelopePolicy {
 	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, cl)
 	percept := perception.BuildPerceptionClassified(prompt, synthesis, cl)
-	return turnpolicy.DeriveTurnEnvelopePolicyClassified(prompt, synthesis, percept, 2, cl)
+	return turnpolicy.DeriveTurnEnvelopePolicyClassified(prompt, synthesis, percept, 2, cl, core.TurnEnvelopesConfig{})
 }
 
 // firingCommunicationHead is a classification the communication head would produce on

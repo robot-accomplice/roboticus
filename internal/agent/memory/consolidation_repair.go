@@ -73,101 +73,61 @@ func recordRepair(ctx context.Context, tx *sql.Tx, rule, table, id, action strin
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx,
-		`INSERT INTO memory_repairs (id, rule, source_table, source_id, before_json, action) VALUES (?, ?, ?, ?, ?, ?)`,
-		db.NewID(), rule, table, id, string(b), action)
-	return err
+	return db.NewMemoryRepairRepository(tx).Record(ctx, rule, table, id, action, string(b))
 }
 
 // repairRawSemanticCopies marks stale the semantic rows that promotion copied from a raw episode.
 // A raw episode is not a fact (12 such rows in the RCA); the episode itself stays.
 func repairRawSemanticCopies(ctx context.Context, store *db.Store) (int, error) {
-	return repairEach(ctx, store,
-		`SELECT s.id, s.category, s.key, s.value, s.memory_state, s.state_reason FROM semantic_memory s
-		  WHERE s.memory_state = 'active' AND s.state_reason = ?
-		    AND EXISTS (SELECT 1 FROM episodic_memory e WHERE e.content = s.value)`,
-		[]any{legacyPromotedSemanticState}, 6,
-		func(tx *sql.Tx, row []any) error {
-			id := row[0].(string)
-			if err := recordRepair(ctx, tx, repairRawCopy, "semantic_memory", id, "memory_state=stale",
-				map[string]any{"category": row[1], "key": row[2], "value": row[3], "memory_state": row[4], "state_reason": row[5]}); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx,
-				`UPDATE semantic_memory SET memory_state = 'stale', state_reason = ? WHERE id = ?`,
-				"repair: "+repairRawCopy, id)
+	rows, err := db.NewMemoryRepairRepository(store).RawSemanticCopies(ctx, legacyPromotedSemanticState)
+	return repairEach(ctx, store, rows, err, func(tx *sql.Tx, m db.MemoryRepairRow) error {
+		if err := recordRepair(ctx, tx, repairRawCopy, "semantic_memory", m.ID, "memory_state=stale",
+			map[string]any{"category": m.Category, "key": m.Key, "value": m.Value, "memory_state": m.State, "state_reason": m.Reason}); err != nil {
 			return err
-		})
+		}
+		return db.NewMemoryRepairRepository(tx).MarkSemanticStale(ctx, m.ID, "repair: "+repairRawCopy)
+	})
 }
 
 // repairRawReviewCandidates rejects pending review candidates whose value is a raw episode: an
 // operator approving one would write a raw episode into semantic memory (21 of 23 in the RCA).
 func repairRawReviewCandidates(ctx context.Context, store *db.Store) (int, error) {
-	return repairEach(ctx, store,
-		`SELECT q.id, q.category, q.key, q.value FROM memory_review_queue q
-		  WHERE q.status = ? AND q.origin = ?
-		    AND EXISTS (SELECT 1 FROM episodic_memory e WHERE e.content = q.value)`,
-		[]any{ReviewPending, string(ReviewOriginConsolidation)}, 4,
-		func(tx *sql.Tx, row []any) error {
-			id := row[0].(string)
-			if err := recordRepair(ctx, tx, repairRawReview, "memory_review_queue", id, "status=rejected",
-				map[string]any{"category": row[1], "key": row[2], "value": row[3], "status": ReviewPending}); err != nil {
-				return err
-			}
-			ok, err := db.NewMemoryReviewRepository(tx).Decide(ctx, id, ReviewRejected, repairDecidedBy, "repair: the value is a raw episode, not a fact")
-			if err == nil && !ok {
-				err = fmt.Errorf("review candidate %s was decided by another caller", id)
-			}
+	rows, err := db.NewMemoryRepairRepository(store).RawReviewCandidates(ctx, ReviewPending, ReviewOriginConsolidation)
+	return repairEach(ctx, store, rows, err, func(tx *sql.Tx, m db.MemoryRepairRow) error {
+		if err := recordRepair(ctx, tx, repairRawReview, "memory_review_queue", m.ID, "status=rejected",
+			map[string]any{"category": m.Category, "key": m.Key, "value": m.Value, "status": ReviewPending}); err != nil {
 			return err
-		})
+		}
+		ok, err := db.NewMemoryReviewRepository(tx).Decide(ctx, m.ID, ReviewRejected, repairDecidedBy, "repair: the value is a raw episode, not a fact")
+		if err == nil && !ok {
+			err = fmt.Errorf("review candidate %s was decided by another caller", m.ID)
+		}
+		return err
+	})
 }
 
 // repairLegacyPromotions returns to active the episodes that the old promotion rule marked
 // promoted (133 in the RCA, mostly grouped on boilerplate), so the current rule groups them again.
 func repairLegacyPromotions(ctx context.Context, store *db.Store) (int, error) {
-	return repairEach(ctx, store,
-		`SELECT id, memory_state, state_reason FROM episodic_memory WHERE memory_state = 'promoted' AND state_reason IN (?, ?)`,
-		[]any{legacyPromotionReasonCopied, legacyPromotionReasonHeld}, 3,
-		func(tx *sql.Tx, row []any) error {
-			id := row[0].(string)
-			if err := recordRepair(ctx, tx, repairLegacyPromoted, "episodic_memory", id, "memory_state=active",
-				map[string]any{"memory_state": row[1], "state_reason": row[2]}); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx,
-				`UPDATE episodic_memory SET memory_state = 'active', state_reason = ? WHERE id = ?`,
-				"repair: "+repairLegacyPromoted, id)
+	rows, err := db.NewMemoryRepairRepository(store).PromotedEpisodes(ctx, legacyPromotionReasonCopied, legacyPromotionReasonHeld)
+	return repairEach(ctx, store, rows, err, func(tx *sql.Tx, m db.MemoryRepairRow) error {
+		if err := recordRepair(ctx, tx, repairLegacyPromoted, "episodic_memory", m.ID, "memory_state=active",
+			map[string]any{"memory_state": m.State, "state_reason": m.Reason}); err != nil {
 			return err
-		})
+		}
+		return db.NewMemoryRepairRepository(tx).ReactivateEpisode(ctx, m.ID, "repair: "+repairLegacyPromoted)
+	})
 }
 
-// repairEach reads the rows a rule matches, then repairs each in its own transaction, so one
-// failure leaves the rows before it repaired and recorded.
-func repairEach(ctx context.Context, store *db.Store, query string, args []any, cols int, fix func(*sql.Tx, []any) error) (int, error) {
-	rows, err := store.QueryContext(ctx, query, args...)
+// repairEach repairs each matched row in its own transaction, so one failure leaves the rows before
+// it repaired and recorded.
+func repairEach(ctx context.Context, store *db.Store, matched []db.MemoryRepairRow, err error, fix func(*sql.Tx, db.MemoryRepairRow) error) (int, error) {
 	if err != nil {
 		return 0, core.WrapError(core.ErrDatabase, "repair: select", err)
 	}
-	var matched [][]any
-	for rows.Next() {
-		vals := make([]sql.NullString, cols)
-		ptrs := make([]any, cols)
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if rows.Scan(ptrs...) != nil {
-			continue
-		}
-		row := make([]any, cols)
-		for i, v := range vals {
-			row[i] = v.String
-		}
-		matched = append(matched, row)
-	}
-	_ = rows.Close()
 	n := 0
-	for _, row := range matched {
-		if err := store.InTx(ctx, func(tx *sql.Tx) error { return fix(tx, row) }); err != nil {
+	for _, m := range matched {
+		if err := store.InTx(ctx, func(tx *sql.Tx) error { return fix(tx, m) }); err != nil {
 			return n, core.WrapError(core.ErrDatabase, "repair: fix row", err)
 		}
 		n++

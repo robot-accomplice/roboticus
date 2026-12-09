@@ -72,7 +72,7 @@ func DeriveTurnEnvelopePolicy(content string, synthesis tasksynth.TaskSynthesis,
 }
 
 func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
-	return DeriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, classify.TurnClassification{})
+	return DeriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
 }
 
 // synthesisRequestsDelegation reports whether the PLANNER (not a keyword heuristic) decided
@@ -90,14 +90,9 @@ func synthesisRequestsDelegation(synthesis tasksynth.TaskSynthesis) bool {
 // scheduling-vs-web tie that the web-read case otherwise takes by case order —
 // unless the turn carries an explicit URL, which is unambiguously web. A zero
 // classification degrades to the lexical-only behavior.
-func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
-	return DeriveTurnEnvelopePolicySized(content, synthesis, percept, sessionTurns, cl, core.TurnEnvelopesConfig{})
-}
-
-// DeriveTurnEnvelopePolicySized is DeriveTurnEnvelopePolicyClassified with the operator's envelope
-// sizes ([turn_envelopes]). Unset sizes are the defaults. The decision table picks the kind of
-// envelope; the sizes decide how large it is.
-func DeriveTurnEnvelopePolicySized(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification, sizes core.TurnEnvelopesConfig) TurnEnvelopePolicy {
+// It takes the operator's envelope sizes ([turn_envelopes]). Unset sizes are the defaults. The
+// decision table picks the kind of envelope; the sizes decide how large it is.
+func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification, sizes core.TurnEnvelopesConfig) TurnEnvelopePolicy {
 	s := sizes.Resolved()
 	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, cl, s)
 	policy.sizes = &s

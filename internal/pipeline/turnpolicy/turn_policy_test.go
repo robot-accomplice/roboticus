@@ -1,6 +1,7 @@
 package turnpolicy
 
 import (
+	"kopos/internal/core"
 	"testing"
 
 	"kopos/internal/pipeline/classify"
@@ -36,20 +37,20 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligatio
 	syn := tasksynth.TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
 
 	writePrompt := "Create a short Markdown note at tmp/x.md about a topic and actually write the file."
-	pol := DeriveTurnEnvelopePolicyClassified(writePrompt, syn, perception.BuildPerception(writePrompt, syn), 1, leans)
+	pol := DeriveTurnEnvelopePolicyClassified(writePrompt, syn, perception.BuildPerception(writePrompt, syn), 1, leans, core.TurnEnvelopesConfig{})
 	if pol.ToolProfile == ToolProfileFocusedScheduling || !pol.RequireArtifactWrite {
 		t.Fatalf("scheduling-leaning artifact-write turn must route to artifact-write, not scheduling: profile=%q requireArtifactWrite=%v", pol.ToolProfile, pol.RequireArtifactWrite)
 	}
 
 	inspectPrompt := "Continue the same task in one sentence and name one docs/testing file you observed."
-	pol2 := DeriveTurnEnvelopePolicyClassified(inspectPrompt, syn, perception.BuildPerception(inspectPrompt, syn), 1, leans)
+	pol2 := DeriveTurnEnvelopePolicyClassified(inspectPrompt, syn, perception.BuildPerception(inspectPrompt, syn), 1, leans, core.TurnEnvelopesConfig{})
 	if pol2.ToolProfile == ToolProfileFocusedScheduling {
 		t.Fatalf("scheduling-leaning inspection turn must not route to scheduling: profile=%q", pol2.ToolProfile)
 	}
 
 	// A scheduling-leaning head still routes to scheduling even with a write-ish path mention.
 	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
-	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, perception.BuildPerception(cronPrompt, syn), 1, leans)
+	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, perception.BuildPerception(cronPrompt, syn), 1, leans, core.TurnEnvelopesConfig{})
 	if pol3.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("scheduling-leaning turn must still route to scheduling; got %q", pol3.ToolProfile)
 	}
@@ -67,20 +68,20 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToReturnToTopicTurn(t
 	syn := tasksynth.TaskSynthesis{Intent: "creative", Complexity: "simple", PlannedAction: "execute_directly"}
 
 	prompt := "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation."
-	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, perception.BuildPerception(prompt, syn), 1, leans)
+	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, perception.BuildPerception(prompt, syn), 1, leans, core.TurnEnvelopesConfig{})
 	if pol.ToolProfile == ToolProfileFocusedScheduling {
 		t.Fatalf("scheduling-leaning return-to-topic turn must not route to scheduling: profile=%q reason=%q", pol.ToolProfile, pol.Reason)
 	}
 
 	recallPrompt := "section, not session. Continue the same task in one sentence and name one docs/testing file you observed."
-	pol2 := DeriveTurnEnvelopePolicyClassified(recallPrompt, syn, perception.BuildPerception(recallPrompt, syn), 1, leans)
+	pol2 := DeriveTurnEnvelopePolicyClassified(recallPrompt, syn, perception.BuildPerception(recallPrompt, syn), 1, leans, core.TurnEnvelopesConfig{})
 	if pol2.ToolProfile == ToolProfileFocusedScheduling {
 		t.Fatalf("scheduling-leaning recall continuation must not route to scheduling: profile=%q reason=%q", pol2.ToolProfile, pol2.Reason)
 	}
 
 	// A scheduling-leaning head still routes to scheduling.
 	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
-	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, perception.BuildPerception(cronPrompt, syn), 1, leans)
+	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, perception.BuildPerception(cronPrompt, syn), 1, leans, core.TurnEnvelopesConfig{})
 	if pol3.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("scheduling-leaning turn must still route to scheduling; got %q", pol3.ToolProfile)
 	}
@@ -350,13 +351,13 @@ func TestDeriveTurnEnvelopePolicy_SchedulingRoutesByHeadNotKeywords(t *testing.T
 	above := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold + 0.01}
 
 	keywordOnly := "set up a cron job every morning to summarize overnight alerts"
-	pol := DeriveTurnEnvelopePolicyClassified(keywordOnly, syn, perception.BuildPerception(keywordOnly, syn), 1, below)
+	pol := DeriveTurnEnvelopePolicyClassified(keywordOnly, syn, perception.BuildPerception(keywordOnly, syn), 1, below, core.TurnEnvelopesConfig{})
 	if pol.ToolProfile == ToolProfileFocusedScheduling {
 		t.Fatalf("a scheduler keyword without the head lean must not route to scheduling; reason=%q", pol.Reason)
 	}
 
 	headOnly := "pause the hourly summary while I'm traveling"
-	pol2 := DeriveTurnEnvelopePolicyClassified(headOnly, syn, perception.BuildPerception(headOnly, syn), 1, above)
+	pol2 := DeriveTurnEnvelopePolicyClassified(headOnly, syn, perception.BuildPerception(headOnly, syn), 1, above, core.TurnEnvelopesConfig{})
 	if pol2.ToolProfile != ToolProfileFocusedScheduling {
 		t.Fatalf("a head-leaning scheduler turn without keywords must route to scheduling; got %q", pol2.ToolProfile)
 	}

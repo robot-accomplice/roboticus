@@ -38,12 +38,12 @@ func Sentences(text string) []string {
 		start = end
 	}
 	for i := 0; i < len(text); i++ {
-		switch c := text[i]; {
-		case c == '\n':
+		switch c := text[i]; c {
+		case '\n':
 			emit(i + 1)
-		case c == '.' || c == '!' || c == '?':
+		case '.', '!', '?':
 			atBoundary := i+1 == len(text) || text[i+1] == ' ' || text[i+1] == '\t' || text[i+1] == '\n'
-			if atBoundary && !(c == '.' && EndsWithTitleAbbreviation(text[start:i])) {
+			if atBoundary && (c != '.' || !EndsWithTitleAbbreviation(text[start:i])) {
 				emit(i + 1)
 			}
 		}

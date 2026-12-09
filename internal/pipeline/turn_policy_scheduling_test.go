@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
@@ -15,7 +16,7 @@ import (
 func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreateClarification(t *testing.T) {
 	prompt := "Please provide an inventory of the cron jobs that are or were scheduled for today"
 	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, schedulingLeaningTurn)
-	policy := turnpolicy.DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 2, schedulingLeaningTurn)
+	policy := turnpolicy.DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 2, schedulingLeaningTurn, core.TurnEnvelopesConfig{})
 	if policy.ToolProfile != turnpolicy.ToolProfileFocusedScheduling {
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, turnpolicy.ToolProfileFocusedScheduling)
 	}
@@ -116,7 +117,7 @@ func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t 
 		t.Fatal("correction did not inherit prior live-info context")
 	}
 	synthesis := tasksynth.SynthesizeTaskState(correction, 2, []string{"web search current weather forecast news flight status"})
-	got := turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, perception.BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
+	got := turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, perception.BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
 	if got.ToolProfile != turnpolicy.ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, turnpolicy.ToolProfileFocusedWebRead)
 	}
@@ -140,7 +141,7 @@ func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalO
 		t.Fatalf("policy content did not retain prior live-info request: %q", policyContent)
 	}
 	synthesis := tasksynth.SynthesizeTaskState(correction, 2, []string{"web search current weather forecast flight status"})
-	got := turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, perception.BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn)
+	got := turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, perception.BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 2, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
 	if got.ToolProfile != turnpolicy.ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, turnpolicy.ToolProfileFocusedWebRead)
 	}

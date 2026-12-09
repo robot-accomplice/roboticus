@@ -12,10 +12,10 @@ import (
 // WHY. Envelope sizes are the operator's policy ([turn_envelopes]); the decision table only picks
 // the kind. A set size must reach the turn, an unset one must keep the old literal, and a widened
 // envelope must keep the sizes the turn was derived with.
-func TestDeriveTurnEnvelopePolicySized_ConfigSizesTheEnvelope(t *testing.T) {
+func TestDeriveTurnEnvelopePolicyClassified_ConfigSizesTheEnvelope(t *testing.T) {
 	syn := tasksynth.TaskSynthesis{Intent: "task", Complexity: "complex"}
 	derive := func(s core.TurnEnvelopesConfig, turns int, syn tasksynth.TaskSynthesis) TurnEnvelopePolicy {
-		return DeriveTurnEnvelopePolicySized("refactor the parser", syn, perception.BuildPerception("refactor the parser", syn), turns, classify.TurnClassification{}, s)
+		return DeriveTurnEnvelopePolicyClassified("refactor the parser", syn, perception.BuildPerception("refactor the parser", syn), turns, classify.TurnClassification{}, s)
 	}
 	if got := derive(core.TurnEnvelopesConfig{}, 5, syn).ContextBudget; got != core.DefaultTurnEnvelopes.Heavy.ContextBudget {
 		t.Fatalf("unset heavy budget: want the default %d, got %d", core.DefaultTurnEnvelopes.Heavy.ContextBudget, got)
