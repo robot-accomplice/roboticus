@@ -56,6 +56,8 @@ Measured 2026-12-09 from the server log (339 requests). After a request under 4,
 
 **F10. The keyword search needs every word of the question.** `SanitizeFTSQuery` quotes each word, and FTS5 joins quoted words with AND. "Which region is production in" does not find "production is in eu-central-1", because "which" and "region" are not in the row. Memory search has no other leg: the vector leg was removed on 2026-11-27 (architext decision `memory-retrieval-fts-only`). So such a question finds nothing.
 
+Measured on a copy of the live store (2026-12-09), with the live retrieval settings. 18 questions about facts the principal stated: 1 answered, and that 1 came from the working state, which is the same for every question. The facts are stored (the trip destination is in 52 episodic and 6 semantic rows). The one-word query "Madeira" finds them; "Madeira hotel", "flight number" and every natural question find nothing. Recall from a question is close to zero, so decision D is the first bake-off.
+
 **F1 confirmed by the recall fixture (2026-12-09).** Eight synthetic sessions went through `IngestTurn`, session archival and curation. The store held only the assistant replies. Three replies were "Understood.", "Okay." and "Thanks for letting me know.", so three stated facts were lost. Recall was 2 of 8, and 1 of the 2 came from the "Previously:" line, which shows the same text for every question.
 
 ## 4. Plan
