@@ -19,7 +19,8 @@ type VectorSearchResult struct {
 	SourceID       string  `json:"source_id"`
 	ContentPreview string  `json:"content_preview"`
 	Similarity     float64 `json:"similarity"`
-	FTSScore       float64 `json:"fts_score,omitempty"` // normalized BM25 score before weighting
+	FTSScore       float64 `json:"fts_score,omitempty"` // bm25 relative to the best hit of the query, before weighting
+	BM25           float64 `json:"bm25,omitempty"`      // raw FTS5 bm25: lower is a better match
 }
 
 // HybridSearch runs BM25 text search over memory_fts. Similarity is the normalized BM25 score
@@ -75,6 +76,7 @@ func HybridSearchFTS(
 	// Deduplicate by (source_table, source_id); the first (best) row wins.
 	seen := make(map[string]struct{})
 	var results []VectorSearchResult
+	best, haveBest := 0.0, false // rows come in bm25 order, so the first row is the best match
 	for rows.Next() {
 		var content, sourceTable, sourceID string
 		var bm25Score float64
@@ -87,17 +89,10 @@ func HybridSearchFTS(
 		}
 		seen[k] = struct{}{}
 
-		// BM25 returns negative values (more negative = better match).
-		// Normalize to (0, 1]: score = 1 / (1 - bm25).
-		// bm25=-10 → 0.09, bm25=-1 → 0.5, bm25=0 → 1.0.
-		// Guard: bm25 >= 1.0 would cause div-by-zero (unreachable in
-		// SQLite's BM25 impl, but defensive).
-		var ftsScore float64
-		if bm25Score >= 1.0 {
-			ftsScore = 1.0
-		} else {
-			ftsScore = 1.0 / (1.0 - bm25Score)
+		if !haveBest {
+			best, haveBest = bm25Score, true
 		}
+		ftsScore := RelativeBM25(bm25Score, best)
 		preview := content
 		if len(preview) > 200 {
 			preview = preview[:200]
@@ -108,6 +103,7 @@ func HybridSearchFTS(
 			ContentPreview: preview,
 			Similarity:     ftsScore * (1.0 - hybridWeight),
 			FTSScore:       ftsScore,
+			BM25:           bm25Score,
 		})
 	}
 
@@ -139,4 +135,22 @@ func SanitizeFTSQuery(query string) string {
 	// Quote each word for exact match.
 	words := strings.Fields(cleaned)
 	return "\"" + strings.Join(words, "\" \"") + "\""
+}
+
+// ftsScoreFloor keeps every keyword hit above zero: callers read FTSScore > 0 as "a keyword leg
+// found this row".
+const ftsScoreFloor = 1e-6
+
+// KeywordStrength is the strength of a keyword match from its FTS5 bm25: -bm25, which is higher for
+// a better match. bm25 has no fixed scale (it depends on the corpus; in a tiny corpus it is close
+// to 0), so compare strengths only within one query.
+func KeywordStrength(bm25 float64) float64 { return max(-bm25, ftsScoreFloor) }
+
+// RelativeBM25 scores a hit against the best hit of the same query: 1.0 for the best, lower for
+// weaker matches. WHY: the first normalization, 1/(1-bm25), gave the best match the lowest score,
+// and the search then kept the top `limit` by that score, so it dropped the best matches whenever
+// more rows matched than the limit (live store copy 2026-12-09: bm25 -3.66 scored 0.215, bm25
+// -1.67 scored 0.374). The best hit keeps the score of about 1.0 that tier thresholds expect.
+func RelativeBM25(bm25, best float64) float64 {
+	return min(max(KeywordStrength(bm25)/KeywordStrength(best), ftsScoreFloor), 1)
 }

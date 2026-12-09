@@ -21,7 +21,7 @@ type episodicCandidate struct {
 	id      string
 	content string
 	ageDays float64
-	ftsHit  bool // true if this came from FTS/hybrid match
+	fts     float64 // keyword strength, db.KeywordStrength of the row; 0 = no keyword leg found it
 }
 
 func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) string {
@@ -85,7 +85,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 					id:      hr.SourceID,
 					content: row.content,
 					ageDays: row.ageDays,
-					ftsHit:  true,
+					fts:     db.KeywordStrength(hr.BM25),
 				})
 			}
 		}
@@ -97,7 +97,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 			if ftsQuery != "" {
 				scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 				rows, err := mr.store.QueryContext(ctx,
-					`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days
+					`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days, bm25(memory_fts)
 					 FROM memory_fts fts
 					 JOIN episodic_memory em ON em.id = fts.source_id
 					 WHERE fts.source_table = 'episodic_memory'
@@ -109,10 +109,11 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 				} else {
 					for rows.Next() {
 						var c episodicCandidate
-						if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
+						var bm25 float64
+						if rows.Scan(&c.id, &c.content, &c.ageDays, &bm25) != nil {
 							continue
 						}
-						c.ftsHit = true
+						c.fts = db.KeywordStrength(bm25)
 						seen[c.id] = struct{}{}
 						candidates = append(candidates, c)
 					}
@@ -155,7 +156,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		if ftsQuery := mr.ftsQuery(query); ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 			rows, err := mr.store.QueryContext(ctx,
-				`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days
+				`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days, bm25(memory_fts)
 				 FROM memory_fts fts
 				 JOIN episodic_memory em ON em.id = fts.source_id
 				 WHERE fts.source_table = 'episodic_memory'
@@ -165,13 +166,14 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 			if err == nil {
 				for rows.Next() {
 					var c episodicCandidate
-					if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
+					var bm25 float64
+					if rows.Scan(&c.id, &c.content, &c.ageDays, &bm25) != nil {
 						continue
 					}
 					if _, dup := seen[c.id]; dup {
 						continue
 					}
-					c.ftsHit = true
+					c.fts = db.KeywordStrength(bm25)
 					seen[c.id] = struct{}{}
 					candidates = append(candidates, c)
 				}
@@ -237,8 +239,16 @@ func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []
 	}
 	entries := make([]scored, 0, len(candidates))
 	ids := make([]string, 0, len(candidates))
+	bestFTS := 0.0
 	for _, c := range candidates {
-		score := scoreEpisodicCandidate(c.ageDays, c.ftsHit, mr.config)
+		bestFTS = max(bestFTS, c.fts)
+	}
+	for _, c := range candidates {
+		relevance := 0.0
+		if bestFTS > 0 {
+			relevance = c.fts / bestFTS
+		}
+		score := scoreEpisodicCandidate(c.ageDays, relevance, mr.config)
 
 		// Blend with precomputed embedding similarity (no API calls).
 		if queryEmbed != nil {
@@ -280,7 +290,7 @@ func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []
 	var deferred []scored
 	for _, e := range entries {
 		if used+len(e.content) > maxChars {
-			break
+			continue // a row over the rest of the budget is skipped; smaller ones may still fit
 		}
 		if cid := clusterOf[e.id]; cid != "" && perCluster[cid] >= episodicClusterDiversityCap {
 			deferred = append(deferred, e)
@@ -295,7 +305,7 @@ func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []
 	// never a reason to under-fill the recall budget.
 	for _, e := range deferred {
 		if used+len(e.content) > maxChars {
-			break
+			continue // a row over the rest of the budget is skipped; smaller ones may still fit
 		}
 		emit(e)
 	}
@@ -306,21 +316,24 @@ func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []
 // knowledge-graph cluster before others are preferred, so recall spans topics.
 const episodicClusterDiversityCap = 3
 
-// scoreEpisodicCandidate computes a base relevance score for an episodic memory.
-// FTS hits get a relevance boost that resists temporal decay, ensuring old but
-// query-matched memories can outrank recent but irrelevant ones.
-func scoreEpisodicCandidate(ageDays float64, ftsHit bool, cfg RetrievalConfig) float64 {
+// Episodic score weights. WHY (live trace 2026-12-09): the old score was the age decay plus a flat
+// 0.4 for any keyword hit, capped at 1.0, so every recent hit scored 1.00 and keyword relevance was
+// lost. Relevance now leads and age orders records of equal relevance (record age is part of
+// pertinence). The weights sum to 1, so the score stays in [0, 1] for the fuser and the reranker.
+const (
+	episodicRelevanceWeight = 0.6
+	episodicRecencyWeight   = 0.4
+)
+
+// scoreEpisodicCandidate scores an episodic memory from its age and its keyword relevance, where
+// relevance is its bm25 score relative to the best keyword hit of the query (0 when no keyword leg
+// found it). An old keyword match outranks a recent row that does not match the question.
+func scoreEpisodicCandidate(ageDays, relevance float64, cfg RetrievalConfig) float64 {
 	decay := math.Pow(0.5, ageDays/cfg.EpisodicHalfLife)
 	if decay < cfg.DecayFloor {
 		decay = cfg.DecayFloor
 	}
-	if ftsHit {
-		decay += 0.4
-		if decay > 1.0 {
-			decay = 1.0
-		}
-	}
-	return decay
+	return episodicRecencyWeight*decay + episodicRelevanceWeight*relevance
 }
 
 // loadStoredEmbeddings bulk-loads precomputed embeddings from the embeddings table

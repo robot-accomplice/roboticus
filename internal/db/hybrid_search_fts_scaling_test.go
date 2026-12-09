@@ -6,11 +6,9 @@ import (
 	"testing"
 )
 
-// Production retrieval never attached a vector index, so every hybrid search
-// result has been FTS-only: the BM25 score normalized to 1/(1-bm25) and then
-// scaled by (1 - hybridWeight). Downstream tier scoring and thresholds were
-// tuned against that scaled value. Removing the dead vector index must not
-// change it, so this test pins the exact score for a fixed fixture.
+// Production retrieval never attached a vector index, so every hybrid search result is FTS-only:
+// the BM25 score relative to the best hit (RelativeBM25) and scaled by (1 - hybridWeight). This test pins the
+// exact score for a fixed fixture.
 func TestHybridSearch_FTSScoreScaledByHybridWeight(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -24,7 +22,7 @@ func TestHybridSearch_FTSScoreScaledByHybridWeight(t *testing.T) {
 		SanitizeFTSQuery(query)).Scan(&bm25); err != nil {
 		t.Fatal(err)
 	}
-	wantFTS := 1.0 / (1.0 - bm25)
+	wantFTS := RelativeBM25(bm25, bm25) // the only hit is the best hit
 
 	for _, weight := range []float64{0, 0.3, 0.5} {
 		results := HybridSearch(ctx, store, query, 10, weight)
@@ -38,5 +36,25 @@ func TestHybridSearch_FTSScoreScaledByHybridWeight(t *testing.T) {
 		if want := wantFTS * (1 - weight); math.Abs(got.Similarity-want) > 1e-12 {
 			t.Errorf("weight %.1f: Similarity = %v, want fts*(1-w) = %v", weight, got.Similarity, want)
 		}
+	}
+}
+
+// WHY. bm25 is lower for a better match. The first normalization, 1/(1-bm25), gave the best match
+// the lowest score, and the search kept the top `limit` by that score: when more rows matched than
+// the limit, it dropped the best ones (live store copy 2026-12-09: bm25 -3.66 scored 0.215, bm25
+// -1.67 scored 0.374). A better match must score higher and survive the limit.
+func TestHybridSearch_BestMatchScoresHighestAndSurvivesTheLimit(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	seedFTSEntry(t, store, "best", "fact", "hike hike hike")
+	seedFTSEntry(t, store, "weak", "fact", "a long note about the weather the car the hotel and one hike")
+	seedFTSEntry(t, store, "other", "fact", "dinner at the harbour")
+
+	results := HybridSearchFTS(ctx, store, AnyTermFTSQuery("hike"), 1, 0, nil)
+	if len(results) != 1 || results[0].SourceID != "best" {
+		t.Fatalf("want the best match kept at limit 1, got %+v", results)
+	}
+	if RelativeBM25(-3, -3) != 1 || RelativeBM25(-1, -3) >= 1 || RelativeBM25(-1, -3) <= 0 || RelativeBM25(-1e-9, -1e-9) != 1 {
+		t.Fatalf("RelativeBM25 must give the best hit 1, weaker hits less, and stay above 0")
 	}
 }
