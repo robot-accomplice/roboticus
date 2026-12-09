@@ -58,6 +58,10 @@ Measured 2026-12-09 from the server log (339 requests). After a request under 4,
 
 Measured on a copy of the live store (2026-12-09), with the live retrieval settings. 18 questions about facts the principal stated: 1 answered, and that 1 came from the working state, which is the same for every question. The facts are stored (the trip destination is in 52 episodic and 6 semantic rows). The one-word query "Madeira" finds them; "Madeira hotel", "flight number" and every natural question find nothing. Recall from a question is close to zero, so decision D is the first bake-off.
 
+**F11. The first turn of a session can skip memory entirely.** `DecideRetrievalStrategy` returns "none" when the turn classifier says no retrieval is needed and the session has at most one turn. Live (2026-12-09): "What time is our return flight to Geneva?" was classified as a task with `retrieval_needed: false`, so the turn got no memory, and Duncan said he had no access to travel details. A new session that asks about an earlier one is the case the dreaming goal depends on.
+
+**F12. The band that a later turn got was mostly noise (live, 2026-12-09).** The second turn asked which hotel we are in. The band was 1,924 tokens: about 400 tokens of procedural tool-success counters, many of them listed two or three times; the summary of the previous failed turn, three times; and no row that holds the hotel (stored in 5 episodic rows). The model then called `recall_memory` with "Madeira hotel accommodation" and "Madeira hotel name stay"; both failed on F10, because every word must be in one row. The model's own keyword search hits the same defect as retrieval.
+
 **F1 confirmed by the recall fixture (2026-12-09).** Eight synthetic sessions went through `IngestTurn`, session archival and curation. The store held only the assistant replies. Three replies were "Understood.", "Okay." and "Thanks for letting me know.", so three stated facts were lost. Recall was 2 of 8, and 1 of the 2 came from the "Previously:" line, which shows the same text for every question.
 
 ## 4. Plan
