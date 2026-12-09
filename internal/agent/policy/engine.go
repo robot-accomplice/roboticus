@@ -65,7 +65,7 @@ func NewEngine(cfg Config) *Engine {
 			maxPerMinute: cfg.RateLimitPerMinute,
 			calls:        make(map[string][]time.Time),
 		},
-		&validationRule{maxParamBytes: cfg.MaxParamBytes},
+		&validationRule{maxParamBytes: cfg.MaxParamBytes, bashConfined: cfg.BashConfined},
 		&configProtectionRule{},
 	}
 	// Per-role tool gating (v1.4.0 RBAC): only when a loader is injected (daemon over
@@ -100,6 +100,9 @@ type Config struct {
 	// (tools.ResolvePath) already does, and a policy that denies what the sandbox allows
 	// refuses the model's own files.
 	Workspace string
+	// BashConfined reports that the OS sandbox confines every bash command (sandbox.confine_bash).
+	// Only then may the bash command use shell syntax; unconfined, it gets the full validation check.
+	BashConfined bool
 	// RoleToolPolicyLoader, when non-nil, enables per-role tool gating (v1.4.0 RBAC):
 	// the engine adds a rule that denies a tool the bound user's RBAC role forbids.
 	// Injected by the daemon over the RBAC repo; nil elsewhere leaves behavior unchanged.

@@ -40,6 +40,7 @@ type Config struct {
 	// Operator config wins over this pack; the pack wins over embedded defaults.
 	ProvidersFile string              `json:"providers_file,omitempty" toml:"providers_file" mapstructure:"providers_file"`
 	Memory        MemoryConfig        `json:"memory" toml:"memory" mapstructure:"memory"`
+	TurnEnvelopes TurnEnvelopesConfig `json:"turn_envelopes" toml:"turn_envelopes" mapstructure:"turn_envelopes"`
 	Cache         CacheConfig         `json:"cache" toml:"cache" mapstructure:"cache"`
 	Treasury      TreasuryConfig      `json:"treasury" toml:"treasury" mapstructure:"treasury"`
 	Channels      ChannelsConfig      `json:"channels" toml:"channels" mapstructure:"channels"`

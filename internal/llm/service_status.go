@@ -366,6 +366,7 @@ func hashRequest(req *Request) (string, error) {
 		ToolChoice:       req.ToolChoice,
 		IntentClass:      req.IntentClass,
 		NoEscalate:       req.NoEscalate,
+		NoReasoning:      req.NoReasoning,
 		AgentRole:        req.AgentRole,
 		TurnWeight:       req.TurnWeight,
 		TaskIntent:       req.TaskIntent,
@@ -388,6 +389,7 @@ type dedupKeyFields struct {
 	ToolChoice       ToolChoice    `json:"tool_choice"`
 	IntentClass      string        `json:"intent_class"`
 	NoEscalate       bool          `json:"no_escalate"`
+	NoReasoning      bool          `json:"no_reasoning"`
 	AgentRole        string        `json:"agent_role"`
 	TurnWeight       string        `json:"turn_weight"`
 	TaskIntent       string        `json:"task_intent"`

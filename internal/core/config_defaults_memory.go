@@ -1,5 +1,7 @@
 package core
 
+import "fmt"
+
 // defaultMemoryConfig returns the default MemoryConfig sub-struct.
 func defaultMemoryConfig() MemoryConfig {
 	return MemoryConfig{
@@ -37,4 +39,208 @@ func DefaultMemoryRetention() MemoryRetentionConfig {
 		ColdDays:    DefaultMemoryColdDays,
 		StaleDays:   DefaultMemoryStaleDays,
 	}
+}
+
+// MemoryConfig holds memory budget settings as percentages (must sum to 100).
+// WorkingBudgetPct is an alias for WorkingBudget for kopos compatibility.
+type MemoryConfig struct {
+	// WorkingBudget is working-memory budget %. (sum invariant)
+	WorkingBudget float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
+	// WorkingBudgetPct is alias; when non-zero, overwrites `working_budget` at load (`config_loader.go:96`). (overrides `working_budget`)
+	WorkingBudgetPct float64 `json:"working_budget_pct,omitempty" toml:"working_budget_pct" mapstructure:"working_budget_pct"`
+	// EpisodicBudget is episodic budget %. (sum invariant)
+	EpisodicBudget float64 `json:"episodic_budget" toml:"episodic_budget" mapstructure:"episodic_budget"`
+	// SemanticBudget is semantic budget %. (sum invariant)
+	SemanticBudget float64 `json:"semantic_budget" toml:"semantic_budget" mapstructure:"semantic_budget"`
+	// ProceduralBudget is procedural budget %. (sum invariant)
+	ProceduralBudget float64 `json:"procedural_budget" toml:"procedural_budget" mapstructure:"procedural_budget"`
+	// RelationshipBudget is relationship budget %. (sum invariant)
+	RelationshipBudget float64 `json:"relationship_budget" toml:"relationship_budget" mapstructure:"relationship_budget"`
+	// EmbeddingProvider is legacy embedder provider selection. (see `embedding_engine` resolution)
+	EmbeddingProvider string `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
+	// EmbeddingModel is embedding model.
+	EmbeddingModel string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	// EmbeddingEngine selects the embedder backend. "bundled-llama.cpp" (the canonical
+	// runtime name; the bare token "bundled" is retired and accepted only as a legacy
+	// alias on read) runs the kopos-managed llama-server sidecar over the pinned
+	// nomic GGUF. Any other value selects a config-resolved provider. Empty is the
+	// standing default and resolves to the bundled sidecar; a turnkey provider is never
+	// auto-selected without an explicit memory.embedding_provider.
+	EmbeddingEngine string `json:"embedding_engine,omitempty" toml:"embedding_engine" mapstructure:"embedding_engine"`
+	// ExpectedEmbedderRuntime is the legacy Ollama runtime-version pin. It is
+	// DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns
+	// its runtime and is pinned by GGUF content hash (see internal/llm
+	// embedder_gguf.go), which supersedes the version-string drift guard the pin
+	// provided for the old Ollama path. The field is retained (empty by default,
+	// disabling the check) so an operator running their OWN Ollama embedder can
+	// still opt into version pinning; the bundled default no longer needs it.
+	ExpectedEmbedderRuntime string  `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
+	HybridWeightOverride    float64 `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
+	// DecayHalfLifeDays is memory decay half-life.
+	DecayHalfLifeDays float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
+	// SimilarityThreshold is similarity cutoff.
+	SimilarityThreshold    float64 `json:"similarity_threshold" toml:"similarity_threshold" mapstructure:"similarity_threshold"`
+	RerankerMinScore       float64 `json:"reranker_min_score" toml:"reranker_min_score" mapstructure:"reranker_min_score"`                   // discard evidence below this (default 0.1)
+	RerankerAuthorityBoost float64 `json:"reranker_authority_boost" toml:"reranker_authority_boost" mapstructure:"reranker_authority_boost"` // canonical source multiplier (default 1.5)
+	RerankerRecencyPenalty float64 `json:"reranker_recency_penalty" toml:"reranker_recency_penalty" mapstructure:"reranker_recency_penalty"` // old entry multiplier (default 0.8)
+	RerankerCollapseSpread float64 `json:"reranker_collapse_spread" toml:"reranker_collapse_spread" mapstructure:"reranker_collapse_spread"` // spread below which collapse detected (default 0.05)
+	// LLMRerankerEnabled enables LLM reranker. (gates below)
+	LLMRerankerEnabled bool `json:"llm_reranker_enabled" toml:"llm_reranker_enabled" mapstructure:"llm_reranker_enabled"`
+	// LLMRerankerMinCandidates is min candidates to invoke LLM reranker. (with `enabled`)
+	LLMRerankerMinCandidates int `json:"llm_reranker_min_candidates" toml:"llm_reranker_min_candidates" mapstructure:"llm_reranker_min_candidates"`
+	// LLMRerankerMaxCandidates is max candidates to LLM reranker. (with `enabled`)
+	LLMRerankerMaxCandidates int `json:"llm_reranker_max_candidates" toml:"llm_reranker_max_candidates" mapstructure:"llm_reranker_max_candidates"`
+	// LLMRerankerKeepTop is keep-top after reranking. (with `enabled`)
+	LLMRerankerKeepTop int `json:"llm_reranker_keep_top" toml:"llm_reranker_keep_top" mapstructure:"llm_reranker_keep_top"`
+	// LLMRerankerModel is LLM reranker model. (with `enabled`)
+	LLMRerankerModel string `json:"llm_reranker_model,omitempty" toml:"llm_reranker_model" mapstructure:"llm_reranker_model"`
+	// EmbeddingBackfillBatch caps how many active-but-unembedded memories the
+	// consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default.
+	// Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more
+	// embed calls per cycle; lowering it eases load on a slow local embedder.
+	EmbeddingBackfillBatch int `json:"embedding_backfill_batch,omitempty" toml:"embedding_backfill_batch" mapstructure:"embedding_backfill_batch"`
+	// RecallBatchMax bounds how many topics one batched recall_memory call may answer. Assembling
+	// context one fact per call is what makes a multi-step task expensive before any work starts;
+	// an unbounded batch trades that for a context-bloat problem, which is worse because it
+	// degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax).
+	RecallBatchMax int `json:"recall_batch_max" toml:"recall_batch_max" mapstructure:"recall_batch_max"`
+	// TurnBudgetTokens is the memory, in tokens, that one turn may retrieve. 0 = auto
+	// (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it.
+	TurnBudgetTokens int `json:"turn_budget_tokens" toml:"turn_budget_tokens" mapstructure:"turn_budget_tokens"`
+	// ComplexBudgetFactor scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor).
+	ComplexBudgetFactor float64 `json:"complex_budget_factor" toml:"complex_budget_factor" mapstructure:"complex_budget_factor"`
+	// LongConversationBudgetFactor scales the turn budget in a session longer than
+	// long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor).
+	LongConversationBudgetFactor float64 `json:"long_conversation_budget_factor" toml:"long_conversation_budget_factor" mapstructure:"long_conversation_budget_factor"`
+	// LongConversationTurns is the session length after which long_conversation_budget_factor
+	// applies. 0 = auto (DefaultMemoryLongConversationTurns).
+	LongConversationTurns int `json:"long_conversation_turns" toml:"long_conversation_turns" mapstructure:"long_conversation_turns"`
+	// CandidateLimit is how many rows one search leg or tier query returns before fusion and
+	// ranking. 0 = auto (DefaultMemoryCandidateLimit).
+	CandidateLimit int `json:"candidate_limit" toml:"candidate_limit" mapstructure:"candidate_limit"`
+	// RRFK is the k of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK).
+	RRFK float64 `json:"rrf_k" toml:"rrf_k" mapstructure:"rrf_k"`
+	// EvidenceTokens is the expected tokens of one evidence item; it caps the items kept. 0 = auto
+	// (DefaultMemoryEvidenceTokens).
+	EvidenceTokens int `json:"evidence_tokens" toml:"evidence_tokens" mapstructure:"evidence_tokens"`
+	// EvidenceMinItems is the fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems).
+	EvidenceMinItems int `json:"evidence_min_items" toml:"evidence_min_items" mapstructure:"evidence_min_items"`
+	// WorkingScanRows is how many recent working-memory rows of a session are read. 0 = auto
+	// (DefaultMemoryWorkingScanRows).
+	WorkingScanRows int `json:"working_scan_rows" toml:"working_scan_rows" mapstructure:"working_scan_rows"`
+	// GraphScanRows is how many knowledge-graph facts are read before ranking. 0 = auto
+	// (DefaultMemoryGraphScanRows).
+	GraphScanRows int `json:"graph_scan_rows" toml:"graph_scan_rows" mapstructure:"graph_scan_rows"`
+	// AmbientHours is how far back the recent episodic rows every turn gets as ambient context
+	// reach. 0 = auto (DefaultMemoryAmbientHours).
+	AmbientHours int `json:"ambient_hours" toml:"ambient_hours" mapstructure:"ambient_hours"`
+	// AmbientRows is how many recent episodic rows every turn gets as ambient context. 0 = auto
+	// (DefaultMemoryAmbientRows).
+	AmbientRows int `json:"ambient_rows" toml:"ambient_rows" mapstructure:"ambient_rows"`
+	// ProceduralStatRows is how many tool success counters the procedural tier reads. 0 = auto
+	// (DefaultMemoryProceduralStatRows).
+	ProceduralStatRows int `json:"procedural_stat_rows" toml:"procedural_stat_rows" mapstructure:"procedural_stat_rows"`
+	// ProceduralItemRows is how many learned skills and procedural outcomes the procedural tier
+	// reads. 0 = auto (DefaultMemoryProceduralItemRows).
+	ProceduralItemRows int `json:"procedural_item_rows" toml:"procedural_item_rows" mapstructure:"procedural_item_rows"`
+	// SkillMinSuccesses is how often a learned skill must have worked to be recalled. 0 = auto
+	// (DefaultMemorySkillMinSuccesses).
+	SkillMinSuccesses int `json:"skill_min_successes" toml:"skill_min_successes" mapstructure:"skill_min_successes"`
+	// CharsPerToken converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken).
+	CharsPerToken int `json:"chars_per_token" toml:"chars_per_token" mapstructure:"chars_per_token"`
+	// FilteredSearchRows is how many rows the search returns per leg when a tier then keeps only its
+	// own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows).
+	FilteredSearchRows int `json:"filtered_search_rows" toml:"filtered_search_rows" mapstructure:"filtered_search_rows"`
+	// Retention holds the thresholds that decay, demote and prune memory, with per-category overrides.
+	Retention MemoryRetentionConfig `json:"retention" toml:"retention" mapstructure:"retention"`
+}
+
+// MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
+// resolved to its default. Read the settings through MemoryConfig.RetrievalSettings so the defaults
+// live in one place.
+type MemoryRetrievalSettings struct {
+	TurnBudgetTokens             int
+	ComplexBudgetFactor          float64
+	LongConversationBudgetFactor float64
+	LongConversationTurns        int
+	CandidateLimit               int
+	RRFK                         float64
+	EvidenceTokens               int
+	EvidenceMinItems             int
+	WorkingScanRows              int
+	GraphScanRows                int
+	AmbientHours                 int
+	AmbientRows                  int
+	ProceduralStatRows           int
+	ProceduralItemRows           int
+	SkillMinSuccesses            int
+	CharsPerToken                int
+	FilteredSearchRows           int
+}
+
+// RetrievalSettings resolves the memory retrieval keys: a key of 0 takes its default.
+func (m MemoryConfig) RetrievalSettings() MemoryRetrievalSettings {
+	return MemoryRetrievalSettings{
+		TurnBudgetTokens:             orDefault(m.TurnBudgetTokens, DefaultMemoryTurnBudgetTokens),
+		ComplexBudgetFactor:          orDefault(m.ComplexBudgetFactor, DefaultMemoryComplexBudgetFactor),
+		LongConversationBudgetFactor: orDefault(m.LongConversationBudgetFactor, DefaultMemoryLongConversationBudgetFactor),
+		LongConversationTurns:        orDefault(m.LongConversationTurns, DefaultMemoryLongConversationTurns),
+		CandidateLimit:               orDefault(m.CandidateLimit, DefaultMemoryCandidateLimit),
+		RRFK:                         orDefault(m.RRFK, DefaultMemoryRRFK),
+		EvidenceTokens:               orDefault(m.EvidenceTokens, DefaultMemoryEvidenceTokens),
+		EvidenceMinItems:             orDefault(m.EvidenceMinItems, DefaultMemoryEvidenceMinItems),
+		WorkingScanRows:              orDefault(m.WorkingScanRows, DefaultMemoryWorkingScanRows),
+		GraphScanRows:                orDefault(m.GraphScanRows, DefaultMemoryGraphScanRows),
+		AmbientHours:                 orDefault(m.AmbientHours, DefaultMemoryAmbientHours),
+		AmbientRows:                  orDefault(m.AmbientRows, DefaultMemoryAmbientRows),
+		ProceduralStatRows:           orDefault(m.ProceduralStatRows, DefaultMemoryProceduralStatRows),
+		ProceduralItemRows:           orDefault(m.ProceduralItemRows, DefaultMemoryProceduralItemRows),
+		SkillMinSuccesses:            orDefault(m.SkillMinSuccesses, DefaultMemorySkillMinSuccesses),
+		CharsPerToken:                orDefault(m.CharsPerToken, DefaultMemoryCharsPerToken),
+		FilteredSearchRows:           orDefault(m.FilteredSearchRows, DefaultMemoryFilteredSearchRows),
+	}
+}
+
+// DefaultMemoryRetrievalSettings is RetrievalSettings of a config that sets none of the keys.
+func DefaultMemoryRetrievalSettings() MemoryRetrievalSettings {
+	return MemoryConfig{}.RetrievalSettings()
+}
+
+func orDefault[T int | float64](v, def T) T {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+// validateMemoryRetrieval rejects a negative memory retrieval key; 0 means the default.
+func (c *Config) validateMemoryRetrieval() error {
+	m := c.Memory
+	for _, k := range []struct {
+		name string
+		v    float64
+	}{
+		{"turn_budget_tokens", float64(m.TurnBudgetTokens)},
+		{"complex_budget_factor", m.ComplexBudgetFactor},
+		{"long_conversation_budget_factor", m.LongConversationBudgetFactor},
+		{"long_conversation_turns", float64(m.LongConversationTurns)},
+		{"candidate_limit", float64(m.CandidateLimit)},
+		{"rrf_k", m.RRFK},
+		{"evidence_tokens", float64(m.EvidenceTokens)},
+		{"evidence_min_items", float64(m.EvidenceMinItems)},
+		{"working_scan_rows", float64(m.WorkingScanRows)},
+		{"graph_scan_rows", float64(m.GraphScanRows)},
+		{"ambient_hours", float64(m.AmbientHours)},
+		{"ambient_rows", float64(m.AmbientRows)},
+		{"procedural_stat_rows", float64(m.ProceduralStatRows)},
+		{"procedural_item_rows", float64(m.ProceduralItemRows)},
+		{"skill_min_successes", float64(m.SkillMinSuccesses)},
+		{"chars_per_token", float64(m.CharsPerToken)},
+		{"filtered_search_rows", float64(m.FilteredSearchRows)},
+	} {
+		if k.v < 0 {
+			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)
+		}
+	}
+	return nil
 }

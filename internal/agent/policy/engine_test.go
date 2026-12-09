@@ -140,11 +140,13 @@ func TestPolicy_WorkspaceOnlyAllowedPaths_UsesPathBoundaries(t *testing.T) {
 	}
 }
 
+// scoped_cli runs a binary without a shell, so shell syntax in its arguments is an injection attempt.
+// The bash command is exempt: see validation_bash_test.go.
 func TestPolicy_BlocksShellInjection(t *testing.T) {
 	pe := NewEngine(DefaultConfig())
 	req := &ToolCallRequest{
-		ToolName:  "bash",
-		Arguments: `{"command":"echo $(whoami)"}`,
+		ToolName:  "scoped_cli",
+		Arguments: `{"binary":"echo","args":["$(whoami)"]}`,
 		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
@@ -173,8 +175,8 @@ func TestPolicy_AllowsBenignArtifactMarkdownWithSemicolonAndLongTerm(t *testing.
 func TestPolicy_BlocksSemicolonDangerousCommandAtCommandBoundary(t *testing.T) {
 	pe := NewEngine(DefaultConfig())
 	req := &ToolCallRequest{
-		ToolName:  "bash",
-		Arguments: `{"command":"echo ok; rm -rf /tmp/example"}`,
+		ToolName:  "scoped_cli",
+		Arguments: `{"binary":"echo","args":["ok; rm -rf /tmp/example"]}`,
 		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)

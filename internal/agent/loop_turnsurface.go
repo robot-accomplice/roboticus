@@ -24,33 +24,6 @@ func singleInspectionRoot(session *Session) string {
 	return strings.TrimSpace(roots[0])
 }
 
-func (l *Loop) terminateReadOnlyExploration(ctx context.Context, session *Session, tc llm.ToolCall) {
-	streak := l.currentReadOnlyExplorationStreak()
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("loop_terminated", "error",
-			"terminated exploratory read-only tool churn",
-			"The framework stopped repeated read-only exploration because the turn was not making execution progress.",
-			map[string]any{
-				"reason_code":         "exploratory_tool_churn",
-				"tool_name":           tc.Function.Name,
-				"tool_call_id":        tc.ID,
-				"tool_arguments":      llBoundedSnippet(agenttools.RedactToolInput(tc.Function.Arguments), 800),
-				"operation_class":     string(agenttools.OperationClassForName(tc.Function.Name)),
-				"exploration_streak":  streak,
-				"repeat_threshold":    max(1, l.config.MaxReadOnlyExploration),
-				"task_intent":         session.TaskIntent(),
-				"task_planned_action": session.TaskPlannedAction(),
-			},
-		)
-		obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
-	}
-	l.terminate("loop terminated: exploratory read-only tool churn")
-	session.AddAssistantMessage(
-		"I stopped because this direct execution turn kept gathering context without taking action. The framework treated that as exploratory churn instead of continuing to spend tool calls.",
-		nil,
-	)
-}
-
 func (l *Loop) failedToolCallCount(callKey string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()

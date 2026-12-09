@@ -3,10 +3,12 @@ package daemon
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kopos/internal/agent/policy"
 	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // A bench run gives the model an isolated workspace and the policy must allow the model's
@@ -25,5 +27,19 @@ func TestBenchmarkPolicyConfig_AllowsModelWorkspace(t *testing.T) {
 	got := engine.Evaluate(&policy.ToolCallRequest{ToolName: "write_file", Arguments: string(args), Authority: core.AuthorityOperator})
 	if got.Rule == "path_protection" {
 		t.Fatalf("bench policy denied a write inside the model workspace: %+v", got)
+	}
+}
+
+// WHY. A query vector is compared only with stored vectors of the same embedding_version
+// (KOP-417). The daemon tags stored vectors with the sidecar GGUF token; a client without it
+// matched none of them, so the cosine reorder and any vector leg never ran (live copy 2026-12-09).
+func TestBenchmarkEmbeddingClient_VersionMatchesTheDaemonsStoredVectors(t *testing.T) {
+	cfg := &core.Config{}
+	if llm.EffectiveEmbeddingEngine(cfg) != llm.EngineBundled {
+		t.Skip("default engine is not bundled")
+	}
+	want := llm.SidecarRuntimeToken(llm.BundledNomicGGUF)
+	if got := benchmarkEmbeddingClient(cfg).CurrentEmbeddingVersion(); !strings.HasSuffix(got, "|"+want) {
+		t.Fatalf("want a version ending in %q, got %q", want, got)
 	}
 }

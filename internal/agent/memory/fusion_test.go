@@ -37,7 +37,7 @@ func TestFuser_CorroboratedCanonicalFreshEvidenceRanksFirst(t *testing.T) {
 		},
 	}
 
-	fused, summary := fuser.Fuse(candidates)
+	fused, summary := fuser.FuseIn(candidates, nil)
 
 	if len(fused) != 3 {
 		t.Fatalf("expected 3 fused candidates, got %d", len(fused))

@@ -62,8 +62,8 @@ func (mr *Retriever) retrieveAmbientRecent(ctx context.Context, hours int) strin
 		`SELECT classification, content, created_at FROM episodic_memory
 		 WHERE memory_state = 'active'
 		 AND created_at >= datetime('now', ?)`+scopeSQL+`
-		 ORDER BY created_at DESC LIMIT 5`,
-		append([]any{fmt.Sprintf("-%d hours", hours)}, scopeArgs...)...,
+		 ORDER BY created_at DESC LIMIT ?`,
+		withLimit(append([]any{fmt.Sprintf("-%d hours", hours)}, scopeArgs...), mr.config.Settings.AmbientRows)...,
 	)
 	if err != nil {
 		return ""
@@ -105,8 +105,8 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query
 	scopeSQL, scopeArgs := scopeClause(ctx, "working_memory", "working_memory")
 	rows, err := mr.store.QueryContext(ctx,
 		`SELECT entry_type, content FROM working_memory
-		 WHERE session_id = ?`+scopeSQL+` ORDER BY created_at DESC LIMIT 60`,
-		append([]any{sessionID}, scopeArgs...)...)
+		 WHERE session_id = ?`+scopeSQL+` ORDER BY created_at DESC LIMIT ?`,
+		withLimit(append([]any{sessionID}, scopeArgs...), mr.config.Settings.WorkingScanRows)...)
 	if err != nil {
 		return ""
 	}

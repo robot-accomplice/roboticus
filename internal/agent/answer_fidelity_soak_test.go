@@ -177,7 +177,7 @@ func TestAnswerFidelitySoak_CompactionPreservesCorrectAnswer(t *testing.T) {
 // TestAnswerFidelitySoak_FinalizePreservesCorrectAnswer asserts the terminal
 // selection seam never degrades a correct answer: a non-empty correct answer is
 // returned UNCHANGED, and when the terminal content is raw machine noise the
-// framework synthesizes readable tool evidence instead of shipping the noise.
+// model writes the reply instead (requestFinalReply).
 func TestAnswerFidelitySoak_FinalizePreservesCorrectAnswer(t *testing.T) {
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
 	corpus := fidelityCorpus()
@@ -198,59 +198,19 @@ func TestAnswerFidelitySoak_FinalizePreservesCorrectAnswer(t *testing.T) {
 		}
 	}
 
-	// Raw-tool-noise mode has TWO halves and this pins both, because they pull in
-	// opposite directions and a test that covers one reads as an argument against
-	// the other.
-	//
-	// The fixture originally named "web_read", which is not a registered tool: it
-	// exists in the tree only as the OperationClass VALUE OperationWebRead. That was
-	// harmless until 59688d5d made synthesis fail closed on an unclassified tool, at
-	// which point this case started failing with "dropped the readable tool evidence"
-	// while the product was doing exactly what that commit intended. A stale fixture
-	// that reads as a product bug is worse than no fixture, so the classified half now
-	// names a real tool and the unclassified half asserts the refusal on purpose.
+	// Raw-tool-noise mode: a noise terminal never ships. The model is asked once, tools off, to write
+	// the reply (requestFinalReply), and its text is what the user reads.
 	const noise = "### Ran Playwright code\n```\nawait page.click()\n```\n- generic [ref=e2]"
-
-	// Half 1 -- CLASSIFIED tool: readable evidence behind a noise terminal must
-	// surface as synthesis, and the noise must never ship. http_fetch classifies as
-	// OperationWebRead, so it survives the filter chain on its merits.
+	noisy, _ := finalReplyLoop(&llm.Response{Content: "The capital of France is Paris."})
 	sess := NewSession("soak", "agent", "Soak")
 	sess.AddUserMessage("What is the capital of France?")
 	sess.AddToolResult("c1", "http_fetch", "The capital of France is Paris.", false)
 	sess.AddAssistantMessage(noise, nil)
-	got := loop.finalizeContent(context.Background(), sess)
+	got := noisy.finalizeContent(context.Background(), sess)
 	checks++
-	if strings.Contains(got, "ref=e2") || strings.Contains(got, "Ran Playwright") {
+	if got != "The capital of France is Paris." {
 		failures++
-		t.Errorf("finalizeContent shipped raw tool noise as the answer: %q", got)
-	}
-	checks++
-	if !strings.Contains(got, "Paris") {
-		failures++
-		t.Errorf("finalizeContent dropped a CLASSIFIED tool's readable evidence: %q", got)
-	}
-
-	// Half 2 -- UNCLASSIFIED tool: contributes nothing, so the turn reports its
-	// limitation honestly instead of joining output it cannot vouch for. This is the
-	// get_tool_list shape: an unclassified sibling whose output was concatenated into
-	// a user's answer. Asserting the fallback BY VALUE means loosening the rule to
-	// fail open breaks this test rather than silently widening what can be shipped.
-	unclass := NewSession("soak", "agent", "Soak")
-	unclass.AddUserMessage("What is the capital of France?")
-	unclass.AddToolResult("c1", "tool_that_is_not_classified", "The capital of France is Paris.", false)
-	unclass.AddAssistantMessage(noise, nil)
-	gotUnclass := loop.finalizeContent(context.Background(), unclass)
-	checks++
-	if strings.Contains(gotUnclass, "Paris") {
-		failures++
-		t.Errorf("an UNCLASSIFIED tool's output was synthesized into the answer; "+
-			"fail-closed classification is what stops the agent shipping its own machinery: %q", gotUnclass)
-	}
-	checks++
-	if gotUnclass != unsynthesizableEvidenceFallback {
-		failures++
-		t.Errorf("an unsynthesizable turn must report its limitation verbatim, not improvise:\n got=%q\nwant=%q",
-			gotUnclass, unsynthesizableEvidenceFallback)
+		t.Errorf("a noise terminal must be replaced by the model's final reply, never shipped: %q", got)
 	}
 
 	t.Logf("ANSWER-FIDELITY-SOAK finalize: rounds=%d checks=%d failures=%d", soakRounds, checks, failures)

@@ -16,6 +16,9 @@ var (
 	actionUse   = regexp.MustCompile(`uses:\s*([^@\s]+)@(\S+)`)
 	commitSHA   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	curlHTTPSet = `CURL_HTTPS="--proto =https --tlsv1.2"`
+
+	piperRuntimeScript = "scripts/build-voice-runtime.sh"
+	piperSourceScript  = "scripts/build-piper-darwin-arm64.sh"
 )
 
 // codeLines returns the lines of path that are not comments.
@@ -45,6 +48,8 @@ func TestSupplyChain_DownloadsRefusePlainHTTP(t *testing.T) {
 	for path, want := range map[string]map[string]string{
 		"scripts/install.sh":            {"curl": "$CURL_HTTPS", "wget": "$WGET_HTTPS"},
 		".github/workflows/release.yml": {"curl": "--proto '=https' --tlsv1.2"},
+		piperRuntimeScript:              {"curl": "--proto '=https' --tlsv1.2"},
+		piperSourceScript:               {"curl": "--proto '=https' --tlsv1.2"},
 	} {
 		for i, line := range codeLines(t, path) {
 			m := shellCall.FindStringSubmatch(line)
@@ -79,19 +84,23 @@ func TestSupplyChain_ThirdPartyActionsPinnedToCommit(t *testing.T) {
 	}
 }
 
-// The Piper step bundles upstream binaries into the release. curl checks TLS, not content, so a changed
-// upstream file would ship unless the step compares each archive to a pinned sha256 before it unpacks
+// The Piper runtime bundles upstream binaries into the release. curl checks TLS, not content, so a changed
+// upstream file would ship unless the build compares each archive to a pinned sha256 before it unpacks
 // it. A tag bump with stale pins must fail the build, not ship unverified.
 func TestSupplyChain_PiperDownloadsPinnedBeforeExtraction(t *testing.T) {
-	var step []string
-	inStep := false
+	// Both release jobs that build the runtime must run the pinned script, not an inline copy of it.
+	runs := 0
 	for _, line := range codeLines(t, ".github/workflows/release.yml") {
-		if strings.Contains(line, "- name:") {
-			inStep = strings.Contains(line, "Build bundled Piper voice runtime")
+		if strings.Contains(line, "run: bash "+piperRuntimeScript) {
+			runs++
 		}
-		if !inStep {
-			continue
-		}
+	}
+	if runs < 2 {
+		t.Fatalf("release.yml runs %s in %d jobs, want the ubuntu build job and the darwin/arm64 job", piperRuntimeScript, runs)
+	}
+
+	var step []string
+	for _, line := range codeLines(t, piperRuntimeScript) {
 		// Join shell continuations so a curl and its -o target are on one line.
 		if n := len(step); n > 0 && strings.HasSuffix(strings.TrimSpace(step[n-1]), `\`) {
 			step[n-1] = strings.TrimSuffix(strings.TrimSpace(step[n-1]), `\`) + " " + strings.TrimSpace(line)
@@ -99,17 +108,15 @@ func TestSupplyChain_PiperDownloadsPinnedBeforeExtraction(t *testing.T) {
 		}
 		step = append(step, line)
 	}
-	if len(step) == 0 {
-		t.Fatal("release.yml has no Build bundled Piper voice runtime step")
-	}
 	body := strings.Join(step, "\n")
 
 	assets := []string{"piper-phonemize_macos_x64.tar.gz"}
 	for _, m := range regexp.MustCompile(`PIPER_ASSET="([^"$]+)"`).FindAllStringSubmatch(body, -1) {
 		assets = append(assets, m[1])
 	}
-	if len(assets) < 6 {
-		t.Fatalf("found %d Piper assets, want the 5 runtime archives and the phonemize archive: %v", len(assets), assets)
+	// darwin/arm64 downloads no upstream runtime: it is built from source (see below).
+	if len(assets) < 5 {
+		t.Fatalf("found %d Piper assets, want the 4 runtime archives and the phonemize archive: %v", len(assets), assets)
 	}
 	for _, name := range assets {
 		pin := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(name) + `\)\s+echo\s+"[0-9a-f]{64}"`)
@@ -169,5 +176,37 @@ func TestSupplyChain_ReleaseWriteTokenOnlyInReleaseJob(t *testing.T) {
 			where = "job " + job
 		}
 		t.Errorf("release.yml grants %q in %s", strings.TrimSpace(line), where)
+	}
+}
+
+// The darwin/arm64 Piper runtime is built from source because the upstream arm64 asset holds an
+// x86_64 binary. Each git source must be fetched by a full commit SHA (content-addressed), and the one
+// release archive (onnxruntime) must be compared to its pinned sha256 before it is unpacked.
+func TestSupplyChain_PiperSourceBuildPinned(t *testing.T) {
+	body := strings.Join(codeLines(t, piperSourceScript), "\n")
+
+	fetches := regexp.MustCompile(`(?m)^fetch_commit "\$\{([A-Z]+)_REPO\}" "\$\{([A-Z]+)_COMMIT\}"`).FindAllStringSubmatch(body, -1)
+	if len(fetches) < 5 {
+		t.Fatalf("found %d pinned source fetches, want espeak-ng, piper-phonemize, fmt, spdlog and piper", len(fetches))
+	}
+	for _, f := range fetches {
+		if f[1] != f[2] {
+			t.Errorf("fetch_commit pairs %s_REPO with %s_COMMIT", f[1], f[2])
+		}
+		pin := regexp.MustCompile(`(?m)^` + f[2] + `_COMMIT="[0-9a-f]{40}"`)
+		if !pin.MatchString(body) {
+			t.Errorf("%s_COMMIT is not a full commit SHA", f[2])
+		}
+	}
+	if !strings.Contains(body, `"$(git -C "${dir}" rev-parse HEAD)"`) {
+		t.Error("fetch_commit does not check the checked-out commit")
+	}
+
+	if !regexp.MustCompile(`(?m)^ORT_SHA256="[0-9a-f]{64}"`).MatchString(body) {
+		t.Error("onnxruntime has no pinned sha256")
+	}
+	verify, extract := strings.Index(body, `!= "${ORT_SHA256}"`), strings.Index(body, `tar xzf "${WORK}/ort.tgz"`)
+	if verify < 0 || extract < 0 || verify > extract {
+		t.Error("onnxruntime is unpacked before its sha256 is checked")
 	}
 }

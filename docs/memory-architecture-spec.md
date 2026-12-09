@@ -313,7 +313,10 @@ CREATE TABLE embeddings (
 CREATE INDEX idx_embeddings_source ON embeddings(source_table, source_id);
 ```
 - Stores f32 vectors as little-endian BLOBs.
-- Not read by memory retrieval. Hybrid search is FTS-only.
+- Read by the vector leg of memory search (C4, docs/decisions/2026-12-09-memory-search.md).
+  The leg searches a copy of these vectors in `memory-vectors.duckdb` (internal/db/vecstore) and
+  reads this table directly (`db.VectorSearch`) when the copy cannot open. This table stays the
+  source of truth.
 
 #### memory_scope (scope tags)
 ```sql

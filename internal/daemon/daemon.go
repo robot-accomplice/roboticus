@@ -52,19 +52,7 @@ type Daemon struct {
 	// agency-config-apply reuses the boot scan instead of re-walking the filesystem — which on a
 	// wedged vault path would otherwise abandon another goroutine on the un-cancelable open per
 	// reconfig. Bounds the documented residual to one in-flight scan per process/path.
-	vaultScan *vaultScanCache
-	// workspaceJudgeCache memoizes workspace-detritus verdicts ACROSS maintenance
-	// heartbeats so a stable file is LLM-classified at most once, not re-judged every
-	// ~60s cycle. Lazily initialized (workspaceVerdictCache); persists for the process.
-	workspaceJudgeCache   *workspaceJudgeVerdictCache
-	workspaceJudgeCacheMu sync.Mutex
-	// inFlightTurns counts user turns currently executing. Background LLM memory
-	// maintenance (consolidation/curation) must NOT run while a turn is in flight on a
-	// single-slot local host — it competes for the one inference slot and serializes
-	// behind the live turn, inflating latency (recorded: curation ran mid-turn, ~60s
-	// each on the serial slot). The DB quiescence gate was inert (sessions.updated_at is
-	// never bumped per turn), so this is the live, exact in-flight signal.
-	inFlightTurns   atomic.Int64
+	vaultScan       *vaultScanCache
 	embedderSidecar atomic.Pointer[proc.Supervisor]
 	chatSidecar     atomic.Pointer[proc.Supervisor]
 	// whisperSidecar supervises the bundled whisper.cpp speech-to-text process;

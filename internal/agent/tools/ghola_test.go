@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -67,52 +68,29 @@ func (errResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
 	return nil, errors.New("dns lookup failed")
 }
 
+// These pin the ghola 1.0.0 forms for CI, which has no ghola binary. ghola_contract_test.go runs
+// the real binary; the v0 forms these tests once pinned passed here and failed there.
 func TestGholaArgv_URLLast(t *testing.T) {
-	argv := gholaArgv("POST", map[string]string{"Content-Type": "application/json"}, `{"a":1}`, "https://api.example.com/x", 30000, "", false)
-	if len(argv) < 2 {
-		t.Fatalf("argv too short: %v", argv)
-	}
+	argv := gholaArgv("POST", map[string]string{"Content-Type": "application/json"}, true, "https://api.example.com/x", 30, "", false)
 	if got := argv[len(argv)-1]; got != "https://api.example.com/x" {
 		t.Fatalf("last arg = %q, want URL", got)
 	}
-	var sawL, sawTimeout bool
-	for i, a := range argv {
-		if a == "-L" {
-			sawL = true
+	for _, want := range []string{"--follow", "--timeout=30s", "--method=POST", "--header=Content-Type: application/json", "--data=@-"} {
+		if !slices.Contains(argv, want) {
+			t.Fatalf("argv lacks %q: %v", want, argv)
 		}
-		if a == "--timeout" && i+1 < len(argv) && argv[i+1] == "30000" {
-			sawTimeout = true
-		}
-	}
-	if !sawL {
-		t.Fatalf("expected -L in argv: %v", argv)
-	}
-	if !sawTimeout {
-		t.Fatalf("expected --timeout 30000 in argv: %v", argv)
 	}
 	for _, a := range argv {
-		if a == "--impersonate" {
-			t.Fatalf("API-style POST should not impersonate: %v", argv)
-		}
-		if a == "-i" {
-			t.Fatalf("API-style POST should not use -i: %v", argv)
+		if strings.HasPrefix(a, "--impersonate") || a == "--show-headers" {
+			t.Fatalf("API-style POST should not impersonate or show headers: %v", argv)
 		}
 	}
 }
 
 func TestGholaArgv_DocumentGETUsesDerivedBrowserProfile(t *testing.T) {
-	argv := gholaArgv("", nil, "", "https://example.com/", 5000, "chrome", true)
-	var sawImpersonate, sawI bool
-	for i := 0; i < len(argv)-1; i++ {
-		if argv[i] == "--impersonate" && argv[i+1] == "chrome" {
-			sawImpersonate = true
-		}
-		if argv[i] == "-i" {
-			sawI = true
-		}
-	}
-	if !sawImpersonate || !sawI {
-		t.Fatalf("expected --impersonate chrome and -i for document GET: %v", argv)
+	argv := gholaArgv("", nil, false, "https://example.com/", 5, "chrome", true)
+	if !slices.Contains(argv, "--impersonate=chrome") || !slices.Contains(argv, "--show-headers") {
+		t.Fatalf("expected --impersonate=chrome and --show-headers for document GET: %v", argv)
 	}
 }
 

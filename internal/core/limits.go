@@ -1,5 +1,7 @@
 package core
 
+import "fmt"
+
 // System-wide size and rate limits.
 const (
 	// MaxUserMessageBytes is the maximum size of a user message (100 KB).
@@ -37,6 +39,49 @@ const (
 	// call-count problem for the worse context problem. Sized for the facts a multi-step task needs
 	// up front (brief, profile, artifact locations), not for bulk retrieval.
 	DefaultMemoryRecallBatchMax = 8
+
+	// Memory retrieval defaults (memory.turn_budget_tokens and the keys after it). These are the values
+	// that were literals in the retrieval path before they became settings; an instance that sets
+	// nothing gets exactly this behaviour. Each key is 0 = auto (this value).
+	//
+	// DefaultMemoryTurnBudgetTokens is the memory a turn may retrieve. It is the largest recall lever
+	// measured (2026-12-09, 117 recall cases: 67 at 2,048 tokens, 73 at 4,096, 77 at 8,192), traded
+	// against prompt size on the serving model.
+	DefaultMemoryTurnBudgetTokens = 2048
+	// DefaultMemoryComplexBudgetFactor scales the budget for a question the task synthesis rates complex.
+	DefaultMemoryComplexBudgetFactor = 2.0
+	// DefaultMemoryLongConversationBudgetFactor scales the budget once a session is longer than
+	// DefaultMemoryLongConversationTurns, where the history already carries recent context.
+	DefaultMemoryLongConversationBudgetFactor = 0.5
+	DefaultMemoryLongConversationTurns        = 10
+	// DefaultMemoryCandidateLimit is how many rows one search leg or one tier query returns before
+	// fusion and ranking.
+	DefaultMemoryCandidateLimit = 20
+	// DefaultMemoryRRFK is the k of reciprocal rank fusion: higher flattens the weight of rank.
+	DefaultMemoryRRFK = 60.0
+	// DefaultMemoryEvidenceTokens is the expected size of one evidence item; the budget divided by it
+	// caps how many items the reranker keeps, and never fewer than DefaultMemoryEvidenceMinItems.
+	DefaultMemoryEvidenceTokens   = 50
+	DefaultMemoryEvidenceMinItems = 5
+	// DefaultMemoryWorkingScanRows is how many recent working-memory rows of a session are read.
+	DefaultMemoryWorkingScanRows = 60
+	// DefaultMemoryGraphScanRows is how many knowledge-graph facts are read before ranking.
+	DefaultMemoryGraphScanRows = 200
+	// DefaultMemoryAmbientHours and DefaultMemoryAmbientRows bound the recent episodic rows every turn
+	// gets as ambient context, whatever it asks.
+	DefaultMemoryAmbientHours = 2
+	DefaultMemoryAmbientRows  = 5
+	// DefaultMemoryProceduralStatRows is how many tool success counters the procedural tier reads;
+	// DefaultMemoryProceduralItemRows is how many learned skills and procedural outcomes it reads.
+	DefaultMemoryProceduralStatRows = 15
+	DefaultMemoryProceduralItemRows = 5
+	// DefaultMemorySkillMinSuccesses is how often a learned skill must have worked to be recalled.
+	DefaultMemorySkillMinSuccesses = 2
+	// DefaultMemoryCharsPerToken converts the memory token budgets to characters.
+	DefaultMemoryCharsPerToken = 4
+	// DefaultMemoryFilteredSearchRows is how many rows the search returns per leg when a tier then keeps
+	// only its own table (procedural, relationship).
+	DefaultMemoryFilteredSearchRows = 30
 
 	// Memory lifecycle defaults (memory.retention). These are the values that were hard-coded
 	// before they became configurable; an app that sets nothing gets exactly this behaviour.
@@ -113,4 +158,77 @@ func ResolveParallelToolWorkers(configured int) int {
 	default:
 		return configured
 	}
+}
+
+// DefaultTurnEnvelopes are the envelope sizes when config sets none. They are the sizes the turn
+// policy used as literals before they became settings.
+var DefaultTurnEnvelopes = TurnEnvelopesConfig{
+	Heavy:             TurnEnvelope{ContextBudget: 8192},
+	Standard:          TurnEnvelope{ContextBudget: 8192},
+	StandardEarly:     TurnEnvelope{ContextBudget: 4096},
+	EarlySessionTurns: DefaultEarlySessionTurns,
+	Widened:           TurnEnvelope{ContextBudget: 4096},
+	// A light turn gets fewer tools, but the embedder still ranks which ones: the word count of a turn
+	// must never decide which capabilities the model sees (2026-11-18: a short "message Zack" turn got
+	// no Slack send tool).
+	Conversational:    TurnEnvelope{ContextBudget: 1536, MaxTools: 6},
+	ContextSetting:    TurnEnvelope{ContextBudget: 1536},
+	Inspection:        TurnEnvelope{ContextBudget: 2048, MaxTools: 6},
+	Delegation:        TurnEnvelope{ContextBudget: 2048, MaxTools: 8},
+	AnalysisAuthoring: TurnEnvelope{ContextBudget: 2048, MaxTools: 8},
+	WebRead:           TurnEnvelope{ContextBudget: 2048, MaxTools: 6},
+	MemoryAction:      TurnEnvelope{ContextBudget: 2048, MaxTools: 8},
+	SourceCode:        TurnEnvelope{ContextBudget: 3072, MaxTools: 8},
+	Scheduling:        TurnEnvelope{ContextBudget: 2048, MaxTools: 4},
+	ArtifactWrite:     TurnEnvelope{ContextBudget: 2048, MaxTools: 6},
+	DirectExecution:   TurnEnvelope{ContextBudget: 2048, MaxTools: 6},
+}
+
+// DefaultEarlySessionTurns is how many turns of a session get the early standard envelope.
+const DefaultEarlySessionTurns = 3
+
+func (e TurnEnvelope) orDefault(def TurnEnvelope) TurnEnvelope {
+	return TurnEnvelope{ContextBudget: orDefault(e.ContextBudget, def.ContextBudget), MaxTools: orDefault(e.MaxTools, def.MaxTools)}
+}
+
+// Resolved returns the envelopes with every unset key at its default.
+func (c TurnEnvelopesConfig) Resolved() TurnEnvelopesConfig {
+	d := DefaultTurnEnvelopes
+	return TurnEnvelopesConfig{
+		Heavy:             c.Heavy.orDefault(d.Heavy),
+		Standard:          c.Standard.orDefault(d.Standard),
+		StandardEarly:     c.StandardEarly.orDefault(d.StandardEarly),
+		EarlySessionTurns: orDefault(c.EarlySessionTurns, d.EarlySessionTurns),
+		Widened:           c.Widened.orDefault(d.Widened),
+		Conversational:    c.Conversational.orDefault(d.Conversational),
+		ContextSetting:    c.ContextSetting.orDefault(d.ContextSetting),
+		Inspection:        c.Inspection.orDefault(d.Inspection),
+		Delegation:        c.Delegation.orDefault(d.Delegation),
+		AnalysisAuthoring: c.AnalysisAuthoring.orDefault(d.AnalysisAuthoring),
+		WebRead:           c.WebRead.orDefault(d.WebRead),
+		MemoryAction:      c.MemoryAction.orDefault(d.MemoryAction),
+		SourceCode:        c.SourceCode.orDefault(d.SourceCode),
+		Scheduling:        c.Scheduling.orDefault(d.Scheduling),
+		ArtifactWrite:     c.ArtifactWrite.orDefault(d.ArtifactWrite),
+		DirectExecution:   c.DirectExecution.orDefault(d.DirectExecution),
+	}
+}
+
+func (c *Config) validateTurnEnvelopes() error {
+	t := c.TurnEnvelopes
+	if t.EarlySessionTurns < 0 {
+		return fmt.Errorf("%w: turn_envelopes.early_session_turns must not be negative", ErrConfig)
+	}
+	for name, e := range map[string]TurnEnvelope{
+		"heavy": t.Heavy, "standard": t.Standard, "standard_early": t.StandardEarly, "widened": t.Widened,
+		"conversational": t.Conversational, "context_setting": t.ContextSetting, "inspection": t.Inspection,
+		"delegation": t.Delegation, "analysis_authoring": t.AnalysisAuthoring, "web_read": t.WebRead,
+		"memory_action": t.MemoryAction, "source_code": t.SourceCode, "scheduling": t.Scheduling,
+		"artifact_write": t.ArtifactWrite, "direct_execution": t.DirectExecution,
+	} {
+		if e.ContextBudget < 0 || e.MaxTools < 0 {
+			return fmt.Errorf("%w: turn_envelopes.%s must not be negative", ErrConfig, name)
+		}
+	}
+	return nil
 }

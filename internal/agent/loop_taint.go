@@ -185,6 +185,10 @@ func (l *Loop) enforceTurnTaint(ctx context.Context, session *Session, tc llm.To
 	if len(untrusted) == 0 {
 		return false
 	}
+	// A draft reaches nobody until the operator reviews it, so outside text may shape it.
+	if agenttools.StaysWithOperator(execToolName) {
+		return false
+	}
 	if agenttools.ActsOutward(execToolName) {
 		flag, found := findUntrustedArgument(execArgs, untrusted, operatorLower)
 		if !found {

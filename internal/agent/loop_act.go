@@ -32,15 +32,21 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 	}()
 
-	for _, tc := range pending {
-		// Check loop detection.
-		if l.detectLoop(tc.Function.Name, tc.Function.Arguments) {
-			l.terminate("loop detected: repeated tool calls")
-			return ActionFinish, nil
+	// Identical calls in one batch are one request (the parallel batch merges them), so the repeat
+	// detector sees each distinct call once per batch. Counting every copy ended turn cf9d12b2
+	// (2026-12-08) on a single batch of three list_mail_folders {} calls, before the model answered.
+	inBatch := make(map[string]bool, len(pending))
+	for i, tc := range pending {
+		key := tc.Function.Name + ":" + tc.Function.Arguments
+		if !inBatch[key] {
+			inBatch[key] = true
+			if l.detectLoop(tc.Function.Name, tc.Function.Arguments) {
+				l.terminate("loop detected: repeated tool calls")
+				return ActionFinish, nil
+			}
 		}
 		if l.shouldTerminateReadOnlyExploration(session, tc) {
-			l.terminateReadOnlyExploration(ctx, session, tc)
-			return ActionFinish, nil
+			return l.stopReadOnlyExploration(ctx, session, pending[i:]), nil
 		}
 
 		// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
@@ -147,12 +153,12 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		l.finishToolCall(ctx, session, call)
 	}
 
-	// A denial that judged the sender or the tool cannot pass on retry, so the model is not asked
-	// again (KOP-394). The whole batch ran first, so every tool call has its result; finalizeContent
-	// then states the denial from the recorded decision.
+	// A denial that judged the sender or the tool cannot pass on retry, so the model gets no tools
+	// again (KOP-394). It still writes the reply: reflect calls it once without tools and names the
+	// refusal (buildReflectRequest). Ending here put the framework's sentence in place of the answer
+	// and dropped the turn's evidence (35B bars turn 4dbd668a, 2026-12-07).
 	if l.policyStoppedThisTurn() {
-		l.terminate("policy denial ended the tool path")
-		return ActionFinish, nil
+		return ActionReflect, nil
 	}
 	return ActionObserve, nil
 }

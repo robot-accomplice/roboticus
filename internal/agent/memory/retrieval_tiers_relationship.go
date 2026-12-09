@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"kopos/internal/db"
 	"strings"
 )
 
@@ -77,15 +76,15 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
 			 FROM relationship_memory
 			 WHERE (entity_name LIKE ? OR interaction_summary LIKE ?)`+scopeSQL+`
-			 ORDER BY interaction_count DESC, trust_score DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`,
-			append([]any{like, like}, scopeArgs...)...)
+			 ORDER BY interaction_count DESC, trust_score DESC, COALESCE(updated_at, created_at) DESC LIMIT ?`,
+			withLimit(append([]any{like, like}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
 	} else {
 		rows, err = mr.store.QueryContext(ctx,
 			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
 			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
 			 FROM relationship_memory
 			 WHERE 1=1`+scopeSQL+`
-			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`, scopeArgs...)
+			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 	}
 	if err != nil {
 		if isHybridMode && isSearch {
@@ -107,7 +106,7 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
 			 FROM relationship_memory
 			 WHERE 1=1`+scopeSQL+`
-			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`, scopeArgs...)
+			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 		if err != nil {
 			if isHybridMode && isSearch {
 				annotateRetrievalPath(ctx, RetrievalTierRelationship, RetrievalPathEmpty)
@@ -138,7 +137,7 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, mo
 	if weight <= 0 {
 		weight = AdaptiveHybridWeight(mr.estimateCorpusSize(ctx))
 	}
-	results := db.HybridSearchScoped(ctx, mr.store, query, 30, weight, ScopeFiltersFrom(ctx))
+	results := mr.hybridSearch(ctx, query, mr.config.Settings.FilteredSearchRows, weight)
 	hybridEmitted := 0
 	var hybridFTS int
 	for _, hr := range results {

@@ -43,6 +43,10 @@ func TestBuildRequest_PromptsWithinOneTurnAreAppendOnly(t *testing.T) {
 	cb := NewContextBuilder(cfg)
 	cb.SetSystemPrompt("stable system framework prose")
 	cb.SetDynamicGroundingTail("## Runtime Context\n- Local time: 2026-11-25T10:00:00Z\n## Selected Tools\n- web_search\n")
+	// A think call of a ReAct turn offers its tools, so the client sends the tool history natively.
+	// Without tools the client flattens the history into merged transcript lines, a different wire
+	// shape from the one a tool-calling turn sends.
+	cb.SetTools([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "web_search", Description: "search", Parameters: []byte(`{"type":"object","properties":{"q":{"type":"string"}}}`)}}})
 
 	capture := &wireCapture{}
 	client, err := llm.NewClientWithHTTP(&llm.Provider{Name: "local", URL: "http://local.test", Format: llm.FormatOpenAI, IsLocal: true}, capture)
@@ -82,6 +86,11 @@ func TestBuildRequest_PromptsWithinOneTurnAreAppendOnly(t *testing.T) {
 		if err := json.Unmarshal(body, &wire); err != nil {
 			t.Fatalf("call %d: %v", call+1, err)
 		}
+		// The previous call's trailing brief is the one message a call may replace: the brief sits at
+		// the tail because it changes within a turn (TestBuildRequest_ChangingBriefRewritesOnlyTheTail).
+		if n := len(prev); n > 0 && strings.Contains(string(prev[n-1]), brief[0]) {
+			prev = prev[:n-1]
+		}
 		for i := range prev {
 			if i >= len(wire.Messages) || !bytes.Equal(prev[i], wire.Messages[i]) {
 				got := "<missing>"
@@ -111,9 +120,43 @@ func TestBuildRequest_PromptsWithinOneTurnAreAppendOnly(t *testing.T) {
 	}
 }
 
+// The loop's continuation brief changes from call to call by design: it alternates between the
+// web-read and the generic instruction, and it carries each new open issue. Anchored after the first
+// exchange, each change rewrote the turn from there on. Recorded on the 35B bars task (2026-12-07,
+// turn ac9f7a5a): 8 of 18 calls rewrote message 9, a "REMAINING WORK" brief, and the eight tasks
+// spent 837 s re-reading 174k tokens. The brief belongs at the tail, where a change costs only the
+// brief and where "the tool results above" is true. The turn's own messages must never move.
+func TestBuildRequest_ChangingBriefRewritesOnlyTheTail(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 100000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("stable system framework prose")
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("find bars near the hotel")
+
+	var prev []llm.Message
+	for i, brief := range []string{"REMAINING WORK web", "OPEN ISSUES x\nREMAINING WORK generic", "REMAINING WORK web", "REMAINING WORK generic"} {
+		id := string(rune('a' + i))
+		sess.AddAssistantMessage("", []llm.ToolCall{{ID: id, Type: "function", Function: llm.ToolCallFunc{Name: "http_fetch", Arguments: `{}`}}})
+		sess.AddToolResult(id, "http_fetch", "page "+id, false)
+		msgs := cb.BuildRequestWithTrailingSystemOverlay(sess, []string{brief}).Messages
+
+		if last := msgs[len(msgs)-1]; last.Content != brief {
+			t.Fatalf("call %d: the brief must be the last message; last is %s %.60q", i+1, last.Role, last.Content)
+		}
+		if prev != nil {
+			kept := prev[:len(prev)-1] // everything but the previous call's brief
+			if at := promptDivergence(kept, msgs); at >= 0 {
+				t.Fatalf("call %d rewrote message %d (%s %.60q); only the trailing brief may change", i+1, at, prev[at].ContextKind, prev[at].Content)
+			}
+		}
+		prev = msgs
+	}
+}
+
 // Inside a ReAct turn the output-contract note stays the LAST message, the position the replay
-// measured (web_chat_stream_liveness 3/10 -> 10/10), while the other overlay notes stay anchored
-// after the first exchange so the calls of the turn share their prefix.
+// measured (web_chat_stream_liveness 3/10 -> 10/10). The continuation brief goes right before it:
+// it changes within the turn, so it belongs at the tail too.
 func TestBuildRequest_OutputContractNoteStaysLastInsideReActTurn(t *testing.T) {
 	cfg := DefaultContextConfig()
 	cfg.MaxTokens = 100000
@@ -143,7 +186,7 @@ func TestBuildRequest_OutputContractNoteStaysLastInsideReActTurn(t *testing.T) {
 			}
 		}
 	}
-	if briefAt < 0 || secondCallAt < 0 || briefAt > secondCallAt {
-		t.Fatalf("the brief (idx %d) must stay anchored before the second exchange (idx %d)", briefAt, secondCallAt)
+	if briefAt != len(msgs)-2 || secondCallAt < 0 || briefAt < secondCallAt {
+		t.Fatalf("the brief (idx %d of %d) must come after the turn's exchanges (second call idx %d) and right before the contract note", briefAt, len(msgs), secondCallAt)
 	}
 }

@@ -47,6 +47,8 @@ type Service struct {
 	// unknown. It is the MEASURED window for every route served by that host, and the dispatch
 	// guard refuses an oversized request against it (see guardContextCapacity).
 	bundledChatCtxSize int
+	// servedWindows caches the context window each LOCAL provider's server reports (served_context_window.go).
+	servedWindows servedWindowCache
 	// Daily inference spend ceiling. 0 = unset/auto, i.e. no ceiling. spend memoizes
 	// today's total; spendAuth is nil on an unattended run, which enforces immediately.
 	dailyInferenceBudget float64

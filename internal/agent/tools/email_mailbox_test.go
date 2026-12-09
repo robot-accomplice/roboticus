@@ -143,3 +143,31 @@ func TestMailboxToolRiskAndSemantics(t *testing.T) {
 		}
 	}
 }
+
+// Every line list_mail_folders prints must name a folder the mail service can open, because the
+// agent copies the line as the folder argument (turn 6058e2da: `Drafts (\Drafts)` refused by IMAP).
+// This ties the printed form to mail.FolderName, so a change to either one breaks here.
+func TestListedFolderLinesResolveToTheirNames(t *testing.T) {
+	folders := []mail.MailFolder{
+		{Name: "INBOX"}, {Name: "Drafts", SpecialUse: `\Drafts`}, {Name: "Sent", SpecialUse: `\Sent`},
+		{Name: "All Mail", SpecialUse: `\All`}, {Name: "Labels/Review Later"},
+	}
+	res, err := (&ListMailFoldersTool{Mailbox: &fakeMailbox{folders: folders}}).Execute(context.Background(), "", nil)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	var printed []string
+	for _, line := range strings.Split(res.Output, "\n") {
+		if rest, ok := strings.CutPrefix(line, "- "); ok {
+			printed = append(printed, rest)
+		}
+	}
+	if len(printed) != len(folders) {
+		t.Fatalf("printed %d folder lines, want %d:\n%s", len(printed), len(folders), res.Output)
+	}
+	for i, line := range printed {
+		if got := mail.FolderName(line); got != folders[i].Name {
+			t.Errorf("printed %q resolves to %q, want %q", line, got, folders[i].Name)
+		}
+	}
+}

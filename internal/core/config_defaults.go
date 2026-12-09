@@ -468,3 +468,9 @@ func defaultToolSearchConfig() ToolSearchConfig {
 		},
 	}
 }
+
+// DefaultContextBudgetTiers are the default token budgets of the context tiers L0 to L3.
+func DefaultContextBudgetTiers() [4]int {
+	d := defaultContextBudgetConfig()
+	return [4]int{d.L0, d.L1, d.L2, d.L3}
+}

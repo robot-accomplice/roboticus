@@ -21,6 +21,9 @@ func TestDynamicGroundingTail_KeepsSystemPromptByteStable(t *testing.T) {
 		cb.SetSystemPrompt(stableSystem)
 		cb.SetToolCatalog(catalog)
 		cb.SetDynamicGroundingTail(tail)
+		// Each call is one independent build; the prompt ledger (which extends a session's previous
+		// request) is tested in context_prefix_ledger_test.go.
+		forgetPromptLedger("dyn-ground-sess")
 		sess := NewSession("dyn-ground-sess", "agent-1", "TestBot")
 		sess.AddUserMessage("what time is it?")
 		return cb.BuildRequest(sess)

@@ -229,3 +229,33 @@ func sidecarProblem(configKey, detail string) BackendProblem {
 		Detail:    detail + "; " + WhisperSidecarNoFallbackNote,
 	}
 }
+
+// openAIKeyProvider is the provider name whose keystore entry authenticates the OpenAI backend.
+const openAIKeyProvider = "openai"
+
+// openAIRoles reports which speech roles this config sends to the OpenAI backend. An enabled
+// whisper sidecar owns speech-to-text whatever stt_backend says (see configureTranscriber).
+func (c Config) openAIRoles() (stt, tts bool) {
+	stt = !c.WhisperSidecarEnable && NormalizeBackend(c.STTBackend) == BackendOpenAI
+	tts = NormalizeBackend(c.TTSBackend) == BackendOpenAI
+	return stt, tts
+}
+
+// CloudKeyProblems reports each speech role sent to the OpenAI backend with no key. Whether the
+// keystore holds a key is a local fact, so it is answered here; whether the service accepts it is
+// a network question and is not asked.
+func CloudKeyProblems(cfg Config) []BackendProblem {
+	if !cfg.Enabled || cfg.APIKey != "" {
+		return nil
+	}
+	stt, tts := cfg.openAIRoles()
+	detail := fmt.Sprintf("no %s_api_key in the keystore, so every request fails with HTTP 401", openAIKeyProvider)
+	var out []BackendProblem
+	if stt {
+		out = append(out, BackendProblem{Backend: BackendOpenAI, Role: roleSTT, ConfigKey: "voice.stt_backend", Detail: detail})
+	}
+	if tts {
+		out = append(out, BackendProblem{Backend: BackendOpenAI, Role: roleTTS, ConfigKey: "voice.tts_backend", Detail: detail})
+	}
+	return out
+}

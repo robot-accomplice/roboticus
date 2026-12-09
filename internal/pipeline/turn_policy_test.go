@@ -1,10 +1,7 @@
 package pipeline
 
 import (
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/retrypolicy"
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/turnpolicy"
 	"testing"
@@ -101,22 +98,5 @@ func TestWidenedSurfaceExcludesAuthorityMutation(t *testing.T) {
 	}
 	if got["ingest_policy"] {
 		t.Error("widen must NOT admit an authority-mutating tool (ingest_policy)")
-	}
-}
-
-func TestRequestedActionClasses_SchedulingComesFromPolicyEvidence(t *testing.T) {
-	// KOP-428: the fallback no longer reads scheduler keywords from the prompt. The turn
-	// policy records OperationScheduling in RequiredActionEvidence when it routes a
-	// scheduling turn; with no evidence, a cron-worded prompt names no scheduling class.
-	ctx := &guards.GuardContext{UserPrompt: "list the cron jobs and remove the quiet ticker"}
-	for _, c := range retrypolicy.RequestedActionClasses(ctx) {
-		if c == agenttools.OperationScheduling {
-			t.Fatalf("scheduling class must come from policy evidence, not prompt keywords")
-		}
-	}
-	ctx.RequiredActionEvidence = []string{string(agenttools.OperationScheduling)}
-	got := retrypolicy.RequestedActionClasses(ctx)
-	if len(got) != 1 || got[0] != agenttools.OperationScheduling {
-		t.Fatalf("policy evidence must carry the scheduling class; got %v", got)
 	}
 }

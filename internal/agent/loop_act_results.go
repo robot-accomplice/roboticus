@@ -138,6 +138,23 @@ func (l *Loop) scanToolOutputForInjection(ctx context.Context, session *Session,
 // therefore invalidates ref-based replay identity (see resetBrowserReplayTracking).
 const browserReadPageToolName = "browser_read_page"
 
+// bashToolName is the bash tool. Its replay fingerprint is "bash:" plus the argument shape.
+const bashToolName = "bash"
+
+// resetOtherBashReplayTracking drops in-turn replay-success entries for every bash command but
+// keep. A bash command reads state that other commands change: `cat f` after `cmd > f` reads a new
+// file, so the earlier `cat f` success must not block it (turn 5eb5278d blocked it twice). An
+// immediate repeat, with no other command between, keeps its entry and stays blocked.
+func (l *Loop) resetOtherBashReplayTracking(keep string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k := range l.successfulCalls {
+		if k != keep && strings.HasPrefix(k, bashToolName+":") {
+			delete(l.successfulCalls, k)
+		}
+	}
+}
+
 // resetBrowserReplayTracking drops in-turn replay-success entries for browser actuation tools (their
 // fingerprint keys are "browser_<tool>:..."). It runs after every page read because refs (eN) are
 // re-assigned per read, so a prior "browser_click:{\"ref\":\"e5\"}" success no longer denotes the same
@@ -158,14 +175,19 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	// Bound first: a successful result is the one that is large, and the error path alone bounded it.
 	modelOutput := l.noticeUnchangedResult(ctx, execToolName,
 		l.boundToolResultForContext(ctx, session, execToolName, result.Output, false))
+	// A tool that reports its own failure ran without a Go error, but its output is no evidence. It
+	// must reach the session as a failed call, because the fallback, the elision note and the denial
+	// summary read ToolFailed. ghola's usage text became a reply this way (turn 58dbe809, 2026-12-05).
+	// Partial and unconfirmed calls may have taken effect, so they stay unmarked.
+	reportedFailure := result.Outcome == agenttools.OutcomeFailed
 
 	if len(result.ContentParts) > 0 {
 		// A tool that produced perceivable media (e.g. camera_capture) carries it into
 		// the model's context as canonical content parts, the same representation a
 		// user-sent image has, instead of a text reference the model cannot see.
-		session.AddToolResultWithContentParts(tc.ID, execToolName, modelOutput, result.Metadata, result.ContentParts, false)
+		session.AddToolResultWithContentParts(tc.ID, execToolName, modelOutput, result.Metadata, result.ContentParts, reportedFailure)
 	} else {
-		session.AddToolResultWithMetadata(tc.ID, execToolName, modelOutput, result.Metadata, false)
+		session.AddToolResultWithMetadata(tc.ID, execToolName, modelOutput, result.Metadata, reportedFailure)
 	}
 	if agenttools.TaintsTurn(execToolName) || result.OutsideAuthor {
 		session.MarkOutsideAuthor(tc.ID)
@@ -182,6 +204,9 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 		l.mu.Lock()
 		l.successfulCalls[key]++
 		l.mu.Unlock()
+		if execToolName == bashToolName {
+			l.resetOtherBashReplayTracking(key)
+		}
 	}
 	// A page read re-assigns element refs (eN now denotes a different element), so any prior
 	// browser-action replay-success keyed on a ref is stale: a later click/type on the same ref number

@@ -90,6 +90,8 @@ func (cb *ContextBuilder) renderChunk(chunk conversationChunk, idx, latestUserCh
 			// failure" for every tool result on the request.
 			ToolFailed: m.ToolFailed,
 			ToolStatus: m.ToolStatus,
+			// The prompt ledger tells session messages from builder additions by this position.
+			SessionSeq: m.SessionSeq,
 		})
 		tokens += cb.estimateTokens(content)
 	}

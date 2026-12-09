@@ -96,6 +96,19 @@ type Client struct {
 	defaultTimeout time.Duration
 	apiKey         string
 	paymentHandler PaymentHandler
+	// images is what this process observed about the route reading images: a /props answer, or an
+	// "image input is not supported" rejection (llama-server without --mmproj).
+	images imageCapability
+}
+
+// rejectsImages reports whether this route cannot read image parts: by config, or because it
+// already rejected one at runtime.
+func (c *Client) rejectsImages() bool {
+	if c.provider.Behavior.RejectImageContent {
+		return true
+	}
+	known, reads, _ := c.images.state()
+	return known && !reads
 }
 
 // NewClient creates a Client for the given provider, resolving the API key at construction time.
@@ -227,7 +240,7 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 }
 
 func (c *Client) validateContentCapabilities(req *Request) error {
-	if c == nil || c.provider == nil || !c.provider.Behavior.RejectImageContent {
+	if c == nil || c.provider == nil || !c.rejectsImages() {
 		return nil
 	}
 	for _, msg := range req.Messages {
@@ -282,6 +295,7 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 	if err != nil {
 		return nil, nil, core.WrapError(core.ErrNetwork, "request failed", err)
 	}
+	c.recordWirePrefix(ctx, requestURL, prepared.body)
 	defer func() { _ = resp.Body.Close() }()
 
 	// x402 micropayment: if an x402-opted-in provider returns 402 and we have a
@@ -398,6 +412,7 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 			errs <- core.WrapError(core.ErrNetwork, "stream request failed", err)
 			return
 		}
+		c.recordWirePrefix(callCtx, requestURL, prepared.body)
 		defer func() { _ = resp.Body.Close() }()
 
 		// Same x402 gate as the non-streaming path: only an x402-opted-in provider's

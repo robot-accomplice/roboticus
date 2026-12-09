@@ -27,15 +27,6 @@ func TestShouldBlockRedundantSourceReadForArtifactWrite(t *testing.T) {
 	}
 }
 
-func TestSynthesizeFromToolResultsSkipsStatusOnlyWebEvidence(t *testing.T) {
-	sess := NewSession("sess-status-only-web", "agent-1", "TestBot")
-	sess.AddToolResult("source-1", "http_fetch", "Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.", false)
-
-	if got := (&Loop{}).synthesizeFromToolResults(sess); got != "" {
-		t.Fatalf("status-only web observation must not become fallback user content: %q", got)
-	}
-}
-
 func TestShouldBlockArtifactWriteBeforeSourceRead(t *testing.T) {
 	sess := NewSession("sess-source-before-write", "agent-1", "TestBot")
 	sess.SetExpectedSourceURLs([]string{"https://example.com"})

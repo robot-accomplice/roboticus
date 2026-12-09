@@ -94,57 +94,6 @@ func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t
 	}
 }
 
-type webEvidenceRetryGuard struct{}
-
-// Deliberately not a production guard name. The contract under test is the
-// web-read evidence projection, which fires because the name is NOT on the
-// hard-safety list and the retry is therefore suppressed after tool progress.
-// Naming it after a surviving guard would flip that and test nothing.
-func (g *webEvidenceRetryGuard) Name() string { return "web_evidence_projection_test" }
-func (g *webEvidenceRetryGuard) Check(content string) guards.GuardResult {
-	// The recovered answer is grounded in the fetched source (it cites the URL),
-	// without internal "Source evidence" scaffolding.
-	if strings.Contains(content, "example.com") {
-		return guards.GuardResult{Passed: true, Content: content}
-	}
-	return guards.GuardResult{Passed: false, Retry: true, Reason: "successful web evidence was not used in final answer"}
-}
-
-func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
-	executor := &countingExecutor{results: []string{"I cannot browse from here."}}
-	chain := guards.NewGuardChain(&webEvidenceRetryGuard{})
-	sess := NewSession("s", "a", "n")
-	sess.AddUserMessage("Use any browser or web tool to open https://example.com and tell me whether this runtime can browse the page.")
-	sess.AddToolResult("call-1", "http_fetch", "Source URL: https://example.com\nHTTP 200 200 OK\n<title>Example Domain</title>", false)
-
-	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *guards.GuardContext {
-		ctx := (&Pipeline{}).buildGuardContext(sess)
-		ctx.RequiredActionEvidence = []string{string(agenttools.OperationWebRead)}
-		ctx.SelectedToolNames = []string{"http_fetch"}
-		return ctx
-	}, retrypolicy.DecideGuardRetryAfterProgress, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.GuardRetried {
-		t.Fatal("GuardRetried = true, want false")
-	}
-	if executor.calls != 1 {
-		t.Fatalf("executor calls = %d, want 1", executor.calls)
-	}
-	for _, want := range []string{"https://example.com", "Example Domain"} {
-		if !strings.Contains(result.Content, want) {
-			t.Fatalf("projected content %q missing %q", result.Content, want)
-		}
-	}
-	if strings.Contains(result.Content, "Source evidence") {
-		t.Fatalf("projected content must not ship internal Source-evidence scaffolding: %q", result.Content)
-	}
-	if result.FinalGuardResult.RetryRequested {
-		t.Fatalf("final guard result still requested retry: %+v", result.FinalGuardResult)
-	}
-}
-
 type captureRetryInstructionExecutor struct {
 	calls      int
 	lastSystem string

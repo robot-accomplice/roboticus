@@ -80,9 +80,11 @@ func (m *ConnectionManager) Connect(ctx context.Context, cfg McpServerConfig) er
 		return fmt.Errorf("mcp: connect %s: %w", cfg.Name, err)
 	}
 
+	hidden := conn.applyAllowlist(cfg.ToolAllowlist)
 	log.Info().
 		Str("server", cfg.Name).
 		Int("tools", len(conn.Tools)).
+		Int("hidden_by_allowlist", hidden).
 		Str("server_name", conn.ServerName).
 		Msg("MCP server connected")
 

@@ -28,6 +28,9 @@ func TestBreakerActionForError(t *testing.T) {
 		{"contract_tool_unsupported", errors.New(`provider ollama returned 400: invalid template: tools are not supported by this model`), breakerSkipFrameworkError},
 		{"contract_bad_cron_schema", errors.New(`provider openrouter returned 400: Invalid schema for function 'cron': function.parameters`), breakerSkipFrameworkError},
 		{"contract_context_length", errors.New(`provider deepseek returned 400: maximum context length is 65536 tokens`), breakerSkipFrameworkError},
+		// llama-server started without --mmproj answers 500 to an image part (live instance, 2026-12-07). The
+		// request is what the route cannot take; the server is healthy.
+		{"contract_image_unsupported", errors.New(`provider llama-cpp returned 500: {"error":{"code":500,"message":"image input is not supported - hint: if this is unexpected, you may need to provide the mmproj","type":"server_error"}}`), breakerSkipFrameworkError},
 		{"provider_503", errors.New("provider x returned 503: server error"), breakerRecordFailure},
 		{"provider_timeout", errors.New("context deadline exceeded awaiting headers"), breakerRecordFailure},
 		{"unauthorized", core.WrapError(core.ErrUnauthorized, "provider y", errors.New("invalid api key")), breakerRecordFailure},

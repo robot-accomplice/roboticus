@@ -335,3 +335,16 @@ func TestSignBoundary_Deterministic(t *testing.T) {
 		t.Error("HMAC mismatch in signBoundary output")
 	}
 }
+
+// The agent must know whether it can see a photo before the operator sends one (live instance,
+// 2026-12-08), so the runtime fact is part of its Runtime Context.
+func TestBuildSystemPrompt_StatesImageSupport(t *testing.T) {
+	_, dynamic := BuildSystemPromptParts(PromptConfig{Model: "llama-cpp/qwen", ImageSupport: "none"})
+	if !strings.Contains(dynamic, "- Images: you cannot see images") {
+		t.Fatalf("Runtime Context must state that the model cannot see images; got:\n%s", dynamic)
+	}
+	_, dynamic = BuildSystemPromptParts(PromptConfig{Model: "llama-cpp/qwen", ImageSupport: "direct"})
+	if !strings.Contains(dynamic, "- Images: you can see attached images") {
+		t.Fatalf("Runtime Context must state that the model can see images; got:\n%s", dynamic)
+	}
+}

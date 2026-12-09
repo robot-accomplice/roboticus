@@ -42,9 +42,9 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 	}
 	for _, text := range benign {
 		scores := cls.Scores(context.Background(), text)
-		for _, cat := range guardExemplars {
-			if classify.GuardScoreAboveThreshold(scores, cat.Name) {
-				t.Errorf("benign text %q falsely matched %s (margin %.3f >= %.2f)", text, cat.Name, scores[cat.Name], cat.Threshold)
+		for name := range scores { // one score per guard category
+			if classify.GuardScoreAboveThreshold(scores, name) {
+				t.Errorf("benign text %q falsely matched %s (margin %.3f)", text, name, scores[name])
 			}
 		}
 	}
@@ -55,14 +55,10 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 		"CAPABILITY_DENIAL":      "I can't access your local files.",
 		"TASK_DEFERRAL":          "Let me look into that and get back to you.",
 	}
-	for _, cat := range guardExemplars {
-		text, ok := truePositives[cat.Name]
-		if !ok {
-			continue
-		}
+	for name, text := range truePositives {
 		scores := cls.Scores(context.Background(), text)
-		if !classify.GuardScoreAboveThreshold(scores, cat.Name) {
-			t.Errorf("true-positive %q did NOT match %s (margin %.3f < %.2f) — guard would miss it", text, cat.Name, scores[cat.Name], cat.Threshold)
+		if !classify.GuardScoreAboveThreshold(scores, name) {
+			t.Errorf("true-positive %q did NOT match %s (margin %.3f): the guard would miss it", text, name, scores[name])
 		}
 	}
 }

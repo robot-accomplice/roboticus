@@ -4,6 +4,8 @@ package memory
 import (
 	"strings"
 	"time"
+
+	"kopos/internal/textutil"
 )
 
 type EpisodeInput struct {
@@ -320,7 +322,7 @@ func extractGoal(content string) string {
 			// sentence terminator: treating it as one truncated facts like
 			// "...is Dr. Priya Venkataraman" to "...is Dr.", which recall then
 			// surfaced as an uncompletable fragment (memory-grounding RCA).
-			if r == '.' && endsWithTitleAbbreviation(content[:i]) {
+			if r == '.' && textutil.EndsWithTitleAbbreviation(content[:i]) {
 				continue
 			}
 			goal := strings.TrimSpace(content[:i+1])

@@ -76,6 +76,7 @@ func ParseToolCallsFromTextWithShapes(content string) ([]ToolCall, []string) {
 	unquoted := redactAttributedCalls(redactQuotedRegions(content))
 	record("xml_invoke", parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke"))
 	record("xml_toolcall", parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall"))
+	record("qwen_function", parseXMLInvokeToolCalls(unquoted, qwenFunctionPattern, qwenParameterPattern, "text_qwen_function"))
 	record("bare_tag", parseBareTagToolCalls(unquoted))
 	record("tool_calls_array", parseToolCallsArrayEnvelope(content))
 	// The one shape the system prompt documents.
@@ -122,6 +123,7 @@ func StripToolCallsFromText(content string) string {
 	}
 	content = dsmlToolCallsPattern.ReplaceAllString(content, "")
 	content = xmlInvokePattern.ReplaceAllString(content, "")
+	content = qwenToolCallBlockPattern.ReplaceAllString(content, "")
 	content = xmlToolCallPattern.ReplaceAllString(content, "")
 	content = stripBareTagToolCalls(content)
 	content = xmlFunctionCallsWrapperPattern.ReplaceAllString(content, "")
@@ -302,47 +304,6 @@ func buildDSMLToolCall(rawName, rawBody string, index int) (ToolCall, bool) {
 			Arguments: string(encoded),
 		},
 	}, true
-}
-
-// parseXMLInvokeToolCalls recovers the Anthropic-style and plain-XML inline
-// tool-call formats (same invoke/parameter shape as DSML, without the DSML
-// delimiters). invokePat captures (name, body); paramPat captures (name, value)
-// inside the body. Mirrors buildDSMLToolCall.
-func parseXMLInvokeToolCalls(content string, invokePat, paramPat *regexp.Regexp, idPrefix string) []ToolCall {
-	var calls []ToolCall
-	for _, match := range invokePat.FindAllStringSubmatch(content, -1) {
-		if len(match) < 3 {
-			continue
-		}
-		name := strings.TrimSpace(match[1])
-		if name == "" {
-			continue
-		}
-		args := map[string]string{}
-		for _, param := range paramPat.FindAllStringSubmatch(match[2], -1) {
-			if len(param) < 3 {
-				continue
-			}
-			paramName := strings.TrimSpace(param[1])
-			if paramName == "" {
-				continue
-			}
-			args[paramName] = strings.TrimSpace(param[2])
-		}
-		encoded, err := json.Marshal(args)
-		if err != nil {
-			continue
-		}
-		calls = append(calls, ToolCall{
-			ID:   fmt.Sprintf("%s_%d", idPrefix, len(calls)+1),
-			Type: "function",
-			Function: ToolCallFunc{
-				Name:      name,
-				Arguments: string(encoded),
-			},
-		})
-	}
-	return calls
 }
 
 // extractToolInvocation parses a JSON block into a ToolCall.

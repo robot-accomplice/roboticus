@@ -95,7 +95,7 @@ func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *core.Keystore) mem
 }
 
 // maintenanceScratchpadDistiller returns the distiller for the daemon's maintenance pass, or nil to
-// leave the domain detection-only. Mirrors maintenanceWorkspaceJudge, including its route-health
+// leave the domain detection-only. It has a route-health
 // skip: distilling a backlog against a model that is still loading is the worst-case contention on
 // the single serial slot.
 func (d *Daemon) maintenanceScratchpadDistiller() memory.ScratchpadDistiller {

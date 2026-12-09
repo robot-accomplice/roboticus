@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"kopos/internal/core"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *test
 
 	synthesis := tasksynth.SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
 	policyContent := EffectiveTurnPolicyContent(expanded, sess)
-	got := turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, perception.BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
+	got := turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, perception.BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
 
 	if got.ToolProfile != turnpolicy.ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, turnpolicy.ToolProfileFocusedWebRead)
@@ -54,7 +55,7 @@ func TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo(t *
 		t.Fatalf("policy content did not preserve prior live-info task: %q", got)
 	}
 	synthesis := tasksynth.SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
-	policy := turnpolicy.DeriveTurnEnvelopePolicyClassified(got, synthesis, perception.BuildPerceptionClassified(got, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
+	policy := turnpolicy.DeriveTurnEnvelopePolicyClassified(got, synthesis, perception.BuildPerceptionClassified(got, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
 	if policy.ToolProfile != turnpolicy.ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", policy.ToolProfile, turnpolicy.ToolProfileFocusedWebRead)
 	}

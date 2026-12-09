@@ -16,6 +16,7 @@ package memory
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -123,7 +124,36 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 			Str("category", "consolidation_distillation").
 			Msg("consolidation: distilled patterns into semantic memory and knowledge_facts")
 	}
+	reason := ""
+	if promoted == 0 {
+		// The counts say which cause it is: too few episodes, no pattern that repeats, or
+		// patterns that repeat but were already stored or filtered on the way in.
+		reason = fmt.Sprintf("nothing promoted: patterns at or over support: learnings %d, fix patterns %d, evidence %d (outside-author episodes left out: %d)",
+			countAtLeast(t.learningCount, MinDistillSupport), countAtLeast(t.fixPatternCount, MinFixPatternSupport),
+			countAtLeast(t.evidenceCount, MinDistillSupport), untrustedEpisodeSummaries(ctx, store))
+	}
+	notePhase(ctx, phaseEpisodeDistillationName, len(t.episodes), reason)
 	return promoted
+}
+
+func countAtLeast(counts map[string]int, n int) int {
+	k := 0
+	for _, c := range counts {
+		if c >= n {
+			k++
+		}
+	}
+	return k
+}
+
+// untrustedEpisodeSummaries counts the active episode summaries distillation leaves out because
+// they were made from outside-author text. -1 when the count cannot be read.
+func untrustedEpisodeSummaries(ctx context.Context, store *db.Store) int {
+	n, err := db.NewMemoryReviewRepository(store).CountUntrustedEpisodeSummaries(ctx)
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 // tallyEpisodeDistillation scans the episode_summary rows and accumulates the

@@ -30,7 +30,6 @@ type Session struct {
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
 	sessionNamesNote        string // Transient: the user's names for things, rendered after the current turn when it refers back.
 	toolRankingFocus        string // Transient: the resolved action and task that tool ranking embeds instead of the execution note.
-	answerFrameworkAuthored bool   // This turn's answer was written by the framework, not the model (see MarkAnswerFrameworkAuthored).
 	taskIntent              string
 	taskComplexity          string
 	taskPlannedAction       string
@@ -62,6 +61,7 @@ type Session struct {
 	inspectionTarget    string
 	inspectionRoots     []string
 	destinationTarget   string
+	evidenceFloor       EvidenceDegradeFloor // Transient: how far this turn's oldest evidence is degraded (see EvidenceDegradeFloor).
 
 	// priorFailedSources maps a normalized web-source fingerprint (see
 	// agenttools.WebSourceFingerprint) to the number of times it permanently
@@ -327,8 +327,13 @@ func (s *Session) AddUserMessageWithParts(content string, parts []llm.ContentPar
 	s.messages = append(s.messages, msg)
 }
 
-// AddSystemMessage appends a system message.
+// AddSystemMessage appends a system note for this turn. The store does not keep it.
 func (s *Session) AddSystemMessage(content string) {
+	s.messages = append(s.messages, llm.Message{Role: "system", Content: content, TurnOnly: true})
+}
+
+// AddStoredSystemMessage appends a system message loaded from the store.
+func (s *Session) AddStoredSystemMessage(content string) {
 	s.messages = append(s.messages, llm.Message{Role: "system", Content: content})
 }
 
@@ -430,3 +435,11 @@ func (s *Session) SetSkillsDispatchable(v bool) { s.skillsDispatchable = v }
 
 // SkillsDispatchable reports whether skill-first dispatch can run for this turn.
 func (s *Session) SkillsDispatchable() bool { return s.skillsDispatchable }
+
+// MarkEarlierSitting marks the first n messages as history from an earlier sitting. The context
+// builder splits only those by topic; the current sitting stays verbatim.
+func (s *Session) MarkEarlierSitting(n int) {
+	for i := 0; i < n && i < len(s.messages); i++ {
+		s.messages[i].EarlierSitting = true
+	}
+}

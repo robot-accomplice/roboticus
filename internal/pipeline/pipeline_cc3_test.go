@@ -44,3 +44,36 @@ func TestStageMemoryRetrieval_ActiveFallbackOnlyWhenRetrieveEmpty(t *testing.T) 
 		t.Fatalf("retrieval-empty turn must still receive active working state, got %q", got)
 	}
 }
+
+// WHY. On a live instance (2026-12-09) a question about a fact stated in an earlier session got
+// no memory at all: the first-turn gate chose strategy "none", and the trace held no
+// memory_retrieval span, so nothing said why the turn had no memory. A skipped retrieval is a
+// decision, and the dreaming plan measures recall from these records, so it must be recorded
+// with its strategy and reason.
+func TestStageMemoryRetrieval_RecordsWhyRetrievalWasSkipped(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{Store: store, Retriever: &stubRetriever{result: "should not be asked"}})
+	pc := &pipelineContext{
+		session:   NewSession("sess-skip", "duncan", "Duncan"),
+		content:   "what time is our return flight",
+		tr:        trace.NewTraceRecorder(),
+		synthesis: tasksynth.TaskSynthesis{Intent: "task", RetrievalNeeded: false},
+		policy:    turnpolicy.TurnEnvelopePolicy{AllowRetrieval: true},
+	}
+	pipe.stageMemoryRetrieval(context.Background(), pc)
+
+	var span *trace.TraceSpan
+	stages := pc.tr.Finish("t", "api").Stages
+	for i := range stages {
+		if stages[i].Name == "memory_retrieval" {
+			span = &stages[i]
+		}
+	}
+	if span == nil {
+		t.Fatal("a skipped retrieval left no memory_retrieval span")
+	}
+	if span.Outcome != "skipped" || span.Metadata[trace.TraceNSRetrieval+".strategy"] != "none" ||
+		span.Metadata[trace.TraceNSRetrieval+".reason"] == "" {
+		t.Fatalf("the span must say the retrieval was skipped, with strategy and reason: %+v", span)
+	}
+}

@@ -130,3 +130,16 @@ func WithKeyResolverFor(p Provider, fn KeyResolverFunc) Provider {
 // resolver installed" from "resolver installed, key genuinely absent" -- two very different
 // operator-facing problems that an empty string alone cannot distinguish.
 func HasKeyResolver() bool { return keyResolver.Load() != nil }
+
+// ResolveProviderKey returns a provider's key from the process keystore resolver, trying the same
+// lookup names a provider client tries ({provider}_api_key, then provider_key:{provider}). It
+// returns "" when no resolver is installed or no name holds a key. It is for consumers that call a
+// provider's API without building a Client, such as the speech backends.
+func ResolveProviderKey(provider string) string {
+	for _, name := range core.ProviderKeyLookupNames(provider, "") {
+		if key := resolveKey(name); key != "" {
+			return key
+		}
+	}
+	return ""
+}

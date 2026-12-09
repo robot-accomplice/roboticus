@@ -333,24 +333,6 @@ func (s *Session) SetDestinationTargetRoot(root string) { s.destinationRoot = ro
 // turn's filesystem authoring, if any.
 func (s *Session) DestinationTargetRoot() string { return s.destinationRoot }
 
-// MarkAnswerFrameworkAuthored records that THIS turn's answer was written by the framework -- an
-// honest-limitation notice or a synthesis -- rather than produced by the model.
-//
-// WHY IT IS A FLAG AND NOT A PHRASE. The framework's notices are written into the same content field
-// a model answer occupies, and nothing distinguished them, so a gate could score "I wasn't able to
-// produce an answer" as a model answer: 4 of 9 turns in the 2026-08-12 local-chat-host soak, every
-// one counted as a passing local turn. The only other way to recover the fact is to match the prose,
-// which is the reconstruction this project bans -- and which had already rotted, since the matcher
-// in internal/llm greps for wording production no longer emits.
-//
-// Per-turn, like the rest of this file: it describes the answer being finalized, not the session.
-func (s *Session) MarkAnswerFrameworkAuthored() { s.answerFrameworkAuthored = true }
-
-// AnswerFrameworkAuthored reports whether the framework, not the model, wrote this turn's answer.
-// Consumers use it to refuse to GRADE the turn as model output; it is not a failure signal, and a
-// turn can be marked and still be the right thing to have said.
-func (s *Session) AnswerFrameworkAuthored() bool { return s.answerFrameworkAuthored }
-
 // SetProductKnowledgeGrounding records the source-backed documentation passage granted to the
 // current turn, or "" when none was. The pipeline sets it every turn, so a passage never carries
 // over; the prompt renders it in the dynamic grounding, in front of the user turn.
@@ -383,3 +365,23 @@ func (s *Session) SetSharedChat(v bool) { s.sharedChat = v }
 
 // SharedChat reports whether this session's scope holds more than one sender.
 func (s *Session) SharedChat() bool { return s.sharedChat }
+
+// EvidenceDegradeFloor records, for one turn, how many of the turn's oldest evidence chunks the
+// context builder ships degraded: the first Stubbed chunks lose their tool-result payload, and the
+// first Elided of those are dropped and declared. Turn identifies the turn it belongs to; a floor
+// for another turn does not apply.
+//
+// It exists so that each call of a turn degrades the same chunks as the call before it. A local
+// inference server reuses its prompt cache only up to the first changed message, so a degradation
+// that moves by one chunk per call re-reads the whole turn on every call.
+type EvidenceDegradeFloor struct {
+	Turn    string
+	Stubbed int
+	Elided  int
+}
+
+// EvidenceDegradeFloor returns the degradation floor recorded for the current turn.
+func (s *Session) EvidenceDegradeFloor() EvidenceDegradeFloor { return s.evidenceFloor }
+
+// SetEvidenceDegradeFloor records the degradation floor for the current turn.
+func (s *Session) SetEvidenceDegradeFloor(f EvidenceDegradeFloor) { s.evidenceFloor = f }

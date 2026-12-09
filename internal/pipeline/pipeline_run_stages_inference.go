@@ -11,7 +11,6 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
@@ -104,15 +103,7 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	{
 		budget := pc.policy.ContextBudget
 		if budget <= 0 {
-			budget = turnpolicy.DefaultTokenBudget
-			switch pc.cfg.BudgetTier {
-			case 0:
-				budget = 4096
-			case 2:
-				budget = 16384
-			case 3:
-				budget = 32768
-			}
+			budget = pc.cfg.ResolveBudget()
 		}
 		var sysToks, memToks, histToks, histDepth int
 		for _, m := range pc.session.Messages() {

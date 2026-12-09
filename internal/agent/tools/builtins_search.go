@@ -246,7 +246,9 @@ type BashTool struct{}
 
 func (t *BashTool) Name() string { return "bash" }
 func (t *BashTool) Description() string {
-	return "Execute a shell command in the workspace. Use with caution."
+	return "Execute a shell command in the workspace. Use with caution. The command runs in a sandbox: " +
+		"it can write only in the workspace, in $TMPDIR (a private temporary folder) and in configured " +
+		"allowed paths. A write anywhere else, /tmp included, fails with \"Operation not permitted\"."
 }
 func (t *BashTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BashTool) ParameterSchema() json.RawMessage {

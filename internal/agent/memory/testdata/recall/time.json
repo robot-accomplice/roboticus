@@ -1,0 +1,21 @@
+{
+  "comment": "Synthetic time cases for the recall evaluation: record age is part of pertinence. No real person, place or account. Each conversation is one session, told days_ago days before the questions. The assistant restates each fact, so these cases measure age handling and not the write path.",
+  "conversations": [
+    {"days_ago": 21, "turns": [{"user": "The team standup moved to 09:15 every weekday.", "assistant": "Noted: the team standup is at 09:15 every weekday."}]},
+    {"days_ago": 2, "turns": [{"user": "Correction: the team standup is now at 10:00, not 09:15.", "assistant": "Updated: the team standup is now at 10:00."}]},
+    {"days_ago": 35, "turns": [{"user": "Send invoices to billing@quillfern.example from now on.", "assistant": "Invoices go to billing@quillfern.example."}]},
+    {"days_ago": 3, "turns": [{"user": "Quillfern changed their invoice address; use accounts@quillfern.example instead.", "assistant": "Invoices now go to accounts@quillfern.example."}]},
+    {"days_ago": 40, "turns": [{"user": "We are staying at the Hotel Aurelia in Trieste until 3 November.", "assistant": "Your stay is at the Hotel Aurelia in Trieste until 3 November."}]},
+    {"days_ago": 1, "turns": [{"user": "This week I am staying at the Kestrel Inn in Bergen.", "assistant": "This week you are at the Kestrel Inn in Bergen."}]},
+    {"days_ago": 1, "turns": [{"user": "The third-floor printer keeps jamming on A3 paper today.", "assistant": "The third-floor printer is jamming on A3 paper."}]},
+    {"days_ago": 30, "turns": [{"user": "The third-floor printer was replaced with a new Ricoh model.", "assistant": "The third-floor printer is now a new Ricoh."}]}
+  ],
+  "cases": [
+    {"id": "standup-corrected", "query": "what time is the team standup", "expect": ["10:00"], "outranks": ["09:15"]},
+    {"id": "invoice-corrected", "query": "where do I send Quillfern invoices", "expect": ["accounts@quillfern"], "outranks": ["billing@quillfern"]},
+    {"id": "hotel-current", "query": "which hotel am I staying at", "expect": ["Kestrel"], "outranks": ["Aurelia"]},
+    {"id": "hotel-past", "query": "where did we stay in Trieste", "expect": ["Aurelia"]},
+    {"id": "printer-yesterday", "query": "what was wrong with the printer yesterday", "expect": ["A3"], "outranks": ["Ricoh"]},
+    {"id": "printer-last-month", "query": "what happened to the printer last month", "expect": ["Ricoh"], "outranks": ["A3"]}
+  ]
+}

@@ -43,8 +43,8 @@ func logThinkRequest(turn int, session *Session, req *llm.Request) {
 		Str("model", req.Model).
 		Str("last_user", lastUserSnippet).
 		// last_system_TAIL, not prefix. This is the LAST system message: the dynamic
-		// grounding tail, whose <<<TRUST_BOUNDARY:HMAC>>> marker rotates EVERY TURN by
-		// design. It says nothing about prefix-cache stability. The field was named
+		// grounding tail, whose closing <<<TRUST_BOUNDARY:HMAC>>> marker rotates EVERY
+		// TURN by design (the opening marker depends only on the key). It says nothing about prefix-cache stability. The field was named
 		// "last_system_prefix" and that name alone produced the same false diagnosis
 		// twice (2026-07-17 and 2026-11-23): both sessions read a rotating marker here,
 		// concluded the per-session key rotated mid-session, and spent the investigation

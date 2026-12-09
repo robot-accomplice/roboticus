@@ -108,17 +108,6 @@ func TestRecallMemory_BackfillSkippedWhenIDPresent(t *testing.T) {
 	}
 }
 
-func TestProactiveNoEvidence_ReadsRecallMemoryOutput(t *testing.T) {
-	msgs := []llm.Message{{Role: "tool", Name: "recall_memory", Content: "No stored memories matched 'x' (internal lookup only)."}}
-	out := synthesizeProactiveActionNoEvidenceResult("take proactive action using memories", msgs)
-	if out == "" {
-		t.Fatalf("expected a synthesized no-evidence observation for recall_memory")
-	}
-	if strings.Contains(out, "search_memories") {
-		t.Fatalf("observation must not name the retired tool: %q", out)
-	}
-}
-
 // TestLoop_RequestToolsHook_ReadOnlyRejectsWriteTool pins the ABORT finding fix: on
 // a read-only-confined turn, request_tools must NOT hydrate a state-changing tool
 // onto the surface (mirroring filterReadOnlyToolDefs) — otherwise the mandatory

@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-
-	"kopos/internal/db"
 )
 
 // semanticAuthority returns the (is_canonical, authority_score) pair for a
@@ -116,7 +114,7 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 	var rows *sql.Rows
 	var err error
 	if isSearch {
-		ftsQuery := db.SanitizeFTSQuery(query)
+		ftsQuery := mr.ftsQuery(ctx, query)
 		if ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 			rows, err = mr.store.QueryContext(ctx,
@@ -129,8 +127,8 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 				    AND memory_fts MATCH ?
 				    AND sm.memory_state = 'active'`+scopeSQL+`
 				  ORDER BY bm25(memory_fts), sm.is_canonical DESC, sm.confidence DESC, sm.updated_at DESC
-				  LIMIT 20`,
-				append([]any{ftsQuery}, scopeArgs...)...)
+				  LIMIT ?`,
+				withLimit(append([]any{ftsQuery}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
 		}
 	}
 	if err != nil || rows == nil {
@@ -141,8 +139,8 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 			        is_canonical, source_label
 			   FROM semantic_memory
 			  WHERE memory_state = 'active'`+scopeSQL+`
-			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT 20`,
-			scopeArgs...)
+			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT ?`,
+			withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 	}
 	if err != nil {
 		if isHybridMode && isSearch {
@@ -178,7 +176,7 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	results := db.HybridSearchScoped(ctx, mr.store, query, 20, weight, ScopeFiltersFrom(ctx))
+	results := mr.hybridSearch(ctx, query, mr.config.Settings.CandidateLimit, weight)
 	var evidence []Evidence
 	var ftsHits int
 	for _, hr := range results {

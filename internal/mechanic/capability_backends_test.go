@@ -24,6 +24,14 @@ import (
 
 func voiceCfg(t *testing.T, stt, tts, whisperPath, modelPath string) *core.Config {
 	t.Helper()
+	// The keystore holds an OpenAI key, so a cloud role used as filler here is ready. The keyless
+	// case has its own test.
+	t.Cleanup(llm.WithKeyResolver(func(name string) string {
+		if name == "openai_api_key" {
+			return "test-key"
+		}
+		return ""
+	}))
 	cfg := core.DefaultConfig()
 	cfg.Voice.Enabled = true
 	cfg.Voice.STTBackend = stt
@@ -323,5 +331,27 @@ func TestCheckMailCredentials_DeclinesWhenTheKeystoreIsLocked(t *testing.T) {
 			t.Errorf("%s keystore: MailboxesChecked = %d, want 0 — the check declined rather than passed",
 				name, analysis.MailboxesChecked)
 		}
+	}
+}
+
+// WHY: a live instance failed every voice note with HTTP 401 because no OpenAI key was in the
+// keystore, and the mechanic said nothing. Reachability stays a network question, but whether the
+// key is present is local state, so a keyless cloud backend is a finding.
+func TestCheckLocalSpeechBackends_ReportsACloudBackendWithNoKey(t *testing.T) {
+	cfg := voiceCfg(t, "openai", "piper", "", "")
+	t.Cleanup(llm.WithKeyResolver(func(string) string { return "" }))
+	d := capabilityDomain{cfg: cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkLocalSpeechBackends(context.Background(), &report, &analysis)
+
+	var keyless int
+	for _, a := range report.Proposed {
+		if strings.Contains(a.Summary, "cannot authenticate") && strings.Contains(a.Summary, "speech-to-text") {
+			keyless++
+		}
+	}
+	if keyless != 1 {
+		t.Fatalf("want one finding for the keyless speech-to-text backend, got %+v", report.Proposed)
 	}
 }

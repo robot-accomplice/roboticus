@@ -120,6 +120,16 @@ type Message struct {
 	Metadata         json.RawMessage `json:"metadata,omitempty"`
 	TopicTag         string          `json:"-"` // Set by pipeline; not sent to provider.
 	ContextKind      string          `json:"-"` // Request-footprint category; not sent to provider.
+	// EarlierSitting marks a message from before the session's current sitting (a pause longer
+	// than the sitting gap). Set when history is loaded; not sent to provider. Only such messages
+	// are split by topic and summarized: the current sitting stays verbatim.
+	EarlierSitting bool `json:"-"`
+	// SessionSeq is the 1-based position of a message in the session history it was built from, set
+	// by the context builder for one request; 0 marks a message the builder added. Not sent to provider.
+	SessionSeq int `json:"-"`
+	// TurnOnly marks a message the session added during a turn that the store does not keep, so
+	// the next turn's history will not have it (a system note). Not sent to provider.
+	TurnOnly bool `json:"-"`
 	// ToolFailed carries the executor's own verdict on a tool result, so downstream
 	// consumers read the call outcome instead of re-deriving it from the output text.
 	// The model-facing rendering of that verdict is the "Error: " prefix
@@ -238,6 +248,12 @@ type Request struct {
 	// model's raw capability — no cache hits, no fallback contamination, no
 	// polluting the cache with synthetic prompts.
 	NoEscalate bool `json:"-"`
+	// NoReasoning asks a local hybrid-reasoning model to answer without a reasoning phase, for
+	// short structured calls whose token limit a reasoning phase would use up before any answer
+	// (measured 2026-12-09: 80 of 80 tokens on reasoning, empty content). Sent to local providers
+	// only, as the chat template variable enable_thinking=false; a template without that variable
+	// ignores it. Not sent to the provider as a field.
+	NoReasoning bool `json:"-"`
 	// AgentRole carries the execution role for this request ("orchestrator" or
 	// "subagent"). Routing uses it to apply role-specific model eligibility and
 	// diagnostics. Not sent to the provider.

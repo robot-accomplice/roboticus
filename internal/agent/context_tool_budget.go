@@ -257,3 +257,14 @@ func (cb *ContextBuilder) consumeToolEviction() (toolEvictionFacts, bool) {
 	}
 	return *f, true
 }
+
+// fixedHeadTokens is what every request of a turn carries before anything the turn adds: the
+// system prompt and the raw tool schemas. It cannot shrink within a turn (frozen tools are never
+// evicted), so a per-turn ceiling that ignores it can leave the turn no room at all.
+func (cb *ContextBuilder) fixedHeadTokens() int {
+	head := cb.estimateTokens(cb.systemPrompt)
+	for _, td := range cb.toolDefs {
+		head += cb.rawToolSchemaTokens(td)
+	}
+	return head
+}

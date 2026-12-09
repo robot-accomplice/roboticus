@@ -296,6 +296,7 @@ func TestBuildRequest_InjectsToolCatalogBlockAndRefreshesFromSession(t *testing.
 	}
 }
 
+// The 24 older exchanges are from an earlier sitting: only those are summarized by topic.
 func TestBuildRequest_TopicSummariesAreRelevanceCapped(t *testing.T) {
 	cfg := DefaultContextConfig()
 	cfg.MaxTokens = 4000
@@ -314,8 +315,8 @@ func TestBuildRequest_TopicSummariesAreRelevanceCapped(t *testing.T) {
 			outcome = "found 37 markdown files and architecture roadmap alignment notes"
 		}
 		messages = append(messages,
-			llm.Message{Role: "user", Content: request, TopicTag: tag},
-			llm.Message{Role: "assistant", Content: outcome, TopicTag: tag},
+			llm.Message{Role: "user", Content: request, TopicTag: tag, EarlierSitting: true},
+			llm.Message{Role: "assistant", Content: outcome, TopicTag: tag, EarlierSitting: true},
 		)
 	}
 	messages = append(messages, llm.Message{

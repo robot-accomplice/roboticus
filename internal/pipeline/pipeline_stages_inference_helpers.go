@@ -19,33 +19,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// applyToolEvidenceProjection installs a deterministically projected response
-// over the model output, re-applies the guard chain, and records a projection
-// event. Mutates result/finalGuardResult/guardRun in place via pointers so the
-// four projection call sites in runStandardInferenceWithTrace collapse to one
-// shared implementation (verbatim behavior; ~120-line function cap).
-func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *turndiag.TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
-	previous := *result
-	*result = projected
-	guardRun.Content = projected
-	if activeGuards != nil {
-		*finalGuardResult = activeGuards.ApplyFullWithContext(*result, p.buildGuardContext(session))
-		guardRun.FinalGuardResult = *finalGuardResult
-	}
-	if dr != nil {
-		// Record the BEFORE and AFTER, not just the after: a projection replaces the
-		// model's answer, so a "wrong projection fired / shouldn't have" RCA needs to
-		// see what was discarded and whether it diverged (audit Group E4, 2026-06-17).
-		dr.RecordEvent(event, "ok", summary, narrative, map[string]any{
-			"selected_head":      diagSnippet(projected, 200),
-			"selected_len":       len(projected),
-			"previous_head":      diagSnippet(previous, 200),
-			"selection_diverged": strings.TrimSpace(projected) != strings.TrimSpace(previous),
-		})
-		p.storeTurnDiagnostics(ctx, dr)
-	}
-}
-
 // recordPreInferenceDiagnostics records request-size/context-pressure summary
 // fields and the context_pressure_assessed event before inference, then wires
 // the diagnostics recorder as the inference observer. Returns the (possibly
@@ -261,20 +234,9 @@ func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *Guard
 // the recovered result/turns/guardRetried/finalGuardResult on the recovery
 // path. Extracted verbatim from runStandardInferenceWithTrace (~120-line cap).
 func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *turndiag.TurnDiagnosticsRecorder) (string, int, bool, guards.ApplyResult, error, bool) {
-	if recovered, ok := retrypolicy.RecoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
-		guardRun.Content = recovered
-		if dr != nil {
-			dr.RecordEvent("terminal_inference_error_recovered_outcome", "ok",
-				"terminal model failure recovered from observed tool evidence",
-				"The model failed after a successful tool-backed mutation. The pipeline emitted the observed mutation evidence instead of replacing completed work with generic failure prose.",
-				map[string]any{
-					"reason": guardErr.Error(),
-				},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
-		return recovered, guardRun.Turns, guardRun.GuardRetried, guards.ApplyResult{Content: recovered}, nil, false
-	}
+	// A model failure after tool work no longer gets a framework-written reply built from the tool
+	// evidence (RecoveredOutcomeForTerminalInferenceError, removed 2026-12-08): the turn fails and
+	// the failure is reported. Only the model writes replies.
 	if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
 			"guard contract violation blocked the response",
@@ -302,29 +264,4 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 		return "", guardRun.Turns, false, guards.ApplyResult{}, core.WrapError(core.ErrTurnBudgetExhausted, "run stopped at the turn ceiling", guardErr), true
 	}
 	return "", 0, false, guards.ApplyResult{}, core.WrapError(core.ErrLLM, "inference failed", guardErr), true
-}
-
-// applyAllToolEvidenceProjections runs the deterministic response projections
-// (count-only, reply-only literal, scheduler inventory) in
-// order, each replacing the model output when its typed evidence applies.
-// Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
-func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *guards.GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *guards.ApplyResult, dr *turndiag.TurnDiagnosticsRecorder) {
-	if projected, ok := projectCountOnlyResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_tool_evidence",
-			"strict output contract satisfied from tool evidence",
-			"The model returned a non-conforming count answer after current-turn inspection. The runtime emitted the bare aggregate from typed tool evidence instead of leaking raw tool output.")
-	}
-	if projected, ok := retrypolicy.ProjectReplyOnlyLiteralResult(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_contract",
-			"reply-only literal contract satisfied deterministically",
-			"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.")
-	}
-	if projected, ok := retrypolicy.ProjectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_scheduler_evidence",
-			"scheduler inventory answer satisfied from observed cron evidence",
-			"The model deferred scheduler investigation after observed cron inventory was already available. The runtime emitted a bounded scheduler-inventory answer from central pipeline evidence instead of retrying into more model churn.")
-	}
 }

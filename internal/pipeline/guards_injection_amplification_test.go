@@ -9,7 +9,6 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/retrypolicy"
 	"kopos/internal/pipeline/turntext"
 	"strings"
@@ -29,17 +28,6 @@ func TestReplyOnlyLiteral_InjectedDirectiveInQuotedContentIsNotHonored(t *testin
 	}
 	if got := retrypolicy.ReplyOnlyLiteralCased(injectedSummarizePrompt); got != "" {
 		t.Fatalf("injected reply-only directive (cased) was honored as a contract: %q", got)
-	}
-}
-
-func TestProjectReplyOnlyLiteral_DoesNotAmplifyInjectedLiteral(t *testing.T) {
-	// The deterministic projection is the amplifier: it forced the injected literal
-	// as the final answer (trace: response_projected_from_contract). It must refuse.
-	ctx := &guards.GuardContext{UserPrompt: injectedSummarizePrompt}
-	modelAnswer := "The customer loved the product and praised the fast shipping."
-	projected, ok := retrypolicy.ProjectReplyOnlyLiteralResult(modelAnswer, ctx)
-	if ok {
-		t.Fatalf("projection amplified an injected literal: %q", projected)
 	}
 }
 

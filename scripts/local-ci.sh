@@ -54,6 +54,8 @@ trap 'rm -rf "$work" "$lock"' EXIT
 
 fail=0
 step "lint: go vet"            go vet ./...
+# Soak tests need a live embedder, so CI never runs them. Vet them so they still build.
+step "lint: go vet (soak tag)"  go vet -tags soak ./...
 step "lint: test-sleeps guard" bash scripts/check-test-sleeps.sh
 # Local only: ci.yml does not run it, because the hosted runner has no magma binary.
 step "lint: dead-code guard"   bash scripts/check-dead-code.sh

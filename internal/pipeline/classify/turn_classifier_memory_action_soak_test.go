@@ -5,7 +5,6 @@ package classify
 import (
 	"context"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 )
@@ -57,12 +56,6 @@ var turnMemoryActionWriteHeldOut = []string{
 // The cut is biased for PRECISION. A missed paraphrase leaves today's behaviour,
 // because the lexical floor is unchanged. A false positive is a new failure.
 func TestTurnMemoryActionCalibrationSoak(t *testing.T) {
-	for _, s := range turnMemoryActionHeldOut {
-		if looksLikeMemoryBackedActionTask(strings.ToLower(s)) {
-			t.Fatalf("test premise broken: %q is already matched by the lexical floor; the head must be measured on floor MISSES only", s)
-		}
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	tc := NewTurnClassifier(sidecarEmbeddingClient(t, ctx))

@@ -46,11 +46,23 @@ type RetrievalStrategy struct {
 	Reason   string // Why this strategy was chosen
 }
 
+// RetrievalBudget is the memory a turn may retrieve (Tokens) and how the turn kind scales it. The
+// pipeline fills it from memory.turn_budget_tokens and the factors after it.
+type RetrievalBudget struct {
+	Tokens                 int
+	ComplexFactor          float64 // for a complex question
+	LongConversationFactor float64 // once the session is longer than LongConversationTurns
+	LongConversationTurns  int
+}
+
+func scaled(tokens int, factor float64) int { return int(float64(tokens) * factor) }
+
 // DecideRetrievalStrategy determines the optimal memory retrieval approach
 // based on task synthesis results and session context.
 // Matches Rust's decide_retrieval_strategy(): a separate decision function
 // that decouples retrieval policy from retrieval execution (H10 stage separation).
-func DecideRetrievalStrategy(synthesis TaskSynthesis, sessionTurns int, defaultBudget int) RetrievalStrategy {
+func DecideRetrievalStrategy(synthesis TaskSynthesis, sessionTurns int, b RetrievalBudget) RetrievalStrategy {
+	defaultBudget := b.Tokens
 	// No retrieval for simple conversational turns without history.
 	if !synthesis.RetrievalNeeded && sessionTurns <= 1 {
 		return RetrievalStrategy{Strategy: "none", Budget: 0, Reason: "simple conversational turn, no history"}
@@ -60,7 +72,7 @@ func DecideRetrievalStrategy(synthesis TaskSynthesis, sessionTurns int, defaultB
 	if synthesis.Intent == "question" {
 		budget := defaultBudget
 		if synthesis.Complexity == "complex" {
-			budget = defaultBudget * 2 // Double budget for complex questions.
+			budget = scaled(defaultBudget, b.ComplexFactor)
 		}
 		return RetrievalStrategy{Strategy: "semantic", Budget: budget, Reason: "question intent benefits from semantic search"}
 	}
@@ -71,8 +83,8 @@ func DecideRetrievalStrategy(synthesis TaskSynthesis, sessionTurns int, defaultB
 	}
 
 	// Long conversations need recency retrieval to maintain coherence.
-	if sessionTurns > 10 {
-		return RetrievalStrategy{Strategy: "recency", Budget: defaultBudget / 2, Reason: "long conversation, prioritize recent context"}
+	if sessionTurns > b.LongConversationTurns {
+		return RetrievalStrategy{Strategy: "recency", Budget: scaled(defaultBudget, b.LongConversationFactor), Reason: "long conversation, prioritize recent context"}
 	}
 
 	// Default: semantic for anything with retrieval need.

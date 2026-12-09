@@ -63,6 +63,8 @@ type JobUpdate struct {
 	DeliveryMode      *string
 	DeliveryChannel   *string
 	DeliveryRecipient *string
+	// Silent, when set, changes whether a run that finds nothing stays quiet (KOP-297 run policy).
+	Silent *bool
 	// UpdaterAuthority is the authority of whoever is changing the job. Any change lowers the
 	// stored creator authority to min(stored, UpdaterAuthority), so rewriting an operator job's
 	// payload cannot borrow the operator's authority. The zero value (External) fails safe.
