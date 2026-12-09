@@ -22,6 +22,7 @@ type MemoryRetrievalSettings struct {
 	ProceduralItemRows           int
 	SkillMinSuccesses            int
 	CharsPerToken                int
+	FilteredSearchRows           int
 }
 
 // RetrievalSettings resolves the memory retrieval keys: a key of 0 takes its default.
@@ -43,6 +44,7 @@ func (m MemoryConfig) RetrievalSettings() MemoryRetrievalSettings {
 		ProceduralItemRows:           orDefault(m.ProceduralItemRows, DefaultMemoryProceduralItemRows),
 		SkillMinSuccesses:            orDefault(m.SkillMinSuccesses, DefaultMemorySkillMinSuccesses),
 		CharsPerToken:                orDefault(m.CharsPerToken, DefaultMemoryCharsPerToken),
+		FilteredSearchRows:           orDefault(m.FilteredSearchRows, DefaultMemoryFilteredSearchRows),
 	}
 }
 
@@ -81,6 +83,7 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"procedural_item_rows", float64(m.ProceduralItemRows)},
 		{"skill_min_successes", float64(m.SkillMinSuccesses)},
 		{"chars_per_token", float64(m.CharsPerToken)},
+		{"filtered_search_rows", float64(m.FilteredSearchRows)},
 	} {
 		if k.v < 0 {
 			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)

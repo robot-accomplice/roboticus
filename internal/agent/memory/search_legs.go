@@ -69,7 +69,7 @@ func (mr *Retriever) hybridSearch(ctx context.Context, query string, limit int, 
 	case SearchVectorExact:
 		return mr.vectorSearch(ctx, limit, weight)
 	case SearchHybridRRF:
-		return mergeByRRF(mr.keywordSearch(ctx, query, limit, weight), mr.vectorSearch(ctx, limit, weight), weight, mr.config.Settings.RRFK, limit)
+		return mergeByRRF(mr.keywordSearch(ctx, query, limit, weight), mr.vectorSearch(ctx, limit, weight), weight, mr.config.Settings.RRFK)
 	default:
 		return mr.keywordSearch(ctx, query, limit, weight)
 	}
@@ -142,7 +142,12 @@ func (mr *Retriever) searchVectors(ctx context.Context, qv []float32, version st
 // mergeByRRF merges the keyword and vector results by weighted reciprocal rank fusion. A row's
 // score is (1-w)(k+1)/(k+r_keyword) + w(k+1)/(k+r_vector), each term only for the legs that found
 // it, so the first row of both legs scores 1 and the first row of one leg scores that leg's weight.
-func mergeByRRF(keyword, vector []db.VectorSearchResult, weight, k float64, limit int) []db.VectorSearchResult {
+//
+// It returns every row of both legs, which the leg limits already bound. A cut after the merge kept
+// only vector rows: at weight 0.7 a keyword-only row scores at most 0.30 and the 20th vector row
+// 0.53, so the keyword leg could only re-order what the vector leg found (2026-12-09 breakdown).
+// The tier budget decides what is rendered.
+func mergeByRRF(keyword, vector []db.VectorSearchResult, weight, k float64) []db.VectorSearchResult {
 	merged := map[string]*db.VectorSearchResult{}
 	var order []string
 	add := func(results []db.VectorSearchResult, legWeight float64, isVector bool) {
@@ -171,9 +176,6 @@ func mergeByRRF(keyword, vector []db.VectorSearchResult, weight, k float64, limi
 		out = append(out, *merged[k])
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Similarity > out[j].Similarity })
-	if len(out) > limit {
-		out = out[:limit]
-	}
 	return out
 }
 

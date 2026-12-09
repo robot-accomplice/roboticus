@@ -77,6 +77,9 @@ const (
 	DefaultMemorySkillMinSuccesses = 2
 	// DefaultMemoryCharsPerToken converts the memory token budgets to characters.
 	DefaultMemoryCharsPerToken = 4
+	// DefaultMemoryFilteredSearchRows is how many rows the search returns per leg when a tier then keeps
+	// only its own table (procedural, relationship).
+	DefaultMemoryFilteredSearchRows = 30
 
 	// Memory lifecycle defaults (memory.retention). These are the values that were hard-coded
 	// before they became configurable; an app that sets nothing gets exactly this behaviour.

@@ -333,6 +333,9 @@ type MemoryConfig struct {
 	SkillMinSuccesses int `json:"skill_min_successes" toml:"skill_min_successes" mapstructure:"skill_min_successes"`
 	// CharsPerToken converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken).
 	CharsPerToken int `json:"chars_per_token" toml:"chars_per_token" mapstructure:"chars_per_token"`
+	// FilteredSearchRows is how many rows the search returns per leg when a tier then keeps only its
+	// own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows).
+	FilteredSearchRows int `json:"filtered_search_rows" toml:"filtered_search_rows" mapstructure:"filtered_search_rows"`
 	// Retention holds the thresholds that decay, demote and prune memory, with per-category overrides.
 	Retention MemoryRetentionConfig `json:"retention" toml:"retention" mapstructure:"retention"`
 }
