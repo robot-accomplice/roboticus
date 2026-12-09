@@ -54,7 +54,7 @@ Each finding names its evidence. Fix numbers in section 4 refer to these finding
 
 Measured 2026-12-09 from the server log (339 requests). After a request under 4,000 tokens, 12 of 28 chat prompts were processed again from the start (43%). After a large request, 41 of 276 were (15%). The mean prompt time was 20.0 s against 14.2 s. The log does not say which component sent each small request; the distiller is one of several. Phase 0 step 4 adds that attribution.
 
-**F10. The keyword search needs every word of the question.** `SanitizeFTSQuery` quotes each word, and FTS5 joins quoted words with AND. "Which region is production in" does not find "production is in eu-central-1", because "which" and "region" are not in the row. Only the vector leg can find it, and only when the row has an embedding.
+**F10. The keyword search needs every word of the question.** `SanitizeFTSQuery` quotes each word, and FTS5 joins quoted words with AND. "Which region is production in" does not find "production is in eu-central-1", because "which" and "region" are not in the row. Memory search has no other leg: the vector leg was removed on 2026-11-27 (architext decision `memory-retrieval-fts-only`). So such a question finds nothing.
 
 **F1 confirmed by the recall fixture (2026-12-09).** Eight synthetic sessions went through `IngestTurn`, session archival and curation. The store held only the assistant replies. Three replies were "Understood.", "Okay." and "Thanks for letting me know.", so three stated facts were lost. Recall was 2 of 8, and 1 of the 2 came from the "Previously:" line, which shows the same text for every question.
 
@@ -118,6 +118,8 @@ The plan is done when these scenarios play out, first as scripted tests and then
 - No phase removes a capability before its replacement measures as better.
 
 ## 6. Open decisions
+
+Each technology or architecture decision below is made with a decision matrix and recorded in `docs/decisions/` (see its README): the candidates, the criteria and weights, the scores with their evidence, and the rationale. Decisions A and D are bake-offs of this kind.
 
 - **A. Fact extraction model. Decided (2026-12-09): a bake-off.** Candidates include the chat model when idle and smaller dedicated models. The phase 0 recall evaluation and the F9 cache measurement are the scoring; cost and memory are reported for each candidate.
 - **B. Outside-author facts. Decided (2026-12-09): mail is a data source like any other.** Facts from mail are extracted and stored with their source, the same as facts from any other source. No source is excluded from consolidation because of its kind. The defence against injected instructions stays where it is for every source: stored text is data, never an instruction.
