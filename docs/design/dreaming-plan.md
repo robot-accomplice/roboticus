@@ -10,6 +10,16 @@ Dreaming is three capabilities that work together:
 2. **Inspiration.** The agent forms its own ideas, goals and questions from that experience.
 3. **Agency.** The agent acts on that inspiration without explicit direction, inside policy.
 
+## 1a. Goal
+
+An agent that gets smarter over time and shows emergent behavior on its own initiative, inside bounds that the user defines. In short: very human.
+
+The goal sets three tests for every phase:
+
+- **Smarter over time.** Measure each capability as a curve over weeks, not as a single score. A change that does not move the curve is not progress.
+- **Own initiative.** Behavior comes from the agent's experience, not from fixed templates. The framework supplies mechanisms. It does not write the agent's ideas.
+- **User-defined bounds.** The user, not the framework, says what is acceptable. The framework enforces the bounds and records each decision against them. Fixed framework limits stay only as safety floors that no user setting can lower.
+
 ## 2. Current state
 
 The evidence comes from a live instance: its memory database (copied, read-only) and its log, from 2026-12-05 to 2026-12-09. The memory held 394 episodic rows, 31 semantic rows, 41 procedural rows and 0 relationship rows.
@@ -52,8 +62,9 @@ The order follows dependency. Each phase ends with a measured result. Phase 3 de
 2. Record the full memory band of each turn as structured state: tier, row id, score, token cost. This replaces the three-item sample of F7.
 3. Extend the curation report (`consolidation_log`, `memory curation: complete`) with input counts for each phase and a reason when a phase changes nothing.
 4. Measure F9: record the server's cache reuse for the first chat turn after each curation request.
+5. Run the recall evaluation on a schedule against the live memory, and keep each score. The series of scores is the learning curve that the goal (section 1a) asks for.
 
-Done when: the evaluation runs in CI against a recorded fixture and gives a baseline score.
+Done when: the evaluation runs in CI against a recorded fixture, gives a baseline score, and the scheduled run records the first points of the curve.
 
 ### Phase 1: Correct what is stored (F1, F2, F3, F5)
 
@@ -77,8 +88,9 @@ Done when: the recall evaluation passes its target, and the outside-author share
 
 1. Add a reflection pass to idle curation. It reads recent episodes, facts and open loops, and writes candidate ideas. Each idea carries its evidence (the episodes and facts it came from) and a proposed next step.
 2. Feed the ideas to the agency service as a new candidate provider. The existing policy classifies them. Start with `propose_only`: the agent tells the principal what it thought of and why.
-3. Enable agency for read-only classes only after the principal accepts a defined share of proposals as useful. The principal sets that threshold.
-4. Record every idea, decision and outcome in `agency_decisions` (audit) and feed the outcome back into memory. An idea the principal rejects lowers the weight of its pattern.
+3. Let the principal define the bounds of acceptable action as data: which kinds of action the agent may take alone, which need a confirmation, and which are never allowed. The agency policy enforces these bounds. The current fixed read-only limit becomes the default, and the safety floors stay fixed.
+4. Widen what the agent does alone only inside those bounds, and only when the principal accepts its proposals. The acceptance rate is a second curve: it shows whether the initiative gets better over time.
+5. Record every idea, decision and outcome in `agency_decisions` (audit) and feed the outcome back into memory. An idea the principal rejects lowers the weight of its pattern.
 
 Done when: the agent makes proposals that cite their evidence, and the acceptance rate is measured.
 
@@ -93,4 +105,4 @@ Done when: the agent makes proposals that cite their evidence, and the acceptanc
 
 - **A. Fact extraction model.** The chat model when idle (no extra memory, but it shares the server, see F9), or a smaller dedicated model (more memory, no contention).
 - **B. Outside-author facts.** Store them marked by source (section 4, phase 2, step 2), or hold every one for review.
-- **C. Proposal threshold for phase 3.** The share of accepted proposals that enables read-only execution.
+- **C. Form of the user-defined bounds.** How the principal states what is acceptable: a policy file, settings in the interface, or plain-language rules that the agent turns into policy for the principal to confirm.
