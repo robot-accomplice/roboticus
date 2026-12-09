@@ -2,14 +2,15 @@
   "decisions": [
     {
       "id": "memory-retrieval-fts-only",
-      "status": "accepted",
+      "status": "superseded",
       "title": "Memory hybrid search is FTS-only; the vector leg is removed",
       "context": "The vector leg of hybrid search (ANN and brute-force index, scope post-filter, reindex route) kept a second ranking space, vector-only score fields and a config threshold next to FTS. Operator decision 9b (2026-11-27) removes it. Embeddings still serve classifiers and guards.",
       "decision": "Hybrid search uses FTS5 with a LIKE fallback only. Remove VectorScore, AvgVectorScore, ScopeFilterDropped, ScopedVectorSearch, ScopeDropCounter, POST /api/memory/reindex and the vector_index_threshold key. The retired key raises the unsupported-key advisory once at load and never fails startup.",
       "consequences": [
         "Retrieval path values are fts, like_fallback and empty.",
         "A config file that still sets vector_index_threshold loads and logs one warning.",
-        "Test TestHybridSearch_FTSScoreScaledByHybridWeight pins the FTS-only score."
+        "Test TestHybridSearch_FTSScoreScaledByHybridWeight pins the FTS-only score.",
+        "Superseded 2026-12-09 by memory-search-hybrid-duckdb-vectors: the memory search bake-off restored a vector leg."
       ],
       "relatedNodes": [],
       "relatedFlows": []
@@ -1141,6 +1142,24 @@
       "relatedFlows": [
         "tool-execution"
       ]
+    },
+    {
+      "id": "memory-search-hybrid-duckdb-vectors",
+      "status": "accepted",
+      "title": "Memory search is hybrid: keyword and vector legs, the vector leg on an embedded DuckDB index",
+      "context": "Recall from a natural question was 17 of 117 cases with FTS-only search. The memory search bake-off (docs/decisions/2026-12-09-memory-search.md) measured ten candidates on a copy of the live store and on synthetic corpora up to 1,000x. At one year of memory the row-store vector scan took 153 ms per search.",
+      "decision": "Retrieval runs C4: an any-term BM25 keyword leg and an exact cosine vector leg, merged by weighted reciprocal rank fusion (k = 60). The vector leg searches internal/vecstore: a copy of the embedding vectors in memory-vectors.duckdb in the instance directory, scanned exactly with array_cosine_similarity. The index copies new vectors by the embeddings rowid watermark, asks the row store which nearest rows are eligible (db.VectorEligibility, the rule of db.VectorSearch), fetches deeper when too few are, and deletes rows whose embedding is gone. The tiers of one retrieval call share one vector search. Chosen by the principal, 2026-12-09.",
+      "consequences": [
+        "The row store stays SQLite and the source of truth; the DuckDB file is derived and rebuilt when it belongs to another store.",
+        "DuckDB needs cgo. A build without cgo, and a second process while the daemon holds the file, use db.VectorSearch: the same rows, slower. The trace annotation retrieval.vector_backend records which store answered.",
+        "Release builds are cgo-off today, so released binaries take the row-store path until the release pipeline builds with cgo.",
+        "HNSW stays unused: at ef_search 4,096 it missed 10% of the exact top 20 on near-duplicate memory."
+      ],
+      "relatedNodes": [
+        "memory-system",
+        "sqlite-store"
+      ],
+      "relatedFlows": []
     }
   ]
 }

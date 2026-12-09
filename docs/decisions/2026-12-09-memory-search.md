@@ -1,6 +1,6 @@
 # Memory search: keep, rebuild vector search, or add a new mechanism
 
-- Status: open (weights set 2026-12-09; no candidate is scored). Unparked 2026-12-09: the principal accepted the live evidence (findings F10 to F12 in the dreaming plan) as proof that search is a dependency of the dreaming plan. A stored fact cannot be recalled by a question unless every word of the question is in its row, so better storage alone cannot move the recall curve.
+- Status: decided 2026-12-09 (C4 with its vector leg on C10). Unparked 2026-12-09: the principal accepted the live evidence (findings F10 to F12 in the dreaming plan) as proof that search is a dependency of the dreaming plan. A stored fact cannot be recalled by a question unless every word of the question is in its row, so better storage alone cannot move the recall curve.
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decision `memory-retrieval-fts-only`
@@ -231,33 +231,80 @@ Findings:
 
 ## Matrix
 
-Not scored. The measurements wait for the bake-off.
+Scored 2026-12-09 from the measurements above, by the scoring rules. C5 and C10 are scored as C4
+with its vector leg in that store: their exact scans return the same top 20 as C3 (overlap 1.000),
+so their recall, precision and robustness are those of C4. Measured criteria use the live store
+copy (1x), as the criteria define; the one-year figures are in the evidence column.
 
 | Criterion | Weight | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | Evidence |
 |-----------|--------|----|----|----|----|----|----|----|----|----|-----|----------|
-| Recall | 27 | | | | | | | | | | | |
-| Precision | 9 | | | | | | | | | | | |
-| Latency | 15 | | | | | | | | | | | |
-| Model server load | 15 | | | | | | | | | | | |
-| Local instance | 5 | | | | | | | | | | | |
-| Scale path | 9 | | | | | | | | | | | |
-| Robustness | 9 | | | | | | | | | | | |
-| Effort | 2 | | | | | | | | | | | |
-| Fit with the plan | 9 | | | | | | | | | | | |
-| **Total** | 100 | | | | | | | | | | | |
+| Recall | 27 | 1 | 4 | 5 | 5 | 5 | n/m | 5 | n/m | n/m | 5 | Hits of 117 cases, five sets: C1 17, C2 56, C3 64, C4 67, C7 61. |
+| Precision | 9 | 0 | 3 | 4 | 5 | 5 | n/m | 4 | n/m | n/m | 5 | Plain set, answer tokens / band tokens: C1 0.006, C2 0.065, C3 0.084, C4 0.095, C7 about 0.07. |
+| Latency | 15 | 4 | 5 | 4 | 4 | 4 | n/m | 0 | n/m | n/m | 4 | p95 per turn, 1x: C1 17 ms, C2 15, C3 18, C4 20, C10 in C4 18, C7 2.3 to 4.4 s. One year: C4 on the row store 250 to 291 ms, C4 with C10 93 to 128 ms. |
+| Model server load | 15 | 5 | 5 | 5 | 5 | 5 | n/m | 0 | n/m | n/m | 5 | C7 is the only candidate with a model call: one per turn, p50 1.8 to 2.2 s, about 120 tokens, on the single chat slot. The others call no model. |
+| Local instance | 5 | 5 | 5 | 5 | 5 | 5 | n/m | 5 | 2 | 2 | 4 | C8 and C9 need a service on each instance. C10 is in process but needs cgo, adds about 70 MB to the binary and 30 to 50 MB of RSS at 1x. |
+| Scale path | 9 | 3 | 3 | 2 | 2 | 3 | n/m | 2 | n/m | n/m | 4 | Judgment from the scale test. Row-store vector scan: 153 ms at one year. sqlite-vec 0.1.6: exact only, 33 ms. DuckDB: exact 33 ms, with an HNSW index ready when the corpus needs it. |
+| Robustness | 9 | 1 | 4 | 5 | 5 | 5 | n/m | 5 | n/m | n/m | 5 | Absolute hits on the paraphrase, typo and French sets (90 cases): C1 14, C2 41, C3 48, C4 50, C7 46. Changed from the ratio to plain recall, which rewarded C1's near-zero base. |
+| Effort | 2 | 5 | 5 | 4 | 4 | 2 | n/m | 3 | n/m | n/m | 3 | C5 needs another SQLite driver (a second driver or a full migration) pinned past its bindings. C10 is built: about 400 lines with tests. |
+| Fit with the plan | 9 | 1 | 3 | 4 | 5 | 4 | n/m | 2 | n/m | n/m | 4 | The plan needs recall by meaning and by period, without model load per turn. |
+| **Total** | 100 | 48 | 82 | 88 | 91 | 90 | n/m | 57 | n/m | n/m | 92 | Total = sum of weight x score / 5. |
+
+Not measured (n/m):
+
+- C6: the store copy holds one fact, and it is malformed. Typed facts come from phase 1 of the
+  dreaming plan; C6 is measured then.
+- C8: a separate vector service adds a process per instance and holds only the vector leg. C9 and
+  C10 cover the same need, so it was not built.
+- C9: it needs a database server on every local instance. The two in-process stores answered the
+  scale question first, and the principal chose C10.
 
 ## Decision
 
-Not made.
+C4 (keyword leg C2 and vector leg C3, merged by reciprocal rank fusion) is the memory search. Its
+vector leg runs on C10: an exact cosine scan in an embedded DuckDB file next to the row store.
+Chosen by the principal, 2026-12-09.
+
+The row store stays SQLite and stays the source of truth. The DuckDB file is a derived index the
+engine rebuilds from the row store, so this is not a storage change and needs no record of its own.
+
+This supersedes architext decision `memory-retrieval-fts-only` (operator decision 9b,
+2026-11-27), which removed the vector leg.
 
 ## Rationale
 
-Not written until the matrix is filled.
+1. Recall: the keyword leg alone (C2) finds 56 of 117 cases; with the vector leg (C4) 67. Only the
+   vector leg finds a fact asked in other words or in French.
+2. C4 is the best or tied best on every case set and on precision, and calls no model. C7 found no
+   more than C4 and adds about 2 s and a model slot to every turn.
+3. At the target corpus (one year, about 31,700 episodes) the row-store vector scan is too slow:
+   153 ms per search, most of it page reads. C10 returns the same rows in 32 ms, and C4 falls from
+   250 to 291 ms to 93 to 128 ms per turn.
+4. C10 and C5 tie on speed and recall. C10 has an HNSW index ready for a larger corpus and no
+   driver pinning; C5 holds a quarter of the memory. The principal chose C10.
 
 ## Rejected candidates
 
-None yet.
+- C1 (keep current): 17 of 117 cases.
+- C2 alone: no recall by meaning; it stays as the keyword leg of C4.
+- C3 alone: it misses rows a keyword finds (64 against 67).
+- C5: the same speed and recall as C10, but its Go bindings cannot load their own build without a
+  driver override, and it has no index for a larger corpus.
+- C6: not rejected; measured when phase 1 extracts typed facts.
+- C7: no recall gain over C4, about 2 s and one model call per turn.
+- C8 and C9: a service on every local instance for no gain over an in-process store.
+- HNSW in C10: at ef_search 4,096 it still misses 10% of the exact top 20 on near-duplicate memory.
+  It stays unused until the corpus outgrows an exact scan.
 
 ## Consequences
 
-Not written until the decision is made.
+- The engine imports DuckDB through cgo. A build without cgo compiles and runs the row-store
+  vector leg: the same rows, slower. Release builds use cgo off today, so released binaries take
+  the row-store path. At today's corpus the two paths take the same time (17 to 20 ms). The row-store path
+  grows with the corpus: C4 takes 40 ms at 3,500 rows and 259 ms at 31,700. The release pipeline change to cgo builds is open; the
+  principal does not count release pipeline work against the choice (2026-12-09).
+- One process holds the DuckDB file. A recall evaluation run next to a live daemon uses the
+  row-store path, and its output says which backend answered each case (`vector_backend`).
+- The tiers of one retrieval share one vector search per turn.
+- The vector leg is exact. The keyword leg is now the larger cost at one year (45 to 82 ms); it is
+  the next scale step, together with the density curve the plan adds to older memory.
+- Superseded: architext decision `memory-retrieval-fts-only`.
