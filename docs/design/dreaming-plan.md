@@ -1,0 +1,96 @@
+# Dreaming: correction and enhancement plan
+
+Status: proposed, 2026-12-09. Owner: Jonathan Machen, CTO.
+
+## 1. Definition
+
+Dreaming is three capabilities that work together:
+
+1. **Consolidation.** The agent turns its experience into durable memory while it is idle.
+2. **Inspiration.** The agent forms its own ideas, goals and questions from that experience.
+3. **Agency.** The agent acts on that inspiration without explicit direction, inside policy.
+
+## 2. Current state
+
+The evidence comes from a live instance: its memory database (copied, read-only) and its log, from 2026-12-05 to 2026-12-09. The memory held 394 episodic rows, 31 semantic rows, 41 procedural rows and 0 relationship rows.
+
+| Capability | State |
+|---|---|
+| Consolidation | Built. Runs each hour when idle (94 runs). It stores the wrong things, so it promotes almost nothing of use. |
+| Inspiration | Absent. No component forms ideas from experience. |
+| Agency | Built and gated (`internal/agency`). Disabled (`[agency] enabled = false`). No decisions recorded. |
+
+## 3. Findings: why consolidation yields so little
+
+Each finding names its evidence. Fix numbers in section 4 refer to these findings.
+
+**F1. Semantic "knowledge" is the agent's own reply.** `Manager` ingestion (`internal/agent/memory/manager.go`) stores the assistant reply, cut to 500 bytes, as `semantic_memory` category `knowledge` when the turn classifies as reasoning or creative. Live rows are small talk and praise that the agent wrote, for example "I can hear the dedication behind it…". No step extracts a fact. The facts the principal stated (a travel window with an end date, a return flight, a family member's address) exist only as raw user lines in episode goals and session summaries.
+
+**F2. Episode summaries record mechanics, not content.** Of 120 `episode_summary` rows, 53 carry the learning "multi-step react loop used". The other learnings are retry labels ("search_mail: retry pattern detected (fail→success)"). `FixPatterns` is non-empty in 9 rows and `Relations` in 7. The summary keeps the user's message as `Goal`, but not the answer, the facts stated, or the commitments made.
+
+**F3. Distillation can promote what retrieval showed, not what happened.** `EvidenceRefs` in a summary is the first three evidence items of the turn: retrieved memory and tool results. Pattern distillation promotes an evidence ref seen in 3 episodes as a `learned_fact` (`MinDistillSupport = 3`). A memory that retrieval shows often is promoted again. This is a feedback loop, and it is not learning. On this instance, distillation promoted nothing. On an earlier install it promoted 12 to 18 items in each run, mostly from evidence refs.
+
+**F4. Promotion groups text that looks the same, not facts that are the same.** `episodicPromotion` groups 3 or more episodes with Jaccard similarity above `PromotionGroupThreshold`. Repeated small talk and clock questions group. One important statement made once never groups.
+
+**F5. Relationships come only from `@name` mentions.** `extractEntities` (`manager_entities.go`) reads only words that start with `@`. People named in natural speech create no relationship. The table has 0 rows.
+
+**F6. Outside-author turns are excluded, and their review queue has no consumer.** 188 of 394 episodic rows carry an outside-author mark (mail, web). Distillation skips them. Their knowledge candidates go to `memory_review_queue`. Only the `kopos memory review` command resolves that queue. 22 items are pending since 2026-12-05, mostly tool traces. For an assistant that works from mail, most experience never reaches durable memory.
+
+**F7. Retrieval injects counters and goal lines.** In the first three evidence items of each turn since 2026-12-07, 66 of 117 items were episodic goal lines and 51 were procedural counters ("recall_memory: 1674/1679 (100% success)"). None were semantic. This is a sample of three items per turn, not the full memory band. Section 4 measures the full band.
+
+**F8. Digest on close is off.** `[compaction] use_digest = false`. The session digest engine is wired (`SetDigestProvider`) but does not run.
+
+**F9 (unverified). Curation shares the chat model server.** The episodic distiller sends its requests to the same single-slot server as the chat turns. On 2026-12-09 three distiller requests ran between chat turns. It is not measured whether they evict the cached chat prompt.
+
+## 4. Plan
+
+The order follows dependency. Each phase ends with a measured result. Phase 3 depends on phase 2, because inspiration drawn from the current memory would draw on the agent's own replayed prose (F1, F3).
+
+### Phase 0: Measure (first, because every later phase is judged by it)
+
+1. Build a recall evaluation from recorded sessions. Each case is a fact the principal stated in one sitting and a question about it in a later sitting. Example: "When do we fly home?" Score whether the answer is correct and whether the fact was in the request.
+2. Record the full memory band of each turn as structured state: tier, row id, score, token cost. This replaces the three-item sample of F7.
+3. Extend the curation report (`consolidation_log`, `memory curation: complete`) with input counts for each phase and a reason when a phase changes nothing.
+4. Measure F9: record the server's cache reuse for the first chat turn after each curation request.
+
+Done when: the evaluation runs in CI against a recorded fixture and gives a baseline score.
+
+### Phase 1: Correct what is stored (F1, F2, F3, F5)
+
+1. Stop storing assistant replies as semantic knowledge (F1). Keep the reply in the episode, where it is context, not a fact.
+2. Add fact extraction. During idle curation, a model reads each finished episode: the user's words, the agent's answer and its tool results. It writes typed facts: subject, predicate, object, source episode, the speaker, and a validity window when the fact has one ("until 2026-12-12"). Facts about named people, places and organizations also write `relationship_memory` (F5).
+3. Rewrite episode summaries around content (F2): the request, the answer in one line, the facts stated, the commitments made, the open loops. Keep the mechanical fields in a separate record for diagnostics.
+4. Remove `EvidenceRefs` from distillation input (F3). Retrieved memory is not new experience.
+
+Done when: no semantic row is assistant prose, relationship rows exist for the people the principal names, and the recall evaluation improves over the baseline.
+
+### Phase 2: Correct how memory is curated and recalled (F4, F6, F7, F8)
+
+1. Merge facts by identity, not by surface text (F4). A new fact with the same subject and predicate supersedes the old fact and keeps the history. An expired validity window retires the fact.
+2. Give outside-author material a safe path (F6). Extract facts from it with the source marked. Facts that come only from an outside author do not become instructions or beliefs about the principal. They are recalled as "the mail from X said Y". The review queue keeps only the cases where policy needs a person. Expire queue items after a fixed time, and notify the operator once, so the queue cannot fill without limit.
+3. Tune retrieval with the phase 0 measurements (F7). Keep procedural counters out of the conversational memory band unless the turn chooses tools.
+4. Evaluate digest on close (F8) after phase 1. It changes the history that the prompt ledger keeps, so measure the cache effect before it is enabled.
+
+Done when: the recall evaluation passes its target, and the outside-author share of durable facts is reported in each curation run.
+
+### Phase 3: Inspiration and agency
+
+1. Add a reflection pass to idle curation. It reads recent episodes, facts and open loops, and writes candidate ideas. Each idea carries its evidence (the episodes and facts it came from) and a proposed next step.
+2. Feed the ideas to the agency service as a new candidate provider. The existing policy classifies them. Start with `propose_only`: the agent tells the principal what it thought of and why.
+3. Enable agency for read-only classes only after the principal accepts a defined share of proposals as useful. The principal sets that threshold.
+4. Record every idea, decision and outcome in `agency_decisions` (audit) and feed the outcome back into memory. An idea the principal rejects lowers the weight of its pattern.
+
+Done when: the agent makes proposals that cite their evidence, and the acceptance rate is measured.
+
+## 5. Rules for all phases
+
+- Fixes are model-agnostic. No change tunes for one model.
+- Every new step records enough state to find the cause of its failures: inputs, outputs, and the reason when it does nothing.
+- Every curation step that calls a model runs only when the instance is idle, and its cost is reported.
+- No phase removes a capability before its replacement measures as better.
+
+## 6. Open decisions
+
+- **A. Fact extraction model.** The chat model when idle (no extra memory, but it shares the server, see F9), or a smaller dedicated model (more memory, no contention).
+- **B. Outside-author facts.** Store them marked by source (section 4, phase 2, step 2), or hold every one for review.
+- **C. Proposal threshold for phase 3.** The share of accepted proposals that enables read-only execution.
