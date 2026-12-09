@@ -1,6 +1,6 @@
 # Memory search: keep, rebuild vector search, or add a new mechanism
 
-- Status: parked (weights set 2026-12-09; no candidate is scored). The bake-off starts only if it is proven to be a dependency of the dreaming plan: for example, phase 1 stores the right facts and the recall curve does not move.
+- Status: open (weights set 2026-12-09; no candidate is scored). Unparked 2026-12-09: the principal accepted the live evidence (findings F10 to F12 in the dreaming plan) as proof that search is a dependency of the dreaming plan. A stored fact cannot be recalled by a question unless every word of the question is in its row, so better storage alone cannot move the recall curve.
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decision `memory-retrieval-fts-only`
@@ -27,6 +27,23 @@ combination, must memory retrieval use?
   and that one hit is the working state, which is the same for every question. The single word
   "Madeira" finds the stored facts; "Madeira hotel" and natural questions find nothing.
 
+## Record age is part of pertinence
+
+The age of a record is part of the context that decides whether it is pertinent (principal,
+2026-12-09). Every candidate is measured with age in the ranking, not without it:
+
+- A question with time in it ("earlier this week", "yesterday", "last time") must prefer records
+  from that time.
+- When two records disagree, the newer one must rank first unless the question asks about the
+  past (for example, a corrected email address).
+- A record whose validity has ended (a past trip, an expired arrangement) must rank below a current
+  one, and must still be found when the question asks about the past.
+
+Today age enters ranking in two places only: the episodic half-life decay, and a 0.8 factor for
+rows older than 30 days that have no keyword hit (`reranker.go`). Questions with time in them are
+not handled. Each candidate is combined with the same age handling, so the bake-off compares search,
+not age handling; if age handling must change, it changes for every candidate.
+
 ## Candidates
 
 The candidates are not all exclusive. A combination is a candidate when it is named here.
@@ -52,7 +69,7 @@ point each from precision, robustness, fit and scale; effort went from 5 to 2.
 
 | Criterion | Weight | How it is measured |
 |-----------|--------|--------------------|
-| Recall | 27 | Hits on the live recall cases (copy of the live store), the CI fixture, and a paraphrase set (each live case asked three ways). |
+| Recall | 27 | Hits on the live recall cases (copy of the live store), the CI fixture, a paraphrase set (each live case asked three ways), and a time set (questions with time in them, contradicting records of different ages, ended records). |
 | Precision | 9 | Share of band tokens that belong to an item that answers the case. From `retrieval.band`. |
 | Latency | 15 | p95 retrieval time added per turn, on the live store copy. |
 | Model server load (F9) | 15 | Requests sent to the single chat-model slot per turn, and their effect on prompt reuse. |
@@ -78,7 +95,8 @@ point each from precision, robustness, fit and scale; effort went from 5 to 2.
    allows, C7) as a retrieval leg behind one setting, on a branch. C5, C8, C9 and C10 change the
    store or add a service: build a prototype of each that loads a copy of the live memory and
    answers the same cases, so recall is measured for every candidate, not estimated.
-2. Extend the live recall cases with the paraphrase set. Keep the CI fixture as it is.
+2. Extend the live recall cases with the paraphrase set and the time set. Add time cases to the CI
+   fixture: the same fact stated twice with different values on different days.
 3. Run `kopos memory recall-eval` for each candidate against the same copy of the live store, with
    the embedder running. Record each run in the curve file with the candidate's name.
 4. Measure latency and model server load in the same runs.
