@@ -4,6 +4,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"kopos/internal/db"
 
@@ -59,7 +60,12 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		return 0, 0
 	}
 
-	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold) with the same scope set.
+	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold over promotionText) with the
+	// same scope set.
+	texts := make([]string, len(entries))
+	for i, e := range entries {
+		texts[i] = promotionText(e.content)
+	}
 	promoted, scopesCopied := 0, 0
 	largestGroup := 0
 	used := make(map[int]bool)
@@ -72,7 +78,7 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 			if used[j] || db.ScopeKey(scopeSets[entries[i].id]) != db.ScopeKey(scopeSets[entries[j].id]) {
 				continue
 			}
-			if jaccardSimilarity(entries[i].content, entries[j].content) > PromotionGroupThreshold {
+			if texts[i] != "" && texts[j] != "" && jaccardSimilarity(texts[i], texts[j]) > PromotionGroupThreshold {
 				group = append(group, j)
 			}
 		}
@@ -93,12 +99,14 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 			}
 		}
 
-		// Determine the semantic value: LLM-distilled fact or raw longest entry.
+		// The semantic value is the distilled fact. A raw episode is not a fact: copying the longest
+		// member made 12 semantic rows that were whole episode summaries (RCA 2026-12-09). A group
+		// that is not distilled (no distiller, the per-run cap, or an error) stays active for the next run.
 		maxDistill := p.MaxDistillPerRun
 		if maxDistill <= 0 {
 			maxDistill = 5
 		}
-		semanticValue := best.content
+		semanticValue := ""
 		if p.Distiller != nil && promoted < maxDistill {
 			groupTexts := make([]string, len(group))
 			for gi, idx := range group {
@@ -107,8 +115,11 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 			if distilled, err := p.Distiller.Distill(ctx, groupTexts); err == nil && distilled != "" {
 				semanticValue = distilled
 			} else if err != nil {
-				log.Debug().Err(err).Msg("consolidation: LLM distillation failed, using longest entry")
+				log.Debug().Err(err).Msg("consolidation: LLM distillation failed, group waits for the next run")
 			}
+		}
+		if semanticValue == "" {
+			continue
 		}
 
 		// Create semantic entry. The key MUST carry a content hash (semanticKey, the
@@ -161,4 +172,27 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		notePhase(ctx, phaseEpisodicPromotionName, len(entries), "")
 	}
 	return promoted, scopesCopied
+}
+
+// promotionLabels are the summary fields that say what an episode was about.
+var promotionLabels = []string{"Goal: ", "Learnings: ", "FixPatterns: "}
+
+// promotionText is the part of an episode that grouping compares: the goal, learnings and fix
+// patterns of a stored summary (EpisodeSummary.FormatForStorage). The labels, the outcome and the
+// run metadata (actions, model, turn counts) are the same in most summaries, and grouping on them
+// made unrelated episodes look alike: 195 of 703 pairs of live summaries passed on them alone (RCA
+// 2026-12-09). Text not in the summary format is compared whole.
+func promotionText(content string) string {
+	if !strings.HasPrefix(content, promotionLabels[0]) {
+		return content
+	}
+	var parts []string
+	for _, seg := range strings.Split(content, " | ") {
+		for _, label := range promotionLabels {
+			if strings.HasPrefix(seg, label) {
+				parts = append(parts, strings.TrimPrefix(seg, label))
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
 }

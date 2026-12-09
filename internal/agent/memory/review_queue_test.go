@@ -97,6 +97,7 @@ func TestConsolidation_MarkedGroupIsHeldThenApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	pipe := NewConsolidationPipeline()
+	pipe.Distiller = &mockDistiller{} // promotion needs a distilled fact
 	pipe.episodicPromotion(ctx, store)
 
 	if n := countRows(t, store, `SELECT COUNT(*) FROM semantic_memory`); n != 0 {
