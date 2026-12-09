@@ -37,6 +37,8 @@ type RecallResult struct {
 	Tokens int    `json:"band_tokens"`
 	// Micros is the retrieval time of the case, the latency criterion of the bake-off.
 	Micros int64 `json:"retrieval_us"`
+	// EmbedFailed is true when the query embedding failed and retrieval fell back without it.
+	EmbedFailed bool `json:"embed_failed,omitempty"`
 	// Outranked is the stale value the band showed before the answer, when it did.
 	Outranked string `json:"outranked_by,omitempty"`
 }
@@ -46,6 +48,7 @@ type RecallResult struct {
 type RecallScore struct {
 	At        time.Time      `json:"at"`
 	Leg       string         `json:"leg"`
+	Embedder  string         `json:"embedder"` // query embedder version; "" = none
 	Cases     int            `json:"cases"`
 	Hits      int            `json:"hits"`
 	Recall    float64        `json:"recall"`
@@ -82,12 +85,16 @@ func EvaluateRecall(ctx context.Context, mr RecallRetriever, sessionID string, c
 	if sr, ok := mr.(interface{ SearchCandidate() SearchCandidate }); ok {
 		score.Leg = string(sr.SearchCandidate())
 	}
+	if er, ok := mr.(interface{ EmbeddingVersion() string }); ok {
+		score.Embedder = er.EmbeddingVersion()
+	}
 	for _, c := range cases {
 		tracer := &bandCapture{}
 		start := time.Now()
 		text := strings.ToLower(mr.Retrieve(WithRetrievalTracer(ctx, tracer), sessionID, c.Query, budget))
 		res := scoreRecallCase(c, text, tracer.band)
 		res.Micros = time.Since(start).Microseconds()
+		res.EmbedFailed = tracer.embedFailed
 		if res.Hit {
 			score.Hits++
 		}
@@ -134,10 +141,16 @@ func scoreRecallCase(c RecallCase, text string, band RetrievalBand) RecallResult
 	return res
 }
 
-// bandCapture keeps the band annotation and drops the others.
-type bandCapture struct{ band RetrievalBand }
+// bandCapture keeps the band annotation and the query-embedding failure, and drops the others.
+type bandCapture struct {
+	band        RetrievalBand
+	embedFailed bool
+}
 
 func (b *bandCapture) Annotate(key string, value any) {
+	if key == "retrieval.query_embed_failed" {
+		b.embedFailed = true
+	}
 	if band, ok := value.(RetrievalBand); ok && key == RetrievalBandKey {
 		b.band = band
 	}

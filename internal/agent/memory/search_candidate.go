@@ -94,3 +94,13 @@ func (mr *Retriever) ftsRankOrder() string {
 func (mr *Retriever) hybridSearch(ctx context.Context, query string, limit int, weight float64) []db.VectorSearchResult {
 	return db.HybridSearchFTS(ctx, mr.store, mr.ftsQuery(query), limit, weight, ScopeFiltersFrom(ctx))
 }
+
+// EmbeddingVersion is the version of the query embedder, or "" when retrieval runs without one.
+// The recall evaluation records it: an embedder changes the retrieval mode and the episodic order,
+// so runs with and without one do not compare.
+func (mr *Retriever) EmbeddingVersion() string {
+	if mr.embedClient == nil {
+		return ""
+	}
+	return mr.embedClient.CurrentEmbeddingVersion()
+}

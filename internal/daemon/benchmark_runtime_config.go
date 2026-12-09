@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"kopos/internal/agent"
 	"kopos/internal/agent/memory"
 	"kopos/internal/agent/policy"
@@ -50,8 +51,13 @@ func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
 	// ensureBenchmarkEmbedderSidecar first and fails the run when the host is not serving valid
 	// nomic vectors: by the time this returns, the port is proven.
 	if llm.EffectiveEmbeddingEngine(cfg) == llm.EngineBundled {
+		// Bind as the daemon does (embedder_sidecar.go): with the GGUF runtime token, so the query
+		// vectors carry the embedding_version of the stored ones. Without it the version ends in
+		// "|" and matches no stored vector (KOP-417 compares only equal versions).
 		port := llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)
-		return llm.NewEmbeddingClient(llm.SidecarProvider(port))
+		ec := llm.NewEmbeddingClient(nil)
+		ec.BindProvider(llm.SidecarProvider(port), llm.SidecarRuntimeToken(llm.BundledNomicGGUF))
+		return ec
 	}
 
 	embedProviderName := cfg.Memory.EmbeddingProvider
@@ -125,8 +131,8 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 
 // NewLocalRetriever builds the memory retriever a turn uses, from the configuration, for a
 // process that runs without the daemon: the recall evaluation of `kopos memory recall-eval`.
-// Memory search is keyword-only, so it needs no embedder. It has no intent classifier and no
-// LLM reranker completer; a turn in the daemon has both.
+// It has no embedder (see LocalEmbedder), no intent classifier and no LLM reranker completer;
+// a turn in the daemon has all three.
 // search selects the bake-off candidate (docs/decisions/2026-12-09-memory-search.md).
 func NewLocalRetriever(cfg *core.Config, store *db.Store, search memory.SearchCandidate) *memory.Retriever {
 	retrievalCfg := benchmarkRetrievalConfig(cfg)
@@ -138,4 +144,17 @@ func NewLocalRetriever(cfg *core.Config, store *db.Store, search memory.SearchCa
 		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
 		Relationship: cfg.Memory.RelationshipBudget / 100.0,
 	}, store)
+}
+
+// LocalEmbedder returns the embedding client a turn uses, for a process that runs without the
+// daemon: the recall evaluation. It adopts an embedder that is already serving (a running
+// daemon's) or starts one through the daemon's own startup path, and fails when the embedder
+// does not return valid vectors, so a run never measures the n-gram fallback by accident.
+// stop releases an embedder this call started; it does nothing for an adopted one.
+func LocalEmbedder(ctx context.Context, cfg *core.Config) (*llm.EmbeddingClient, func(), error) {
+	stop, _, err := ensureBenchmarkEmbedderSidecar(ctx, cfg)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	return benchmarkEmbeddingClient(cfg), stop, nil
 }

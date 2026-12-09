@@ -46,7 +46,16 @@ var memoryRecallEvalCmd = &cobra.Command{
 			return err
 		}
 		defer closeStore()
-		score := memorycore.EvaluateRecall(commandContext(cmd), daemon.NewLocalRetriever(&cfg, store, leg),
+		mr := daemon.NewLocalRetriever(&cfg, store, leg)
+		if noEmbedder, _ := cmd.Flags().GetBool("no-embedder"); !noEmbedder {
+			ec, stopEmbedder, err := daemon.LocalEmbedder(commandContext(cmd), &cfg)
+			if err != nil {
+				return fmt.Errorf("no query embedder (a turn has one; use --no-embedder to measure without): %w", err)
+			}
+			defer stopEmbedder()
+			mr.SetEmbeddingClient(ec)
+		}
+		score := memorycore.EvaluateRecall(commandContext(cmd), mr,
 			memorycore.RecallEvalSession, cases, budget)
 		out := map[string]any{"score": score}
 		if !noRecord {
@@ -84,6 +93,7 @@ func init() {
 	memoryRecallEvalCmd.Flags().String("cases", "", "JSON file of recall cases: [{\"id\",\"query\",\"expect\":[...]}]")
 	memoryRecallEvalCmd.Flags().Int("budget", recallEvalDefaultBudget, "memory budget in tokens")
 	memoryRecallEvalCmd.Flags().Bool("no-record", false, "do not add this run to the recall curve")
+	memoryRecallEvalCmd.Flags().Bool("no-embedder", false, "measure without a query embedder (a turn in the daemon has one)")
 	memoryRecallEvalCmd.Flags().String("leg", string(memorycore.SearchCurrent), "search candidate of the memory search bake-off (docs/decisions/2026-12-09-memory-search.md)")
 	_ = memoryRecallEvalCmd.MarkFlagRequired("cases")
 	memoryCmd.AddCommand(memoryRecallEvalCmd)
