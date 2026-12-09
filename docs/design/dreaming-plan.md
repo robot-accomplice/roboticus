@@ -78,7 +78,7 @@ Done when: no semantic row is assistant prose, relationship rows exist for the p
 ### Phase 2: Correct how memory is curated and recalled (F4, F6, F7, F8)
 
 1. Merge facts by identity, not by surface text (F4). A new fact with the same subject and predicate supersedes the old fact and keeps the history. An expired validity window retires the fact.
-2. Give outside-author material a safe path (F6). Extract facts from it with the source marked. Facts that come only from an outside author do not become instructions or beliefs about the principal. They are recalled as "the mail from X said Y". The review queue keeps only the cases where policy needs a person. Expire queue items after a fixed time, and notify the operator once, so the queue cannot fill without limit.
+2. Treat every data source the same (F6, decision B). Extract facts from mail, web and tool results as from conversation, each with its source. A fact is recalled with its source ("the mail from X said Y"). Stored text never becomes an instruction. The review queue keeps only the cases where the user-defined bounds need a person. Expire queue items after a fixed time, and notify the operator once, so the queue cannot fill without limit.
 3. Tune retrieval with the phase 0 measurements (F7). Keep procedural counters out of the conversational memory band unless the turn chooses tools.
 4. Evaluate digest on close (F8) after phase 1. It changes the history that the prompt ledger keeps, so measure the cache effect before it is enabled.
 
@@ -103,6 +103,6 @@ Done when: the agent makes proposals that cite their evidence, and the acceptanc
 
 ## 6. Open decisions
 
-- **A. Fact extraction model.** The chat model when idle (no extra memory, but it shares the server, see F9), or a smaller dedicated model (more memory, no contention).
-- **B. Outside-author facts.** Store them marked by source (section 4, phase 2, step 2), or hold every one for review.
+- **A. Fact extraction model. Decided (2026-12-09): a bake-off.** Candidates include the chat model when idle and smaller dedicated models. The phase 0 recall evaluation and the F9 cache measurement are the scoring; cost and memory are reported for each candidate.
+- **B. Outside-author facts. Decided (2026-12-09): mail is a data source like any other.** Facts from mail are extracted and stored with their source, the same as facts from any other source. No source is excluded from consolidation because of its kind. The defence against injected instructions stays where it is for every source: stored text is data, never an instruction.
 - **C. Form of the user-defined bounds.** How the principal states what is acceptable: a policy file, settings in the interface, or plain-language rules that the agent turns into policy for the principal to confirm.
