@@ -115,6 +115,7 @@ func jaccardSimilarity(a, b string) float64 {
 type ConsolidationReport struct {
 	Indexed            int
 	Deduped            int
+	Repaired           int // rows the repair step corrected (consolidation_repair.go)
 	Promoted           int
 	Distilled          int
 	Superseded         int
@@ -235,6 +236,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	// recall + the dashboard cluster view reflect the latest memory (kg-clusters slice 3).
 	report.Clustered = step("clustering", p.phaseClustering(ctx, store))
 	report.ObsidianScanned = step("obsidian_scan", p.Phase2_ObsidianVaultScan(ctx, store))
+	report.Repaired = step(phaseRepairName, p.phaseRepair(ctx, store))
 	report.Deduped = step("within_tier_dedup", p.phaseWithinTierDedup(ctx, store))
 	promoted, scopesCopied := p.episodicPromotion(ctx, store)
 	report.Promoted, report.ScopesCopied = step(phaseEpisodicPromotionName, promoted), scopesCopied
@@ -260,6 +262,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 		Int("embeddings_backfill", report.EmbeddingsBackfill).
 		Int("clustered", report.Clustered).
 		Int("deduped", report.Deduped).
+		Int("repaired", report.Repaired).
 		Int("obsidian_scanned", report.ObsidianScanned).
 		Int("promoted", report.Promoted).
 		Int("superseded", report.Superseded).

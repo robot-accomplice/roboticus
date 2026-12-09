@@ -131,7 +131,7 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		// transaction (consolidation_scope.go).
 		groupScopes := scopeSets[best.id]
 		key := scopedSemanticKey(best.content, groupScopes)
-		stateReason := "consolidated to semantic"
+		stateReason := promotionReasonDistilled
 		source := ""
 		for _, idx := range group {
 			if src := untrusted[entries[idx].id]; src != "" {
@@ -146,7 +146,7 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 			holdCandidate(ctx, store, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginConsolidation,
 				Category: best.classification, Key: key, Value: semanticValue, Provenance: ProvenanceDistilled,
 				Scopes: groupScopes, UntrustedSource: source})
-			stateReason = "held for review"
+			stateReason = promotionReasonHeld
 		} else {
 			copied, err := upsertPromotedSemantic(ctx, store, best.classification, key, semanticValue, groupScopes)
 			if err != nil {
