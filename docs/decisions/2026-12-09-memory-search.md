@@ -1,6 +1,6 @@
 # Memory search: keep, rebuild vector search, or add a new mechanism
 
-- Status: proposed (weights set 2026-12-09 from the principal's direction; no candidate is scored)
+- Status: parked (weights set 2026-12-09; no candidate is scored). The bake-off starts only if it is proven to be a dependency of the dreaming plan: for example, phase 1 stores the right facts and the recall curve does not move.
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decision `memory-retrieval-fts-only`
