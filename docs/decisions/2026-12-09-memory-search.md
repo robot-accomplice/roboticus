@@ -102,6 +102,68 @@ point each from precision, robustness, fit and scale; effort went from 5 to 2.
 4. Measure latency and model server load in the same runs.
 5. Fill the matrix, decide, and add the summary entry to `docs/architext/data/decisions.json`.
 
+## Scale test (2026-12-09)
+
+The principal chose to run a scale test before building the C5, C8, C9 and C10 prototypes. The
+test finds the corpus size at which the in-process candidates get too slow.
+
+Method:
+
+1. Copy the store. Grow the copy with `go run ./scripts/memscale` to 10, 100 and 1,000 times the
+   real active episodes (314 rows, so 3,454, 31,714 and 314,314 rows).
+2. Each synthetic row comes from two real episodes. The text is the first episode with 30% of its
+   words taken from the second. The vector is 0.7 x the first vector + 0.3 x the second + noise,
+   normalised. The creation time is random inside the real rows' time span.
+3. Remove every expected answer of every case file from the synthetic text, so that a synthetic
+   row cannot count as a hit.
+4. Run all five case sets for C1 to C4 at each size, in one `recall-eval --leg` run per set.
+
+The distractors are hard. A synthetic row has a mean cosine of 0.922 to its source episode. A real
+episode has a mean cosine of 0.931 to its nearest real episode. The distractors also share the
+real rows' time span, so freshness cannot separate them. This makes the recall figures below a
+worst case. The latency figures do not depend on this choice.
+
+At the measured growth rate (about 80 new episodes a day), 100x is about one year of use and
+1,000x is about ten years.
+
+p95 retrieval time per turn, plain set (the other sets agree within 25%):
+
+| Rows | C1 | C2 | C3 | C4 | Process peak RSS |
+|------|----|----|----|----|------------------|
+| 314 (1x) | 17 ms | 15 ms | 18 ms | 20 ms | 58 MB |
+| 3,454 (10x) | 16 ms | 20 ms | 36 ms | 40 ms | 68 MB |
+| 31,714 (100x) | 29 ms | 61 ms | 216 ms | 259 ms | 116 MB |
+| 314,314 (1,000x) | 127 ms | 542 ms | 2,103 ms | 2,502 ms | 507 MB |
+
+Recall with these hard distractors, hits per set (plain 18, paraphrase 54, time 9, typo 18,
+French 18):
+
+| Rows | C2 | C3 | C4 |
+|------|----|----|----|
+| 1x | 11 / 25 / 4 / 10 / 6 | 11 / 31 / 5 / 10 / 7 | 12 / 31 / 5 / 11 / 8 |
+| 10x | 9 / 20 / 3 / 6 / 4 | 8 / 21 / 3 / 7 / 3 | 8 / 23 / 2 / 7 / 4 |
+| 100x | 7 / 16 / 3 / 6 / 4 | 5 / 17 / 2 / 3 / 3 | 9 / 21 / 2 / 5 / 3 |
+| 1,000x | 6 / 16 / 3 / 6 / 4 | 5 / 15 / 1 / 3 / 2 | 9 / 21 / 2 / 6 / 4 |
+
+Findings:
+
+1. The cost of C3 and C4 grows linearly: about 6.6 µs for each stored row. Retrieval passes
+   100 ms at about 13,000 rows (about five months of use) and 2 s at 314,000 rows.
+2. The vector arithmetic is not the cost. An in-memory, parallel exact scan of 314,000 vectors of
+   768 dimensions takes 30 ms p50 and 35 ms p95 on 10 cores, and holds 920 MB of float32 vectors
+   (230 MB as int8). The cost is the read and decode of every vector blob from SQLite on each turn.
+3. The keyword leg also grows. C2 with OR terms and bm25 takes 540 ms at 314,000 rows. This
+   affects C2 and C4 and is a keyword engine cost, not a vector cost.
+4. With hard distractors, C4 keeps the most recall at every size. C3 alone loses the most.
+5. The recall loss is the same for exact search and for an index, because an ANN index cannot find
+   more than exact search with the same vectors. So the store candidates (C5, C8, C9, C10) can only
+   win on latency, memory and the keyword leg, not on recall.
+
+Consequence for the protocol: the C5, C8, C9 and C10 prototypes are needed only if the in-process
+fix (vectors held in memory or quantised, and a cheaper keyword leg) cannot keep C4 under the
+latency limit at the corpus size the plan needs. The corpus size and the latency limit are not
+set yet.
+
 ## Matrix
 
 Not scored. The measurements wait for the bake-off.
