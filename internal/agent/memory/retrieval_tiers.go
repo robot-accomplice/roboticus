@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-
-	"kopos/internal/db"
 )
 
 // semanticAuthority returns the (is_canonical, authority_score) pair for a
@@ -116,7 +114,7 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 	var rows *sql.Rows
 	var err error
 	if isSearch {
-		ftsQuery := db.SanitizeFTSQuery(query)
+		ftsQuery := mr.ftsQuery(query)
 		if ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 			rows, err = mr.store.QueryContext(ctx,
@@ -178,7 +176,7 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	results := db.HybridSearchScoped(ctx, mr.store, query, 20, weight, ScopeFiltersFrom(ctx))
+	results := mr.hybridSearch(ctx, query, 20, weight)
 	var evidence []Evidence
 	var ftsHits int
 	for _, hr := range results {

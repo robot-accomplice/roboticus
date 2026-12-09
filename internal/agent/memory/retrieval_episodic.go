@@ -61,7 +61,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridResults := db.HybridSearchScoped(ctx, mr.store, query, 20, hybridWeight, ScopeFiltersFrom(ctx))
+		hybridResults := mr.hybridSearch(ctx, query, 20, hybridWeight)
 		if len(hybridResults) > 0 {
 			// Batch the content+age lookup into one IN-list query instead of one
 			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).
@@ -93,7 +93,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		// Fallback: if HybridSearch returned no episodic results (e.g., no FTS
 		// matches and no vector index), try direct FTS5 join as before.
 		if len(candidates) == 0 {
-			ftsQuery := db.SanitizeFTSQuery(query)
+			ftsQuery := mr.ftsQuery(query)
 			if ftsQuery != "" {
 				scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 				rows, err := mr.store.QueryContext(ctx,
@@ -102,7 +102,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 					 JOIN episodic_memory em ON em.id = fts.source_id
 					 WHERE fts.source_table = 'episodic_memory'
 					   AND memory_fts MATCH ?
-					   AND em.memory_state = 'active'`+scopeSQL+`
+					   AND em.memory_state = 'active'`+scopeSQL+mr.ftsRankOrder()+`
 					 LIMIT 20`, append([]any{ftsQuery}, scopeArgs...)...)
 				if err != nil {
 					log.Debug().Err(err).Str("fts_query", ftsQuery).Msg("episodic FTS fallback failed")
@@ -152,7 +152,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 	// not a last resort. Returning it as evidence also re-contacts it (MarkContacted),
 	// which resets its cold-demotion clock — so recalling durable memory keeps it alive.
 	if query != "" {
-		if ftsQuery := db.SanitizeFTSQuery(query); ftsQuery != "" {
+		if ftsQuery := mr.ftsQuery(query); ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 			rows, err := mr.store.QueryContext(ctx,
 				`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days
@@ -160,7 +160,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 				 JOIN episodic_memory em ON em.id = fts.source_id
 				 WHERE fts.source_table = 'episodic_memory'
 				   AND memory_fts MATCH ?
-				   AND em.memory_state = 'promoted'`+scopeSQL+`
+				   AND em.memory_state = 'promoted'`+scopeSQL+mr.ftsRankOrder()+`
 				 LIMIT 20`, append([]any{ftsQuery}, scopeArgs...)...)
 			if err == nil {
 				for rows.Next() {

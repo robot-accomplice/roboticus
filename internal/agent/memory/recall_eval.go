@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -34,6 +35,8 @@ type RecallResult struct {
 	Hit    bool   `json:"hit"`
 	Tier   string `json:"tier,omitempty"`
 	Tokens int    `json:"band_tokens"`
+	// Micros is the retrieval time of the case, the latency criterion of the bake-off.
+	Micros int64 `json:"retrieval_us"`
 	// Outranked is the stale value the band showed before the answer, when it did.
 	Outranked string `json:"outranked_by,omitempty"`
 }
@@ -41,13 +44,14 @@ type RecallResult struct {
 // RecallScore is one point on the learning curve. Leg is the search candidate that produced it
 // (RetrievalConfig.Search), so the bake-off can tell its runs apart on one curve.
 type RecallScore struct {
-	At      time.Time      `json:"at"`
-	Leg     string         `json:"leg"`
-	Cases   int            `json:"cases"`
-	Hits    int            `json:"hits"`
-	Recall  float64        `json:"recall"`
-	Budget  int            `json:"budget_tokens"`
-	Results []RecallResult `json:"results"`
+	At        time.Time      `json:"at"`
+	Leg       string         `json:"leg"`
+	Cases     int            `json:"cases"`
+	Hits      int            `json:"hits"`
+	Recall    float64        `json:"recall"`
+	Budget    int            `json:"budget_tokens"`
+	P95Micros int64          `json:"p95_retrieval_us"`
+	Results   []RecallResult `json:"results"`
 }
 
 // LoadRecallCases reads a JSON array of cases.
@@ -80,8 +84,10 @@ func EvaluateRecall(ctx context.Context, mr RecallRetriever, sessionID string, c
 	}
 	for _, c := range cases {
 		tracer := &bandCapture{}
+		start := time.Now()
 		text := strings.ToLower(mr.Retrieve(WithRetrievalTracer(ctx, tracer), sessionID, c.Query, budget))
 		res := scoreRecallCase(c, text, tracer.band)
+		res.Micros = time.Since(start).Microseconds()
 		if res.Hit {
 			score.Hits++
 		}
@@ -89,6 +95,7 @@ func EvaluateRecall(ctx context.Context, mr RecallRetriever, sessionID string, c
 	}
 	if score.Cases > 0 {
 		score.Recall = float64(score.Hits) / float64(score.Cases)
+		score.P95Micros = p95Micros(score.Results)
 	}
 	return score
 }
@@ -134,4 +141,14 @@ func (b *bandCapture) Annotate(key string, value any) {
 	if band, ok := value.(RetrievalBand); ok && key == RetrievalBandKey {
 		b.band = band
 	}
+}
+
+// p95Micros is the nearest-rank 95th percentile of the case retrieval times.
+func p95Micros(results []RecallResult) int64 {
+	us := make([]int64, len(results))
+	for i, r := range results {
+		us[i] = r.Micros
+	}
+	sort.Slice(us, func(i, j int) bool { return us[i] < us[j] })
+	return us[(len(us)*95+99)/100-1]
 }

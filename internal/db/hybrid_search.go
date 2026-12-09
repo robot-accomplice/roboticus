@@ -39,10 +39,22 @@ func HybridSearchScoped(
 	hybridWeight float64,
 	filters []Scope,
 ) []VectorSearchResult {
+	return HybridSearchFTS(ctx, store, SanitizeFTSQuery(queryText), limit, hybridWeight, filters)
+}
+
+// HybridSearchFTS is HybridSearchScoped with an FTS5 query the caller built, so a search candidate
+// of the memory search bake-off can choose how the question becomes a query.
+func HybridSearchFTS(
+	ctx context.Context,
+	store *Store,
+	ftsQuery string,
+	limit int,
+	hybridWeight float64,
+	filters []Scope,
+) []VectorSearchResult {
 	if limit <= 0 {
 		return nil
 	}
-	ftsQuery := SanitizeFTSQuery(queryText)
 	if ftsQuery == "" || hybridWeight >= 1.0 {
 		return nil
 	}

@@ -18,6 +18,9 @@ func TestParseSearchCandidate(t *testing.T) {
 			t.Fatalf("%q: want current (C1), got %q %q %v", name, c, c.RecordID(), err)
 		}
 	}
+	if c, err := ParseSearchCandidate("keyword-any"); err != nil || c.RecordID() != "C2" {
+		t.Fatalf("keyword-any: want C2, got %q %v", c.RecordID(), err)
+	}
 	_, err := ParseSearchCandidate("vector-ann")
 	if err == nil || !strings.Contains(err.Error(), "current (C1)") {
 		t.Fatalf("want an error that lists the built candidates, got %v", err)
@@ -31,5 +34,25 @@ func TestEvaluateRecall_RecordsTheRetrieversLeg(t *testing.T) {
 	score := EvaluateRecall(context.Background(), mr, "s", nil, 2048)
 	if score.Leg != string(SearchCurrent) {
 		t.Fatalf("want leg %q on the curve line, got %q", SearchCurrent, score.Leg)
+	}
+}
+
+// WHY. C2 is only a candidate if it recalls what C1 misses through the same write path, and it
+// must not lose a case C1 has. Measured 2026-12-09: 5 of 8 on the fixture (C1: 2) and 4 of 6 on
+// the time fixture (C1: 1). The three fixture misses are the facts the write path never stored
+// (the reply was "Okay." or similar, finding F1). The two time misses are ordering: the replaced
+// standup time and the newer printer jam rank above the answer, so age does not yet order
+// contradicting records for C2 either.
+func TestRecallEvaluation_KeywordAny(t *testing.T) {
+	for _, tc := range []struct {
+		path  string
+		floor int
+	}{
+		{"testdata/recall/fixture.json", 5},
+		{"testdata/recall/time.json", 4},
+	} {
+		if score := runRecallFixture(t, tc.path, SearchKeywordAny); score.Hits < tc.floor || score.Leg != string(SearchKeywordAny) {
+			t.Fatalf("%s: want at least %d hits under leg %s, got %d under %s", tc.path, tc.floor, SearchKeywordAny, score.Hits, score.Leg)
+		}
 	}
 }

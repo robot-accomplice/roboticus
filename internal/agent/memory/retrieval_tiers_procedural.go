@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"kopos/internal/db"
 	"strings"
 )
 
@@ -48,7 +47,7 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 	hybridEmitted := 0
 	var hybridFTS int
 	if isHybridMode && isSearch {
-		results := db.HybridSearchScoped(ctx, mr.store, query, 30, weight, ScopeFiltersFrom(ctx))
+		results := mr.hybridSearch(ctx, query, 30, weight)
 		for _, hr := range results {
 			if hr.SourceTable != "procedural_memory" {
 				continue
@@ -224,7 +223,7 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 	ftsScopeSQL, ftsScopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 	scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 	if filtered {
-		ftsQuery := db.SanitizeFTSQuery(query)
+		ftsQuery := mr.ftsQuery(query)
 		if ftsQuery != "" {
 			outcomeRows, err = mr.store.QueryContext(ctx,
 				`SELECT sm.value, sm.confidence

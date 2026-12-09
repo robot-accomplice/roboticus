@@ -27,7 +27,7 @@ type recallFixture struct {
 // ages the rows each conversation wrote by its days_ago, runs curation, and asks the cases from a
 // new session. WHY the ageing: record age is part of pertinence, and a store where every row was
 // written in the same second cannot show whether retrieval prefers the newer of two values.
-func runRecallFixture(t *testing.T, path string) RecallScore {
+func runRecallFixture(t *testing.T, path string, search SearchCandidate) RecallScore {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -55,7 +55,9 @@ func runRecallFixture(t *testing.T, path string) RecallScore {
 	pipe.MinInterval = 0
 	pipe.Run(ctx, store)
 
-	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
+	cfg := DefaultRetrievalConfig()
+	cfg.Search = search
+	mr := NewRetriever(cfg, DefaultTierBudget(), store)
 	score := EvaluateRecall(ctx, mr, "recall-asked", fx.Cases, 2048)
 	for _, r := range score.Results {
 		t.Logf("%-18s hit=%-5v tier=%-10s outranked_by=%-12s band=%d tokens", r.ID, r.Hit, r.Tier, r.Outranked, r.Tokens)
@@ -116,7 +118,7 @@ const recallBaselineHits = 2
 // synthetic conversations through IngestTurn and session archival, runs curation, and then asks
 // the questions from a new session.
 func TestRecallEvaluation_FixtureBaseline(t *testing.T) {
-	score := runRecallFixture(t, "testdata/recall/fixture.json")
+	score := runRecallFixture(t, "testdata/recall/fixture.json", SearchCurrent)
 	if score.Hits < recallBaselineHits {
 		t.Fatalf("recall fell below the baseline: %d < %d", score.Hits, recallBaselineHits)
 	}
@@ -173,8 +175,23 @@ const recallTimeBaselineHits = 1
 // value must rank above the one it replaced, a current stay above an ended one, and a question
 // with time in it must prefer records from that time, while the past stays recallable.
 func TestRecallEvaluation_TimeBaseline(t *testing.T) {
-	score := runRecallFixture(t, "testdata/recall/time.json")
+	score := runRecallFixture(t, "testdata/recall/time.json", SearchCurrent)
 	if score.Hits < recallTimeBaselineHits {
 		t.Fatalf("time recall fell below the baseline: %d < %d", score.Hits, recallTimeBaselineHits)
+	}
+}
+
+// WHY. Latency is scored from the p95 of a run; an off-by-one would score the maximum or a lower
+// rank and move the candidate's latency score.
+func TestP95Micros_NearestRank(t *testing.T) {
+	var rs []RecallResult
+	for i := int64(1); i <= 20; i++ {
+		rs = append(rs, RecallResult{Micros: i})
+	}
+	if got := p95Micros(rs); got != 19 {
+		t.Fatalf("p95 of 1..20: want 19, got %d", got)
+	}
+	if got := p95Micros(rs[:1]); got != 1 {
+		t.Fatalf("p95 of one case: want 1, got %d", got)
 	}
 }
