@@ -207,6 +207,42 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `retention.override[].decay_factor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_factor. Semantic tier only. Unset inherits. | `memory_retention.go:40` |
 | `retention.override[].decay_floor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_floor. Semantic tier only. Unset inherits. | `memory_retention.go:42` |
 
+## `[turn_envelopes]`: TurnEnvelopesConfig (`config_turn_envelopes.go:14`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `heavy.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `heavy.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `standard.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `standard.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `standard_early.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `standard_early.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `early_session_turns` | int | `0` | n/a | How many turns count as early. 0 = auto (DefaultEarlySessionTurns). | `config_turn_envelopes.go:22` |
+| `widened.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `widened.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `conversational.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `conversational.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `context_setting.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `context_setting.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `inspection.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `inspection.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `delegation.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `delegation.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `analysis_authoring.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `analysis_authoring.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `web_read.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `web_read.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `memory_action.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `memory_action.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `source_code.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `source_code.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `scheduling.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `scheduling.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `artifact_write.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `artifact_write.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+| `direct_execution.context_budget` | int | `0` | n/a | n/a | `config_turn_envelopes.go:8` |
+| `direct_execution.max_tools` | int | `0` | n/a | n/a | `config_turn_envelopes.go:9` |
+
 ## `[cache]`: CacheConfig (`config_types.go:346`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
@@ -857,7 +893,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:289` |
 | `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:291` |
 
-## `disabled_bundled_providers` (`config.go:99`)
+## `disabled_bundled_providers` (`config.go:100`)
 
 - Type: `[]string`; Default: `[]`. 
 

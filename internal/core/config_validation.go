@@ -25,6 +25,7 @@ func (c *Config) Validate() error {
 		c.validateMemory,
 		c.validateMemoryRetention,
 		c.validateMemoryRetrieval,
+		c.validateTurnEnvelopes,
 		c.validateTreasury,
 		c.validateWallet,
 		c.validateSecurityPaths,

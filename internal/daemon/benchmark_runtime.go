@@ -312,6 +312,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 	personaToolNames := persona.names
 	return pipeline.New(pipeline.PipelineDeps{
 		MemoryRetrieval: cfg.Memory.RetrievalSettings(),
+		TurnEnvelopes:   cfg.TurnEnvelopes,
 		Store:           p.store,
 		LLM:             p.llmSvc,
 		Injection:       &injectionAdapter{det: p.injection},

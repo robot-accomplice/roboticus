@@ -31,4 +31,6 @@ type Settings struct {
 	// MemoryBudget is the memory a turn may retrieve and how the turn kind scales it (memory.turn_budget_tokens
 	// and the factors after it).
 	MemoryBudget tasksynth.RetrievalBudget
+	// TurnEnvelopes sizes each kind of turn envelope ([turn_envelopes]).
+	TurnEnvelopes core.TurnEnvelopesConfig
 }

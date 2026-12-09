@@ -337,6 +337,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		ObsidianVault:    b.cfg.Obsidian.VaultPath,
 		SecurityClaimCfg: core.ClaimSecurityConfigFromConfig(b.cfg),
 		MemoryRetrieval:  b.cfg.Memory.RetrievalSettings(),
+		TurnEnvelopes:    b.cfg.TurnEnvelopes,
 		CheckpointPolicy: &turnsettings.CheckpointPolicy{
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,

@@ -275,6 +275,9 @@ type PipelineDeps struct {
 	// zero value means the defaults, so ad-hoc callers and tests get the standard turn budget.
 	MemoryRetrieval core.MemoryRetrievalSettings
 
+	// TurnEnvelopes sizes each kind of turn envelope ([turn_envelopes]). The zero value means the defaults.
+	TurnEnvelopes core.TurnEnvelopesConfig
+
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
 	CheckpointPolicy *turnsettings.CheckpointPolicy
@@ -351,6 +354,7 @@ func New(deps PipelineDeps) *Pipeline {
 			DelegationDisabled:    deps.DelegationDisabled,
 			Checkpoint:            cp,
 			SecurityClaim:         secClaimCfg,
+			TurnEnvelopes:         deps.TurnEnvelopes,
 			MemoryBudget: tasksynth.RetrievalBudget{
 				Tokens:                 memRetrieval.TurnBudgetTokens,
 				ComplexFactor:          memRetrieval.ComplexBudgetFactor,
