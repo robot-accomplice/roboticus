@@ -52,6 +52,10 @@ Each finding names its evidence. Fix numbers in section 4 refer to these finding
 
 **F9 (unverified). Curation shares the chat model server.** The episodic distiller sends its requests to the same single-slot server as the chat turns. On 2026-12-09 three distiller requests ran between chat turns. It is not measured whether they evict the cached chat prompt.
 
+**F10. The keyword search needs every word of the question.** `SanitizeFTSQuery` quotes each word, and FTS5 joins quoted words with AND. "Which region is production in" does not find "production is in eu-central-1", because "which" and "region" are not in the row. Only the vector leg can find it, and only when the row has an embedding.
+
+**F1 confirmed by the recall fixture (2026-12-09).** Eight synthetic sessions went through `IngestTurn`, session archival and curation. The store held only the assistant replies. Three replies were "Understood.", "Okay." and "Thanks for letting me know.", so three stated facts were lost. Recall was 2 of 8, and 1 of the 2 came from the "Previously:" line, which shows the same text for every question.
+
 ## 4. Plan
 
 The order follows dependency. Each phase ends with a measured result. Phase 3 depends on phase 2, because inspiration drawn from the current memory would draw on the agent's own replayed prose (F1, F3).
