@@ -68,6 +68,11 @@ var memoryRecallEvalCmd = &cobra.Command{
 				mr.SetEmbeddingClient(ec)
 			}
 		}
+		vectorIndex, closeIndex := daemon.LocalVectorIndex(commandContext(cmd), &cfg, store)
+		defer closeIndex()
+		for _, mr := range retrievers {
+			mr.SetVectorIndex(vectorIndex)
+		}
 		if slices.Contains(legs, memorycore.SearchQueryExpansion) {
 			completer, stopModel, err := daemon.LocalCompleter(commandContext(cmd), &cfg, store)
 			if err != nil {
@@ -119,7 +124,7 @@ func init() {
 	memoryRecallEvalCmd.Flags().Int("budget", recallEvalDefaultBudget, "memory budget in tokens")
 	memoryRecallEvalCmd.Flags().Bool("no-record", false, "do not add this run to the recall curve")
 	memoryRecallEvalCmd.Flags().Bool("no-embedder", false, "measure without a query embedder (a turn in the daemon has one)")
-	memoryRecallEvalCmd.Flags().StringSlice("leg", []string{string(memorycore.SearchCurrent)},
+	memoryRecallEvalCmd.Flags().StringSlice("leg", []string{string(memorycore.SearchDefault)},
 		"search candidates of the memory search bake-off, comma-separated; each case is asked of all of them in turn (docs/decisions/2026-12-09-memory-search.md)")
 	_ = memoryRecallEvalCmd.MarkFlagRequired("cases")
 	memoryCmd.AddCommand(memoryRecallEvalCmd)

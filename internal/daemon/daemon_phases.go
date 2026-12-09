@@ -208,6 +208,9 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
 		Relationship: cfg.Memory.RelationshipBudget / 100.0,
 	}, store)
+	// The daemon holds the vector index for its lifetime; DuckDB replays its own log at the next
+	// open, and the index is a copy the row store can rebuild.
+	retriever.SetVectorIndex(openVectorIndex(context.Background(), cfg, store))
 	bootStep(6, bootSteps, "Policy engine + memory management ready")
 	log.Info().Msg("[startup 6/12] policy engine + memory management ready")
 	return policyEngine, memMgr, retriever

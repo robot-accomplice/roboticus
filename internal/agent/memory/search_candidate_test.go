@@ -9,14 +9,14 @@ import (
 )
 
 // WHY. A recall run recorded under a candidate name that retrieval did not use would put a false
-// point in the bake-off matrix. An unknown name must fail before any case runs, and the empty name
-// must mean the current search, so an old curve line and a new default run compare.
+// point in the bake-off matrix. An unknown name must fail before any case runs. The empty name is
+// the decided default (C4), and "current" stays C1, so a curve line names the search that ran.
 func TestParseSearchCandidate(t *testing.T) {
-	for _, name := range []string{"", "current"} {
-		c, err := ParseSearchCandidate(name)
-		if err != nil || c != SearchCurrent || c.RecordID() != "C1" {
-			t.Fatalf("%q: want current (C1), got %q %q %v", name, c, c.RecordID(), err)
-		}
+	if c, err := ParseSearchCandidate(""); err != nil || c != SearchHybridRRF || c.RecordID() != "C4" {
+		t.Fatalf("empty name: want the default hybrid-rrf (C4), got %q %q %v", c, c.RecordID(), err)
+	}
+	if c, err := ParseSearchCandidate("current"); err != nil || c != SearchCurrent || c.RecordID() != "C1" {
+		t.Fatalf("current: want C1, got %q %q %v", c, c.RecordID(), err)
 	}
 	for name, id := range map[string]string{"keyword-any": "C2", "vector-exact": "C3", "hybrid-rrf": "C4"} {
 		if c, err := ParseSearchCandidate(name); err != nil || c.RecordID() != id {
@@ -33,9 +33,9 @@ func TestParseSearchCandidate(t *testing.T) {
 // with a leg the retriever did not use, cannot be placed in the matrix.
 func TestEvaluateRecall_RecordsTheRetrieversLeg(t *testing.T) {
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), testutil.TempStore(t))
-	score := EvaluateRecall(context.Background(), mr, "s", nil, 2048)
-	if score.Leg != string(SearchCurrent) {
-		t.Fatalf("want leg %q on the curve line, got %q", SearchCurrent, score.Leg)
+	score := evaluateOne(context.Background(), mr, "s", nil, 2048)
+	if score.Leg != string(SearchDefault) {
+		t.Fatalf("want leg %q on the curve line, got %q", SearchDefault, score.Leg)
 	}
 }
 

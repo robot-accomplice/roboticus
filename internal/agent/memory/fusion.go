@@ -57,14 +57,10 @@ func NewFuser(cfg FusionConfig) *Fuser {
 	return &Fuser{config: cfg}
 }
 
-// Fuse computes the first unified retrieval-quality score for each candidate.
-// The returned slice is stably sorted by fused score descending.
-func (f *Fuser) Fuse(candidates []Evidence) ([]Evidence, FusionSummary) {
-	return f.FuseIn(candidates, nil)
-}
-
-// FuseIn is Fuse for a question about a period: the window's time match takes the place of the
-// freshness factor, because "newer is better" is wrong for a question about the past.
+// FuseIn computes the first unified retrieval-quality score for each candidate. The returned slice
+// is stably sorted by fused score descending. For a question about a period (window not nil) the
+// window's time match takes the place of the freshness factor, because "newer is better" is wrong
+// for a question about the past.
 func (f *Fuser) FuseIn(candidates []Evidence, window *TimeWindow) ([]Evidence, FusionSummary) {
 	summary := FusionSummary{InputCount: len(candidates)}
 	if len(candidates) == 0 {

@@ -59,7 +59,7 @@ func runRecallFixture(t *testing.T, path string, search SearchCandidate) RecallS
 	cfg := DefaultRetrievalConfig()
 	cfg.Search = search
 	mr := NewRetriever(cfg, DefaultTierBudget(), store)
-	score := EvaluateRecall(ctx, mr, "recall-asked", fx.Cases, 2048)
+	score := evaluateOne(ctx, mr, "recall-asked", fx.Cases, 2048)
 	for _, r := range score.Results {
 		t.Logf("%-18s hit=%-5v tier=%-10s outranked_by=%-12s band=%d tokens", r.ID, r.Hit, r.Tier, r.Outranked, r.Tokens)
 	}
@@ -130,7 +130,7 @@ func TestEvaluateRecall_CountsOnlyAnswersThatReachTheBand(t *testing.T) {
 	store := testutil.TempStore(t)
 	testutil.SeedSemanticMemory(t, store, "infra", "prod-region", "production runs in eu-central-1")
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	score := EvaluateRecall(context.Background(), mr, "s", []RecallCase{
+	score := evaluateOne(context.Background(), mr, "s", []RecallCase{
 		{ID: "present", Query: "production region", Expect: []string{"EU-CENTRAL-1"}},
 		{ID: "absent", Query: "production region", Expect: []string{"us-east-2"}},
 	}, 2048)
@@ -213,4 +213,9 @@ func TestScoreRecallCase_PrecisionCountsAnsweringItems(t *testing.T) {
 	if p := bandPrecision([]RecallResult{res, {Tokens: 100}}); p != 0.15 {
 		t.Fatalf("want 30 of 200 tokens, got %v", p)
 	}
+}
+
+// evaluateOne runs the cases through one retriever.
+func evaluateOne(ctx context.Context, mr RecallRetriever, sessionID string, cases []RecallCase, budget int) RecallScore {
+	return EvaluateRecallLegs(ctx, []RecallRetriever{mr}, sessionID, cases, budget)[0]
 }

@@ -74,7 +74,7 @@ func TestFuseIn_WindowReplacesFreshness(t *testing.T) {
 	if scoreOf(fused, 30) <= scoreOf(fused, 1) {
 		t.Fatalf("want the record inside last month above yesterday's: %v vs %v", scoreOf(fused, 30), scoreOf(fused, 1))
 	}
-	plain, _ := NewFuser(DefaultFusionConfig()).Fuse(cands)
+	plain, _ := NewFuser(DefaultFusionConfig()).FuseIn(cands, nil)
 	if scoreOf(plain, 1) <= scoreOf(plain, 30) {
 		t.Fatal("without a window, the newer record must still win")
 	}

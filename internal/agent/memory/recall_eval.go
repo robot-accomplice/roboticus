@@ -45,6 +45,8 @@ type RecallResult struct {
 	// Expansion is the model call of a query-expansion candidate (C7): its terms and its load on the
 	// model server. Nil for candidates that call no model.
 	Expansion *QueryExpansion `json:"expansion,omitempty"`
+	// VectorBackend is the store that answered the vector leg (C3, C4); nil when none ran.
+	VectorBackend *VectorBackend `json:"vector_backend,omitempty"`
 	// Outranked is the stale value the band showed before the answer, when it did.
 	Outranked string `json:"outranked_by,omitempty"`
 }
@@ -89,10 +91,6 @@ type RecallRetriever interface {
 // band holds only what a new session would get.
 const RecallEvalSession = "recall-eval"
 
-func EvaluateRecall(ctx context.Context, mr RecallRetriever, sessionID string, cases []RecallCase, budget int) RecallScore {
-	return EvaluateRecallLegs(ctx, []RecallRetriever{mr}, sessionID, cases, budget)[0]
-}
-
 // EvaluateRecallLegs runs the cases through several retrievers, case by case: each case is asked of
 // every retriever before the next case. WHY: record age is a sliding score over elapsed seconds,
 // so a row near the edge of the band can drop out between runs minutes apart (2026-12-09: one live
@@ -118,6 +116,7 @@ func EvaluateRecallLegs(ctx context.Context, mrs []RecallRetriever, sessionID st
 			res.Micros = time.Since(start).Microseconds()
 			res.EmbedFailed = tracer.embedFailed
 			res.Expansion = tracer.expansion
+			res.VectorBackend = tracer.vector
 			if res.Hit {
 				scores[i].Hits++
 			}
@@ -179,6 +178,7 @@ type bandCapture struct {
 	band        RetrievalBand
 	embedFailed bool
 	expansion   *QueryExpansion
+	vector      *VectorBackend
 }
 
 func (b *bandCapture) Annotate(key string, value any) {
@@ -187,6 +187,9 @@ func (b *bandCapture) Annotate(key string, value any) {
 	}
 	if exp, ok := value.(QueryExpansion); ok && key == QueryExpansionKey {
 		b.expansion = &exp
+	}
+	if vb, ok := value.(VectorBackend); ok && key == VectorBackendKey {
+		b.vector = &vb
 	}
 	if band, ok := value.(RetrievalBand); ok && key == RetrievalBandKey {
 		b.band = band

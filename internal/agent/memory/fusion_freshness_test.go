@@ -26,10 +26,10 @@ func TestFusionFreshness_FallsWithEveryElapsedSecond(t *testing.T) {
 // WHY. The old factor skipped every row a keyword leg found, so two contradicting keyword matches
 // (an old and a corrected invoice address) never compared by age.
 func TestFusionFreshness_NewerKeywordMatchRanksFirstAtEqualScore(t *testing.T) {
-	fused, _ := NewFuser(DefaultFusionConfig()).Fuse([]Evidence{
+	fused, _ := NewFuser(DefaultFusionConfig()).FuseIn([]Evidence{
 		{Content: "send invoices to billing@quillfern.example", SourceTier: TierSemantic, Score: 0.5, FTSScore: 1, AgeDays: 35},
 		{Content: "invoices now go to accounts@quillfern.example", SourceTier: TierSemantic, Score: 0.5, FTSScore: 1, AgeDays: 3},
-	})
+	}, nil)
 	var newer, older Evidence
 	for _, ev := range fused {
 		if ev.AgeDays == 3 {

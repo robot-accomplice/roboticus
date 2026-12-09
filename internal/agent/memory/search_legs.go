@@ -2,9 +2,13 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
+	"github.com/rs/zerolog/log"
+
 	"kopos/internal/db"
+	"kopos/internal/db/vecstore"
 )
 
 // The search legs of the bake-off candidates. Every tier finds its candidate rows through
@@ -81,7 +85,7 @@ func (mr *Retriever) vectorSearch(ctx context.Context, limit int, weight float64
 	if len(qv) == 0 || mr.embedClient == nil || weight <= 0 {
 		return nil
 	}
-	results := db.VectorSearch(ctx, mr.store, qv, mr.embedClient.CurrentEmbeddingVersion(), limit, ScopeFiltersFrom(ctx))
+	results := mr.nearestVectors(ctx, qv, mr.embedClient.CurrentEmbeddingVersion(), limit)
 	if len(results) == 0 || results[0].Cosine <= 0 {
 		return nil
 	}
@@ -90,6 +94,48 @@ func (mr *Retriever) vectorSearch(ctx context.Context, limit int, weight float64
 		results[i].Similarity = weight * max(results[i].Cosine, 0) / best
 	}
 	return results
+}
+
+// VectorBackendKey is the trace annotation of the last vector search of a turn: a VectorBackend.
+const VectorBackendKey = "retrieval.vector_backend"
+
+// VectorBackend says which store answered a vector search (index or row_store), what the index
+// did, and why it fell back to the row store.
+type VectorBackend struct {
+	Backend    string          `json:"backend"`
+	Index      *vecstore.Stats `json:"index,omitempty"`
+	IndexError string          `json:"index_error,omitempty"`
+}
+
+// nearestVectors is the vector leg's top limit rows. The index answers when it is attached; when
+// it fails, the row store answers with the same rows, slower, and the trace records why.
+func (mr *Retriever) nearestVectors(ctx context.Context, qv []float32, version string, limit int) []db.VectorSearchResult {
+	filters := ScopeFiltersFrom(ctx)
+	return memoNearest(ctx, fmt.Sprint(version, filters), limit, func(limit int) []db.VectorSearchResult {
+		return mr.searchVectors(ctx, qv, version, limit, filters)
+	})
+}
+
+func (mr *Retriever) searchVectors(ctx context.Context, qv []float32, version string, limit int, filters []db.Scope) []db.VectorSearchResult {
+	tracer := retrievalTracerFromContext(ctx)
+	if mr.vectorIndex != nil {
+		results, st, err := mr.vectorIndex.Search(ctx, qv, version, limit, filters)
+		if err == nil {
+			if tracer != nil {
+				tracer.Annotate(VectorBackendKey, VectorBackend{Backend: "index", Index: &st})
+			}
+			return results
+		}
+		log.Warn().Err(err).Msg("vector index search failed; reading the row store")
+		if tracer != nil {
+			tracer.Annotate(VectorBackendKey, VectorBackend{Backend: "row_store", IndexError: err.Error()})
+		}
+		return db.VectorSearch(ctx, mr.store, qv, version, limit, filters)
+	}
+	if tracer != nil {
+		tracer.Annotate(VectorBackendKey, VectorBackend{Backend: "row_store"})
+	}
+	return db.VectorSearch(ctx, mr.store, qv, version, limit, filters)
 }
 
 // mergeByRRF merges the keyword and vector results by weighted reciprocal rank fusion. A row's

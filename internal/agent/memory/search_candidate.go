@@ -17,7 +17,7 @@ import (
 type SearchCandidate string
 
 // SearchCurrent is candidate C1: FTS5 with every word of the question required, the recency leg,
-// and the cosine reorder of episodic candidates. It is the default.
+// and the cosine reorder of episodic candidates.
 const SearchCurrent SearchCandidate = "current"
 
 // SearchKeywordAny is candidate C2: function words dropped, any content term matches as a prefix,
@@ -31,6 +31,10 @@ const SearchVectorExact SearchCandidate = "vector-exact"
 // SearchHybridRRF is candidate C4: the C2 keyword leg and the C3 vector leg both run, and their
 // ranks are merged by weighted reciprocal rank fusion.
 const SearchHybridRRF SearchCandidate = "hybrid-rrf"
+
+// SearchDefault is the candidate retrieval runs when none is named: C4, chosen by the memory
+// search bake-off on 2026-12-09 (docs/decisions/2026-12-09-memory-search.md).
+const SearchDefault = SearchHybridRRF
 
 // SearchQueryExpansion is candidate C7: a model adds search terms and aliases to the question
 // before the C2 keyword leg. It costs one model call per retrieval.
@@ -46,10 +50,10 @@ var searchCandidates = map[SearchCandidate]string{
 	SearchQueryExpansion: "C7",
 }
 
-// ParseSearchCandidate returns the candidate with this name. An empty name is SearchCurrent.
+// ParseSearchCandidate returns the candidate with this name. An empty name is SearchDefault.
 func ParseSearchCandidate(name string) (SearchCandidate, error) {
 	if name == "" {
-		return SearchCurrent, nil
+		return SearchDefault, nil
 	}
 	c := SearchCandidate(name)
 	if _, ok := searchCandidates[c]; !ok {
@@ -58,10 +62,10 @@ func ParseSearchCandidate(name string) (SearchCandidate, error) {
 	return c, nil
 }
 
-// effective returns the candidate, with the empty value read as SearchCurrent.
+// effective returns the candidate, with the empty value read as SearchDefault.
 func (c SearchCandidate) effective() SearchCandidate {
 	if c == "" {
-		return SearchCurrent
+		return SearchDefault
 	}
 	return c
 }

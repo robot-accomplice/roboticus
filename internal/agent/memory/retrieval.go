@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/db"
+	"kopos/internal/db/vecstore"
 	"kopos/internal/llm"
 )
 
@@ -21,7 +22,7 @@ type RetrievalConfig struct {
 	Fusion           FusionConfig // explicit fusion stage between retrieval and reranking
 	LLMReranker      LLMRerankerConfig
 	Reranker         RerankerConfig // reranker tuning parameters
-	// Search selects the search candidate of the memory search bake-off. Empty is SearchCurrent.
+	// Search selects the search candidate of the memory search bake-off. Empty is SearchDefault (C4).
 	Search SearchCandidate
 }
 
@@ -55,6 +56,13 @@ type Retriever struct {
 	embedClient   *llm.EmbeddingClient // shared client, set once at boot; self-rebinds on reprovision (see Manager.embedClient)
 	completer     llm.Completer
 	charsPerToken int
+	vectorIndex   *vecstore.Index // fast path of the vector leg; nil reads the row store
+}
+
+// SetVectorIndex attaches the vector index the vector leg searches first (internal/db/vecstore).
+// Without one, or when it fails, the leg reads the row store, which returns the same rows.
+func (mr *Retriever) SetVectorIndex(ix *vecstore.Index) {
+	mr.vectorIndex = ix
 }
 
 // NewRetriever creates a retriever.
@@ -231,6 +239,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	corpusSize := mr.estimateCorpusSize(ctx)
 	mode, queryEmbed := mr.selectModeAndEmbedding(ctx, sessionID, query, corpusSize)
 	ctx = withQueryEmbedding(ctx, queryEmbed)
+	ctx = withVectorMemo(ctx)
 	if mr.config.Search.effective() == SearchQueryExpansion {
 		ctx = mr.expandQuery(ctx, query)
 	}
