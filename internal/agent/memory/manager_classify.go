@@ -357,7 +357,7 @@ func extractFirstSentence(s string) string {
 		if r == '.' || r == '?' || r == '!' || r == '\n' {
 			// A period inside a title ("Dr.", "Prof.") is not a sentence end —
 			// do not truncate "...is Dr. Priya Venkataraman" to "...is Dr".
-			if r == '.' && endsWithTitleAbbreviation(s[:i]) {
+			if r == '.' && textutil.EndsWithTitleAbbreviation(s[:i]) {
 				continue
 			}
 			if i > 0 {
