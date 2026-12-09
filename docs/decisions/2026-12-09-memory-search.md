@@ -1,0 +1,110 @@
+# Memory search: keep, rebuild vector search, or add a new mechanism
+
+- Status: proposed (criteria and weights wait for the principal's confirmation; no candidate is scored)
+- Date: 2026-12-09
+- Decided by: principal (Jonathan Machen, CTO)
+- Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decision `memory-retrieval-fts-only`
+
+## Question
+
+Memory recall from a natural question is close to zero. Which search mechanism, or which
+combination, must memory retrieval use?
+
+## Current state (evidence for every candidate)
+
+- Search finds candidates in two ways. The keyword leg is FTS5, and `SanitizeFTSQuery` makes every
+  word of the question a required term. The recency leg takes the 20 newest episodes. For episodes,
+  the query embedding then reorders the candidates (cosine). No leg finds a row by meaning.
+- A vector leg was never live. It was removed as dead code on 2026-11-27 (KOP-455 to KOP-457).
+- Stored embeddings (live store copy, 2026-12-09): 312 episodic rows, 26 semantic rows and 202
+  session messages, all 768 dimensions. Active rows: 179 episodic and 26 semantic. The corpus is
+  hundreds of rows, not millions.
+- The SQLite driver is `modernc.org/sqlite` (pure Go, no cgo). It cannot load a C extension.
+- `knowledge_facts` holds 1 row. The graph tier and the HippoRAG prototype have almost nothing to
+  traverse until the plan's fact extraction (phase 1) runs.
+- Measured recall (copy of the live store, live retrieval settings, no embedder): 1 of 18 cases,
+  and that one hit is the working state, which is the same for every question. The single word
+  "Madeira" finds the stored facts; "Madeira hotel" and natural questions find nothing.
+
+## Candidates
+
+The candidates are not all exclusive. A combination is a candidate when it is named here.
+
+| ID | Candidate | Summary |
+|----|-----------|---------|
+| C1 | Keep current | FTS5 with every word required, recency leg, cosine reorder of episodic candidates. |
+| C2 | Repair the keyword leg | Remove stop words, match any term (OR), rank by BM25, add a stemming tokenizer (porter) and prefix match. Still keyword-only. |
+| C3 | Vector leg, exact | Cosine similarity of the query embedding against every stored embedding of the searched tiers, top k. No index: the corpus is small. |
+| C4 | Hybrid: C2 + C3 | Both legs run; results are merged by reciprocal rank fusion, then the existing fuser and reranker apply. |
+| C5 | Vector leg, ANN index | sqlite-vec (or a similar extension) for approximate nearest neighbours. Needs a cgo SQLite driver in place of modernc. |
+| C6 | Structured fact lookup | Phase 1 extracts typed facts (subject, predicate, object). The question is mapped to entities and predicates and answered from the fact store and the graph (HippoRAG spreading activation for associations). |
+| C7 | Model query expansion | A model rewrites the question into keywords and aliases before the keyword search ("where are we on holiday" becomes "trip, holiday, travel, destination, hotel"). |
+| C8 | External vector database | A separate vector service (for example Qdrant or LanceDB) holds the embeddings. |
+
+## Criteria and weights (proposed; to be confirmed before scoring)
+
+Weights sum to 100.
+
+| Criterion | Weight | How it is measured |
+|-----------|--------|--------------------|
+| Recall | 30 | Hits on the live recall cases (copy of the live store), the CI fixture, and a paraphrase set (each live case asked three ways). |
+| Precision | 10 | Share of band tokens that belong to an item that answers the case. From `retrieval.band`. |
+| Latency | 10 | p95 retrieval time added per turn, on the live store copy. |
+| Model server load (F9) | 10 | Requests sent to the single chat-model slot per turn, and their effect on prompt reuse. |
+| Local and self-contained | 10 | Runs offline in the engine process: no new service, no driver change, no cloud call. |
+| Robustness | 10 | Recall on paraphrases, typos and questions in another language, relative to plain questions. |
+| Effort | 10 | Implementation and maintenance cost: lines, new dependencies, new failure modes. |
+| Fit with the plan | 10 | Works with typed facts, seed packs, provenance and scope filters (dreaming plan phases 1 to 3). |
+
+## Scoring rules
+
+- Scores are 0 to 5. Weighted total = sum of (score x weight) / 5, out of 100.
+- Measured criteria are scored against the best candidate: score = round(5 x value / best value).
+  For latency and server load, lower is better: score = round(5 x best value / value).
+- Effort, local and fit are scored from the implementation of the candidate, with the evidence
+  named in the matrix.
+- A candidate that is not built for the bake-off scores "not measured" on the measured criteria,
+  and the record says why it was not built.
+
+## Bake-off protocol
+
+1. Build each candidate that can run in the engine process (C1 to C4, C6 at the scale phase 1
+   allows, C7) as a retrieval leg behind one setting, on a branch. C5 and C8 are scored on
+   evidence first; they are built only if the other candidates leave recall unsolved.
+2. Extend the live recall cases with the paraphrase set. Keep the CI fixture as it is.
+3. Run `kopos memory recall-eval` for each candidate against the same copy of the live store, with
+   the embedder running. Record each run in the curve file with the candidate's name.
+4. Measure latency and model server load in the same runs.
+5. Fill the matrix, decide, and add the summary entry to `docs/architext/data/decisions.json`.
+
+## Matrix
+
+Not scored. The weights wait for confirmation; the measurements wait for the bake-off.
+
+| Criterion | Weight | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | Evidence |
+|-----------|--------|----|----|----|----|----|----|----|----|----------|
+| Recall | 30 | | | | | | | | | |
+| Precision | 10 | | | | | | | | | |
+| Latency | 10 | | | | | | | | | |
+| Model server load | 10 | | | | | | | | | |
+| Local and self-contained | 10 | | | | | | | | | |
+| Robustness | 10 | | | | | | | | | |
+| Effort | 10 | | | | | | | | | |
+| Fit with the plan | 10 | | | | | | | | | |
+| **Total** | 100 | | | | | | | | | |
+
+## Decision
+
+Not made.
+
+## Rationale
+
+Not written until the matrix is filled.
+
+## Rejected candidates
+
+None yet.
+
+## Consequences
+
+Not written until the decision is made.
