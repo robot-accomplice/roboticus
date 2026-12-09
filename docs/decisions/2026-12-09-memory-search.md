@@ -183,6 +183,52 @@ from the row store on every turn is the wrong design. The vectors must be held o
 store: in process memory (91 MB as float32 at 100x, 23 MB as int8), or in an existing vector index
 (C5, C9, C10).
 
+## Store prototypes (2026-12-09)
+
+The principal chose existing vector stores over code of our own: prototypes of C5 and C10, measured
+on the 100x copy. C9 was not built in this round. It needs a database service on every local
+instance, and the two in-process stores answer the question first.
+
+Method:
+
+1. `go run ./scripts/searchproto/export` embeds the 117 recall cases with the engine's embedder and
+   task prefix, and records the exact top 20 of the C3 leg (`db.VectorSearch`) with its time.
+2. Each prototype is its own Go module under `scripts/searchproto/`, so its driver stays out of the
+   engine's `go.mod`. It copies the rows the C3 leg may return (31,740 rows) into its store and
+   answers the same query vectors: 2 warm-up searches, then the median of 5.
+3. The top-20 overlap with exact search is the recall against C3. An overlap of 1.000 gives the same
+   rows to the fuser, so the pipeline recall is the C4 recall at 100x.
+
+| Variant | p50 | p95 | Top-20 overlap | Top-1 agrees | Store size | Peak RSS |
+|---------|-----|-----|----------------|--------------|------------|----------|
+| Current C3 leg (SQLite rows) | 151 ms | 153 ms | 1.000 | 1.000 | (row store) | |
+| C5 sqlite-vec 0.1.6, vec0 float32, ncruces driver (WebAssembly) | 33 ms | 33 ms | 1.000 | 1.000 | 95 MB | 148 MB |
+| C10 DuckDB 2.0.1, exact scan | 32 ms | 33 ms | 1.000 | 1.000 | 81 MB | 618 MB |
+| C10 DuckDB HNSW, ef_search 64 (default) | 1.4 ms | 1.4 ms | 0.430 | 0.427 | 179 MB | |
+| C10 DuckDB HNSW, ef_search 256 | 1.4 ms | 1.5 ms | 0.644 | 0.709 | | |
+| C10 DuckDB HNSW, ef_search 1,024 | 2.1 ms | 2.3 ms | 0.812 | 0.846 | | |
+| C10 DuckDB HNSW, ef_search 4,096 | 5.1 ms | 5.5 ms | 0.901 | 0.932 | | |
+
+The peak RSS of C10 covers the exact and HNSW runs in one process.
+
+Findings:
+
+1. Both exact stores are 4.6 times faster than the current leg and return the same rows. sqlite-vec
+   in `vec0` is also an exact scan; it is fast because it stores the vectors in compact chunks,
+   apart from the rows.
+2. The HNSW index is 25 to 100 times faster but loses recall against these distractors. Even at
+   ef_search 4,096 it misses 10% of the exact top 20. At the target corpus an exact scan takes
+   33 ms, so the index buys time that is not needed and costs recall.
+3. C10 holds 4 times the memory of C5 for the same search.
+4. C5 has packaging risk. The sqlite-vec bindings v0.1.6 require driver v0.17.1, which cannot load
+   their WebAssembly build. Driver v0.19 or later works (v0.21.0 is measured, through a `replace`).
+   The build also needs the WebAssembly threads feature on.
+5. Both are a second store next to the SQLite rows, unless the engine moves its whole store to the
+   ncruces driver (C5). Either way the vector store must follow memory state changes (demotion,
+   dedup), which the row store does in SQL today.
+6. Linear growth stays: an exact scan in either store reaches about 330 ms at 1,000x. The density
+   curve over time, or an index then, keeps the corpus inside the budget.
+
 ## Matrix
 
 Not scored. The measurements wait for the bake-off.
