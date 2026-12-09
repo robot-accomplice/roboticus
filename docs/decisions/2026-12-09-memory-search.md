@@ -20,6 +20,7 @@ combination, must memory retrieval use?
   session messages, all 768 dimensions. Active rows: 179 episodic and 26 semantic. The corpus is
   hundreds of rows, not millions.
 - The SQLite driver is `modernc.org/sqlite` (pure Go, no cgo). It cannot load a C extension.
+- SQLite is not a fixed constraint (principal, 2026-12-09). It suits discrete local instances, and its advantages may shrink at scale. A candidate that needs another driver or another store is scored on its merits; if it wins, the storage change gets its own decision record.
 - `knowledge_facts` holds 1 row. The graph tier and the HippoRAG prototype have almost nothing to
   traverse until the plan's fact extraction (phase 1) runs.
 - Measured recall (copy of the live store, live retrieval settings, no embedder): 1 of 18 cases,
@@ -40,6 +41,8 @@ The candidates are not all exclusive. A combination is a candidate when it is na
 | C6 | Structured fact lookup | Phase 1 extracts typed facts (subject, predicate, object). The question is mapped to entities and predicates and answered from the fact store and the graph (HippoRAG spreading activation for associations). |
 | C7 | Model query expansion | A model rewrites the question into keywords and aliases before the keyword search ("where are we on holiday" becomes "trip, holiday, travel, destination, hotel"). |
 | C8 | External vector database | A separate vector service (for example Qdrant or LanceDB) holds the embeddings. |
+| C9 | PostgreSQL with pgvector | Memory moves to PostgreSQL; one query joins full-text search (tsvector) and vector search (pgvector index). Provider-neutral, and runs locally or as a managed database. |
+| C10 | Embedded analytical store | An in-process store with built-in vector and full-text search (for example DuckDB with its vector extension, or LanceDB embedded) next to or in place of SQLite. |
 
 ## Criteria and weights (proposed; to be confirmed before scoring)
 
@@ -51,9 +54,10 @@ Weights sum to 100.
 | Precision | 10 | Share of band tokens that belong to an item that answers the case. From `retrieval.band`. |
 | Latency | 10 | p95 retrieval time added per turn, on the live store copy. |
 | Model server load (F9) | 10 | Requests sent to the single chat-model slot per turn, and their effect on prompt reuse. |
-| Local and self-contained | 10 | Runs offline in the engine process: no new service, no driver change, no cloud call. |
+| Local instance | 5 | Runs for one discrete local instance with no extra service to operate. |
+| Scale path | 10 | Has a path to many instances and larger corpora (concurrency, size, managed hosting) without a rewrite. |
 | Robustness | 10 | Recall on paraphrases, typos and questions in another language, relative to plain questions. |
-| Effort | 10 | Implementation and maintenance cost: lines, new dependencies, new failure modes. |
+| Effort | 5 | Implementation and maintenance cost: lines, new dependencies, new failure modes. |
 | Fit with the plan | 10 | Works with typed facts, seed packs, provenance and scope filters (dreaming plan phases 1 to 3). |
 
 ## Scoring rules
@@ -69,8 +73,9 @@ Weights sum to 100.
 ## Bake-off protocol
 
 1. Build each candidate that can run in the engine process (C1 to C4, C6 at the scale phase 1
-   allows, C7) as a retrieval leg behind one setting, on a branch. C5 and C8 are scored on
-   evidence first; they are built only if the other candidates leave recall unsolved.
+   allows, C7) as a retrieval leg behind one setting, on a branch. C5, C8, C9 and C10 change the
+   store or add a service: build a prototype of each that loads a copy of the live memory and
+   answers the same cases, so recall is measured for every candidate, not estimated.
 2. Extend the live recall cases with the paraphrase set. Keep the CI fixture as it is.
 3. Run `kopos memory recall-eval` for each candidate against the same copy of the live store, with
    the embedder running. Record each run in the curve file with the candidate's name.
@@ -81,17 +86,18 @@ Weights sum to 100.
 
 Not scored. The weights wait for confirmation; the measurements wait for the bake-off.
 
-| Criterion | Weight | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | Evidence |
-|-----------|--------|----|----|----|----|----|----|----|----|----------|
-| Recall | 30 | | | | | | | | | |
-| Precision | 10 | | | | | | | | | |
-| Latency | 10 | | | | | | | | | |
-| Model server load | 10 | | | | | | | | | |
-| Local and self-contained | 10 | | | | | | | | | |
-| Robustness | 10 | | | | | | | | | |
-| Effort | 10 | | | | | | | | | |
-| Fit with the plan | 10 | | | | | | | | | |
-| **Total** | 100 | | | | | | | | | |
+| Criterion | Weight | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | Evidence |
+|-----------|--------|----|----|----|----|----|----|----|----|----|-----|----------|
+| Recall | 30 | | | | | | | | | | | |
+| Precision | 10 | | | | | | | | | | | |
+| Latency | 10 | | | | | | | | | | | |
+| Model server load | 10 | | | | | | | | | | | |
+| Local instance | 5 | | | | | | | | | | | |
+| Scale path | 10 | | | | | | | | | | | |
+| Robustness | 10 | | | | | | | | | | | |
+| Effort | 5 | | | | | | | | | | | |
+| Fit with the plan | 10 | | | | | | | | | | | |
+| **Total** | 100 | | | | | | | | | | | |
 
 ## Decision
 
