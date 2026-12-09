@@ -6,7 +6,7 @@ engine, a storage or search method, a protocol, a data format, or a module bound
 
 ## Rules
 
-1. Name at least two candidates. "Keep what we have" is a candidate when it is one.
+1. Name at least three candidates, and five or more when the choice allows it. Fewer than three is allowed only when no third real option exists; the record then says why. "Keep what we have" is a candidate when it is one.
 2. Write the criteria and their weights before any candidate is scored.
 3. Score each candidate from evidence: a measurement, a test run, or a cited source. Name the
    evidence for each score. A score with no evidence says "not measured".
