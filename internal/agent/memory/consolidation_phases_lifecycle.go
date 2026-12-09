@@ -4,6 +4,7 @@ package memory
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
@@ -62,6 +63,7 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 
 	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold) with the same scope set.
 	promoted, scopesCopied := 0, 0
+	largestGroup := 0
 	used := make(map[int]bool)
 	for i := 0; i < len(entries); i++ {
 		if used[i] {
@@ -76,7 +78,8 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 				group = append(group, j)
 			}
 		}
-		if len(group) < 3 {
+		largestGroup = max(largestGroup, len(group))
+		if len(group) < minPromotionGroup {
 			continue
 		}
 		// Mark all members as used.
@@ -153,6 +156,11 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 			}
 		}
 		promoted++
+	}
+	if promoted == 0 {
+		notePhase(ctx, phaseEpisodicPromotionName, len(entries), fmt.Sprintf("no group of %d or more similar episodes (largest group %d)", minPromotionGroup, largestGroup))
+	} else {
+		notePhase(ctx, phaseEpisodicPromotionName, len(entries), "")
 	}
 	return promoted, scopesCopied
 }
