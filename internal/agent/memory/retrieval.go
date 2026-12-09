@@ -286,6 +286,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	metrics.MatchedEntries = metrics.TotalEntries
 
 	result := assembled.Format()
+	mr.annotateRetrievalBand(ctx, metrics.RetrievalMode, totalTokens, result, filtered, workingText, ambientText)
 	if totalCharsAllowed > 0 {
 		metrics.BudgetUsedPct = float64(len(result)) / float64(totalCharsAllowed)
 	}
