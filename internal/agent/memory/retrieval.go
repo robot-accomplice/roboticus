@@ -231,6 +231,12 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	corpusSize := mr.estimateCorpusSize(ctx)
 	mode, queryEmbed := mr.selectModeAndEmbedding(ctx, sessionID, query, corpusSize)
 	ctx = withQueryEmbedding(ctx, queryEmbed)
+	if w, ok := ParseTimeWindow(query, time.Now()); ok {
+		ctx = withTimeWindow(ctx, w)
+		if tracer := retrievalTracerFromContext(ctx); tracer != nil {
+			tracer.Annotate("retrieval.time_window", w)
+		}
+	}
 	metrics.RetrievalMode = mode.String()
 
 	totalCharsAllowed := totalTokens * mr.charsPerToken
@@ -346,7 +352,11 @@ func (mr *Retriever) selectModeAndEmbedding(ctx context.Context, sessionID, quer
 // heuristic reranking to discard weak evidence and protect against collapse.
 func (mr *Retriever) fuseAndRerank(ctx context.Context, query string, allEvidence []Evidence, totalCharsAllowed int) ([]Evidence, ScopeBoostSummary) {
 	fuser := NewFuser(mr.config.Fusion)
-	fused, fusionSummary := fuser.Fuse(allEvidence)
+	var window *TimeWindow
+	if w, ok := timeWindowFromContext(ctx); ok {
+		window = &w
+	}
+	fused, fusionSummary := fuser.FuseIn(allEvidence, window)
 	annotateFusionSummary(ctx, fusionSummary)
 	fused, boostSummary := mr.applyScopeBoost(ctx, fused)
 	annotateScopeBoost(ctx, boostSummary)

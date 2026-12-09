@@ -46,14 +46,14 @@ func TestEvaluateRecall_RecordsTheRetrieversLeg(t *testing.T) {
 // standup time and the newer printer jam rank above the answer, so age does not yet order
 // contradicting records for C2 either.
 // After the sliding freshness score (2026-12-09) the time fixture is 5 of 6: the corrected invoice
-// address ranks first. The miss left is "last month", which needs time words.
+// address ranks first. With time windows ("yesterday", "last month") it is 6 of 6.
 func TestRecallEvaluation_KeywordAny(t *testing.T) {
 	for _, tc := range []struct {
 		path  string
 		floor int
 	}{
 		{"testdata/recall/fixture.json", 5},
-		{"testdata/recall/time.json", 5},
+		{"testdata/recall/time.json", 6},
 	} {
 		if score := runRecallFixture(t, tc.path, SearchKeywordAny); score.Hits < tc.floor || score.Leg != string(SearchKeywordAny) {
 			t.Fatalf("%s: want at least %d hits under leg %s, got %d under %s", tc.path, tc.floor, SearchKeywordAny, score.Hits, score.Leg)

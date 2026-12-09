@@ -244,6 +244,9 @@ func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []
 	relevance := mr.episodicRelevance(candidates, hybridWeight)
 	for i, c := range candidates {
 		score := scoreEpisodicCandidate(c.ageDays, relevance[i], mr.config)
+		if w, ok := timeWindowFromContext(ctx); ok {
+			score = scoreEpisodicCandidateIn(w, c.ageDays, relevance[i])
+		}
 
 		// Blend with precomputed embedding similarity (no API calls).
 		if queryEmbed != nil {

@@ -60,6 +60,12 @@ func NewFuser(cfg FusionConfig) *Fuser {
 // Fuse computes the first unified retrieval-quality score for each candidate.
 // The returned slice is stably sorted by fused score descending.
 func (f *Fuser) Fuse(candidates []Evidence) ([]Evidence, FusionSummary) {
+	return f.FuseIn(candidates, nil)
+}
+
+// FuseIn is Fuse for a question about a period: the window's time match takes the place of the
+// freshness factor, because "newer is better" is wrong for a question about the past.
+func (f *Fuser) FuseIn(candidates []Evidence, window *TimeWindow) ([]Evidence, FusionSummary) {
 	summary := FusionSummary{InputCount: len(candidates)}
 	if len(candidates) == 0 {
 		return nil, summary
@@ -78,6 +84,9 @@ func (f *Fuser) Fuse(candidates []Evidence) ([]Evidence, FusionSummary) {
 		}
 		ev.FusionAuthorityFactor = fusionAuthorityFactor(*ev, f.config)
 		ev.FusionFreshnessFactor = fusionFreshnessFactor(*ev, f.config)
+		if window != nil {
+			ev.FusionFreshnessFactor = window.TimeMatch(ev.AgeDays)
+		}
 		ev.CorroborationCount = shared[i]
 		ev.FusionCorroborationFactor = 1.0 + (float64(ev.CorroborationCount) * f.config.CorroborationWeight)
 		ev.FusionScore = ev.FusionBaseScore *
