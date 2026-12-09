@@ -153,9 +153,20 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// model is not starved by a fixed tier, so a turn that must stay small had no way to say so:
 	// cron declared L0 and was handed the whole window anyway. This is the smaller-wins direction
 	// only; it can never raise a budget.
+	//
+	// The ceiling bounds what the turn ADDS, on top of its fixed head (system prompt and tool
+	// schemas). The head is the same on every call and cannot shrink, so a ceiling that counted it
+	// could leave the turn no room: recorded 2026-12-08, an 8,000-token cron ceiling against a
+	// 10,436-token head left -2,454, every call truncated its newest tool result and rewrote the
+	// request (context_cron_head_test.go).
 	if session != nil {
-		if cap := session.ContextBudgetCap(); cap > 0 && cap < st.budget {
-			st.budget = cap
+		if cap := session.ContextBudgetCap(); cap > 0 {
+			head := cb.fixedHeadTokens()
+			if limit := head + cap; limit < st.budget {
+				st.budget = limit
+			}
+			log.Debug().Int("ceiling", cap).Int("fixed_head", head).Int("budget", st.budget).
+				Msg("context: declared ceiling applied to what the turn adds beyond its fixed head")
 		}
 	}
 
