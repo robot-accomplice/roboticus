@@ -33,8 +33,11 @@ func benchmarkPolicyConfig(cfg *core.Config, modelWorkspace string) policy.Confi
 	return policyCfg
 }
 
-func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
+// retrievalConfigFrom is the memory retrieval config of an instance, for the daemon, the benchmark
+// and the recall evaluation alike, so they never measure different settings.
+func retrievalConfigFrom(cfg *core.Config) memory.RetrievalConfig {
 	retrievalCfg := memory.DefaultRetrievalConfig()
+	retrievalCfg.Settings = cfg.Memory.RetrievalSettings()
 	retrievalCfg.HybridWeight = cfg.Memory.HybridWeightOverride
 	retrievalCfg.EpisodicHalfLife = cfg.Memory.DecayHalfLifeDays
 	retrievalCfg.Reranker.MinScore = cfg.Memory.RerankerMinScore
@@ -47,6 +50,17 @@ func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
 	retrievalCfg.LLMReranker.KeepTop = cfg.Memory.LLMRerankerKeepTop
 	retrievalCfg.LLMReranker.Model = effectiveLLMRerankerModel(cfg)
 	return retrievalCfg
+}
+
+// tierBudgetFrom is the share of the turn memory budget each tier gets (memory.*_budget, in percent).
+func tierBudgetFrom(cfg *core.Config) memory.TierBudget {
+	return memory.TierBudget{
+		Working:      cfg.Memory.WorkingBudget / 100.0,
+		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
+		Semantic:     cfg.Memory.SemanticBudget / 100.0,
+		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
+		Relationship: cfg.Memory.RelationshipBudget / 100.0,
+	}
 }
 
 func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
@@ -139,15 +153,9 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 // a turn in the daemon has all three.
 // search selects the bake-off candidate (docs/decisions/2026-12-09-memory-search.md).
 func NewLocalRetriever(cfg *core.Config, store *db.Store, search memory.SearchCandidate) *memory.Retriever {
-	retrievalCfg := benchmarkRetrievalConfig(cfg)
+	retrievalCfg := retrievalConfigFrom(cfg)
 	retrievalCfg.Search = search
-	return memory.NewRetriever(retrievalCfg, memory.TierBudget{
-		Working:      cfg.Memory.WorkingBudget / 100.0,
-		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-		Semantic:     cfg.Memory.SemanticBudget / 100.0,
-		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-		Relationship: cfg.Memory.RelationshipBudget / 100.0,
-	}, store)
+	return memory.NewRetriever(retrievalCfg, tierBudgetFrom(cfg), store)
 }
 
 // LocalEmbedder returns the embedding client a turn uses, for a process that runs without the

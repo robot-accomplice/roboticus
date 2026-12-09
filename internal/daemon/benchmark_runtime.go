@@ -171,22 +171,9 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	approvalMgr := policy.NewApprovalManager(approvalsCfg)
 
 	memMgr := memory.NewManager(memory.Config{
-		TotalTokenBudget: 2048,
-		Budgets: memory.TierBudget{
-			Working:      cfg.Memory.WorkingBudget / 100.0,
-			Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-			Semantic:     cfg.Memory.SemanticBudget / 100.0,
-			Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-			Relationship: cfg.Memory.RelationshipBudget / 100.0,
-		},
+		Budgets: tierBudgetFrom(cfg),
 	}, store)
-	retriever := memory.NewRetriever(benchmarkRetrievalConfig(cfg), memory.TierBudget{
-		Working:      cfg.Memory.WorkingBudget / 100.0,
-		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-		Semantic:     cfg.Memory.SemanticBudget / 100.0,
-		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-		Relationship: cfg.Memory.RelationshipBudget / 100.0,
-	}, store)
+	retriever := memory.NewRetriever(retrievalConfigFrom(cfg), tierBudgetFrom(cfg), store)
 
 	embedClient := benchmarkEmbeddingClient(cfg)
 	tools, err := benchmarkToolRegistry(ctx, cfg, store, embedClient)
@@ -324,11 +311,12 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 	toolSearchCfg.CatalogScope = persona.scope
 	personaToolNames := persona.names
 	return pipeline.New(pipeline.PipelineDeps{
-		Store:     p.store,
-		LLM:       p.llmSvc,
-		Injection: &injectionAdapter{det: p.injection},
-		Retriever: &retrieverAdapter{r: p.retriever, intent: classify.NewSemanticIntentClassifier(p.embedClient)},
-		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store, policy: p.policyEngine, approvals: p.approvalMgr},
+		MemoryRetrieval: cfg.Memory.RetrievalSettings(),
+		Store:           p.store,
+		LLM:             p.llmSvc,
+		Injection:       &injectionAdapter{det: p.injection},
+		Retriever:       &retrieverAdapter{r: p.retriever, intent: classify.NewSemanticIntentClassifier(p.embedClient)},
+		Skills:          &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store, policy: p.policyEngine, approvals: p.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:                   p.llmSvc,
 			store:                    p.store,

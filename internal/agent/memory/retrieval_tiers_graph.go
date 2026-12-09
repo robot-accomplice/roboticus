@@ -28,7 +28,7 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 		        julianday('now') - julianday(updated_at) AS age_days
 		 FROM knowledge_facts
 		 WHERE 1=1`+scopeSQL+`
-		 ORDER BY updated_at DESC, confidence DESC LIMIT 200`, scopeArgs...)
+		 ORDER BY updated_at DESC, confidence DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.GraphScanRows)...)
 	if err != nil {
 		return nil
 	}
@@ -43,7 +43,7 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 		facts = append(facts, fact)
 	}
 
-	ordered := rankKnowledgeFactsForQuery(facts, query, mode)
+	ordered := rankKnowledgeFactsForQuery(facts, query, mode, mr.config.Settings.CandidateLimit)
 	var evidence []Evidence
 	for _, ev := range synthesizeGraphTraversalEvidence(facts, query, mode) {
 		evidence = appendEvidence(evidence, ev)
@@ -65,7 +65,7 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 	return evidence
 }
 
-func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode RetrievalMode) []graphFactRow {
+func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode RetrievalMode, limit int) []graphFactRow {
 	if len(facts) == 0 {
 		return nil
 	}
@@ -78,15 +78,15 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 			}
 			return ordered[i].Confidence > ordered[j].Confidence
 		})
-		if len(ordered) > 20 {
-			ordered = ordered[:20]
+		if len(ordered) > limit {
+			ordered = ordered[:limit]
 		}
 		return ordered
 	}
 
 	tokens := graphQueryTokens(query)
 	if len(tokens) == 0 {
-		return rankKnowledgeFactsForQuery(facts, "", mode)
+		return rankKnowledgeFactsForQuery(facts, "", mode, limit)
 	}
 
 	type scoredFact struct {
@@ -120,7 +120,7 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 	}
 
 	if len(scored) == 0 {
-		return rankKnowledgeFactsForQuery(facts, "", mode)
+		return rankKnowledgeFactsForQuery(facts, "", mode, limit)
 	}
 
 	if mode == RetrievalGraph {
@@ -168,10 +168,10 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 		return leftScore > rightScore
 	})
 
-	ordered := make([]graphFactRow, 0, minInt(len(scored), 20))
+	ordered := make([]graphFactRow, 0, minInt(len(scored), limit))
 	for _, item := range scored {
 		ordered = append(ordered, item.fact)
-		if len(ordered) == 20 {
+		if len(ordered) == limit {
 			break
 		}
 	}

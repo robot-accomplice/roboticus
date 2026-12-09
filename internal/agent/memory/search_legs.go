@@ -15,9 +15,10 @@ import (
 // ftsQuery and hybridSearch, so a candidate changes all tiers at once, and the fuser, reranker
 // and age handling after them stay shared.
 
-// rrfK is the rank constant of reciprocal rank fusion (Cormack et al., 2009): a rank r scores
-// 1/(rrfK + r), so the first ranks of each leg differ less than in a plain 1/r.
-const rrfK = 60.0
+// rrfTerm is the reciprocal rank fusion score of rank r (1-based) for rank constant k (Cormack et
+// al., 2009; memory.rrf_k), scaled so rank 1 scores 1. A larger k makes the first ranks of a leg
+// differ less than in a plain 1/r.
+func rrfTerm(k float64, rank int) float64 { return (k + 1) / (k + float64(rank)) }
 
 // usesKeywordAny reports whether the candidate's keyword legs use the any-term query (C2, C4).
 func (mr *Retriever) usesKeywordAny() bool {
@@ -68,7 +69,7 @@ func (mr *Retriever) hybridSearch(ctx context.Context, query string, limit int, 
 	case SearchVectorExact:
 		return mr.vectorSearch(ctx, limit, weight)
 	case SearchHybridRRF:
-		return mergeByRRF(mr.keywordSearch(ctx, query, limit, weight), mr.vectorSearch(ctx, limit, weight), weight, limit)
+		return mergeByRRF(mr.keywordSearch(ctx, query, limit, weight), mr.vectorSearch(ctx, limit, weight), weight, mr.config.Settings.RRFK, limit)
 	default:
 		return mr.keywordSearch(ctx, query, limit, weight)
 	}
@@ -141,7 +142,7 @@ func (mr *Retriever) searchVectors(ctx context.Context, qv []float32, version st
 // mergeByRRF merges the keyword and vector results by weighted reciprocal rank fusion. A row's
 // score is (1-w)(k+1)/(k+r_keyword) + w(k+1)/(k+r_vector), each term only for the legs that found
 // it, so the first row of both legs scores 1 and the first row of one leg scores that leg's weight.
-func mergeByRRF(keyword, vector []db.VectorSearchResult, weight float64, limit int) []db.VectorSearchResult {
+func mergeByRRF(keyword, vector []db.VectorSearchResult, weight, k float64, limit int) []db.VectorSearchResult {
 	merged := map[string]*db.VectorSearchResult{}
 	var order []string
 	add := func(results []db.VectorSearchResult, legWeight float64, isVector bool) {
@@ -155,7 +156,7 @@ func mergeByRRF(keyword, vector []db.VectorSearchResult, weight float64, limit i
 				merged[key] = m
 				order = append(order, key)
 			}
-			m.Similarity += legWeight * (rrfK + 1) / (rrfK + float64(rank+1))
+			m.Similarity += legWeight * rrfTerm(k, rank+1)
 			if isVector {
 				m.Cosine = r.Cosine
 			} else {
@@ -212,10 +213,10 @@ func (mr *Retriever) episodicRelevance(cands []episodicCandidate, weight float64
 		best := 0.0
 		for i := range cands {
 			if kwRank[i] > 0 {
-				rel[i] += (1 - weight) * (rrfK + 1) / (rrfK + float64(kwRank[i]))
+				rel[i] += (1 - weight) * rrfTerm(mr.config.Settings.RRFK, kwRank[i])
 			}
 			if vecRank[i] > 0 {
-				rel[i] += weight * (rrfK + 1) / (rrfK + float64(vecRank[i]))
+				rel[i] += weight * rrfTerm(mr.config.Settings.RRFK, vecRank[i])
 			}
 			best = max(best, rel[i])
 		}
@@ -244,4 +245,10 @@ func ranksBy(cands []episodicCandidate, value func(episodicCandidate) float64) [
 		ranks[i] = r + 1
 	}
 	return ranks
+}
+
+// withLimit returns args with the row limit appended, for a query that ends in LIMIT ?. It copies
+// args so a shared scope argument slice is never written.
+func withLimit(args []any, limit int) []any {
+	return append(append(make([]any, 0, len(args)+1), args...), limit)
 }

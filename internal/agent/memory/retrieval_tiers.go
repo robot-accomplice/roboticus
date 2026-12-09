@@ -127,8 +127,8 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 				    AND memory_fts MATCH ?
 				    AND sm.memory_state = 'active'`+scopeSQL+`
 				  ORDER BY bm25(memory_fts), sm.is_canonical DESC, sm.confidence DESC, sm.updated_at DESC
-				  LIMIT 20`,
-				append([]any{ftsQuery}, scopeArgs...)...)
+				  LIMIT ?`,
+				withLimit(append([]any{ftsQuery}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
 		}
 	}
 	if err != nil || rows == nil {
@@ -139,8 +139,8 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 			        is_canonical, source_label
 			   FROM semantic_memory
 			  WHERE memory_state = 'active'`+scopeSQL+`
-			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT 20`,
-			scopeArgs...)
+			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT ?`,
+			withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 	}
 	if err != nil {
 		if isHybridMode && isSearch {
@@ -176,7 +176,7 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	results := mr.hybridSearch(ctx, query, 20, weight)
+	results := mr.hybridSearch(ctx, query, mr.config.Settings.CandidateLimit, weight)
 	var evidence []Evidence
 	var ftsHits int
 	for _, hr := range results {

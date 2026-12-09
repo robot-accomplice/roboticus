@@ -3,6 +3,7 @@ package memory
 import (
 	"testing"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 )
 
@@ -11,14 +12,14 @@ import (
 func TestMergeByRRF_RowFoundByBothLegsRanksFirst(t *testing.T) {
 	kw := []db.VectorSearchResult{{SourceTable: "t", SourceID: "kw-only", FTSScore: 1, BM25: -3}, {SourceTable: "t", SourceID: "both", FTSScore: 0.8, BM25: -2}}
 	vec := []db.VectorSearchResult{{SourceTable: "t", SourceID: "both", Cosine: 0.9}, {SourceTable: "t", SourceID: "vec-only", Cosine: 0.8}}
-	got := mergeByRRF(kw, vec, 0.5, 10)
+	got := mergeByRRF(kw, vec, 0.5, core.DefaultMemoryRRFK, 10)
 	if got[0].SourceID != "both" || got[0].FTSScore != 0.8 || got[0].Cosine != 0.9 {
 		t.Fatalf("want the row of both legs first, with both leg scores kept: %+v", got)
 	}
 	if got[1].SourceID != "kw-only" || got[1].Similarity != 0.5 {
 		t.Fatalf("want the first keyword-only row at the keyword weight 0.5: %+v", got[1])
 	}
-	if len(mergeByRRF(kw, vec, 0.5, 2)) != 2 {
+	if len(mergeByRRF(kw, vec, 0.5, core.DefaultMemoryRRFK, 2)) != 2 {
 		t.Fatal("want the limit applied after the merge")
 	}
 }

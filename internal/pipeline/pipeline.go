@@ -19,6 +19,7 @@ import (
 	"kopos/internal/pipeline/pathroots"
 	"kopos/internal/pipeline/sessionlock"
 	"kopos/internal/pipeline/slowpath"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnsettings"
@@ -270,6 +271,10 @@ type PipelineDeps struct {
 	// caller leaves it unset, so ad-hoc callers and tests keep today's behavior.
 	SecurityClaimCfg core.ClaimSecurityConfig
 
+	// MemoryRetrieval carries the memory retrieval settings (core.MemoryConfig.RetrievalSettings). The
+	// zero value means the defaults, so ad-hoc callers and tests get the standard turn budget.
+	MemoryRetrieval core.MemoryRetrievalSettings
+
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
 	CheckpointPolicy *turnsettings.CheckpointPolicy
@@ -302,6 +307,10 @@ func New(deps PipelineDeps) *Pipeline {
 	secClaimCfg := deps.SecurityClaimCfg
 	if secClaimCfg == (core.ClaimSecurityConfig{}) {
 		secClaimCfg = core.DefaultClaimSecurityConfig()
+	}
+	memRetrieval := deps.MemoryRetrieval
+	if memRetrieval == (core.MemoryRetrievalSettings{}) {
+		memRetrieval = core.DefaultMemoryRetrievalSettings()
 	}
 	botCmds := botcmd.NewBotCommandHandler(deps.LLM, deps.Store)
 	// Give /status the embedder so it can report the active tier (semantic vs
@@ -342,6 +351,12 @@ func New(deps PipelineDeps) *Pipeline {
 			DelegationDisabled:    deps.DelegationDisabled,
 			Checkpoint:            cp,
 			SecurityClaim:         secClaimCfg,
+			MemoryBudget: tasksynth.RetrievalBudget{
+				Tokens:                 memRetrieval.TurnBudgetTokens,
+				ComplexFactor:          memRetrieval.ComplexBudgetFactor,
+				LongConversationFactor: memRetrieval.LongConversationBudgetFactor,
+				LongConversationTurns:  memRetrieval.LongConversationTurns,
+			},
 		},
 	}
 }

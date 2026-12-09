@@ -100,7 +100,7 @@ func applyThreatCautionCeiling(authority, ceiling core.AuthorityLevel) (core.Aut
 // ── Stage 8.5: Memory retrieval ────────────────────────────────────────
 
 func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext) {
-	retrievalStrat := tasksynth.DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), 2048)
+	retrievalStrat := tasksynth.DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), p.settings.MemoryBudget)
 	if !pc.policy.AllowRetrieval {
 		retrievalStrat = tasksynth.RetrievalStrategy{
 			Strategy: "none",

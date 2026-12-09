@@ -180,34 +180,9 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	}
 	policyEngine := policy.NewEngine(policyCfg)
 	memMgr := memory.NewManager(memory.Config{
-		TotalTokenBudget: 2048,
-		Budgets: memory.TierBudget{
-			Working:      cfg.Memory.WorkingBudget / 100.0,
-			Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-			Semantic:     cfg.Memory.SemanticBudget / 100.0,
-			Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-			Relationship: cfg.Memory.RelationshipBudget / 100.0,
-		},
+		Budgets: tierBudgetFrom(cfg),
 	}, store)
-	retrievalCfg := memory.DefaultRetrievalConfig()
-	retrievalCfg.HybridWeight = cfg.Memory.HybridWeightOverride
-	retrievalCfg.EpisodicHalfLife = cfg.Memory.DecayHalfLifeDays
-	retrievalCfg.Reranker.MinScore = cfg.Memory.RerankerMinScore
-	retrievalCfg.Reranker.AuthorityBoost = cfg.Memory.RerankerAuthorityBoost
-	retrievalCfg.Reranker.RecencyPenalty = cfg.Memory.RerankerRecencyPenalty
-	retrievalCfg.Reranker.CollapseSpread = cfg.Memory.RerankerCollapseSpread
-	retrievalCfg.LLMReranker.Enabled = cfg.Memory.LLMRerankerEnabled
-	retrievalCfg.LLMReranker.MinCandidates = cfg.Memory.LLMRerankerMinCandidates
-	retrievalCfg.LLMReranker.MaxCandidates = cfg.Memory.LLMRerankerMaxCandidates
-	retrievalCfg.LLMReranker.KeepTop = cfg.Memory.LLMRerankerKeepTop
-	retrievalCfg.LLMReranker.Model = effectiveLLMRerankerModel(cfg)
-	retriever := memory.NewRetriever(retrievalCfg, memory.TierBudget{
-		Working:      cfg.Memory.WorkingBudget / 100.0,
-		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-		Semantic:     cfg.Memory.SemanticBudget / 100.0,
-		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-		Relationship: cfg.Memory.RelationshipBudget / 100.0,
-	}, store)
+	retriever := memory.NewRetriever(retrievalConfigFrom(cfg), tierBudgetFrom(cfg), store)
 	// The daemon holds the vector index for its lifetime; DuckDB replays its own log at the next
 	// open, and the index is a copy the row store can rebuild.
 	retriever.SetVectorIndex(openVectorIndex(context.Background(), cfg, store))

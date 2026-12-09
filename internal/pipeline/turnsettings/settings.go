@@ -2,7 +2,10 @@
 // pipeline builds one Settings value at construction from its deps and does not change it later.
 package turnsettings
 
-import "kopos/internal/core"
+import (
+	"kopos/internal/core"
+	"kopos/internal/pipeline/tasksynth"
+)
 
 // CheckpointPolicy controls periodic context checkpoint behavior.
 type CheckpointPolicy struct {
@@ -25,4 +28,7 @@ type Settings struct {
 	// operator's authority knobs actually govern runtime claim resolution instead
 	// of the hardcoded defaults.
 	SecurityClaim core.ClaimSecurityConfig
+	// MemoryBudget is the memory a turn may retrieve and how the turn kind scales it (memory.turn_budget_tokens
+	// and the factors after it).
+	MemoryBudget tasksynth.RetrievalBudget
 }

@@ -28,7 +28,6 @@ import (
 func TestIngestorAdapter_IngestTurn(t *testing.T) {
 	store := testutil.TempStore(t)
 	mgr := memory.NewManager(memory.Config{
-		TotalTokenBudget: 2048,
 		Budgets: memory.TierBudget{
 			Working:  0.4,
 			Episodic: 0.2,

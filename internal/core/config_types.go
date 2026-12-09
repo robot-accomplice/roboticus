@@ -291,6 +291,48 @@ type MemoryConfig struct {
 	// an unbounded batch trades that for a context-bloat problem, which is worse because it
 	// degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax).
 	RecallBatchMax int `json:"recall_batch_max" toml:"recall_batch_max" mapstructure:"recall_batch_max"`
+	// TurnBudgetTokens is the memory, in tokens, that one turn may retrieve. 0 = auto
+	// (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it.
+	TurnBudgetTokens int `json:"turn_budget_tokens" toml:"turn_budget_tokens" mapstructure:"turn_budget_tokens"`
+	// ComplexBudgetFactor scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor).
+	ComplexBudgetFactor float64 `json:"complex_budget_factor" toml:"complex_budget_factor" mapstructure:"complex_budget_factor"`
+	// LongConversationBudgetFactor scales the turn budget in a session longer than
+	// long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor).
+	LongConversationBudgetFactor float64 `json:"long_conversation_budget_factor" toml:"long_conversation_budget_factor" mapstructure:"long_conversation_budget_factor"`
+	// LongConversationTurns is the session length after which long_conversation_budget_factor
+	// applies. 0 = auto (DefaultMemoryLongConversationTurns).
+	LongConversationTurns int `json:"long_conversation_turns" toml:"long_conversation_turns" mapstructure:"long_conversation_turns"`
+	// CandidateLimit is how many rows one search leg or tier query returns before fusion and
+	// ranking. 0 = auto (DefaultMemoryCandidateLimit).
+	CandidateLimit int `json:"candidate_limit" toml:"candidate_limit" mapstructure:"candidate_limit"`
+	// RRFK is the k of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK).
+	RRFK float64 `json:"rrf_k" toml:"rrf_k" mapstructure:"rrf_k"`
+	// EvidenceTokens is the expected tokens of one evidence item; it caps the items kept. 0 = auto
+	// (DefaultMemoryEvidenceTokens).
+	EvidenceTokens int `json:"evidence_tokens" toml:"evidence_tokens" mapstructure:"evidence_tokens"`
+	// EvidenceMinItems is the fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems).
+	EvidenceMinItems int `json:"evidence_min_items" toml:"evidence_min_items" mapstructure:"evidence_min_items"`
+	// WorkingScanRows is how many recent working-memory rows of a session are read. 0 = auto
+	// (DefaultMemoryWorkingScanRows).
+	WorkingScanRows int `json:"working_scan_rows" toml:"working_scan_rows" mapstructure:"working_scan_rows"`
+	// GraphScanRows is how many knowledge-graph facts are read before ranking. 0 = auto
+	// (DefaultMemoryGraphScanRows).
+	GraphScanRows int `json:"graph_scan_rows" toml:"graph_scan_rows" mapstructure:"graph_scan_rows"`
+	// AmbientHours and AmbientRows bound the recent episodic rows every turn gets as ambient
+	// context. 0 = auto (DefaultMemoryAmbientHours, DefaultMemoryAmbientRows).
+	AmbientHours int `json:"ambient_hours" toml:"ambient_hours" mapstructure:"ambient_hours"`
+	AmbientRows  int `json:"ambient_rows" toml:"ambient_rows" mapstructure:"ambient_rows"`
+	// ProceduralStatRows is how many tool success counters the procedural tier reads. 0 = auto
+	// (DefaultMemoryProceduralStatRows).
+	ProceduralStatRows int `json:"procedural_stat_rows" toml:"procedural_stat_rows" mapstructure:"procedural_stat_rows"`
+	// ProceduralItemRows is how many learned skills and procedural outcomes the procedural tier
+	// reads. 0 = auto (DefaultMemoryProceduralItemRows).
+	ProceduralItemRows int `json:"procedural_item_rows" toml:"procedural_item_rows" mapstructure:"procedural_item_rows"`
+	// SkillMinSuccesses is how often a learned skill must have worked to be recalled. 0 = auto
+	// (DefaultMemorySkillMinSuccesses).
+	SkillMinSuccesses int `json:"skill_min_successes" toml:"skill_min_successes" mapstructure:"skill_min_successes"`
+	// CharsPerToken converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken).
+	CharsPerToken int `json:"chars_per_token" toml:"chars_per_token" mapstructure:"chars_per_token"`
 	// Retention holds the thresholds that decay, demote and prune memory, with per-category overrides.
 	Retention MemoryRetentionConfig `json:"retention" toml:"retention" mapstructure:"retention"`
 }

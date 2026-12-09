@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/db/vecstore"
 	"kopos/internal/llm"
@@ -24,6 +25,8 @@ type RetrievalConfig struct {
 	Reranker         RerankerConfig // reranker tuning parameters
 	// Search selects the search candidate of the memory search bake-off. Empty is SearchDefault (C4).
 	Search SearchCandidate
+	// Settings are the operator's retrieval limits (memory.* keys), resolved to their defaults.
+	Settings core.MemoryRetrievalSettings
 }
 
 // DefaultRetrievalConfig returns sensible defaults.
@@ -35,6 +38,7 @@ func DefaultRetrievalConfig() RetrievalConfig {
 		Fusion:           DefaultFusionConfig(),
 		LLMReranker:      DefaultLLMRerankerConfig(),
 		Reranker:         DefaultRerankerConfig(),
+		Settings:         core.DefaultMemoryRetrievalSettings(),
 	}
 }
 
@@ -67,11 +71,15 @@ func (mr *Retriever) SetVectorIndex(ix *vecstore.Index) {
 
 // NewRetriever creates a retriever.
 func NewRetriever(cfg RetrievalConfig, budgets TierBudget, store *db.Store) *Retriever {
+	// Unset settings are the defaults, the same 0 = auto rule the memory.* keys follow.
+	if cfg.Settings == (core.MemoryRetrievalSettings{}) {
+		cfg.Settings = core.DefaultMemoryRetrievalSettings()
+	}
 	return &Retriever{
 		config:        cfg,
 		store:         store,
 		budgets:       budgets,
-		charsPerToken: 4,
+		charsPerToken: cfg.Settings.CharsPerToken,
 	}
 }
 
@@ -170,7 +178,7 @@ func (mr *Retriever) RetrieveActiveContext(ctx context.Context, sessionID string
 	if budget := int(float64(totalTokens) * mr.budgets.Working); budget > 0 {
 		workingText = mr.retrieveWorkingMemory(ctx, sessionID, "", budget)
 	}
-	ambientText := mr.retrieveAmbientRecent(ctx, 2)
+	ambientText := mr.retrieveAmbientRecent(ctx, mr.config.Settings.AmbientHours)
 	assembled := AssembleContext(ctx, mr.store, sessionID, nil, workingText, ambientText)
 	if assembled == nil {
 		return ""
@@ -262,7 +270,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 			metrics.WorkingCount = strings.Count(workingText, "\n- ") + 1
 		}
 	}
-	ambientText = mr.retrieveAmbientRecent(ctx, 2)
+	ambientText = mr.retrieveAmbientRecent(ctx, mr.config.Settings.AmbientHours)
 	if ambientText != "" {
 		metrics.AmbientCount = strings.Count(ambientText, "\n- ") + 1
 	}
@@ -379,10 +387,7 @@ func (mr *Retriever) fuseAndRerank(ctx context.Context, query string, allEvidenc
 		rerankCandidates = reranked
 	}
 	reranker := NewReranker(mr.config.Reranker)
-	maxEvidence := totalCharsAllowed / (mr.charsPerToken * 50) // rough estimate: ~50 tokens per evidence item
-	if maxEvidence < 5 {
-		maxEvidence = 5
-	}
+	maxEvidence := max(totalCharsAllowed/(mr.charsPerToken*mr.config.Settings.EvidenceTokens), mr.config.Settings.EvidenceMinItems)
 	return reranker.Filter(rerankCandidates, maxEvidence), boostSummary
 }
 

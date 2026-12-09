@@ -16,9 +16,6 @@ import (
 	"kopos/internal/daemon"
 )
 
-// recallEvalDefaultBudget is the memory budget a turn gets (memory.Config.TotalTokenBudget at boot).
-const recallEvalDefaultBudget = 2048
-
 // recallCurvePath is where each run is appended: one JSON line per run, the learning curve of
 // the dreaming plan. It is instance data, never part of the repository.
 func recallCurvePath(cfg *core.Config) string {
@@ -52,6 +49,9 @@ var memoryRecallEvalCmd = &cobra.Command{
 			return err
 		}
 		defer closeStore()
+		if budget == 0 {
+			budget = cfg.Memory.RetrievalSettings().TurnBudgetTokens
+		}
 		mrs := make([]memorycore.RecallRetriever, len(legs))
 		retrievers := make([]*memorycore.Retriever, len(legs))
 		for i, leg := range legs {
@@ -121,7 +121,7 @@ func appendJSONLine(path string, v any) error {
 
 func init() {
 	memoryRecallEvalCmd.Flags().String("cases", "", "JSON file of recall cases: [{\"id\",\"query\",\"expect\":[...]}]")
-	memoryRecallEvalCmd.Flags().Int("budget", recallEvalDefaultBudget, "memory budget in tokens")
+	memoryRecallEvalCmd.Flags().Int("budget", 0, "memory budget in tokens (0 = the budget a turn gets: memory.turn_budget_tokens)")
 	memoryRecallEvalCmd.Flags().Bool("no-record", false, "do not add this run to the recall curve")
 	memoryRecallEvalCmd.Flags().Bool("no-embedder", false, "measure without a query embedder (a turn in the daemon has one)")
 	memoryRecallEvalCmd.Flags().StringSlice("leg", []string{string(memorycore.SearchDefault)},

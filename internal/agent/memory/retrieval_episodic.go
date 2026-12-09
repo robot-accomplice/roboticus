@@ -62,7 +62,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridResults := mr.hybridSearch(ctx, query, 20, hybridWeight)
+		hybridResults := mr.hybridSearch(ctx, query, mr.config.Settings.CandidateLimit, hybridWeight)
 		if len(hybridResults) > 0 {
 			// Batch the content+age lookup into one IN-list query instead of one
 			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).
@@ -105,7 +105,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 					 WHERE fts.source_table = 'episodic_memory'
 					   AND memory_fts MATCH ?
 					   AND em.memory_state = 'active'`+scopeSQL+mr.ftsRankOrder()+`
-					 LIMIT 20`, append([]any{ftsQuery}, scopeArgs...)...)
+					 LIMIT ?`, withLimit(append([]any{ftsQuery}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
 				if err != nil {
 					log.Debug().Err(err).Str("fts_query", ftsQuery).Msg("episodic FTS fallback failed")
 				} else {
@@ -131,7 +131,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		rows, err := mr.store.QueryContext(ctx,
 			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
 			 FROM episodic_memory WHERE memory_state = 'active'`+scopeSQL+`
-			 ORDER BY created_at DESC LIMIT 20`, scopeArgs...)
+			 ORDER BY created_at DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 		if err == nil {
 			for rows.Next() {
 				var c episodicCandidate
@@ -164,7 +164,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 				 WHERE fts.source_table = 'episodic_memory'
 				   AND memory_fts MATCH ?
 				   AND em.memory_state = 'promoted'`+scopeSQL+mr.ftsRankOrder()+`
-				 LIMIT 20`, append([]any{ftsQuery}, scopeArgs...)...)
+				 LIMIT ?`, withLimit(append([]any{ftsQuery}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
 			if err == nil {
 				for rows.Next() {
 					var c episodicCandidate
@@ -192,7 +192,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		rows, err := mr.store.QueryContext(ctx,
 			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
 			 FROM episodic_memory WHERE memory_state = 'promoted'`+scopeSQL+`
-			 ORDER BY created_at DESC LIMIT 20`, scopeArgs...)
+			 ORDER BY created_at DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 		if err == nil {
 			for rows.Next() {
 				var c episodicCandidate

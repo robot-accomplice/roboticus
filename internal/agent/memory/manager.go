@@ -35,15 +35,13 @@ func DefaultTierBudget() TierBudget {
 
 // Config controls the memory manager.
 type Config struct {
-	TotalTokenBudget int
-	Budgets          TierBudget
+	Budgets TierBudget
 }
 
 // DefaultConfig returns sensible defaults.
 func DefaultConfig() Config {
 	return Config{
-		TotalTokenBudget: 2048,
-		Budgets:          DefaultTierBudget(),
+		Budgets: DefaultTierBudget(),
 	}
 }
 
