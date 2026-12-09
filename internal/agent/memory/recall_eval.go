@@ -81,30 +81,46 @@ type RecallRetriever interface {
 const RecallEvalSession = "recall-eval"
 
 func EvaluateRecall(ctx context.Context, mr RecallRetriever, sessionID string, cases []RecallCase, budget int) RecallScore {
-	score := RecallScore{At: time.Now().UTC(), Cases: len(cases), Budget: budget}
-	if sr, ok := mr.(interface{ SearchCandidate() SearchCandidate }); ok {
-		score.Leg = string(sr.SearchCandidate())
-	}
-	if er, ok := mr.(interface{ EmbeddingVersion() string }); ok {
-		score.Embedder = er.EmbeddingVersion()
+	return EvaluateRecallLegs(ctx, []RecallRetriever{mr}, sessionID, cases, budget)[0]
+}
+
+// EvaluateRecallLegs runs the cases through several retrievers, case by case: each case is asked of
+// every retriever before the next case. WHY: record age is a sliding score over elapsed seconds,
+// so a row near the edge of the band can drop out between runs minutes apart (2026-12-09: one live
+// case flipped between two runs of the same build). Asked within milliseconds, every candidate
+// sees the same ages. It returns one score per retriever, in order.
+func EvaluateRecallLegs(ctx context.Context, mrs []RecallRetriever, sessionID string, cases []RecallCase, budget int) []RecallScore {
+	scores := make([]RecallScore, len(mrs))
+	for i, mr := range mrs {
+		scores[i] = RecallScore{At: time.Now().UTC(), Cases: len(cases), Budget: budget}
+		if sr, ok := mr.(interface{ SearchCandidate() SearchCandidate }); ok {
+			scores[i].Leg = string(sr.SearchCandidate())
+		}
+		if er, ok := mr.(interface{ EmbeddingVersion() string }); ok {
+			scores[i].Embedder = er.EmbeddingVersion()
+		}
 	}
 	for _, c := range cases {
-		tracer := &bandCapture{}
-		start := time.Now()
-		text := strings.ToLower(mr.Retrieve(WithRetrievalTracer(ctx, tracer), sessionID, c.Query, budget))
-		res := scoreRecallCase(c, text, tracer.band)
-		res.Micros = time.Since(start).Microseconds()
-		res.EmbedFailed = tracer.embedFailed
-		if res.Hit {
-			score.Hits++
+		for i, mr := range mrs {
+			tracer := &bandCapture{}
+			start := time.Now()
+			text := strings.ToLower(mr.Retrieve(WithRetrievalTracer(ctx, tracer), sessionID, c.Query, budget))
+			res := scoreRecallCase(c, text, tracer.band)
+			res.Micros = time.Since(start).Microseconds()
+			res.EmbedFailed = tracer.embedFailed
+			if res.Hit {
+				scores[i].Hits++
+			}
+			scores[i].Results = append(scores[i].Results, res)
 		}
-		score.Results = append(score.Results, res)
 	}
-	if score.Cases > 0 {
-		score.Recall = float64(score.Hits) / float64(score.Cases)
-		score.P95Micros = p95Micros(score.Results)
+	for i := range scores {
+		if scores[i].Cases > 0 {
+			scores[i].Recall = float64(scores[i].Hits) / float64(scores[i].Cases)
+			scores[i].P95Micros = p95Micros(scores[i].Results)
+		}
 	}
-	return score
+	return scores
 }
 
 // scoreRecallCase finds the earliest answer in the band text, then checks that no stale value

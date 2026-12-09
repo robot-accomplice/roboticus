@@ -18,8 +18,10 @@ func TestParseSearchCandidate(t *testing.T) {
 			t.Fatalf("%q: want current (C1), got %q %q %v", name, c, c.RecordID(), err)
 		}
 	}
-	if c, err := ParseSearchCandidate("keyword-any"); err != nil || c.RecordID() != "C2" {
-		t.Fatalf("keyword-any: want C2, got %q %v", c.RecordID(), err)
+	for name, id := range map[string]string{"keyword-any": "C2", "vector-exact": "C3", "hybrid-rrf": "C4"} {
+		if c, err := ParseSearchCandidate(name); err != nil || c.RecordID() != id {
+			t.Fatalf("%s: want %s, got %q %v", name, id, c.RecordID(), err)
+		}
 	}
 	_, err := ParseSearchCandidate("vector-ann")
 	if err == nil || !strings.Contains(err.Error(), "current (C1)") {

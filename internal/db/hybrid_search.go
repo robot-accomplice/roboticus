@@ -21,6 +21,7 @@ type VectorSearchResult struct {
 	Similarity     float64 `json:"similarity"`
 	FTSScore       float64 `json:"fts_score,omitempty"` // bm25 relative to the best hit of the query, before weighting
 	BM25           float64 `json:"bm25,omitempty"`      // raw FTS5 bm25: lower is a better match
+	Cosine         float64 `json:"cosine,omitempty"`    // cosine to the query vector (vector leg); 0 if not compared
 }
 
 // HybridSearch runs BM25 text search over memory_fts. Similarity is the normalized BM25 score

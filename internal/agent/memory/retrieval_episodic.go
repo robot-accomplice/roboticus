@@ -22,6 +22,7 @@ type episodicCandidate struct {
 	content string
 	ageDays float64
 	fts     float64 // keyword strength, db.KeywordStrength of the row; 0 = no keyword leg found it
+	vec     float64 // cosine to the query (vector leg); 0 = no vector leg found it
 }
 
 func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) string {
@@ -71,7 +72,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 					episodicIDs = append(episodicIDs, hr.SourceID)
 				}
 			}
-			rows := mr.loadEpisodicContentAges(ctx, episodicIDs)
+			rows := mr.loadEpisodicContentAges(ctx, episodicIDs, mr.vectorLegStates()...)
 			for _, hr := range hybridResults {
 				if hr.SourceTable != "episodic_memory" {
 					continue
@@ -85,7 +86,8 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 					id:      hr.SourceID,
 					content: row.content,
 					ageDays: row.ageDays,
-					fts:     db.KeywordStrength(hr.BM25),
+					fts:     keywordStrengthOf(hr),
+					vec:     hr.Cosine,
 				})
 			}
 		}
@@ -239,16 +241,9 @@ func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []
 	}
 	entries := make([]scored, 0, len(candidates))
 	ids := make([]string, 0, len(candidates))
-	bestFTS := 0.0
-	for _, c := range candidates {
-		bestFTS = max(bestFTS, c.fts)
-	}
-	for _, c := range candidates {
-		relevance := 0.0
-		if bestFTS > 0 {
-			relevance = c.fts / bestFTS
-		}
-		score := scoreEpisodicCandidate(c.ageDays, relevance, mr.config)
+	relevance := mr.episodicRelevance(candidates, hybridWeight)
+	for i, c := range candidates {
+		score := scoreEpisodicCandidate(c.ageDays, relevance[i], mr.config)
 
 		// Blend with precomputed embedding similarity (no API calls).
 		if queryEmbed != nil {
@@ -349,7 +344,10 @@ type episodicContentAge struct {
 // rows by id, replacing a per-result QueryRow (an N+1 of up to 20 round-trips
 // per turn) with a single IN-list query. Inactive/absent ids are simply missing
 // from the returned map.
-func (mr *Retriever) loadEpisodicContentAges(ctx context.Context, ids []string) map[string]episodicContentAge {
+func (mr *Retriever) loadEpisodicContentAges(ctx context.Context, ids []string, states ...string) map[string]episodicContentAge {
+	if len(states) == 0 {
+		states = []string{"active"}
+	}
 	result := make(map[string]episodicContentAge, len(ids))
 	if len(ids) == 0 || mr.store == nil {
 		return result
@@ -366,8 +364,8 @@ func (mr *Retriever) loadEpisodicContentAges(ctx context.Context, ids []string) 
 	args = append(args, scopeArgs...)
 	q := fmt.Sprintf(
 		`SELECT id, content, julianday('now') - julianday(created_at)
-		 FROM episodic_memory WHERE id IN (%s) AND memory_state = 'active'`,
-		strings.Join(placeholders, ",")) + scopeSQL
+		 FROM episodic_memory WHERE id IN (%s) AND memory_state IN ('%s')`,
+		strings.Join(placeholders, ","), strings.Join(states, "','")) + scopeSQL
 
 	rows, err := mr.store.QueryContext(ctx, q, args...)
 	if err != nil {

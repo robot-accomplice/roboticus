@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -32,10 +33,14 @@ var memoryRecallEvalCmd = &cobra.Command{
 		path, _ := cmd.Flags().GetString("cases")
 		budget, _ := cmd.Flags().GetInt("budget")
 		noRecord, _ := cmd.Flags().GetBool("no-record")
-		legName, _ := cmd.Flags().GetString("leg")
-		leg, err := memorycore.ParseSearchCandidate(legName)
-		if err != nil {
-			return err
+		legNames, _ := cmd.Flags().GetStringSlice("leg")
+		var legs []memorycore.SearchCandidate
+		for _, name := range legNames {
+			leg, err := memorycore.ParseSearchCandidate(strings.TrimSpace(name))
+			if err != nil {
+				return err
+			}
+			legs = append(legs, leg)
 		}
 		cases, err := memorycore.LoadRecallCases(path)
 		if err != nil {
@@ -46,22 +51,31 @@ var memoryRecallEvalCmd = &cobra.Command{
 			return err
 		}
 		defer closeStore()
-		mr := daemon.NewLocalRetriever(&cfg, store, leg)
+		mrs := make([]memorycore.RecallRetriever, len(legs))
+		retrievers := make([]*memorycore.Retriever, len(legs))
+		for i, leg := range legs {
+			retrievers[i] = daemon.NewLocalRetriever(&cfg, store, leg)
+			mrs[i] = retrievers[i]
+		}
 		if noEmbedder, _ := cmd.Flags().GetBool("no-embedder"); !noEmbedder {
 			ec, stopEmbedder, err := daemon.LocalEmbedder(commandContext(cmd), &cfg)
 			if err != nil {
 				return fmt.Errorf("no query embedder (a turn has one; use --no-embedder to measure without): %w", err)
 			}
 			defer stopEmbedder()
-			mr.SetEmbeddingClient(ec)
+			for _, mr := range retrievers {
+				mr.SetEmbeddingClient(ec)
+			}
 		}
-		score := memorycore.EvaluateRecall(commandContext(cmd), mr,
+		scores := memorycore.EvaluateRecallLegs(commandContext(cmd), mrs,
 			memorycore.RecallEvalSession, cases, budget)
-		out := map[string]any{"score": score}
+		out := map[string]any{"scores": scores}
 		if !noRecord {
 			curve := recallCurvePath(&cfg)
-			if err := appendJSONLine(curve, score); err != nil {
-				return fmt.Errorf("the score was not recorded on the curve: %w", err)
+			for _, score := range scores {
+				if err := appendJSONLine(curve, score); err != nil {
+					return fmt.Errorf("the score was not recorded on the curve: %w", err)
+				}
 			}
 			out["recorded_to"] = curve
 		}
@@ -94,7 +108,8 @@ func init() {
 	memoryRecallEvalCmd.Flags().Int("budget", recallEvalDefaultBudget, "memory budget in tokens")
 	memoryRecallEvalCmd.Flags().Bool("no-record", false, "do not add this run to the recall curve")
 	memoryRecallEvalCmd.Flags().Bool("no-embedder", false, "measure without a query embedder (a turn in the daemon has one)")
-	memoryRecallEvalCmd.Flags().String("leg", string(memorycore.SearchCurrent), "search candidate of the memory search bake-off (docs/decisions/2026-12-09-memory-search.md)")
+	memoryRecallEvalCmd.Flags().StringSlice("leg", []string{string(memorycore.SearchCurrent)},
+		"search candidates of the memory search bake-off, comma-separated; each case is asked of all of them in turn (docs/decisions/2026-12-09-memory-search.md)")
 	_ = memoryRecallEvalCmd.MarkFlagRequired("cases")
 	memoryCmd.AddCommand(memoryRecallEvalCmd)
 }

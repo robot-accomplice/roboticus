@@ -230,6 +230,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	// Select retrieval mode via strategy with real session age.
 	corpusSize := mr.estimateCorpusSize(ctx)
 	mode, queryEmbed := mr.selectModeAndEmbedding(ctx, sessionID, query, corpusSize)
+	ctx = withQueryEmbedding(ctx, queryEmbed)
 	metrics.RetrievalMode = mode.String()
 
 	totalCharsAllowed := totalTokens * mr.charsPerToken
