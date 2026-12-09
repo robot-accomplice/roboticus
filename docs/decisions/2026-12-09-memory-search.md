@@ -51,7 +51,7 @@ The candidates are not all exclusive. A combination is a candidate when it is na
 | ID | Candidate | Summary |
 |----|-----------|---------|
 | C1 | Keep current | FTS5 with every word required, recency leg, cosine reorder of episodic candidates. |
-| C2 | Repair the keyword leg | Remove stop words, match any term (OR), rank by BM25, add a stemming tokenizer (porter) and prefix match. Still keyword-only. |
+| C2 | Repair the keyword leg | Remove stop words, match any term (OR), rank by BM25, and add prefix match. The index already stems with the porter tokenizer (migration 069), so stemming is not part of C2. Still keyword-only. |
 | C3 | Vector leg, exact | Cosine similarity of the query embedding against every stored embedding of the searched tiers, top k. No index: the corpus is small. |
 | C4 | Hybrid: C2 + C3 | Both legs run; results are merged by reciprocal rank fusion, then the existing fuser and reranker apply. |
 | C5 | Vector leg, ANN index | sqlite-vec (or a similar extension) for approximate nearest neighbours. Needs a cgo SQLite driver in place of modernc. |
