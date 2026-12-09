@@ -77,7 +77,7 @@ Done when: the evaluation runs in CI against a recorded fixture, gives a baselin
 1. Stop storing assistant replies as semantic knowledge (F1). Keep the reply in the episode, where it is context, not a fact.
 2. Add fact extraction. During idle curation, a model reads each finished episode: the user's words, the agent's answer and its tool results. It writes typed facts: subject, predicate, object, source episode, the speaker, and a validity window when the fact has one ("until 2026-12-12"). Facts about named people, places and organizations also write `relationship_memory` (F5).
 3. Rewrite episode summaries around content (F2): the request, the answer in one line, the facts stated, the commitments made, the open loops. Keep the mechanical fields in a separate record for diagnostics.
-4. Remove `EvidenceRefs` from distillation input (F3). Retrieved memory is not new experience.
+. Capture corrections (scenario S1). When the principal corrects the agent, curation records a lesson: what the agent did, what the principal said, and what to do next time, linked to the episode. A lesson is recalled when a later turn matches the situation, not only the words. Each lesson counts how often the same class of mistake comes back.
 
 Done when: no semantic row is assistant prose, relationship rows exist for the people the principal names, and the recall evaluation improves over the baseline.
 
@@ -94,11 +94,20 @@ Done when: the recall evaluation passes its target, and the outside-author share
 
 1. Add a reflection pass to idle curation. It reads recent episodes, facts and open loops, and writes candidate ideas. Each idea carries its evidence (the episodes and facts it came from) and a proposed next step.
 2. Feed the ideas to the agency service as a new candidate provider. The existing policy classifies them. Start with `propose_only`: the agent tells the principal what it thought of and why.
-3. Let the principal define the bounds of acceptable action as data: which kinds of action the agent may take alone, which need a confirmation, and which are never allowed. The agency policy enforces these bounds. The current fixed read-only limit becomes the default, and the safety floors stay fixed.
-4. Widen what the agent does alone only inside those bounds, and only when the principal accepts its proposals. The acceptance rate is a second curve: it shows whether the initiative gets better over time.
-5. Record every idea, decision and outcome in `agency_decisions` (audit) and feed the outcome back into memory. An idea the principal rejects lowers the weight of its pattern.
+3. Let the agent message an authority-bearing user at its own discretion with a proposed action it generated. Nobody has to ask first. The bounds (item 4) decide which users, which channels, how often, and the quiet hours. Each message carries the proposal, the evidence for it, and a one-step way to accept or reject it.
+4. Let the principal define the bounds of acceptable action as data: which kinds of action the agent may take alone, which need a confirmation, and which are never allowed. The agency policy enforces these bounds. The current fixed read-only limit becomes the default, and the safety floors stay fixed.
+5. Set the bounds with an agency questionnaire (decision C). The questionnaire is a set of representative scenarios. For example: "A restaurant you booked cancels. Rebook alone, propose a new booking, or only tell me?" Each answer becomes a policy entry. The questionnaire runs as an initialization wizard for agency, and the principal can run it again at any time. A later rule stated in conversation becomes a policy entry only after the principal confirms it.
+6. Widen what the agent does alone only inside those bounds, and only when the principal accepts its proposals. The acceptance rate is a second curve: it shows whether the initiative gets better over time.
+7. Record every idea, decision and outcome in `agency_decisions` (audit) and feed the outcome back into memory. An idea the principal rejects lowers the weight of its pattern.
 
 Done when: the agent makes proposals that cite their evidence, and the acceptance rate is measured.
+
+### Acceptance scenarios
+
+The plan is done when these scenarios play out, first as scripted tests and then on the live instance. Each has a measure that the phase 0 records can compute.
+
+- **S1. Learn from a correction.** The agent makes a mistake. The principal corrects it. The agent records the lesson, and later it does not repeat the mistake, or repeats it less often. Measure: for each recorded lesson, the rate of the same class of mistake before and after it. Phases 1 (item 5) and 2 supply it.
+- **S2. Anticipate or suggest.** From context and what it has learned, the agent anticipates a need of the principal, or makes a new suggestion from patterns in its experience. It then takes the action, or proposes it, as the bounds allow. Measure: proposals made, the evidence each cites, and the acceptance rate (the second curve). Phase 3 supplies it.
 
 ## 5. Rules for all phases
 
@@ -111,4 +120,5 @@ Done when: the agent makes proposals that cite their evidence, and the acceptanc
 
 - **A. Fact extraction model. Decided (2026-12-09): a bake-off.** Candidates include the chat model when idle and smaller dedicated models. The phase 0 recall evaluation and the F9 cache measurement are the scoring; cost and memory are reported for each candidate.
 - **B. Outside-author facts. Decided (2026-12-09): mail is a data source like any other.** Facts from mail are extracted and stored with their source, the same as facts from any other source. No source is excluded from consolidation because of its kind. The defence against injected instructions stays where it is for every source: stored text is data, never an instruction.
-- **C. Form of the user-defined bounds.** How the principal states what is acceptable: a policy file, settings in the interface, or plain-language rules that the agent turns into policy for the principal to confirm.
+- **C. Form of the user-defined bounds. Decided (2026-12-09): an agency questionnaire.** A set of representative scenarios, run as an initialization wizard for agency, sets the bounds. Each answer becomes a policy entry that the engine enforces. The principal can run the wizard again. A rule stated later in conversation becomes a policy entry only after the principal confirms it. Safety floors stay fixed whatever the answers are.
+- **D. Keyword search. Open.** FTS5 may be too crude for recall (F10). The replacement is not chosen. Candidates are scored by the phase 0 recall evaluation, the same as decision A.
