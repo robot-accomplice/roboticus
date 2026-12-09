@@ -161,8 +161,27 @@ Findings:
 
 Consequence for the protocol: the C5, C8, C9 and C10 prototypes are needed only if the in-process
 fix (vectors held in memory or quantised, and a cheaper keyword leg) cannot keep C4 under the
-latency limit at the corpus size the plan needs. The corpus size and the latency limit are not
-set yet.
+latency limit at the corpus size the plan needs.
+
+Target corpus (principal, 2026-12-09): one year of uncompressed memory, about 31,700 episodes
+(100x). Older memory will lose density on a curve over time (later work in the dreaming plan), so
+the corpus does not grow without limit. The latency limit is not set yet.
+
+Profile of the C3 leg at 100x (Go benchmark, 20 runs each):
+
+| Variant | Time per search |
+|---------|-----------------|
+| Current `VectorSearch` | 153 ms |
+| Current, with `mmap_size` 1 GiB | 127 ms |
+| Read the blobs only, no filter or arithmetic | 57 ms (35 ms with mmap) |
+| Filter with an id set, not a subquery per row, with mmap | 80 ms |
+| All vectors held in memory, parallel scan | 4 ms |
+
+65% of the time is `pread` page reads in SQLite: every search reads about 100 MB of rows. Pragmas
+and a better query save at most half of it. At the target corpus, a search that reads every vector
+from the row store on every turn is the wrong design. The vectors must be held outside the row
+store: in process memory (91 MB as float32 at 100x, 23 MB as int8), or in an existing vector index
+(C5, C9, C10).
 
 ## Matrix
 
