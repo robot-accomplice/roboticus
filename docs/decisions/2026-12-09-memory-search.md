@@ -1,6 +1,6 @@
 # Memory search: keep, rebuild vector search, or add a new mechanism
 
-- Status: proposed (criteria and weights wait for the principal's confirmation; no candidate is scored)
+- Status: proposed (weights set 2026-12-09 from the principal's direction; no candidate is scored)
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decision `memory-retrieval-fts-only`
@@ -44,21 +44,23 @@ The candidates are not all exclusive. A combination is a candidate when it is na
 | C9 | PostgreSQL with pgvector | Memory moves to PostgreSQL; one query joins full-text search (tsvector) and vector search (pgvector index). Provider-neutral, and runs locally or as a managed database. |
 | C10 | Embedded analytical store | An in-process store with built-in vector and full-text search (for example DuckDB with its vector extension, or LanceDB embedded) next to or in place of SQLite. |
 
-## Criteria and weights (proposed; to be confirmed before scoring)
+## Criteria and weights
 
-Weights sum to 100.
+Weights sum to 100. Set 2026-12-09. The principal asked for more weight on latency and on model
+server load, and for effort to weigh least. The added points came from recall (30 to 27) and one
+point each from precision, robustness, fit and scale; effort went from 5 to 2.
 
 | Criterion | Weight | How it is measured |
 |-----------|--------|--------------------|
-| Recall | 30 | Hits on the live recall cases (copy of the live store), the CI fixture, and a paraphrase set (each live case asked three ways). |
-| Precision | 10 | Share of band tokens that belong to an item that answers the case. From `retrieval.band`. |
-| Latency | 10 | p95 retrieval time added per turn, on the live store copy. |
-| Model server load (F9) | 10 | Requests sent to the single chat-model slot per turn, and their effect on prompt reuse. |
+| Recall | 27 | Hits on the live recall cases (copy of the live store), the CI fixture, and a paraphrase set (each live case asked three ways). |
+| Precision | 9 | Share of band tokens that belong to an item that answers the case. From `retrieval.band`. |
+| Latency | 15 | p95 retrieval time added per turn, on the live store copy. |
+| Model server load (F9) | 15 | Requests sent to the single chat-model slot per turn, and their effect on prompt reuse. |
 | Local instance | 5 | Runs for one discrete local instance with no extra service to operate. |
-| Scale path | 10 | Has a path to many instances and larger corpora (concurrency, size, managed hosting) without a rewrite. |
-| Robustness | 10 | Recall on paraphrases, typos and questions in another language, relative to plain questions. |
-| Effort | 5 | Implementation and maintenance cost: lines, new dependencies, new failure modes. |
-| Fit with the plan | 10 | Works with typed facts, seed packs, provenance and scope filters (dreaming plan phases 1 to 3). |
+| Scale path | 9 | Has a path to many instances and larger corpora (concurrency, size, managed hosting) without a rewrite. |
+| Robustness | 9 | Recall on paraphrases, typos and questions in another language, relative to plain questions. |
+| Effort | 2 | Implementation and maintenance cost: lines, new dependencies, new failure modes. |
+| Fit with the plan | 9 | Works with typed facts, seed packs, provenance and scope filters (dreaming plan phases 1 to 3). |
 
 ## Scoring rules
 
@@ -84,19 +86,19 @@ Weights sum to 100.
 
 ## Matrix
 
-Not scored. The weights wait for confirmation; the measurements wait for the bake-off.
+Not scored. The measurements wait for the bake-off.
 
 | Criterion | Weight | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | Evidence |
 |-----------|--------|----|----|----|----|----|----|----|----|----|-----|----------|
-| Recall | 30 | | | | | | | | | | | |
-| Precision | 10 | | | | | | | | | | | |
-| Latency | 10 | | | | | | | | | | | |
-| Model server load | 10 | | | | | | | | | | | |
+| Recall | 27 | | | | | | | | | | | |
+| Precision | 9 | | | | | | | | | | | |
+| Latency | 15 | | | | | | | | | | | |
+| Model server load | 15 | | | | | | | | | | | |
 | Local instance | 5 | | | | | | | | | | | |
-| Scale path | 10 | | | | | | | | | | | |
-| Robustness | 10 | | | | | | | | | | | |
-| Effort | 5 | | | | | | | | | | | |
-| Fit with the plan | 10 | | | | | | | | | | | |
+| Scale path | 9 | | | | | | | | | | | |
+| Robustness | 9 | | | | | | | | | | | |
+| Effort | 2 | | | | | | | | | | | |
+| Fit with the plan | 9 | | | | | | | | | | | |
 | **Total** | 100 | | | | | | | | | | | |
 
 ## Decision
