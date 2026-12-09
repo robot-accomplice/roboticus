@@ -86,7 +86,7 @@ Done when: no semantic row is assistant prose, relationship rows exist for the p
 1. Merge facts by identity, not by surface text (F4). A new fact with the same subject and predicate supersedes the old fact and keeps the history. An expired validity window retires the fact.
 2. Treat every data source the same (F6, decision B). Extract facts from mail, web and tool results as from conversation, each with its source. A fact is recalled with its source ("the mail from X said Y"). Stored text never becomes an instruction. The review queue keeps only the cases where the user-defined bounds need a person. Expire queue items after a fixed time, and notify the operator once, so the queue cannot fill without limit.
 3. Tune retrieval with the phase 0 measurements (F7). Keep procedural counters out of the conversational memory band unless the turn chooses tools.
-4. Evaluate digest on close (F8) after phase 1. It changes the history that the prompt ledger keeps, so measure the cache effect before it is enabled.
+. Seed an instance with expert knowledge and lessons (scenario S3). A seed pack holds facts, lessons and procedures in the same typed form that phase 1 writes. A persona can ship a seed pack, so a new instance of that persona starts as an expert. Seeded rows carry their provenance (the pack, its version, its author) and go through the same write path as learned rows: merge by identity, supersession, decay. A learned fact or a correction from the principal supersedes a seeded one, never the other way. The existing policy document ingestion (`IngestPolicyDocument`: canonical flag, version, source label, no silent overwrite) is the base. Updating a pack writes a new version and keeps the history.
 
 Done when: the recall evaluation passes its target, and the outside-author share of durable facts is reported in each curation run.
 
@@ -108,6 +108,7 @@ The plan is done when these scenarios play out, first as scripted tests and then
 
 - **S1. Learn from a correction.** The agent makes a mistake. The principal corrects it. The agent records the lesson, and later it does not repeat the mistake, or repeats it less often. Measure: for each recorded lesson, the rate of the same class of mistake before and after it. Phases 1 (item 5) and 2 supply it.
 - **S2. Anticipate or suggest.** From context and what it has learned, the agent anticipates a need of the principal, or makes a new suggestion from patterns in its experience. It then takes the action, or proposes it, as the bounds allow. Measure: proposals made, the evidence each cites, and the acceptance rate (the second curve). Phase 3 supplies it.
+- **S3. Start as an expert.** A new instance seeded from a persona pack answers the questions of that pack's domain from the first turn. Measure: the recall evaluation on the pack's own question set, on the first day and over the following weeks. The curve must start higher than an unseeded instance, and learned corrections must still win over seeded rows. Phase 2 (item 5) supplies it.
 
 ## 5. Rules for all phases
 
