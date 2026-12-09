@@ -21,6 +21,8 @@ type RetrievalConfig struct {
 	Fusion           FusionConfig // explicit fusion stage between retrieval and reranking
 	LLMReranker      LLMRerankerConfig
 	Reranker         RerankerConfig // reranker tuning parameters
+	// Search selects the search candidate of the memory search bake-off. Empty is SearchCurrent.
+	Search SearchCandidate
 }
 
 // DefaultRetrievalConfig returns sensible defaults.

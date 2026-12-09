@@ -16,10 +16,15 @@ import (
 
 // RecallCase is one question and the text that shows its answer reached the band. Any one of
 // Expect is enough; the match ignores case.
+//
+// Outranks holds stale values: an older value the answer replaced, or a record whose validity
+// ended. Record age is part of pertinence (docs/decisions/2026-12-09-memory-search.md), so when
+// the band shows a stale value before the answer, the case is a miss.
 type RecallCase struct {
-	ID     string   `json:"id"`
-	Query  string   `json:"query"`
-	Expect []string `json:"expect"`
+	ID       string   `json:"id"`
+	Query    string   `json:"query"`
+	Expect   []string `json:"expect"`
+	Outranks []string `json:"outranks,omitempty"`
 }
 
 // RecallResult is the outcome of one case. Tier is the tier of the first band item that holds
@@ -29,11 +34,15 @@ type RecallResult struct {
 	Hit    bool   `json:"hit"`
 	Tier   string `json:"tier,omitempty"`
 	Tokens int    `json:"band_tokens"`
+	// Outranked is the stale value the band showed before the answer, when it did.
+	Outranked string `json:"outranked_by,omitempty"`
 }
 
-// RecallScore is one point on the learning curve.
+// RecallScore is one point on the learning curve. Leg is the search candidate that produced it
+// (RetrievalConfig.Search), so the bake-off can tell its runs apart on one curve.
 type RecallScore struct {
 	At      time.Time      `json:"at"`
+	Leg     string         `json:"leg"`
 	Cases   int            `json:"cases"`
 	Hits    int            `json:"hits"`
 	Recall  float64        `json:"recall"`
@@ -66,24 +75,13 @@ const RecallEvalSession = "recall-eval"
 
 func EvaluateRecall(ctx context.Context, mr RecallRetriever, sessionID string, cases []RecallCase, budget int) RecallScore {
 	score := RecallScore{At: time.Now().UTC(), Cases: len(cases), Budget: budget}
+	if sr, ok := mr.(interface{ SearchCandidate() SearchCandidate }); ok {
+		score.Leg = string(sr.SearchCandidate())
+	}
 	for _, c := range cases {
 		tracer := &bandCapture{}
 		text := strings.ToLower(mr.Retrieve(WithRetrievalTracer(ctx, tracer), sessionID, c.Query, budget))
-		res := RecallResult{ID: c.ID, Tokens: tracer.band.Tokens}
-		for _, want := range c.Expect {
-			w := strings.ToLower(want)
-			if w == "" || !strings.Contains(text, w) {
-				continue
-			}
-			res.Hit = true
-			for _, it := range tracer.band.Items {
-				if strings.Contains(strings.ToLower(it.Preview), w) {
-					res.Tier = it.Tier
-					break
-				}
-			}
-			break
-		}
+		res := scoreRecallCase(c, text, tracer.band)
 		if res.Hit {
 			score.Hits++
 		}
@@ -93,6 +91,40 @@ func EvaluateRecall(ctx context.Context, mr RecallRetriever, sessionID string, c
 		score.Recall = float64(score.Hits) / float64(score.Cases)
 	}
 	return score
+}
+
+// scoreRecallCase finds the earliest answer in the band text, then checks that no stale value
+// comes before it.
+func scoreRecallCase(c RecallCase, text string, band RetrievalBand) RecallResult {
+	res := RecallResult{ID: c.ID, Tokens: band.Tokens}
+	answerAt, answer := -1, ""
+	for _, want := range c.Expect {
+		w := strings.ToLower(want)
+		if w == "" {
+			continue
+		}
+		if i := strings.Index(text, w); i >= 0 && (answerAt < 0 || i < answerAt) {
+			answerAt, answer = i, w
+		}
+	}
+	if answerAt < 0 {
+		return res
+	}
+	for _, stale := range c.Outranks {
+		s := strings.ToLower(stale)
+		if i := strings.Index(text, s); s != "" && i >= 0 && i < answerAt {
+			res.Outranked = stale
+			return res
+		}
+	}
+	res.Hit = true
+	for _, it := range band.Items {
+		if strings.Contains(strings.ToLower(it.Preview), answer) {
+			res.Tier = it.Tier
+			break
+		}
+	}
+	return res
 }
 
 // bandCapture keeps the band annotation and drops the others.

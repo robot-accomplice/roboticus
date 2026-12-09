@@ -32,6 +32,11 @@ var memoryRecallEvalCmd = &cobra.Command{
 		path, _ := cmd.Flags().GetString("cases")
 		budget, _ := cmd.Flags().GetInt("budget")
 		noRecord, _ := cmd.Flags().GetBool("no-record")
+		legName, _ := cmd.Flags().GetString("leg")
+		leg, err := memorycore.ParseSearchCandidate(legName)
+		if err != nil {
+			return err
+		}
 		cases, err := memorycore.LoadRecallCases(path)
 		if err != nil {
 			return err
@@ -41,7 +46,7 @@ var memoryRecallEvalCmd = &cobra.Command{
 			return err
 		}
 		defer closeStore()
-		score := memorycore.EvaluateRecall(commandContext(cmd), daemon.NewLocalRetriever(&cfg, store),
+		score := memorycore.EvaluateRecall(commandContext(cmd), daemon.NewLocalRetriever(&cfg, store, leg),
 			memorycore.RecallEvalSession, cases, budget)
 		out := map[string]any{"score": score}
 		if !noRecord {
@@ -79,6 +84,7 @@ func init() {
 	memoryRecallEvalCmd.Flags().String("cases", "", "JSON file of recall cases: [{\"id\",\"query\",\"expect\":[...]}]")
 	memoryRecallEvalCmd.Flags().Int("budget", recallEvalDefaultBudget, "memory budget in tokens")
 	memoryRecallEvalCmd.Flags().Bool("no-record", false, "do not add this run to the recall curve")
+	memoryRecallEvalCmd.Flags().String("leg", string(memorycore.SearchCurrent), "search candidate of the memory search bake-off (docs/decisions/2026-12-09-memory-search.md)")
 	_ = memoryRecallEvalCmd.MarkFlagRequired("cases")
 	memoryCmd.AddCommand(memoryRecallEvalCmd)
 }

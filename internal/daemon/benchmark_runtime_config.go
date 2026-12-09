@@ -127,8 +127,11 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 // process that runs without the daemon: the recall evaluation of `kopos memory recall-eval`.
 // Memory search is keyword-only, so it needs no embedder. It has no intent classifier and no
 // LLM reranker completer; a turn in the daemon has both.
-func NewLocalRetriever(cfg *core.Config, store *db.Store) *memory.Retriever {
-	return memory.NewRetriever(benchmarkRetrievalConfig(cfg), memory.TierBudget{
+// search selects the bake-off candidate (docs/decisions/2026-12-09-memory-search.md).
+func NewLocalRetriever(cfg *core.Config, store *db.Store, search memory.SearchCandidate) *memory.Retriever {
+	retrievalCfg := benchmarkRetrievalConfig(cfg)
+	retrievalCfg.Search = search
+	return memory.NewRetriever(retrievalCfg, memory.TierBudget{
 		Working:      cfg.Memory.WorkingBudget / 100.0,
 		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
 		Semantic:     cfg.Memory.SemanticBudget / 100.0,
