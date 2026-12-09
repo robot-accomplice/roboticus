@@ -50,7 +50,9 @@ Each finding names its evidence. Fix numbers in section 4 refer to these finding
 
 **F8. Digest on close is off.** `[compaction] use_digest = false`. The session digest engine is wired (`SetDigestProvider`) but does not run.
 
-**F9 (unverified). Curation shares the chat model server.** The episodic distiller sends its requests to the same single-slot server as the chat turns. On 2026-12-09 three distiller requests ran between chat turns. It is not measured whether they evict the cached chat prompt.
+**F9. Curation shares the chat model server, and a small request evicts the chat prompt.** The episodic distiller sends its requests to the same single-slot server as the chat turns. On 2026-12-09 three distiller requests ran between chat turns. It is not measured whether they evict the cached chat prompt.
+
+Measured 2026-12-09 from the server log (339 requests). After a request under 4,000 tokens, 12 of 28 chat prompts were processed again from the start (43%). After a large request, 41 of 276 were (15%). The mean prompt time was 20.0 s against 14.2 s. The log does not say which component sent each small request; the distiller is one of several. Phase 0 step 4 adds that attribution.
 
 **F10. The keyword search needs every word of the question.** `SanitizeFTSQuery` quotes each word, and FTS5 joins quoted words with AND. "Which region is production in" does not find "production is in eu-central-1", because "which" and "region" are not in the row. Only the vector leg can find it, and only when the row has an embedding.
 
