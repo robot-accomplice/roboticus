@@ -6,6 +6,7 @@ import (
 	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/llm"
 )
 
@@ -120,4 +121,18 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 		ToolDescs:   tools.NamesWithDescriptions(),
 		BoundaryKey: boundaryKey,
 	}, nil
+}
+
+// NewLocalRetriever builds the memory retriever a turn uses, from the configuration, for a
+// process that runs without the daemon: the recall evaluation of `kopos memory recall-eval`.
+// Memory search is keyword-only, so it needs no embedder. It has no intent classifier and no
+// LLM reranker completer; a turn in the daemon has both.
+func NewLocalRetriever(cfg *core.Config, store *db.Store) *memory.Retriever {
+	return memory.NewRetriever(benchmarkRetrievalConfig(cfg), memory.TierBudget{
+		Working:      cfg.Memory.WorkingBudget / 100.0,
+		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
+		Semantic:     cfg.Memory.SemanticBudget / 100.0,
+		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
+		Relationship: cfg.Memory.RelationshipBudget / 100.0,
+	}, store)
 }

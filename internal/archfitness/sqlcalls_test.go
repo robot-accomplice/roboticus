@@ -77,7 +77,8 @@ var knownRawSQL = map[string]int{
 	"internal/agent/memory/consolidation.go":                  4,
 	"internal/agent/memory/consolidation_distillation.go":     2,
 	"internal/agent/memory/consolidation_phases.go":           10,
-	"internal/agent/memory/consolidation_phases_lifecycle.go": 15,
+	"internal/agent/memory/consolidation_phases_lifecycle.go": 13,
+	"internal/agent/memory/consolidation_promotion.go":        2, // moved from consolidation_phases_lifecycle.go (line cap), not new SQL
 	"internal/agent/memory/consolidation_phases_named.go":     8,
 	"internal/agent/memory/consolidation_scope.go":            6,
 	"internal/agent/memory/consolidation_tool_efficacy.go":    1,

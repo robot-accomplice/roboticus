@@ -149,11 +149,8 @@ func countAtLeast(counts map[string]int, n int) int {
 // untrustedEpisodeSummaries counts the active episode summaries distillation leaves out because
 // they were made from outside-author text. -1 when the count cannot be read.
 func untrustedEpisodeSummaries(ctx context.Context, store *db.Store) int {
-	var n int
-	if err := store.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM episodic_memory
-		  WHERE classification = 'episode_summary' AND memory_state = 'active'
-		    AND id IN (SELECT episodic_id FROM episodic_untrusted_source)`).Scan(&n); err != nil {
+	n, err := db.NewMemoryReviewRepository(store).CountUntrustedEpisodeSummaries(ctx)
+	if err != nil {
 		return -1
 	}
 	return n

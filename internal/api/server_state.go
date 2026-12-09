@@ -20,13 +20,11 @@ import (
 
 // AppState holds all shared state for the API server.
 type AppState struct {
-	Store           *db.Store
-	Pipeline        pipeline.Runner          // connectors must depend on the interface, not *pipeline.Pipeline
-	StreamFinalizer pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
-	LLM             *llm.Service
-	Embeddings      *llm.EmbeddingClient
-	// MemoryRetriever is the retrieval a turn uses. The recall evaluation asks through it.
-	MemoryRetriever          pipeline.MemoryRetriever
+	Store                    *db.Store
+	Pipeline                 pipeline.Runner          // connectors must depend on the interface, not *pipeline.Pipeline
+	StreamFinalizer          pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
+	LLM                      *llm.Service
+	Embeddings               *llm.EmbeddingClient
 	embeddingTier            atomic.Pointer[llm.EmbeddingTier] // honest post-probe tier; hot-swapped on reprovision
 	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
 	RestartChatSidecar       func(context.Context) error
