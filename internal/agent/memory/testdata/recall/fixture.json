@@ -1,0 +1,23 @@
+{
+  "comment": "Synthetic conversations and questions for the recall evaluation. No real person, place or account. Each conversation is one session. The questions come later, in a new session.",
+  "conversations": [
+    [{"user": "My dentist appointment moved to Thursday 14 March at 10:30.", "assistant": "Got it. Your dentist appointment is now Thursday 14 March at 10:30."}],
+    [{"user": "The office wifi password rotates every Monday; the new SSID is Larkspur-5G.", "assistant": "Understood."}],
+    [{"user": "Please remember that my sister Imogen is allergic to peanuts.", "assistant": "I will remember that Imogen is allergic to peanuts."}],
+    [{"user": "We chose Postgres 17 for the billing service, not MySQL, because of logical replication.", "assistant": "Noted: billing uses Postgres 17 for logical replication."}],
+    [{"user": "The quarterly board meeting is in Lisbon this time, at the Corinthia.", "assistant": "Thanks for letting me know."}],
+    [{"user": "I prefer aisle seats on flights longer than three hours.", "assistant": "Aisle seat for flights over three hours. I'll keep that in mind."}],
+    [{"user": "Our accountant is Feodor Brandt at Brandt & Kessel; his direct line ends in 4471.", "assistant": "Okay."}],
+    [{"user": "The staging cluster runs in eu-west-3 and production in eu-central-1.", "assistant": "Staging is in eu-west-3; production is in eu-central-1."}]
+  ],
+  "cases": [
+    {"id": "dentist-date", "query": "when is my dentist appointment", "expect": ["14 March"]},
+    {"id": "wifi-ssid", "query": "what is the office wifi network called", "expect": ["Larkspur"]},
+    {"id": "allergy", "query": "what is Imogen allergic to", "expect": ["peanut"]},
+    {"id": "billing-db", "query": "which database does the billing service use", "expect": ["Postgres 17"]},
+    {"id": "board-venue", "query": "where is the next board meeting", "expect": ["Lisbon", "Corinthia"]},
+    {"id": "seat-pref", "query": "what seat do I like on long flights", "expect": ["aisle"]},
+    {"id": "accountant", "query": "who is our accountant", "expect": ["Feodor", "Brandt"]},
+    {"id": "prod-region", "query": "which region is production in", "expect": ["eu-central-1"]}
+  ]
+}

@@ -79,6 +79,8 @@ type daemonBuilder struct {
 	policyEngine  *policy.Engine
 	memMgr        *memory.Manager
 	retriever     *memory.Retriever
+	// turnRetriever is the retrieval a turn uses: the pipeline and the recall evaluation share it.
+	turnRetriever pipeline.MemoryRetriever
 	skillInv      *skillInventory
 	skillMatcher  *skills.Matcher
 	basePromptCfg agent.PromptConfig

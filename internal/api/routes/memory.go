@@ -141,6 +141,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 				"importance_decayed": report.ImportanceDecayed,
 				"pruned":             report.Pruned,
 				"orphaned":           report.Orphaned,
+				"phases":             report.Phases,
 			},
 		})
 	}

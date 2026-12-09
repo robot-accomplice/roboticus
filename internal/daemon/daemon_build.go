@@ -260,13 +260,14 @@ func (b *daemonBuilder) phasePipeline() error {
 		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
 	}
 
+	b.turnRetriever = &retrieverAdapter{r: b.retriever, intent: classify.NewSemanticIntentClassifier(b.embedClient)}
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:                 b.store,
 		LLM:                   b.llmSvc,
 		SlowPathNotifier:      slowPathNotifierIfEnabled(b.cfg, b.router),
 		ToolWorkLedgerEntries: b.cfg.Session.ToolWorkLedgerEntries,
 		Injection:             &injectionAdapter{det: b.injection},
-		Retriever:             &retrieverAdapter{r: b.retriever, intent: classify.NewSemanticIntentClassifier(b.embedClient)},
+		Retriever:             b.turnRetriever,
 		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store, policy: b.policyEngine, approvals: b.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:                   b.llmSvc,
@@ -392,6 +393,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		StreamFinalizer: b.pipe, // *Pipeline satisfies both Runner and StreamFinalizer
 		LLM:             b.llmSvc,
 		Embeddings:      b.embedClient,
+		MemoryRetriever: b.turnRetriever,
 		Config:          b.cfg,
 		ConfigPath:      b.opts.ConfigPath,
 		Keystore:        b.ks,
