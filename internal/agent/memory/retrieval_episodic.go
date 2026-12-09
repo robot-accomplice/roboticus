@@ -95,7 +95,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		// Fallback: if HybridSearch returned no episodic results (e.g., no FTS
 		// matches and no vector index), try direct FTS5 join as before.
 		if len(candidates) == 0 {
-			ftsQuery := mr.ftsQuery(query)
+			ftsQuery := mr.ftsQuery(ctx, query)
 			if ftsQuery != "" {
 				scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 				rows, err := mr.store.QueryContext(ctx,
@@ -155,7 +155,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 	// not a last resort. Returning it as evidence also re-contacts it (MarkContacted),
 	// which resets its cold-demotion clock — so recalling durable memory keeps it alive.
 	if query != "" {
-		if ftsQuery := mr.ftsQuery(query); ftsQuery != "" {
+		if ftsQuery := mr.ftsQuery(ctx, query); ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
 			rows, err := mr.store.QueryContext(ctx,
 				`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days, bm25(memory_fts)

@@ -231,6 +231,9 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	corpusSize := mr.estimateCorpusSize(ctx)
 	mode, queryEmbed := mr.selectModeAndEmbedding(ctx, sessionID, query, corpusSize)
 	ctx = withQueryEmbedding(ctx, queryEmbed)
+	if mr.config.Search.effective() == SearchQueryExpansion {
+		ctx = mr.expandQuery(ctx, query)
+	}
 	if w, ok := ParseTimeWindow(query, time.Now()); ok {
 		ctx = withTimeWindow(ctx, w)
 		if tracer := retrievalTracerFromContext(ctx); tracer != nil {

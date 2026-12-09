@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -65,6 +66,16 @@ var memoryRecallEvalCmd = &cobra.Command{
 			defer stopEmbedder()
 			for _, mr := range retrievers {
 				mr.SetEmbeddingClient(ec)
+			}
+		}
+		if slices.Contains(legs, memorycore.SearchQueryExpansion) {
+			completer, stopModel, err := daemon.LocalCompleter(commandContext(cmd), &cfg, store)
+			if err != nil {
+				return fmt.Errorf("query-expansion needs the chat model: %w", err)
+			}
+			defer stopModel()
+			for _, mr := range retrievers {
+				mr.SetCompleter(completer)
 			}
 		}
 		scores := memorycore.EvaluateRecallLegs(commandContext(cmd), mrs,

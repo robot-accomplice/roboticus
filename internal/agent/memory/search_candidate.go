@@ -32,13 +32,18 @@ const SearchVectorExact SearchCandidate = "vector-exact"
 // ranks are merged by weighted reciprocal rank fusion.
 const SearchHybridRRF SearchCandidate = "hybrid-rrf"
 
+// SearchQueryExpansion is candidate C7: a model adds search terms and aliases to the question
+// before the C2 keyword leg. It costs one model call per retrieval.
+const SearchQueryExpansion SearchCandidate = "query-expansion"
+
 // searchCandidates maps each built candidate to its ID in the decision record. A candidate is
 // added here when its leg is built, so --leg cannot select one that does not exist.
 var searchCandidates = map[SearchCandidate]string{
-	SearchCurrent:     "C1",
-	SearchKeywordAny:  "C2",
-	SearchVectorExact: "C3",
-	SearchHybridRRF:   "C4",
+	SearchCurrent:        "C1",
+	SearchKeywordAny:     "C2",
+	SearchVectorExact:    "C3",
+	SearchHybridRRF:      "C4",
+	SearchQueryExpansion: "C7",
 }
 
 // ParseSearchCandidate returns the candidate with this name. An empty name is SearchCurrent.

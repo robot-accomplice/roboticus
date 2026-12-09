@@ -114,7 +114,7 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 	var rows *sql.Rows
 	var err error
 	if isSearch {
-		ftsQuery := mr.ftsQuery(query)
+		ftsQuery := mr.ftsQuery(ctx, query)
 		if ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 			rows, err = mr.store.QueryContext(ctx,

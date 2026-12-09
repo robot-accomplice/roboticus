@@ -35,10 +35,16 @@ type RecallResult struct {
 	Hit    bool   `json:"hit"`
 	Tier   string `json:"tier,omitempty"`
 	Tokens int    `json:"band_tokens"`
+	// AnswerTokens are the band tokens of items that hold an expected value: the useful share of
+	// the band. 0 for a miss.
+	AnswerTokens int `json:"answer_tokens"`
 	// Micros is the retrieval time of the case, the latency criterion of the bake-off.
 	Micros int64 `json:"retrieval_us"`
 	// EmbedFailed is true when the query embedding failed and retrieval fell back without it.
 	EmbedFailed bool `json:"embed_failed,omitempty"`
+	// Expansion is the model call of a query-expansion candidate (C7): its terms and its load on the
+	// model server. Nil for candidates that call no model.
+	Expansion *QueryExpansion `json:"expansion,omitempty"`
 	// Outranked is the stale value the band showed before the answer, when it did.
 	Outranked string `json:"outranked_by,omitempty"`
 }
@@ -46,14 +52,17 @@ type RecallResult struct {
 // RecallScore is one point on the learning curve. Leg is the search candidate that produced it
 // (RetrievalConfig.Search), so the bake-off can tell its runs apart on one curve.
 type RecallScore struct {
-	At        time.Time      `json:"at"`
-	Leg       string         `json:"leg"`
-	Embedder  string         `json:"embedder"` // query embedder version; "" = none
-	Cases     int            `json:"cases"`
-	Hits      int            `json:"hits"`
-	Recall    float64        `json:"recall"`
-	Budget    int            `json:"budget_tokens"`
-	P95Micros int64          `json:"p95_retrieval_us"`
+	At        time.Time `json:"at"`
+	Leg       string    `json:"leg"`
+	Embedder  string    `json:"embedder"` // query embedder version; "" = none
+	Cases     int       `json:"cases"`
+	Hits      int       `json:"hits"`
+	Recall    float64   `json:"recall"`
+	Budget    int       `json:"budget_tokens"`
+	P95Micros int64     `json:"p95_retrieval_us"`
+	// Precision is the share of all band tokens, over all cases, spent on items that answer: the
+	// bake-off precision criterion. The rest of the band is context the model reads for nothing.
+	Precision float64        `json:"precision"`
 	Results   []RecallResult `json:"results"`
 }
 
@@ -108,6 +117,7 @@ func EvaluateRecallLegs(ctx context.Context, mrs []RecallRetriever, sessionID st
 			res := scoreRecallCase(c, text, tracer.band)
 			res.Micros = time.Since(start).Microseconds()
 			res.EmbedFailed = tracer.embedFailed
+			res.Expansion = tracer.expansion
 			if res.Hit {
 				scores[i].Hits++
 			}
@@ -118,6 +128,7 @@ func EvaluateRecallLegs(ctx context.Context, mrs []RecallRetriever, sessionID st
 		if scores[i].Cases > 0 {
 			scores[i].Recall = float64(scores[i].Hits) / float64(scores[i].Cases)
 			scores[i].P95Micros = p95Micros(scores[i].Results)
+			scores[i].Precision = bandPrecision(scores[i].Results)
 		}
 	}
 	return scores
@@ -149,9 +160,15 @@ func scoreRecallCase(c RecallCase, text string, band RetrievalBand) RecallResult
 	}
 	res.Hit = true
 	for _, it := range band.Items {
-		if strings.Contains(strings.ToLower(it.Preview), answer) {
+		item := strings.ToLower(it.text)
+		if res.Tier == "" && strings.Contains(item, answer) {
 			res.Tier = it.Tier
-			break
+		}
+		for _, want := range c.Expect {
+			if w := strings.ToLower(want); w != "" && strings.Contains(item, w) {
+				res.AnswerTokens += it.Tokens
+				break
+			}
 		}
 	}
 	return res
@@ -161,11 +178,15 @@ func scoreRecallCase(c RecallCase, text string, band RetrievalBand) RecallResult
 type bandCapture struct {
 	band        RetrievalBand
 	embedFailed bool
+	expansion   *QueryExpansion
 }
 
 func (b *bandCapture) Annotate(key string, value any) {
 	if key == "retrieval.query_embed_failed" {
 		b.embedFailed = true
+	}
+	if exp, ok := value.(QueryExpansion); ok && key == QueryExpansionKey {
+		b.expansion = &exp
 	}
 	if band, ok := value.(RetrievalBand); ok && key == RetrievalBandKey {
 		b.band = band
@@ -180,4 +201,17 @@ func p95Micros(results []RecallResult) int64 {
 	}
 	sort.Slice(us, func(i, j int) bool { return us[i] < us[j] })
 	return us[(len(us)*95+99)/100-1]
+}
+
+// bandPrecision is the answering share of all band tokens across the cases.
+func bandPrecision(results []RecallResult) float64 {
+	var answer, total int
+	for _, r := range results {
+		answer += r.AnswerTokens
+		total += r.Tokens
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(answer) / float64(total)
 }

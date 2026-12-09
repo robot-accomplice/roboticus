@@ -2,12 +2,16 @@ package daemon
 
 import (
 	"context"
+
+	"github.com/rs/zerolog/log"
+
 	"kopos/internal/agent"
 	"kopos/internal/agent/memory"
 	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 )
 
@@ -157,4 +161,31 @@ func LocalEmbedder(ctx context.Context, cfg *core.Config) (*llm.EmbeddingClient,
 		return nil, func() {}, err
 	}
 	return benchmarkEmbeddingClient(cfg), stop, nil
+}
+
+// LocalCompleter is the model service a retrieval stage of the memory search bake-off calls (C7),
+// built as a benchmark run builds it: the bundled chat host is started if nothing serves it, and
+// the configured primary model answers. The stop function stops what this call started.
+func LocalCompleter(ctx context.Context, cfg *core.Config, store *db.Store) (llm.Completer, func(), error) {
+	stopChat, _, err := ensureBenchmarkChatSidecar(ctx, cfg)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
+		return bundledChatSidecarReachable(ctx)
+	})
+	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
+	if ksErr != nil {
+		log.Warn().Err(ksErr).Msg("keystore: failed to open; only keyless providers can answer")
+	}
+	bgWorker := core.NewBackgroundWorker(8)
+	busCtx, cancel := context.WithCancel(ctx)
+	bus := errbus.NewErrorBus(busCtx, 64, &errbus.LogSubscriber{})
+	svc, err := newBenchmarkLLMService(ctx, cfg, store, providers, llm.KeystoreResolver(ks), bgWorker, bus)
+	if err != nil {
+		cancel()
+		stopChat()
+		return nil, func() {}, err
+	}
+	return svc, func() { cancel(); stopChat() }, nil
 }

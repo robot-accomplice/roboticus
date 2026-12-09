@@ -223,7 +223,7 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 	ftsScopeSQL, ftsScopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 	scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 	if filtered {
-		ftsQuery := mr.ftsQuery(query)
+		ftsQuery := mr.ftsQuery(ctx, query)
 		if ftsQuery != "" {
 			outcomeRows, err = mr.store.QueryContext(ctx,
 				`SELECT sm.value, sm.confidence

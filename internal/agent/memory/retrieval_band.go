@@ -28,6 +28,9 @@ type RetrievalBandItem struct {
 	Score   float64 `json:"score"`
 	Tokens  int     `json:"tokens"`
 	Preview string  `json:"preview"`
+	// text is the whole item, for in-process readers of the band (the recall evaluation scores
+	// precision from it). It is not serialized: a turn trace keeps the preview only.
+	text string
 }
 
 // annotateRetrievalBand records the band on the turn's trace, when the context carries one.
@@ -43,7 +46,7 @@ func (mr *Retriever) annotateRetrievalBand(ctx context.Context, mode string, bud
 		}
 		band.Items = append(band.Items, RetrievalBandItem{
 			Tier: tier, Table: table, ID: id, Score: score,
-			Tokens: mr.tokensOf(text), Preview: safeUTF8Truncate(text, bandPreviewChars),
+			Tokens: mr.tokensOf(text), Preview: safeUTF8Truncate(text, bandPreviewChars), text: text,
 		})
 	}
 	add("working", "", "", 0, working)

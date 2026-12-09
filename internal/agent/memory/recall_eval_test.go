@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"kopos/internal/db"
@@ -193,5 +194,23 @@ func TestP95Micros_NearestRank(t *testing.T) {
 	}
 	if got := p95Micros(rs[:1]); got != 1 {
 		t.Fatalf("p95 of one case: want 1, got %d", got)
+	}
+}
+
+// WHY. Precision is a bake-off criterion: a candidate that fills the band with noise costs the
+// model context for nothing. Only items holding an expected value count, and an answer past
+// the 120-character trace preview still counts.
+func TestScoreRecallCase_PrecisionCountsAnsweringItems(t *testing.T) {
+	long := strings.Repeat("filler ", 30) + "we live in Geneva"
+	band := RetrievalBand{Tokens: 100, Items: []RetrievalBandItem{
+		{Tier: "episodic", Tokens: 30, Preview: long[:120], text: long},
+		{Tier: "semantic", Tokens: 70, Preview: "unrelated", text: "unrelated"},
+	}}
+	res := scoreRecallCase(RecallCase{Expect: []string{"Geneva"}}, strings.ToLower(long), band)
+	if !res.Hit || res.Tier != "episodic" || res.AnswerTokens != 30 {
+		t.Fatalf("want a hit in episodic with 30 answer tokens, got %+v", res)
+	}
+	if p := bandPrecision([]RecallResult{res, {Tokens: 100}}); p != 0.15 {
+		t.Fatalf("want 30 of 200 tokens, got %v", p)
 	}
 }

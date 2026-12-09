@@ -248,6 +248,12 @@ type Request struct {
 	// model's raw capability — no cache hits, no fallback contamination, no
 	// polluting the cache with synthetic prompts.
 	NoEscalate bool `json:"-"`
+	// NoReasoning asks a local hybrid-reasoning model to answer without a reasoning phase, for
+	// short structured calls whose token limit a reasoning phase would use up before any answer
+	// (measured 2026-12-09: 80 of 80 tokens on reasoning, empty content). Sent to local providers
+	// only, as the chat template variable enable_thinking=false; a template without that variable
+	// ignores it. Not sent to the provider as a field.
+	NoReasoning bool `json:"-"`
 	// AgentRole carries the execution role for this request ("orchestrator" or
 	// "subagent"). Routing uses it to apply role-specific model eligibility and
 	// diagnostics. Not sent to the provider.

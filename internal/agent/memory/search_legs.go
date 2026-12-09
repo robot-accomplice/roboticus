@@ -18,17 +18,17 @@ const rrfK = 60.0
 // usesKeywordAny reports whether the candidate's keyword legs use the any-term query (C2, C4).
 func (mr *Retriever) usesKeywordAny() bool {
 	c := mr.config.Search.effective()
-	return c == SearchKeywordAny || c == SearchHybridRRF
+	return c == SearchKeywordAny || c == SearchHybridRRF || c == SearchQueryExpansion
 }
 
 // ftsQuery turns the question into the FTS5 query of this retriever's candidate. C3 has no keyword
 // leg, so its query is empty and the keyword legs do not run.
-func (mr *Retriever) ftsQuery(query string) string {
+func (mr *Retriever) ftsQuery(ctx context.Context, query string) string {
 	switch {
 	case mr.config.Search.effective() == SearchVectorExact:
 		return ""
 	case mr.usesKeywordAny():
-		return db.AnyTermFTSQuery(query)
+		return db.AnyTermFTSQuery(expandedQueryText(ctx, query))
 	default:
 		return db.SanitizeFTSQuery(query)
 	}
@@ -71,7 +71,7 @@ func (mr *Retriever) hybridSearch(ctx context.Context, query string, limit int, 
 }
 
 func (mr *Retriever) keywordSearch(ctx context.Context, query string, limit int, weight float64) []db.VectorSearchResult {
-	return db.HybridSearchFTS(ctx, mr.store, mr.ftsQuery(query), limit, weight, ScopeFiltersFrom(ctx))
+	return db.HybridSearchFTS(ctx, mr.store, mr.ftsQuery(ctx, query), limit, weight, ScopeFiltersFrom(ctx))
 }
 
 // vectorSearch is the C3 leg. Without a query vector (no embedder, or the embedding failed) it
