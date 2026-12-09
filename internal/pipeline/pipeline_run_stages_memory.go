@@ -188,6 +188,16 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		trace.AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
 		pc.tr.Annotate(trace.TraceNSRetrieval+".reason", retrievalStrat.Reason)
 		pc.tr.EndSpan("ok")
+	} else {
+		// A skipped retrieval is a decision too. Record it, so a turn that got no memory says why.
+		pc.tr.BeginSpan("memory_retrieval")
+		trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, 0)
+		reason := retrievalStrat.Reason
+		if p.retriever == nil {
+			reason = "no memory retriever is configured"
+		}
+		pc.tr.Annotate(trace.TraceNSRetrieval+".reason", reason)
+		pc.tr.EndSpan("skipped")
 	}
 
 	// Working/ambient fallback — runs ONLY when full retrieval did not populate
