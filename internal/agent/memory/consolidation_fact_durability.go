@@ -21,7 +21,7 @@ const phaseFactDurabilityName = "fact_durability"
 // fact never fades and a false decaying one only fades.
 const FactDurabilityPrompt = `You sort facts for the long-term memory of a personal assistant.
 A fact is durable when it stays true until the principal changes it: who the principal is, their family and other relationships, where they live, their contact details and those of people they know, and their standing preferences and rules for the assistant.
-A fact is decaying when it describes the present moment, a plan, an event, a trip, a booking, a purchase, a meal, a place visited, or anything else that stops being true on its own. A fact about the world that is not about the principal or a person they know is decaying.
+A fact is decaying when it describes the present moment, a plan, an event, a trip, a booking, a purchase, a meal, a place visited, where the principal is staying (a hotel or other lodging, however long the stay), or anything else that stops being true on its own. A fact about the world that is not about the principal or a person they know is decaying.
 When you are not sure, the fact is decaying.
 Return only JSON, with no other text: {"durable":[the numbers of the durable facts]}
 Return {"durable":[]} when no fact is durable.`
@@ -30,7 +30,7 @@ Return {"durable":[]} when no fact is durable.`
 // the numbered older durable facts in, the numbers of the older facts it makes false out.
 const FactSupersessionPrompt = `You keep the long-term memory of a personal assistant correct.
 Read the new fact and the numbered older facts. List each older fact that cannot be true at the same time as the new fact: the same attribute of the same person or thing, with a different value. Example: "lives in Lausanne" after "lives in Geneva".
-Do not list an older fact that the new fact only refines or adds detail to ("lives at Rue X 1, Geneva" after "lives in Switzerland"). Do not list an older fact that can be true at the same time (a person can have two email addresses).
+Do not list an older fact that the new fact only refines or adds detail to ("lives at Rue X 1, Geneva" after "lives in Switzerland"). Do not list an older fact that can be true at the same time (a person can have two email addresses; where a person stays on a trip is not where they live).
 Return only JSON, with no other text: {"replaces":[the numbers of the older facts that are now false]}
 Return {"replaces":[]} when the new fact makes no older fact false.`
 
@@ -317,4 +317,10 @@ func (p *ConsolidationPipeline) supersedeOlder(ctx context.Context, repo *db.Fac
 		log.Info().Str("semantic_id", f.ID).Int("superseded", n).Msg("fact durability: a new durable fact superseded older ones")
 	}
 	return byTurn
+}
+
+// RunFactDurability runs the durability step alone, for the measurement harness
+// (scripts/factproto -mode durability). It returns how many facts it decided.
+func (p *ConsolidationPipeline) RunFactDurability(ctx context.Context, store *db.Store) int {
+	return p.phaseFactDurability(ctx, store)
 }

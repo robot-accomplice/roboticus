@@ -13,6 +13,7 @@ import (
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/core"
+	"kopos/internal/daemon"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 )
@@ -134,5 +135,34 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 		"strict_parse": strict, "parsed": parsedOK, "seconds": time.Since(start).Seconds(),
 		"units_per_minute": float64(units) / time.Since(start).Minutes(),
 	})
+	fmt.Println(string(out))
+}
+
+// runDurability runs the fact_durability step until it decides nothing more, and prints a summary.
+// Facts of older messages are judged by their session scope with the daemon's own rules.
+func runDurability(ctx context.Context, store *db.Store, cfg *core.Config, endpoint, candidate string) {
+	p := memory.NewConsolidationPipeline()
+	p.FactExtractor = httpExtractor{endpoint: endpoint}
+	p.FactExtraction = cfg.Memory.FactExtraction.Settings()
+	p.FactDurability = cfg.Memory.FactDurability.Settings()
+	p.PrincipalScope = daemon.ScopeResolver(cfg, store)
+	start := time.Now()
+	decided := 0
+	for {
+		n := p.RunFactDurability(ctx, store)
+		if n == 0 {
+			break
+		}
+		decided += n
+	}
+	var durable, decaying, superseded int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(durability = 'durable'), 0), COALESCE(SUM(durability = 'decaying'), 0),
+		        COALESCE(SUM(state_reason = ?), 0)
+		   FROM semantic_memory WHERE category = 'fact'`, db.DurableSupersededReason).Scan(&durable, &decaying, &superseded); err != nil {
+		fail(err)
+	}
+	out, _ := json.Marshal(map[string]any{"candidate": candidate, "decided": decided, "durable": durable,
+		"decaying": decaying, "superseded": superseded, "seconds": time.Since(start).Seconds()})
 	fmt.Println(string(out))
 }

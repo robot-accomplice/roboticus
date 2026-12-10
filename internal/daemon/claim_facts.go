@@ -81,3 +81,10 @@ func (d *Daemon) scopeIsOperator(ctx context.Context, scopeKey string) bool {
 	}
 	return d.claimIsOperator(d.inboundClaim(ctx, channel.InboundMessage{Platform: platform, SenderID: id, ChatID: id}))
 }
+
+// ScopeResolver returns scopeIsOperator for a config and store outside a running daemon, so the
+// measurement harness (scripts/factproto) judges older messages by the same rules as curation.
+func ScopeResolver(cfg *core.Config, store *db.Store) func(scopeKey string) bool {
+	d := &Daemon{cfg: cfg, store: store}
+	return func(scopeKey string) bool { return d.scopeIsOperator(context.Background(), scopeKey) }
+}

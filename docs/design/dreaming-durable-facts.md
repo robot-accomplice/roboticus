@@ -40,3 +40,19 @@ A refinement is not a supersession. "Lives at Avenue X, Meyrin" does not make "l
 1. Hand labels for the facts of the live store, written before any model run: durable or decaying. Score the step's precision and recall against them. A false durable is worse than a false decaying, because it never fades; so precision is the gate.
 2. On a store copy: the recall evaluation must not lose cases.
 3. Supersession: a scripted case ("lives in Lausanne", later "moved to Geneva") supersedes; a refinement and two parallel values do not.
+
+## First measurement (2026-12-10)
+
+A copy of the live store, 45 active facts, the hand labels written before any run, the maintenance model at temperature 0. The step ran in 14 s.
+
+| Run | Precision | Recall | Supersessions |
+|---|---|---|---|
+| List of durable numbers (`{"durable":[...]}`) | 8/9 (0.89) | 8/8 | 2 |
+| Same, with lodging named as decaying | 8/9 (0.89) | 8/8 | 2 |
+| One label per fact (`{"1":"decaying",...}`) | 8/10 (0.80) | 8/8 | 1 |
+
+The list format stays. It is more precise and takes half the time.
+
+- **The false durable** in every run: "The principal is staying at the Melia Madeira Mare for the whole time." Naming lodging as decaying in the prompt did not change the decision.
+- **The supersessions.** "Ashley's email address is ..." was superseded by "Ashley Machen's email address is ..." (the same value; harmless). The false durable hotel stay was superseded by "The principal lives in Switzerland". So one classification error retired a fact that was still true during the trip. Supersession makes a false durable more harmful.
+- **Borderline facts:** "does not want to run themselves ragged" was durable; the scabbard fish, the travel companion and (in the list format) the rustormy belief were decaying or durable as listed in the run records.
