@@ -83,7 +83,11 @@ var memoryRecallEvalCmd = &cobra.Command{
 				mr.SetCompleter(completer)
 			}
 		}
-		scores := memorycore.EvaluateRecallLegs(commandContext(cmd), mrs,
+		evalCtx := commandContext(cmd)
+		if show, _ := cmd.Flags().GetBool("show-band"); show {
+			evalCtx = memorycore.WithRecallBand(evalCtx)
+		}
+		scores := memorycore.EvaluateRecallLegs(evalCtx, mrs,
 			memorycore.RecallEvalSession, cases, budget)
 		out := map[string]any{"scores": scores}
 		if !noRecord {
@@ -123,6 +127,7 @@ func init() {
 	memoryRecallEvalCmd.Flags().String("cases", "", "JSON file of recall cases: [{\"id\",\"query\",\"expect\":[...]}]")
 	memoryRecallEvalCmd.Flags().Int("budget", 0, "memory budget in tokens (0 = the budget a turn gets: memory.turn_budget_tokens)")
 	memoryRecallEvalCmd.Flags().Bool("no-record", false, "do not add this run to the recall curve")
+	memoryRecallEvalCmd.Flags().Bool("show-band", false, "keep the memory text of each case in the result, to find why a case missed")
 	memoryRecallEvalCmd.Flags().Bool("no-embedder", false, "measure without a query embedder (a turn in the daemon has one)")
 	memoryRecallEvalCmd.Flags().StringSlice("leg", []string{string(memorycore.SearchDefault)},
 		"search candidates of the memory search bake-off, comma-separated; each case is asked of all of them in turn (docs/decisions/2026-12-09-memory-search.md)")
