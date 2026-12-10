@@ -206,6 +206,14 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `retention.override[].stale_days` | *int | `unset` | n/a | Overrides memory.retention.stale_days for this category. Unset inherits; 0 = never delete. | `memory_retention.go:38` |
 | `retention.override[].decay_factor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_factor. Semantic tier only. Unset inherits. | `memory_retention.go:40` |
 | `retention.override[].decay_floor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_floor. Semantic tier only. Unset inherits. | `memory_retention.go:42` |
+| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_fact_extraction.go:14` |
+| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_fact_extraction.go:18` |
+| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_fact_extraction.go:20` |
+| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_fact_extraction.go:23` |
+| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_fact_extraction.go:26` |
+| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_fact_extraction.go:29` |
+| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_fact_extraction.go:32` |
+| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_fact_extraction.go:34` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:441`)
 
