@@ -38,9 +38,9 @@ const (
 
 // factUnit is one principal message with the assistant messages around it.
 type factUnit struct {
-	msgID, sessionID, speaker, text, before, after string
-	at                                             time.Time
-	attempts                                       int
+	msgID, sessionID, speaker, text, before, after, photo string
+	at                                                    time.Time
+	attempts                                              int
 }
 
 // phaseFactExtraction sends principal messages that have no extracted facts yet to the fact
@@ -106,7 +106,7 @@ func (p *ConsolidationPipeline) extractUnit(ctx context.Context, store *db.Store
 	byTurn := p.yieldingCall(ctx, cfg.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
 			System:    FactExtractionSystemPrompt,
-			User:      FactUnitText(u.at, u.before, u.text, u.after),
+			User:      FactUnitText(u.at, u.before, u.text, u.after) + PhotoBlock(u.photo),
 			MaxTokens: cfg.MaxTokens,
 		})
 	})
@@ -283,7 +283,7 @@ func pendingFactUnits(ctx context.Context, store *db.Store, limit, maxAttempts, 
 		}
 		u.at = time.UnixMilli(atMillis).UTC()
 		if desc != "" {
-			u.text += "\nPhoto the principal sent (described by " + descModel + "): " + desc
+			u.photo = "described by " + descModel + "\n" + desc
 		}
 		units = append(units, u)
 	}
