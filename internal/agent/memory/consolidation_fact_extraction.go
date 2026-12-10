@@ -104,7 +104,7 @@ func (p *ConsolidationPipeline) extractUnit(ctx context.Context, store *db.Store
 	start := time.Now()
 	byTurn := p.yieldingCall(ctx, cfg.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
-			System:    FactExtractionSystemPrompt,
+			System:    factPrompt(u),
 			User:      FactUnitText(u.at, u.before, u.text, u.after) + PhotoBlock(u.photo),
 			MaxTokens: cfg.MaxTokens,
 		})
@@ -239,4 +239,12 @@ func neighbourReply(ctx context.Context, repo *db.FactRepository, u *factUnit, b
 func (p *ConsolidationPipeline) RunFactExtraction(ctx context.Context, store *db.Store) (images, facts, embedded int) {
 	images = p.phaseImageDescription(ctx, store)
 	return images, p.phaseFactExtraction(ctx, store), p.phaseEmbeddingBackfill(ctx, store)
+}
+
+// factPrompt is the photo prompt for a message with a described photo, else the measured prompt.
+func factPrompt(u factUnit) string {
+	if u.photo != "" {
+		return FactExtractionPhotoPrompt
+	}
+	return FactExtractionSystemPrompt
 }

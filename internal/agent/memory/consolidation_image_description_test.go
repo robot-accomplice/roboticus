@@ -214,3 +214,26 @@ func TestPhotoTextCannotPoseAsThePrincipal(t *testing.T) {
 		t.Fatalf("photo text in the Principal field: %q", principal)
 	}
 }
+
+// The photo rule changed how the model worded facts of text messages, and recall lost cases. A text
+// message must get exactly the measured prompt; only a message with a photo gets the photo rule.
+func TestOnlyAPhotoMessageGetsThePhotoRule(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	seedExchange(t, store, "telegram:42", "We love wine.", time.Now().UTC().Add(-2*time.Hour))
+	seedPhoto(t, store, "", time.Now().UTC().Add(-time.Hour))
+	x := &fakeExtractor{reply: `{"facts":[]}`}
+	p := photoPipeline(x, &fakeDescriber{reply: grottoDescription})
+	p.phaseImageDescription(ctx, store)
+	p.phaseFactExtraction(ctx, store)
+
+	if len(x.calls) != 2 {
+		t.Fatalf("requests = %d, want 2 (a message with no stored parts must not be dropped)", len(x.calls))
+	}
+	if x.calls[0].System != FactExtractionSystemPrompt || strings.Contains(x.calls[0].System, photoLinePrefix) {
+		t.Fatal("a text message did not get the measured prompt")
+	}
+	if x.calls[1].System != FactExtractionPhotoPrompt {
+		t.Fatal("a photo message did not get the photo rule")
+	}
+}

@@ -26,10 +26,11 @@ const (
 	ExtractionStatusOK = "ok"
 )
 
-// imagePartsSQL is true for a session_messages row (alias m) whose stored parts hold an image.
-const imagePartsSQL = `(m.content_parts_json LIKE '%"type":"image_base64"%'
-	OR m.content_parts_json LIKE '%"type":"image_url"%'
-	OR m.content_parts_json LIKE '%"type":"camera_frame"%')`
+// imagePartsSQL is true for a session_messages row (alias m) whose stored parts hold an image, and
+// false (never NULL) for one with no stored parts: a NULL would drop the row from a NOT (...) filter.
+const imagePartsSQL = `(COALESCE(m.content_parts_json, '') LIKE '%"type":"image_base64"%'
+	OR COALESCE(m.content_parts_json, '') LIKE '%"type":"image_url"%'
+	OR COALESCE(m.content_parts_json, '') LIKE '%"type":"camera_frame"%')`
 
 // PendingFactUnit is one principal message that waits for fact extraction.
 type PendingFactUnit struct {
