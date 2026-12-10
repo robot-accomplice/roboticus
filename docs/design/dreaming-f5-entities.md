@@ -67,3 +67,23 @@ Each contact and place comes with its latest facts (`memory.entity_context_facts
 On a store copy: the recall evaluation (117 cases, 2,048 and 8,192 tokens) before and after,
 and the rows written. Check by hand that no contact row is the principal, a place or a
 description.
+
+## Measured (2026-12-10)
+
+The same store copy as the fact extraction measurements, with photo facts and reply rows retired.
+The entity step typed all 78 facts with no failed reply.
+
+| | Before F5 | With F5 |
+|---|---|---|
+| recall @2048 | 101/117 | 101/117 |
+| recall @8192 | 107/117 | 109/117 |
+
+- Gained: `flight-number/fr` and `return-date/fr` at 8,192 tokens. Lost: none.
+- Rows: 8 contacts (Ashley named in 8 facts), 12 places (Geneva 7, Madeira 6, Funchal 3), and
+  links from the principal to the places of each trip fact.
+- Defect found and fixed: "Jon.Machen" became a contact, because a principal name matched only
+  as an exact string. A name is now the principal when all its words are words of
+  `memory.principal_names`.
+- Open: the hotel is both a contact (as an organization) and a place. "Ashley" and "Ashley
+  Machen" are two contacts. A link takes the relation of its fact, so easyJet is linked to Geneva
+  by "is traveling on flight". "São Paulo" comes from a photo description that guessed the place.
