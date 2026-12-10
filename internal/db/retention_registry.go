@@ -114,6 +114,7 @@ var retentionClassification = map[string]retentionClass{
 	"session_messages":           {retentionAgeBounded, "conversation messages (the worst bloat offender); prune by age, preserving recall-index consistency"},
 	"turns":                      {retentionAgeBounded, "conversation turns; prune with expired sessions by age"},
 	"exercise_results":           {retentionAgeBounded, "model-exercise/benchmark rows; prune raw rows generously, confirming scorecard aggregates persist first"},
+	"episode_mechanics":          {retentionAgeBounded, "how each turn ran (tools, outcome, model, time), for diagnostics, distillation and tool efficacy; recall does not read it; pruned by age with the telemetry tables"},
 
 	// --- usage-driven memory (decay->stale->prune; earns its place by recall/reinforcement) ---
 	"episodic_memory":     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},

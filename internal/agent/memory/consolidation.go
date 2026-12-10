@@ -121,6 +121,7 @@ type ConsolidationReport struct {
 	ImagesDescribed    int
 	FactsExtracted     int
 	EntitiesTyped      int
+	EpisodesSummarized int
 	RepliesRetired     int
 	Superseded         int
 	ConfidenceDecayed  int
@@ -196,6 +197,8 @@ type ConsolidationPipeline struct {
 	PrincipalNames []string
 	// FactExtraction holds the resolved memory.fact_extraction settings.
 	FactExtraction core.FactExtractionSettings
+	// EpisodeSummary holds the resolved memory.episode_summary settings.
+	EpisodeSummary core.EpisodeSummarySettings
 	// TurnBusy reports whether a turn is in flight. Steps that call a model stop, and cancel a
 	// running request, when it returns true. nil means no turn is ever in flight (tests, CLI).
 	TurnBusy func() bool
@@ -253,6 +256,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
 	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
 	report.EntitiesTyped = step(phaseEntitiesName, p.phaseEntities(ctx, store))
+	report.EpisodesSummarized = step(phaseEpisodeSummaryName, p.phaseEpisodeSummaries(ctx, store))
 	report.RepliesRetired = step(phaseRetireRepliesName, p.phaseRetireReplies(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))
 	report.EmbeddingsBackfill = step("embedding_backfill", p.phaseEmbeddingBackfill(ctx, store))

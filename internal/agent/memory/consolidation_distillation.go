@@ -1,5 +1,5 @@
 // consolidation_distillation.go implements Milestone 8's cross-tier promotion
-// phase: parse enriched episode_summary entries, detect patterns that recur
+// phase: parse enriched episode_mechanics rows, detect patterns that recur
 // across multiple successful episodes, and promote them into semantic memory.
 //
 // Why a dedicated phase? The existing episodicPromotion (phase 3) uses Jaccard
@@ -60,7 +60,7 @@ const distilledRelationConfidenceCap = 0.9
 const distilledRelationSourceTable = "episodic_distillation"
 
 // distillationTallies accumulates the per-pattern observation counts and
-// exemplars gathered from the episode_summary rows in one pass so the
+// exemplars gathered from the episode_mechanics rows in one pass so the
 // promotion phases can apply their support thresholds.
 type distillationTallies struct {
 	episodes               []episodeFields
@@ -78,7 +78,7 @@ type distillationTallies struct {
 	relationExemplar map[string]EpisodeRelation
 }
 
-// phaseEpisodeDistillation inspects recent episode_summary entries, extracts
+// phaseEpisodeDistillation inspects recent episode_mechanics rows, extracts
 // the enriched structured fields, and promotes recurring patterns into
 // semantic_memory. The phase is idempotent: semantic_memory uses UPSERT on
 // (category, key) so re-running never duplicates.
@@ -92,10 +92,9 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 	}
 
 	rows, err := store.QueryContext(ctx,
-		`SELECT content, COALESCE(content_json, '') FROM episodic_memory
-		  WHERE classification = 'episode_summary'
-		    AND memory_state = 'active'
-		    AND id NOT IN (SELECT episodic_id FROM episodic_untrusted_source)
+		`SELECT content, COALESCE(content_json, '') FROM episode_mechanics
+		  WHERE memory_state = 'active'
+		    AND untrusted_source IS NULL
 		  ORDER BY created_at DESC
 		  LIMIT 200`)
 	if err != nil {
@@ -157,7 +156,7 @@ func untrustedEpisodeSummaries(ctx context.Context, store *db.Store) int {
 	return n
 }
 
-// tallyEpisodeDistillation scans the episode_summary rows and accumulates the
+// tallyEpisodeDistillation scans the episode_mechanics rows and accumulates the
 // per-pattern observation counts and exemplars used by the promotion phases.
 func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
 	t := distillationTallies{
@@ -204,7 +203,7 @@ func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
 				if !db.IsCanonicalGraphRelation(relType) {
 					// Relation didn't pass the canonical gate (the per-document
 					// extractor enforces this too, but defending in depth here
-					// means a malformed episode_summary can't sneak a non-
+					// means a malformed episode_mechanics row can't sneak a non-
 					// canonical relation past the write step).
 					continue
 				}

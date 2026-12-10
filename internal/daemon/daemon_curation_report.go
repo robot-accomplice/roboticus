@@ -12,7 +12,7 @@ import (
 // at debug when it did nothing, and returns the heartbeat summary.
 func logCurationReport(report agentmemory.ConsolidationReport) string {
 	event := log.Info()
-	if report.ImagesDescribed == 0 && report.FactsExtracted == 0 && report.EntitiesTyped == 0 && report.RepliesRetired == 0 && report.Indexed == 0 &&
+	if report.ImagesDescribed == 0 && report.FactsExtracted == 0 && report.EntitiesTyped == 0 && report.EpisodesSummarized == 0 && report.RepliesRetired == 0 && report.Indexed == 0 &&
 		report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
 		event = log.Debug()
 	}
@@ -20,6 +20,7 @@ func logCurationReport(report agentmemory.ConsolidationReport) string {
 		Int("images_described", report.ImagesDescribed).
 		Int("facts_extracted", report.FactsExtracted).
 		Int("entities_typed", report.EntitiesTyped).
+		Int("episodes_summarized", report.EpisodesSummarized).
 		Int("replies_retired", report.RepliesRetired).
 		Int("indexed", report.Indexed).
 		Int("deduped", report.Deduped).

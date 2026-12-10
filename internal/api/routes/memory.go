@@ -129,6 +129,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		if cfg != nil {
 			opts.Retention = &cfg.Memory.Retention
 			opts.FactExtraction = cfg.Memory.FactExtraction
+			opts.EpisodeSummary = cfg.Memory.EpisodeSummary
 			opts.PrincipalNames = cfg.Memory.PrincipalNames
 		}
 		report := pipeline.RunMemoryConsolidation(r.Context(), store, force, opts)
@@ -136,18 +137,19 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 			"ok":        true,
 			"operation": "memory_curation",
 			"report": map[string]any{
-				"indexed":            report.Indexed,
-				"images_described":   report.ImagesDescribed,
-				"facts_extracted":    report.FactsExtracted,
-				"entities_typed":     report.EntitiesTyped,
-				"replies_retired":    report.RepliesRetired,
-				"deduped":            report.Deduped,
-				"promoted":           report.Promoted,
-				"confidence_decayed": report.ConfidenceDecayed,
-				"importance_decayed": report.ImportanceDecayed,
-				"pruned":             report.Pruned,
-				"orphaned":           report.Orphaned,
-				"phases":             report.Phases,
+				"indexed":             report.Indexed,
+				"images_described":    report.ImagesDescribed,
+				"facts_extracted":     report.FactsExtracted,
+				"entities_typed":      report.EntitiesTyped,
+				"episodes_summarized": report.EpisodesSummarized,
+				"replies_retired":     report.RepliesRetired,
+				"deduped":             report.Deduped,
+				"promoted":            report.Promoted,
+				"confidence_decayed":  report.ConfidenceDecayed,
+				"importance_decayed":  report.ImportanceDecayed,
+				"pruned":              report.Pruned,
+				"orphaned":            report.Orphaned,
+				"phases":              report.Phases,
 			},
 		})
 	}

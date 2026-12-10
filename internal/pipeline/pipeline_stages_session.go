@@ -397,11 +397,8 @@ func cleanDurableInspectionRoot(toolName, value string, allowedPaths []string) s
 	return ""
 }
 
-// sittingGap is the pause that ends a sitting. Within a sitting the operator refers back freely
-// ("send it", "there are errors in it"), so its history reaches the model verbatim; only an
-// earlier sitting is split by topic and summarized. Measured on the local instance (2026-12-07):
-// pauses inside one conversation reached 33 minutes, while dormant sessions paused for hours.
-const sittingGap = time.Hour
+// sittingGap is the pause that ends a sitting (core.SittingGap, which memory curation shares).
+const sittingGap = core.SittingGap
 
 // earlierSittingCount returns how many of the loaded rows come before the last pause longer than
 // sittingGap. loadSession adds exactly one session message per row, in the same order. A row with

@@ -116,14 +116,19 @@ func insertTurn(ctx context.Context, q Querier, turnID, sessionID string) error 
 // StoreAssistantReply stores an assistant reply and stamps the session's
 // activity in one transaction (KOP-435). sessions.updated_at drives
 // ListSessions order and the DB quiescence check, so a reply without its stamp
-// leaves both stale.
-func (r *SessionRepository) StoreAssistantReply(ctx context.Context, id, sessionID, content, topicTag string) error {
+// leaves both stale. untrustedSource is the taint mark of the turn (KOP-311),
+// "" for a clean turn: curation reads the reply later, without the turn's tool
+// results, and learns the mark from message_untrusted_source.
+func (r *SessionRepository) StoreAssistantReply(ctx context.Context, id, sessionID, content, topicTag, untrustedSource string) error {
 	return r.inTx(ctx, func(q Querier) error {
 		if _, err := q.ExecContext(ctx,
 			`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
 			 VALUES (?, ?, 'assistant', ?, ?)`,
 			id, sessionID, content, topicTag); err != nil {
 			return fmt.Errorf("insert assistant message: %w", err)
+		}
+		if err := markReplyUntrusted(ctx, q, id, untrustedSource); err != nil {
+			return err
 		}
 		if _, err := q.ExecContext(ctx,
 			`UPDATE sessions SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = ?`,
@@ -175,6 +180,12 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		  WHERE source_table = 'session_messages'
 		    AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?)`, sessionID); err != nil {
 		return fmt.Errorf("delete session_message embeddings: %w", err)
+	}
+	// What episode summaries wrote for this session (migration 209), before its messages go below.
+	for _, s := range episodeSummaryCascade {
+		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {
+			return fmt.Errorf("delete %s: %w", s.label, err)
+		}
 	}
 	// What entity typing wrote for this session's facts (migration 207), before the facts go below.
 	for _, s := range entityCascade {

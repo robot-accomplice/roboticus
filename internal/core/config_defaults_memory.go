@@ -164,6 +164,8 @@ type MemoryConfig struct {
 	Retention MemoryRetentionConfig `json:"retention" toml:"retention" mapstructure:"retention"`
 	// FactExtraction sets fact extraction in idle curation (below in this file).
 	FactExtraction MemoryFactExtractionConfig `json:"fact_extraction" toml:"fact_extraction" mapstructure:"fact_extraction"`
+	// EpisodeSummary sets the episode summaries of idle curation (below in this file).
+	EpisodeSummary MemoryEpisodeSummaryConfig `json:"episode_summary" toml:"episode_summary" mapstructure:"episode_summary"`
 }
 
 // MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
@@ -259,6 +261,11 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"fact_extraction.max_attempts", float64(m.FactExtraction.MaxAttempts)},
 		{"fact_extraction.turn_poll_millis", float64(m.FactExtraction.TurnPollMillis)},
 		{"fact_extraction.image_max_tokens", float64(m.FactExtraction.ImageMaxTokens)},
+		{"episode_summary.units_per_run", float64(m.EpisodeSummary.UnitsPerRun)},
+		{"episode_summary.max_tokens", float64(m.EpisodeSummary.MaxTokens)},
+		{"episode_summary.context_messages", float64(m.EpisodeSummary.ContextMessages)},
+		{"episode_summary.context_runes", float64(m.EpisodeSummary.ContextRunes)},
+		{"episode_summary.max_attempts", float64(m.EpisodeSummary.MaxAttempts)},
 	} {
 		if k.v < 0 {
 			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)
@@ -349,5 +356,66 @@ func (c MemoryFactExtractionConfig) Settings() FactExtractionSettings {
 		ImageMaxTokens:        orDefault(c.ImageMaxTokens, DefaultFactExtractionImageMaxTokens),
 		EntityFactsPerRequest: orDefault(c.EntityFactsPerRequest, DefaultFactExtractionEntityFactsPerRequest),
 		EntityKnownNames:      orDefault(c.EntityKnownNames, DefaultFactExtractionEntityKnownNames),
+	}
+}
+
+// MemoryEpisodeSummaryConfig sets the episode summaries of idle memory curation
+// (memory.episode_summary).
+//
+// WHY. An episode summary recorded how a turn ran, not what it was about: the goal was the first
+// sentence of the message, so a follow-up ("The ride") had no meaning, and no row held the answer,
+// a commitment or an open question (dreaming plan F2, docs/design/dreaming-f2-episodes.md).
+// Curation now sends each finished turn, with the earlier messages of its sitting, to the
+// maintenance model and stores the summary it returns. Every key is 0 = the default.
+type MemoryEpisodeSummaryConfig struct {
+	// Disabled turns episode summaries off. Curation then records why the step did nothing.
+	Disabled bool `json:"disabled,omitempty" toml:"disabled" mapstructure:"disabled"`
+	// UnitsPerRun is how many turns one curation run summarizes. The rest wait for the next idle
+	// run. 0 = DefaultEpisodeSummaryUnitsPerRun.
+	UnitsPerRun int `json:"units_per_run" toml:"units_per_run" mapstructure:"units_per_run"`
+	// MaxTokens caps the reply of one summary request. 0 = DefaultEpisodeSummaryMaxTokens.
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// ContextMessages is how many earlier messages of the same sitting the request carries, so a
+	// follow-up gets its meaning. 0 = DefaultEpisodeSummaryContextMessages.
+	ContextMessages int `json:"context_messages" toml:"context_messages" mapstructure:"context_messages"`
+	// ContextRunes is how much of each message (the turn and its context) the request carries.
+	// 0 = DefaultEpisodeSummaryContextRunes.
+	ContextRunes int `json:"context_runes" toml:"context_runes" mapstructure:"context_runes"`
+	// MaxAttempts is how often a turn whose summary failed or did not parse is tried again. A
+	// request cancelled because a turn started is not an attempt. 0 = DefaultEpisodeSummaryMaxAttempts.
+	MaxAttempts int `json:"max_attempts" toml:"max_attempts" mapstructure:"max_attempts"`
+}
+
+// Defaults of memory.episode_summary.
+const (
+	DefaultEpisodeSummaryUnitsPerRun = 50
+	// DefaultEpisodeSummaryMaxTokens: the reply is four short fields; half the extraction cap.
+	DefaultEpisodeSummaryMaxTokens = 512
+	// DefaultEpisodeSummaryContextMessages is three earlier exchanges of the sitting.
+	DefaultEpisodeSummaryContextMessages = 6
+	// DefaultEpisodeSummaryContextRunes matches the reply context of fact extraction.
+	DefaultEpisodeSummaryContextRunes = DefaultFactExtractionContextRunes
+	DefaultEpisodeSummaryMaxAttempts  = DefaultFactExtractionMaxAttempts
+)
+
+// EpisodeSummarySettings is MemoryEpisodeSummaryConfig with every 0 = default key resolved.
+type EpisodeSummarySettings struct {
+	Enabled         bool
+	UnitsPerRun     int
+	MaxTokens       int
+	ContextMessages int
+	ContextRunes    int
+	MaxAttempts     int
+}
+
+// Settings resolves the defaults, so they live in one place.
+func (c MemoryEpisodeSummaryConfig) Settings() EpisodeSummarySettings {
+	return EpisodeSummarySettings{
+		Enabled:         !c.Disabled,
+		UnitsPerRun:     orDefault(c.UnitsPerRun, DefaultEpisodeSummaryUnitsPerRun),
+		MaxTokens:       orDefault(c.MaxTokens, DefaultEpisodeSummaryMaxTokens),
+		ContextMessages: orDefault(c.ContextMessages, DefaultEpisodeSummaryContextMessages),
+		ContextRunes:    orDefault(c.ContextRunes, DefaultEpisodeSummaryContextRunes),
+		MaxAttempts:     orDefault(c.MaxAttempts, DefaultEpisodeSummaryMaxAttempts),
 	}
 }

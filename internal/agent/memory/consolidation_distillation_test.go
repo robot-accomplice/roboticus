@@ -9,15 +9,13 @@ import (
 	"kopos/testutil"
 )
 
-// writeEpisodeSummary persists a reflection summary as episodic_memory for
+// writeEpisodeSummary persists a reflection summary as episode_mechanics (migration 209) for
 // the distillation phase to consume.
 func writeEpisodeSummary(t *testing.T, store *db.Store, summary *EpisodeSummary) {
 	t.Helper()
-	if _, err := store.ExecContext(context.Background(),
-		`INSERT INTO episodic_memory (id, classification, content, content_json, importance)
-		 VALUES (?, 'episode_summary', ?, ?, 8)`,
-		db.NewID(), summary.FormatForStorage(), summary.JSON(),
-	); err != nil {
+	if err := db.InsertEpisodeMechanics(context.Background(), store, db.EpisodeMechanics{
+		Content: summary.FormatForStorage(), ContentJSON: summary.JSON(), Importance: 8, MemoryState: "active",
+	}); err != nil {
 		t.Fatalf("seed episode summary: %v", err)
 	}
 }

@@ -153,8 +153,7 @@ func TestReflectOnTurn_UsesPersistedTurnArtifacts(t *testing.T) {
 	var contentJSON sql.NullString
 	if err := store.QueryRowContext(ctx,
 		`SELECT content, content_json
-		   FROM episodic_memory
-		  WHERE classification = 'episode_summary'
+		   FROM episode_mechanics
 		  ORDER BY created_at DESC, rowid DESC
 		  LIMIT 1`,
 	).Scan(&content, &contentJSON); err != nil {
@@ -346,8 +345,7 @@ func TestReflectOnTurn_GuardViolatingPartialEpisodeIsNonReinforcing(t *testing.T
 	var importance int
 	if err := store.QueryRowContext(ctx,
 		`SELECT memory_state, COALESCE(state_reason, ''), importance
-		   FROM episodic_memory
-		  WHERE classification = 'episode_summary'
+		   FROM episode_mechanics
 		  ORDER BY created_at DESC, rowid DESC
 		  LIMIT 1`,
 	).Scan(&state, &reason, &importance); err != nil {

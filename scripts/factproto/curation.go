@@ -102,18 +102,19 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 	p.ImageDescriber = httpExtractor{endpoint: endpoint}
 	p.FactExtraction = mem.FactExtraction.Settings()
 	p.PrincipalNames = mem.PrincipalNames
+	p.EpisodeSummary = mem.EpisodeSummary.Settings()
 	p.EmbedClient = ec
 	start := time.Now()
-	var images, facts, entities, retired, embedded, lastAttempts int
+	var images, facts, entities, summaries, retired, embedded, lastAttempts int
 	for {
 		r := p.RunFactExtraction(ctx, store)
 		e := r.Embedded
-		images, facts, entities, retired, embedded = images+r.Images, facts+r.Facts, entities+r.Entities, retired+r.RepliesRetired, embedded+e
+		images, facts, entities, summaries, retired, embedded = images+r.Images, facts+r.Facts, entities+r.Entities, summaries+r.Summaries, retired+r.RepliesRetired, embedded+e
 		// Stop when a pass changed nothing. Counting messages with no record would never reach zero:
 		// extraction skips, on purpose, a message in an active session that has no reply yet.
 		var attempts int
 		if err := store.QueryRowContext(ctx,
-			`SELECT (SELECT COALESCE(SUM(attempts), 0) FROM fact_extraction_log) + (SELECT COALESCE(SUM(attempts), 0) FROM image_description_log) + (SELECT COALESCE(SUM(attempts), 0) FROM entity_typing_log)`).Scan(&attempts); err != nil {
+			`SELECT (SELECT COALESCE(SUM(attempts), 0) FROM fact_extraction_log) + (SELECT COALESCE(SUM(attempts), 0) FROM image_description_log) + (SELECT COALESCE(SUM(attempts), 0) FROM entity_typing_log) + (SELECT COALESCE(SUM(attempts), 0) FROM episode_summary_log)`).Scan(&attempts); err != nil {
 			fail(err)
 		}
 		if attempts == lastAttempts && e == 0 {
@@ -128,7 +129,7 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 		fail(err)
 	}
 	out, _ := json.Marshal(map[string]any{
-		"candidate": candidate, "units": units, "images_described": images, "facts_written": facts, "entities_typed": entities, "replies_retired": retired, "embedded": embedded,
+		"candidate": candidate, "units": units, "images_described": images, "facts_written": facts, "entities_typed": entities, "episodes_summarized": summaries, "replies_retired": retired, "embedded": embedded,
 		"strict_parse": strict, "parsed": parsedOK, "seconds": time.Since(start).Seconds(),
 		"units_per_minute": float64(units) / time.Since(start).Minutes(),
 	})
