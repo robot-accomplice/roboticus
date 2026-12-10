@@ -270,5 +270,21 @@ The store copy with photo lines on photo messages only, and the 11 reply rows ma
   reply row that names Madeira and the jacuzzi, and did not reach the facts that hold the answer.
 - The principal stated the jacuzzi ("Could be. There's also a jacuzzi"), and extraction returned no
   fact. The message names no subject: the hotel is two messages back, outside the one-message
-  context. This is the class of item 4 (facts that span several messages). Measure retirement
-  again after item 4.
+  context.
+
+### Earlier principal messages as context: rejected (2026-12-10)
+
+Each request carried up to 3 earlier principal messages, marked as context only, with a prompt
+line that said so. Reply rows retired in both runs.
+
+| | Without earlier messages | With earlier messages |
+|---|---|---|
+| facts written | 78 | 107 |
+| recall @2048 | 101/117 | 98/117 |
+| recall @8192 | 107/117 | 108/117 |
+
+- The jacuzzi message still gave no fact, with "They have an indoor pool as well" in context. So
+  the missing subject was not the cause of that miss.
+- The added prompt line changed how the model worded the facts of other messages, as the photo
+  lines did: the 13:45 flight was split into a time and an airport again, and facts of earlier
+  messages were stated again. The change was reverted.
