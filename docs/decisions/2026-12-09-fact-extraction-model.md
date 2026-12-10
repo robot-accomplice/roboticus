@@ -268,6 +268,8 @@ The store copy with photo lines on photo messages only, and the 11 reply rows ma
 
 - Lost: `trip-destination/fr` (2048) and `hotel-amenities/fr` (8192). The French queries reached a
   reply row that names Madeira and the jacuzzi, and did not reach the facts that hold the answer.
+- Decision (principal, 2026-12-10): keep retirement in phase 1. Memory holds no assistant prose;
+  the two cases come back when extraction takes facts from messages like the jacuzzi one.
 - The principal stated the jacuzzi ("Could be. There's also a jacuzzi"), and extraction returned no
   fact. The message names no subject: the hotel is two messages back, outside the one-message
   context.
