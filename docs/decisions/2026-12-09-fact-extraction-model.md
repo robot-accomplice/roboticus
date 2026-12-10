@@ -138,7 +138,8 @@ results and times are in the harness log of each candidate.
 - Cache impact of C2 (10 cycles of growing chat prompts of about 11.5k tokens): with an extraction
   request between turns, the reused tokens were the same as without (`cache_n` equal in every
   cycle), so no chat prompt was processed again from the start. Prompt time rose from a mean of
-  551 ms to 866 ms, about +0.3 s per turn.
+  551 ms to 866 ms, about +0.3 s per turn. A second test with interleaved arms did not reproduce
+  this (see "Resolved: no added chat prompt time").
 - Swap cost of C3 to C8 on this host: the chat model reloads in 17 s, and the next chat turn starts
   with a cold cache. A cold prompt of 12,523 tokens took 45.9 s after the reload. So a swap adds
   about one minute to the next reply.
@@ -160,13 +161,13 @@ Scored 2026-12-10 from the measurements above. Scoring per criterion:
 |-----------|--------|----|----|----|----|----|----|----|----|----|
 | Recall | 25 | 0 | 4.5 | 5 | 3.4 | 4.2 | 2.7 | 2.4 | 3.5 | 0.3 |
 | Fact precision | 18 | 5 | 1.7 | 5 | 1.5 | 0.8 | 0.6 | 0.9 | 1.9 | 0.8 |
-| Chat cache impact | 15 | 5 | 5 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Chat cache impact | 15 | 5 | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Resident memory | 10 | 5 | 5 | 5 | 0 | 0 | 0 | 1 | 1 | 3 |
 | Throughput | 15 | 5 | 5 | 1.5 | 1.9 | 0.5 | 0.4 | 0.4 | 0.5 | 5 |
 | Schema validity | 6 | 0 | 0 | 5 | 5 | 1.4 | 4.5 | 4.4 | 2.9 | 5 |
 | Fit with the plan | 9 | 0 | 1 | 5 | 4 | 3 | 2 | 3 | 2 | 1 |
 | Effort | 2 | 5 | 4 | 4 | 1 | 2 | 2 | 2 | 2 | 2 |
-| **Total** | 100 | 60 | 72 | **86** | 42 | 33 | 27 | 30 | 36 | 34 |
+| **Total** | 100 | 60 | 72 | **89** | 42 | 33 | 27 | 30 | 36 | 34 |
 
 Total = sum of weight x score / 5.
 
@@ -183,12 +184,16 @@ precision by far (44 of 50 against 17 of 50 for the next), a clean schema, no ad
 measured loss of chat cache reuse. The execution strategy stays a host setting: a host with free
 GPU memory can run a better dedicated model co-resident when one exists.
 
-### Open: the added chat prompt time
+### Resolved: no added chat prompt time
 
-The principal accepted C2 but does not accept the +0.3 s per chat turn as a settled cost. The cause
-is not known. It is not the prompt cache copy: the server log shows each save and restore of the
-chat prefix at 5 to 22 ms. The test is the worst case (an extraction request before every chat
-turn); in production, extraction runs only when no turn runs. Phase 1 must find the cause from the
-server's recorded timings, and measure the cost on the first chat turn after an extraction batch,
-before the extraction scheduler ships. The delay is not deferred: it is part of the phase 1
-extraction work, because the scheduler decides how often a turn follows an extraction.
+The first cache test showed +0.3 s per chat turn after an extraction request. The principal did
+not accept that as a settled cost, so it was measured again on 2026-12-10, with the daemon stopped
+and no other inference. One growing chat of about 12.5k to 14k tokens; each of 10 cycles sent a
+chat turn after a chat turn (A), an extraction request, a chat turn after it (B), a second chat
+turn (D), a two-token unrelated request, and a chat turn after that (C). Mean chat prompt time,
+cycles 2 to 10: A 458.4 ms, B 458.5 ms, C 458.3 ms, D 462.2 ms. The server log shows that every B
+turn was restored from the prompt cache (about 20 ms), so the test could see a slot switch.
+
+So an extraction request adds no measurable time to the next chat turn. The first test ran its two
+arms one after the other, not interleaved, so a change over time was measured as the effect of
+extraction. Its cause is not known and does not affect this decision.
