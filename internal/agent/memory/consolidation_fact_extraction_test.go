@@ -199,12 +199,11 @@ func TestFactExtractionYieldsToATurn(t *testing.T) {
 	ctx := context.Background()
 	first := seedExchange(t, store, "telegram:42", "We have a rental car.", time.Now().UTC().Add(-time.Hour))
 	seedExchange(t, store, "telegram:42", "We love wine.", time.Now().UTC())
-	x := &fakeExtractor{block: true}
-	p := factPipeline(x)
 	var busy atomic.Bool
+	x := &fakeExtractor{block: true, during: func() { busy.Store(true) }} // a turn starts during the request
+	p := factPipeline(x)
 	p.TurnBusy = busy.Load
 	p.FactExtraction.TurnPoll = time.Millisecond
-	go func() { time.Sleep(20 * time.Millisecond); busy.Store(true) }()
 
 	done := make(chan int, 1)
 	go func() { done <- p.phaseFactExtraction(ctx, store) }()
@@ -225,7 +224,7 @@ func TestFactExtractionYieldsToATurn(t *testing.T) {
 
 	// The next idle run sends the cancelled message again.
 	busy.Store(false)
-	x.block, x.reply = false, `{"facts":[]}`
+	x.block, x.reply, x.during = false, `{"facts":[]}`, nil
 	p.phaseFactExtraction(ctx, store)
 	if len(x.calls) != 3 {
 		t.Fatalf("requests after the next run = %d, want 3", len(x.calls))

@@ -18,6 +18,7 @@ type fakeDescriber struct {
 	reply   string
 	noModel string // when set, no model reads images, for this reason
 	block   bool   // wait until the request is cancelled
+	during  func() // when set, runs while the request is in flight
 	calls   []ImageRequest
 }
 
@@ -30,6 +31,9 @@ func (f *fakeDescriber) Model(context.Context) (string, bool, string) {
 
 func (f *fakeDescriber) DescribeImage(ctx context.Context, req ImageRequest) (FactCall, error) {
 	f.calls = append(f.calls, req)
+	if f.during != nil {
+		f.during()
+	}
 	call := FactCall{Model: "vision-model", Request: "photo"}
 	if f.block {
 		<-ctx.Done()
@@ -150,10 +154,9 @@ func TestPhotoDescriptionYieldsToATurn(t *testing.T) {
 	ctx := context.Background()
 	msgID := seedPhoto(t, store, "", time.Now().UTC().Add(-time.Hour))
 	var busy atomic.Bool
-	p := photoPipeline(&fakeExtractor{}, &fakeDescriber{block: true})
+	p := photoPipeline(&fakeExtractor{}, &fakeDescriber{block: true, during: func() { busy.Store(true) }})
 	p.FactExtraction.TurnPoll = time.Millisecond
 	p.TurnBusy = busy.Load
-	go func() { time.Sleep(20 * time.Millisecond); busy.Store(true) }()
 
 	if n := p.phaseImageDescription(ctx, store); n != 0 {
 		t.Fatalf("photos described = %d, want 0", n)
