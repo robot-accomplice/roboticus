@@ -362,3 +362,72 @@ func TestTheTypingLogKeepsNoKnownNames(t *testing.T) {
 		t.Fatalf("a request the names cannot be removed from was kept: %s", got)
 	}
 }
+
+// Measured on a store copy (2026-12-10): the model names the principal "the principal" with
+// same_as a principal name, names "the assistant" as a person, and gives a place same_as "the
+// principal". None of these may make a contact, and the place must still be stored. A contact
+// list that holds the principal or the assistant offers them to agency as people to reach.
+func TestThePrincipalAndTheAssistantAreNeverContacts(t *testing.T) {
+	store := testutil.TempStore(t)
+	seedFacts(t, store, time.Now().UTC().Add(-time.Hour),
+		`{"subject":"The principal","predicate":"arrived in","object":"Madeira","sentence":"The principal arrived in Madeira."},
+		 {"subject":"The assistant","predicate":"booked","object":"a car","sentence":"The assistant booked a car."},
+		 {"subject":"The principal","predicate":"walked","object":"Lava da Nova","sentence":"The principal walked Lava da Nova."}`)
+	p := factPipeline(nil)
+	p.PrincipalNames = []string{"Jonathan Machen"}
+	typeWith(t, store, p, func(s string) string {
+		switch {
+		case strings.Contains(s, "arrived"):
+			return `[{"name":"the principal","type":"person","same_as":"Jonathan Machen"},{"name":"Madeira","type":"place"}]`
+		case strings.Contains(s, "assistant"):
+			return `[{"name":"the assistant","type":"person"},{"name":"the user","type":"person"}]`
+		}
+		return `[{"name":"the principal","type":"person","same_as":"the principal"},{"name":"Lava da Nova","type":"place","same_as":"the principal"}]`
+	})
+
+	if n := count(t, store, `SELECT COUNT(*) FROM relationship_memory`); n != 0 {
+		t.Fatalf("%d contacts, want 0: the principal or the assistant became a contact", n)
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM entity_links WHERE from_key = 'principal' AND place_key = 'madeira'`); n != 1 {
+		t.Fatal("the principal is not linked to Madeira")
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM place_memory WHERE place_id = 'lava da nova'`); n != 1 {
+		t.Fatal("a place the model said was the principal was dropped, not stored as a place")
+	}
+}
+
+// Measured on a store copy (2026-12-10): the model said Funchal is the same as Madeira. Funchal is
+// a town in Madeira. An alias folds one name into another for good, so a wrong one loses the
+// entity; the model's same_as is kept only when the two names share a word or its start.
+func TestAnAliasNeedsANameThatResemblesTheKnownName(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO place_memory (id, place_id, place_name, mention_count) VALUES ('p1', 'madeira', 'Madeira', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO relationship_memory (id, entity_id, entity_name, interaction_count, source) VALUES ('m1', 'ashley', 'Ashley', 1, 'fact')`); err != nil {
+		t.Fatal(err)
+	}
+	seedFacts(t, store, time.Now().UTC().Add(-time.Hour),
+		`{"subject":"The principal","predicate":"is staying in","object":"Funchal","sentence":"The principal is staying in Funchal."},
+		 {"subject":"Ashley Machen","predicate":"likes","object":"the gardens","sentence":"Ashley Machen likes the gardens."}`)
+	p := factPipeline(nil)
+	typeWith(t, store, p, func(s string) string {
+		if strings.Contains(s, "Funchal") {
+			return `[{"name":"Funchal","type":"place","same_as":"Madeira"}]`
+		}
+		return `[{"name":"Ashley Machen","type":"person","same_as":"Ashley"}]`
+	})
+
+	if n := count(t, store, `SELECT COUNT(*) FROM entity_aliases WHERE alias_key = 'funchal'`); n != 0 {
+		t.Fatal("Funchal was stored as another name of Madeira")
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM place_memory WHERE place_id = 'funchal'`); n != 1 {
+		t.Fatal("Funchal is not a place of its own")
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM entity_aliases WHERE alias_key = 'ashley machen' AND entity_key = 'ashley'`); n != 1 {
+		t.Fatal("a full form of a known name (Ashley Machen for Ashley) was not kept as an alias")
+	}
+}

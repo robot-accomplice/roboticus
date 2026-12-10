@@ -45,6 +45,10 @@ const (
 // principalSubjects are the fact subjects that mean the principal, before the principal's names.
 var principalSubjects = map[string]bool{"principal": true, "the principal": true, "i": true, "we": true, "user": true, "the user": true}
 
+// assistantNames are the names that mean the assistant. The prompt says not to list it, but the
+// model does (store copy, 2026-12-10), and the assistant is never a contact.
+var assistantNames = map[string]bool{"assistant": true, "the assistant": true}
+
 // phaseEntities finds the people, organizations and places that extracted facts name, and writes
 // them to relationship_memory and place_memory, with links from places to the contacts and the
 // principal a fact connects to them (dreaming plan F5). It yields to a turn as fact extraction
@@ -157,15 +161,20 @@ func (r *entityResolver) resolve(ctx context.Context, n EntityName) (resolved, b
 		return resolved{}, false
 	}
 	same := db.EntityKey(n.SameAs)
-	if r.p.isPrincipalName(n.Name) {
+	if principalSubjects[key] || r.p.isPrincipalName(n.Name) {
 		return resolved{principal: true}, true
 	}
-	if same == principalSameAs {
+	if assistantNames[key] {
+		return resolved{}, false
+	}
+	toPrincipal := same == principalSameAs || r.p.isPrincipalName(n.SameAs)
+	if toPrincipal && strings.EqualFold(n.Type, entityPerson) {
 		// The model may not bind a name to the principal on its own: the name must share a word,
 		// or the start of one, with memory.principal_names ("Jon" for "Jonathan"). A nickname with
 		// no such link ("Bob" for "Robert") goes in memory.principal_names. A rejected name is not
-		// stored, because the model took it for the principal.
-		return resolved{principal: true}, r.p.resemblesPrincipalName(n.Name)
+		// stored, because the model took it for the principal. The principal is a person, so a
+		// place or an organization the model binds to the principal keeps its own type.
+		return resolved{principal: true}, namesResemble(n.Name, r.p.PrincipalNames...)
 	}
 	if e, ok := r.batch[key]; ok {
 		return resolved{entity: e}, true
@@ -174,9 +183,12 @@ func (r *entityResolver) resolve(ctx context.Context, n EntityName) (resolved, b
 		e.Name = cleanEntityName(n.Name)
 		return r.keep(key, resolved{entity: e}), true
 	}
-	if same != "" && same != key {
+	if same != "" && same != key && !toPrincipal {
 		for _, k := range r.known {
-			if db.EntityKey(k.Name) == same || k.Key == same {
+			// An alias folds a name into another for good, so the model's word is not enough: the
+			// names must share a word or its start ("Ashley Machen" and "Ashley"). Funchal is not
+			// Madeira (store copy, 2026-12-10); it stays an entity of its own.
+			if (db.EntityKey(k.Name) == same || k.Key == same) && namesResemble(n.Name, k.Name) {
 				alias := db.EntityAlias{Table: k.Table, AliasKey: key, AliasName: cleanEntityName(n.Name), EntityKey: k.Key}
 				return r.keep(key, resolved{entity: k, alias: &alias}), true
 			}
@@ -318,11 +330,11 @@ func ParseEntityReply(content string) (map[string][]EntityName, bool) {
 	return names, true
 }
 
-// resemblesPrincipalName is true when a word of name is a word of the principal's names, or the
-// start of one ("Jon" and "Jonathan").
-func (p *ConsolidationPipeline) resemblesPrincipalName(name string) bool {
+// namesResemble is true when a word of name is a word of one of others, or the start of one ("Jon"
+// and "Jonathan").
+func namesResemble(name string, others ...string) bool {
 	for _, w := range nameWords(name) {
-		for _, n := range p.PrincipalNames {
+		for _, n := range others {
 			for _, pw := range nameWords(n) {
 				if strings.HasPrefix(pw, w) || strings.HasPrefix(w, pw) {
 					return true
