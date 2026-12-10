@@ -14,8 +14,10 @@ const placeEvidenceScore = 0.5
 // placeEvidence returns the places the query names, each with the latest facts that name it and
 // the contacts and principal linked to it (dreaming plan F5). Places share the relationship tier:
 // both are the entities memory knows.
+// Entity rows and the facts that name them carry no scope tags, so under a scope filter it serves
+// nothing (fail closed, as db.ScopeFilterClause does for a layer without tags).
 func (mr *Retriever) placeEvidence(ctx context.Context, query string, mode RetrievalMode) []Evidence {
-	if query == "" || mode == RetrievalRecency {
+	if query == "" || mode == RetrievalRecency || len(ScopeFiltersFrom(ctx)) > 0 {
 		return nil
 	}
 	repo := db.NewFactRepository(mr.store)
@@ -47,8 +49,9 @@ func (mr *Retriever) placeEvidence(ctx context.Context, query string, mode Retri
 
 // withContactContext adds to a contact line the latest facts that name the contact and its linked
 // places. A contact from an @name mention has neither, and its line is unchanged.
+// Under a scope filter it adds nothing: the facts carry no scope tags.
 func (mr *Retriever) withContactContext(ctx context.Context, ev Evidence) Evidence {
-	if ev.SourceTable != db.EntityTableContact {
+	if ev.SourceTable != db.EntityTableContact || len(ScopeFiltersFrom(ctx)) > 0 {
 		return ev
 	}
 	ec, err := db.NewFactRepository(mr.store).ContactContext(ctx, ev.SourceID, mr.config.Settings.EntityContextFacts)

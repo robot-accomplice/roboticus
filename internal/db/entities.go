@@ -26,17 +26,22 @@ type EntityFact struct {
 
 // PendingEntityFacts returns up to limit extracted facts (knowledge_facts from session messages)
 // that have no entity typing record, or a failed one with fewer than maxAttempts attempts, oldest
-// first.
+// first, all from the session of the oldest. One request holds one session's facts: its log rows
+// keep the request text, and deleting the session deletes them all.
 func (r *FactRepository) PendingEntityFacts(ctx context.Context, limit, maxAttempts int) ([]EntityFact, error) {
 	rows, err := r.store.QueryContext(ctx,
-		`SELECT k.id, s.value, k.subject, k.relation, k.created_at, COALESCE(l.attempts, 0)
-		   FROM knowledge_facts k
-		   JOIN semantic_memory s ON s.id = k.semantic_id
-		   LEFT JOIN entity_typing_log l ON l.fact_id = k.id
-		  WHERE k.source_table = 'session_messages'
-		    AND (l.fact_id IS NULL OR (l.status <> ? AND l.attempts < ?))
-		  ORDER BY k.created_at, k.id
-		  LIMIT ?`, ExtractionStatusOK, maxAttempts, limit)
+		`WITH pending AS (
+		   SELECT k.id, s.value, k.subject, k.relation, k.created_at, COALESCE(l.attempts, 0) AS attempts, m.session_id
+		     FROM knowledge_facts k
+		     JOIN semantic_memory s ON s.id = k.semantic_id
+		     JOIN session_messages m ON m.id = k.source_id
+		     LEFT JOIN entity_typing_log l ON l.fact_id = k.id
+		    WHERE k.source_table = 'session_messages'
+		      AND (l.fact_id IS NULL OR (l.status <> ?1 AND l.attempts < ?2)))
+		 SELECT id, value, subject, relation, created_at, attempts FROM pending
+		  WHERE session_id = (SELECT session_id FROM pending ORDER BY created_at, id LIMIT 1)
+		  ORDER BY created_at, id
+		  LIMIT ?3`, ExtractionStatusOK, maxAttempts, limit)
 	if err != nil {
 		return nil, err
 	}

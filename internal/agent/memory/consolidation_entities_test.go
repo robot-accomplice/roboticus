@@ -109,3 +109,51 @@ func TestEntitiesFromFactsReachRecallAndGoWithTheSession(t *testing.T) {
 		t.Fatal("deleting a session changed a contact from an @name mention")
 	}
 }
+
+// A typing request keeps its text in the log row of every fact it holds. If it held facts of two
+// sessions, deleting one session would leave its sentences in the other session's log rows. So a
+// request holds the facts of one session only.
+func TestEntityTypingRequestHoldsOneSession(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	seedExchange(t, store, "telegram:42", "We are in Madeira.", time.Now().UTC().Add(-2*time.Hour))
+	seedExchange(t, store, "telegram:42", "Ashley is my wife.", time.Now().UTC().Add(-time.Hour))
+	x := &fakeExtractor{replyFor: entityReplies}
+	p := factPipeline(x)
+	p.phaseFactExtraction(ctx, store)
+	x.calls = nil
+	p.phaseEntities(ctx, store)
+
+	if len(x.calls) != 2 {
+		t.Fatalf("typing requests = %d, want 2 (one for each session)", len(x.calls))
+	}
+	for _, c := range x.calls {
+		if n := strings.Count(strings.TrimSpace(c.User), "\n") + 1; n != 2 {
+			t.Fatalf("a request holds %d facts, want the 2 of one session: %q", n, c.User)
+		}
+	}
+}
+
+// Entity rows and the facts that name them carry no scope tags. Under a scope filter recall must
+// not serve them: it fails closed, as it does for any memory without tags.
+func TestEntityEvidenceFailsClosedUnderAScopeFilter(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	seedExchange(t, store, "telegram:42", "We are at the Melia Madeira Mare in Madeira.", time.Now().UTC().Add(-time.Hour))
+	p := factPipeline(&fakeExtractor{replyFor: entityReplies})
+	p.phaseFactExtraction(ctx, store)
+	p.phaseEntities(ctx, store)
+	r := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
+
+	if len(r.placeEvidence(ctx, "weather in Madeira", RetrievalKeyword)) == 0 {
+		t.Fatal("no place evidence without a scope filter: the test proves nothing")
+	}
+	scoped := WithScopes(ctx, ScopeConstraint{Scope: db.Scope{Kind: "project", ID: "p1"}, Mode: ScopeFilter})
+	if ev := r.placeEvidence(scoped, "weather in Madeira", RetrievalKeyword); len(ev) != 0 {
+		t.Fatalf("place evidence under a scope filter: %+v", ev)
+	}
+	contact := r.withContactContext(scoped, Evidence{SourceTable: db.EntityTableContact, SourceID: "x", Content: "Ashley"})
+	if contact.Content != "Ashley" {
+		t.Fatalf("contact context under a scope filter: %q", contact.Content)
+	}
+}
