@@ -1,6 +1,6 @@
 # Dreaming F2: episode summaries about content
 
-Issue #32, dreaming plan finding F2, phase 1 item 3. Status: accepted (built 2026-12-10, measurement below).
+Issue #32, dreaming plan finding F2, phase 1 item 3. Status: built and measured (2026-12-10).
 
 ## Problem
 
@@ -108,9 +108,28 @@ Results:
 4. The first run (f2) found a defect: scheduled-task prompts are stored as user messages, and
    three got records that took band places. 2fa240db excludes sessions with no platform.
 
+Second round (f2c at f3d8b644, same day). Two causes found and fixed:
+
+1. Ranking (db8547ca). C3 and C4 count the vector leg in the episodic relevance, and the tier
+   then blended the raw cosine in a second time. Cosines to a question are flat (0.50 to 0.58
+   over all records), so the second count put vague records above the first keyword match.
+2. Skips (f3d8b644). The model skipped 81 of 143 turns, about 30 of them real requests. The
+   rule now skips only small talk. Sending the logged requests again with the new rule gave 23
+   skips, almost all greetings, thanks and bare photos.
+
+| Measure | f5c | f2c |
+|---|---|---|
+| 117 cases | 101 / 108 | 101 / 111 |
+| 9 episode cases | 6 / 7 | 7 / 8 |
+| Answer share of the band | 5.6% | 8.2% |
+| Records written / skipped | n/a | 120 / 23 |
+| Curation run time | 1,190 s | 1,864 s |
+
+The build went live on the local instance as dev-bc6209c0 on 2026-12-10.
+
 Open:
 
-1. Find why a strong keyword match on a record does not reach the band (`linkedin-request`).
+1. `linkedin-request` still misses at both budgets; `watch-interval` misses at 2,048.
 2. A record of a follow-up does not always name what it refers to ("Asked: Sounds good but only
    message me if something new appears").
 3. Tool output rows (`search_mail: 20 message(s) in INBOX...`) still take band places.
