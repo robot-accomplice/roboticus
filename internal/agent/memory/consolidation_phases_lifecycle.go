@@ -66,7 +66,7 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 		// Find other active entries in the same category.
 		existRows, err := store.QueryContext(ctx,
 			`SELECT id, value FROM semantic_memory
-			 WHERE memory_state = 'active' AND category = ? AND id != ?
+			 WHERE memory_state = 'active' AND category = ? AND id != ? AND `+db.SemanticNotDurable+`
 			 ORDER BY updated_at DESC LIMIT 20`,
 			entry.category, entry.id)
 		if err != nil {
@@ -137,7 +137,7 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 	rows, err := store.QueryContext(ctx,
 		`SELECT id, category, confidence, julianday('now') - julianday(updated_at) as days_stale
 		 FROM semantic_memory
-		 WHERE memory_state = 'active'`)
+		 WHERE memory_state = 'active' AND `+db.SemanticNotDurable)
 	if err != nil {
 		return 0
 	}
@@ -237,7 +237,7 @@ func (p *ConsolidationPipeline) phasePruning(ctx context.Context, store *db.Stor
 	// Prune semantic entries with confidence < 0.15.
 	res, err := store.ExecContext(ctx,
 		`UPDATE semantic_memory SET memory_state = 'pruned', state_reason = 'low confidence'
-		 WHERE memory_state = 'active' AND confidence < 0.15`)
+		 WHERE memory_state = 'active' AND confidence < 0.15 AND `+db.SemanticNotDurable)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		pruned += int(n)

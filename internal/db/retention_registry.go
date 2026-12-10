@@ -91,6 +91,7 @@ var retentionClassification = map[string]retentionClass{
 	"actuation_ledger":           {retentionAgeBounded, "per-session terminal outcome of each consequential actuation; RCA telemetry + claim grounding, prune by age with its session"},
 	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
 	"memory_repairs":             {retentionUserDecided, "audit trail of autonomous memory repairs with the bytes each one replaced; the operator decides how long undo stays possible"},
+	"fact_supersession_log":      {retentionUserDecided, "audit trail of each durable fact a newer one superseded, with the exact request and reply; at most one row per durable fact, deleted with its session"},
 	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},
 	"heartbeat_task_results":     {retentionAgeBounded, "heartbeat task outcomes; loss-tolerant telemetry, prune by age"},
 	"metric_snapshots":           {retentionAgeBounded, "periodic metric snapshots; time-series telemetry, prune by age"},

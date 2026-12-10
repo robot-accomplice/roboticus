@@ -230,7 +230,7 @@ func (p *ConsolidationPipeline) dedupWithinTier(ctx context.Context, store *db.S
 	case "semantic":
 		rows, err = store.QueryContext(ctx,
 			`SELECT id, value, confidence FROM semantic_memory
-			 WHERE memory_state = 'active' ORDER BY updated_at DESC LIMIT ?`, DedupBatchCap)
+			 WHERE memory_state = 'active' AND `+db.SemanticNotDurable+` ORDER BY updated_at DESC LIMIT ?`, DedupBatchCap)
 	default:
 		return 0
 	}

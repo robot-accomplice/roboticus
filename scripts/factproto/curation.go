@@ -103,6 +103,7 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 	p.FactExtraction = mem.FactExtraction.Settings()
 	p.PrincipalNames = mem.PrincipalNames
 	p.EpisodeSummary = mem.EpisodeSummary.Settings()
+	p.FactDurability = mem.FactDurability.Settings()
 	p.EmbedClient = ec
 	start := time.Now()
 	var images, facts, entities, summaries, retired, embedded, lastAttempts int

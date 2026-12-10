@@ -77,6 +77,8 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				FactExtraction:         d.cfg.Memory.FactExtraction,
 				EpisodeSummary:         d.cfg.Memory.EpisodeSummary,
 				PrincipalNames:         d.cfg.Memory.PrincipalNames,
+				FactDurability:         d.cfg.Memory.FactDurability,
+				PrincipalScope:         func(scope string) bool { return d.scopeIsOperator(ctx, scope) },
 			})
 			return logCurationReport(report)
 		},

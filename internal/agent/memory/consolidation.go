@@ -122,6 +122,8 @@ type ConsolidationReport struct {
 	FactsExtracted     int
 	EntitiesTyped      int
 	EpisodesSummarized int
+	// FactsDecided is how many facts the durability step decided (durable or decaying).
+	FactsDecided       int
 	RepliesRetired     int
 	Superseded         int
 	ConfidenceDecayed  int
@@ -199,6 +201,12 @@ type ConsolidationPipeline struct {
 	FactExtraction core.FactExtractionSettings
 	// EpisodeSummary holds the resolved memory.episode_summary settings.
 	EpisodeSummary core.EpisodeSummarySettings
+	// FactDurability holds the resolved memory.fact_durability settings.
+	FactDurability core.FactDurabilitySettings
+	// PrincipalScope says whether a session scope key resolves to operator authority under the
+	// pipeline's own rules. The durability step uses it for messages stored before message authority
+	// was recorded. nil leaves those facts undecided.
+	PrincipalScope func(scopeKey string) bool
 	// TurnBusy reports whether a turn is in flight. Steps that call a model stop, and cancel a
 	// running request, when it returns true. nil means no turn is ever in flight (tests, CLI).
 	TurnBusy func() bool
@@ -256,6 +264,8 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
 	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
 	report.EntitiesTyped = step(phaseEntitiesName, p.phaseEntities(ctx, store))
+	// After entity typing: supersession looks first at durable facts that share an entity.
+	report.FactsDecided = step(phaseFactDurabilityName, p.phaseFactDurability(ctx, store))
 	report.EpisodesSummarized = step(phaseEpisodeSummaryName, p.phaseEpisodeSummaries(ctx, store))
 	report.RepliesRetired = step(phaseRetireRepliesName, p.phaseRetireReplies(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))

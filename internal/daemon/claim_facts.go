@@ -5,6 +5,8 @@ import (
 	"context"
 
 	"kopos/internal/api/routes"
+	"kopos/internal/channel"
+	"kopos/internal/core"
 	"kopos/internal/db"
 )
 
@@ -64,4 +66,18 @@ func (d *Daemon) claimFacts(ctx context.Context, platform, senderID, chatID stri
 		OperatorSenderIDs:    operatorIDs,
 		PreResolvedPrincipal: rbacPreResolvedPrincipal(ctx, d.store, platform, senderID),
 	}
+}
+
+// scopeIsOperator says whether a session scope key ("telegram:<chat id>") resolves to operator
+// authority under the same rules an inbound message from that chat gets: claimFacts and
+// claimIsOperator. Memory curation uses it for user messages stored before message authority was
+// recorded (docs/design/dreaming-durable-facts.md). A scope that is not a chat connector address
+// (api:, a machine session) is not the operator's; email carries no sender authentication here, so
+// the unauthenticated-sender cap keeps it below operator.
+func (d *Daemon) scopeIsOperator(ctx context.Context, scopeKey string) bool {
+	platform, id, ok := core.SplitQualifiedAddress(scopeKey)
+	if !ok || id == "" {
+		return false
+	}
+	return d.claimIsOperator(d.inboundClaim(ctx, channel.InboundMessage{Platform: platform, SenderID: id, ChatID: id}))
 }

@@ -173,6 +173,8 @@ type MemoryConfig struct {
 	FactExtraction MemoryFactExtractionConfig `json:"fact_extraction" toml:"fact_extraction" mapstructure:"fact_extraction"`
 	// EpisodeSummary sets the episode summaries of idle curation (below in this file).
 	EpisodeSummary MemoryEpisodeSummaryConfig `json:"episode_summary" toml:"episode_summary" mapstructure:"episode_summary"`
+	// FactDurability sets which facts never fade, in idle curation (below in this file).
+	FactDurability MemoryFactDurabilityConfig `json:"fact_durability" toml:"fact_durability" mapstructure:"fact_durability"`
 }
 
 // MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
@@ -273,6 +275,11 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"episode_summary.context_messages", float64(m.EpisodeSummary.ContextMessages)},
 		{"episode_summary.context_runes", float64(m.EpisodeSummary.ContextRunes)},
 		{"episode_summary.max_attempts", float64(m.EpisodeSummary.MaxAttempts)},
+		{"fact_durability.units_per_run", float64(m.FactDurability.UnitsPerRun)},
+		{"fact_durability.batch_size", float64(m.FactDurability.BatchSize)},
+		{"fact_durability.max_tokens", float64(m.FactDurability.MaxTokens)},
+		{"fact_durability.max_attempts", float64(m.FactDurability.MaxAttempts)},
+		{"fact_durability.max_candidates", float64(m.FactDurability.MaxCandidates)},
 	} {
 		if k.v < 0 {
 			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)
@@ -424,5 +431,62 @@ func (c MemoryEpisodeSummaryConfig) Settings() EpisodeSummarySettings {
 		ContextMessages: orDefault(c.ContextMessages, DefaultEpisodeSummaryContextMessages),
 		ContextRunes:    orDefault(c.ContextRunes, DefaultEpisodeSummaryContextRunes),
 		MaxAttempts:     orDefault(c.MaxAttempts, DefaultEpisodeSummaryMaxAttempts),
+	}
+}
+
+// MemoryFactDurabilityConfig sets the durable facts of idle memory curation (memory.fact_durability).
+//
+// WHY. Every unreinforced fact decayed until it was pruned, the principal's home and family
+// included. Curation now asks the maintenance model which facts stay true until the principal
+// changes them; those never decay, and only a newer durable fact supersedes one
+// (docs/design/dreaming-durable-facts.md). Every key is 0 = the default.
+type MemoryFactDurabilityConfig struct {
+	// Disabled turns the step off. Facts then stay undecided and decay as before.
+	Disabled bool `json:"disabled,omitempty" toml:"disabled" mapstructure:"disabled"`
+	// UnitsPerRun is how many facts one curation run decides. 0 = DefaultFactDurabilityUnitsPerRun.
+	UnitsPerRun int `json:"units_per_run" toml:"units_per_run" mapstructure:"units_per_run"`
+	// BatchSize is how many facts one decision request carries. 0 = DefaultFactDurabilityBatchSize.
+	BatchSize int `json:"batch_size" toml:"batch_size" mapstructure:"batch_size"`
+	// MaxTokens caps the reply of one request. 0 = DefaultFactDurabilityMaxTokens.
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// MaxAttempts is how often a fact whose decision failed or did not parse is tried again. A
+	// request cancelled because a turn started is not an attempt. 0 = DefaultFactDurabilityMaxAttempts.
+	MaxAttempts int `json:"max_attempts" toml:"max_attempts" mapstructure:"max_attempts"`
+	// MaxCandidates is how many older durable facts one supersession request shows with a new
+	// durable fact. 0 = DefaultFactDurabilityMaxCandidates.
+	MaxCandidates int `json:"max_candidates" toml:"max_candidates" mapstructure:"max_candidates"`
+}
+
+// Defaults of memory.fact_durability.
+const (
+	DefaultFactDurabilityUnitsPerRun = 100
+	// DefaultFactDurabilityBatchSize: one numbered sentence a line, about 25 tokens each.
+	DefaultFactDurabilityBatchSize = 20
+	// DefaultFactDurabilityMaxTokens: the reply is a list of numbers.
+	DefaultFactDurabilityMaxTokens   = 256
+	DefaultFactDurabilityMaxAttempts = DefaultFactExtractionMaxAttempts
+	// DefaultFactDurabilityMaxCandidates bounds one supersession request to about 1,000 tokens.
+	DefaultFactDurabilityMaxCandidates = 40
+)
+
+// FactDurabilitySettings is MemoryFactDurabilityConfig with every 0 = default key resolved.
+type FactDurabilitySettings struct {
+	Enabled       bool
+	UnitsPerRun   int
+	BatchSize     int
+	MaxTokens     int
+	MaxAttempts   int
+	MaxCandidates int
+}
+
+// Settings resolves the defaults, so they live in one place.
+func (c MemoryFactDurabilityConfig) Settings() FactDurabilitySettings {
+	return FactDurabilitySettings{
+		Enabled:       !c.Disabled,
+		UnitsPerRun:   orDefault(c.UnitsPerRun, DefaultFactDurabilityUnitsPerRun),
+		BatchSize:     orDefault(c.BatchSize, DefaultFactDurabilityBatchSize),
+		MaxTokens:     orDefault(c.MaxTokens, DefaultFactDurabilityMaxTokens),
+		MaxAttempts:   orDefault(c.MaxAttempts, DefaultFactDurabilityMaxAttempts),
+		MaxCandidates: orDefault(c.MaxCandidates, DefaultFactDurabilityMaxCandidates),
 	}
 }

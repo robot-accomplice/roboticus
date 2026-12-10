@@ -194,6 +194,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 
 	// Stage 8 + 8.5: authority + memory retrieval.
 	p.stageAuthority(ctx, pc)
+	p.recordMessageAuthority(ctx, pc)
 	p.stageMemoryRetrieval(ctx, pc)
 
 	// Stage 9: delegated execution (may return early).
