@@ -46,6 +46,8 @@ const (
 	EphemeralVoiceStoragePrefix  = "ephemeral://voice/"
 	EphemeralCameraStoragePrefix = "ephemeral://camera/"
 	EphemeralVideoStoragePrefix  = "ephemeral://video/"
+	// MessageChannelStoragePrefix names channel media whose bytes are stored with their message.
+	MessageChannelStoragePrefix = "message://channel/"
 )
 
 // ContentPart represents one canonical element of a multimodal message.

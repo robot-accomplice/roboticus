@@ -2,6 +2,7 @@ package mediaingress
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"kopos/internal/channel"
@@ -33,7 +34,10 @@ func TestPrepare_ImageAttachmentCreatesCanonicalImagePart(t *testing.T) {
 	if image.Type != llm.ContentPartImageBase64 || image.Name != "scene.jpg" || image.MediaType != "image/jpeg" {
 		t.Fatalf("image part = %#v", image)
 	}
-	if image.Retention != llm.RetentionEphemeral || image.Consent != llm.ConsentGranted {
+	// The bytes are stored with the message and kept, so memory can describe the photo later: the
+	// record must say persisted and name the message as the store.
+	if image.Retention != llm.RetentionPersisted || image.Consent != llm.ConsentGranted ||
+		!strings.HasPrefix(image.StorageRef, llm.MessageChannelStoragePrefix) {
 		t.Fatalf("image policy = consent:%q retention:%q", image.Consent, image.Retention)
 	}
 }
@@ -61,7 +65,7 @@ func TestPrepare_DocumentAttachmentWithImageMIMECreatesCanonicalImagePart(t *tes
 	if image.Name != "scene.jpeg" || image.MediaType != "image/jpeg" {
 		t.Fatalf("document image metadata = %#v", image)
 	}
-	if image.Retention != llm.RetentionEphemeral || image.Consent != llm.ConsentGranted {
+	if image.Retention != llm.RetentionPersisted || image.Consent != llm.ConsentGranted {
 		t.Fatalf("document image policy = consent:%q retention:%q", image.Consent, image.Retention)
 	}
 }

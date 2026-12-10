@@ -109,15 +109,18 @@ func prepareImage(item channel.MediaAttachment) llm.ContentPart {
 	}
 	part.Source = "channel"
 	part.Provenance = llm.ProvenanceUserSupplied
-	part.StorageRef = storageRef(item, "image")
+	// The image bytes are stored with the message (session_messages.content_parts_json) and kept:
+	// memory curation describes the photo later, so the agent can recall what it holds.
+	part.StorageRef = messageStorageRef(item, "image")
 	part.Consent = llm.ConsentGranted
-	part.Retention = llm.RetentionEphemeral
+	part.Retention = llm.RetentionPersisted
 	if len(item.Data) == 0 && item.SourceURL != "" {
 		part = llm.ImageURLPart(item.SourceURL)
 		part.Name = item.Filename
 		part.Source = "channel"
 		part.Provenance = llm.ProvenanceUserSupplied
 		part.Consent = llm.ConsentGranted
+		// Only the link is stored, not the image, so the image itself is not kept.
 		part.Retention = llm.RetentionEphemeral
 	}
 	return part
@@ -189,9 +192,17 @@ func hasID3Signature(data []byte) bool {
 }
 
 func storageRef(item channel.MediaAttachment, kind string) string {
+	return "ephemeral://channel/" + kind + "/" + mediaID(item, kind)
+}
+
+// messageStorageRef names media whose bytes are stored with the message that carries it.
+func messageStorageRef(item channel.MediaAttachment, kind string) string {
+	return llm.MessageChannelStoragePrefix + kind + "/" + mediaID(item, kind)
+}
+
+func mediaID(item channel.MediaAttachment, kind string) string {
 	id := firstNonEmpty(item.TransportID, item.Filename, filepath.Base(item.LocalPath), kind)
-	id = strings.ReplaceAll(id, " ", "_")
-	return "ephemeral://channel/" + kind + "/" + id
+	return strings.ReplaceAll(id, " ", "_")
 }
 
 func firstNonEmpty(values ...string) string {
