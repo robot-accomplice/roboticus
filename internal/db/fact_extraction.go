@@ -270,29 +270,3 @@ func (r *FactRepository) RetireReplyKnowledge(ctx context.Context, reason string
 	n, err := res.RowsAffected()
 	return int(n), err
 }
-
-// EarlierPrincipalMessages returns up to n principal messages of the session sent before the
-// message (msgID at atMillis), oldest first.
-func (r *FactRepository) EarlierPrincipalMessages(ctx context.Context, sessionID, msgID string, atMillis int64, n int) ([]string, error) {
-	rows, err := r.store.QueryContext(ctx,
-		`SELECT content FROM (
-		   SELECT content, created_at, id FROM session_messages
-		    WHERE session_id = ? AND role = 'user'
-		      AND (created_at < ? OR (created_at = ? AND id < ?))
-		    ORDER BY created_at DESC, id DESC LIMIT ?)
-		  ORDER BY created_at ASC, id ASC`,
-		sessionID, atMillis, atMillis, msgID, n)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
-}
