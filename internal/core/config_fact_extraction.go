@@ -42,8 +42,9 @@ const (
 	DefaultFactExtractionContextRunes   = 600
 	DefaultFactExtractionMaxAttempts    = 3
 	DefaultFactExtractionTurnPollMillis = 100
-	// DefaultFactExtractionImageMaxTokens is the reply cap the turn-time vision description uses.
-	DefaultFactExtractionImageMaxTokens = 512
+	// DefaultFactExtractionImageMaxTokens caps a photo description. It is twice the turn-time vision
+	// cap (512): the description copies all text in the photo, and a document or receipt is long.
+	DefaultFactExtractionImageMaxTokens = 1024
 )
 
 // FactExtractionSettings is MemoryFactExtractionConfig with every 0 = default key resolved.

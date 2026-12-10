@@ -24,8 +24,10 @@ const FactExtractionSystemPrompt = `You extract facts for the long-term memory o
 Read the exchange. List each fact that the PRINCIPAL states: about people, places, plans, travel,
 dates, preferences, arrangements, accounts, or the world. Do not list a fact that only the
 assistant says. Do not list questions, greetings, thanks, or requests to do something.
-A photo the principal sent is part of what the principal states: take facts about the principal
-from its description (where they are, what they do, what they have), not a list of what it shows.
+A photo the principal sent is part of what the principal states. Take from its description each fact
+worth recalling: the text it shows (bookings, tickets, receipts, documents, addresses, names, numbers,
+dates, times) and facts about the principal (where they are, what they do, what they have). Do not
+list scenery that holds no fact.
 Make each fact stand alone: resolve pronouns, and turn relative dates into calendar dates with the
 message date.
 Return only JSON, with no other text:

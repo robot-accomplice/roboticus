@@ -26,10 +26,11 @@ import (
 const phaseImageDescriptionName = "image_description"
 
 // ImageDescriptionPrompt is the text part of every photo description request.
-const ImageDescriptionPrompt = `Describe this photo for the long-term memory of a personal assistant. The principal sent it.
-State what it shows, factually: the place, landmarks, signs or other text you can read, objects,
-food, activities. Name a place only when a sign, text or a well-known landmark shows it. Do not
-guess who a person is. Write plain sentences, no lists.`
+const ImageDescriptionPrompt = `Describe this photo so that a personal assistant can recall what it holds later. The principal
+sent it. First copy all text you can read, exactly: documents, tickets, bookings, receipts, screens,
+signs, labels, with every name, number, date, time and address. Then state what the photo shows: the
+place, landmarks, objects, food, activities. Name a place only when text or a well-known landmark
+shows it. Do not guess who a person is.`
 
 // imagePartsSQL is true for a session_messages row (alias m) whose stored parts hold an image.
 const imagePartsSQL = `(m.content_parts_json LIKE '%"type":"image_base64"%'
