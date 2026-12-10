@@ -28,7 +28,7 @@ of a session, up to 500 characters, with no answer and no commitments.
 
 Only recall needs content. Every other reader needs the mechanics.
 
-## Decisions (proposed)
+## Decisions
 
 1. **Two records.** The post-turn step keeps writing the mechanics, under a new classification,
    `episode_mechanics`. Recall does not read it. Distillation, tool efficacy and the review count
@@ -80,6 +80,40 @@ On the store copy, after the F5 run:
    written from the recorded sessions before the run, so the summaries cannot shape them.
 3. The band noise of F12: the share of band tokens that are mechanics. Target: 0.
 4. Time of the step, and the share of turns that got no row.
+
+## Measured (2026-12-10)
+
+Store copy f2b at 2fa240db, compared with f5c (the F5 run). Same model, same 152 units, same 78
+facts in both. Scores are hits at 2,048 / 8,192 tokens.
+
+| Measure | f5c | f2b |
+|---|---|---|
+| 117 cases | 101 / 108 | 102 / 107 |
+| 9 episode cases (new) | 6 / 7 | 6 / 7 |
+| Answer share of the band (mean of 10 runs) | 5.6% | 6.8% |
+| Mechanics rows in the band | yes | 0 (moved to `episode_mechanics`) |
+| Curation run time | 1,190 s | 1,397 s |
+
+Results:
+
+1. No loss on the 117 cases. `paraphrase` gained 1 at 2,048. `time` lost `t-plan-wednesday` at
+   8,192: f5c hit it through three mechanics rows that repeated the principal's words. In f2b
+   the answer is in a record and a fact, just below the band.
+2. The new cases did not improve. `watch-interval` became a hit at 8,192 (the record says
+   "hourly"). `linkedin-request` stopped being a hit at 8,192. The LinkedIn record is the first
+   keyword match by a wide margin (bm25 -12.3, next -4.4), but the band does not hold it. The
+   cause is in ranking, not in the record. It is not yet found.
+3. 143 of 148 turns were sent. 62 got a record and 81 were skipped (greetings, thanks, short
+   replies). The step took about 207 s, or 1.4 s per turn.
+4. The first run (f2) found a defect: scheduled-task prompts are stored as user messages, and
+   three got records that took band places. 2fa240db excludes sessions with no platform.
+
+Open:
+
+1. Find why a strong keyword match on a record does not reach the band (`linkedin-request`).
+2. A record of a follow-up does not always name what it refers to ("Asked: Sounds good but only
+   message me if something new appears").
+3. Tool output rows (`search_mail: 20 message(s) in INBOX...`) still take band places.
 
 ## Out of scope
 
