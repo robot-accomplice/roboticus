@@ -220,3 +220,23 @@ chosen model. The daemon was stopped, so no chat inference ran at the same time.
 - The retrieval p95 of this run is not comparable: the eval ran with the daemon up.
 - 11 photo messages gave no facts: the message text is a placeholder. Photo facts are added in
   later work on this branch.
+
+### Photo facts measured (2026-12-10)
+
+The same store copy with photo description on (curation describes each photo with the chat model,
+which reads images) and the two prompt lines about photos.
+
+| | Text only | With photos |
+|---|---|---|
+| photos described | 0 | 12 |
+| facts written | 69 | 96 (9 from photo messages) |
+| recall @2048 | 102/117 | 102/117 |
+| recall @8192 | 108/117 | 106/117 |
+
+- A real screenshot of a flight booking gave no fact before: extraction saw only the caption. With
+  its description it gave four, all observed: the flight number and route, the departure and the
+  arrival date and time, and that only cabin bags are booked.
+- Cases that changed: lost `whale-watching/c` (both budgets), `trip-destination/c` (2048),
+  `outbound-flight-time/fr` (8192); gained `spouse-name/fr` (2048). The cause of the losses is not
+  yet shown. The open hypothesis is that the 27 added facts compete for the same budget; the
+  retrieved rows of those cases must be read to confirm or reject it.
