@@ -63,8 +63,13 @@ func TestBuildRequest_CronShapedTurnStaysWithinBudget(t *testing.T) {
 	// The property the operator asked for in one line: a cron job must not grow context. Tripling
 	// the number of steps must not meaningfully change the size of the request — the steps are
 	// recorded, not accumulated verbatim. Before the bound, cost scaled linearly with step count.
-	_, _, totalTripled := buildCronTurn(t, 60)
-	if growth := totalTripled - total; growth > total/20 {
+	//
+	// The allowance is one step's verbatim payload, not a share of the total. Degradation recuts to
+	// a low-water mark in whole chunks (planEvidenceFloor), so the request sits anywhere in a band
+	// one chunk wide; growth beyond that band is what step-count scaling looks like.
+	_, cb, totalTripled := buildCronTurn(t, 60)
+	oneStep := cb.estimateTokens(strings.Repeat("payload ", 800))
+	if growth := totalTripled - total; growth > oneStep {
 		t.Fatalf("context grew %d tokens (%d -> %d) when steps went 20 -> 60: a cron turn's context must not scale with its step count",
 			growth, total, totalTripled)
 	}

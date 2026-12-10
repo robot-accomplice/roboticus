@@ -64,17 +64,17 @@ func resolvePiperExecutable(configured, runtimeDir string) (string, error) {
 		if _, err := os.Stat(configured); err != nil {
 			return "", classify(FailureUnavailable, fmt.Errorf("configured piper executable %q unavailable: %w", configured, err))
 		}
-		return configured, nil
+		return runnableHere(configured, "piper executable")
 	}
 	packaged := filepath.Join(piperRuntimeDir(runtimeDir), "bin", piperExecutableName())
 	if _, err := os.Stat(packaged); err == nil {
-		return packaged, nil
+		return runnableHere(packaged, "piper executable")
 	}
 	path, err := exec.LookPath(piperBinary)
 	if err != nil {
 		return "", classify(FailureUnavailable, fmt.Errorf("piper executable not found in packaged runtime path %q or on PATH", packaged))
 	}
-	return path, nil
+	return runnableHere(path, "piper executable")
 }
 
 func resolvePiperModel(configured, runtimeDir, voiceID string) (string, string, error) {

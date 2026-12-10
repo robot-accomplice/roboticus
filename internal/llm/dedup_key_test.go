@@ -17,6 +17,12 @@ var messageFieldsOutsideDedupKey = map[string]bool{
 	// OutsideAuthor is the loop's in-memory taint mark (json:"-", KOP-311). No provider sees it,
 	// so two requests that differ only in it get the same answer.
 	"OutsideAuthor": true,
+	// EarlierSitting is read by the context builder before the request is built (json:"-").
+	"EarlierSitting": true,
+	// SessionSeq is set by the context builder for one request (json:"-").
+	"SessionSeq": true,
+	// TurnOnly tells the prompt ledger the store will not keep the message (json:"-").
+	"TurnOnly": true,
 }
 
 func dedupKeyBaseRequest() *Request {

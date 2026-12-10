@@ -49,6 +49,7 @@ func (s *Service) ContextWindowForRoute(routeSpec string) (int, string) {
 		ContextWindowForModel(routeSpec),
 		s.bundledChatCtxSize,
 		s.RouteServedByLocalChatHost(routeSpec),
+		s.servedContextWindow(routeSpec),
 	)
 }
 

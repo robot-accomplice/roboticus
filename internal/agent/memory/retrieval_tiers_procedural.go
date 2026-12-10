@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"kopos/internal/db"
 	"strings"
 )
 
@@ -48,7 +47,7 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 	hybridEmitted := 0
 	var hybridFTS int
 	if isHybridMode && isSearch {
-		results := db.HybridSearchScoped(ctx, mr.store, query, 30, weight, ScopeFiltersFrom(ctx))
+		results := mr.hybridSearch(ctx, query, mr.config.Settings.FilteredSearchRows, weight)
 		for _, hr := range results {
 			if hr.SourceTable != "procedural_memory" {
 				continue
@@ -95,13 +94,13 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 				`SELECT name, success_count, failure_count FROM procedural_memory
 				 WHERE (category IS NULL OR category != 'workflow')
 				   AND (name LIKE ? OR steps LIKE ? OR preconditions LIKE ? OR error_modes LIKE ?)`+scopeSQL+`
-				 ORDER BY (success_count + failure_count) DESC LIMIT 15`,
-				append([]any{like, like, like, like}, scopeArgs...)...)
+				 ORDER BY (success_count + failure_count) DESC LIMIT ?`,
+				withLimit(append([]any{like, like, like, like}, scopeArgs...), mr.config.Settings.ProceduralStatRows)...)
 		} else {
 			rows, err = mr.store.QueryContext(ctx,
 				`SELECT name, success_count, failure_count FROM procedural_memory
 				 WHERE (category IS NULL OR category != 'workflow')`+scopeSQL+`
-				 ORDER BY (success_count + failure_count) DESC LIMIT 15`, scopeArgs...)
+				 ORDER BY (success_count + failure_count) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.ProceduralStatRows)...)
 		}
 		if err == nil {
 			for rows.Next() {
@@ -126,7 +125,7 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 				rows, err = mr.store.QueryContext(ctx,
 					`SELECT name, success_count, failure_count FROM procedural_memory
 					 WHERE (category IS NULL OR category != 'workflow')`+scopeSQL+`
-					 ORDER BY (success_count + failure_count) DESC LIMIT 15`, scopeArgs...)
+					 ORDER BY (success_count + failure_count) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.ProceduralStatRows)...)
 				if err == nil {
 					for rows.Next() {
 						var name string
@@ -173,15 +172,15 @@ func (mr *Retriever) writeProceduralLearnedSkills(ctx context.Context, b *string
 		like := "%" + query + "%"
 		skillRows, err = mr.store.QueryContext(ctx,
 			`SELECT name, success_count, priority FROM learned_skills
-			 WHERE memory_state = 'active' AND success_count >= 2
+			 WHERE memory_state = 'active' AND success_count >= ?
 			   AND (name LIKE ? OR description LIKE ? OR steps_json LIKE ?)
-			 ORDER BY priority DESC, success_count DESC LIMIT 5`,
-			like, like, like)
+			 ORDER BY priority DESC, success_count DESC LIMIT ?`,
+			mr.config.Settings.SkillMinSuccesses, like, like, like, mr.config.Settings.ProceduralItemRows)
 	} else {
 		skillRows, err = mr.store.QueryContext(ctx,
 			`SELECT name, success_count, priority FROM learned_skills
-			 WHERE memory_state = 'active' AND success_count >= 2
-			 ORDER BY priority DESC, success_count DESC LIMIT 5`)
+			 WHERE memory_state = 'active' AND success_count >= ?
+			 ORDER BY priority DESC, success_count DESC LIMIT ?`, mr.config.Settings.SkillMinSuccesses, mr.config.Settings.ProceduralItemRows)
 	}
 	if err == nil {
 		emitted := 0
@@ -198,8 +197,8 @@ func (mr *Retriever) writeProceduralLearnedSkills(ctx context.Context, b *string
 		if filtered && emitted == 0 {
 			skillRows, err = mr.store.QueryContext(ctx,
 				`SELECT name, success_count, priority FROM learned_skills
-				 WHERE memory_state = 'active' AND success_count >= 2
-				 ORDER BY priority DESC, success_count DESC LIMIT 5`)
+				 WHERE memory_state = 'active' AND success_count >= ?
+				 ORDER BY priority DESC, success_count DESC LIMIT ?`, mr.config.Settings.SkillMinSuccesses, mr.config.Settings.ProceduralItemRows)
 			if err == nil {
 				for skillRows.Next() {
 					var name string
@@ -224,7 +223,7 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 	ftsScopeSQL, ftsScopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 	scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 	if filtered {
-		ftsQuery := db.SanitizeFTSQuery(query)
+		ftsQuery := mr.ftsQuery(ctx, query)
 		if ftsQuery != "" {
 			outcomeRows, err = mr.store.QueryContext(ctx,
 				`SELECT sm.value, sm.confidence
@@ -235,8 +234,8 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 				    AND sm.category = 'procedural_outcome'
 				    AND sm.memory_state = 'active'`+ftsScopeSQL+`
 				  ORDER BY bm25(memory_fts), sm.confidence DESC, sm.updated_at DESC
-				  LIMIT 5`,
-				append([]any{ftsQuery}, ftsScopeArgs...)...,
+				  LIMIT ?`,
+				withLimit(append([]any{ftsQuery}, ftsScopeArgs...), mr.config.Settings.ProceduralItemRows)...,
 			)
 		}
 	} else {
@@ -246,7 +245,7 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 			  WHERE category = 'procedural_outcome'
 			    AND memory_state = 'active'`+scopeSQL+`
 			  ORDER BY confidence DESC, updated_at DESC
-			  LIMIT 5`, scopeArgs...)
+			  LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.ProceduralItemRows)...)
 	}
 	if err == nil && outcomeRows != nil {
 		emitted := 0
@@ -272,8 +271,8 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 				    AND memory_state = 'active'
 				    AND value LIKE ?`+scopeSQL+`
 				  ORDER BY confidence DESC, updated_at DESC
-				  LIMIT 5`,
-				append([]any{like}, scopeArgs...)...,
+				  LIMIT ?`,
+				withLimit(append([]any{like}, scopeArgs...), mr.config.Settings.ProceduralItemRows)...,
 			)
 			if err == nil {
 				for outcomeRows.Next() {

@@ -9,7 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/db/vecstore"
 	"kopos/internal/llm"
 )
 
@@ -21,6 +23,10 @@ type RetrievalConfig struct {
 	Fusion           FusionConfig // explicit fusion stage between retrieval and reranking
 	LLMReranker      LLMRerankerConfig
 	Reranker         RerankerConfig // reranker tuning parameters
+	// Search selects the search candidate of the memory search bake-off. Empty is SearchDefault (C4).
+	Search SearchCandidate
+	// Settings are the operator's retrieval limits (memory.* keys), resolved to their defaults.
+	Settings core.MemoryRetrievalSettings
 }
 
 // DefaultRetrievalConfig returns sensible defaults.
@@ -32,6 +38,7 @@ func DefaultRetrievalConfig() RetrievalConfig {
 		Fusion:           DefaultFusionConfig(),
 		LLMReranker:      DefaultLLMRerankerConfig(),
 		Reranker:         DefaultRerankerConfig(),
+		Settings:         core.DefaultMemoryRetrievalSettings(),
 	}
 }
 
@@ -53,15 +60,26 @@ type Retriever struct {
 	embedClient   *llm.EmbeddingClient // shared client, set once at boot; self-rebinds on reprovision (see Manager.embedClient)
 	completer     llm.Completer
 	charsPerToken int
+	vectorIndex   *vecstore.Index // fast path of the vector leg; nil reads the row store
+}
+
+// SetVectorIndex attaches the vector index the vector leg searches first (internal/db/vecstore).
+// Without one, or when it fails, the leg reads the row store, which returns the same rows.
+func (mr *Retriever) SetVectorIndex(ix *vecstore.Index) {
+	mr.vectorIndex = ix
 }
 
 // NewRetriever creates a retriever.
 func NewRetriever(cfg RetrievalConfig, budgets TierBudget, store *db.Store) *Retriever {
+	// Unset settings are the defaults, the same 0 = auto rule the memory.* keys follow.
+	if cfg.Settings == (core.MemoryRetrievalSettings{}) {
+		cfg.Settings = core.DefaultMemoryRetrievalSettings()
+	}
 	return &Retriever{
 		config:        cfg,
 		store:         store,
 		budgets:       budgets,
-		charsPerToken: 4,
+		charsPerToken: cfg.Settings.CharsPerToken,
 	}
 }
 
@@ -160,7 +178,7 @@ func (mr *Retriever) RetrieveActiveContext(ctx context.Context, sessionID string
 	if budget := int(float64(totalTokens) * mr.budgets.Working); budget > 0 {
 		workingText = mr.retrieveWorkingMemory(ctx, sessionID, "", budget)
 	}
-	ambientText := mr.retrieveAmbientRecent(ctx, 2)
+	ambientText := mr.retrieveAmbientRecent(ctx, mr.config.Settings.AmbientHours)
 	assembled := AssembleContext(ctx, mr.store, sessionID, nil, workingText, ambientText)
 	if assembled == nil {
 		return ""
@@ -228,6 +246,17 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	// Select retrieval mode via strategy with real session age.
 	corpusSize := mr.estimateCorpusSize(ctx)
 	mode, queryEmbed := mr.selectModeAndEmbedding(ctx, sessionID, query, corpusSize)
+	ctx = withQueryEmbedding(ctx, queryEmbed)
+	ctx = withVectorMemo(ctx)
+	if mr.config.Search.effective() == SearchQueryExpansion {
+		ctx = mr.expandQuery(ctx, query)
+	}
+	if w, ok := ParseTimeWindow(query, time.Now()); ok {
+		ctx = withTimeWindow(ctx, w)
+		if tracer := retrievalTracerFromContext(ctx); tracer != nil {
+			tracer.Annotate("retrieval.time_window", w)
+		}
+	}
 	metrics.RetrievalMode = mode.String()
 
 	totalCharsAllowed := totalTokens * mr.charsPerToken
@@ -241,7 +270,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 			metrics.WorkingCount = strings.Count(workingText, "\n- ") + 1
 		}
 	}
-	ambientText = mr.retrieveAmbientRecent(ctx, 2)
+	ambientText = mr.retrieveAmbientRecent(ctx, mr.config.Settings.AmbientHours)
 	if ambientText != "" {
 		metrics.AmbientCount = strings.Count(ambientText, "\n- ") + 1
 	}
@@ -286,6 +315,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	metrics.MatchedEntries = metrics.TotalEntries
 
 	result := assembled.Format()
+	mr.annotateRetrievalBand(ctx, metrics.RetrievalMode, totalTokens, result, filtered, workingText, ambientText)
 	if totalCharsAllowed > 0 {
 		metrics.BudgetUsedPct = float64(len(result)) / float64(totalCharsAllowed)
 	}
@@ -342,7 +372,11 @@ func (mr *Retriever) selectModeAndEmbedding(ctx context.Context, sessionID, quer
 // heuristic reranking to discard weak evidence and protect against collapse.
 func (mr *Retriever) fuseAndRerank(ctx context.Context, query string, allEvidence []Evidence, totalCharsAllowed int) ([]Evidence, ScopeBoostSummary) {
 	fuser := NewFuser(mr.config.Fusion)
-	fused, fusionSummary := fuser.Fuse(allEvidence)
+	var window *TimeWindow
+	if w, ok := timeWindowFromContext(ctx); ok {
+		window = &w
+	}
+	fused, fusionSummary := fuser.FuseIn(allEvidence, window)
 	annotateFusionSummary(ctx, fusionSummary)
 	fused, boostSummary := mr.applyScopeBoost(ctx, fused)
 	annotateScopeBoost(ctx, boostSummary)
@@ -353,10 +387,7 @@ func (mr *Retriever) fuseAndRerank(ctx context.Context, query string, allEvidenc
 		rerankCandidates = reranked
 	}
 	reranker := NewReranker(mr.config.Reranker)
-	maxEvidence := totalCharsAllowed / (mr.charsPerToken * 50) // rough estimate: ~50 tokens per evidence item
-	if maxEvidence < 5 {
-		maxEvidence = 5
-	}
+	maxEvidence := max(totalCharsAllowed/(mr.charsPerToken*mr.config.Settings.EvidenceTokens), mr.config.Settings.EvidenceMinItems)
 	return reranker.Filter(rerankCandidates, maxEvidence), boostSummary
 }
 

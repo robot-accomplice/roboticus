@@ -105,7 +105,7 @@ type Config struct {
 }
 
 func ConfigFromCore(cfg core.Config) Config {
-	return Config{
+	out := Config{
 		Enabled:          cfg.Voice.Enabled,
 		STTBackend:       cfg.Voice.STTBackend,
 		TTSBackend:       cfg.Voice.TTSBackend,
@@ -130,9 +130,14 @@ func ConfigFromCore(cfg core.Config) Config {
 		RuntimeDir:            core.InstanceDir(&cfg),
 		SampleRate:            cfg.Voice.SampleRate,
 		MinConfidence:         cfg.Voice.MinConfidence,
-		APIKey:                "",
 		APIBaseURL:            cfg.Voice.APIBaseURL,
 	}
+	// The key comes from the keystore through the lookup names the LLM providers use. It was
+	// hard-coded empty, so the OpenAI backend sent no key and every transcription failed 401.
+	if stt, tts := out.openAIRoles(); stt || tts {
+		out.APIKey = llm.ResolveProviderKey(openAIKeyProvider)
+	}
+	return out
 }
 
 type TranscriptionRequest struct {

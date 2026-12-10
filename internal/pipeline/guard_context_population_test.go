@@ -8,7 +8,6 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/retrypolicy"
 	"kopos/internal/session"
 	"kopos/testutil"
 )
@@ -120,9 +119,6 @@ func TestBuildGuardContext_UsesEffectiveCorrectionPromptForProofObligations(t *t
 	}
 	if !strings.Contains(ctx.UserPrompt, "Geneva to Dubai") {
 		t.Fatalf("UserPrompt = %q, want prior live-info context carried for proof obligations", ctx.UserPrompt)
-	}
-	if action := retrypolicy.RequestedActionClass(ctx); action != agenttools.OperationWebRead {
-		t.Fatalf("retrypolicy.RequestedActionClass = %s, want %s", action, agenttools.OperationWebRead)
 	}
 }
 

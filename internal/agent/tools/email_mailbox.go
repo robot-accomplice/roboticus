@@ -38,7 +38,7 @@ type mailAccount struct {
 }
 
 const mailAccountSchema = `
-			"account": {"type": "string", "description": "Mail account name from config (default: the primary account)"}`
+			"account": {"type": "string", "description": "Mail account name from config. Omit it, or send \"` + core.EmailPrimaryAccountName + `\", for the main account."}`
 
 // pickAccount returns the seam for the named account. "" and "default" mean the
 // primary. An unknown name is an error that lists the known names: a silent fall

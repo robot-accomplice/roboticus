@@ -155,7 +155,7 @@ func (cc ContextConfig) effectiveBudget() int {
 }
 
 // fallbackContextBudgetTier is the tier used when the serving model's window is unknown (an
-// unrecognized model with no bundled ctx-size, where clampContextWindow returns 0).
+// unrecognized model with no bundled ctx-size, where llm.ClampContextWindow returns 0).
 //
 // It is a constant rather than a ContextConfig field because the field it replaces was inert:
 // ContextConfig.BudgetTier was assigned the L1 default at construction in buildAgentContext and

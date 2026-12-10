@@ -135,6 +135,7 @@ func (s *Service) ReadMail(ctx context.Context, folder string, uid int) (MailIte
 // MoveMail moves one message by UID with UID MOVE (RFC 6851). A server that
 // reports no EXPUNGE did not move the message, which is an error.
 func (s *Service) MoveMail(ctx context.Context, folder string, uid int, dest string) error {
+	dest = FolderName(dest)
 	quotedDest, err := imapQuote(dest)
 	if err != nil {
 		return fmt.Errorf("destination folder: %w", err)
@@ -311,9 +312,23 @@ func (s *Service) ListFolders(ctx context.Context) ([]MailFolder, error) {
 	return out, nil
 }
 
+// FolderName turns a folder as list_mail_folders prints it, `Name (\Mark)`, back into the name the
+// server knows. The agent copies the printed line, so every form the listing prints must open
+// (turn 6058e2da: `imap open folder Drafts (\Drafts): NO no such mailbox`). Only an RFC 6154 mark
+// is stripped; any other parenthesized text may be part of a real folder name.
+func FolderName(arg string) string {
+	for _, mark := range specialUseAttrs {
+		if name, ok := strings.CutSuffix(arg, " ("+mark+")"); ok && name != "" {
+			return name
+		}
+	}
+	return arg
+}
+
 // openFolder connects and opens a folder: EXAMINE when readOnly, else SELECT.
 // It returns the folder name it opened.
 func (s *Service) openFolder(ctx context.Context, folder string, readOnly bool) (*imapConn, string, error) {
+	folder = FolderName(folder)
 	if folder == "" {
 		folder = inboxFolder
 	}

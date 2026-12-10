@@ -12,6 +12,7 @@ type ContextMessageRow struct {
 	Content          string
 	ContentPartsJSON string
 	TopicTag         string
+	CreatedAtMs      int64 // epoch milliseconds; 0 when the row has no time
 }
 
 // LoadRecentContextMessages returns the most recent persisted messages for a session
@@ -21,7 +22,7 @@ type ContextMessageRow struct {
 // already the tool-free, final-answer-only base the consumer sees.
 func (s *Store) LoadRecentContextMessages(ctx context.Context, sessionID string) ([]ContextMessageRow, error) {
 	rows, err := s.QueryContext(ctx,
-		`SELECT role, content, COALESCE(content_parts_json, ''), COALESCE(topic_tag, '')
+		`SELECT role, content, COALESCE(content_parts_json, ''), COALESCE(topic_tag, ''), CASE WHEN typeof(created_at) = 'integer' THEN created_at ELSE 0 END
 		   FROM (
 		     SELECT rowid, role, content, content_parts_json, created_at, topic_tag
 		       FROM session_messages
@@ -39,7 +40,7 @@ func (s *Store) LoadRecentContextMessages(ctx context.Context, sessionID string)
 	var out []ContextMessageRow
 	for rows.Next() {
 		var r ContextMessageRow
-		if err := rows.Scan(&r.Role, &r.Content, &r.ContentPartsJSON, &r.TopicTag); err != nil {
+		if err := rows.Scan(&r.Role, &r.Content, &r.ContentPartsJSON, &r.TopicTag, &r.CreatedAtMs); err != nil {
 			continue
 		}
 		out = append(out, r)

@@ -2,6 +2,7 @@
 package turnpolicy
 
 import (
+	"kopos/internal/core"
 	"testing"
 
 	"kopos/internal/pipeline/perception"
@@ -14,7 +15,7 @@ func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t 
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
 		RetrievalNeeded: false,
-	}, perception.PerceptionArtifact{}, 2, schedulingLeaningTurn)
+	}, perception.PerceptionArtifact{}, 2, schedulingLeaningTurn, core.TurnEnvelopesConfig{})
 	if policy.Weight != TurnWeightStandard {
 		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightStandard)
 	}
@@ -32,7 +33,7 @@ func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t 
 func TestDeriveTurnEnvelopePolicy_SchedulingAliasFollowupStaysFocusedSchedulingEnvelope(t *testing.T) {
 	prompt := "Create the quiet ticker now and tell me exactly what was scheduled."
 	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 5, nil, schedulingLeaningTurn)
-	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 5, schedulingLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 5, schedulingLeaningTurn, core.TurnEnvelopesConfig{})
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)
 	}
@@ -49,7 +50,7 @@ func TestDeriveTurnEnvelopePolicy_FilesystemInspectionUsesFocusedInspectionEnvel
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
 		RetrievalNeeded: false,
-	}, perception.PerceptionArtifact{}, 2, inspectionLeaningTurn)
+	}, perception.PerceptionArtifact{}, 2, inspectionLeaningTurn, core.TurnEnvelopesConfig{})
 	if policy.Weight != TurnWeightStandard {
 		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightStandard)
 	}
@@ -66,7 +67,7 @@ func TestDeriveTurnEnvelopePolicy_InspectionQuestionUsesFocusedInspectionEnvelop
 	// no word list does. The soak proves the head on real prompts.
 	prompt := "What's in your vault right now?"
 	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, inspectionLeaningTurn)
-	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 1, inspectionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 1, inspectionLeaningTurn, core.TurnEnvelopesConfig{})
 
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)
@@ -123,7 +124,7 @@ func TestDeriveTurnEnvelopePolicy_ComplexRepoArchitectureReviewUsesFocusedInspec
 func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(t *testing.T) {
 	prompt := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
 	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, actionLeaningTurn)
-	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 1, actionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 1, actionLeaningTurn, core.TurnEnvelopesConfig{})
 
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)
@@ -142,7 +143,7 @@ func TestDeriveTurnEnvelopePolicy_SourceBackedCodeUsesFocusedSourceCodeEnvelope(
 func TestDeriveTurnEnvelopePolicy_DerivableQuestionUsesMinimalEnvelope(t *testing.T) {
 	prompt := "What is 2 + 2?"
 	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, questionLeaningTurn)
-	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 1, questionLeaningTurn)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.PerceptionArtifact{}, 1, questionLeaningTurn, core.TurnEnvelopesConfig{})
 
 	if synthesis.Intent != "question" {
 		t.Fatalf("intent = %q, want question", synthesis.Intent)
@@ -229,7 +230,7 @@ func TestDeriveTurnEnvelopePolicy_PublicWebReadUsesFocusedWebProfile(t *testing.
 		1,
 		[]string{"browser playwright mcp page browse surf navigate"},
 	)
-	got := DeriveTurnEnvelopePolicyClassified("Can you use the Playwright MCP to surf the page?", synthesis, perception.BuildPerceptionClassified("Can you use the Playwright MCP to surf the page?", synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
+	got := DeriveTurnEnvelopePolicyClassified("Can you use the Playwright MCP to surf the page?", synthesis, perception.BuildPerceptionClassified("Can you use the Playwright MCP to surf the page?", synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
 	if got.ToolProfile != ToolProfileFocusedWebRead {
 		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 	}
@@ -249,7 +250,7 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {
 			synthesis := tasksynth.SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
-			got := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.BuildPerceptionClassified(prompt, synthesis, liveWebLeaningTurn), 1, liveWebLeaningTurn)
+			got := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.BuildPerceptionClassified(prompt, synthesis, liveWebLeaningTurn), 1, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
 			if got.ToolProfile != ToolProfileFocusedWebRead {
 				t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
 			}

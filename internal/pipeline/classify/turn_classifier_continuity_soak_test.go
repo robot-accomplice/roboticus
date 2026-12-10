@@ -5,7 +5,6 @@ package classify
 import (
 	"context"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 )
@@ -33,15 +32,9 @@ import (
 // The cut is biased for PRECISION. A missed continuation leaves today's behaviour,
 // because the floor predicates are unchanged. A false positive is a new failure.
 func TestTurnContinuityCalibrationSoak(t *testing.T) {
-	// Premise. The positives must be floor misses, or the guard passes for the
-	// wrong reason. taskNeedsEvidence is included because the task arm runs it in
-	// the same disjunction as taskNeedsPriorContext.
-	for _, s := range turnTopicContinuationHeldOut {
-		lower := strings.ToLower(s)
-		if taskNeedsPriorContext(lower) || taskNeedsEvidence(lower) || turnCarriesContinuityCue(lower) {
-			t.Fatalf("test premise broken: %q is already matched by a lexical predicate; the head must be measured on floor MISSES only", s)
-		}
-	}
+	// Premise: the positives must be misses for the lexical floor predicates, or this soak
+	// passes for the wrong reason. Those predicates are unexported in tasksynth, which imports
+	// this package, so the premise is checked there (TestContinuityFloorAndHeadAreIndependent).
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

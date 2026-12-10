@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strings"
 )
@@ -9,13 +10,15 @@ import (
 // FusionConfig controls the explicit evidence-fusion stage that runs between
 // tier retrieval and reranking.
 type FusionConfig struct {
-	RouteWeightBonus       float64
-	AuthorityWeight        float64
-	FreshnessPenalty       float64
-	FreshnessThresholdDays float64
-	MinFreshnessFactor     float64
-	CorroborationWeight    float64
-	MinSharedTerms         int
+	RouteWeightBonus float64
+	AuthorityWeight  float64
+	// FreshnessHalfLifeDays is the age at which the freshness factor is halfway between 1 and
+	// MinFreshnessFactor. Age is elapsed time in fractional days, so the factor falls with every
+	// second; there is no threshold.
+	FreshnessHalfLifeDays float64
+	MinFreshnessFactor    float64
+	CorroborationWeight   float64
+	MinSharedTerms        int
 
 	// ScopeBoostMultiplier scales the score of a row once per matched scope-boost constraint.
 	// A value of 0 or less means DefaultScopeBoostMultiplier.
@@ -25,14 +28,13 @@ type FusionConfig struct {
 // DefaultFusionConfig returns the default fusion behavior for the live path.
 func DefaultFusionConfig() FusionConfig {
 	return FusionConfig{
-		RouteWeightBonus:       0.35,
-		AuthorityWeight:        0.35,
-		FreshnessPenalty:       0.25,
-		FreshnessThresholdDays: 30.0,
-		MinFreshnessFactor:     0.65,
-		CorroborationWeight:    0.15,
-		MinSharedTerms:         2,
-		ScopeBoostMultiplier:   DefaultScopeBoostMultiplier,
+		RouteWeightBonus:      0.35,
+		AuthorityWeight:       0.35,
+		FreshnessHalfLifeDays: 30.0,
+		MinFreshnessFactor:    0.65,
+		CorroborationWeight:   0.15,
+		MinSharedTerms:        2,
+		ScopeBoostMultiplier:  DefaultScopeBoostMultiplier,
 	}
 }
 
@@ -55,9 +57,11 @@ func NewFuser(cfg FusionConfig) *Fuser {
 	return &Fuser{config: cfg}
 }
 
-// Fuse computes the first unified retrieval-quality score for each candidate.
-// The returned slice is stably sorted by fused score descending.
-func (f *Fuser) Fuse(candidates []Evidence) ([]Evidence, FusionSummary) {
+// FuseIn computes the first unified retrieval-quality score for each candidate. The returned slice
+// is stably sorted by fused score descending. For a question about a period (window not nil) the
+// window's time match takes the place of the freshness factor, because "newer is better" is wrong
+// for a question about the past.
+func (f *Fuser) FuseIn(candidates []Evidence, window *TimeWindow) ([]Evidence, FusionSummary) {
 	summary := FusionSummary{InputCount: len(candidates)}
 	if len(candidates) == 0 {
 		return nil, summary
@@ -76,6 +80,9 @@ func (f *Fuser) Fuse(candidates []Evidence) ([]Evidence, FusionSummary) {
 		}
 		ev.FusionAuthorityFactor = fusionAuthorityFactor(*ev, f.config)
 		ev.FusionFreshnessFactor = fusionFreshnessFactor(*ev, f.config)
+		if window != nil {
+			ev.FusionFreshnessFactor = window.TimeMatch(ev.AgeDays)
+		}
 		ev.CorroborationCount = shared[i]
 		ev.FusionCorroborationFactor = 1.0 + (float64(ev.CorroborationCount) * f.config.CorroborationWeight)
 		ev.FusionScore = ev.FusionBaseScore *
@@ -140,22 +147,17 @@ func fusionAuthorityFactor(ev Evidence, cfg FusionConfig) float64 {
 	return factor
 }
 
+// fusionFreshnessFactor is a sliding score over the record's age: 1 at age 0, falling toward
+// MinFreshnessFactor with half-life FreshnessHalfLifeDays. WHY (principal, 2026-12-09): record age
+// is part of pertinence, and it is a sliding scale, not a cutoff. The old factor was 1.0 under 30
+// days and for every keyword match, so contradicting records of different ages scored the same.
+// It applies to every row, keyword matches included.
 func fusionFreshnessFactor(ev Evidence, cfg FusionConfig) float64 {
-	if ev.AgeDays <= 0 || ev.AgeDays <= cfg.FreshnessThresholdDays {
+	if ev.AgeDays <= 0 || cfg.FreshnessHalfLifeDays <= 0 {
 		return 1.0
 	}
-	if ev.FTSScore > 0 {
-		return 1.0
-	}
-	over := (ev.AgeDays - cfg.FreshnessThresholdDays) / cfg.FreshnessThresholdDays
-	if over > 1 {
-		over = 1
-	}
-	factor := 1.0 - (over * cfg.FreshnessPenalty)
-	if factor < cfg.MinFreshnessFactor {
-		return cfg.MinFreshnessFactor
-	}
-	return factor
+	decay := math.Pow(0.5, ev.AgeDays/cfg.FreshnessHalfLifeDays)
+	return cfg.MinFreshnessFactor + (1-cfg.MinFreshnessFactor)*decay
 }
 
 func buildSharedTermMatrix(candidates []Evidence, minSharedTerms int) []int {

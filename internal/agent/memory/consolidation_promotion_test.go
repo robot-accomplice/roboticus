@@ -97,11 +97,13 @@ func TestEpisodicPromotion_LLMDistillation(t *testing.T) {
 	}
 }
 
-func TestEpisodicPromotion_FallbackWithoutLLM(t *testing.T) {
+// WHY. Semantic memory holds facts. Copying the longest raw episode when no distilled fact exists
+// made whole episode summaries into "facts" (12 rows in the 2026-12-09 RCA). Without distillation the
+// group must wait, still active, for a run that can distill it.
+func TestEpisodicPromotion_WithoutDistillationTheGroupWaits(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
-	// Similar-but-not-identical content (avoids dedup, triggers promotion).
 	variants := []string{
 		"the database migration failed because of schema error on users table in production",
 		"the database migration failed because of constraint error on orders table in staging",
@@ -114,25 +116,16 @@ func TestEpisodicPromotion_FallbackWithoutLLM(t *testing.T) {
 			db.NewID(), v)
 	}
 
-	// No distiller set — should use longest-entry heuristic.
 	pipe := NewConsolidationPipeline()
 	pipe.MinInterval = 0
-	report := pipe.Run(ctx, store)
-
-	if report.Promoted < 1 {
-		t.Errorf("expected promotion even without LLM, got %d", report.Promoted)
+	if report := pipe.Run(ctx, store); report.Promoted != 0 {
+		t.Fatalf("want no promotion without distillation, got %d", report.Promoted)
 	}
-
-	// Value should be one of the raw contents (the longest entry).
-	var value string
-	err := store.QueryRowContext(ctx,
-		`SELECT value FROM semantic_memory WHERE memory_state = 'active'`).Scan(&value)
-	if err != nil {
-		t.Fatalf("query semantic: %v", err)
-	}
-	// Without LLM, value should be the longest variant.
-	if len(value) == 0 {
-		t.Error("expected non-empty semantic value from fallback promotion")
+	var semantic, active int
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM semantic_memory`).Scan(&semantic)
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM episodic_memory WHERE memory_state = 'active'`).Scan(&active)
+	if semantic != 0 || active != len(variants) {
+		t.Fatalf("want no semantic row and %d active episodes, got %d semantic and %d active", len(variants), semantic, active)
 	}
 }
 
@@ -425,5 +418,24 @@ func TestFTSUpdateTrigger_SemanticValueChange(t *testing.T) {
 	}
 	if countPodman < 1 {
 		t.Error("after UPDATE, FTS should find the new value 'Podman'")
+	}
+}
+
+// WHY. Episode summaries share labels and run metadata. Grouping on the whole text made "Goal: good
+// morning" and "Goal: Please book a table" look alike (Jaccard 0.59 > 0.5) and promoted them as one
+// fact. Only what the episodes were about may decide the group.
+func TestPromotionText_IgnoresSummaryBoilerplate(t *testing.T) {
+	a := "Goal: good morning, Duncan | Outcome: success | Actions: reply | Model: m | ReactTurns: 1"
+	b := "Goal: Please book a table | Outcome: success | Actions: reply | Model: m | ReactTurns: 1"
+	if raw := jaccardSimilarity(a, b); raw <= PromotionGroupThreshold {
+		t.Fatalf("precondition: the raw texts must pass the threshold (%.2f)", raw)
+	}
+	if got := jaccardSimilarity(promotionText(a), promotionText(b)); got > PromotionGroupThreshold {
+		t.Fatalf("unrelated goals grouped on boilerplate: %.2f", got)
+	}
+	same := "Goal: book a table at Mare | Learnings: Mare needs a phone call | Outcome: success | Model: m"
+	same2 := "Goal: book a table at Mare tonight | Learnings: Mare needs a phone call | Outcome: partial | Model: n"
+	if got := jaccardSimilarity(promotionText(same), promotionText(same2)); got <= PromotionGroupThreshold {
+		t.Fatalf("episodes about the same thing must still group: %.2f", got)
 	}
 }

@@ -359,31 +359,6 @@ func toolNames(tools []ToolDef) []string {
 	return names
 }
 
-// completePreparedWithToolRetry runs a prepared inference call and, for
-// no-escalate (direct measurement) requests that the provider rejects due to
-// unsupported structured tools, retries the same target once without tools so
-// the benchmark measures the model instead of a pre-call eligibility failure.
-// It returns the request body that produced the returned result so a failed
-// attempt's diagnostic record carries the EXACT bytes the provider rejected —
-// in the no-tools retry case that is the re-prepared body, not the original.
-// Behavior-preserving extraction from completeWithFallback.
-func completePreparedWithToolRetry(ctx context.Context, client *Client, req *Request, pm providerModel, inferReq Request, prepared *preparedRequest) (*Response, []byte, []byte, error) {
-	requestBody := prepared.body
-	resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.Model, inferReq.ModelCallTimeout)
-	if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
-		log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
-		retryReq := inferReq
-		retryReq.Tools = nil
-		retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
-		if prepErr != nil {
-			return resp, nil, requestBody, prepErr
-		}
-		requestBody = retryPrepared.body
-		resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.Model, retryReq.ModelCallTimeout)
-	}
-	return resp, rawResponse, requestBody, err
-}
-
 // prepareInferenceAttempt builds the per-provider inference request, applies
 // tool-eligibility handling, runs text-only image preprocessing, and serializes
 // the provider payload. It returns skip=true when the candidate must be passed

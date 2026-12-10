@@ -71,6 +71,7 @@ func (c *Client) unmarshalResponse(body io.Reader, requestedModel string) (*Resp
 			log.Warn().
 				Str("category", "tool_call_recovery_blocked").
 				Msg("inline tool-call markers present but none recovered (quoted/attributed display or malformed); not executed")
+			resp.Content = stripUnterminatedToolCall(resp.Content)
 		}
 	}
 

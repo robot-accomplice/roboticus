@@ -11,7 +11,7 @@ import (
 // behavior-soak failure: ghola -i -L against example.com, newly fronted by
 // Cloudflare. The "Allow: GET, HEAD" header is a standard single-token header
 // that escaped both the header name allow-list and the hyphenated-key grammar,
-// so firstWebEvidenceSummaryLine surfaced it verbatim as the turn's final
+// and the web-evidence summary surfaced it verbatim as the turn's final
 // answer instead of the page content behind the blank line.
 const gholaCloudflareOutput = "HTTP/1.1 200 OK\n" +
 	"Server: cloudflare\n" +
@@ -26,41 +26,6 @@ const gholaCloudflareOutput = "HTTP/1.1 200 OK\n" +
 	"\n" +
 	"<!doctype html><html lang=\"en\"><head><title>Example Domain</title></head>" +
 	"<body><div><h1>Example Domain</h1><p>This domain is for use in documentation examples.</p></div></body></html>\n"
-
-func TestFirstWebEvidenceSummaryLine_HeaderBlockNeverSurfaces(t *testing.T) {
-	line := firstWebEvidenceSummaryLine(gholaCloudflareOutput)
-	if line == "" {
-		t.Fatal("expected a value-bearing summary line from the page body, got none")
-	}
-	lower := strings.ToLower(line)
-	for _, header := range []string{"allow:", "cf-ray", "cf-cache-status", "server:", "content-encoding", "http/1.1"} {
-		if strings.Contains(lower, header) {
-			t.Fatalf("summary line surfaced transport metadata %q: %q", header, line)
-		}
-	}
-	if !strings.Contains(line, "Example Domain") {
-		t.Fatalf("summary line should carry page content, got %q", line)
-	}
-}
-
-// TestFirstWebEvidenceSummaryLine_BareURLNeverSurfaces is the deterministic
-// repro for the geopolitical_sitrep mode-A failure (2026-06-17): an http_fetch
-// of an RSS feed surfaced a bare URL as the "evidence summary," which became a
-// false-positive grounding marker (a synthesized sitrep paraphrases, never
-// quoting a raw URL) AND the `From <url>: <url>` recovery that overwrote a good
-// 3285-char sitrep. A bare URL is a link, not synthesizable evidence content.
-func TestFirstWebEvidenceSummaryLine_BareURLNeverSurfaces(t *testing.T) {
-	output := "Source URL: https://feeds.bbci.co.uk/news/world/rss.xml\nHTTP 200 OK\n" +
-		"https://www.bbc.co.uk/news/world\n" +
-		"Israel and Hezbollah trade fire across the Lebanon border as a fragile truce frays."
-	line := firstWebEvidenceSummaryLine(output)
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "http") && len(strings.Fields(line)) == 1 {
-		t.Fatalf("bare URL surfaced as evidence summary: %q", line)
-	}
-	if !strings.Contains(line, "Israel") {
-		t.Fatalf("expected the real headline content as summary, got %q", line)
-	}
-}
 
 func TestStripLeadingHTTPHeaderBlocks(t *testing.T) {
 	// Redirect chain: two consecutive header blocks, then content.

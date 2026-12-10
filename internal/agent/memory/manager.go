@@ -35,15 +35,13 @@ func DefaultTierBudget() TierBudget {
 
 // Config controls the memory manager.
 type Config struct {
-	TotalTokenBudget int
-	Budgets          TierBudget
+	Budgets TierBudget
 }
 
 // DefaultConfig returns sensible defaults.
 func DefaultConfig() Config {
 	return Config{
-		TotalTokenBudget: 2048,
-		Budgets:          DefaultTierBudget(),
+		Budgets: DefaultTierBudget(),
 	}
 }
 
@@ -174,6 +172,10 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	mm.storeSemanticMemory(ctx, "session_summary", sessionID, summary, ProvenanceObserved)
 }
 
+// ToolEventClassification marks an episodic row that holds the start of a tool output. A recall
+// shows it to the model, but it is not an answer to the user The model writes the reply.
+const ToolEventClassification = "tool_event"
+
 // derivableTools are tools whose output is ephemeral and should NOT be stored
 // as episodic memory (Rust: is_derivable). Storing these leads to stale-fact
 // hallucinations (e.g., "5 files found" persisted forever).
@@ -283,7 +285,7 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 					if m.OutsideAuthor {
 						source = m.Name
 					}
-					mm.storeEpisodicMemoryMarked(ctx, "tool_event", event, 7, source)
+					mm.storeEpisodicMemoryMarked(ctx, ToolEventClassification, event, 7, source)
 				}
 			}
 		}

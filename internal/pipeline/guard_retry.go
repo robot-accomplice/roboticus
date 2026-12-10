@@ -190,20 +190,6 @@ func retryWithGuardsDetailed(
 		if guardResult.Blocked {
 			return run, core.NewError(core.ErrPolicy, guardResult.BlockReason)
 		}
-		if projected, ok := projectCountOnlyResultFromToolEvidence(guardResult.Content, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
-			next, err, done := applyProjectedRetryResult(chain, &run, projected, guardCtx, guardResult, attempt)
-			if done {
-				return run, err
-			}
-			guardResult = next
-		}
-		if projected, ok := retrypolicy.ProjectWebReadResultFromToolEvidence(guardResult, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
-			next, err, done := applyProjectedRetryResult(chain, &run, projected, guardCtx, guardResult, attempt)
-			if done {
-				return run, err
-			}
-			guardResult = next
-		}
 		if chain == nil || chain.Len() == 0 || !guardResult.RetryRequested {
 			// No guard requested a retry, but the agent loop may have hard-blocked a
 			// REAL registered tool the model wanted because the embedding-pruned
@@ -240,28 +226,6 @@ func retryWithGuardsDetailed(
 	}
 	return run, fmt.Errorf("%w: after %d attempts, last reason: %s",
 		core.ErrGuardExhausted, policy.MaxRetries+1, lastReason)
-}
-
-// applyProjectedRetryResult re-applies the guard chain to a deterministically
-// projected response and folds the outcome into run. done=true means the retry
-// loop must return (run, err): either a guard block (err != nil) or a satisfied
-// projection (err == nil). done=false returns the projected guard result for
-// the loop to continue evaluating. Extracted verbatim from the two projection
-// blocks in retryWithGuardsDetailed (~120-line function cap).
-func applyProjectedRetryResult(chain *guards.GuardChain, run *GuardRetryRun, projected string, guardCtx *guards.GuardContext, guardResult guards.ApplyResult, attempt int) (guards.ApplyResult, error, bool) {
-	projectedResult := applyGuardChainWithOptionalContext(chain, projected, evidenceProjectionContext(guardCtx))
-	run.Content = projectedResult.Content
-	run.FinalGuardResult = projectedResult
-	if attempt == 0 {
-		run.InitialGuardResult = guardResult
-	}
-	if projectedResult.Blocked {
-		return projectedResult, core.NewError(core.ErrPolicy, projectedResult.BlockReason), true
-	}
-	if !projectedResult.RetryRequested {
-		return projectedResult, nil, true
-	}
-	return projectedResult, nil, false
 }
 
 // injectGuardRetryInstruction appends the guard-rejection reason and the

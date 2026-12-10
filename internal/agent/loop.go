@@ -191,7 +191,9 @@ type Loop struct {
 	lastNoProgress            recentInferenceOutcome
 	avoidedRoutes             map[string]bool // per-turn: "provider/model" routes excluded after a no-progress churn so the next inference advances to a fallback (F-A5)
 	readOnlyExplorationStreak int
+	readOnlyExplorationStops  int               // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
+	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	seenToolResults           map[string]int    // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
@@ -201,6 +203,8 @@ type Loop struct {
 	dynamicTailHash           string        // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
 	refusals                  []turnRefusal // this turn's calls the approval gate or a path-ending policy denial refused (see loop_approval_refusal.go)
 	prevPromptDigests         [][32]byte    // wire-form digest of each message of the previous model call in this turn (KOP-398 prefix check)
+	prevPromptHeads           []string      // first prefixCheckHeadBytes of each message of the previous model call (names what a rewrite changed)
+	prevPromptTailFrom        int           // index where the previous call's trailing overlay notes start (a swap from there on is tail_only)
 
 	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
 	scopeCache subagentScopeCache
@@ -369,7 +373,9 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	// effectiveLoopDuration, which never yields a non-positive value.
 	deadline := time.Now().Add(loopDuration)
 	l.mu.Lock()
-	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
+	l.lengthRetries = 0 // per-turn: length-overrun continuations are bounded within a single Run
+	l.readOnlyExplorationStops = 0
+	l.finalReplyRequested = false
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
 	// Resume entry: when the resume driver has seeded a previously-yielded tool call onto the
 	// session, start in StateActing so we dispatch it directly from the message history instead

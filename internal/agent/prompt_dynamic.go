@@ -153,6 +153,9 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	if cfg.Model != "" {
 		fmt.Fprintf(&sb, "- Active model: %s\n", cfg.Model)
 	}
+	if line := imageSupportLine(cfg.ImageSupport); line != "" {
+		sb.WriteString(line)
+	}
 	if cfg.Workspace != "" {
 		fmt.Fprintf(&sb, "- Workspace root: %s\n", cfg.Workspace)
 	}
@@ -209,8 +212,14 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	// the KV prefix up to the first changed token, so putting the tick at the very end lets
 	// the entire session-stable prefix above it cache (recorded-state RCA: this section was
 	// the sole dynamic block whose hash moved cross-turn, capping local KV reuse at ~78%).
-	fmt.Fprintf(&sb, "\n### Current Time\n- Local time: %s\n", time.Now().Format(time.RFC3339))
+	sb.WriteString(localTimeLine(time.Now()))
 	return sb.String()
+}
+
+// localTimeLine renders the clock with the weekday named. The model does not work the weekday out
+// from a date reliably (TestLocalTimeLine_NamesTheWeekday).
+func localTimeLine(now time.Time) string {
+	return fmt.Sprintf("\n### Current Time\n- Local time: %s, %s\n", now.Weekday(), now.Format(time.RFC3339))
 }
 
 func buildAnalysisAuthoringBlock(cfg PromptConfig) string {
@@ -260,4 +269,21 @@ func buildObsidianDirective(cfg PromptConfig) string {
 		"or provide the operator's explicit allowed vault root in `vault_path` when they named a different destination. "+
 		"Do not silently redirect an explicit destination to the configured vault.\n",
 		cfg.Obsidian.VaultPath)
+}
+
+// imageSupportLine tells the model whether it can see an attached image, so it can answer
+// "can you see photos?" from fact and say so when an image reaches it only as a note.
+func imageSupportLine(support string) string {
+	switch support {
+	case "direct":
+		return "- Images: you can see attached images.\n"
+	case "described":
+		return "- Images: you cannot see images yourself. A vision model describes each attached image, and you get that description.\n"
+	case "none":
+		return "- Images: you cannot see images, and no vision model is configured. An attached image reaches you only as a note that it was not shown. Tell the user you cannot see it.\n"
+	case "unknown":
+		return "- Images: not known for this model. If the user asks, say you are not sure you can see images.\n"
+	default:
+		return ""
+	}
 }

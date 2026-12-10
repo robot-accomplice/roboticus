@@ -67,7 +67,7 @@ func (cb *ContextBuilder) selectTopicContext(messages []llm.Message, st *buildSt
 		}
 	}
 
-	currentTopicMsgs, offTopicBlocks := PartitionByTopic(messages, currentTopic)
+	currentTopicMsgs, offTopicBlocks := partitionEarlierSittingsByTopic(messages, currentTopic)
 
 	latestUserContent := ""
 	for _, currentTopicMsg := range slices.Backward(currentTopicMsgs) {
@@ -160,7 +160,7 @@ func (cb *ContextBuilder) stubChunkToolResults(msgs []llm.Message) ([]llm.Messag
 	tokens := 0
 	for _, m := range msgs {
 		if m.Role == "tool" {
-			m.Content = toolResultStub(m.Name, m.ToolCallID, m.ToolStatus, m.ToolFailed)
+			m.Content = toolResultStub(m.Name, m.ToolCallID, m.ToolStatus, m.ToolFailed) + sideEffectStubSuffix(m)
 			m.ContentParts = nil
 		}
 		out = append(out, m)
@@ -190,7 +190,7 @@ func (cb *ContextBuilder) stubChunkToolResults(msgs []llm.Message) ([]llm.Messag
 //	    while keeping the latest user message: that's the message the user is
 //	    actively waiting for a response to; older history is context that helps
 //	    but is not the request.
-func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buildState) []llm.Message {
+func (cb *ContextBuilder) selectHistory(session *Session, currentTopicMsgs []llm.Message, st *buildState) []llm.Message {
 	chunks := chunkConversationMessages(currentTopicMsgs)
 	var selectedChunks [][]llm.Message
 	usedTokens := 0
@@ -213,8 +213,10 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 		// The elision marker is injected after selection, so its cost is reserved here too.
 		// Unreserved, it pushed the assembled request back over the budget the elision had just
 		// brought it under: a bound that pays for its own announcement out of nothing.
-		evidenceBudget -= reserved + cb.estimateTokens(currentTurnEvidenceElision)
+		evidenceBudget -= reserved + cb.elisionNoteReserve(chunks, latestUserChunkIdx)
 	}
+
+	floor, recut := cb.planEvidenceFloor(session, chunks, latestUserChunkIdx, evidenceBudget)
 
 	// Position of the latest user chunk within selectedChunks (which accumulates newest-first
 	// and is reversed to chronological order below). The elision marker is inserted HERE so
@@ -227,6 +229,8 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 	keptNewestEvidence := false
 
 	elidedEvidenceChunks := 0
+	var elidedSteps []string
+	elidedStepsOmitted := 0
 	stubbedEvidenceChunks := 0
 	truncatedNewest, newestOriginalTokens := false, 0
 	historyStage := StageVerbatim
@@ -262,18 +266,29 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 		// 12288 the whole time). Elided chunks are announced below rather than dropped
 		// silently; a silent drop is the false-no-evidence failure, a declared one is not.
 		if i > latestUserChunkIdx && latestUserChunkIdx >= 0 {
+			// The turn's floor degrades the same oldest chunks on every call (planEvidenceFloor);
+			// the budget checks below remain the guarantee that the request fits.
+			ordinal := i - latestUserChunkIdx - 1
+			forceStub, forceElide := ordinal < floor.Stubbed, ordinal < floor.Elided
 			if !keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
 				// Inviolable is not unbounded: the newest chunk is cut to fit (boundNewestEvidence).
 				truncatedNewest, newestOriginalTokens = true, chunkTokens
 				chunkMessages, chunkTokens = cb.boundNewestEvidence(chunks, chunkMessages, latestUserChunkIdx, i, StageVerbatim, evidenceBudget-usedTokens)
-			} else if keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
+			} else if keptNewestEvidence && (forceStub || usedTokens+chunkTokens > evidenceBudget) {
 				// Degrade before evicting. A cron turn must keep what it is meant to do,
 				// what it reasoned, what it invoked, and how each step came out; the only
 				// term that actually GROWS is the raw result payload. So drop that first
 				// and keep the assistant's reasoning and the tool-call record intact.
 				chunkMessages, chunkTokens = cb.stubChunkToolResults(chunkMessages)
-				if usedTokens+chunkTokens > evidenceBudget {
+				if forceElide || usedTokens+chunkTokens > evidenceBudget {
 					elidedEvidenceChunks++
+					for _, s := range elidedSideEffectSteps(chunk.Messages) {
+						if len(elidedSteps) < maxListedElidedSteps {
+							elidedSteps = append(elidedSteps, s)
+						} else {
+							elidedStepsOmitted++
+						}
+					}
 					continue
 				}
 				stubbedEvidenceChunks++
@@ -318,7 +333,7 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 	if elidedEvidenceChunks > 0 && latestUserSelectedIdx >= 0 {
 		marker := []llm.Message{{
 			Role:        "system",
-			Content:     currentTurnEvidenceElision,
+			Content:     elisionNote(elidedSteps, elidedStepsOmitted),
 			ContextKind: llm.ContextKindAmbient,
 		}}
 		selectedChunks = slices.Insert(selectedChunks, latestUserSelectedIdx, marker)
@@ -326,6 +341,9 @@ func (cb *ContextBuilder) selectHistory(currentTopicMsgs []llm.Message, st *buil
 	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 || truncatedNewest {
 		log.Warn().
 			Int("stubbed_evidence_chunks", stubbedEvidenceChunks).
+			Int("floor_stubbed", floor.Stubbed).
+			Int("floor_elided", floor.Elided).
+			Bool("floor_recut", recut).
 			Int("elided_evidence_chunks", elidedEvidenceChunks).
 			Bool("truncated_newest_evidence", truncatedNewest).
 			Int("newest_evidence_original_tokens", newestOriginalTokens).
@@ -397,12 +415,11 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 
 	// Trailing system overlay injection (reflect/continuation brief).
 	//
-	// The resolved overlay notes go right after the first exchange of the current turn, or after
-	// the user message when the turn has no exchange yet. The full history stays visible verbatim.
-	// The fixed anchor keeps each call of a ReAct turn a byte prefix of the next call, so the
-	// local KV cache survives (overlayAnchor says why). The output-contract note is the exception:
-	// it stays the LAST message, the position the replay measured (pipeline outputContractNote).
-	// It is small, so re-reading it on each call costs little. Token accounting was already
+	// The per-turn session notes go right after the first exchange of the current turn (or after
+	// the user message when the turn has no exchange yet), a fixed anchor that keeps each call a byte
+	// prefix of the next. The loop's continuation brief and the output-contract note change or must
+	// be read last, so they go at the tail, where a change costs only the note (placeOverlayNotes).
+	// The full history stays visible verbatim. Token accounting was already
 	// performed above; oversized notes were compacted there so this loop only emits notes that fit.
 	notes := make([]llm.Message, 0, len(st.resolvedOverlay))
 	for _, note := range st.resolvedOverlay {
@@ -412,7 +429,7 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		}
 		notes = append(notes, llm.Message{Role: "system", Content: note, ContextKind: kind})
 	}
-	result = placeOverlayNotes(result, notes, st.contractLast)
+	result = placeOverlayNotes(result, notes, st.anchoredOverlay)
 
 	// Dynamic grounding goes in front of the turn's user message on every call, because the
 	// model must read the tool list before the task and a fixed position keeps the KV prefix.

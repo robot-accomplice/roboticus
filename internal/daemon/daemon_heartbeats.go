@@ -65,7 +65,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 			// local host it serializes behind the live turn on the one inference slot
 			// (recorded: distillation ran mid-turn, ~60s each). force bypasses the
 			// interval gate, NOT this quiescence safety — a live turn's latency wins.
-			if d.inFlightTurns.Load() > 0 {
+			if pipeline.TurnsInFlight() > 0 {
 				log.Debug().Msg("memory curation: deferred (user turn in flight)")
 				return "deferred: user turn in flight"
 			}
@@ -391,7 +391,8 @@ func (d *Daemon) reportDiskReclaimAvailable(ctx context.Context) string {
 // it logs a nudge and returns a count for the maintenance task message. The
 // risk-tiered choke point in RunMechanic (Apply=false) is what guarantees the
 // propose-tier workspace domain is not applied here. An empty workspace path
-// (embedded/test boot) or a clean workspace returns "".
+// (embedded/test boot) or a clean workspace returns "". No judge here: its timed-out
+// calls took the model slot each cycle. Only `kopos mechanic` runs the judge.
 func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 	root := strings.TrimSpace(d.cfg.Agent.Workspace)
 	if root == "" {
@@ -400,7 +401,6 @@ func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{
 		WorkspaceRoot:      root,
 		WorkspaceVaultRoot: strings.TrimSpace(d.cfg.Obsidian.VaultPath),
-		WorkspaceJudge:     d.maintenanceWorkspaceJudge(),
 	}, mechanic.Options{
 		Domains: []string{mechanic.DomainWorkspace},
 		Apply:   false,

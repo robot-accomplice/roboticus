@@ -119,7 +119,7 @@ func OperationClassForName(name string) OperationClass {
 		// get_tool_list is request_tools' sibling: both describe the agent's OWN tool
 		// surface and neither observes anything about the world. It was classified
 		// nowhere, so it fell to OperationUnknown and was invisible to
-		// DescribesAgentItself -- which is how "No tools match \"sum\". Try a broader
+		// the answer filters -- which is how "No tools match \"sum\". Try a broader
 		// query" was joined into a user's answer to "What is 2+2? One word."
 		"request_tools", "get_tool_list", SearchCapabilitiesName:
 		return OperationCapabilityInventory

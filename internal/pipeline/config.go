@@ -155,9 +155,7 @@ func (c Config) ResolveBudget() int {
 	if c.BudgetTokens[tier] > 0 {
 		return c.BudgetTokens[tier]
 	}
-	// Fallback defaults (match core/config_defaults.go).
-	defaults := [4]int{8000, 8000, 16000, 32000}
-	return defaults[tier]
+	return core.DefaultContextBudgetTiers()[tier]
 }
 
 // ResolveSecurityClaim resolves the session's security claim. EVERY return from the

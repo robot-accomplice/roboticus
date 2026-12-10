@@ -62,9 +62,6 @@ func isFutureScopedOutputContract(prompt string) bool {
 var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+(?:(?:short|brief|concise|quick|clear|simple)\s+)?sentence\b|\bin\s+one\s+sentence\b`)
 
 // Lifted verbatim from guards_quality_contract.go (deleted with the guards/verifier).
-var bareDigitsRe = regexp.MustCompile(`^\d+$`)
-
-// Lifted verbatim from guards_quality_contract.go (deleted with the guards/verifier).
 var includePhraseContractRe = regexp.MustCompile(`(?i)\b(?:include|includes|containing|contains)\s+the\s+phrase\s+(.+?)(?:[.!?]\s*)?$`)
 
 // Lifted verbatim from guards_quality_contract.go (deleted with the guards/verifier).

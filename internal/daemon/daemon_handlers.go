@@ -62,11 +62,6 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		return
 	}
 
-	// Mark a user turn in flight so background LLM memory maintenance defers instead of
-	// competing for the single local inference slot (see Daemon.inFlightTurns).
-	d.inFlightTurns.Add(1)
-	defer d.inFlightTurns.Add(-1)
-
 	// Send typing indicator on a loop until the pipeline completes.
 	// Telegram's typing action expires after 5s, so we repeat every 4s.
 	// Uses orDone pattern: the goroutine exits when typingDone closes.

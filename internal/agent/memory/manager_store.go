@@ -12,6 +12,7 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/redact"
+	"kopos/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )
@@ -284,10 +285,21 @@ func extractKnowledgeFacts(key, value string) []extractedFact {
 	}
 
 	subjectHint := strings.TrimSpace(key)
-	lower := strings.ToLower(text)
 	seen := make(map[string]struct{})
 	var facts []extractedFact
 
+	// A relation lives inside one sentence. Splitting the whole text at the first marker made the
+	// subject everything before it and the object everything after it: a 3,844-char reply became one
+	// 3,839-char "relation" that was then stored in the episode summary (RCA 2026-12-09).
+	for _, sentence := range textutil.Sentences(text) {
+		facts = appendSentenceFacts(facts, seen, subjectHint, sentence)
+	}
+	return facts
+}
+
+// appendSentenceFacts adds the relations of one sentence that pass the subject rules.
+func appendSentenceFacts(facts []extractedFact, seen map[string]struct{}, subjectHint, text string) []extractedFact {
+	lower := strings.ToLower(text)
 	for _, pattern := range graphRelationPatterns {
 		for _, marker := range pattern.markers {
 			idx := strings.Index(lower, marker)
@@ -327,7 +339,6 @@ func extractKnowledgeFacts(key, value string) []extractedFact {
 			})
 		}
 	}
-
 	return facts
 }
 

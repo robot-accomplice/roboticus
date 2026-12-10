@@ -93,7 +93,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	pc.session.SetPriorLiveWebTurn(priorLiveWeb)
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
 	percept := perception.BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
-	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl)
+	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl, p.settings.TurnEnvelopes)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
 	trace.AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
@@ -161,7 +161,9 @@ func (p *Pipeline) recordTaskSynthesisPlan(ctx context.Context, pc *pipelineCont
 		payload.Steps = steps
 	}
 
-	content := strings.TrimSpace(pc.content)
+	// The operator's own words: pc.content may carry the framework's follow-up expansion, and this
+	// entry is shown back to the model in Active Memory on later turns.
+	content := strings.TrimSpace(pc.operatorText())
 	if content == "" {
 		content = "task plan"
 	}

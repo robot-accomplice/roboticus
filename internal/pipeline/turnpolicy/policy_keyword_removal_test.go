@@ -1,6 +1,7 @@
 package turnpolicy
 
 import (
+	"kopos/internal/core"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
@@ -179,7 +180,7 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 		t.Fatalf("test premise broken: %q must be matched by the lexical floor", explicit)
 	}
 	unclassified := classify.TurnClassification{} // no embedder, or an embed failure
-	policy := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 1, unclassified)
+	policy := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 1, unclassified, core.TurnEnvelopesConfig{})
 	if policy.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("the floor must select the delegation surface without the head; got profile %q. An embedder outage would strip the orchestration tools from the explicit class", policy.ToolProfile)
 	}
@@ -189,11 +190,11 @@ func TestDelegationFloorAndHeadAreIndependent(t *testing.T) {
 		t.Fatalf("test premise broken: %q must be a lexical-floor miss", paraphrase)
 	}
 	quiet := classify.TurnClassification{Classified: true, DelegationMargin: classify.TurnDelegationThreshold - 0.01}
-	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 1, quiet); p.ToolProfile == ToolProfileFocusedDelegation {
+	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 1, quiet, core.TurnEnvelopesConfig{}); p.ToolProfile == ToolProfileFocusedDelegation {
 		t.Errorf("a floor miss below the cut must not reach the delegation surface: the profile is exclusive and would strip web, file and authoring tools")
 	}
 	firing := classify.TurnClassification{Classified: true, DelegationMargin: classify.TurnDelegationThreshold + 0.01}
-	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 1, firing); p.ToolProfile != ToolProfileFocusedDelegation {
+	if p := DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 1, firing, core.TurnEnvelopesConfig{}); p.ToolProfile != ToolProfileFocusedDelegation {
 		t.Errorf("a firing head must extend the surface to a floor miss; got profile %q", p.ToolProfile)
 	}
 }
@@ -237,22 +238,22 @@ func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
 	firing := classify.TurnClassification{Classified: true, MemoryActionMargin: classify.TurnMemoryActionThreshold + 0.01}
 
 	// 1. Floor alone.
-	p := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 2, unclassified)
+	p := DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 2, unclassified, core.TurnEnvelopesConfig{})
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("the floor must select the memory surface without the head; got profile %q. An embedder outage would otherwise strip the memory tools from the explicit class", p.ToolProfile)
 	}
 	// 3. The head never vetoes the floor.
-	p = DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 2, quiet)
+	p = DeriveTurnEnvelopePolicyClassified(explicit, synthesis, perception.BuildPerception(explicit, synthesis), 2, quiet, core.TurnEnvelopesConfig{})
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("a quiet head must not veto the floor; got profile %q", p.ToolProfile)
 	}
 
 	// 2. The head extends the floor, and only when it fires.
-	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, quiet)
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, quiet, core.TurnEnvelopesConfig{})
 	if p.ToolProfile == ToolProfileFocusedMemoryAction {
 		t.Errorf("a floor miss below the cut must not reach the memory surface: the profile admits no write tool")
 	}
-	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, firing)
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, firing, core.TurnEnvelopesConfig{})
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("a firing head must extend the surface to a floor miss; got profile %q", p.ToolProfile)
 	}
@@ -263,7 +264,7 @@ func TestMemoryActionFloorAndHeadAreIndependent(t *testing.T) {
 		InspectionMargin:   classify.TurnInspectionThreshold + 0.01,
 		MemoryActionMargin: classify.TurnMemoryActionThreshold + 0.01,
 	}
-	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, leansInspection)
+	p = DeriveTurnEnvelopePolicyClassified(paraphrase, synthesis, perception.BuildPerception(paraphrase, synthesis), 2, leansInspection, core.TurnEnvelopesConfig{})
 	if p.ToolProfile != ToolProfileFocusedMemoryAction {
 		t.Errorf("the memory head must pre-empt the inspection head on a personal-memory turn; got profile %q. This is the measured misroute: a focused-inspection envelope offers a filesystem surface to a turn that needs memory", p.ToolProfile)
 	}

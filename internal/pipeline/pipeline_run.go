@@ -56,6 +56,8 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// CRITICAL writer (never yields the serialized writer) — the user is waiting on
 	// it. Diagnostics writes inside the pipeline run on their own persistenceContext
 	// and stay tagged "diagnostics" (background), so they remain separable here.
+	turnsInFlight.Add(1)
+	defer turnsInFlight.Add(-1)
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
 	input = withPresetToolSurface(cfg, input)
 
@@ -312,14 +314,22 @@ func (p *Pipeline) acquireSessionSerializationLock(cfg Config, input Input) func
 	if key == "" {
 		return func() {}
 	}
-	return p.sessionLocks.Acquire(key)
+	start := time.Now()
+	release := p.sessionLocks.Acquire(key)
+	// Recorded on every turn, waited or not, so a skipped lock and an uncontended lock are told
+	// apart in the log: the missing lock on chat turns was invisible because nothing logged it.
+	log.Info().Str("lock_scope", strings.SplitN(key, ":", 2)[0]).Int64("waited_ms", time.Since(start).Milliseconds()).
+		Msg("session lock taken: turns of one session run one at a time")
+	return release
 }
 
 func pipelineSessionSerializationKey(cfg Config, input Input) string {
 	switch cfg.SessionResolution {
 	case SessionFromChannel:
-		if strings.TrimSpace(input.AgentID) == "" ||
-			strings.TrimSpace(input.Platform) == "" ||
+		// AgentID may be empty: the chat channels send none, and session resolution then finds
+		// the session by an empty agent_id. Requiring it here skipped the lock for every chat turn, so
+		// two messages 10 s apart ran two concurrent pipelines in one session.
+		if strings.TrimSpace(input.Platform) == "" ||
 			strings.TrimSpace(input.ChatID) == "" {
 			return ""
 		}

@@ -18,16 +18,20 @@ const (
 	visionPreprocessingPrompt       = "Describe the supplied image evidence factually. Base the answer only on visible image content. Do not infer identity, intent, or hidden context."
 	visionEvidenceInstructionPrefix = "Use this evidence as the visible content of the attached image when answering. Do not ask the user to upload the image again merely because the final route receives text-only evidence."
 	visionEvidenceMemoMaxEntries    = 256
+	// imageNotShownNote replaces an image on a route that cannot read images, so the model can tell
+	// the operator it did not see the image instead of the turn failing.
+	imageNotShownNote = "[An image was attached here. It was not shown to you: this model cannot read images.]"
 )
 
 func (s *Service) preprocessImagesForTextOnlyRoute(ctx context.Context, req *Request, client *Client, target providerModel) error {
 	if s == nil || req == nil || client == nil || client.provider == nil {
 		return nil
 	}
-	if req.NoEscalate || !client.provider.Behavior.RejectImageContent || !requestContainsImageContent(req) {
+	if req.NoEscalate || !client.rejectsImages() || !requestContainsImageContent(req) {
 		return nil
 	}
 	if !s.multimodal.VisionEnabled || !s.multimodal.AutoDescribeImages {
+		req.Messages = replaceImageContentWithNote(req.Messages)
 		return nil
 	}
 
@@ -69,7 +73,7 @@ func (s *Service) describeImagesForTextRoute(ctx context.Context, req *Request) 
 	if !ok || client == nil || client.provider == nil {
 		return "", "", core.NewError(core.ErrLLM, fmt.Sprintf("vision provider %q is not configured", visionProvider))
 	}
-	if client.provider.Behavior.RejectImageContent {
+	if client.rejectsImages() {
 		return "", "", core.NewError(core.ErrLLM, fmt.Sprintf("vision provider %q does not support image content", visionProvider))
 	}
 
@@ -197,6 +201,22 @@ func replaceImageContentWithVisionEvidence(messages []Message, description, visi
 			inserted = true
 		}
 		out[i].Content = strings.TrimSpace(content)
+		out[i].ContentParts = nil
+	}
+	return out
+}
+
+// replaceImageContentWithNote turns each message's image parts into imageNotShownNote and keeps
+// its text, for a route that cannot read images and has no vision route to describe them.
+func replaceImageContentWithNote(messages []Message) []Message {
+	out := make([]Message, len(messages))
+	for i, msg := range messages {
+		out[i] = msg
+		if !requestPartsContainImage(msg.ContentParts) {
+			continue
+		}
+		text := strings.TrimSpace(firstNonEmpty(msg.Content, ContentPartsTextProjection(msg.ContentParts)))
+		out[i].Content = strings.TrimSpace(text + "\n\n" + imageNotShownNote)
 		out[i].ContentParts = nil
 	}
 	return out

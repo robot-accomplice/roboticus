@@ -135,6 +135,9 @@ const (
 	// episodic entries before promotion to semantic.
 	// Rust: groups entries with similarity > 0.5 before merging into semantic.
 	PromotionGroupThreshold = 0.5
+
+	// minPromotionGroup is how many similar episodes a group needs before it is promoted.
+	minPromotionGroup = 3
 )
 
 // Phase 1: Index backfill — scan episodic and semantic entries missing from memory_index.

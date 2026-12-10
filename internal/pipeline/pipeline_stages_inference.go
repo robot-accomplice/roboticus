@@ -77,11 +77,9 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	result = p.stripLeakedScaffolds(ctx, session, result, dr)
 
-	recovered, ok := p.recoverEmptyFinalResponse(ctx, session, result, dr)
-	if !ok {
+	if !p.rejectEmptyFinalResponse(ctx, result, dr) {
 		return nil, core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content")
 	}
-	result = recovered
 
 	return p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, responseRejected, tr, dr)
 }
@@ -183,12 +181,10 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		ReactTurns: turns,
 		TokensIn:   tokensIn,
 		TokensOut:  tokensOut,
-		// A turn the FRAMEWORK answered is framework-authored whichever layer wrote the text: the
-		// guard-exhaustion path already reported it, and the loop's honest-limitation fallbacks
-		// finalize NORMALLY, so they arrived here looking exactly like a model answer. Both now
-		// carry the same two markers, so no consumer has to know which layer spoke.
-		ResponseRejected: responseRejected || session.AnswerFrameworkAuthored(),
-		ContentOrigin:    contentOriginFor(responseRejected || session.AnswerFrameworkAuthored()),
+		// Only a rejected response is not the model's: the framework no longer writes replies (2026-12-08),
+		// so the framework-authored session mark is gone.
+		ResponseRejected: responseRejected,
+		ContentOrigin:    contentOriginFor(responseRejected),
 		inferenceParams:  params,
 	}, nil
 }

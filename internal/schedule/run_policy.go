@@ -11,6 +11,11 @@ import (
 // records the run as quiet and treats it as a success.
 var ErrQuietRun = errors.New("schedule: quiet run, nothing to report")
 
+// ErrJobStopped is returned by an executor when the job was disabled or deleted while it ran, so
+// its result was not delivered. The worker records the run as stopped. It is not a failure: a
+// retry would run the job the user has just stopped.
+var ErrJobStopped = errors.New("schedule: job disabled or deleted during the run; result not delivered")
+
 // QuietReply is the exact reply a silent run's agent gives when nothing needs attention.
 const QuietReply = "QUIET_RUN"
 

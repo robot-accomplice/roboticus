@@ -500,7 +500,6 @@ test-only internal/mailsim/mailbox.go Mailbox.MarkSeen
 test-only internal/mailsim/mailbox.go Mailbox.Reset
 test-only internal/mailsim/mailbox.go Mailbox.Search
 test-only internal/mailsim/mailbox.go Mailbox.Sent
-test-only internal/mcp/filter.go FilterByAllowlist
 test-only internal/mcp/migration.go MigrateLegacyClients
 test-only internal/mcp/resource.go MCPResourceRegistry.Get
 test-only internal/mcp/resource.go MCPResourceRegistry.List

@@ -338,6 +338,12 @@ func (s *Service) SMTPDomain() string {
 }
 
 func (s *Service) isSenderAllowed(sender string) bool {
+	// The agent's own mail is never inbound, whatever the allowlist says. A reply to itself came
+	// back as a new message and the agent answered it again, every few minutes (2026-12-05).
+	if own := normalizedEmailAddress(s.cfg.FromAddress); own != "" && normalizedEmailAddress(sender) == own {
+		log.Warn().Msg("mail: dropped a message from the agent's own address; an agent never answers its own mail")
+		return false
+	}
 	if len(s.cfg.AllowedSenders) == 0 {
 		return !s.cfg.DenyOnEmpty
 	}

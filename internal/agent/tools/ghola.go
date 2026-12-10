@@ -34,7 +34,7 @@ func NewGholaTool(exe string) *GholaTool {
 func (t *GholaTool) Name() string { return "ghola" }
 
 func (t *GholaTool) Description() string {
-	return "Fetch a URL with the external ghola CLI (-X, -H, -d). " +
+	return "Fetch a URL with the external ghola CLI (method, headers, body). " +
 		"Redirect following, timeouts, and browser-like profiles are chosen from the request shape (plain GET vs POST/API), not separate fields. Public http(s) only."
 }
 
@@ -110,35 +110,46 @@ func gholaDeriveClientOpts(method, body string) (impersonate string, includeResp
 	return "", false
 }
 
-// gholaArgv builds argv for ghola: options first, URL last (see `ghola --help`).
-func gholaArgv(method string, headers map[string]string, body string, pageURL string, timeoutMs int, impersonate string, includeRespHeaders bool) []string {
-	var argv []string
-	argv = append(argv, "-L")
-	if timeoutMs > 0 {
-		argv = append(argv, "--timeout", strconv.Itoa(timeoutMs))
+// gholaArgv builds argv for ghola 1.0.0 or later: options first, URL last (see `ghola --help`).
+// ghola 1.0.0 reads an option value only in --name=value form, and --timeout is in seconds. The
+// body is not in argv: --data=@- reads it from stdin, so its bytes go out as given. --data=@path
+// would upload a local file, and a body is model-written.
+func gholaArgv(method string, headers map[string]string, hasBody bool, pageURL string, timeoutSec int, impersonate string, includeRespHeaders bool) []string {
+	argv := []string{"--follow"}
+	if timeoutSec > 0 {
+		argv = append(argv, "--timeout="+strconv.Itoa(timeoutSec)+"s")
 	}
 	if imp := strings.TrimSpace(impersonate); imp != "" {
-		argv = append(argv, "--impersonate", imp)
+		argv = append(argv, "--impersonate="+imp)
 	}
 	if includeRespHeaders {
-		argv = append(argv, "-i")
+		argv = append(argv, "--show-headers")
 	}
 	m := strings.TrimSpace(strings.ToUpper(method))
 	if m != "" && m != "GET" {
-		argv = append(argv, "-X", m)
+		argv = append(argv, "--method="+m)
 	}
 	for k, v := range headers {
 		k = strings.TrimSpace(k)
 		if k == "" {
 			continue
 		}
-		argv = append(argv, "-H", fmt.Sprintf("%s: %s", k, strings.TrimSpace(v)))
+		argv = append(argv, fmt.Sprintf("--header=%s: %s", k, strings.TrimSpace(v)))
 	}
-	if strings.TrimSpace(body) != "" {
-		argv = append(argv, "-d", body)
+	if hasBody {
+		argv = append(argv, "--data=@-")
 	}
-	argv = append(argv, pageURL)
-	return argv
+	return append(argv, pageURL)
+}
+
+// gholaCommand is the ghola process for one request, with the body on stdin.
+func gholaCommand(ctx context.Context, bin, method string, headers map[string]string, body, pageURL string, timeoutSec int, impersonate string, includeRespHeaders bool) *exec.Cmd {
+	hasBody := strings.TrimSpace(body) != ""
+	cmd := exec.CommandContext(ctx, bin, gholaArgv(method, headers, hasBody, pageURL, timeoutSec, impersonate, includeRespHeaders)...)
+	if hasBody {
+		cmd.Stdin = strings.NewReader(body)
+	}
+	return cmd
 }
 
 func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
@@ -178,12 +189,9 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 		return nil, fmt.Errorf("ghola executable: %w", err)
 	}
 
-	timeoutMs := timeout * 1000
 	impersonate, includeHdr := gholaDeriveClientOpts(p.Method, p.Body)
 
-	argv := gholaArgv(p.Method, p.Headers, p.Body, pageURL.String(), timeoutMs, impersonate, includeHdr)
-
-	cmd := exec.CommandContext(execCtx, bin, argv...)
+	cmd := gholaCommand(execCtx, bin, p.Method, p.Headers, p.Body, pageURL.String(), timeout, impersonate, includeHdr)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -192,7 +200,7 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 	// running. proc.RunInTurn is the same one call the shared process runner makes, so this path
 	// does not get its own rule.
 	runErr := proc.RunInTurn(execCtx, cmd)
-	// ghola is invoked with -i (include response headers) for GET/HEAD, so its
+	// ghola is invoked with --show-headers for GET/HEAD, so its
 	// stdout carries the raw HTTP header block. Strip it here — the single
 	// web-read sanitizer invariant — so transport headers never reach the model
 	// and get templated into a cited answer (ADV-WEB-TRANSPORT-LEAK).
@@ -213,5 +221,12 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 	if len(out) > gholaMaxStdoutBytes {
 		out = out[:gholaMaxStdoutBytes] + "\n...[truncated]"
 	}
-	return &Result{Output: out, Source: "builtin", Outcome: OutcomeForExecError(ctx, execCtx, runErr)}, nil
+	outcome := OutcomeForExecError(ctx, execCtx, runErr)
+	// ghola exits with curl's codes, and every non-zero code is a failed transfer. Unlike a shell
+	// command (grep exits 1 on no match), its output is then no page. Recorded as success, ghola's
+	// usage text became a turn's reply (turn 58dbe809, 2026-12-05).
+	if runErr != nil && outcome == OutcomeUnknown {
+		outcome = OutcomeFailed
+	}
+	return &Result{Output: out, Source: "builtin", Outcome: outcome}, nil
 }

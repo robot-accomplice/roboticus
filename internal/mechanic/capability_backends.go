@@ -61,6 +61,15 @@ func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *
 			Remediation: speechBackendRemediation(p),
 		})
 	}
+	// A cloud backend's reachability is not asked here, but whether its key is in the keystore is
+	// a local fact. A keyless OpenAI backend failed every voice note with 401 and nothing warned.
+	for _, p := range voice.CloudKeyProblems(voice.ConfigFromCore(*d.cfg)) {
+		report.Proposed = append(report.Proposed, Action{
+			Summary: fmt.Sprintf("voice is enabled with the cloud backend %q for %s, which cannot authenticate: %s",
+				p.Backend, p.Role, p.Detail),
+			Remediation: fmt.Sprintf("store the key with `kopos keystore set openai_api_key`, or set %s to a local backend.", p.ConfigKey),
+		})
+	}
 }
 
 // speechBackendRemediation is the fix instruction for one unrunnable speech backend.

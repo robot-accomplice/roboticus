@@ -97,6 +97,7 @@ func TestConsolidation_MarkedGroupIsHeldThenApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	pipe := NewConsolidationPipeline()
+	pipe.Distiller = &mockDistiller{} // promotion needs a distilled fact
 	pipe.episodicPromotion(ctx, store)
 
 	if n := countRows(t, store, `SELECT COUNT(*) FROM semantic_memory`); n != 0 {
@@ -106,7 +107,7 @@ func TestConsolidation_MarkedGroupIsHeldThenApproved(t *testing.T) {
 	if len(held) != 1 || held[0].UntrustedSource != "read_inbox" {
 		t.Fatalf("held promotions = %+v, want one from read_inbox", held)
 	}
-	if n := countRows(t, store, `SELECT COUNT(*) FROM episodic_memory WHERE memory_state = 'promoted' AND state_reason = 'held for review'`); n != 3 {
+	if n := countRows(t, store, `SELECT COUNT(*) FROM episodic_memory WHERE memory_state = 'promoted' AND state_reason = ?`, promotionReasonHeld); n != 3 {
 		t.Fatalf("members marked held = %d, want 3", n)
 	}
 	pipe.episodicPromotion(ctx, store)

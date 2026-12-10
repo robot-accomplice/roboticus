@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -28,15 +29,18 @@ type Connection struct {
 	ServerVersion string
 	// ParallelToolCalls mirrors the server config; bridges read it to opt in to concurrent calls.
 	ParallelToolCalls bool
-	transport         Transport
-	recvCtx           context.Context
-	recvCancel        context.CancelFunc
-	receiverOnce      sync.Once
-	closeOnce         sync.Once
-	pendingMu         sync.Mutex
-	pending           map[int64]chan callResult
-	recvErrMu         sync.RWMutex
-	recvErr           error
+	// allowlist is the server's tool_allowlist. When set, Tools holds only these tools and
+	// CallTool refuses any other name. Empty means every tool the server lists.
+	allowlist    []string
+	transport    Transport
+	recvCtx      context.Context
+	recvCancel   context.CancelFunc
+	receiverOnce sync.Once
+	closeOnce    sync.Once
+	pendingMu    sync.Mutex
+	pending      map[int64]chan callResult
+	recvErrMu    sync.RWMutex
+	recvErr      error
 }
 
 type callResult struct {
@@ -303,7 +307,18 @@ func (c *Connection) listTools(ctx context.Context) error {
 			InputSchema: t.InputSchema,
 		}
 	}
+	c.Tools = FilterByAllowlist(c.Tools, c.allowlist)
 	return nil
+}
+
+// applyAllowlist limits the connection to the server's tool_allowlist. It filters the tools
+// already listed, and every later refresh and call honours it. It returns how many listed
+// tools it hid.
+func (c *Connection) applyAllowlist(allowlist []string) int {
+	c.allowlist = append([]string(nil), allowlist...)
+	listed := len(c.Tools)
+	c.Tools = FilterByAllowlist(c.Tools, c.allowlist)
+	return listed - len(c.Tools)
 }
 
 // RefreshTools re-discovers tools from the connected MCP server.
@@ -313,6 +328,9 @@ func (c *Connection) RefreshTools(ctx context.Context) error {
 
 // CallTool invokes a tool on the connected MCP server.
 func (c *Connection) CallTool(ctx context.Context, name string, input json.RawMessage) (*ToolCallResult, error) {
+	if len(c.allowlist) > 0 && !slices.Contains(c.allowlist, name) {
+		return nil, fmt.Errorf("mcp: tool %q is not in the tool_allowlist of server %q", name, c.Name)
+	}
 	result, err := c.call(ctx, "tools/call", map[string]any{
 		"name":      name,
 		"arguments": input,

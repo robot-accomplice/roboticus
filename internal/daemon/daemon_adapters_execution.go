@@ -114,43 +114,21 @@ func plannedModel(ctx context.Context, svc *llm.Service, tools []llm.ToolDef) st
 	return svc.Primary()
 }
 
-// Window-source labels. The rule and the labels live in package llm, because the dispatch guard
-// that refuses an oversized request must resolve the SAME window the budgeter assembled against.
-const (
-	windowSourceSidecar = llm.WindowSourceSidecar
-	windowSourceTable   = llm.WindowSourceTable
-	windowSourceUnknown = llm.WindowSourceUnknown
-)
-
 // applyContextWindow resolves this turn's context window and records it, with its source, on the
 // builder. ONE site, consumed by both adapters: the two call sites held identical code, and a
 // window rule that is written twice is a window rule that will be corrected once.
 func applyContextWindow(ctx context.Context, svc *llm.Service, cb *agent.ContextBuilder, bundledCtxSize int) {
 	primary := plannedModel(ctx, svc, cb.Tools())
-	cb.SetModelContextWindow(effectiveContextWindow(primary, bundledCtxSize, svc.RouteServedByLocalChatHost(primary)))
+	// The Service resolves the window (sidecar, a local server's own report, then the name table), so
+	// the budget and the dispatch guard read one answer.
+	cb.SetModelContextWindow(svc.ContextWindowForRoute(primary))
 	cb.SetContextWindowProvenance(primary, bundledCtxSize)
-}
-
-// effectiveContextWindow resolves the context window fed to the budgeter, and names where the
-// number came from.
-//
-// servedLocally must be decided from the ROUTE'S ENDPOINT (llm.Service.RouteServedByLocalChatHost)
-// and never from the provider's name. The sidecar's real --ctx-size wins over the static table,
-// because the table is a guess and the sidecar is the server that will 400 on overflow.
-func effectiveContextWindow(primary string, bundledCtxSize int, servedLocally bool) (int, string) {
-	return clampContextWindow(llm.ContextWindowForModel(primary), bundledCtxSize, servedLocally)
-}
-
-// clampContextWindow is the pure window-selection rule (see effectiveContextWindow). The rule
-// itself is llm.ClampContextWindow; this name is kept so the daemon tests read against the
-// budgeter they cover.
-func clampContextWindow(staticWindow, bundledCtxSize int, servedLocally bool) (int, string) {
-	return llm.ClampContextWindow(staticWindow, bundledCtxSize, servedLocally)
 }
 
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
 	promptCfg := a.promptConfig
 	promptCfg.Skills = skillNamesForPrompt(sess, a.skillNames)
+	promptCfg.ImageSupport = string(a.llmSvc.ImageSupport(ctx, a.llmSvc.Primary()))
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 

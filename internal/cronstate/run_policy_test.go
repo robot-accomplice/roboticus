@@ -71,3 +71,37 @@ func TestReadRuns_ShowsRunPolicyReason(t *testing.T) {
 		t.Fatalf("run history does not show the policy reason: %+v", runs)
 	}
 }
+
+// A job moved from every 10 minutes to hourly must not fire once more at the old 10-minute slot.
+// The worker trusts a stored next_run_at before it reads the expression, so a schedule change must
+// clear it; a change that leaves the schedule alone must keep it.
+func TestUpdateJobRecord_ScheduleChangeClearsNextRun(t *testing.T) {
+	store := newValidationStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, payload_json, enabled, next_run_at)
+		 VALUES ('j1', 'watch', 'agent1', 'cron', '*/10 * * * *', '{}', 1, 1765000000000)`); err != nil {
+		t.Fatal(err)
+	}
+	nextRun := func() *int64 {
+		var v *int64
+		if err := store.QueryRowContext(ctx, `SELECT next_run_at FROM cron_jobs WHERE id = 'j1'`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	silent := true
+	if err := UpdateJobRecord(ctx, store, "j1", JobUpdate{Silent: &silent}); err != nil {
+		t.Fatal(err)
+	}
+	if nextRun() == nil {
+		t.Fatal("a change that keeps the schedule must keep next_run_at")
+	}
+	hourly := "0 * * * *"
+	if err := UpdateJobRecord(ctx, store, "j1", JobUpdate{ScheduleExpr: &hourly}); err != nil {
+		t.Fatal(err)
+	}
+	if v := nextRun(); v != nil {
+		t.Fatalf("a schedule change must clear next_run_at, got %d", *v)
+	}
+}

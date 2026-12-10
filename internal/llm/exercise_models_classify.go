@@ -175,7 +175,8 @@ func ProviderContractErrorSignature(errorText string) bool {
 		strings.Contains(msg, "context length") ||
 		strings.Contains(msg, "context window") ||
 		strings.Contains(msg, "too many tokens") ||
-		strings.Contains(msg, "maximum context") {
+		strings.Contains(msg, "maximum context") ||
+		imageInputRejected(msg) {
 		return true
 	}
 	return strings.Contains(msg, "oneof") ||
@@ -321,4 +322,10 @@ func appendPhaseLatencies(target map[string][]int64, timings *ExercisePhaseTimin
 	if timings.TotalMs > 0 {
 		target["TOTAL_PIPELINE"] = append(target["TOTAL_PIPELINE"], timings.TotalMs)
 	}
+}
+
+// imageInputRejected reports a provider refusing an image part it cannot read. llama-server
+// without --mmproj answers this with a 500, so the status code alone does not show it.
+func imageInputRejected(errorText string) bool {
+	return strings.Contains(strings.ToLower(errorText), "image input is not supported")
 }

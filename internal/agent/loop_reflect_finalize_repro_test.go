@@ -58,39 +58,3 @@ func TestLoop_ReflectSynthesisIsReturnedNotStaleFragment(t *testing.T) {
 		t.Fatalf("loop did not return the reflect synthesis: %q", result)
 	}
 }
-
-// TestLoop_SynthesizeFromToolResults_RejectsRawBrowserNoise is the deterministic
-// repro for the instrumented geopolitical_sitrep failure (run 7, 2026-06-17):
-// the model returned empty at reflect, and the empty-response fallback dumped raw
-// Playwright/browser tool output (`### Ran Playwright code … [ref=e2]`,
-// `Waited for 3`) verbatim as the turn's answer. The fallback must skip machine
-// noise and report the limitation honestly instead.
-func TestLoop_SynthesizeFromToolResults_RejectsRawBrowserNoise(t *testing.T) {
-	loop := NewLoop(LoopConfig{MaxTurns: 5, IdleThreshold: 3, LoopWindow: 3}, LoopDeps{
-		Context: NewContextBuilder(DefaultContextConfig()),
-	})
-	session := NewSession("sess-geo-noise", "agent-1", "TestBot")
-	session.AddUserMessage("What's the geopolitical situation?")
-	// Raw Playwright/browser tool outputs: machine noise, not synthesizable prose.
-	session.AddToolResult("c1", "mcp__playwright__browser_navigate",
-		"### Ran Playwright code\n```js\nawait page.goto('https://www.reuters.com/world/');\n```", false)
-	session.AddToolResult("c2", "mcp__playwright__browser_snapshot",
-		"### Page\n- Page URL: https://www.reuters.com/world/\n### Snapshot\n```yaml\n- generic [ref=e2]:\n  - link \"Skip\"\n```", false)
-	session.AddToolResult("c3", "mcp__playwright__browser_wait_for", "Waited for 3", false)
-
-	// finalizeContent is the single terminal selector; it must reject the raw
-	// machine noise and report the limitation honestly. (synthesizeFromToolResults
-	// itself returns "" for all-noise evidence — the no-fabrication contract.)
-	out := loop.finalizeContent(context.Background(), session)
-	for _, leak := range []string{"[ref=e", "Ran Playwright", "Waited for", "page.goto"} {
-		if strings.Contains(out, leak) {
-			t.Fatalf("finalize shipped raw browser/playwright noise (%q): %q", leak, out)
-		}
-	}
-	if !strings.Contains(strings.ToLower(out), "grounded answer") {
-		t.Fatalf("expected honest-limitation fallback, got %q", out)
-	}
-	if synth := loop.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" {
-		t.Fatalf("synthesizeFromToolResults must not fabricate from all-noise evidence, got %q", synth)
-	}
-}

@@ -1,6 +1,7 @@
 package turnpolicy
 
 import (
+	"kopos/internal/core"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
@@ -62,6 +63,18 @@ type TurnEnvelopePolicy struct {
 	// envelope's deliberate confinement of authority-mutating tools (the model never
 	// reached for those), so authority-write tools are excluded from a widened surface.
 	WidenedSurface bool
+
+	// sizes are the envelope sizes the policy was derived with; Expanded sizes the widened envelope
+	// from them. Nil (a policy built by hand) means the defaults.
+	sizes *core.TurnEnvelopesConfig
+}
+
+// envelopes returns the sizes the policy was derived with, or the defaults.
+func (p TurnEnvelopePolicy) envelopes() core.TurnEnvelopesConfig {
+	if p.sizes != nil {
+		return *p.sizes
+	}
+	return core.DefaultTurnEnvelopes
 }
 
 func DeriveTurnEnvelopePolicy(content string, synthesis tasksynth.TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
@@ -69,7 +82,7 @@ func DeriveTurnEnvelopePolicy(content string, synthesis tasksynth.TaskSynthesis,
 }
 
 func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
-	return DeriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, classify.TurnClassification{})
+	return DeriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
 }
 
 // synthesisRequestsDelegation reports whether the PLANNER (not a keyword heuristic) decided
@@ -87,8 +100,12 @@ func synthesisRequestsDelegation(synthesis tasksynth.TaskSynthesis) bool {
 // scheduling-vs-web tie that the web-read case otherwise takes by case order —
 // unless the turn carries an explicit URL, which is unambiguously web. A zero
 // classification degrades to the lexical-only behavior.
-func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
-	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, cl)
+// It takes the operator's envelope sizes ([turn_envelopes]). Unset sizes are the defaults. The
+// decision table picks the kind of envelope; the sizes decide how large it is.
+func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification, sizes core.TurnEnvelopesConfig) TurnEnvelopePolicy {
+	s := sizes.Resolved()
+	policy := deriveTurnEnvelopePolicyClassified(content, synthesis, percept, sessionTurns, cl, s)
+	policy.sizes = &s
 	// Set at the single exit, not in the branches: the decision table below has seven
 	// return points plus focusedTurnPolicy, and a send imperative can land in any of
 	// them (the recorded sends classified as intent "task", which carries no profile
@@ -102,9 +119,9 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	return policy
 }
 
-func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification) TurnEnvelopePolicy {
+func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.TaskSynthesis, percept perception.PerceptionArtifact, sessionTurns int, cl classify.TurnClassification, s core.TurnEnvelopesConfig) TurnEnvelopePolicy {
 	sig := deriveTurnPolicySignals(content, percept, cl)
-	if policy, ok := focusedTurnPolicy(sig, synthesis, content); ok {
+	if policy, ok := focusedTurnPolicy(sig, synthesis, content, s); ok {
 		return policy
 	}
 	words := sig.words
@@ -113,16 +130,16 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	switch {
 	case synthesis.Complexity == "complex" || synthesis.Intent == "code":
 		return TurnEnvelopePolicy{
-			Weight:              TurnWeightHeavy,
-			ContextBudget:       DefaultTokenBudget,
+			Weight:        TurnWeightHeavy,
+			ContextBudget: s.Heavy.ContextBudget, MaxTools: s.Heavy.MaxTools,
 			AllowRetrieval:      true,
 			AllowRetryExpansion: false,
 			Reason:              "complex or action-oriented turn requires the full adaptive envelope",
 		}
 	case synthesis.Intent == "task":
 		return TurnEnvelopePolicy{
-			Weight:              TurnWeightHeavy,
-			ContextBudget:       DefaultTokenBudget,
+			Weight:        TurnWeightHeavy,
+			ContextBudget: s.Heavy.ContextBudget, MaxTools: s.Heavy.MaxTools,
 			AllowRetrieval:      true,
 			AllowRetryExpansion: false,
 			Reason:              "multi-step task requires the full adaptive envelope",
@@ -140,10 +157,9 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 		// by the earlier cases, so this only rescues the otherwise-lightweight
 		// inspection turns; focused_inspection pins read_file/list_directory/glob_files.
 		return TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.Inspection.ContextBudget, MaxTools: s.Inspection.MaxTools,
 			AllowRetrieval:      synthesis.RetrievalNeeded,
-			MaxTools:            6,
 			AllowRetryExpansion: true,
 			ToolProfile:         ToolProfileFocusedInspection,
 			Reason:              "filesystem-inspection turn retains inspection tools even when phrased as a short conversational continuation",
@@ -151,11 +167,10 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	case synthesis.Intent == "question" &&
 		turntext.LooksLikeDerivableDirectFactQuestion(content):
 		return TurnEnvelopePolicy{
-			Weight:                 TurnWeightLight,
-			ContextBudget:          1536,
+			Weight:        TurnWeightLight,
+			ContextBudget: s.Conversational.ContextBudget, MaxTools: s.Conversational.MaxTools,
 			AllowRetrieval:         false,
 			LightweightToolSurface: true,
-			MaxTools:               lightweightRankedMaxTools,
 			AllowRetryExpansion:    true,
 			Reason:                 "derivable direct-fact questions should stay on a minimal no-retrieval envelope",
 		}
@@ -163,22 +178,21 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 		(synthesis.Intent == "conversational" || synthesis.Intent == "general") &&
 		words <= 24:
 		return TurnEnvelopePolicy{
-			Weight:                 TurnWeightLight,
-			ContextBudget:          1536,
+			Weight:        TurnWeightLight,
+			ContextBudget: s.Conversational.ContextBudget, MaxTools: s.Conversational.MaxTools,
 			AllowRetrieval:         false,
 			LightweightToolSurface: true,
-			MaxTools:               lightweightRankedMaxTools,
 			AllowRetryExpansion:    true,
 			Reason:                 "simple conversational turn should start with a minimal envelope",
 		}
 	default:
-		budget := DefaultTokenBudget
-		if sessionTurns <= 3 {
-			budget = 4096
+		env := s.Standard
+		if sessionTurns <= s.EarlySessionTurns {
+			env = s.StandardEarly
 		}
 		return TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       budget,
+			Weight:        TurnWeightStandard,
+			ContextBudget: env.ContextBudget, MaxTools: env.MaxTools,
 			AllowRetrieval:      synthesis.RetrievalNeeded,
 			AllowRetryExpansion: true,
 			Reason:              "default adaptive envelope for normal turns",
@@ -190,8 +204,8 @@ func (p TurnEnvelopePolicy) Expanded() TurnEnvelopePolicy {
 	// Light per-turn budget surface: widen to the standard full surface.
 	if p.Weight == TurnWeightLight {
 		return TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       4096,
+			Weight:        TurnWeightStandard,
+			ContextBudget: p.envelopes().Widened.ContextBudget, MaxTools: p.envelopes().Widened.MaxTools,
 			AllowRetrieval:      true,
 			AllowRetryExpansion: false,
 			Reason:              "light envelope widened after the first pass proved insufficient",
@@ -241,7 +255,7 @@ func ShouldKeepSocialTurnAmbientContextMinimal(policy TurnEnvelopePolicy, synthe
 // direct-execution cases). matched=false means none applied and the caller
 // falls through to the adaptive weight tiers. Extracted verbatim from
 // DeriveTurnEnvelopePolicyClassified (~120-line function cap).
-func focusedTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
+func focusedTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis, content string, s core.TurnEnvelopesConfig) (TurnEnvelopePolicy, bool) {
 	lower := sig.lower
 	requiresWebRead := sig.requiresWebRead
 	requiresWebSourceAuthoring := sig.requiresWebSourceAuthoring
@@ -251,11 +265,10 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis,
 	switch {
 	case turntext.IsContextSettingOnlyTurn(lower):
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:                 TurnWeightLight,
-			ContextBudget:          1536,
+			Weight:        TurnWeightLight,
+			ContextBudget: s.ContextSetting.ContextBudget, MaxTools: s.ContextSetting.MaxTools,
 			AllowRetrieval:         false,
 			LightweightToolSurface: true,
-			MaxTools:               0,
 			AllowRetryExpansion:    true,
 			Reason:                 "context-setting alias definition should not expose mutating action tools",
 		})
@@ -267,10 +280,9 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis,
 		// The keyword signal keeps the tools on the surface for subagent-related
 		// turns; the planner semantic decision is what REQUIRES delegation evidence.
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.Delegation.ContextBudget, MaxTools: s.Delegation.MaxTools,
 			AllowRetrieval:      synthesis.RetrievalNeeded,
-			MaxTools:            8,
 			AllowRetryExpansion: true,
 			// RequireDelegation keys on the planner semantic decision, not a phrase
 			// match: a capability question about subagents shares this profile (tools
@@ -282,10 +294,9 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis,
 		})
 	case requiresWebSourceAuthoring:
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:               TurnWeightStandard,
-			ContextBudget:        2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.AnalysisAuthoring.ContextBudget, MaxTools: s.AnalysisAuthoring.MaxTools,
 			AllowRetrieval:       synthesis.RetrievalNeeded,
-			MaxTools:             8,
 			AllowRetryExpansion:  true,
 			RequireArtifactWrite: true,
 			ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
@@ -293,26 +304,24 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis,
 		})
 	case requiresWebRead:
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.WebRead.ContextBudget, MaxTools: s.WebRead.MaxTools,
 			AllowRetrieval:      false,
-			MaxTools:            6,
 			AllowRetryExpansion: true,
 			ToolProfile:         ToolProfileFocusedWebRead,
 			Reason:              "public web/browser request should use a focused web-read tool envelope",
 		})
 	case requiresMemoryBackedAction:
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.MemoryAction.ContextBudget, MaxTools: s.MemoryAction.MaxTools,
 			AllowRetrieval:      true,
-			MaxTools:            8,
 			AllowRetryExpansion: true,
 			ToolProfile:         ToolProfileFocusedMemoryAction,
 			Reason:              "memory-backed proactive action should use focused memory and runtime evidence",
 		})
 	}
-	if policy, ok := focusedExecutionTurnPolicy(sig, synthesis, content); ok {
+	if policy, ok := focusedExecutionTurnPolicy(sig, synthesis, content, s); ok {
 		return policy, true
 	}
 	return TurnEnvelopePolicy{}, false
@@ -323,7 +332,7 @@ func policyTrue(p TurnEnvelopePolicy) (TurnEnvelopePolicy, bool) { return p, tru
 // focusedExecutionTurnPolicy resolves the source-code, scheduling, and
 // authoring-execution focused routes. matched=false falls through to the
 // adaptive tiers. Extracted verbatim from focusedTurnPolicy (~120-line cap).
-func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis, content string) (TurnEnvelopePolicy, bool) {
+func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskSynthesis, content string, s core.TurnEnvelopesConfig) (TurnEnvelopePolicy, bool) {
 	requiresArtifactWrite := sig.requiresArtifactWrite
 	requiresInspection := sig.requiresInspection
 	requiresAnalysisAuthoring := sig.requiresAnalysisAuthoring
@@ -333,20 +342,18 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskS
 		synthesis.PlannedAction == "execute_directly" &&
 		turntext.LooksLikeSourceBackedCodeTask(content):
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       3072,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.SourceCode.ContextBudget, MaxTools: s.SourceCode.MaxTools,
 			AllowRetrieval:      synthesis.RetrievalNeeded,
-			MaxTools:            8,
 			AllowRetryExpansion: true,
 			ToolProfile:         ToolProfileFocusedSourceCode,
 			Reason:              "source-backed code surgery should stay on a repo-grounded focused execution envelope",
 		})
 	case synthesis.PlannedAction == "execute_directly" && requiresScheduling:
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:              TurnWeightStandard,
-			ContextBudget:       2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.Scheduling.ContextBudget, MaxTools: s.Scheduling.MaxTools,
 			AllowRetrieval:      false,
-			MaxTools:            4,
 			AllowRetryExpansion: true,
 			ToolProfile:         ToolProfileFocusedScheduling,
 			Reason:              "direct scheduling should stay on a focused scheduling envelope",
@@ -357,10 +364,9 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskS
 		// intent. Previously only the synthesis.Intent=="task" branch below set this;
 		// a turn classified general/conversational lost the contract.
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:               TurnWeightStandard,
-			ContextBudget:        2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.AnalysisAuthoring.ContextBudget, MaxTools: s.AnalysisAuthoring.MaxTools,
 			AllowRetrieval:       synthesis.RetrievalNeeded,
-			MaxTools:             8,
 			AllowRetryExpansion:  true,
 			RequireArtifactWrite: true,
 			ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
@@ -378,10 +384,9 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskS
 		// precedence; this only rescues plain artifact-write turns the task branch
 		// missed because of their classified intent.
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:               TurnWeightStandard,
-			ContextBudget:        2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: s.ArtifactWrite.ContextBudget, MaxTools: s.ArtifactWrite.MaxTools,
 			AllowRetrieval:       synthesis.RetrievalNeeded,
-			MaxTools:             6,
 			AllowRetryExpansion:  true,
 			RequireArtifactWrite: true,
 			ToolProfile:          toolProfileForTurn(true),
@@ -391,18 +396,17 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskS
 		synthesis.PlannedAction == "execute_directly" &&
 		(synthesis.Complexity == "simple" || requiresArtifactWrite || requiresInspection || requiresAnalysisAuthoring):
 		profile := toolProfileForTurn(requiresArtifactWrite)
-		maxTools := 6
+		env := s.DirectExecution
 		if requiresAnalysisAuthoring {
 			profile = ToolProfileFocusedAnalysisAuthoring
-			maxTools = 8
+			env = s.AnalysisAuthoring
 		} else if !requiresArtifactWrite && requiresInspection {
 			profile = ToolProfileFocusedInspection
 		}
 		return policyTrue(TurnEnvelopePolicy{
-			Weight:               TurnWeightStandard,
-			ContextBudget:        2048,
+			Weight:        TurnWeightStandard,
+			ContextBudget: env.ContextBudget, MaxTools: env.MaxTools,
 			AllowRetrieval:       synthesis.RetrievalNeeded,
-			MaxTools:             maxTools,
 			AllowRetryExpansion:  true,
 			RequireArtifactWrite: requiresArtifactWrite,
 			ToolProfile:          profile,
@@ -414,9 +418,3 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskS
 
 // DefaultTokenBudget is the target context window size in tokens for compaction.
 const DefaultTokenBudget = 8192
-
-// lightweightRankedMaxTools caps the tool surface of a light turn. A light turn
-// gets fewer tools, but the embedder still ranks which tools those are: the
-// turn's word count must never decide which capabilities the model can see
-// (loyd 2026-11-18: a short "message Zack" turn got no Slack send tool).
-const lightweightRankedMaxTools = 6

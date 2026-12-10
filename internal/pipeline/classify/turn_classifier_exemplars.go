@@ -31,6 +31,8 @@ var requiresToolExemplars = []string{
 	"check the latest news about that company",
 	"read the config file and tell me the timeout",
 	"how many cron jobs are enabled?",
+	// Time words about outside state: kept apart from the clock exemplars in selfContainedExemplars.
+	"what time is my call with the bank on thursday?",
 }
 
 // selfContainedExemplars: turns answerable from the model's own knowledge or the
@@ -48,6 +50,11 @@ var selfContainedExemplars = []string{
 	"give me three ideas for a team name",
 	"what are the tradeoffs of microservices?",
 	"translate this sentence into French",
+	// The local date and time are in every request, and so is the chat. Without these the
+	// vocabulary of time read as outside state (TestTurnClockAndRecallNeedNoToolSoak).
+	"what's the date?",
+	"what's the time?",
+	"which day is it?",
 }
 
 // topicShiftExemplars: turns that abandon the prior thread for a new subject —

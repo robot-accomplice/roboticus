@@ -175,7 +175,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			break
 		}
 		start := time.Now()
-		resp, rawResponse, requestBody, err := completePreparedWithToolRetry(callCtx, client, req, pm, inferReq, prepared)
+		resp, rawResponse, requestBody, err := completePreparedWithRetries(callCtx, client, req, pm, inferReq, prepared)
 		leave()
 		err = yieldedErr(callCtx, err)
 		latencyMs := time.Since(start).Milliseconds()

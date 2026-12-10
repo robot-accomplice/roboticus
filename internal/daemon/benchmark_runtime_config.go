@@ -1,11 +1,17 @@
 package daemon
 
 import (
+	"context"
+
+	"github.com/rs/zerolog/log"
+
 	"kopos/internal/agent"
 	"kopos/internal/agent/memory"
 	"kopos/internal/agent/policy"
 	"kopos/internal/agent/skills"
 	"kopos/internal/core"
+	"kopos/internal/db"
+	"kopos/internal/errbus"
 	"kopos/internal/llm"
 )
 
@@ -22,12 +28,16 @@ func benchmarkPolicyConfig(cfg *core.Config, modelWorkspace string) policy.Confi
 	policyCfg.RateLimitPerMinute = 30
 	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
 	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
+	policyCfg.BashConfined = cfg.Sandbox.ConfineBash
 	policyCfg.Workspace = modelWorkspace
 	return policyCfg
 }
 
-func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
+// retrievalConfigFrom is the memory retrieval config of an instance, for the daemon, the benchmark
+// and the recall evaluation alike, so they never measure different settings.
+func retrievalConfigFrom(cfg *core.Config) memory.RetrievalConfig {
 	retrievalCfg := memory.DefaultRetrievalConfig()
+	retrievalCfg.Settings = cfg.Memory.RetrievalSettings()
 	retrievalCfg.HybridWeight = cfg.Memory.HybridWeightOverride
 	retrievalCfg.EpisodicHalfLife = cfg.Memory.DecayHalfLifeDays
 	retrievalCfg.Reranker.MinScore = cfg.Memory.RerankerMinScore
@@ -42,14 +52,30 @@ func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
 	return retrievalCfg
 }
 
+// tierBudgetFrom is the share of the turn memory budget each tier gets (memory.*_budget, in percent).
+func tierBudgetFrom(cfg *core.Config) memory.TierBudget {
+	return memory.TierBudget{
+		Working:      cfg.Memory.WorkingBudget / 100.0,
+		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
+		Semantic:     cfg.Memory.SemanticBudget / 100.0,
+		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
+		Relationship: cfg.Memory.RelationshipBudget / 100.0,
+	}
+}
+
 func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
 	// The bundled engine has NO entry in cfg.Providers, so the lookup below cannot find it and
 	// falls through to the n-gram floor. That is sound only because newPipelineRuntime calls
 	// ensureBenchmarkEmbedderSidecar first and fails the run when the host is not serving valid
 	// nomic vectors: by the time this returns, the port is proven.
 	if llm.EffectiveEmbeddingEngine(cfg) == llm.EngineBundled {
+		// Bind as the daemon does (embedder_sidecar.go): with the GGUF runtime token, so the query
+		// vectors carry the embedding_version of the stored ones. Without it the version ends in
+		// "|" and matches no stored vector (KOP-417 compares only equal versions).
 		port := llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)
-		return llm.NewEmbeddingClient(llm.SidecarProvider(port))
+		ec := llm.NewEmbeddingClient(nil)
+		ec.BindProvider(llm.SidecarProvider(port), llm.SidecarRuntimeToken(llm.BundledNomicGGUF))
+		return ec
 	}
 
 	embedProviderName := cfg.Memory.EmbeddingProvider
@@ -119,4 +145,55 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 		ToolDescs:   tools.NamesWithDescriptions(),
 		BoundaryKey: boundaryKey,
 	}, nil
+}
+
+// NewLocalRetriever builds the memory retriever a turn uses, from the configuration, for a
+// process that runs without the daemon: the recall evaluation of `kopos memory recall-eval`.
+// It has no embedder (see LocalEmbedder), no intent classifier and no LLM reranker completer;
+// a turn in the daemon has all three.
+// search selects the bake-off candidate (docs/decisions/2026-12-09-memory-search.md).
+func NewLocalRetriever(cfg *core.Config, store *db.Store, search memory.SearchCandidate) *memory.Retriever {
+	retrievalCfg := retrievalConfigFrom(cfg)
+	retrievalCfg.Search = search
+	return memory.NewRetriever(retrievalCfg, tierBudgetFrom(cfg), store)
+}
+
+// LocalEmbedder returns the embedding client a turn uses, for a process that runs without the
+// daemon: the recall evaluation. It adopts an embedder that is already serving (a running
+// daemon's) or starts one through the daemon's own startup path, and fails when the embedder
+// does not return valid vectors, so a run never measures the n-gram fallback by accident.
+// stop releases an embedder this call started; it does nothing for an adopted one.
+func LocalEmbedder(ctx context.Context, cfg *core.Config) (*llm.EmbeddingClient, func(), error) {
+	stop, _, err := ensureBenchmarkEmbedderSidecar(ctx, cfg)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	return benchmarkEmbeddingClient(cfg), stop, nil
+}
+
+// LocalCompleter is the model service a retrieval stage of the memory search bake-off calls (C7),
+// built as a benchmark run builds it: the bundled chat host is started if nothing serves it, and
+// the configured primary model answers. The stop function stops what this call started.
+func LocalCompleter(ctx context.Context, cfg *core.Config, store *db.Store) (llm.Completer, func(), error) {
+	stopChat, _, err := ensureBenchmarkChatSidecar(ctx, cfg)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
+		return bundledChatSidecarReachable(ctx)
+	})
+	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
+	if ksErr != nil {
+		log.Warn().Err(ksErr).Msg("keystore: failed to open; only keyless providers can answer")
+	}
+	bgWorker := core.NewBackgroundWorker(8)
+	busCtx, cancel := context.WithCancel(ctx)
+	bus := errbus.NewErrorBus(busCtx, 64, &errbus.LogSubscriber{})
+	svc, err := newBenchmarkLLMService(ctx, cfg, store, providers, llm.KeystoreResolver(ks), bgWorker, bus)
+	if err != nil {
+		cancel()
+		stopChat()
+		return nil, func() {}, err
+	}
+	return svc, func() { cancel(); stopChat() }, nil
 }

@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -114,6 +115,7 @@ func jaccardSimilarity(a, b string) float64 {
 type ConsolidationReport struct {
 	Indexed            int
 	Deduped            int
+	Repaired           int // rows the repair step corrected (consolidation_repair.go)
 	Promoted           int
 	Distilled          int
 	Superseded         int
@@ -137,6 +139,9 @@ type ConsolidationReport struct {
 	ScopesCopied int
 	// ScopesSwept is the number of scope tags removed because their memory row no longer exists.
 	ScopesSwept int
+	// Phases records each step in run order: its input, what it changed, and why it changed
+	// nothing when it changed nothing. Stored in consolidation_log.phases_json.
+	Phases []PhaseOutcome
 }
 
 // ReindexReport records a focused memory_index rebuild.
@@ -216,26 +221,37 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 		return report
 	}
 
-	report.DerivableStale = p.Phase0_MarkDerivableStale(ctx, store)
-	report.Indexed = p.phaseIndexBackfill(ctx, store)
-	report.EmbeddingsBackfill = p.phaseEmbeddingBackfill(ctx, store)
+	// Each step is recorded with its input and, when it changes nothing, the reason
+	// (consolidation_phase_outcome.go says why).
+	ctx, notes := withPhaseNotes(ctx)
+	step := func(name string, changed int) int {
+		report.Phases = append(report.Phases, notes.outcome(name, changed))
+		return changed
+	}
+
+	report.DerivableStale = step("derivable_stale", p.Phase0_MarkDerivableStale(ctx, store))
+	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))
+	report.EmbeddingsBackfill = step("embedding_backfill", p.phaseEmbeddingBackfill(ctx, store))
 	// Rebuild knowledge-graph clusters after the embeddings are current, so cluster-aware
 	// recall + the dashboard cluster view reflect the latest memory (kg-clusters slice 3).
-	report.Clustered = p.phaseClustering(ctx, store)
-	report.ObsidianScanned = p.Phase2_ObsidianVaultScan(ctx, store)
-	report.Deduped = p.phaseWithinTierDedup(ctx, store)
-	report.Promoted, report.ScopesCopied = p.episodicPromotion(ctx, store)
-	report.Distilled = p.phaseEpisodeDistillation(ctx, store)
+	report.Clustered = step("clustering", p.phaseClustering(ctx, store))
+	report.ObsidianScanned = step("obsidian_scan", p.Phase2_ObsidianVaultScan(ctx, store))
+	report.Repaired = step(phaseRepairName, p.phaseRepair(ctx, store))
+	report.Deduped = step("within_tier_dedup", p.phaseWithinTierDedup(ctx, store))
+	promoted, scopesCopied := p.episodicPromotion(ctx, store)
+	report.Promoted, report.ScopesCopied = step(phaseEpisodicPromotionName, promoted), scopesCopied
+	report.Distilled = step(phaseEpisodeDistillationName, p.phaseEpisodeDistillation(ctx, store))
 	// Runs after the episode distillation and on the same active-episode window: the two read the
 	// same rows for different facts, this one for the per-tool record the other flattens away.
-	report.ToolEfficacy = p.phaseToolEfficacyDistillation(ctx, store)
-	report.Superseded = p.phaseContradictionDetection(ctx, store)
-	report.ConfidenceDecayed = p.phaseConfidenceDecay(ctx, store)
-	report.TierSynced = p.Phase4_TierStateSync(ctx, store)
-	report.SkillsConfSynced = p.phaseSkillsConfidenceSync(ctx, store)
-	report.ImportanceDecayed = p.phaseImportanceDecay(ctx, store)
-	report.Pruned = p.phasePruning(ctx, store)
-	report.Orphaned, report.ScopesSwept = p.orphanCleanup(ctx, store)
+	report.ToolEfficacy = step("tool_efficacy", p.phaseToolEfficacyDistillation(ctx, store))
+	report.Superseded = step("contradiction_detection", p.phaseContradictionDetection(ctx, store))
+	report.ConfidenceDecayed = step("confidence_decay", p.phaseConfidenceDecay(ctx, store))
+	report.TierSynced = step("tier_sync", p.Phase4_TierStateSync(ctx, store))
+	report.SkillsConfSynced = step("skills_confidence_sync", p.phaseSkillsConfidenceSync(ctx, store))
+	report.ImportanceDecayed = step("importance_decay", p.phaseImportanceDecay(ctx, store))
+	report.Pruned = step("pruning", p.phasePruning(ctx, store))
+	orphaned, scopesSwept := p.orphanCleanup(ctx, store)
+	report.Orphaned, report.ScopesSwept = step("orphan_cleanup", orphaned), scopesSwept
 
 	// Record the run.
 	p.recordRun(ctx, store, report)
@@ -246,6 +262,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 		Int("embeddings_backfill", report.EmbeddingsBackfill).
 		Int("clustered", report.Clustered).
 		Int("deduped", report.Deduped).
+		Int("repaired", report.Repaired).
 		Int("obsidian_scanned", report.ObsidianScanned).
 		Int("promoted", report.Promoted).
 		Int("superseded", report.Superseded).
@@ -320,10 +337,11 @@ func (p *ConsolidationPipeline) shouldRun(ctx context.Context, store *db.Store) 
 
 // recordRun persists the consolidation report.
 func (p *ConsolidationPipeline) recordRun(ctx context.Context, store *db.Store, r ConsolidationReport) {
+	phases, _ := json.Marshal(r.Phases) // a slice of plain structs always marshals
 	_, err := store.ExecContext(ctx,
-		`INSERT INTO consolidation_log (id, indexed, deduped, promoted, confidence_decayed, importance_decayed, pruned, orphaned)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		db.NewID(), r.Indexed, r.Deduped, r.Promoted, r.ConfidenceDecayed, r.ImportanceDecayed, r.Pruned, r.Orphaned)
+		`INSERT INTO consolidation_log (id, indexed, deduped, promoted, confidence_decayed, importance_decayed, pruned, orphaned, phases_json)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		db.NewID(), r.Indexed, r.Deduped, r.Promoted, r.ConfidenceDecayed, r.ImportanceDecayed, r.Pruned, r.Orphaned, string(phases))
 	if err != nil {
 		log.Warn().Err(err).Msg("consolidation: failed to record run")
 	}

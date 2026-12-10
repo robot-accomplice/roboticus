@@ -76,3 +76,16 @@ func describeApprovalRefusal(toolName string, decision policy.ApprovalStatus) st
 	}
 	return fmt.Sprintf("I did not run %s: you denied the approval request.", toolName)
 }
+
+// refusalNote tells the model, on the call that writes the reply, which tool calls the framework
+// refused in this turn and why, so its own reply states them. Shaping, not an edit of the reply:
+// the reader learns of a refusal from the model's text (turn c10f45f6 hid an approval timeout
+// behind a generic notice; turn 4dbd668a replaced the whole answer with the denial sentence).
+func refusalNote(refusals []turnRefusal) string {
+	if len(refusals) == 0 {
+		return ""
+	}
+	return "REFUSED IN THIS TURN\nThe framework refused these tool calls. They did not run and cannot run in this turn:\n" +
+		describeRefusals(refusals) +
+		"\nSay in your reply which action was refused and why, then answer from the results you have."
+}

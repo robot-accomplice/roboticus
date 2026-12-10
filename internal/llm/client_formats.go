@@ -91,6 +91,9 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	// byte-for-byte from the front, so it pairs with a stable-prefix message ordering.
 	if c.provider != nil && c.provider.IsLocal {
 		payload["cache_prompt"] = true
+		if req.NoReasoning {
+			payload["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+		}
 	}
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens

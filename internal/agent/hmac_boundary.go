@@ -16,12 +16,23 @@ const (
 // TagContent wraps content with HMAC-verified trust boundaries.
 // The boundaries allow downstream processing to verify that the content
 // was produced by a trusted source (the agent) and not injected.
+//
+// The OPENING line depends only on the key; the CLOSING line carries the HMAC of the content.
+// A local llama.cpp server reuses its saved prompt up to the first changed byte. When the
+// opening line was the content HMAC, any change in the block changed byte 45 of the prompt, and
+// the server re-read all of it (recorded 2026-12-08: 11 of 29 full re-reads, a cron run and a
+// chat turn sharing the slot). Security is unchanged: a block verifies only with the content
+// HMAC, which needs the key.
 func TagContent(content string, secret []byte) string {
-	tag := computeHMAC(content, secret)
-	return boundaryPrefix + tag + boundarySuffix + "\n" +
+	return boundaryPrefix + openingTag(secret) + boundarySuffix + "\n" +
 		content + "\n" +
-		boundaryPrefix + tag + boundarySuffix
+		boundaryPrefix + computeHMAC(content, secret) + boundarySuffix
 }
+
+// boundaryOpenLabel is the fixed text whose HMAC is the opening tag of every tagged block.
+const boundaryOpenLabel = "kopos-trust-boundary-open"
+
+func openingTag(secret []byte) string { return computeHMAC(boundaryOpenLabel, secret) }
 
 // VerifyHMACBoundary checks if content has valid HMAC trust boundaries.
 // Returns the inner content and true if valid, or the original content and false if not.
@@ -34,7 +45,7 @@ func VerifyHMACBoundary(tagged string, secret []byte) (string, bool) {
 	// Extract tags from first and last lines.
 	firstTag := extractTag(lines[0])
 	lastTag := extractTag(lines[len(lines)-1])
-	if firstTag == "" || lastTag == "" || firstTag != lastTag {
+	if firstTag == "" || lastTag == "" || !hmac.Equal([]byte(firstTag), []byte(openingTag(secret))) {
 		return tagged, false
 	}
 
@@ -43,7 +54,7 @@ func VerifyHMACBoundary(tagged string, secret []byte) (string, bool) {
 
 	// Verify HMAC.
 	expected := computeHMAC(inner, secret)
-	if !hmac.Equal([]byte(firstTag), []byte(expected)) {
+	if !hmac.Equal([]byte(lastTag), []byte(expected)) {
 		return tagged, false
 	}
 
