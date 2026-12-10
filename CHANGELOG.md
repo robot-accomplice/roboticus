@@ -71,9 +71,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fails with `Operation not permitted`. Add the directory to `sandbox.allowed_paths`, or set
   `skills.workspace_dir`. To run plugin scripts unconfined, set
   `sandbox.confine_scripts = false`. This key is independent of `sandbox.enabled`.
-- **Builds use Go 1.27.4.** Go 1.27.2 has a net/http vulnerability (GO-2026-6859, fixed in
+- **Builds use Go 1.27.5.** Go 1.27.2 has a net/http vulnerability (GO-2026-6859, fixed in
   1.27.4) and a crypto/x509 vulnerability (GO-2026-6809, fixed in 1.27.3) that this code
-  reaches. `govulncheck` in CI fails on 1.27.2.
+  reaches. Go 1.27.4 has an encoding/json vulnerability (GO-2026-7038) and a mime/multipart
+  vulnerability, both fixed in 1.27.5, that this code also reaches. `govulncheck` fails on
+  the earlier versions.
 - **`server.api_key` is now enforced (KOP-202).** With a key set, `/api` needs the key in
   `x-api-key` or `Authorization: Bearer`, and `/ws` needs the key or a single-use ticket. The
   dashboard is served to loopback callers only and carries a ticket that expires after 60 seconds.
