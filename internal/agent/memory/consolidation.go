@@ -120,6 +120,7 @@ type ConsolidationReport struct {
 	Distilled          int
 	ImagesDescribed    int
 	FactsExtracted     int
+	EntitiesTyped      int
 	RepliesRetired     int
 	Superseded         int
 	ConfidenceDecayed  int
@@ -190,6 +191,9 @@ type ConsolidationPipeline struct {
 	// ImageDescriber describes the photos of principal messages before fact extraction reads
 	// them (consolidation_image_description.go). Nil skips the step with a recorded reason.
 	ImageDescriber ImageDescriber
+	// PrincipalNames are the names of the principal (memory.principal_names): the entity step never
+	// stores one as a contact.
+	PrincipalNames []string
 	// FactExtraction holds the resolved memory.fact_extraction settings.
 	FactExtraction core.FactExtractionSettings
 	// TurnBusy reports whether a turn is in flight. Steps that call a model stop, and cancel a
@@ -248,6 +252,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	// both legs when this run ends.
 	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
 	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
+	report.EntitiesTyped = step(phaseEntitiesName, p.phaseEntities(ctx, store))
 	report.RepliesRetired = step(phaseRetireRepliesName, p.phaseRetireReplies(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))
 	report.EmbeddingsBackfill = step("embedding_backfill", p.phaseEmbeddingBackfill(ctx, store))

@@ -105,7 +105,7 @@ func main() {
 	}
 	defer stopEmbedder()
 	if *mode == "curation" {
-		runCuration(ctx, store, ec, *endpoint, *candidate)
+		runCuration(ctx, store, ec, cfg.Memory, *endpoint, *candidate)
 		return
 	}
 

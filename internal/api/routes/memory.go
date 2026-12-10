@@ -129,6 +129,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		if cfg != nil {
 			opts.Retention = &cfg.Memory.Retention
 			opts.FactExtraction = cfg.Memory.FactExtraction
+			opts.PrincipalNames = cfg.Memory.PrincipalNames
 		}
 		report := pipeline.RunMemoryConsolidation(r.Context(), store, force, opts)
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -138,6 +139,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 				"indexed":            report.Indexed,
 				"images_described":   report.ImagesDescribed,
 				"facts_extracted":    report.FactsExtracted,
+				"entities_typed":     report.EntitiesTyped,
 				"replies_retired":    report.RepliesRetired,
 				"deduped":            report.Deduped,
 				"promoted":           report.Promoted,

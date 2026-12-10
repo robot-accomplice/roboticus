@@ -75,6 +75,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
 				Retention:              &d.cfg.Memory.Retention,
 				FactExtraction:         d.cfg.Memory.FactExtraction,
+				PrincipalNames:         d.cfg.Memory.PrincipalNames,
 			})
 			return logCurationReport(report)
 		},

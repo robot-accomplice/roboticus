@@ -120,6 +120,8 @@ var retentionClassification = map[string]retentionClass{
 	"semantic_memory":     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
 	"procedural_memory":   {retentionUsageDriven, "procedural how-to memory; earns its place by reuse, decay the unused"},
 	"relationship_memory": {retentionUsageDriven, "relationship memory; earns its place by recall, decay the unused"},
+	"place_memory":        {retentionUsageDriven, "places named in extracted facts; a place goes when the last fact naming it goes (session delete)"},
+	"entity_links":        {retentionUsageDriven, "links from places to contacts by fact; each goes with its fact"},
 	"knowledge_facts":     {retentionUsageDriven, "learned facts; earn their place by recall (false-capability facts decontaminated separately)"},
 	"hippocampus":         {retentionUsageDriven, "memory-formation structure; retained by the memory lifecycle, not a clock"},
 	"memory_index":        {retentionUsageDriven, "recall index over memory; lifecycle follows the memory it indexes"},

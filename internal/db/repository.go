@@ -176,6 +176,12 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		    AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?)`, sessionID); err != nil {
 		return fmt.Errorf("delete session_message embeddings: %w", err)
 	}
+	// What entity typing wrote for this session's facts (migration 207), before the facts go below.
+	for _, s := range entityCascade {
+		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {
+			return fmt.Errorf("delete %s: %w", s.label, err)
+		}
+	}
 
 	stmts := []struct {
 		label string
@@ -374,7 +380,8 @@ func (h *HippocampusRegistry) SyncBuiltinTables(ctx context.Context) error {
 		{"episodic_memory", "Past events with temporal decay", `["id","classification","content","importance","created_at"]`, false},
 		{"semantic_memory", "Structured knowledge", `["id","category","key","value","confidence","created_at","updated_at"]`, false},
 		{"procedural_memory", "Tool usage statistics", `["id","name","steps","success_count","failure_count","created_at","updated_at"]`, false},
-		{"relationship_memory", "Entity interaction tracking", `["id","entity_id","entity_name","trust_score","interaction_summary","interaction_count","last_interaction","created_at","updated_at"]`, false},
+		{"relationship_memory", "Entity interaction tracking", `["id","entity_id","entity_name","trust_score","interaction_summary","interaction_count","last_interaction","created_at","updated_at","source"]`, false},
+		{"place_memory", "Places named in extracted facts", `["id","place_id","place_name","mention_count","last_mentioned","created_at","updated_at"]`, false},
 		{"knowledge_facts", "Typed graph facts and dependencies", `["id","subject","relation","object","source_table","source_id","confidence","created_at","updated_at"]`, false},
 		{"cron_jobs", "Scheduled jobs", `["id","name","description","enabled","schedule_kind","schedule_expr","schedule_every_ms","schedule_tz","agent_id","session_target","payload_json","delivery_mode","delivery_channel","delivery_recipient","last_run_at","last_status","next_run_at"]`, false},
 		{"cron_runs", "Job execution history", `["id","job_id","status","duration_ms","error_msg","timestamp"]`, false},

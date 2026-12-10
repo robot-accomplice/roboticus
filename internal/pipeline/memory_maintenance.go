@@ -20,6 +20,8 @@ type ConsolidationOpts struct {
 	Retention *core.MemoryRetentionConfig
 	// FactExtraction is the memory.fact_extraction config. The zero value is the defaults.
 	FactExtraction core.MemoryFactExtractionConfig
+	// PrincipalNames is memory.principal_names.
+	PrincipalNames []string
 }
 
 // RunMemoryConsolidation executes production Memory Curation from the canonical
@@ -50,6 +52,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		pipe.EmbeddingBackfillBatch = o.EmbeddingBackfillBatch
 		pipe.Retention = o.Retention
 		pipe.FactExtraction = o.FactExtraction.Settings()
+		pipe.PrincipalNames = o.PrincipalNames
 	}
 	return pipe.Run(ctx, store)
 }

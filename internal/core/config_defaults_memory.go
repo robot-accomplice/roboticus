@@ -154,6 +154,12 @@ type MemoryConfig struct {
 	// FilteredSearchRows is how many rows the search returns per leg when a tier then keeps only its
 	// own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows).
 	FilteredSearchRows int `json:"filtered_search_rows" toml:"filtered_search_rows" mapstructure:"filtered_search_rows"`
+	// EntityContextFacts is how many of the latest facts that name a person, an organization or a place
+	// recall shows with it. 0 = auto (DefaultMemoryEntityContextFacts).
+	EntityContextFacts int `json:"entity_context_facts" toml:"entity_context_facts" mapstructure:"entity_context_facts"`
+	// PrincipalNames are the names of the principal. A fact that names one of them is about the
+	// principal: the name is never stored as a contact (dreaming plan F5).
+	PrincipalNames []string `json:"principal_names,omitempty" toml:"principal_names" mapstructure:"principal_names"`
 	// Retention holds the thresholds that decay, demote and prune memory, with per-category overrides.
 	Retention MemoryRetentionConfig `json:"retention" toml:"retention" mapstructure:"retention"`
 	// FactExtraction sets fact extraction in idle curation (below in this file).
@@ -181,6 +187,7 @@ type MemoryRetrievalSettings struct {
 	SkillMinSuccesses            int
 	CharsPerToken                int
 	FilteredSearchRows           int
+	EntityContextFacts           int
 }
 
 // RetrievalSettings resolves the memory retrieval keys: a key of 0 takes its default.
@@ -203,6 +210,7 @@ func (m MemoryConfig) RetrievalSettings() MemoryRetrievalSettings {
 		SkillMinSuccesses:            orDefault(m.SkillMinSuccesses, DefaultMemorySkillMinSuccesses),
 		CharsPerToken:                orDefault(m.CharsPerToken, DefaultMemoryCharsPerToken),
 		FilteredSearchRows:           orDefault(m.FilteredSearchRows, DefaultMemoryFilteredSearchRows),
+		EntityContextFacts:           orDefault(m.EntityContextFacts, DefaultMemoryEntityContextFacts),
 	}
 }
 
@@ -242,6 +250,8 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"skill_min_successes", float64(m.SkillMinSuccesses)},
 		{"chars_per_token", float64(m.CharsPerToken)},
 		{"filtered_search_rows", float64(m.FilteredSearchRows)},
+		{"entity_context_facts", float64(m.EntityContextFacts)},
+		{"fact_extraction.entity_facts_per_request", float64(m.FactExtraction.EntityFactsPerRequest)},
 		{"fact_extraction.units_per_run", float64(m.FactExtraction.UnitsPerRun)},
 		{"fact_extraction.max_tokens", float64(m.FactExtraction.MaxTokens)},
 		{"fact_extraction.context_runes", float64(m.FactExtraction.ContextRunes)},
@@ -286,6 +296,9 @@ type MemoryFactExtractionConfig struct {
 	ImagesDisabled bool `json:"images_disabled,omitempty" toml:"images_disabled" mapstructure:"images_disabled"`
 	// ImageMaxTokens caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens.
 	ImageMaxTokens int `json:"image_max_tokens" toml:"image_max_tokens" mapstructure:"image_max_tokens"`
+	// EntityFactsPerRequest is how many extracted facts one entity typing request sends: the step that
+	// finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest.
+	EntityFactsPerRequest int `json:"entity_facts_per_request" toml:"entity_facts_per_request" mapstructure:"entity_facts_per_request"`
 }
 
 // Defaults of memory.fact_extraction. The bake-off measured the request shape (max tokens,
@@ -299,30 +312,34 @@ const (
 	// DefaultFactExtractionImageMaxTokens caps a photo description. It is twice the turn-time vision
 	// cap (512): the description copies all text in the photo, and a document or receipt is long.
 	DefaultFactExtractionImageMaxTokens = 1024
+	// DefaultFactExtractionEntityFactsPerRequest keeps an entity typing reply well under MaxTokens.
+	DefaultFactExtractionEntityFactsPerRequest = 20
 )
 
 // FactExtractionSettings is MemoryFactExtractionConfig with every 0 = default key resolved.
 type FactExtractionSettings struct {
-	Enabled        bool
-	UnitsPerRun    int
-	MaxTokens      int
-	ContextRunes   int
-	MaxAttempts    int
-	TurnPoll       time.Duration
-	Images         bool
-	ImageMaxTokens int
+	Enabled               bool
+	UnitsPerRun           int
+	MaxTokens             int
+	ContextRunes          int
+	MaxAttempts           int
+	TurnPoll              time.Duration
+	Images                bool
+	ImageMaxTokens        int
+	EntityFactsPerRequest int
 }
 
 // Settings resolves the defaults, so they live in one place.
 func (c MemoryFactExtractionConfig) Settings() FactExtractionSettings {
 	return FactExtractionSettings{
-		Enabled:        !c.Disabled,
-		UnitsPerRun:    orDefault(c.UnitsPerRun, DefaultFactExtractionUnitsPerRun),
-		MaxTokens:      orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
-		ContextRunes:   orDefault(c.ContextRunes, DefaultFactExtractionContextRunes),
-		MaxAttempts:    orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
-		TurnPoll:       time.Duration(orDefault(c.TurnPollMillis, DefaultFactExtractionTurnPollMillis)) * time.Millisecond,
-		Images:         !c.ImagesDisabled,
-		ImageMaxTokens: orDefault(c.ImageMaxTokens, DefaultFactExtractionImageMaxTokens),
+		Enabled:               !c.Disabled,
+		UnitsPerRun:           orDefault(c.UnitsPerRun, DefaultFactExtractionUnitsPerRun),
+		MaxTokens:             orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
+		ContextRunes:          orDefault(c.ContextRunes, DefaultFactExtractionContextRunes),
+		MaxAttempts:           orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
+		TurnPoll:              time.Duration(orDefault(c.TurnPollMillis, DefaultFactExtractionTurnPollMillis)) * time.Millisecond,
+		Images:                !c.ImagesDisabled,
+		ImageMaxTokens:        orDefault(c.ImageMaxTokens, DefaultFactExtractionImageMaxTokens),
+		EntityFactsPerRequest: orDefault(c.EntityFactsPerRequest, DefaultFactExtractionEntityFactsPerRequest),
 	}
 }

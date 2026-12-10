@@ -82,6 +82,8 @@ const (
 	// DefaultMemoryFilteredSearchRows is how many rows the search returns per leg when a tier then keeps
 	// only its own table (procedural, relationship).
 	DefaultMemoryFilteredSearchRows = 30
+	// DefaultMemoryEntityContextFacts is how many facts recall shows with a contact or a place.
+	DefaultMemoryEntityContextFacts = 3
 
 	// Memory lifecycle defaults (memory.retention). These are the values that were hard-coded
 	// before they became configurable; an app that sets nothing gets exactly this behaviour.
