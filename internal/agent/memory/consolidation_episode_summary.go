@@ -33,7 +33,7 @@ Return only JSON, with no other text:
 - commitments: each thing the assistant said it will do later, with the time when it gave one. [] when none.
 - open: each question the turn left open. [] when none.
 Write dates as dates (2026-12-12), never as "tomorrow" or "on Friday". The message date is given.
-When the turn holds nothing worth remembering (a greeting, thanks, "okay"), return {"skip":true}.`
+Return {"skip":true} only for small talk: the message is a greeting, thanks or "okay", and the reply gives no information. A request, a plan, news of what happened, a choice or a correction is always worth a record, even when the reply only asks a question back.`
 
 // EpisodeRecord is the model's record of one turn.
 type EpisodeRecord struct {
