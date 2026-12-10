@@ -279,20 +279,6 @@ type PlaceRow struct {
 	AgeDays                          float64
 }
 
-// PlaceByID reads one place for recall; ok is false when there is none.
-func (r *FactRepository) PlaceByID(ctx context.Context, id string) (PlaceRow, bool, error) {
-	rows, err := r.places(ctx, `WHERE id = ?`, id)
-	if err != nil || len(rows) == 0 {
-		return PlaceRow{}, false, err
-	}
-	return rows[0], true, nil
-}
-
-// PlacesNamed returns up to limit places whose name contains like (any case), most named first.
-func (r *FactRepository) PlacesNamed(ctx context.Context, like string, limit int) ([]PlaceRow, error) {
-	return r.places(ctx, `WHERE place_name LIKE ? ORDER BY mention_count DESC LIMIT ?`, "%"+like+"%", limit)
-}
-
 func (r *FactRepository) places(ctx context.Context, where string, args ...any) ([]PlaceRow, error) {
 	rows, err := r.store.QueryContext(ctx,
 		`SELECT id, place_id, place_name, mention_count, COALESCE(last_mentioned, ''),
@@ -366,15 +352,16 @@ func (r *FactRepository) KnownEntities(ctx context.Context, n int) ([]Entity, er
 	return out, rows.Err()
 }
 
-// LookupEntity resolves a name key to the entity memory already holds under it: an alias first,
-// then a contact, then a place. ok is false for a name memory does not hold.
+// LookupEntity resolves a name key to the entity memory already holds under it: a contact, then a
+// place, then an alias. A real name comes before an alias, so an alias the model proposed cannot
+// take over a name that is already an entity. ok is false for a name memory does not hold.
 func (r *FactRepository) LookupEntity(ctx context.Context, key string) (Entity, bool, error) {
 	var e Entity
 	err := r.store.QueryRowContext(ctx,
 		`SELECT entity_table, entity_key FROM (
-		   SELECT entity_table, entity_key, 0 AS rank FROM entity_aliases WHERE alias_key = ?1
-		   UNION ALL SELECT 'relationship_memory', entity_id, 1 FROM relationship_memory WHERE entity_id = ?1
-		   UNION ALL SELECT 'place_memory', place_id, 2 FROM place_memory WHERE place_id = ?1)
+		   SELECT 'relationship_memory' AS entity_table, entity_id AS entity_key, 0 AS rank FROM relationship_memory WHERE entity_id = ?1
+		   UNION ALL SELECT 'place_memory', place_id, 1 FROM place_memory WHERE place_id = ?1
+		   UNION ALL SELECT entity_table, entity_key, 2 FROM entity_aliases WHERE alias_key = ?1)
 		  ORDER BY rank LIMIT 1`, key).Scan(&e.Table, &e.Key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Entity{}, false, nil

@@ -2,6 +2,8 @@ package memory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -93,7 +95,7 @@ func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactR
 	start := time.Now()
 	byTurn := p.yieldingCall(ctx, cfg.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
-			System: EntityTypingPrompt, User: EntityTypingText(facts, known, p.PrincipalNames), MaxTokens: cfg.MaxTokens,
+			System: EntityTypingPrompt, User: EntityTypingText(facts, p.PrincipalNames) + knownBlock(known), MaxTokens: cfg.MaxTokens,
 		})
 	})
 	millis := time.Since(start).Milliseconds()
@@ -102,7 +104,7 @@ func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactR
 	recs := make([]db.EntityTypingRecord, 0, len(facts))
 	for _, f := range facts {
 		rec := db.EntityTypingRecord{FactID: f.FactID, At: f.At, Attempts: f.Attempts + 1, Model: call.Model,
-			Request: call.Request, Response: call.Response, Millis: millis}
+			Request: recordedEntityRequest(call.Request, knownBlock(known)), Response: call.Response, Millis: millis}
 		named, listed := names[f.FactID]
 		switch {
 		case byTurn:
@@ -155,20 +157,27 @@ func (r *entityResolver) resolve(ctx context.Context, n EntityName) (resolved, b
 		return resolved{}, false
 	}
 	same := db.EntityKey(n.SameAs)
-	if r.p.isPrincipalName(n.Name) || same == principalSameAs {
+	if r.p.isPrincipalName(n.Name) {
 		return resolved{principal: true}, true
+	}
+	if same == principalSameAs {
+		// The model may not bind a name to the principal on its own: the name must share a word,
+		// or the start of one, with memory.principal_names ("Jon" for "Jonathan"). A nickname with
+		// no such link ("Bob" for "Robert") goes in memory.principal_names. A rejected name is not
+		// stored, because the model took it for the principal.
+		return resolved{principal: true}, r.p.resemblesPrincipalName(n.Name)
 	}
 	if e, ok := r.batch[key]; ok {
 		return resolved{entity: e}, true
 	}
 	if e, ok, err := r.repo.LookupEntity(ctx, key); err == nil && ok {
-		e.Name = strings.TrimSpace(n.Name)
+		e.Name = cleanEntityName(n.Name)
 		return r.keep(key, resolved{entity: e}), true
 	}
 	if same != "" && same != key {
 		for _, k := range r.known {
 			if db.EntityKey(k.Name) == same || k.Key == same {
-				alias := db.EntityAlias{Table: k.Table, AliasKey: key, AliasName: strings.TrimSpace(n.Name), EntityKey: k.Key}
+				alias := db.EntityAlias{Table: k.Table, AliasKey: key, AliasName: cleanEntityName(n.Name), EntityKey: k.Key}
 				return r.keep(key, resolved{entity: k, alias: &alias}), true
 			}
 		}
@@ -182,7 +191,7 @@ func (r *entityResolver) resolve(ctx context.Context, n EntityName) (resolved, b
 	default:
 		return resolved{}, false
 	}
-	return r.keep(key, resolved{entity: db.Entity{Table: table, Key: key, Name: strings.TrimSpace(n.Name)}}), true
+	return r.keep(key, resolved{entity: db.Entity{Table: table, Key: key, Name: cleanEntityName(n.Name)}}), true
 }
 
 func (r *entityResolver) keep(key string, res resolved) resolved {
@@ -267,22 +276,15 @@ func nameWords(s string) []string {
 // knownLinePrefix marks a name memory already holds in an entity typing request.
 const knownLinePrefix = "Known: "
 
-// EntityTypingText is the user message of an entity typing request: one fact on each line, then
-// the names memory holds, the principal's names first.
-func EntityTypingText(facts []db.EntityFact, known []db.Entity, principalNames []string) string {
+// EntityTypingText is the user message of an entity typing request without the known names: one
+// fact on each line, then the principal's names. knownBlock follows it.
+func EntityTypingText(facts []db.EntityFact, principalNames []string) string {
 	var b strings.Builder
 	for _, f := range facts {
 		fmt.Fprintf(&b, "%s\t%s\n", f.FactID, strings.Join(strings.Fields(f.Sentence), " "))
 	}
 	if len(principalNames) > 0 {
 		fmt.Fprintf(&b, "%s%s (person): %s\n", knownLinePrefix, principalSameAs, strings.Join(principalNames, ", "))
-	}
-	for _, k := range known {
-		kind := entityPlace
-		if k.Table == db.EntityTableContact {
-			kind = "person or organization"
-		}
-		fmt.Fprintf(&b, "%s%s (%s)\n", knownLinePrefix, k.Name, kind)
 	}
 	return b.String()
 }
@@ -314,4 +316,62 @@ func ParseEntityReply(content string) (map[string][]EntityName, bool) {
 		names[strings.TrimSpace(f.ID)] = f.Names
 	}
 	return names, true
+}
+
+// resemblesPrincipalName is true when a word of name is a word of the principal's names, or the
+// start of one ("Jon" and "Jonathan").
+func (p *ConsolidationPipeline) resemblesPrincipalName(name string) bool {
+	for _, w := range nameWords(name) {
+		for _, n := range p.PrincipalNames {
+			for _, pw := range nameWords(n) {
+				if strings.HasPrefix(pw, w) || strings.HasPrefix(w, pw) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// cleanEntityName is a name as it is stored and as a request lists it: no control characters, so
+// a name cannot start a new line of the request, and single spaces.
+func cleanEntityName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, name)
+	return strings.Join(strings.Fields(name), " ")
+}
+
+// knownBlock is the part of an entity typing request that lists the names memory holds.
+func knownBlock(known []db.Entity) string {
+	var b strings.Builder
+	for _, k := range known {
+		kind := entityPlace
+		if k.Table == db.EntityTableContact {
+			kind = "person or organization"
+		}
+		fmt.Fprintf(&b, "%s%s (%s)\n", knownLinePrefix, cleanEntityName(k.Name), kind)
+	}
+	return b.String()
+}
+
+// recordedEntityRequest is the request as the typing log keeps it: the known names are replaced by
+// their sha256. They come from other sessions, and a log row goes only with its own session, so a
+// deleted session's names must not stay in the rows of other sessions. The hash still shows
+// whether two requests sent the same list.
+func recordedEntityRequest(request, block string) string {
+	if block == "" {
+		return request
+	}
+	sum := sha256.Sum256([]byte(block))
+	enc, _ := json.Marshal(block)
+	escaped := strings.Trim(string(enc), `"`)
+	if !strings.Contains(request, escaped) {
+		// Fail closed: keep no request rather than one that may hold other sessions' names.
+		return "request not kept: the known names could not be removed from it"
+	}
+	return strings.Replace(request, escaped, "known names sha256:"+hex.EncodeToString(sum[:]), 1)
 }
