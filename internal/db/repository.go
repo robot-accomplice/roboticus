@@ -195,6 +195,15 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		{"approval_requests", `DELETE FROM approval_requests WHERE session_id = ?`},
 		{"session_model_performance", `DELETE FROM session_model_performance WHERE session_id = ?`},
 		{"turns", `DELETE FROM turns WHERE session_id = ?`},
+		// Facts extracted from this session's messages (migration 205) go with the session: the
+		// sentence row and its embedding when no other message states the same fact, the typed
+		// row, and the extraction record, which holds the exact request bytes. They must run
+		// before session_messages, which they select through. ?1 is the session id.
+		{"fact embeddings", `DELETE FROM embeddings WHERE source_table = 'semantic_memory' AND source_id IN (` + sessionOnlyFactSQL + `)`},
+		{"fact sentences", `DELETE FROM semantic_memory WHERE id IN (` + sessionOnlyFactSQL + `)`},
+		{"knowledge_facts", `DELETE FROM knowledge_facts WHERE source_table = 'session_messages'
+		   AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)`},
+		{"fact_extraction_log", `DELETE FROM fact_extraction_log WHERE session_id = ?1`},
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
 		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
 		{"consent_requests", `DELETE FROM consent_requests WHERE session_id = ?`},
@@ -391,3 +400,13 @@ type TableEntry struct {
 	ColumnsJSON string
 	AgentOwned  bool
 }
+
+// sessionOnlyFactSQL selects the fact sentence rows (semantic_memory, category 'fact') that only
+// the messages of session ?1 state. A sentence that a message of another session also states stays.
+const sessionOnlyFactSQL = `SELECT k.semantic_id FROM knowledge_facts k
+	  WHERE k.source_table = 'session_messages' AND k.semantic_id IS NOT NULL
+	    AND k.source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)
+	    AND NOT EXISTS (SELECT 1 FROM knowledge_facts o
+	          WHERE o.semantic_id = k.semantic_id
+	            AND NOT (o.source_table = 'session_messages'
+	                     AND o.source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)))`

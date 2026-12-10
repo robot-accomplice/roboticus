@@ -174,11 +174,11 @@ func writeExtractedFact(ctx context.Context, q db.Querier, u factUnit, f Extract
 	at := u.at.UTC().Format("2006-01-02 15:04:05")
 	if _, err := q.ExecContext(ctx,
 		`INSERT INTO semantic_memory (id, category, key, value, confidence, provenance, source_label, created_at, updated_at, effective_date)
-		 VALUES (?, ?, ?, ?, ?, 'asserted', ?, ?, ?, ?)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(category, key) DO UPDATE SET
 		   updated_at = MAX(updated_at, excluded.updated_at),
 		   effective_date = MAX(COALESCE(effective_date, ''), excluded.effective_date)`,
-		db.NewID(), factCategory, key, sentence, factConfidence, u.speaker, at, at, at); err != nil {
+		db.NewID(), factCategory, key, sentence, factConfidence, string(ProvenanceObserved), u.speaker, at, at, at); err != nil {
 		return fmt.Errorf("store fact sentence: %w", err)
 	}
 	var semID string

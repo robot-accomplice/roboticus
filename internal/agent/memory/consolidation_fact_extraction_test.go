@@ -18,6 +18,7 @@ type fakeExtractor struct {
 	reply string
 	err   error
 	block bool // wait until the request is cancelled
+	replyFor func(user string) string // when set, the reply for each request
 	calls []FactRequest
 }
 
@@ -32,6 +33,9 @@ func (f *fakeExtractor) ExtractFacts(ctx context.Context, req FactRequest) (Fact
 		return call, f.err
 	}
 	call.Response = f.reply
+	if f.replyFor != nil {
+		call.Response = f.replyFor(req.User)
+	}
 	return call, nil
 }
 
@@ -106,6 +110,13 @@ func TestFactExtractionStoresTypedFactsFromPrincipalMessages(t *testing.T) {
 	}
 	if effective != "2026-12-07 10:00:00" {
 		t.Fatalf("effective_date = %q, want the message time", effective)
+	}
+	var prov string
+	_ = store.QueryRowContext(ctx, `SELECT provenance FROM semantic_memory WHERE id = ?`, semID).Scan(&prov)
+	// A model extracted the fact from a session that may have handled outside-author text, so it
+	// must not carry the operator's trust tier; recall discloses where it came from.
+	if prov != string(ProvenanceObserved) {
+		t.Fatalf("provenance = %q, want %q", prov, ProvenanceObserved)
 	}
 
 	var subj, rel, obj, srcTable, srcID, speaker, until, link string
@@ -331,5 +342,54 @@ func TestSemanticBackfillEmbedsAFactAsItsSentence(t *testing.T) {
 	}
 	if !got["We love wine."] || !got["seat: aisle"] || len(got) != 2 {
 		t.Fatalf("embedding texts = %v", got)
+	}
+}
+
+// Deleting a conversation must delete what extraction kept of it: the extraction record (it holds
+// the exact request bytes), the typed facts, and each fact sentence that no other conversation
+// also states. A sentence another conversation states stays.
+func TestDeletingASessionDeletesItsExtractedFacts(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Add(-time.Hour)
+	gone := seedExchange(t, store, "telegram:42", "We love wine and we have a rental car.", at)
+	kept := seedExchange(t, store, "telegram:42", "We love wine.", at.Add(time.Minute))
+	const wine = `{"subject":"we","predicate":"love","object":"wine","valid_until":null,"sentence":"We love wine."}`
+	const car = `{"subject":"we","predicate":"have","object":"a rental car","valid_until":null,"sentence":"We have a rental car."}`
+	x := &fakeExtractor{replyFor: func(user string) string {
+		if strings.Contains(user, "rental car") {
+			return `{"facts":[` + wine + `,` + car + `]}`
+		}
+		return `{"facts":[` + wine + `]}`
+	}}
+	factPipeline(x).phaseFactExtraction(ctx, store)
+
+	var sid string
+	_ = store.QueryRowContext(ctx, `SELECT session_id FROM session_messages WHERE id = ?`, gone).Scan(&sid)
+	if err := db.NewSessionRepository(store).DeleteSession(ctx, sid); err != nil {
+		t.Fatal(err)
+	}
+
+	count := func(q string, args ...any) int {
+		var n int
+		if err := store.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(`SELECT COUNT(*) FROM fact_extraction_log WHERE message_id = ?`, gone); n != 0 {
+		t.Fatalf("extraction records of the deleted session = %d", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM knowledge_facts WHERE source_id = ?`, gone); n != 0 {
+		t.Fatalf("typed facts of the deleted session = %d", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM semantic_memory WHERE category = 'fact' AND value = 'We have a rental car.'`); n != 0 {
+		t.Fatal("a sentence only the deleted session stated is still stored")
+	}
+	if n := count(`SELECT COUNT(*) FROM semantic_memory WHERE category = 'fact' AND value = 'We love wine.'`); n != 1 {
+		t.Fatal("a sentence another session also states was deleted")
+	}
+	if n := count(`SELECT COUNT(*) FROM knowledge_facts WHERE source_id = ?`, kept); n != 1 {
+		t.Fatalf("typed facts of the kept session = %d, want 1", n)
 	}
 }
