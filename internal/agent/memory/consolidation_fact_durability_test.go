@@ -17,6 +17,12 @@ import (
 // session id.
 func seedFact(t *testing.T, store *db.Store, scope, authority, sentence string, at time.Time) (factID, sid string) {
 	t.Helper()
+	return seedFactRel(t, store, scope, authority, sentence, "states", at)
+}
+
+// seedFactRel is seedFact with the relation of its typed fact.
+func seedFactRel(t *testing.T, store *db.Store, scope, authority, sentence, relation string, at time.Time) (factID, sid string) {
+	t.Helper()
 	ctx := context.Background()
 	sid, msgID, factID := db.NewID(), db.NewID(), db.NewID()
 	stmts := []struct {
@@ -29,7 +35,7 @@ func seedFact(t *testing.T, store *db.Store, scope, authority, sentence string, 
 		{`INSERT INTO semantic_memory (id, category, key, value, provenance, effective_date) VALUES (?, ?, ?, ?, 'observed', ?)`,
 			[]any{factID, factCategory, factID, sentence, at.Format(time.RFC3339)}},
 		{`INSERT INTO knowledge_facts (id, subject, relation, object, source_table, source_id, semantic_id)
-		  VALUES (?, 'principal', 'states', ?, 'session_messages', ?, ?)`, []any{db.NewID(), sentence, msgID, factID}},
+		  VALUES (?, 'principal', ?, ?, 'session_messages', ?, ?)`, []any{db.NewID(), relation, sentence, msgID, factID}},
 	}
 	if authority != "" {
 		stmts = append(stmts, struct {
@@ -330,5 +336,31 @@ func TestParseNumberList(t *testing.T) {
 		if ok != c.ok || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("parseNumberList(%q) = %v, %v; want %v, %v", c.in, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// Measured: a hotel stay that was wrongly made durable was superseded by the home fact, so a fact
+// that was still true left recall. Supersession now needs the two facts to share a relation; a stay
+// and a home are different attributes, so the model is not even asked.
+func TestFactDurabilityADifferentRelationIsNeverSuperseded(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Add(-48 * time.Hour)
+	stay, _ := seedFactRel(t, store, "telegram:42", db.MessageAuthorityOperator, "The principal is staying at the Hotel Mar.", "is staying at", at)
+	p, _ := durabilityPipeline(`{"durable":[1]}`, `{"replaces":[1]}`)
+	p.phaseFactDurability(ctx, store)
+	seedFactRel(t, store, "telegram:42", db.MessageAuthorityOperator, "The principal lives in Switzerland.", " Lives In", at.Add(time.Hour))
+	p, x := durabilityPipeline(`{"durable":[1]}`, `{"replaces":[1]}`)
+	p.phaseFactDurability(ctx, store)
+	if state, _ := stateOf(t, store, stay); state != "active" {
+		t.Fatalf("a fact with another relation was superseded: state = %q", state)
+	}
+	if n := len(requestsWith(x, FactSupersessionPrompt)); n != 0 {
+		t.Fatalf("%d supersession requests for a fact with no shared relation, want 0", n)
+	}
+	moved, _ := seedFactRel(t, store, "telegram:42", db.MessageAuthorityOperator, "The principal lives in Geneva.", "lives in", at.Add(2*time.Hour))
+	p.phaseFactDurability(ctx, store)
+	if n := count(t, store, `SELECT COUNT(*) FROM semantic_memory WHERE superseded_by = ?`, moved); n != 1 {
+		t.Fatalf("the same relation, case and spaces aside, superseded %d facts, want 1", n)
 	}
 }

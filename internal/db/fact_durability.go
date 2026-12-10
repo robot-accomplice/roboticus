@@ -161,7 +161,14 @@ type DurableFact struct {
 }
 
 // SupersessionCandidates returns up to limit active durable rows of category other than id, dated no
-// later than at: first those that share an entity with fact id, then the newest.
+// later than at, that share a relation with fact id (knowledge_facts.relation, case and spaces
+// ignored): first those that also share an entity, then the newest.
+//
+// WHY the relation. A false durable fact made supersession retire a true one: a hotel stay ("is
+// staying at") was superseded by the home ("lives in") on the first measurement
+// (docs/design/dreaming-durable-facts.md). The same relation is a precondition the store can check;
+// the model then judges only facts about the same attribute. A change worded with another relation
+// ("moved to" after "lives in") keeps both facts active, and recall ranks the newer one first.
 func (r *FactDurabilityRepository) SupersessionCandidates(ctx context.Context, category, id, at string, limit int) ([]DurableFact, error) {
 	rows, err := r.store.QueryContext(ctx,
 		`SELECT s.id, s.value, COALESCE(s.effective_date, s.created_at) AS at,
@@ -173,8 +180,11 @@ func (r *FactDurabilityRepository) SupersessionCandidates(ctx context.Context, c
 		   FROM semantic_memory s
 		  WHERE s.category = ? AND s.durability = '`+DurabilityDurable+`' AND s.memory_state = 'active'
 		    AND s.id <> ? AND COALESCE(s.effective_date, s.created_at) <= ?
+		    AND EXISTS (SELECT 1 FROM knowledge_facts ko JOIN knowledge_facts kn
+		                  ON lower(trim(kn.relation)) = lower(trim(ko.relation))
+		                 WHERE ko.semantic_id = s.id AND kn.semantic_id = ?)
 		  ORDER BY shared DESC, at DESC, s.id
-		  LIMIT ?`, id, category, id, at, limit)
+		  LIMIT ?`, id, category, id, at, id, limit)
 	if err != nil {
 		return nil, err
 	}
