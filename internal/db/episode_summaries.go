@@ -39,16 +39,23 @@ type PendingEpisode struct {
 	Attempts        int
 }
 
+// machineScopePattern matches the scope key of a session that no person spoke in: the scheduler and
+// agency runs pass no platform, so their dedicated session gets the scope ":<id>" (pipeline
+// createSession). Their "user" message is a task prompt, not something the principal asked.
+const machineScopePattern = ":%"
+
 // PendingEpisodes returns up to limit turns, oldest first, that have no final summary record and
 // fewer than maxAttempts failed ones. A turn is a principal message and the assistant reply that
 // follows it; a message with no reply has no turn to summarize yet. When factMaxAttempts > 0, a
 // turn also waits until fact extraction is done with its message (ok, or attempts at that limit),
-// so the summary can name the message's facts.
+// so the summary can name the message's facts. A session no person spoke in has no turns
+// (machineScopePattern).
 func (r *EpisodeSummaryRepository) PendingEpisodes(ctx context.Context, limit, maxAttempts, factMaxAttempts int) ([]PendingEpisode, error) {
 	rows, err := r.store.QueryContext(ctx,
 		`SELECT m.id, m.session_id, m.content, m.created_at, rp.id, rp.content,
 		        COALESCE(u.source, ''), COALESCE(l.attempts, 0)
 		   FROM session_messages m
+		   JOIN sessions s ON s.id = m.session_id
 		   JOIN session_messages rp ON rp.id = (
 		          SELECT x.id FROM session_messages x
 		           WHERE x.session_id = m.session_id AND x.role IN ('user', 'assistant')
@@ -57,12 +64,13 @@ func (r *EpisodeSummaryRepository) PendingEpisodes(ctx context.Context, limit, m
 		   LEFT JOIN message_untrusted_source u ON u.message_id = rp.id
 		   LEFT JOIN episode_summary_log l ON l.message_id = m.id
 		  WHERE m.role = 'user' AND TRIM(m.content) <> '' AND rp.role = 'assistant'
+		    AND s.scope_key NOT LIKE ?
 		    AND (l.message_id IS NULL OR (l.status NOT IN ('`+EpisodeSummaryStatusOK+`', '`+EpisodeSummaryStatusSkipped+`') AND l.attempts < ?))
 		    AND (? = 0 OR EXISTS (
 		          SELECT 1 FROM fact_extraction_log f
 		           WHERE f.message_id = m.id AND (f.status = '`+ExtractionStatusOK+`' OR f.attempts >= ?)))
 		  ORDER BY m.created_at, m.id
-		  LIMIT ?`, maxAttempts, factMaxAttempts, factMaxAttempts, limit)
+		  LIMIT ?`, machineScopePattern, maxAttempts, factMaxAttempts, factMaxAttempts, limit)
 	if err != nil {
 		return nil, err
 	}

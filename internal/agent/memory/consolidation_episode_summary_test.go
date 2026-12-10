@@ -295,3 +295,18 @@ func TestEpisodeSummaryTakesTheMarkOfItsContext(t *testing.T) {
 		t.Fatal("the record of a turn whose context held a mail-made reply is not marked")
 	}
 }
+
+// A scheduled job runs as a "user" message in a session with no platform. The f2 store copy got
+// three records "Asked: Search the default mail inbox for emails from 'PayrollPlus'..." from such
+// prompts; they took band places from what the principal really asked.
+func TestEpisodeSummarySkipsAScheduledTask(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	seedExchange(t, store, ":0a5e40dfa7437a51", `{"task":"Search the inbox for new PayrollPlus mail"}`, time.Now().UTC().Add(-time.Hour))
+	p, x := summaryPipeline(rideRecord)
+	p.phaseFactExtraction(ctx, store)
+
+	if n := p.phaseEpisodeSummaries(ctx, store); n != 0 || len(summaryRequests(x)) != 0 {
+		t.Fatalf("a scheduled task prompt was summarized as a turn (%d written, %d requests)", n, len(summaryRequests(x)))
+	}
+}

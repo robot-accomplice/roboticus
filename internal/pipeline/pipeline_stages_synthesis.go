@@ -16,6 +16,8 @@ func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input 
 func (p *Pipeline) createSession(ctx context.Context, input Input) (*Session, error) {
 	// Use a unique scope per session (platform + session ID) to avoid
 	// UNIQUE constraint on (agent_id, scope_key) for active sessions.
+	// A run with no platform (scheduler, agency) gets ":<id>"; memory curation reads that as a
+	// session no person spoke in (db.machineScopePattern).
 	id := db.NewID()
 	scopeKey := input.Platform + ":" + id
 	return p.createSessionWithID(ctx, input, id, scopeKey)
