@@ -237,6 +237,38 @@ which reads images) and the two prompt lines about photos.
   its description it gave four, all observed: the flight number and route, the departure and the
   arrival date and time, and that only cabin bags are booked.
 - Cases that changed: lost `whale-watching/c` (both budgets), `trip-destination/c` (2048),
-  `outbound-flight-time/fr` (8192); gained `spouse-name/fr` (2048). The cause of the losses is not
-  yet shown. The open hypothesis is that the 27 added facts compete for the same budget; the
-  retrieved rows of those cases must be read to confirm or reject it.
+  `outbound-flight-time/fr` (8192); gained `spouse-name/fr` (2048).
+- Cause of the losses: the photo lines in the prompt, not the added facts. The retrieved rows
+  show that the lost answers were not crowded out. The facts of text messages were worded
+  differently: "has done" became "completed activity", and the 13:45 flight was split into a
+  departure airport and a departure time. Two more runs with the same prompt gave the same 95
+  sentences and the same recall, so the model at temperature 0 is repeatable and the prompt is the
+  cause. This also explains 96 facts where 69 + 9 were expected.
+- Fix: a message without a photo gets the measured prompt; only a message with a described photo
+  gets the photo lines.
+
+| | Text only | Photo lines on every message | Photo lines on photo messages only |
+|---|---|---|---|
+| facts written | 69 | 96 | 78 (the 69 text facts, unchanged, and 9 photo facts) |
+| recall @2048 | 102/117 | 102/117 | 102/117 |
+| recall @8192 | 108/117 | 106/117 | 108/117 |
+
+- Open: one photo fact names the wrong place ("Monte Tropical Garden in São Paulo"; the garden is
+  in Madeira). The description reads the photo's sign but guesses its location. Photo facts carry
+  observed provenance, and recall discloses it.
+
+### Reply rows retired (2026-12-10, issue #32 item 3)
+
+The store copy with photo lines on photo messages only, and the 11 reply rows marked stale.
+
+| | Reply rows active | Reply rows retired |
+|---|---|---|
+| recall @2048 | 102/117 | 101/117 |
+| recall @8192 | 108/117 | 107/117 |
+
+- Lost: `trip-destination/fr` (2048) and `hotel-amenities/fr` (8192). The French queries reached a
+  reply row that names Madeira and the jacuzzi, and did not reach the facts that hold the answer.
+- The principal stated the jacuzzi ("Could be. There's also a jacuzzi"), and extraction returned no
+  fact. The message names no subject: the hotel is two messages back, outside the one-message
+  context. This is the class of item 4 (facts that span several messages). Measure retirement
+  again after item 4.
