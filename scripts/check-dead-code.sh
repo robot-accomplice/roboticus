@@ -17,6 +17,11 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 baseline="scripts/dead-code-baseline.txt"
 
+# magma loads packages with GOTOOLCHAIN=local, so it uses the go on PATH even when go.mod asks for a
+# newer one. Put the toolchain that go.mod selects first on PATH.
+PATH="$(go env GOROOT)/bin:$PATH"
+export PATH
+
 command -v magma >/dev/null || {
 	echo "dead-code guard: magma is not installed (need magma 0.3.1 or later on PATH)" >&2
 	exit 1
