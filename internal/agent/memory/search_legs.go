@@ -233,6 +233,15 @@ func (mr *Retriever) episodicRelevance(cands []episodicCandidate, weight float64
 	}
 }
 
+// relevanceHasVector reports whether episodicRelevance already holds the vector leg (C3, C4).
+func (mr *Retriever) relevanceHasVector() bool {
+	switch mr.config.Search.effective() {
+	case SearchVectorExact, SearchHybridRRF:
+		return true
+	}
+	return false
+}
+
 // ranksBy returns the 1-based rank of each candidate by value, highest first; 0 when its value is 0.
 func ranksBy(cands []episodicCandidate, value func(episodicCandidate) float64) []int {
 	idx := make([]int, 0, len(cands))
