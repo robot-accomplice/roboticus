@@ -233,12 +233,20 @@ func neighbourReply(ctx context.Context, repo *db.FactRepository, u *factUnit, b
 	return content
 }
 
-// RunFactExtraction runs only photo description, fact extraction and the embedding backfill, the
-// steps a curation run uses to make new facts searchable. It is for tools that measure the step on a store
-// copy (scripts/factproto -mode curation); the daemon runs the whole curation (Run).
-func (p *ConsolidationPipeline) RunFactExtraction(ctx context.Context, store *db.Store) (images, facts, embedded int) {
-	images = p.phaseImageDescription(ctx, store)
-	return images, p.phaseFactExtraction(ctx, store), p.phaseEmbeddingBackfill(ctx, store)
+// FactRun is what RunFactExtraction did.
+type FactRun struct{ Images, Facts, RepliesRetired, Embedded int }
+
+// RunFactExtraction runs only photo description, fact extraction, reply retirement and the
+// embedding backfill: the steps a curation run uses to make new facts searchable. It is for tools
+// that measure the step on a store copy (scripts/factproto -mode curation); the daemon runs the
+// whole curation (Run).
+func (p *ConsolidationPipeline) RunFactExtraction(ctx context.Context, store *db.Store) FactRun {
+	var r FactRun
+	r.Images = p.phaseImageDescription(ctx, store)
+	r.Facts = p.phaseFactExtraction(ctx, store)
+	r.RepliesRetired = p.phaseRetireReplies(ctx, store)
+	r.Embedded = p.phaseEmbeddingBackfill(ctx, store)
+	return r
 }
 
 // factPrompt is the photo prompt for a message with a described photo, else the measured prompt.

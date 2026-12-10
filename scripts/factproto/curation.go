@@ -103,10 +103,11 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 	p.FactExtraction = core.MemoryFactExtractionConfig{}.Settings()
 	p.EmbedClient = ec
 	start := time.Now()
-	var images, facts, embedded, lastAttempts int
+	var images, facts, retired, embedded, lastAttempts int
 	for {
-		i, f, e := p.RunFactExtraction(ctx, store)
-		images, facts, embedded = images+i, facts+f, embedded+e
+		r := p.RunFactExtraction(ctx, store)
+		e := r.Embedded
+		images, facts, retired, embedded = images+r.Images, facts+r.Facts, retired+r.RepliesRetired, embedded+e
 		// Stop when a pass changed nothing. Counting messages with no record would never reach zero:
 		// extraction skips, on purpose, a message in an active session that has no reply yet.
 		var attempts int
@@ -126,7 +127,7 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 		fail(err)
 	}
 	out, _ := json.Marshal(map[string]any{
-		"candidate": candidate, "units": units, "images_described": images, "facts_written": facts, "embedded": embedded,
+		"candidate": candidate, "units": units, "images_described": images, "facts_written": facts, "replies_retired": retired, "embedded": embedded,
 		"strict_parse": strict, "parsed": parsedOK, "seconds": time.Since(start).Seconds(),
 		"units_per_minute": float64(units) / time.Since(start).Minutes(),
 	})

@@ -138,6 +138,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 				"indexed":            report.Indexed,
 				"images_described":   report.ImagesDescribed,
 				"facts_extracted":    report.FactsExtracted,
+				"replies_retired":    report.RepliesRetired,
 				"deduped":            report.Deduped,
 				"promoted":           report.Promoted,
 				"confidence_decayed": report.ConfidenceDecayed,

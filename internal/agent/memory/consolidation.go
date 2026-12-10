@@ -120,6 +120,7 @@ type ConsolidationReport struct {
 	Distilled          int
 	ImagesDescribed    int
 	FactsExtracted     int
+	RepliesRetired     int
 	Superseded         int
 	ConfidenceDecayed  int
 	ImportanceDecayed  int
@@ -247,6 +248,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	// both legs when this run ends.
 	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
 	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
+	report.RepliesRetired = step(phaseRetireRepliesName, p.phaseRetireReplies(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))
 	report.EmbeddingsBackfill = step("embedding_backfill", p.phaseEmbeddingBackfill(ctx, store))
 	// Rebuild knowledge-graph clusters after the embeddings are current, so cluster-aware

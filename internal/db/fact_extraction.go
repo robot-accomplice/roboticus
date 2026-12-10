@@ -254,3 +254,19 @@ func (r *FactRepository) CommitImageDescription(ctx context.Context, rec ImageDe
 		return err
 	})
 }
+
+// ReplyKnowledgeCategory is the semantic category the turn ingest stored assistant replies under,
+// until fact extraction replaced it (issue #32).
+const ReplyKnowledgeCategory = "knowledge"
+
+// RetireReplyKnowledge marks every active reply row stale with reason, and returns how many.
+func (r *FactRepository) RetireReplyKnowledge(ctx context.Context, reason string) (int, error) {
+	res, err := r.store.ExecContext(ctx,
+		`UPDATE semantic_memory SET memory_state = 'stale', state_reason = ?, updated_at = datetime('now')
+		  WHERE category = ? AND memory_state = 'active'`, reason, ReplyKnowledgeCategory)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
