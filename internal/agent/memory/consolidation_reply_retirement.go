@@ -34,7 +34,7 @@ func (p *ConsolidationPipeline) phaseRetireReplies(ctx context.Context, store *d
 		notePhase(ctx, phaseRetireRepliesName, 0, "waits: principal messages still wait for fact extraction")
 		return 0
 	}
-	n, err := db.NewFactRepository(store).RetireReplyKnowledge(ctx, replyRetiredReason)
+	n, err := db.NewFactRepository(store).RetireSemanticCategory(ctx, db.ReplyKnowledgeCategory, replyRetiredReason)
 	if err != nil {
 		log.Warn().Err(err).Msg("reply retirement failed")
 		notePhase(ctx, phaseRetireRepliesName, 0, "retire failed: "+err.Error())

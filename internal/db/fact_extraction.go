@@ -259,11 +259,16 @@ func (r *FactRepository) CommitImageDescription(ctx context.Context, rec ImageDe
 // until fact extraction replaced it (issue #32).
 const ReplyKnowledgeCategory = "knowledge"
 
-// RetireReplyKnowledge marks every active reply row stale with reason, and returns how many.
-func (r *FactRepository) RetireReplyKnowledge(ctx context.Context, reason string) (int, error) {
+// EvidenceFactCategory is the semantic category episode distillation promoted evidence refs under,
+// until the dreaming plan (F3) removed them from distillation: retrieved memory is not experience.
+const EvidenceFactCategory = "learned_fact"
+
+// RetireSemanticCategory marks every active row of a retired category stale with reason, and
+// returns how many.
+func (r *FactRepository) RetireSemanticCategory(ctx context.Context, category, reason string) (int, error) {
 	res, err := r.store.ExecContext(ctx,
 		`UPDATE semantic_memory SET memory_state = 'stale', state_reason = ?, updated_at = datetime('now')
-		  WHERE category = ? AND memory_state = 'active'`, reason, ReplyKnowledgeCategory)
+		  WHERE category = ? AND memory_state = 'active'`, reason, category)
 	if err != nil {
 		return 0, err
 	}

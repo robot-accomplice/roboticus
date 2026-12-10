@@ -45,9 +45,6 @@ func TestParseEpisodeSummary_PullsEnrichedFields(t *testing.T) {
 	if len(fields.FixPatterns) != 1 || fields.FixPatterns[0] != "shell: fail→success on retry" {
 		t.Fatalf("expected fix pattern parsed, got %+v", fields.FixPatterns)
 	}
-	if len(fields.EvidenceRefs) != 1 || fields.EvidenceRefs[0] != "cache TTL 24h" {
-		t.Fatalf("expected evidence ref parsed, got %+v", fields.EvidenceRefs)
-	}
 	if len(fields.OutcomePatterns) != 1 || fields.OutcomePatterns[0].Kind != "learning" {
 		t.Fatalf("expected outcome pattern parsed, got %+v", fields.OutcomePatterns)
 	}
@@ -167,11 +164,14 @@ func TestPhaseEpisodeDistillation_PromotesRepeatedFixPattern(t *testing.T) {
 	}
 }
 
-func TestPhaseEpisodeDistillation_PromotesRepeatedEvidence(t *testing.T) {
+// An evidence ref is memory or a tool result the turn retrieved, not what happened in it (dreaming
+// plan F3). Promoting a ref seen in 3 episodes fed retrieved memory back in as a learned fact, so
+// distillation promotes none, and retires the learned_fact rows it promoted before.
+func TestPhaseEpisodeDistillation_PromotesNoEvidenceAndRetiresOld(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
+	seedSemantic(t, store, "lf1", "learned_fact", "learned_fact:old", "[procedural, 0.15] bash: 651/802 (81% success)", 0.8, nowStr())
 
-	// Three successful episodes, each with the same evidence preview.
 	for i := 0; i < 3; i++ {
 		writeEpisodeSummary(t, store, &EpisodeSummary{
 			Goal:         "investigate outage",
@@ -180,18 +180,15 @@ func TestPhaseEpisodeDistillation_PromotesRepeatedEvidence(t *testing.T) {
 		})
 	}
 
-	pipeline := &ConsolidationPipeline{}
-	promoted := pipeline.phaseEpisodeDistillation(ctx, store)
-	if promoted == 0 {
-		t.Fatalf("expected at least one distilled fact, got 0")
+	if promoted := (&ConsolidationPipeline{}).phaseEpisodeDistillation(ctx, store); promoted != 0 {
+		t.Fatalf("promoted = %d from evidence refs, want 0", promoted)
 	}
-
-	var count int
+	var active int
 	_ = store.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM semantic_memory WHERE category = 'learned_fact'`,
-	).Scan(&count)
-	if count != 1 {
-		t.Fatalf("expected one learned_fact row, got %d", count)
+		`SELECT COUNT(*) FROM semantic_memory WHERE category = 'learned_fact' AND memory_state = 'active'`,
+	).Scan(&active)
+	if active != 0 {
+		t.Fatalf("active learned_fact rows = %d, want 0", active)
 	}
 }
 
@@ -284,7 +281,6 @@ func TestPhaseEpisodeDistillation_PinsAcceptedPromotionBreadth(t *testing.T) {
 	// signals, and two repeating the fix pattern. This should promote exactly
 	// the accepted breadth:
 	//   - episode_learning (support >= 3)
-	//   - learned_fact     (support >= 3)
 	//   - fix_pattern      (support >= 2)
 	//   - one canonical knowledge_fact relation (support >= 3)
 	for i := 0; i < 3; i++ {
@@ -305,7 +301,7 @@ func TestPhaseEpisodeDistillation_PinsAcceptedPromotionBreadth(t *testing.T) {
 	}
 
 	// Noise episodes that repeat some strings but are low quality must not widen
-	// the promotion surface or create extra promoted rows.
+	// the promotion surface or create extra promoted rows. Evidence refs promote nothing (F3).
 	for i := 0; i < 3; i++ {
 		writeEpisodeSummary(t, store, &EpisodeSummary{
 			Goal:         "bad release run",
@@ -322,8 +318,8 @@ func TestPhaseEpisodeDistillation_PinsAcceptedPromotionBreadth(t *testing.T) {
 
 	pipeline := &ConsolidationPipeline{}
 	promoted := pipeline.phaseEpisodeDistillation(ctx, store)
-	if promoted != 4 {
-		t.Fatalf("expected exactly 4 promoted artifacts, got %d", promoted)
+	if promoted != 3 {
+		t.Fatalf("expected exactly 3 promoted artifacts, got %d", promoted)
 	}
 
 	var episodeLearning, learnedFact, fixPattern int
@@ -336,7 +332,7 @@ func TestPhaseEpisodeDistillation_PinsAcceptedPromotionBreadth(t *testing.T) {
 	).Scan(&episodeLearning, &learnedFact, &fixPattern); err != nil {
 		t.Fatalf("query semantic_memory breadth: %v", err)
 	}
-	if episodeLearning != 1 || learnedFact != 1 || fixPattern != 1 {
+	if episodeLearning != 1 || learnedFact != 0 || fixPattern != 1 {
 		t.Fatalf("unexpected semantic breadth: episode_learning=%d learned_fact=%d fix_pattern=%d",
 			episodeLearning, learnedFact, fixPattern)
 	}
