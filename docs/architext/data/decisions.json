@@ -1160,6 +1160,23 @@
         "sqlite-store"
       ],
       "relatedFlows": []
+    },
+    {
+      "id": "fact-extraction-chat-model-when-idle",
+      "status": "accepted",
+      "title": "Fact extraction runs on the chat model when no turn runs",
+      "context": "Dreaming phase 1 writes typed facts from finished episodes. The bake-off (docs/decisions/2026-12-09-fact-extraction-model.md) measured nine candidates on a copy of the live store: no extraction, indexed principal sentences, the chat model when idle, and six dedicated models. Dedicated models of 7 to 9B did not fit in GPU memory next to the chat model on the evaluation host.",
+      "decision": "C2: the chat model extracts facts when no chat turn runs, with one prompt and one JSON schema (subject, predicate, object, valid_until, sentence). It scored 86 of 100: best recall (101 and 108 of 117 cases), 44 of 50 sampled facts correct against 17 of 50 for the next candidate, 152 of 153 strict parses, and no added memory. Chosen by the principal, 2026-12-10.",
+      "consequences": [
+        "Extraction never runs at the same time as chat inference.",
+        "The execution strategy is a host setting: co-resident, swap when idle, or chat model when idle.",
+        "An extraction request before a chat turn added about 0.3 s to that turn in the worst-case test. The cause is open and is part of phase 1.",
+        "Dedicated models wrote many facts from assistant prose; recall alone would have favoured them."
+      ],
+      "relatedNodes": [
+        "memory-system"
+      ],
+      "relatedFlows": []
     }
   ]
 }

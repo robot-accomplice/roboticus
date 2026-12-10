@@ -1,6 +1,6 @@
 # Fact extraction model
 
-- Status: proposed (scored 2026-12-10; the principal decides)
+- Status: accepted (principal, 2026-12-10)
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (phase 1, decision A, findings F1 and F9), issue #32,
@@ -178,7 +178,17 @@ Total = sum of weight x score / 5.
 
 ## Decision
 
-Not decided. Recommendation: C2, the chat model when idle. It has the best recall, the best fact
+C2, the chat model when idle, is the fact extraction model. Chosen by the principal, 2026-12-10. It has the best recall, the best fact
 precision by far (44 of 50 against 17 of 50 for the next), a clean schema, no added memory, and no
 measured loss of chat cache reuse. The execution strategy stays a host setting: a host with free
 GPU memory can run a better dedicated model co-resident when one exists.
+
+### Open: the added chat prompt time
+
+The principal accepted C2 but does not accept the +0.3 s per chat turn as a settled cost. The cause
+is not known. It is not the prompt cache copy: the server log shows each save and restore of the
+chat prefix at 5 to 22 ms. The test is the worst case (an extraction request before every chat
+turn); in production, extraction runs only when no turn runs. Phase 1 must find the cause from the
+server's recorded timings, and measure the cost on the first chat turn after an extraction batch,
+before the extraction scheduler ships. The delay is not deferred: it is part of the phase 1
+extraction work, because the scheduler decides how often a turn follows an extraction.
