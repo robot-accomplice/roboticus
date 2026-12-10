@@ -37,6 +37,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/agent/memory"
 	"kopos/internal/core"
 	"kopos/internal/daemon"
 	"kopos/internal/db"
@@ -53,28 +54,13 @@ const (
 	previewRunes   = 200 // content_preview length, as the embedder writes it
 )
 
-const systemPrompt = `You extract facts for the long-term memory of a personal assistant.
-Read the exchange. List each fact that the PRINCIPAL states: about people, places, plans, travel,
-dates, preferences, arrangements, accounts, or the world. Do not list a fact that only the
-assistant says. Do not list questions, greetings, thanks, or requests to do something.
-Make each fact stand alone: resolve pronouns, and turn relative dates into calendar dates with the
-message date.
-Return only JSON, with no other text:
-{"facts":[{"subject":"...","predicate":"...","object":"...","valid_until":"YYYY-MM-DD or null","sentence":"one self-contained sentence"}]}
-Return {"facts":[]} when the principal states no fact.`
-
 type unit struct {
 	msgID, sessionID, text, before, after string
 	at                                    time.Time
 }
 
-type fact struct {
-	Subject    string  `json:"subject"`
-	Predicate  string  `json:"predicate"`
-	Object     string  `json:"object"`
-	ValidUntil *string `json:"valid_until"`
-	Sentence   string  `json:"sentence"`
-}
+// fact is the fact type of the curation step, so the harness and production parse alike.
+type fact = memory.ExtractedFact
 
 type logLine struct {
 	Candidate   string          `json:"candidate"`
@@ -92,12 +78,12 @@ type logLine struct {
 func main() {
 	cfgPath := flag.String("config", "", "kopos.toml of the store copy")
 	endpoint := flag.String("endpoint", "", "OpenAI-compatible chat completions URL; empty with -mode sentences")
-	mode := flag.String("mode", "model", "model | sentences")
+	mode := flag.String("mode", "model", "model | sentences | curation")
 	candidate := flag.String("candidate", "", "candidate id, recorded on every log line")
 	logPath := flag.String("log", "", "JSON lines log of every request and result")
 	flag.Parse()
-	if *cfgPath == "" || *candidate == "" || *logPath == "" || (*mode == "model" && *endpoint == "") {
-		fail(errors.New("-config, -candidate, -log and (for mode model) -endpoint are required"))
+	if *cfgPath == "" || *candidate == "" || *logPath == "" || (*mode != "sentences" && *endpoint == "") {
+		fail(errors.New("-config, -candidate, -log and (for modes model and curation) -endpoint are required"))
 	}
 	cfg, err := core.LoadConfigFromFile(*cfgPath)
 	if err != nil {
@@ -118,6 +104,10 @@ func main() {
 		fail(fmt.Errorf("embedder: %w", err))
 	}
 	defer stopEmbedder()
+	if *mode == "curation" {
+		runCuration(ctx, store, ec, *endpoint, *candidate)
+		return
+	}
 
 	units, err := loadUnits(ctx, store)
 	if err != nil {
@@ -219,11 +209,10 @@ func loadUnits(ctx context.Context, store *db.Store) ([]unit, error) {
 // extract sends one unit to the model. strict is true when the reply is the JSON object and
 // nothing else; parsed is true when a JSON object could be found in it (the facts written).
 func extract(ctx context.Context, endpoint string, u unit) (req json.RawMessage, resp string, facts []fact, strict, parsed bool, err error) {
-	userMsg := fmt.Sprintf("Message date: %s\nAssistant before: %s\nPrincipal: %s\nAssistant after: %s",
-		u.at.Format("2006-01-02 (Monday)"), orNone(u.before), u.text, orNone(u.after))
+	userMsg := memory.FactUnitText(u.at, u.before, u.text, u.after)
 	body := map[string]any{
 		"messages": []map[string]string{
-			{"role": "system", "content": systemPrompt},
+			{"role": "system", "content": memory.FactExtractionSystemPrompt},
 			{"role": "user", "content": userMsg},
 		},
 		"temperature":          0,
@@ -261,35 +250,8 @@ func extract(ctx context.Context, endpoint string, u unit) (req json.RawMessage,
 	if err := json.Unmarshal(raw, &cr); err != nil || len(cr.Choices) == 0 {
 		return req, resp, nil, false, false, fmt.Errorf("no completion in response")
 	}
-	facts, strict, parsed = parseFacts(cr.Choices[0].Message.Content)
+	facts, strict, parsed = memory.ParseFactReply(cr.Choices[0].Message.Content)
 	return req, resp, facts, strict, parsed, nil
-}
-
-var jsonObject = regexp.MustCompile(`(?s)\{.*\}`)
-
-// parseFacts reads the model's reply. Strict: the whole reply is the object. Otherwise the
-// outermost {...} is tried (fences or prose around it), which counts as parsed, not strict.
-func parseFacts(content string) (facts []fact, strict, parsed bool) {
-	var out struct {
-		Facts []fact `json:"facts"`
-	}
-	if json.Unmarshal([]byte(strings.TrimSpace(content)), &out) == nil {
-		return usable(out.Facts), true, true
-	}
-	if m := jsonObject.FindString(content); m != "" && json.Unmarshal([]byte(m), &out) == nil {
-		return usable(out.Facts), false, true
-	}
-	return nil, false, false
-}
-
-func usable(in []fact) []fact {
-	var out []fact
-	for _, f := range in {
-		if strings.TrimSpace(f.Sentence) != "" {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 var sentenceEnd = regexp.MustCompile(`[.!?\n]+\s*`)
@@ -312,8 +274,8 @@ func sentenceFacts(text string) []fact {
 // key)); the later statement updates its date.
 func writeFact(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, u unit, f fact) (string, error) {
 	sentence := strings.TrimSpace(f.Sentence)
-	if f.ValidUntil != nil && *f.ValidUntil != "" && *f.ValidUntil != "null" {
-		sentence += " (until " + *f.ValidUntil + ")"
+	if until := f.Until(); until != "" {
+		sentence += " (until " + until + ")"
 	}
 	sum := sha256.Sum256([]byte(strings.ToLower(sentence)))
 	key := "fact:" + hex.EncodeToString(sum[:8])
@@ -360,13 +322,6 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
-}
-
-func orNone(s string) string {
-	if s == "" {
-		return "(none)"
-	}
-	return s
 }
 
 func fail(err error) {

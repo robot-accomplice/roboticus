@@ -74,12 +74,14 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				LLMService:             d.llm,
 				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
 				Retention:              &d.cfg.Memory.Retention,
+				FactExtraction:         d.cfg.Memory.FactExtraction,
 			})
 			event := log.Info()
-			if report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
+			if report.FactsExtracted == 0 && report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
 				event = log.Debug()
 			}
 			event.
+				Int("facts_extracted", report.FactsExtracted).
 				Int("indexed", report.Indexed).
 				Int("deduped", report.Deduped).
 				Int("promoted", report.Promoted).

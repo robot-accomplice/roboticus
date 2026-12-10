@@ -18,6 +18,8 @@ type ConsolidationOpts struct {
 	EmbeddingBackfillBatch int
 	// Retention is the memory.retention config (confidence decay). nil = the built-in defaults.
 	Retention *core.MemoryRetentionConfig
+	// FactExtraction is the memory.fact_extraction config. The zero value is the defaults.
+	FactExtraction core.MemoryFactExtractionConfig
 }
 
 // RunMemoryConsolidation executes production Memory Curation from the canonical
@@ -28,6 +30,10 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 	// inference path so consolidation can never stall a turn (per-subsystem fairness).
 	ctx = core.WithDBWriter(ctx, core.DBWriterMemoryConsolidation)
 	pipe := agentmemory.NewConsolidationPipeline()
+	// Steps that call a model yield to turns: on a single-slot local server they would otherwise
+	// take the slot between a turn's calls (turns_in_flight.go).
+	pipe.TurnBusy = func() bool { return TurnsInFlight() > 0 }
+	pipe.FactExtraction = core.MemoryFactExtractionConfig{}.Settings()
 	if force {
 		pipe.MinInterval = 0
 	}
@@ -38,9 +44,11 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		}
 		if o.LLMService != nil {
 			pipe.Distiller = &agentmemory.ServiceDistiller{LLMSvc: o.LLMService}
+			pipe.FactExtractor = &agentmemory.ServiceFactExtractor{LLMSvc: o.LLMService}
 		}
 		pipe.EmbeddingBackfillBatch = o.EmbeddingBackfillBatch
 		pipe.Retention = o.Retention
+		pipe.FactExtraction = o.FactExtraction.Settings()
 	}
 	return pipe.Run(ctx, store)
 }

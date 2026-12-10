@@ -153,6 +153,8 @@ type MemoryConfig struct {
 	FilteredSearchRows int `json:"filtered_search_rows" toml:"filtered_search_rows" mapstructure:"filtered_search_rows"`
 	// Retention holds the thresholds that decay, demote and prune memory, with per-category overrides.
 	Retention MemoryRetentionConfig `json:"retention" toml:"retention" mapstructure:"retention"`
+	// FactExtraction sets fact extraction in idle curation (config_fact_extraction.go).
+	FactExtraction MemoryFactExtractionConfig `json:"fact_extraction" toml:"fact_extraction" mapstructure:"fact_extraction"`
 }
 
 // MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
@@ -237,6 +239,11 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"skill_min_successes", float64(m.SkillMinSuccesses)},
 		{"chars_per_token", float64(m.CharsPerToken)},
 		{"filtered_search_rows", float64(m.FilteredSearchRows)},
+		{"fact_extraction.units_per_run", float64(m.FactExtraction.UnitsPerRun)},
+		{"fact_extraction.max_tokens", float64(m.FactExtraction.MaxTokens)},
+		{"fact_extraction.context_runes", float64(m.FactExtraction.ContextRunes)},
+		{"fact_extraction.max_attempts", float64(m.FactExtraction.MaxAttempts)},
+		{"fact_extraction.turn_poll_millis", float64(m.FactExtraction.TurnPollMillis)},
 	} {
 		if k.v < 0 {
 			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)

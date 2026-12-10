@@ -37,12 +37,11 @@ func (p *ConsolidationPipeline) phaseEmbeddingBackfill(ctx context.Context, stor
 		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'episodic_memory' AND e.source_id = em.id AND e.embedding_version = ?)
 		 LIMIT ?`, version, batch)
 
-	// Backfill semantic entries lacking a current-version embedding.
-	backfilled += p.backfillTierEmbeddings(ctx, store, "semantic_memory",
-		`SELECT sm.id, sm.key || ': ' || sm.value FROM semantic_memory sm
-		 WHERE sm.memory_state = 'active'
-		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'semantic_memory' AND e.source_id = sm.id AND e.embedding_version = ?)
-		 LIMIT ?`, version, batch)
+	// Backfill semantic entries lacking a current-version embedding. A row embeds as "key: value",
+	// except an extracted fact: its key is a hash of the sentence, which would only add noise to
+	// the vector, so it embeds as its sentence (as the fact extraction bake-off measured it).
+	// Numbered parameters: backfillTierEmbeddings passes the version first.
+	backfilled += p.backfillTierEmbeddings(ctx, store, "semantic_memory", semanticBackfillQuery, version, factCategory, batch)
 
 	return backfilled
 }
@@ -342,3 +341,10 @@ func (p *ConsolidationPipeline) markDeduped(ctx context.Context, store *db.Store
 }
 
 // Phase 3: Episodic to Semantic promotion — find recurring themes in episodic memories.
+
+// semanticBackfillQuery selects active semantic rows without a current-version embedding, and the
+// text each embeds as. Parameters: ?1 embedding version, ?2 fact category, ?3 row limit.
+const semanticBackfillQuery = `SELECT sm.id, CASE WHEN sm.category = ?2 THEN sm.value ELSE sm.key || ': ' || sm.value END FROM semantic_memory sm
+		 WHERE sm.memory_state = 'active'
+		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'semantic_memory' AND e.source_id = sm.id AND e.embedding_version = ?1)
+		 LIMIT ?3`

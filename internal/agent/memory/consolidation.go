@@ -118,6 +118,7 @@ type ConsolidationReport struct {
 	Repaired           int // rows the repair step corrected (consolidation_repair.go)
 	Promoted           int
 	Distilled          int
+	FactsExtracted     int
 	Superseded         int
 	ConfidenceDecayed  int
 	ImportanceDecayed  int
@@ -181,6 +182,14 @@ type ConsolidationPipeline struct {
 	// Retention holds the confidence decay factor and floor (memory.retention), with
 	// per-category overrides. nil = core.DefaultMemoryRetention().
 	Retention *core.MemoryRetentionConfig
+	// FactExtractor sends principal messages to the maintenance model for fact extraction
+	// (consolidation_fact_extraction.go). nil disables the step; the run records why.
+	FactExtractor FactExtractor
+	// FactExtraction holds the resolved memory.fact_extraction settings.
+	FactExtraction core.FactExtractionSettings
+	// TurnBusy reports whether a turn is in flight. Steps that call a model stop, and cancel a
+	// running request, when it returns true. nil means no turn is ever in flight (tests, CLI).
+	TurnBusy func() bool
 }
 
 // defaultEmbeddingBackfillBatch is the per-tier embedding backfill cap when the
@@ -230,6 +239,9 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	}
 
 	report.DerivableStale = step("derivable_stale", p.Phase0_MarkDerivableStale(ctx, store))
+	// Fact extraction runs before indexing and embedding, so the facts it writes are searchable by
+	// both legs when this run ends.
+	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))
 	report.EmbeddingsBackfill = step("embedding_backfill", p.phaseEmbeddingBackfill(ctx, store))
 	// Rebuild knowledge-graph clusters after the embeddings are current, so cluster-aware
