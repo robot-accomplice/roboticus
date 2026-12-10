@@ -311,7 +311,8 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 			Sandbox:     d.cfg.SandboxApplier(),
 		},
 		proc.SupervisorConfig{
-			Health: func(hctx context.Context) error { return probeChatHealth(hctx, port) },
+			Health:    func(hctx context.Context) error { return probeChatHealth(hctx, port) },
+			Preflight: proc.PortFree(port),
 			OnHealthy: func() {
 				// /health proves the process is up; before generation we confirm the
 				// model actually has a USABLE chat template. --jinja applies each GGUF's

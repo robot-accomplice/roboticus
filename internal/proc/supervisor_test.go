@@ -3,6 +3,7 @@ package proc_test
 import (
 	"context"
 	"errors"
+	"net"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -182,5 +183,75 @@ func TestSupervisor_ForeignProcessAnsweringTheProbeDoesNotDefeatBackoff(t *testi
 	// so it cannot fail on a slow or loaded machine.
 	if got := probes.Load(); got > 12 {
 		t.Errorf("%d start attempts in 1.5s: the failure counter is still being reset, so the capped backoff never engages", got)
+	}
+}
+
+// A port that another process already serves must not get a child (#39). The health probe tests
+// the port, so a child started next to a foreign listener looks healthy while it fails to bind; the
+// consumer then binds to a server it does not control, and the child's exit makes it flap. Preflight
+// is the check before the spawn: while it refuses, no child runs and nothing reports healthy.
+func TestSupervisor_PreflightRefusalStartsNoChildAndReportsOnce(t *testing.T) {
+	var healthy, reports atomic.Int32
+	var last atomic.Value
+	s := proc.NewSupervisor(helper("long"), proc.SupervisorConfig{
+		Health:         healthyNow,
+		Preflight:      func(context.Context) error { return errors.New("port 11435 already serves") },
+		RestartBackoff: 20 * time.Millisecond,
+		MaxBackoff:     40 * time.Millisecond,
+		OnHealthy:      func() { healthy.Add(1) },
+		OnStartError:   func(d string) { reports.Add(1); last.Store(d) },
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	s.Run(ctx)
+
+	if n := healthy.Load(); n != 0 {
+		t.Errorf("OnHealthy fired %d times while the port was held by another process", n)
+	}
+	// One report for the whole refusal, not one per retry: the retries run every backoff interval
+	// for as long as the conflict lasts, and a report each time is the log flood the issue describes.
+	if n := reports.Load(); n != 1 {
+		t.Errorf("OnStartError fired %d times; want 1 for one continuous refusal", n)
+	}
+	if d, _ := last.Load().(string); d != "port 11435 already serves" {
+		t.Errorf("diagnostic = %q; want the preflight error", d)
+	}
+}
+
+// When the conflict ends, the supervisor starts its own child without a restart of the daemon.
+func TestSupervisor_StartsTheChildWhenPreflightClears(t *testing.T) {
+	var calls atomic.Int32
+	s := proc.NewSupervisor(helper("long"), proc.SupervisorConfig{
+		Health: healthyNow,
+		Preflight: func(context.Context) error {
+			if calls.Add(1) <= 2 {
+				return errors.New("port held")
+			}
+			return nil
+		},
+		RestartBackoff: 10 * time.Millisecond,
+		MaxBackoff:     20 * time.Millisecond,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+	waitForState(t, s, proc.StateHealthy, 3*time.Second)
+}
+
+// PortFree is the preflight the daemon's sidecars use. It must see a listener that is not the
+// supervisor's own child, and pass once that listener is gone.
+func TestPortFree_RefusesAHeldPortAndPassesAFreeOne(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	check := proc.PortFree(port)
+	if err := check(context.Background()); err == nil {
+		t.Fatal("PortFree passed while another listener held the port")
+	}
+	_ = ln.Close()
+	if err := check(context.Background()); err != nil {
+		t.Fatalf("PortFree refused a free port: %v", err)
 	}
 }

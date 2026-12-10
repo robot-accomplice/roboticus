@@ -2,6 +2,9 @@ package proc
 
 import (
 	"context"
+	"fmt"
+	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -81,6 +84,12 @@ type SupervisorConfig struct {
 	// that never becomes healthy (a crash-loop on load) reports no cause at all and
 	// the surface is left stuck at "starting". Optional; called without locks held.
 	OnStartError func(diagnostic string)
+
+	// Preflight runs before each spawn. An error means the child must not start now, for example
+	// because another process already serves the port the child would bind (#39). The supervisor
+	// then spawns nothing, counts a failure so the capped backoff applies, and calls OnStartError
+	// with the error once for each run of consecutive refusals. Optional.
+	Preflight func(ctx context.Context) error
 }
 
 func (c SupervisorConfig) withDefaults() SupervisorConfig {
@@ -148,11 +157,25 @@ func (s *Supervisor) Run(ctx context.Context) {
 	defer s.setState(StateStopped)
 
 	failures := 0
+	refused := false
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 		s.setState(stateForFailures(failures, s.cfg.RestartBudget))
+
+		if err := s.preflight(ctx); err != nil {
+			if !refused && ctx.Err() == nil && s.cfg.OnStartError != nil {
+				s.cfg.OnStartError(err.Error())
+			}
+			refused = true
+			failures++
+			if !sleep(ctx, backoffFor(failures, s.cfg)) {
+				return
+			}
+			continue
+		}
+		refused = false
 
 		healthy := s.runOnce(ctx)
 		if healthy {
@@ -168,6 +191,14 @@ func (s *Supervisor) Run(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// preflight runs the optional Preflight check.
+func (s *Supervisor) preflight(ctx context.Context) error {
+	if s.cfg.Preflight == nil {
+		return nil
+	}
+	return s.cfg.Preflight(ctx)
 }
 
 // runOnce spawns one child, waits for it to become healthy, then blocks until it
@@ -320,5 +351,24 @@ func sleep(ctx context.Context, d time.Duration) bool {
 func fire(f func()) {
 	if f != nil {
 		f()
+	}
+}
+
+// portProbeTimeout bounds the loopback dial in PortFree. A listener on loopback accepts at once,
+// so the bound only matters when nothing answers.
+const portProbeTimeout = 500 * time.Millisecond
+
+// PortFree returns a Preflight check that refuses to start a child while another process listens
+// on the loopback port the child would bind (#39). A health probe cannot make this check: it tests
+// the port, and a foreign server answers it as well as the child would.
+func PortFree(port int) func(ctx context.Context) error {
+	return func(ctx context.Context) error {
+		d := net.Dialer{Timeout: portProbeTimeout}
+		conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			return nil
+		}
+		_ = conn.Close()
+		return fmt.Errorf("port %d already has a listener that this supervisor did not start; the child stays down until the port is free", port)
 	}
 }
