@@ -118,6 +118,7 @@ type ConsolidationReport struct {
 	Repaired           int // rows the repair step corrected (consolidation_repair.go)
 	Promoted           int
 	Distilled          int
+	ImagesDescribed    int
 	FactsExtracted     int
 	Superseded         int
 	ConfidenceDecayed  int
@@ -185,6 +186,9 @@ type ConsolidationPipeline struct {
 	// FactExtractor sends principal messages to the maintenance model for fact extraction
 	// (consolidation_fact_extraction.go). nil disables the step; the run records why.
 	FactExtractor FactExtractor
+	// ImageDescriber describes the photos of principal messages before fact extraction reads
+	// them (consolidation_image_description.go). Nil skips the step with a recorded reason.
+	ImageDescriber ImageDescriber
 	// FactExtraction holds the resolved memory.fact_extraction settings.
 	FactExtraction core.FactExtractionSettings
 	// TurnBusy reports whether a turn is in flight. Steps that call a model stop, and cancel a
@@ -241,6 +245,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.DerivableStale = step("derivable_stale", p.Phase0_MarkDerivableStale(ctx, store))
 	// Fact extraction runs before indexing and embedding, so the facts it writes are searchable by
 	// both legs when this run ends.
+	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
 	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))
 	report.EmbeddingsBackfill = step("embedding_backfill", p.phaseEmbeddingBackfill(ctx, store))

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -60,7 +59,7 @@ func (p *ConsolidationPipeline) phaseFactExtraction(ctx context.Context, store *
 		notePhase(ctx, phaseFactExtractionName, 0, "no model service: fact extraction needs the maintenance model")
 		return 0
 	}
-	units, err := pendingFactUnits(ctx, store, cfg.UnitsPerRun, cfg.MaxAttempts, cfg.ContextRunes)
+	units, err := pendingFactUnits(ctx, store, cfg.UnitsPerRun, cfg.MaxAttempts, cfg.ContextRunes, p.describesImages(ctx))
 	if err != nil {
 		log.Warn().Err(err).Msg("fact extraction: could not read pending messages")
 		notePhase(ctx, phaseFactExtractionName, 0, "could not read pending messages: "+err.Error())
@@ -101,37 +100,20 @@ func (p *ConsolidationPipeline) turnBusy() bool {
 // request was cancelled because a turn started.
 func (p *ConsolidationPipeline) extractUnit(ctx context.Context, store *db.Store, u factUnit) (written int, yielded bool) {
 	cfg := p.FactExtraction
-	reqCtx, cancel := context.WithCancel(ctx)
-	var byTurn atomic.Bool
-	stop := make(chan struct{})
-	go func() {
-		t := time.NewTicker(cfg.TurnPoll)
-		defer t.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-t.C:
-				if p.turnBusy() {
-					byTurn.Store(true)
-					cancel()
-					return
-				}
-			}
-		}
-	}()
+	var call FactCall
+	var err error
 	start := time.Now()
-	call, err := p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
-		System:    FactExtractionSystemPrompt,
-		User:      FactUnitText(u.at, u.before, u.text, u.after),
-		MaxTokens: cfg.MaxTokens,
+	byTurn := p.yieldingCall(ctx, cfg.TurnPoll, func(reqCtx context.Context) {
+		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
+			System:    FactExtractionSystemPrompt,
+			User:      FactUnitText(u.at, u.before, u.text, u.after),
+			MaxTokens: cfg.MaxTokens,
+		})
 	})
-	close(stop)
-	cancel()
 	rec := factLogRow{unit: u, call: call, millis: time.Since(start).Milliseconds(), attempts: u.attempts + 1}
 
 	switch {
-	case byTurn.Load():
+	case byTurn:
 		rec.status, rec.attempts, yielded = factStatusCancelled, u.attempts, true
 	case err != nil:
 		rec.status, rec.err = factStatusError, err.Error()
@@ -257,19 +239,36 @@ func recordFactExtraction(ctx context.Context, q db.Querier, r factLogRow) error
 // pendingFactUnits returns up to limit principal messages, oldest first, that have no successful
 // extraction and fewer than maxAttempts failed ones. A message waits until its exchange is
 // finished: its session is closed, or a reply follows it.
-func pendingFactUnits(ctx context.Context, store *db.Store, limit, maxAttempts, contextRunes int) ([]factUnit, error) {
+// describesImages is whether photo description runs, so fact extraction waits for it.
+func (p *ConsolidationPipeline) describesImages(ctx context.Context) bool {
+	if !p.FactExtraction.Images || p.ImageDescriber == nil {
+		return false
+	}
+	_, ok, _ := p.ImageDescriber.Model(ctx)
+	return ok
+}
+
+// pendingFactUnits returns the principal messages that wait for extraction. When waitForImages is
+// true, a message with a photo waits until its description is stored or its attempts ran out; the
+// description then follows the message text.
+func pendingFactUnits(ctx context.Context, store *db.Store, limit, maxAttempts, contextRunes int, waitForImages bool) ([]factUnit, error) {
 	rows, err := store.QueryContext(ctx,
-		`SELECT m.id, m.session_id, m.content, m.created_at, s.scope_key, COALESCE(l.attempts, 0)
+		`SELECT m.id, m.session_id, m.content, m.created_at, s.scope_key, COALESCE(l.attempts, 0),
+		        COALESCE(d.description, ''), COALESCE(d.model, '')
 		   FROM session_messages m
 		   JOIN sessions s ON s.id = m.session_id
 		   LEFT JOIN fact_extraction_log l ON l.message_id = m.id
+		   LEFT JOIN image_description_log d ON d.message_id = m.id AND d.status = '`+imageStatusOK+`'
 		  WHERE m.role = 'user' AND TRIM(m.content) <> ''
 		    AND (l.message_id IS NULL OR (l.status <> ? AND l.attempts < ?))
+		    AND NOT (? AND `+imagePartsSQL+` AND NOT EXISTS (
+		          SELECT 1 FROM image_description_log w
+		           WHERE w.message_id = m.id AND (w.status = '`+imageStatusOK+`' OR w.attempts >= ?)))
 		    AND (s.status <> 'active' OR EXISTS (
 		          SELECT 1 FROM session_messages r
 		           WHERE r.session_id = m.session_id AND r.role = 'assistant' AND r.created_at >= m.created_at AND r.id <> m.id))
 		  ORDER BY m.created_at, m.id
-		  LIMIT ?`, factStatusOK, maxAttempts, limit)
+		  LIMIT ?`, factStatusOK, maxAttempts, waitForImages, maxAttempts, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -277,11 +276,15 @@ func pendingFactUnits(ctx context.Context, store *db.Store, limit, maxAttempts, 
 	for rows.Next() {
 		var u factUnit
 		var atMillis int64
-		if err := rows.Scan(&u.msgID, &u.sessionID, &u.text, &atMillis, &u.speaker, &u.attempts); err != nil {
+		var desc, descModel string
+		if err := rows.Scan(&u.msgID, &u.sessionID, &u.text, &atMillis, &u.speaker, &u.attempts, &desc, &descModel); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
 		u.at = time.UnixMilli(atMillis).UTC()
+		if desc != "" {
+			u.text += "\nPhoto the principal sent (described by " + descModel + "): " + desc
+		}
 		units = append(units, u)
 	}
 	_ = rows.Close()
@@ -315,9 +318,10 @@ func neighbourReply(ctx context.Context, store *db.Store, u *factUnit, cmp, orde
 	return content
 }
 
-// RunFactExtraction runs only fact extraction and then the embedding backfill, the two steps a
-// curation run uses to make new facts searchable. It is for tools that measure the step on a store
+// RunFactExtraction runs only photo description, fact extraction and the embedding backfill, the
+// steps a curation run uses to make new facts searchable. It is for tools that measure the step on a store
 // copy (scripts/factproto -mode curation); the daemon runs the whole curation (Run).
-func (p *ConsolidationPipeline) RunFactExtraction(ctx context.Context, store *db.Store) (facts, embedded int) {
-	return p.phaseFactExtraction(ctx, store), p.phaseEmbeddingBackfill(ctx, store)
+func (p *ConsolidationPipeline) RunFactExtraction(ctx context.Context, store *db.Store) (images, facts, embedded int) {
+	images = p.phaseImageDescription(ctx, store)
+	return images, p.phaseFactExtraction(ctx, store), p.phaseEmbeddingBackfill(ctx, store)
 }

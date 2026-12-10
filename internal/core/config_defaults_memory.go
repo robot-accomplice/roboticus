@@ -244,6 +244,7 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"fact_extraction.context_runes", float64(m.FactExtraction.ContextRunes)},
 		{"fact_extraction.max_attempts", float64(m.FactExtraction.MaxAttempts)},
 		{"fact_extraction.turn_poll_millis", float64(m.FactExtraction.TurnPollMillis)},
+		{"fact_extraction.image_max_tokens", float64(m.FactExtraction.ImageMaxTokens)},
 	} {
 		if k.v < 0 {
 			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)

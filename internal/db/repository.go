@@ -204,6 +204,7 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		{"knowledge_facts", `DELETE FROM knowledge_facts WHERE source_table = 'session_messages'
 		   AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)`},
 		{"fact_extraction_log", `DELETE FROM fact_extraction_log WHERE session_id = ?1`},
+		{"image_description_log", `DELETE FROM image_description_log WHERE session_id = ?1`},
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
 		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
 		{"consent_requests", `DELETE FROM consent_requests WHERE session_id = ?`},

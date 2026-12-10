@@ -101,3 +101,25 @@ func TestImageSupport_AFailedCheckIsNotRepeatedEachTurn(t *testing.T) {
 		t.Fatalf("probe requests = %d, want 1 within the interval", stub.calls)
 	}
 }
+
+// Idle curation describes the principal's photos. It must use the maintenance model when that
+// reads images, else the enabled vision model, and say why when neither can: a photo sent to a
+// text-only model is described as a note, not as the photo.
+func TestImageDescriptionModel_PicksAModelThatReadsImages(t *testing.T) {
+	ctx := context.Background()
+	reads := llamaService(t, ProviderBehavior{}, &sequencedHTTP{responses: []scriptedResponse{{http.StatusOK, propsBody(true)}}})
+	if m, ok, _ := reads.ImageDescriptionModel(ctx); !ok || m != "llama-cpp/qwen" {
+		t.Fatalf("a maintenance model that reads images: got %q %v", m, ok)
+	}
+
+	textOnly := llamaService(t, ProviderBehavior{RejectImageContent: true}, &sequencedHTTP{})
+	textOnly.multimodal = core.MultimodalConfig{VisionEnabled: true, VisionModel: "vision/v"}
+	if m, ok, _ := textOnly.ImageDescriptionModel(ctx); !ok || m != "vision/v" {
+		t.Fatalf("a text-only maintenance model with a vision model: got %q %v", m, ok)
+	}
+
+	textOnly.multimodal = core.MultimodalConfig{VisionModel: "vision/v"}
+	if _, ok, reason := textOnly.ImageDescriptionModel(ctx); ok || !strings.Contains(reason, "does not read images") {
+		t.Fatalf("vision disabled: got ok=%v reason %q", ok, reason)
+	}
+}

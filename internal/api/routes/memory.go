@@ -136,6 +136,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 			"operation": "memory_curation",
 			"report": map[string]any{
 				"indexed":            report.Indexed,
+				"images_described":   report.ImagesDescribed,
 				"facts_extracted":    report.FactsExtracted,
 				"deduped":            report.Deduped,
 				"promoted":           report.Promoted,

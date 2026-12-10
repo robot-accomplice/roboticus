@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,24 +19,53 @@ import (
 
 // Mode "curation" runs the production fact extraction step (memory.ConsolidationPipeline) on the
 // store copy, against -endpoint, until no principal message waits. It measures the production
-// writer, which the model modes do not: typed rows in knowledge_facts and the curation embedding
+// writer, which the model modes do not: photo descriptions, typed rows in knowledge_facts and the curation embedding
 // backfill. The step records each request in fact_extraction_log of the copy.
 
-// httpExtractor sends extraction requests straight to an OpenAI-compatible endpoint, with the
-// request shape the LLM service sends on the maintenance route.
+// httpExtractor sends extraction and photo description requests straight to an OpenAI-compatible
+// endpoint, with the request shape the LLM service sends on the maintenance route.
 type httpExtractor struct{ endpoint string }
 
 func (h httpExtractor) ExtractFacts(ctx context.Context, req memory.FactRequest) (memory.FactCall, error) {
-	body, _ := json.Marshal(map[string]any{
-		"messages":             []map[string]string{{"role": "system", "content": req.System}, {"role": "user", "content": req.User}},
-		"temperature":          0,
-		"max_tokens":           req.MaxTokens,
-		"chat_template_kwargs": map[string]any{"enable_thinking": false},
-	})
-	call := memory.FactCall{Model: h.endpoint, Request: string(body)}
+	return h.post(ctx, map[string]any{
+		"messages": []map[string]string{{"role": "system", "content": req.System}, {"role": "user", "content": req.User}},
+	}, req.MaxTokens, "")
+}
+
+// Model reports the endpoint as able to read images: the chat server of the store has a vision
+// projector. A server without one answers each request with an error, which the copy records.
+func (h httpExtractor) Model(context.Context) (string, bool, string) { return h.endpoint, true, "" }
+
+func (h httpExtractor) DescribeImage(ctx context.Context, req memory.ImageRequest) (memory.FactCall, error) {
+	content := []map[string]any{{"type": "text", "text": memory.ImageRequestText(req)}}
+	var hashes string
+	for _, img := range req.Images {
+		url := img.URL
+		if img.Data != "" {
+			url = "data:" + img.MediaType + ";base64," + img.Data
+			sum := sha256.Sum256([]byte(img.Data))
+			hashes += " sha256:" + hex.EncodeToString(sum[:])
+		}
+		content = append(content, map[string]any{"type": "image_url", "image_url": map[string]string{"url": url}})
+	}
+	return h.post(ctx, map[string]any{"messages": []map[string]any{{"role": "user", "content": content}}},
+		req.MaxTokens, "images:"+hashes)
+}
+
+// post sends body with the shared request settings. The recorded request is the body, or record
+// when it is set (an image request is not copied with its bytes).
+func (h httpExtractor) post(ctx context.Context, body map[string]any, maxTokens int, record string) (memory.FactCall, error) {
+	body["temperature"] = 0
+	body["max_tokens"] = maxTokens
+	body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+	raw, _ := json.Marshal(body)
+	call := memory.FactCall{Model: h.endpoint, Request: string(raw)}
+	if record != "" {
+		call.Request = record
+	}
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	hreq, err := http.NewRequestWithContext(cctx, http.MethodPost, h.endpoint, bytes.NewReader(body))
+	hreq, err := http.NewRequestWithContext(cctx, http.MethodPost, h.endpoint, bytes.NewReader(raw))
 	if err != nil {
 		return call, err
 	}
@@ -44,12 +75,12 @@ func (h httpExtractor) ExtractFacts(ctx context.Context, req memory.FactRequest)
 		return call, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(resp.Body)
+	reply, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return call, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return call, fmt.Errorf("status %d: %s", resp.StatusCode, raw)
+		return call, fmt.Errorf("status %d: %s", resp.StatusCode, reply)
 	}
 	var cr struct {
 		Choices []struct {
@@ -58,7 +89,7 @@ func (h httpExtractor) ExtractFacts(ctx context.Context, req memory.FactRequest)
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if err := json.Unmarshal(raw, &cr); err != nil || len(cr.Choices) == 0 {
+	if err := json.Unmarshal(reply, &cr); err != nil || len(cr.Choices) == 0 {
 		return call, fmt.Errorf("no completion in response")
 	}
 	call.Response = cr.Choices[0].Message.Content
@@ -68,18 +99,19 @@ func (h httpExtractor) ExtractFacts(ctx context.Context, req memory.FactRequest)
 func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, endpoint, candidate string) {
 	p := memory.NewConsolidationPipeline()
 	p.FactExtractor = httpExtractor{endpoint: endpoint}
+	p.ImageDescriber = httpExtractor{endpoint: endpoint}
 	p.FactExtraction = core.MemoryFactExtractionConfig{}.Settings()
 	p.EmbedClient = ec
 	start := time.Now()
-	var facts, embedded, lastAttempts int
+	var images, facts, embedded, lastAttempts int
 	for {
-		f, e := p.RunFactExtraction(ctx, store)
-		facts, embedded = facts+f, embedded+e
+		i, f, e := p.RunFactExtraction(ctx, store)
+		images, facts, embedded = images+i, facts+f, embedded+e
 		// Stop when a pass changed nothing. Counting messages with no record would never reach zero:
 		// extraction skips, on purpose, a message in an active session that has no reply yet.
 		var attempts int
 		if err := store.QueryRowContext(ctx,
-			`SELECT COALESCE(SUM(attempts), 0) FROM fact_extraction_log`).Scan(&attempts); err != nil {
+			`SELECT (SELECT COALESCE(SUM(attempts), 0) FROM fact_extraction_log) + (SELECT COALESCE(SUM(attempts), 0) FROM image_description_log)`).Scan(&attempts); err != nil {
 			fail(err)
 		}
 		if attempts == lastAttempts && e == 0 {
@@ -94,7 +126,7 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 		fail(err)
 	}
 	out, _ := json.Marshal(map[string]any{
-		"candidate": candidate, "units": units, "facts_written": facts, "embedded": embedded,
+		"candidate": candidate, "units": units, "images_described": images, "facts_written": facts, "embedded": embedded,
 		"strict_parse": strict, "parsed": parsedOK, "seconds": time.Since(start).Seconds(),
 		"units_per_minute": float64(units) / time.Since(start).Minutes(),
 	})

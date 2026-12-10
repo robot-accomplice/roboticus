@@ -27,6 +27,11 @@ type MemoryFactExtractionConfig struct {
 	// TurnPollMillis is how often a running extraction request checks whether a turn started; when
 	// one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis.
 	TurnPollMillis int `json:"turn_poll_millis" toml:"turn_poll_millis" mapstructure:"turn_poll_millis"`
+	// ImagesDisabled turns off the description of photos the principal sent. A photo message is
+	// then extracted from its text only, which for a photo without a caption is a placeholder.
+	ImagesDisabled bool `json:"images_disabled,omitempty" toml:"images_disabled" mapstructure:"images_disabled"`
+	// ImageMaxTokens caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens.
+	ImageMaxTokens int `json:"image_max_tokens" toml:"image_max_tokens" mapstructure:"image_max_tokens"`
 }
 
 // Defaults of memory.fact_extraction. The bake-off measured the request shape (max tokens,
@@ -37,26 +42,32 @@ const (
 	DefaultFactExtractionContextRunes   = 600
 	DefaultFactExtractionMaxAttempts    = 3
 	DefaultFactExtractionTurnPollMillis = 100
+	// DefaultFactExtractionImageMaxTokens is the reply cap the turn-time vision description uses.
+	DefaultFactExtractionImageMaxTokens = 512
 )
 
 // FactExtractionSettings is MemoryFactExtractionConfig with every 0 = default key resolved.
 type FactExtractionSettings struct {
-	Enabled      bool
-	UnitsPerRun  int
-	MaxTokens    int
-	ContextRunes int
-	MaxAttempts  int
-	TurnPoll     time.Duration
+	Enabled        bool
+	UnitsPerRun    int
+	MaxTokens      int
+	ContextRunes   int
+	MaxAttempts    int
+	TurnPoll       time.Duration
+	Images         bool
+	ImageMaxTokens int
 }
 
 // Settings resolves the defaults, so they live in one place.
 func (c MemoryFactExtractionConfig) Settings() FactExtractionSettings {
 	return FactExtractionSettings{
-		Enabled:      !c.Disabled,
-		UnitsPerRun:  orDefault(c.UnitsPerRun, DefaultFactExtractionUnitsPerRun),
-		MaxTokens:    orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
-		ContextRunes: orDefault(c.ContextRunes, DefaultFactExtractionContextRunes),
-		MaxAttempts:  orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
-		TurnPoll:     time.Duration(orDefault(c.TurnPollMillis, DefaultFactExtractionTurnPollMillis)) * time.Millisecond,
+		Enabled:        !c.Disabled,
+		UnitsPerRun:    orDefault(c.UnitsPerRun, DefaultFactExtractionUnitsPerRun),
+		MaxTokens:      orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
+		ContextRunes:   orDefault(c.ContextRunes, DefaultFactExtractionContextRunes),
+		MaxAttempts:    orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
+		TurnPoll:       time.Duration(orDefault(c.TurnPollMillis, DefaultFactExtractionTurnPollMillis)) * time.Millisecond,
+		Images:         !c.ImagesDisabled,
+		ImageMaxTokens: orDefault(c.ImageMaxTokens, DefaultFactExtractionImageMaxTokens),
 	}
 }

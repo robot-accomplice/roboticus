@@ -45,6 +45,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		if o.LLMService != nil {
 			pipe.Distiller = &agentmemory.ServiceDistiller{LLMSvc: o.LLMService}
 			pipe.FactExtractor = &agentmemory.ServiceFactExtractor{LLMSvc: o.LLMService}
+			pipe.ImageDescriber = &agentmemory.ServiceImageDescriber{LLMSvc: o.LLMService}
 		}
 		pipe.EmbeddingBackfillBatch = o.EmbeddingBackfillBatch
 		pipe.Retention = o.Retention

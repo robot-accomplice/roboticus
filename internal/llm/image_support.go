@@ -123,3 +123,17 @@ func (c *Client) refreshImageCapability(ctx context.Context) {
 	c.images.set(props.Modalities.Vision)
 	log.Info().Str("provider", c.provider.Name).Bool("vision", props.Modalities.Vision).Msg("image capability probed")
 }
+
+// ImageDescriptionModel returns the model that idle memory curation uses to describe a photo: the
+// maintenance model when it reads images itself, else the configured vision model when vision is
+// enabled. ok is false when no model can read the image; reason then says why.
+func (s *Service) ImageDescriptionModel(ctx context.Context) (model string, ok bool, reason string) {
+	maintenance := s.MaintenanceModel()
+	if s.ImageSupport(ctx, maintenance) == ImagesReadDirectly {
+		return maintenance, true, ""
+	}
+	if vision := strings.TrimSpace(s.multimodal.VisionModel); s.multimodal.VisionEnabled && vision != "" {
+		return vision, true, ""
+	}
+	return "", false, "the maintenance model " + maintenance + " does not read images and no vision model is enabled"
+}
