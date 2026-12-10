@@ -282,7 +282,7 @@ func pendingImageUnits(ctx context.Context, store *db.Store, limit, maxAttempts 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var units []imageUnit
 	for rows.Next() {
 		var u imageUnit
