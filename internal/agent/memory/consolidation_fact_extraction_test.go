@@ -15,15 +15,19 @@ import (
 
 // fakeExtractor answers every request with reply, or with err, and records what it was sent.
 type fakeExtractor struct {
-	reply string
-	err   error
-	block bool // wait until the request is cancelled
+	reply    string
+	err      error
+	block    bool                     // wait until the request is cancelled
 	replyFor func(user string) string // when set, the reply for each request
-	calls []FactRequest
+	during   func()                   // when set, runs while the request is in flight
+	calls    []FactRequest
 }
 
 func (f *fakeExtractor) ExtractFacts(ctx context.Context, req FactRequest) (FactCall, error) {
 	f.calls = append(f.calls, req)
+	if f.during != nil {
+		f.during()
+	}
 	call := FactCall{Model: "test-model", Request: "req:" + req.User}
 	if f.block {
 		<-ctx.Done()
@@ -391,5 +395,34 @@ func TestDeletingASessionDeletesItsExtractedFacts(t *testing.T) {
 	}
 	if n := count(`SELECT COUNT(*) FROM knowledge_facts WHERE source_id = ?`, kept); n != 1 {
 		t.Fatalf("typed facts of the kept session = %d, want 1", n)
+	}
+}
+
+// A conversation deleted while its extraction request runs must keep nothing: the reply arrives
+// after the delete, so the write must check that the message still exists.
+func TestFactExtractionWritesNothingForASessionDeletedDuringTheRequest(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	msgID := seedExchange(t, store, "telegram:42", "Our return flight to Geneva departs at 17:15 on the 12th.", time.Now().UTC())
+	var sid string
+	_ = store.QueryRowContext(ctx, `SELECT session_id FROM session_messages WHERE id = ?`, msgID).Scan(&sid)
+	x := &fakeExtractor{reply: travelReply, during: func() {
+		if err := db.NewSessionRepository(store).DeleteSession(ctx, sid); err != nil {
+			t.Error(err)
+		}
+	}}
+	if n := factPipeline(x).phaseFactExtraction(ctx, store); n != 0 {
+		t.Fatalf("facts written = %d, want 0", n)
+	}
+	for _, q := range []string{
+		`SELECT COUNT(*) FROM semantic_memory WHERE category = 'fact'`,
+		`SELECT COUNT(*) FROM knowledge_facts`,
+		`SELECT COUNT(*) FROM fact_extraction_log`,
+	} {
+		var n int
+		_ = store.QueryRowContext(ctx, q).Scan(&n)
+		if n != 0 {
+			t.Fatalf("%s = %d after the session was deleted", q, n)
+		}
 	}
 }

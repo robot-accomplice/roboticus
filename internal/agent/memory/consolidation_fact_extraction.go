@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -141,24 +142,51 @@ func (p *ConsolidationPipeline) extractUnit(ctx context.Context, store *db.Store
 			rec.status = factStatusUnparsed
 			break
 		}
-		rec.status = factStatusOK
-		if werr := store.InTx(ctx, func(tx *sql.Tx) error {
-			for _, f := range facts {
-				if err := writeExtractedFact(ctx, tx, u, f); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); werr != nil {
-			rec.status, rec.err = factStatusError, "write: "+werr.Error()
-			break
-		}
-		rec.written, written = len(facts), len(facts)
+		rec.status, rec.facts = factStatusOK, facts
 	}
-	if err := recordFactExtraction(ctx, store, rec); err != nil {
+	written, err = commitFactExtraction(ctx, store, rec)
+	switch {
+	case errors.Is(err, errFactMessageGone):
+		log.Debug().Str("message_id", u.msgID).Msg("fact extraction: message deleted during the request; nothing written")
+	case err != nil && rec.status == factStatusOK:
+		// The facts did not commit: record the failure, so the message is tried again.
+		rec.status, rec.err, rec.facts = factStatusError, "write: "+err.Error(), nil
+		if _, rerr := commitFactExtraction(ctx, store, rec); rerr != nil && !errors.Is(rerr, errFactMessageGone) {
+			log.Warn().Err(rerr).Str("message_id", u.msgID).Msg("fact extraction: could not record the result")
+		}
+	case err != nil:
 		log.Warn().Err(err).Str("message_id", u.msgID).Msg("fact extraction: could not record the result")
 	}
 	return written, yielded
+}
+
+// errFactMessageGone means the message was deleted (with its session) while its request ran.
+var errFactMessageGone = errors.New("message no longer exists")
+
+// commitFactExtraction writes the facts of r and its record in one transaction, and only while the
+// message still exists. A session deleted during the request then keeps nothing of it: the session
+// delete removes what was written before it, and this check stops what would be written after it.
+func commitFactExtraction(ctx context.Context, store *db.Store, r factLogRow) (int, error) {
+	err := store.InTx(ctx, func(tx *sql.Tx) error {
+		var one int
+		switch err := tx.QueryRowContext(ctx, `SELECT 1 FROM session_messages WHERE id = ?`, r.unit.msgID).Scan(&one); {
+		case errors.Is(err, sql.ErrNoRows):
+			return errFactMessageGone
+		case err != nil:
+			return err
+		}
+		for _, f := range r.facts {
+			if err := writeExtractedFact(ctx, tx, r.unit, f); err != nil {
+				return err
+			}
+		}
+		r.written = len(r.facts)
+		return recordFactExtraction(ctx, tx, r)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return len(r.facts), nil
 }
 
 // writeExtractedFact stores one fact: its sentence as an active semantic row dated at the message,
@@ -203,6 +231,7 @@ func writeExtractedFact(ctx context.Context, q db.Querier, u factUnit, f Extract
 type factLogRow struct {
 	unit     factUnit
 	call     FactCall
+	facts    []ExtractedFact
 	status   string
 	attempts int
 	strict   bool
@@ -211,8 +240,8 @@ type factLogRow struct {
 	err      string
 }
 
-func recordFactExtraction(ctx context.Context, store *db.Store, r factLogRow) error {
-	_, err := store.ExecContext(ctx,
+func recordFactExtraction(ctx context.Context, q db.Querier, r factLogRow) error {
+	_, err := q.ExecContext(ctx,
 		`INSERT INTO fact_extraction_log (message_id, session_id, status, attempts, strict_parse, facts_written, model, request, response, error, duration_ms, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, datetime('now'))
 		 ON CONFLICT(message_id) DO UPDATE SET
