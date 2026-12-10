@@ -63,6 +63,9 @@ func (mr *Retriever) withContactContext(ctx context.Context, ev Evidence) Eviden
 
 func entityContextText(ec db.EntityContext, linksLabel string) string {
 	var b strings.Builder
+	if len(ec.Aliases) > 0 {
+		b.WriteString("; also called: " + strings.Join(ec.Aliases, ", "))
+	}
 	if len(ec.Facts) > 0 {
 		b.WriteString("; facts: " + strings.Join(ec.Facts, " "))
 	}

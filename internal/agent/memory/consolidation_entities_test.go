@@ -21,7 +21,10 @@ func entityReplies(user string) string {
 	}
 	var parts []string
 	for _, line := range strings.Split(strings.TrimSpace(user), "\n") {
-		id, sentence, _ := strings.Cut(line, "\t")
+		id, sentence, isFact := strings.Cut(line, "\t")
+		if !isFact {
+			continue
+		}
 		names := `[{"name":"Jonathan","type":"person"},{"name":"Jon.Machen","type":"person"},{"name":"Ashley","type":"person"},{"name":"Ashley Machen","type":"person"}]`
 		if strings.Contains(sentence, "Melia") {
 			names = `[{"name":"Melia Madeira Mare","type":"place"},{"name":"Madeira","type":"place"}]`
@@ -131,7 +134,7 @@ func TestEntityTypingRequestHoldsOneSession(t *testing.T) {
 		t.Fatalf("typing requests = %d, want 2 (one for each session)", len(x.calls))
 	}
 	for _, c := range x.calls {
-		if n := strings.Count(strings.TrimSpace(c.User), "\n") + 1; n != 2 {
+		if n := strings.Count(c.User, "\t"); n != 2 {
 			t.Fatalf("a request holds %d facts, want the 2 of one session: %q", n, c.User)
 		}
 	}
@@ -158,5 +161,94 @@ func TestEntityEvidenceFailsClosedUnderAScopeFilter(t *testing.T) {
 	contact := r.withContactContext(scoped, Evidence{SourceTable: db.EntityTableContact, SourceID: "x", Content: "Ashley"})
 	if contact.Content != "Ashley" {
 		t.Fatalf("contact context under a scope filter: %q", contact.Content)
+	}
+}
+
+// seedFacts writes one session with a principal message and the facts extraction returns for it.
+func seedFacts(t *testing.T, store *db.Store, at time.Time, facts string) {
+	t.Helper()
+	seedExchange(t, store, "telegram:42", "message", at)
+	p := factPipeline(&fakeExtractor{reply: `{"facts":[` + facts + `]}`})
+	p.phaseFactExtraction(context.Background(), store)
+}
+
+// People have nicknames: "Ash" is Ashley, "Jon" is the principal. A name the model says is another
+// form of a known name joins that entity and is kept as an alias. A name keeps the table it is in
+// (the hotel is a place, not also a contact). A link goes from the fact's subject only.
+func TestEntityNicknamesTablesAndSubjectLinks(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	seedFacts(t, store, time.Now().UTC().Add(-3*time.Hour),
+		`{"subject":"The principal","predicate":"is staying at","object":"Melia Madeira Mare","sentence":"The principal is staying at the Melia Madeira Mare."},
+		 {"subject":"Ashley","predicate":"is","object":"the principal's wife","sentence":"Ashley is the principal's wife."}`)
+	seedFacts(t, store, time.Now().UTC().Add(-time.Hour),
+		`{"subject":"Ash","predicate":"is booking dinner in","object":"Funchal","sentence":"Ash is booking dinner at Akoa in Funchal."},
+		 {"subject":"Jon","predicate":"is flying to","object":"Geneva","sentence":"Jon is flying to Geneva on easyJet."},
+		 {"subject":"Melia Madeira Mare","predicate":"has","object":"an indoor pool","sentence":"Melia Madeira Mare has an indoor pool."}`)
+	reply := func(user string) string {
+		var parts []string
+		for _, line := range strings.Split(strings.TrimSpace(user), "\n") {
+			id, s, isFact := strings.Cut(line, "\t")
+			if !isFact {
+				continue
+			}
+			names := `[]`
+			switch {
+			case strings.HasPrefix(s, "The principal is staying"):
+				names = `[{"name":"Melia Madeira Mare","type":"place"}]`
+			case strings.HasPrefix(s, "Ashley is"):
+				names = `[{"name":"Ashley","type":"person"}]`
+			case strings.HasPrefix(s, "Ash is"):
+				names = `[{"name":"Ash","type":"person","same_as":"Ashley"},{"name":"Akoa","type":"organization"},{"name":"Funchal","type":"place"}]`
+			case strings.HasPrefix(s, "Jon is"):
+				names = `[{"name":"Jon","type":"person","same_as":"the principal"},{"name":"Geneva","type":"place"},{"name":"easyJet","type":"organization"}]`
+			case strings.HasPrefix(s, "Melia"):
+				names = `[{"name":"Melia Madeira Mare","type":"organization"}]`
+			}
+			parts = append(parts, fmt.Sprintf(`{"id":%q,"names":%s}`, id, names))
+		}
+		return `{"facts":[` + strings.Join(parts, ",") + `]}`
+	}
+	x := &fakeExtractor{replyFor: reply}
+	p := factPipeline(x)
+	p.phaseEntities(ctx, store)
+
+	if !strings.Contains(x.calls[len(x.calls)-1].User, knownLinePrefix+"Ashley (person or organization)") {
+		t.Fatalf("the second request does not list the names memory holds: %d calls, %q", len(x.calls), x.calls[len(x.calls)-1].User)
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM relationship_memory WHERE entity_id IN ('ash', 'jon')`); n != 0 {
+		t.Fatal("a nickname became a contact of its own")
+	}
+	if n := count(t, store, `SELECT interaction_count FROM relationship_memory WHERE entity_id = 'ashley'`); n != 2 {
+		t.Fatalf("Ashley is named in %d facts, want 2 (one by her nickname)", n)
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM entity_aliases WHERE alias_key = 'ash' AND entity_key = 'ashley'`); n != 1 {
+		t.Fatal("the nickname was not kept as an alias")
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM relationship_memory WHERE entity_id = 'melia madeira mare'`); n != 0 {
+		t.Fatal("the hotel is a place and also a contact")
+	}
+	if n := count(t, store, `SELECT mention_count FROM place_memory WHERE place_id = 'melia madeira mare'`); n != 2 {
+		t.Fatalf("hotel mentions = %d, want 2", n)
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM entity_links WHERE from_key = 'ashley' AND place_key = 'funchal'`); n != 1 {
+		t.Fatal("the subject known by a nickname is not linked to the place")
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM entity_links WHERE from_key = 'principal' AND place_key = 'geneva'`); n != 1 {
+		t.Fatal("the principal, named by a nickname, is not linked to the place")
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM entity_links WHERE from_key IN ('easyjet', 'akoa')`); n != 0 {
+		t.Fatal("an entity that is not the subject of the fact was linked to its place")
+	}
+
+	r := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
+	var line string
+	for _, ev := range r.retrieveRelationshipEvidence(ctx, "Ashley", RetrievalKeyword, 4000) {
+		if strings.HasPrefix(ev.Content, "Ashley") {
+			line = ev.Content
+		}
+	}
+	if !strings.Contains(line, "also called: Ash") {
+		t.Fatalf("recall does not show the nickname: %q", line)
 	}
 }

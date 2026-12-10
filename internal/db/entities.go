@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -26,12 +27,13 @@ type EntityFact struct {
 
 // PendingEntityFacts returns up to limit extracted facts (knowledge_facts from session messages)
 // that have no entity typing record, or a failed one with fewer than maxAttempts attempts, oldest
-// first, all from the session of the oldest. One request holds one session's facts: its log rows
+// message first, all from the session of the oldest. At is the time of the message. One request holds one session's facts: its log rows
 // keep the request text, and deleting the session deletes them all.
 func (r *FactRepository) PendingEntityFacts(ctx context.Context, limit, maxAttempts int) ([]EntityFact, error) {
 	rows, err := r.store.QueryContext(ctx,
 		`WITH pending AS (
-		   SELECT k.id, s.value, k.subject, k.relation, k.created_at, COALESCE(l.attempts, 0) AS attempts, m.session_id
+		   SELECT k.id, s.value, k.subject, k.relation, m.created_at AS at_ms,
+		          datetime(m.created_at / 1000, 'unixepoch') AS created_at, COALESCE(l.attempts, 0) AS attempts, m.session_id
 		     FROM knowledge_facts k
 		     JOIN semantic_memory s ON s.id = k.semantic_id
 		     JOIN session_messages m ON m.id = k.source_id
@@ -39,8 +41,8 @@ func (r *FactRepository) PendingEntityFacts(ctx context.Context, limit, maxAttem
 		    WHERE k.source_table = 'session_messages'
 		      AND (l.fact_id IS NULL OR (l.status <> ?1 AND l.attempts < ?2)))
 		 SELECT id, value, subject, relation, created_at, attempts FROM pending
-		  WHERE session_id = (SELECT session_id FROM pending ORDER BY created_at, id LIMIT 1)
-		  ORDER BY created_at, id
+		  WHERE session_id = (SELECT session_id FROM pending ORDER BY at_ms, id LIMIT 1)
+		  ORDER BY at_ms, id
 		  LIMIT ?3`, ExtractionStatusOK, maxAttempts, limit)
 	if err != nil {
 		return nil, err
@@ -67,6 +69,11 @@ type EntityLink struct {
 	FromTable, FromKey, Relation, PlaceKey string
 }
 
+// EntityAlias is another name of an entity: a nickname, a short or full form, a handle.
+type EntityAlias struct {
+	Table, AliasKey, AliasName, EntityKey string
+}
+
 // EntityTypingRecord is one entity_typing_log row, with what the fact names.
 type EntityTypingRecord struct {
 	FactID, Status, Model, Request, Response, Error, At string
@@ -74,6 +81,7 @@ type EntityTypingRecord struct {
 	Millis                                              int64
 	Entities                                            []Entity
 	Links                                               []EntityLink
+	Aliases                                             []EntityAlias
 }
 
 // CommitEntityTyping writes, in one transaction, the entities and links of each record whose
@@ -101,6 +109,13 @@ func (r *FactRepository) CommitEntityTyping(ctx context.Context, recs []EntityTy
 						return err
 					}
 					touched[Entity{Table: e.Table, Key: e.Key}] = true
+				}
+				for _, a := range rec.Aliases {
+					if _, err := tx.ExecContext(ctx,
+						`INSERT OR IGNORE INTO entity_aliases (entity_table, alias_key, alias_name, entity_key, fact_id) VALUES (?, ?, ?, ?, ?)`,
+						a.Table, a.AliasKey, a.AliasName, a.EntityKey, rec.FactID); err != nil {
+						return err
+					}
 				}
 				for _, l := range rec.Links {
 					if _, err := tx.ExecContext(ctx,
@@ -177,6 +192,7 @@ const entityFactsOfSessionSQL = `SELECT id FROM knowledge_facts WHERE source_tab
 // any more goes; the others are counted again. A contact row from an @name mention stays.
 var entityCascade = []struct{ label, sql string }{
 	{"entity_links", `DELETE FROM entity_links WHERE fact_id IN (` + entityFactsOfSessionSQL + `)`},
+	{"entity_aliases", `DELETE FROM entity_aliases WHERE fact_id IN (` + entityFactsOfSessionSQL + `)`},
 	{"entity_typing_log", `DELETE FROM entity_typing_log WHERE fact_id IN (` + entityFactsOfSessionSQL + `)`},
 	{"entity_mentions", `DELETE FROM entity_mentions WHERE fact_id IN (` + entityFactsOfSessionSQL + `)`},
 	{"place_memory", `DELETE FROM place_memory WHERE place_id NOT IN
@@ -193,8 +209,9 @@ var entityCascade = []struct{ label, sql string }{
 // EntityContext is what recall shows with a contact or a place: the latest facts that name it, and
 // the entities linked to it.
 type EntityContext struct {
-	Facts []string
-	Links []string // "relation place" for a contact; "name relation" for a place
+	Facts   []string
+	Aliases []string
+	Links   []string // "relation place" for a contact; "name relation" for a place
 }
 
 // ContactContext returns up to n of the latest fact sentences that name the contact (the
@@ -230,7 +247,11 @@ func (r *FactRepository) entityContext(ctx context.Context, table, key string, n
 		  ORDER BY k.created_at DESC LIMIT ?`, table, key, n); err != nil {
 		return out, err
 	}
-	out.Links, err = r.strings(ctx, linksSQL, key, n)
+	if out.Links, err = r.strings(ctx, linksSQL, key, n); err != nil {
+		return out, err
+	}
+	out.Aliases, err = r.strings(ctx,
+		`SELECT alias_name FROM entity_aliases WHERE entity_table = ? AND entity_key = ? ORDER BY alias_name LIMIT ?`, table, key, n)
 	return out, err
 }
 
@@ -318,4 +339,45 @@ func (r *FactRepository) PlacesInText(ctx context.Context, text string, limit in
 
 func notWordRune(r rune) bool {
 	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+}
+
+// KnownEntities returns up to n entity names memory holds, most named first, for the entity typing
+// request: contacts written from facts, then places.
+func (r *FactRepository) KnownEntities(ctx context.Context, n int) ([]Entity, error) {
+	rows, err := r.store.QueryContext(ctx,
+		`SELECT table_name, key, name FROM (
+		   SELECT 'relationship_memory' AS table_name, entity_id AS key, entity_name AS name, interaction_count AS n
+		     FROM relationship_memory WHERE source = 'fact'
+		   UNION ALL
+		   SELECT 'place_memory', place_id, place_name, mention_count FROM place_memory)
+		  ORDER BY n DESC, name LIMIT ?`, n)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Entity
+	for rows.Next() {
+		var e Entity
+		if err := rows.Scan(&e.Table, &e.Key, &e.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// LookupEntity resolves a name key to the entity memory already holds under it: an alias first,
+// then a contact, then a place. ok is false for a name memory does not hold.
+func (r *FactRepository) LookupEntity(ctx context.Context, key string) (Entity, bool, error) {
+	var e Entity
+	err := r.store.QueryRowContext(ctx,
+		`SELECT entity_table, entity_key FROM (
+		   SELECT entity_table, entity_key, 0 AS rank FROM entity_aliases WHERE alias_key = ?1
+		   UNION ALL SELECT 'relationship_memory', entity_id, 1 FROM relationship_memory WHERE entity_id = ?1
+		   UNION ALL SELECT 'place_memory', place_id, 2 FROM place_memory WHERE place_id = ?1)
+		  ORDER BY rank LIMIT 1`, key).Scan(&e.Table, &e.Key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Entity{}, false, nil
+	}
+	return e, err == nil, err
 }

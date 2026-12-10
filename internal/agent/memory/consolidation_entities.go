@@ -24,9 +24,13 @@ Each line is one fact: its id, a tab, then its sentence.
 For each fact, list each name that the sentence states: a person, an organization, or a place.
 A name is a proper name, such as "Ashley", "easyJet", "Madeira" or "Melia Madeira Mare".
 A description is not a name: "a hotel in Madeira", "the gardens", "the flight", "his wife".
-The principal and the assistant are not names: do not list them.
+The assistant is not a name: do not list it.
+Lines starting with "Known: " are names memory already holds. People have nicknames: when a name
+in a fact is another form of a known name (a nickname, a short or full form, a handle such as
+"jon.machen"), add "same_as" with the known name as written there. For a name of the principal,
+add "same_as":"the principal".
 Return only JSON, with no other text:
-{"facts":[{"id":"...","names":[{"name":"...","type":"person|organization|place"}]}]}
+{"facts":[{"id":"...","names":[{"name":"...","type":"person|organization|place","same_as":"... or omit"}]}]}
 Give every fact, with "names":[] when the sentence states no name.`
 
 // Entity types in the reply.
@@ -80,16 +84,21 @@ func (p *ConsolidationPipeline) phaseEntities(ctx context.Context, store *db.Sto
 // typeEntities sends one request for facts, writes what it finds and records the result.
 func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactRepository, facts []db.EntityFact) (typed int, yielded bool) {
 	cfg := p.FactExtraction
+	known, kerr := repo.KnownEntities(ctx, cfg.EntityKnownNames)
+	if kerr != nil {
+		log.Warn().Err(kerr).Msg("entity typing: could not read known names; sending none")
+	}
 	var call FactCall
 	var err error
 	start := time.Now()
 	byTurn := p.yieldingCall(ctx, cfg.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
-			System: EntityTypingPrompt, User: EntityTypingText(facts), MaxTokens: cfg.MaxTokens,
+			System: EntityTypingPrompt, User: EntityTypingText(facts, known, p.PrincipalNames), MaxTokens: cfg.MaxTokens,
 		})
 	})
 	millis := time.Since(start).Milliseconds()
 	names, parsed := ParseEntityReply(call.Response)
+	r := entityResolver{p: p, repo: repo, known: known}
 	recs := make([]db.EntityTypingRecord, 0, len(facts))
 	for _, f := range facts {
 		rec := db.EntityTypingRecord{FactID: f.FactID, At: f.At, Attempts: f.Attempts + 1, Model: call.Model,
@@ -106,7 +115,7 @@ func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactR
 			rec.Status, rec.Error = factStatusError, "the reply does not list this fact"
 		default:
 			rec.Status = factStatusOK
-			rec.Entities, rec.Links = p.factEntities(f, named)
+			rec.Entities, rec.Links, rec.Aliases = r.factEntities(ctx, f, named)
 			typed++
 		}
 		recs = append(recs, rec)
@@ -118,42 +127,119 @@ func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactR
 	return typed, byTurn
 }
 
-// factEntities turns the names the model found in a fact into entity rows and links. A name of
-// the principal is not an entity: it makes the principal a side of the fact's links.
-func (p *ConsolidationPipeline) factEntities(f db.EntityFact, named []EntityName) ([]db.Entity, []db.EntityLink) {
-	principal := principalSubjects[db.EntityKey(f.Subject)] || p.isPrincipalName(f.Subject)
+// entityResolver maps the names of a reply to the entities memory holds.
+type entityResolver struct {
+	p     *ConsolidationPipeline
+	repo  *db.FactRepository
+	known []db.Entity
+	// batch holds the entities this request already resolved, so two facts of one request that
+	// name a new entity agree on it before it is written.
+	batch map[string]db.Entity
+}
+
+// resolved is one name of a fact after resolution.
+type resolved struct {
+	entity    db.Entity
+	principal bool
+	alias     *db.EntityAlias
+}
+
+// resolve maps a name to its entity. In order: a name of the principal (memory.principal_names, or
+// the model says it is the principal); a name memory holds (an alias, a contact or a place, in the
+// table it is already in: one table for each name); a known name the model says it is another form
+// of (a nickname, a short or full form, a handle), which records the alias; else a new entity of
+// the type the model gave.
+func (r *entityResolver) resolve(ctx context.Context, n EntityName) (resolved, bool) {
+	key := db.EntityKey(n.Name)
+	if key == "" {
+		return resolved{}, false
+	}
+	same := db.EntityKey(n.SameAs)
+	if r.p.isPrincipalName(n.Name) || same == principalSameAs {
+		return resolved{principal: true}, true
+	}
+	if e, ok := r.batch[key]; ok {
+		return resolved{entity: e}, true
+	}
+	if e, ok, err := r.repo.LookupEntity(ctx, key); err == nil && ok {
+		e.Name = strings.TrimSpace(n.Name)
+		return r.keep(key, resolved{entity: e}), true
+	}
+	if same != "" && same != key {
+		for _, k := range r.known {
+			if db.EntityKey(k.Name) == same || k.Key == same {
+				alias := db.EntityAlias{Table: k.Table, AliasKey: key, AliasName: strings.TrimSpace(n.Name), EntityKey: k.Key}
+				return r.keep(key, resolved{entity: k, alias: &alias}), true
+			}
+		}
+	}
+	table := ""
+	switch strings.ToLower(n.Type) {
+	case entityPerson, entityOrganization:
+		table = db.EntityTableContact
+	case entityPlace:
+		table = db.EntityTablePlace
+	default:
+		return resolved{}, false
+	}
+	return r.keep(key, resolved{entity: db.Entity{Table: table, Key: key, Name: strings.TrimSpace(n.Name)}}), true
+}
+
+func (r *entityResolver) keep(key string, res resolved) resolved {
+	if r.batch == nil {
+		r.batch = map[string]db.Entity{}
+	}
+	r.batch[key] = res.entity
+	return res
+}
+
+// principalSameAs is the same_as value of a name of the principal.
+const principalSameAs = "the principal"
+
+// factEntities turns the names the model found in a fact into entity rows, aliases and links. A
+// link goes from the fact's subject (a contact, or the principal) to each place the fact names:
+// "Jonathan is traveling on easyJet flight EZS1468 to Geneva" links the principal to Geneva, not
+// easyJet.
+func (r *entityResolver) factEntities(ctx context.Context, f db.EntityFact, named []EntityName) ([]db.Entity, []db.EntityLink, []db.EntityAlias) {
+	subjectKey := db.EntityKey(f.Subject)
+	var from *db.EntityLink
+	if principalSubjects[subjectKey] || r.p.isPrincipalName(f.Subject) {
+		from = &db.EntityLink{FromTable: db.EntityTablePrincipal, FromKey: db.EntityTablePrincipal}
+	}
 	var entities []db.Entity
-	var from []db.EntityLink
+	var aliases []db.EntityAlias
 	var places []string
 	for _, n := range named {
-		key := db.EntityKey(n.Name)
-		if key == "" {
+		res, ok := r.resolve(ctx, n)
+		if !ok {
 			continue
 		}
-		if p.isPrincipalName(n.Name) {
-			principal = true
+		isSubject := db.EntityKey(n.Name) == subjectKey
+		if res.principal {
+			if isSubject {
+				from = &db.EntityLink{FromTable: db.EntityTablePrincipal, FromKey: db.EntityTablePrincipal}
+			}
 			continue
 		}
-		switch strings.ToLower(n.Type) {
-		case entityPerson, entityOrganization:
-			entities = append(entities, db.Entity{Table: db.EntityTableContact, Key: key, Name: strings.TrimSpace(n.Name)})
-			from = append(from, db.EntityLink{FromTable: db.EntityTableContact, FromKey: key})
-		case entityPlace:
-			entities = append(entities, db.Entity{Table: db.EntityTablePlace, Key: key, Name: strings.TrimSpace(n.Name)})
-			places = append(places, key)
+		entities = append(entities, res.entity)
+		if res.alias != nil {
+			aliases = append(aliases, *res.alias)
 		}
-	}
-	if principal {
-		from = append(from, db.EntityLink{FromTable: db.EntityTablePrincipal, FromKey: db.EntityTablePrincipal})
+		switch {
+		case res.entity.Table == db.EntityTablePlace:
+			places = append(places, res.entity.Key)
+		case isSubject && from == nil:
+			from = &db.EntityLink{FromTable: db.EntityTableContact, FromKey: res.entity.Key}
+		}
 	}
 	var links []db.EntityLink
-	for _, src := range from {
+	if from != nil {
 		for _, place := range places {
-			links = append(links, db.EntityLink{FromTable: src.FromTable, FromKey: src.FromKey,
+			links = append(links, db.EntityLink{FromTable: from.FromTable, FromKey: from.FromKey,
 				Relation: strings.TrimSpace(f.Relation), PlaceKey: place})
 		}
 	}
-	return entities, links
+	return entities, links, aliases
 }
 
 // isPrincipalName is true when every word of name is a word of the principal's names, so "Jon.Machen"
@@ -178,19 +264,34 @@ func nameWords(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
-// EntityTypingText is the user message of an entity typing request: one fact on each line.
-func EntityTypingText(facts []db.EntityFact) string {
+// knownLinePrefix marks a name memory already holds in an entity typing request.
+const knownLinePrefix = "Known: "
+
+// EntityTypingText is the user message of an entity typing request: one fact on each line, then
+// the names memory holds, the principal's names first.
+func EntityTypingText(facts []db.EntityFact, known []db.Entity, principalNames []string) string {
 	var b strings.Builder
 	for _, f := range facts {
 		fmt.Fprintf(&b, "%s\t%s\n", f.FactID, strings.Join(strings.Fields(f.Sentence), " "))
+	}
+	if len(principalNames) > 0 {
+		fmt.Fprintf(&b, "%s%s (person): %s\n", knownLinePrefix, principalSameAs, strings.Join(principalNames, ", "))
+	}
+	for _, k := range known {
+		kind := entityPlace
+		if k.Table == db.EntityTableContact {
+			kind = "person or organization"
+		}
+		fmt.Fprintf(&b, "%s%s (%s)\n", knownLinePrefix, k.Name, kind)
 	}
 	return b.String()
 }
 
 // EntityName is one name the model found in a fact.
 type EntityName struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	SameAs string `json:"same_as,omitempty"`
 }
 
 // ParseEntityReply reads an entity typing reply: the names of each fact, by fact id. A code fence

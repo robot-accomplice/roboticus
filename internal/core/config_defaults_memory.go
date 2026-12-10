@@ -252,6 +252,7 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"filtered_search_rows", float64(m.FilteredSearchRows)},
 		{"entity_context_facts", float64(m.EntityContextFacts)},
 		{"fact_extraction.entity_facts_per_request", float64(m.FactExtraction.EntityFactsPerRequest)},
+		{"fact_extraction.entity_known_names", float64(m.FactExtraction.EntityKnownNames)},
 		{"fact_extraction.units_per_run", float64(m.FactExtraction.UnitsPerRun)},
 		{"fact_extraction.max_tokens", float64(m.FactExtraction.MaxTokens)},
 		{"fact_extraction.context_runes", float64(m.FactExtraction.ContextRunes)},
@@ -299,6 +300,10 @@ type MemoryFactExtractionConfig struct {
 	// EntityFactsPerRequest is how many extracted facts one entity typing request sends: the step that
 	// finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest.
 	EntityFactsPerRequest int `json:"entity_facts_per_request" toml:"entity_facts_per_request" mapstructure:"entity_facts_per_request"`
+	// EntityKnownNames is how many of the names memory holds (most named first) an entity typing
+	// request lists, so the model can say that a new name is a nickname or another form of one of
+	// them. 0 = DefaultFactExtractionEntityKnownNames.
+	EntityKnownNames int `json:"entity_known_names" toml:"entity_known_names" mapstructure:"entity_known_names"`
 }
 
 // Defaults of memory.fact_extraction. The bake-off measured the request shape (max tokens,
@@ -314,6 +319,7 @@ const (
 	DefaultFactExtractionImageMaxTokens = 1024
 	// DefaultFactExtractionEntityFactsPerRequest keeps an entity typing reply well under MaxTokens.
 	DefaultFactExtractionEntityFactsPerRequest = 20
+	DefaultFactExtractionEntityKnownNames      = 50
 )
 
 // FactExtractionSettings is MemoryFactExtractionConfig with every 0 = default key resolved.
@@ -327,6 +333,7 @@ type FactExtractionSettings struct {
 	Images                bool
 	ImageMaxTokens        int
 	EntityFactsPerRequest int
+	EntityKnownNames      int
 }
 
 // Settings resolves the defaults, so they live in one place.
@@ -341,5 +348,6 @@ func (c MemoryFactExtractionConfig) Settings() FactExtractionSettings {
 		Images:                !c.ImagesDisabled,
 		ImageMaxTokens:        orDefault(c.ImageMaxTokens, DefaultFactExtractionImageMaxTokens),
 		EntityFactsPerRequest: orDefault(c.EntityFactsPerRequest, DefaultFactExtractionEntityFactsPerRequest),
+		EntityKnownNames:      orDefault(c.EntityKnownNames, DefaultFactExtractionEntityKnownNames),
 	}
 }
