@@ -197,3 +197,26 @@ turn was restored from the prompt cache (about 20 ms), so the test could see a s
 So an extraction request adds no measurable time to the next chat turn. The first test ran its two
 arms one after the other, not interleaved, so a change over time was measured as the effect of
 extraction. Its cause is not known and does not affect this decision.
+
+### Production step measured (2026-12-10)
+
+The production step (idle curation, `RunFactExtraction`) ran on a copy of the same store with the
+chosen model. The daemon was stopped, so no chat inference ran at the same time.
+
+| Case set | Production @2048 | C2 @2048 | Production @8192 | C2 @8192 |
+|---|---|---|---|---|
+| plain | 18/18 | 18/18 | 18/18 | 18/18 |
+| paraphrase | 50/54 | 49/54 | 53/54 | 52/54 |
+| time | 7/9 | 7/9 | 8/9 | 8/9 |
+| typo | 17/18 | 17/18 | 17/18 | 17/18 |
+| french | 10/18 | 10/18 | 12/18 | 13/18 |
+| **total** | **102/117** | **101/117** | **108/117** | **108/117** |
+
+- 153 principal messages: 151 ok, 1 unparsed after 3 attempts, 1 not taken (an active session
+  with no reply yet, as designed).
+- 69 facts written; all 69 sentence rows embedded.
+- The differences (+1 paraphrase, -1 french at 8192) are within one case. The production step keeps
+  the bake-off result.
+- The retrieval p95 of this run is not comparable: the eval ran with the daemon up.
+- 11 photo messages gave no facts: the message text is a placeholder. Photo facts are added in
+  later work on this branch.

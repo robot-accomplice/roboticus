@@ -71,19 +71,21 @@ func runCuration(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, 
 	p.FactExtraction = core.MemoryFactExtractionConfig{}.Settings()
 	p.EmbedClient = ec
 	start := time.Now()
-	var facts, embedded int
+	var facts, embedded, lastAttempts int
 	for {
 		f, e := p.RunFactExtraction(ctx, store)
 		facts, embedded = facts+f, embedded+e
-		var pending int
+		// Stop when a pass changed nothing. Counting messages with no record would never reach zero:
+		// extraction skips, on purpose, a message in an active session that has no reply yet.
+		var attempts int
 		if err := store.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM session_messages m LEFT JOIN fact_extraction_log l ON l.message_id = m.id
-			  WHERE m.role = 'user' AND TRIM(m.content) <> '' AND l.message_id IS NULL`).Scan(&pending); err != nil {
+			`SELECT COALESCE(SUM(attempts), 0) FROM fact_extraction_log`).Scan(&attempts); err != nil {
 			fail(err)
 		}
-		if pending == 0 && e == 0 {
+		if attempts == lastAttempts && e == 0 {
 			break
 		}
+		lastAttempts = attempts
 	}
 	var units, strict, parsedOK int
 	if err := store.QueryRowContext(ctx,
