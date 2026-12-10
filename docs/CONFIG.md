@@ -151,51 +151,51 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 
 - Type: `string`; Default: `"<dataDir>/providers.toml"`. Points at the refreshable provider metadata pack. Operator config wins over this pack; the pack wins over embedded defaults.
 
-## `[memory]`: MemoryConfig (`config_defaults_memory.go:46`)
+## `[memory]`: MemoryConfig (`config_defaults_memory.go:49`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `working_budget` | float64 | `30` | n/a | Working-memory budget %. (sum invariant) | `config_defaults_memory.go:48` |
-| `working_budget_pct` | float64 | `0` | n/a | Alias; when non-zero, overwrites `working_budget` at load (`config_loader.go:96`). (overrides `working_budget`) | `config_defaults_memory.go:50` |
-| `episodic_budget` | float64 | `25` | n/a | Episodic budget %. (sum invariant) | `config_defaults_memory.go:52` |
-| `semantic_budget` | float64 | `20` | n/a | Semantic budget %. (sum invariant) | `config_defaults_memory.go:54` |
-| `procedural_budget` | float64 | `15` | n/a | Procedural budget %. (sum invariant) | `config_defaults_memory.go:56` |
-| `relationship_budget` | float64 | `10` | n/a | Relationship budget %. (sum invariant) | `config_defaults_memory.go:58` |
-| `embedding_provider` | string | `unset` | n/a | Legacy embedder provider selection. (see `embedding_engine` resolution) | `config_defaults_memory.go:60` |
-| `embedding_model` | string | `unset` | n/a | Embedding model. | `config_defaults_memory.go:62` |
-| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the kopos-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_defaults_memory.go:69` |
-| `expected_embedder_runtime` | string | `unset` | n/a | Legacy Ollama runtime-version pin. It is DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns its runtime and is pinned by GGUF content hash (see internal/llm embedder_gguf.go), which supersedes the version-string drift guard the pin provided for the old Ollama path. The field is retained (empty by default, disabling the check) so an operator running their OWN Ollama embedder can still opt into version pinning; the bundled default no longer needs it. | `config_defaults_memory.go:77` |
-| `hybrid_weight_override` | float64 | `0` | n/a | 0 = adaptive (default); >0 = manual override | `config_defaults_memory.go:78` |
-| `decay_half_life_days` | float64 | `7` | n/a | Memory decay half-life. | `config_defaults_memory.go:80` |
-| `similarity_threshold` | float64 | `0` | n/a | Similarity cutoff. | `config_defaults_memory.go:82` |
-| `reranker_min_score` | float64 | `0.1` | n/a | discard evidence below this (default 0.1) | `config_defaults_memory.go:83` |
-| `reranker_authority_boost` | float64 | `1.5` | n/a | canonical source multiplier (default 1.5) | `config_defaults_memory.go:84` |
-| `reranker_recency_penalty` | float64 | `0.8` | n/a | old entry multiplier (default 0.8) | `config_defaults_memory.go:85` |
-| `reranker_collapse_spread` | float64 | `0.05` | n/a | spread below which collapse detected (default 0.05) | `config_defaults_memory.go:86` |
-| `llm_reranker_enabled` | bool | `false` | n/a | Enables LLM reranker. (gates below) | `config_defaults_memory.go:88` |
-| `llm_reranker_min_candidates` | int | `5` | n/a | Min candidates to invoke LLM reranker. (with `enabled`) | `config_defaults_memory.go:90` |
-| `llm_reranker_max_candidates` | int | `8` | n/a | Max candidates to LLM reranker. (with `enabled`) | `config_defaults_memory.go:92` |
-| `llm_reranker_keep_top` | int | `5` | n/a | Keep-top after reranking. (with `enabled`) | `config_defaults_memory.go:94` |
-| `llm_reranker_model` | string | `unset` | n/a | LLM reranker model. (with `enabled`) | `config_defaults_memory.go:96` |
-| `embedding_backfill_batch` | int | `0` | n/a | Caps how many active-but-unembedded memories the consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default. Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more embed calls per cycle; lowering it eases load on a slow local embedder. | `config_defaults_memory.go:101` |
-| `recall_batch_max` | int | `0` | n/a | Bounds how many topics one batched recall_memory call may answer. Assembling context one fact per call is what makes a multi-step task expensive before any work starts; an unbounded batch trades that for a context-bloat problem, which is worse because it degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax). | `config_defaults_memory.go:106` |
-| `turn_budget_tokens` | int | `0` | n/a | Memory, in tokens, that one turn may retrieve. 0 = auto (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it. | `config_defaults_memory.go:109` |
-| `complex_budget_factor` | float64 | `0` | n/a | Scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor). | `config_defaults_memory.go:111` |
-| `long_conversation_budget_factor` | float64 | `0` | n/a | Scales the turn budget in a session longer than long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor). | `config_defaults_memory.go:114` |
-| `long_conversation_turns` | int | `0` | n/a | Session length after which long_conversation_budget_factor applies. 0 = auto (DefaultMemoryLongConversationTurns). | `config_defaults_memory.go:117` |
-| `candidate_limit` | int | `0` | n/a | How many rows one search leg or tier query returns before fusion and ranking. 0 = auto (DefaultMemoryCandidateLimit). | `config_defaults_memory.go:120` |
-| `rrf_k` | float64 | `0` | n/a | K of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK). | `config_defaults_memory.go:122` |
-| `evidence_tokens` | int | `0` | n/a | Expected tokens of one evidence item; it caps the items kept. 0 = auto (DefaultMemoryEvidenceTokens). | `config_defaults_memory.go:125` |
-| `evidence_min_items` | int | `0` | n/a | Fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems). | `config_defaults_memory.go:127` |
-| `working_scan_rows` | int | `0` | n/a | How many recent working-memory rows of a session are read. 0 = auto (DefaultMemoryWorkingScanRows). | `config_defaults_memory.go:130` |
-| `graph_scan_rows` | int | `0` | n/a | How many knowledge-graph facts are read before ranking. 0 = auto (DefaultMemoryGraphScanRows). | `config_defaults_memory.go:133` |
-| `ambient_hours` | int | `0` | n/a | How far back the recent episodic rows every turn gets as ambient context reach. 0 = auto (DefaultMemoryAmbientHours). | `config_defaults_memory.go:136` |
-| `ambient_rows` | int | `0` | n/a | How many recent episodic rows every turn gets as ambient context. 0 = auto (DefaultMemoryAmbientRows). | `config_defaults_memory.go:139` |
-| `procedural_stat_rows` | int | `0` | n/a | How many tool success counters the procedural tier reads. 0 = auto (DefaultMemoryProceduralStatRows). | `config_defaults_memory.go:142` |
-| `procedural_item_rows` | int | `0` | n/a | How many learned skills and procedural outcomes the procedural tier reads. 0 = auto (DefaultMemoryProceduralItemRows). | `config_defaults_memory.go:145` |
-| `skill_min_successes` | int | `0` | n/a | How often a learned skill must have worked to be recalled. 0 = auto (DefaultMemorySkillMinSuccesses). | `config_defaults_memory.go:148` |
-| `chars_per_token` | int | `0` | n/a | Converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken). | `config_defaults_memory.go:150` |
-| `filtered_search_rows` | int | `0` | n/a | How many rows the search returns per leg when a tier then keeps only its own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows). | `config_defaults_memory.go:153` |
+| `working_budget` | float64 | `30` | n/a | Working-memory budget %. (sum invariant) | `config_defaults_memory.go:51` |
+| `working_budget_pct` | float64 | `0` | n/a | Alias; when non-zero, overwrites `working_budget` at load (`config_loader.go:96`). (overrides `working_budget`) | `config_defaults_memory.go:53` |
+| `episodic_budget` | float64 | `25` | n/a | Episodic budget %. (sum invariant) | `config_defaults_memory.go:55` |
+| `semantic_budget` | float64 | `20` | n/a | Semantic budget %. (sum invariant) | `config_defaults_memory.go:57` |
+| `procedural_budget` | float64 | `15` | n/a | Procedural budget %. (sum invariant) | `config_defaults_memory.go:59` |
+| `relationship_budget` | float64 | `10` | n/a | Relationship budget %. (sum invariant) | `config_defaults_memory.go:61` |
+| `embedding_provider` | string | `unset` | n/a | Legacy embedder provider selection. (see `embedding_engine` resolution) | `config_defaults_memory.go:63` |
+| `embedding_model` | string | `unset` | n/a | Embedding model. | `config_defaults_memory.go:65` |
+| `embedding_engine` | string | `unset` | n/a | Selects the embedder backend. "bundled-llama.cpp" (the canonical runtime name; the bare token "bundled" is retired and accepted only as a legacy alias on read) runs the kopos-managed llama-server sidecar over the pinned nomic GGUF. Any other value selects a config-resolved provider. Empty is the standing default and resolves to the bundled sidecar; a turnkey provider is never auto-selected without an explicit memory.embedding_provider. | `config_defaults_memory.go:72` |
+| `expected_embedder_runtime` | string | `unset` | n/a | Legacy Ollama runtime-version pin. It is DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns its runtime and is pinned by GGUF content hash (see internal/llm embedder_gguf.go), which supersedes the version-string drift guard the pin provided for the old Ollama path. The field is retained (empty by default, disabling the check) so an operator running their OWN Ollama embedder can still opt into version pinning; the bundled default no longer needs it. | `config_defaults_memory.go:80` |
+| `hybrid_weight_override` | float64 | `0` | n/a | 0 = adaptive (default); >0 = manual override | `config_defaults_memory.go:81` |
+| `decay_half_life_days` | float64 | `7` | n/a | Memory decay half-life. | `config_defaults_memory.go:83` |
+| `similarity_threshold` | float64 | `0` | n/a | Similarity cutoff. | `config_defaults_memory.go:85` |
+| `reranker_min_score` | float64 | `0.1` | n/a | discard evidence below this (default 0.1) | `config_defaults_memory.go:86` |
+| `reranker_authority_boost` | float64 | `1.5` | n/a | canonical source multiplier (default 1.5) | `config_defaults_memory.go:87` |
+| `reranker_recency_penalty` | float64 | `0.8` | n/a | old entry multiplier (default 0.8) | `config_defaults_memory.go:88` |
+| `reranker_collapse_spread` | float64 | `0.05` | n/a | spread below which collapse detected (default 0.05) | `config_defaults_memory.go:89` |
+| `llm_reranker_enabled` | bool | `false` | n/a | Enables LLM reranker. (gates below) | `config_defaults_memory.go:91` |
+| `llm_reranker_min_candidates` | int | `5` | n/a | Min candidates to invoke LLM reranker. (with `enabled`) | `config_defaults_memory.go:93` |
+| `llm_reranker_max_candidates` | int | `8` | n/a | Max candidates to LLM reranker. (with `enabled`) | `config_defaults_memory.go:95` |
+| `llm_reranker_keep_top` | int | `5` | n/a | Keep-top after reranking. (with `enabled`) | `config_defaults_memory.go:97` |
+| `llm_reranker_model` | string | `unset` | n/a | LLM reranker model. (with `enabled`) | `config_defaults_memory.go:99` |
+| `embedding_backfill_batch` | int | `0` | n/a | Caps how many active-but-unembedded memories the consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default. Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more embed calls per cycle; lowering it eases load on a slow local embedder. | `config_defaults_memory.go:104` |
+| `recall_batch_max` | int | `0` | n/a | Bounds how many topics one batched recall_memory call may answer. Assembling context one fact per call is what makes a multi-step task expensive before any work starts; an unbounded batch trades that for a context-bloat problem, which is worse because it degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax). | `config_defaults_memory.go:109` |
+| `turn_budget_tokens` | int | `0` | n/a | Memory, in tokens, that one turn may retrieve. 0 = auto (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it. | `config_defaults_memory.go:112` |
+| `complex_budget_factor` | float64 | `0` | n/a | Scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor). | `config_defaults_memory.go:114` |
+| `long_conversation_budget_factor` | float64 | `0` | n/a | Scales the turn budget in a session longer than long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor). | `config_defaults_memory.go:117` |
+| `long_conversation_turns` | int | `0` | n/a | Session length after which long_conversation_budget_factor applies. 0 = auto (DefaultMemoryLongConversationTurns). | `config_defaults_memory.go:120` |
+| `candidate_limit` | int | `0` | n/a | How many rows one search leg or tier query returns before fusion and ranking. 0 = auto (DefaultMemoryCandidateLimit). | `config_defaults_memory.go:123` |
+| `rrf_k` | float64 | `0` | n/a | K of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK). | `config_defaults_memory.go:125` |
+| `evidence_tokens` | int | `0` | n/a | Expected tokens of one evidence item; it caps the items kept. 0 = auto (DefaultMemoryEvidenceTokens). | `config_defaults_memory.go:128` |
+| `evidence_min_items` | int | `0` | n/a | Fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems). | `config_defaults_memory.go:130` |
+| `working_scan_rows` | int | `0` | n/a | How many recent working-memory rows of a session are read. 0 = auto (DefaultMemoryWorkingScanRows). | `config_defaults_memory.go:133` |
+| `graph_scan_rows` | int | `0` | n/a | How many knowledge-graph facts are read before ranking. 0 = auto (DefaultMemoryGraphScanRows). | `config_defaults_memory.go:136` |
+| `ambient_hours` | int | `0` | n/a | How far back the recent episodic rows every turn gets as ambient context reach. 0 = auto (DefaultMemoryAmbientHours). | `config_defaults_memory.go:139` |
+| `ambient_rows` | int | `0` | n/a | How many recent episodic rows every turn gets as ambient context. 0 = auto (DefaultMemoryAmbientRows). | `config_defaults_memory.go:142` |
+| `procedural_stat_rows` | int | `0` | n/a | How many tool success counters the procedural tier reads. 0 = auto (DefaultMemoryProceduralStatRows). | `config_defaults_memory.go:145` |
+| `procedural_item_rows` | int | `0` | n/a | How many learned skills and procedural outcomes the procedural tier reads. 0 = auto (DefaultMemoryProceduralItemRows). | `config_defaults_memory.go:148` |
+| `skill_min_successes` | int | `0` | n/a | How often a learned skill must have worked to be recalled. 0 = auto (DefaultMemorySkillMinSuccesses). | `config_defaults_memory.go:151` |
+| `chars_per_token` | int | `0` | n/a | Converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken). | `config_defaults_memory.go:153` |
+| `filtered_search_rows` | int | `0` | n/a | How many rows the search returns per leg when a tier then keeps only its own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows). | `config_defaults_memory.go:156` |
 | `retention.decay_factor` | float64 | `0.995` | n/a | Per-consolidation-pass multiplier applied to semantic confidence. Must be in (0,1]; 1 means no decay. | `memory_retention.go:17` |
 | `retention.decay_floor` | float64 | `0.1` | n/a | Minimum semantic confidence that decay can reach. Must be in [0,1]. | `memory_retention.go:19` |
 | `retention.cold_days` | int | `90` | n/a | How many days an active memory may go without being recalled or reinforced before it is demoted to stale. 0 = never demote. | `memory_retention.go:21` |
@@ -206,14 +206,14 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `retention.override[].stale_days` | *int | `unset` | n/a | Overrides memory.retention.stale_days for this category. Unset inherits; 0 = never delete. | `memory_retention.go:38` |
 | `retention.override[].decay_factor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_factor. Semantic tier only. Unset inherits. | `memory_retention.go:40` |
 | `retention.override[].decay_floor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_floor. Semantic tier only. Unset inherits. | `memory_retention.go:42` |
-| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_fact_extraction.go:14` |
-| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_fact_extraction.go:18` |
-| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_fact_extraction.go:20` |
-| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_fact_extraction.go:23` |
-| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_fact_extraction.go:26` |
-| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_fact_extraction.go:29` |
-| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_fact_extraction.go:32` |
-| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_fact_extraction.go:34` |
+| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_defaults_memory.go:268` |
+| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_defaults_memory.go:272` |
+| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_defaults_memory.go:274` |
+| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_defaults_memory.go:277` |
+| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_defaults_memory.go:280` |
+| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_defaults_memory.go:283` |
+| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_defaults_memory.go:286` |
+| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_defaults_memory.go:288` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:441`)
 

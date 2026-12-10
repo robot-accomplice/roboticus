@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,14 +31,9 @@ signs, labels, with every name, number, date, time and address. Then state what 
 place, landmarks, objects, food, activities. Name a place only when text or a well-known landmark
 shows it. Do not guess who a person is.`
 
-// imagePartsSQL is true for a session_messages row (alias m) whose stored parts hold an image.
-const imagePartsSQL = `(m.content_parts_json LIKE '%"type":"image_base64"%'
-	OR m.content_parts_json LIKE '%"type":"image_url"%'
-	OR m.content_parts_json LIKE '%"type":"camera_frame"%')`
-
 // image_description_log statuses. A cancelled request is not an attempt.
 const (
-	imageStatusOK        = "ok"
+	imageStatusOK        = db.ExtractionStatusOK
 	imageStatusError     = "error"
 	imageStatusCancelled = "cancelled"
 )
@@ -220,7 +214,7 @@ func (p *ConsolidationPipeline) describeUnit(ctx context.Context, store *db.Stor
 		rec.status, rec.description = imageStatusOK, desc
 	}
 	switch err := commitImageDescription(ctx, store, rec); {
-	case errors.Is(err, errFactMessageGone):
+	case errors.Is(err, db.ErrMessageGone):
 		log.Debug().Str("message_id", u.msgID).Msg("photo description: message deleted during the request; nothing written")
 		return false, yielded
 	case err != nil:
@@ -240,58 +234,27 @@ type imageLogRow struct {
 	err         string
 }
 
-// commitImageDescription records r while the message still exists. A new description also clears
-// the message's fact extraction record, so its facts are extracted again with the description.
+// commitImageDescription records r while the message still exists (db.ErrMessageGone otherwise).
 func commitImageDescription(ctx context.Context, store *db.Store, r imageLogRow) error {
-	return store.InTx(ctx, func(tx *sql.Tx) error {
-		var one int
-		switch err := tx.QueryRowContext(ctx, `SELECT 1 FROM session_messages WHERE id = ?`, r.unit.msgID).Scan(&one); {
-		case errors.Is(err, sql.ErrNoRows):
-			return errFactMessageGone
-		case err != nil:
-			return err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO image_description_log (message_id, session_id, status, attempts, description, model, request, response, error, duration_ms, updated_at)
-			 VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), ?, datetime('now'))
-			 ON CONFLICT(message_id) DO UPDATE SET
-			   status = excluded.status, attempts = excluded.attempts, description = excluded.description,
-			   model = excluded.model, request = excluded.request, response = excluded.response,
-			   error = excluded.error, duration_ms = excluded.duration_ms, updated_at = excluded.updated_at`,
-			r.unit.msgID, r.unit.sessionID, r.status, r.attempts, r.description, r.call.Model, r.call.Request,
-			r.call.Response, r.err, r.millis); err != nil {
-			return fmt.Errorf("record photo description: %w", err)
-		}
-		if r.status != imageStatusOK {
-			return nil
-		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM fact_extraction_log WHERE message_id = ?`, r.unit.msgID)
-		return err
+	return db.NewFactRepository(store).CommitImageDescription(ctx, db.ImageDescriptionRecord{
+		MessageID: r.unit.msgID, SessionID: r.unit.sessionID, Status: r.status, Description: r.description,
+		Attempts: r.attempts, Model: r.call.Model, Request: r.call.Request, Response: r.call.Response,
+		Error: r.err, Millis: r.millis,
 	})
 }
 
+// pendingImageUnits returns the principal messages whose photo waits for a description, with the
+// image parts and the principal's own text of each.
 func pendingImageUnits(ctx context.Context, store *db.Store, limit, maxAttempts int) ([]imageUnit, error) {
-	rows, err := store.QueryContext(ctx,
-		`SELECT m.id, m.session_id, m.content_parts_json, COALESCE(l.attempts, 0)
-		   FROM session_messages m
-		   LEFT JOIN image_description_log l ON l.message_id = m.id
-		  WHERE m.role = 'user' AND `+imagePartsSQL+`
-		    AND (l.message_id IS NULL OR (l.status <> ? AND l.attempts < ?))
-		  ORDER BY m.created_at, m.id
-		  LIMIT ?`, imageStatusOK, maxAttempts, limit)
+	pending, err := db.NewFactRepository(store).PendingImageUnits(ctx, limit, maxAttempts)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 	var units []imageUnit
-	for rows.Next() {
-		var u imageUnit
-		var partsJSON string
-		if err := rows.Scan(&u.msgID, &u.sessionID, &partsJSON, &u.attempts); err != nil {
-			return nil, err
-		}
+	for _, pu := range pending {
+		u := imageUnit{msgID: pu.MessageID, sessionID: pu.SessionID, attempts: pu.Attempts}
 		var parts []llm.ContentPart
-		if err := json.Unmarshal([]byte(partsJSON), &parts); err != nil {
+		if err := json.Unmarshal([]byte(pu.PartsJSON), &parts); err != nil {
 			log.Warn().Err(err).Str("message_id", u.msgID).Msg("photo description: stored parts do not parse")
 			continue
 		}
@@ -305,7 +268,7 @@ func pendingImageUnits(ctx context.Context, store *db.Store, limit, maxAttempts 
 			units = append(units, u)
 		}
 	}
-	return units, rows.Err()
+	return units, nil
 }
 
 // yieldingCall runs call with a context that is cancelled when a turn starts, checked every poll.

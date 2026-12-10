@@ -76,19 +76,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				Retention:              &d.cfg.Memory.Retention,
 				FactExtraction:         d.cfg.Memory.FactExtraction,
 			})
-			event := log.Info()
-			if report.ImagesDescribed == 0 && report.FactsExtracted == 0 && report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
-				event = log.Debug()
-			}
-			event.
-				Int("images_described", report.ImagesDescribed).
-				Int("facts_extracted", report.FactsExtracted).
-				Int("indexed", report.Indexed).
-				Int("deduped", report.Deduped).
-				Int("promoted", report.Promoted).
-				Int("pruned", report.Pruned).
-				Msg("memory curation completed")
-			return fmt.Sprintf("indexed=%d deduped=%d promoted=%d pruned=%d", report.Indexed, report.Deduped, report.Promoted, report.Pruned)
+			return logCurationReport(report)
 		},
 	}
 	interval := d.consolidationHeartbeatInterval()
