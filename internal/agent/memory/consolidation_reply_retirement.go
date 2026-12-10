@@ -25,7 +25,7 @@ func (p *ConsolidationPipeline) phaseRetireReplies(ctx context.Context, store *d
 		notePhase(ctx, phaseRetireRepliesName, 0, "waits: fact extraction does not run, and the reply rows may hold facts no other row holds")
 		return 0
 	}
-	pending, err := pendingFactUnits(ctx, store, 1, cfg.MaxAttempts, 0, p.describesImages(ctx))
+	pending, err := pendingFactUnits(ctx, store, 1, cfg.MaxAttempts, 0, 0, p.describesImages(ctx))
 	if err != nil {
 		notePhase(ctx, phaseRetireRepliesName, 0, "could not read the extraction backlog: "+err.Error())
 		return 0

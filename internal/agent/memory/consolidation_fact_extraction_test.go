@@ -425,3 +425,38 @@ func TestFactExtractionWritesNothingForASessionDeletedDuringTheRequest(t *testin
 		}
 	}
 }
+
+// A short message often names no subject ("There's also a jacuzzi"): the subject is in an earlier
+// message, and without it extraction returned no fact. The request carries the earlier principal
+// messages as context, with the rule that marks them as context; the first message of a session
+// gets the measured prompt alone.
+func TestExtractionCarriesEarlierPrincipalMessages(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Add(-time.Hour)
+	first := seedExchange(t, store, "telegram:42", "Our hotel is the Melia Madeira Mare.", at.Add(-10*time.Minute))
+	var sid string
+	if err := store.QueryRowContext(ctx, `SELECT session_id FROM session_messages WHERE id = ?`, first).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?), (?, ?, 'assistant', 'Nice.', ?)`,
+		db.NewID(), sid, "Could be.  There's also a jacuzzi", at.UnixMilli(), db.NewID(), sid, at.Add(time.Minute).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	x := &fakeExtractor{reply: `{"facts":[]}`}
+	factPipeline(x).phaseFactExtraction(ctx, store)
+
+	if len(x.calls) != 2 {
+		t.Fatalf("requests = %d, want 2", len(x.calls))
+	}
+	if x.calls[0].System != FactExtractionSystemPrompt || strings.Contains(x.calls[0].User, earlierLinePrefix) {
+		t.Fatal("the first message of a session did not get the measured prompt alone")
+	}
+	if !strings.HasPrefix(x.calls[1].User, earlierLinePrefix+"Our hotel is the Melia Madeira Mare.\n") {
+		t.Fatalf("the later message does not carry the earlier one: %q", x.calls[1].User)
+	}
+	if x.calls[1].System != FactPrompt(true, false) || !strings.Contains(x.calls[1].System, "context only") {
+		t.Fatal("a request with earlier messages did not get the rule that marks them as context")
+	}
+}

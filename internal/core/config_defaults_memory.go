@@ -245,6 +245,7 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"fact_extraction.units_per_run", float64(m.FactExtraction.UnitsPerRun)},
 		{"fact_extraction.max_tokens", float64(m.FactExtraction.MaxTokens)},
 		{"fact_extraction.context_runes", float64(m.FactExtraction.ContextRunes)},
+		{"fact_extraction.earlier_messages", float64(m.FactExtraction.EarlierMessages)},
 		{"fact_extraction.max_attempts", float64(m.FactExtraction.MaxAttempts)},
 		{"fact_extraction.turn_poll_millis", float64(m.FactExtraction.TurnPollMillis)},
 		{"fact_extraction.image_max_tokens", float64(m.FactExtraction.ImageMaxTokens)},
@@ -275,6 +276,10 @@ type MemoryFactExtractionConfig struct {
 	// ContextRunes is how much of the assistant message before and after the principal message
 	// the request carries. 0 = DefaultFactExtractionContextRunes.
 	ContextRunes int `json:"context_runes" toml:"context_runes" mapstructure:"context_runes"`
+	// EarlierMessages is how many earlier principal messages of the session the request carries, as
+	// context only. A short message often names no subject ('There's also a jacuzzi'): the subject is in
+	// an earlier message. 0 = DefaultFactExtractionEarlierMessages.
+	EarlierMessages int `json:"earlier_messages" toml:"earlier_messages" mapstructure:"earlier_messages"`
 	// MaxAttempts is how often a message whose extraction failed or did not parse is tried again.
 	// A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts.
 	MaxAttempts int `json:"max_attempts" toml:"max_attempts" mapstructure:"max_attempts"`
@@ -291,11 +296,12 @@ type MemoryFactExtractionConfig struct {
 // Defaults of memory.fact_extraction. The bake-off measured the request shape (max tokens,
 // context) at these values.
 const (
-	DefaultFactExtractionUnitsPerRun    = 50
-	DefaultFactExtractionMaxTokens      = 1024
-	DefaultFactExtractionContextRunes   = 600
-	DefaultFactExtractionMaxAttempts    = 3
-	DefaultFactExtractionTurnPollMillis = 100
+	DefaultFactExtractionUnitsPerRun     = 50
+	DefaultFactExtractionMaxTokens       = 1024
+	DefaultFactExtractionContextRunes    = 600
+	DefaultFactExtractionEarlierMessages = 3
+	DefaultFactExtractionMaxAttempts     = 3
+	DefaultFactExtractionTurnPollMillis  = 100
 	// DefaultFactExtractionImageMaxTokens caps a photo description. It is twice the turn-time vision
 	// cap (512): the description copies all text in the photo, and a document or receipt is long.
 	DefaultFactExtractionImageMaxTokens = 1024
@@ -303,26 +309,28 @@ const (
 
 // FactExtractionSettings is MemoryFactExtractionConfig with every 0 = default key resolved.
 type FactExtractionSettings struct {
-	Enabled        bool
-	UnitsPerRun    int
-	MaxTokens      int
-	ContextRunes   int
-	MaxAttempts    int
-	TurnPoll       time.Duration
-	Images         bool
-	ImageMaxTokens int
+	Enabled         bool
+	UnitsPerRun     int
+	MaxTokens       int
+	ContextRunes    int
+	EarlierMessages int
+	MaxAttempts     int
+	TurnPoll        time.Duration
+	Images          bool
+	ImageMaxTokens  int
 }
 
 // Settings resolves the defaults, so they live in one place.
 func (c MemoryFactExtractionConfig) Settings() FactExtractionSettings {
 	return FactExtractionSettings{
-		Enabled:        !c.Disabled,
-		UnitsPerRun:    orDefault(c.UnitsPerRun, DefaultFactExtractionUnitsPerRun),
-		MaxTokens:      orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
-		ContextRunes:   orDefault(c.ContextRunes, DefaultFactExtractionContextRunes),
-		MaxAttempts:    orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
-		TurnPoll:       time.Duration(orDefault(c.TurnPollMillis, DefaultFactExtractionTurnPollMillis)) * time.Millisecond,
-		Images:         !c.ImagesDisabled,
-		ImageMaxTokens: orDefault(c.ImageMaxTokens, DefaultFactExtractionImageMaxTokens),
+		Enabled:         !c.Disabled,
+		UnitsPerRun:     orDefault(c.UnitsPerRun, DefaultFactExtractionUnitsPerRun),
+		MaxTokens:       orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
+		ContextRunes:    orDefault(c.ContextRunes, DefaultFactExtractionContextRunes),
+		EarlierMessages: orDefault(c.EarlierMessages, DefaultFactExtractionEarlierMessages),
+		MaxAttempts:     orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
+		TurnPoll:        time.Duration(orDefault(c.TurnPollMillis, DefaultFactExtractionTurnPollMillis)) * time.Millisecond,
+		Images:          !c.ImagesDisabled,
+		ImageMaxTokens:  orDefault(c.ImageMaxTokens, DefaultFactExtractionImageMaxTokens),
 	}
 }

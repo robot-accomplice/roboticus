@@ -38,6 +38,7 @@ const (
 // factUnit is one principal message with the assistant messages around it.
 type factUnit struct {
 	msgID, sessionID, speaker, text, before, after, photo string
+	earlier                                               []string
 	at                                                    time.Time
 	attempts                                              int
 }
@@ -58,7 +59,7 @@ func (p *ConsolidationPipeline) phaseFactExtraction(ctx context.Context, store *
 		notePhase(ctx, phaseFactExtractionName, 0, "no model service: fact extraction needs the maintenance model")
 		return 0
 	}
-	units, err := pendingFactUnits(ctx, store, cfg.UnitsPerRun, cfg.MaxAttempts, cfg.ContextRunes, p.describesImages(ctx))
+	units, err := pendingFactUnits(ctx, store, cfg.UnitsPerRun, cfg.MaxAttempts, cfg.ContextRunes, cfg.EarlierMessages, p.describesImages(ctx))
 	if err != nil {
 		log.Warn().Err(err).Msg("fact extraction: could not read pending messages")
 		notePhase(ctx, phaseFactExtractionName, 0, "could not read pending messages: "+err.Error())
@@ -104,8 +105,8 @@ func (p *ConsolidationPipeline) extractUnit(ctx context.Context, store *db.Store
 	start := time.Now()
 	byTurn := p.yieldingCall(ctx, cfg.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
-			System:    factPrompt(u),
-			User:      FactUnitText(u.at, u.before, u.text, u.after) + PhotoBlock(u.photo),
+			System:    FactPrompt(len(u.earlier) > 0, u.photo != ""),
+			User:      EarlierBlock(u.earlier, cfg.ContextRunes) + FactUnitText(u.at, u.before, u.text, u.after) + PhotoBlock(u.photo),
 			MaxTokens: cfg.MaxTokens,
 		})
 	})
@@ -200,7 +201,7 @@ func (p *ConsolidationPipeline) describesImages(ctx context.Context) bool {
 
 // pendingFactUnits returns the principal messages that wait for extraction (db.PendingFactUnits),
 // with the assistant messages around each and the description of its photo.
-func pendingFactUnits(ctx context.Context, store *db.Store, limit, maxAttempts, contextRunes int, waitForImages bool) ([]factUnit, error) {
+func pendingFactUnits(ctx context.Context, store *db.Store, limit, maxAttempts, contextRunes, earlier int, waitForImages bool) ([]factUnit, error) {
 	repo := db.NewFactRepository(store)
 	pending, err := repo.PendingFactUnits(ctx, limit, maxAttempts, waitForImages)
 	if err != nil {
@@ -215,6 +216,9 @@ func pendingFactUnits(ctx context.Context, store *db.Store, limit, maxAttempts, 
 		}
 		u.before = neighbourReply(ctx, repo, &u, true, contextRunes)
 		u.after = neighbourReply(ctx, repo, &u, false, contextRunes)
+		if u.earlier, err = repo.EarlierPrincipalMessages(ctx, u.sessionID, u.msgID, pu.AtMillis, earlier); err != nil {
+			return nil, err
+		}
 		units = append(units, u)
 	}
 	return units, nil
@@ -247,12 +251,4 @@ func (p *ConsolidationPipeline) RunFactExtraction(ctx context.Context, store *db
 	r.RepliesRetired = p.phaseRetireReplies(ctx, store)
 	r.Embedded = p.phaseEmbeddingBackfill(ctx, store)
 	return r
-}
-
-// factPrompt is the photo prompt for a message with a described photo, else the measured prompt.
-func factPrompt(u factUnit) string {
-	if u.photo != "" {
-		return FactExtractionPhotoPrompt
-	}
-	return FactExtractionSystemPrompt
 }
