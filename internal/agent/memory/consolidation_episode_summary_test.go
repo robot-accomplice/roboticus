@@ -273,3 +273,25 @@ func TestParseEpisodeRecord(t *testing.T) {
 func summarySettings() core.EpisodeSummarySettings {
 	return core.MemoryEpisodeSummaryConfig{}.Settings()
 }
+
+// The model reads the sitting to resolve "it" and "that". An earlier reply made from a mail can so
+// carry the mail's words into the record of a clean turn, and that record must carry the mark too.
+func TestEpisodeSummaryTakesTheMarkOfItsContext(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	sid, followUp := sittingSession(t, store, time.Now().UTC().Add(-time.Hour), "")
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO message_untrusted_source (message_id, source)
+		 SELECT id, 'read_inbox' FROM session_messages WHERE session_id = ? AND content LIKE 'Bolt runs%'`, sid); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := summaryPipeline(rideRecord)
+	p.phaseFactExtraction(ctx, store)
+	p.phaseEpisodeSummaries(ctx, store)
+
+	if n := count(t, store, `SELECT COUNT(*) FROM episodic_untrusted_source u
+		   JOIN episode_summary_log l ON l.episodic_id = u.episodic_id
+		  WHERE l.message_id = ? AND u.source = 'read_inbox'`, followUp); n != 1 {
+		t.Fatal("the record of a turn whose context held a mail-made reply is not marked")
+	}
+}

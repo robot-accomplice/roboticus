@@ -82,6 +82,8 @@ func (r *EpisodeSummaryRepository) PendingEpisodes(ctx context.Context, limit, m
 // ContextMessage is one earlier message of a sitting.
 type ContextMessage struct {
 	Role, Content string
+	// UntrustedSource is the taint mark of a reply made from outside-author text (KOP-311); "" when none.
+	UntrustedSource string
 }
 
 // SittingBefore returns up to n user and assistant messages of the session before the message
@@ -89,10 +91,11 @@ type ContextMessage struct {
 // than gap. The context of an episode summary is its sitting, as the context of a turn is.
 func (r *EpisodeSummaryRepository) SittingBefore(ctx context.Context, sessionID, msgID string, atMillis int64, n int, gap time.Duration) ([]ContextMessage, error) {
 	rows, err := r.store.QueryContext(ctx,
-		`SELECT role, content, created_at FROM session_messages
-		  WHERE session_id = ? AND role IN ('user', 'assistant') AND TRIM(content) <> ''
-		    AND (created_at < ? OR (created_at = ? AND id < ?))
-		  ORDER BY created_at DESC, id DESC LIMIT ?`, sessionID, atMillis, atMillis, msgID, n)
+		`SELECT m.role, m.content, m.created_at, COALESCE(u.source, '') FROM session_messages m
+		   LEFT JOIN message_untrusted_source u ON u.message_id = m.id
+		  WHERE m.session_id = ? AND m.role IN ('user', 'assistant') AND TRIM(m.content) <> ''
+		    AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?))
+		  ORDER BY m.created_at DESC, m.id DESC LIMIT ?`, sessionID, atMillis, atMillis, msgID, n)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +105,7 @@ func (r *EpisodeSummaryRepository) SittingBefore(ctx context.Context, sessionID,
 	for rows.Next() {
 		var m ContextMessage
 		var at int64
-		if err := rows.Scan(&m.Role, &m.Content, &at); err != nil {
+		if err := rows.Scan(&m.Role, &m.Content, &at, &m.UntrustedSource); err != nil {
 			return nil, err
 		}
 		if time.Duration(next-at)*time.Millisecond > gap {

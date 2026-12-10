@@ -183,7 +183,7 @@ func (p *ConsolidationPipeline) summarizeEpisode(ctx context.Context, repo *db.E
 	})
 	rec := db.EpisodeSummaryRecord{
 		MessageID: e.MessageID, SessionID: e.SessionID, At: at.Format("2006-01-02 15:04:05"),
-		Attempts: e.Attempts + 1, UntrustedSource: e.UntrustedSource, Model: call.Model,
+		Attempts: e.Attempts + 1, UntrustedSource: recordTaint(e.UntrustedSource, earlier), Model: call.Model,
 		Request: call.Request, Response: call.Response, Millis: time.Since(start).Milliseconds(),
 	}
 	var row *db.EpisodeSummaryRow
@@ -218,6 +218,21 @@ func (p *ConsolidationPipeline) summarizeEpisode(ctx context.Context, repo *db.E
 		return false, yielded
 	}
 	return row != nil, yielded
+}
+
+// recordTaint is the taint mark of a record (KOP-311): the turn's own mark, else the mark of any
+// context message. The model reads the context to resolve "it" and "that", so an earlier reply made
+// from a mail can carry the mail's words into the record of a clean turn.
+func recordTaint(own string, earlier []db.ContextMessage) string {
+	if own != "" {
+		return own
+	}
+	for _, m := range earlier {
+		if m.UntrustedSource != "" {
+			return m.UntrustedSource
+		}
+	}
+	return ""
 }
 
 // episodeSummaryRow is the episodic row of s: its text, and in content_json the record, the message
