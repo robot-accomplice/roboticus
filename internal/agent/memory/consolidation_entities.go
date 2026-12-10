@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rs/zerolog/log"
 
@@ -155,14 +156,26 @@ func (p *ConsolidationPipeline) factEntities(f db.EntityFact, named []EntityName
 	return entities, links
 }
 
+// isPrincipalName is true when every word of name is a word of the principal's names, so "Jon.Machen"
+// and "Machen, Jonathan" are the principal, and "Ashley Machen" is not.
 func (p *ConsolidationPipeline) isPrincipalName(name string) bool {
-	key := db.EntityKey(name)
+	known := map[string]bool{}
 	for _, n := range p.PrincipalNames {
-		if k := db.EntityKey(n); k != "" && k == key {
-			return true
+		for _, w := range nameWords(n) {
+			known[w] = true
 		}
 	}
-	return false
+	words := nameWords(name)
+	for _, w := range words {
+		if !known[w] {
+			return false
+		}
+	}
+	return len(words) > 0
+}
+
+func nameWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 // EntityTypingText is the user message of an entity typing request: one fact on each line.

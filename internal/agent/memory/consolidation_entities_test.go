@@ -22,7 +22,7 @@ func entityReplies(user string) string {
 	var parts []string
 	for _, line := range strings.Split(strings.TrimSpace(user), "\n") {
 		id, sentence, _ := strings.Cut(line, "\t")
-		names := `[{"name":"Jonathan","type":"person"},{"name":"Ashley","type":"person"}]`
+		names := `[{"name":"Jonathan","type":"person"},{"name":"Jon.Machen","type":"person"},{"name":"Ashley","type":"person"},{"name":"Ashley Machen","type":"person"}]`
 		if strings.Contains(sentence, "Melia") {
 			names = `[{"name":"Melia Madeira Mare","type":"place"},{"name":"Madeira","type":"place"}]`
 		}
@@ -52,17 +52,20 @@ func TestEntitiesFromFactsReachRecallAndGoWithTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := factPipeline(&fakeExtractor{replyFor: entityReplies})
-	p.PrincipalNames = []string{"Jonathan Machen", "Jonathan"}
+	p.PrincipalNames = []string{"Jonathan Machen", "Jon"}
 	p.phaseFactExtraction(ctx, store)
 	if n := p.phaseEntities(ctx, store); n != 2 {
 		t.Fatalf("facts typed = %d, want 2", n)
 	}
 
-	if n := count(t, store, `SELECT COUNT(*) FROM relationship_memory WHERE entity_id = 'jonathan'`); n != 0 {
+	if n := count(t, store, `SELECT COUNT(*) FROM relationship_memory WHERE entity_id IN ('jonathan', 'jon.machen')`); n != 0 {
 		t.Fatal("a name of the principal was stored as a contact")
 	}
 	if n := count(t, store, `SELECT COUNT(*) FROM relationship_memory WHERE entity_id = 'ashley' AND source = 'fact' AND interaction_count = 1`); n != 1 {
 		t.Fatal("the person the principal named is not a contact")
+	}
+	if n := count(t, store, `SELECT COUNT(*) FROM relationship_memory WHERE entity_id = 'ashley machen'`); n != 1 {
+		t.Fatal("a person who shares the principal's family name was taken for the principal")
 	}
 	if n := count(t, store, `SELECT COUNT(*) FROM place_memory`); n != 2 {
 		t.Fatalf("places = %d, want 2", n)
