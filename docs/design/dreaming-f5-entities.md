@@ -87,3 +87,40 @@ The entity step typed all 78 facts with no failed reply.
 - Open: the hotel is both a contact (as an organization) and a place. "Ashley" and "Ashley
   Machen" are two contacts. A link takes the relation of its fact, so easyJet is linked to Geneva
   by "is traveling on flight". "São Paulo" comes from a photo description that guessed the place.
+
+## Measured with nicknames (2026-12-10)
+
+The same store copy and principal names ('Jonathan Machen', 'Jonathan', 'Jon'). All three runs
+extracted the same 78 facts, so the differences come from the entity rows. Recall was scored by a
+build at 3e89090a for every run, so each run uses the alias recall code. A repeat run gave the
+same scores, so retrieval does not vary from run to run.
+
+| | f5 (db67caf6) | f5b (28ede8cc) | f5c (3e89090a) |
+|---|---|---|---|
+| recall @2048 | 101/117 | 102/117 | 101/117 |
+| recall @8192 | 109/117 | 109/117 | 108/117 |
+| contacts | 8 | 9 | 6 |
+| places | 12 | 8 | 10 |
+| aliases | | 2 | 1 |
+
+- f5b (nicknames, 28ede8cc): one Ashley, with "Ashley Machen" as an alias. No easyJet link. Three
+  new defects. The model named the principal "the principal" with same_as a principal name, and
+  it became a contact. The model named "the assistant" as a person, against the prompt, and it
+  became a contact. The model said Funchal is the same as Madeira, and Funchal became an alias.
+  It also dropped Lava da Nova, a place the model gave same_as "the principal".
+- f5c (3e89090a): the resolver now checks what the model says. A name that means the principal
+  resolves to the principal. The assistant is never an entity. same_as the principal counts only
+  for a person. An alias is kept only when the two names share a word or its start. Contacts:
+  Ashley, EasyJet, Melia Madeira Mare, payrollplus, Apple, Akoa. Funchal and Lava da Nova are
+  places. The one alias is "Ashley Machen".
+- The recall changes are rank effects at the edge of the band, not lost facts:
+  - `flight-number/fr` (EZS1467) is a hit only when the EasyJet contact row is in the band. Its
+    rank moves with the other entity rows. The fact row for the outbound flight does not rank for
+    the French question in any run.
+  - `return-date/fr` holds the answer in every run: "Flight EZS1468 departs on 2026-12-12". The
+    case accepts "12th", "twelfth", "12 December" and "December 12", not the ISO date. The hit
+    came from a fact in Ashley's contact row ("between now and the 12th"), and that row lists
+    other facts in f5c. The F5 gain of this case at 8,192 has the same cause.
+- Open: the hotel is a contact only. It is an organization that can be reached, so this agrees
+  with decision 1, but a question about where we stay finds it only as a contact. "São Paulo"
+  still comes from a photo description. The recall cases do not accept an ISO date.
