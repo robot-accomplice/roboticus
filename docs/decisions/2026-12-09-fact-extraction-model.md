@@ -1,6 +1,6 @@
 # Fact extraction model
 
-- Status: proposed (weights set; nothing is scored)
+- Status: proposed (scored 2026-12-10; the principal decides)
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (phase 1, decision A, findings F1 and F9), issue #32,
@@ -108,10 +108,77 @@ memory of each candidate alone is recorded, so the strategy can be chosen for ot
 3. The vector leg reads only embedded rows. The harness embeds fact rows; the production design of
    that column is part of phase 1 item 2, not of this record.
 
+## Measurements
+
+Run 2026-12-09 to 2026-12-10 on the evaluation host, with no chat inference at the same time. The
+daemon was stopped; the chat model was unloaded for C3 to C8 and loaded for C2. Every candidate
+read the same 153 principal messages from the same store copy. Request and response bytes, parse
+results and times are in the harness log of each candidate.
+
+| | Recall 2,048 | Recall 8,192 | Precision (sample) | Units/min | Strict parse | Facts | Footprint |
+|---|---|---|---|---|---|---|---|
+| C0 | 68 | 77 | n/a | n/a | n/a | 0 | 0 |
+| C1 | 96 | 107 | 15/50 | n/a | n/a (no schema) | n/a | 0 |
+| C2 | 101 | 108 | 44/50 | 22.5 | 152/153 | 69 | 0 added |
+| C3 | 89 | 100 | 13/50 | 28.1 | 152/153 | 112 | 912 MB + 18.6 GB weights |
+| C4 | 94 | 105 | 7/50 | 7.2 | 43/153 | 307 | 578 MB + 4.7 GB weights |
+| C5 | 86 | 94 | 5/50 | 5.5 | 138/153 | 442 | 1,174 MB + 4.9 GB weights |
+| C6 | 83 | 93 | 8/50 | 5.9 | 134/153 | 290 | 1,299 MB + 4.9 GB weights |
+| C7 | 89 | 101 | 17/50 | 7.6 | 89/153 | 168 | 2,381 MB + 5.8 GB weights |
+| C8 | 69 | 80 | 2/14 | 72.8 | 153/153 | 14 | 415 MB + 1.9 GB weights |
+
+- Recall is hits of the 117 cases. Footprint is `phys_footprint` of the server with three requests
+  served; mapped weights are not in it, so the file size is added.
+- C8 wrote 14 facts in all, so its sample is all 14.
+- Most wrong facts in C3 to C8 restate assistant prose (forecasts, restaurant lists, plans the
+  assistant made) as facts. Others are questions, requests, fragments, or text the principal
+  pasted from the assistant. C7 mostly copies the principal's words with no pronoun resolved.
+- A wrong fact can still raise recall: it holds the words a case asks for. So recall alone favours
+  candidates that write many rows (C4, C5). Precision is the guard against a polluted memory.
+- Cache impact of C2 (10 cycles of growing chat prompts of about 11.5k tokens): with an extraction
+  request between turns, the reused tokens were the same as without (`cache_n` equal in every
+  cycle), so no chat prompt was processed again from the start. Prompt time rose from a mean of
+  551 ms to 866 ms, about +0.3 s per turn.
+- Swap cost of C3 to C8 on this host: the chat model reloads in 17 s, and the next chat turn starts
+  with a cold cache. A cold prompt of 12,523 tokens took 45.9 s after the reload. So a swap adds
+  about one minute to the next reply.
+
 ## Matrix
 
-Not scored.
+Scored 2026-12-10 from the measurements above. Scoring per criterion:
+
+- Recall: gain over C0 (mean of both budgets), scaled to the best gain (C2 = 5).
+- Fact precision: the share correct, scaled to the best (C2 = 5). C0 writes no fact, so it writes
+  no wrong fact: 5.
+- Chat cache impact and resident memory: on this host, where a dedicated model does not fit next
+  to the chat model (C4 and C5 failed with GPU out of memory). C6 and C7 are larger than C4, so
+  they are scored as not fitting; C8 was not tried next to the chat model.
+- Throughput: units per minute, scaled to the best (C8). C0 and C1 call no model: 5.
+- Schema validity: strict parse share, scaled to the best. C0 and C1 write no typed fact: 0.
+
+| Criterion | Weight | C0 | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 |
+|-----------|--------|----|----|----|----|----|----|----|----|----|
+| Recall | 25 | 0 | 4.5 | 5 | 3.4 | 4.2 | 2.7 | 2.4 | 3.5 | 0.3 |
+| Fact precision | 18 | 5 | 1.7 | 5 | 1.5 | 0.8 | 0.6 | 0.9 | 1.9 | 0.8 |
+| Chat cache impact | 15 | 5 | 5 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Resident memory | 10 | 5 | 5 | 5 | 0 | 0 | 0 | 1 | 1 | 3 |
+| Throughput | 15 | 5 | 5 | 1.5 | 1.9 | 0.5 | 0.4 | 0.4 | 0.5 | 5 |
+| Schema validity | 6 | 0 | 0 | 5 | 5 | 1.4 | 4.5 | 4.4 | 2.9 | 5 |
+| Fit with the plan | 9 | 0 | 1 | 5 | 4 | 3 | 2 | 3 | 2 | 1 |
+| Effort | 2 | 5 | 4 | 4 | 1 | 2 | 2 | 2 | 2 | 2 |
+| **Total** | 100 | 60 | 72 | **86** | 42 | 33 | 27 | 30 | 36 | 34 |
+
+Total = sum of weight x score / 5.
+
+- C0 scores 60 only on costs it does not have; it adds nothing to recall.
+- C2 is first on a host where a dedicated model fits (co-resident) too: with full marks on cache
+  impact and memory, C3 reaches at most 67 and C7 at most 59. The result does not depend on this host.
+- C2 is last but one on throughput, but at 22.5 units a minute it extracts a day of live messages
+  (about 30) in under two minutes of idle time.
 
 ## Decision
 
-Not decided.
+Not decided. Recommendation: C2, the chat model when idle. It has the best recall, the best fact
+precision by far (44 of 50 against 17 of 50 for the next), a clean schema, no added memory, and no
+measured loss of chat cache reuse. The execution strategy stays a host setting: a host with free
+GPU memory can run a better dedicated model co-resident when one exists.
