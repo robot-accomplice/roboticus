@@ -1,6 +1,6 @@
 # Fact extraction model
 
-- Status: proposed (criteria and weights wait for the principal; nothing is scored)
+- Status: proposed (weights set; nothing is scored)
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (phase 1, decision A, findings F1 and F9), issue #32,
@@ -46,18 +46,18 @@ Every candidate below is already on the host; the bake-off downloads nothing.
 
 ## Criteria and weights
 
-Proposed 2026-12-09. Not final until the principal sets them. Weights sum to 100.
+Set 2026-12-09. The principal asked for more weight on throughput. The added points came from recall (28 to 25), schema validity (8 to 6) and effort (3 to 2); throughput went from 9 to 15. Weights sum to 100.
 
 | Criterion | Weight | How it is measured |
 |-----------|--------|--------------------|
-| Recall | 28 | Hits of the 117 live cases (five sets) at 2,048 and 8,192 tokens, on a store copy after the candidate's facts are written, with search C4. Also the recall fixture in CI. |
+| Recall | 25 | Hits of the 117 live cases (five sets) at 2,048 and 8,192 tokens, on a store copy after the candidate's facts are written, with search C4. Also the recall fixture in CI. |
 | Fact precision | 18 | Share of extracted facts that the principal stated and that are correct, in a labelled sample of 50 facts for each candidate. A fact from assistant prose, or one not in the source, is wrong. |
 | Chat cache impact (F9) | 15 | Share of chat prompts processed again from the start after an extraction request, and the added prompt time. 0 for a dedicated model. |
 | Resident memory | 10 | Added peak RSS with the chat model loaded. A candidate that does not fit next to the chat model scores 0. |
-| Throughput | 9 | Episodes extracted per minute, and the time to extract the full store copy. |
-| Schema validity | 8 | Share of model outputs that parse to the typed fact schema with no repair. |
+| Throughput | 15 | Episodes extracted per minute, and the time to extract the full store copy. |
+| Schema validity | 6 | Share of model outputs that parse to the typed fact schema with no repair. |
 | Fit with the plan | 9 | Speaker, validity window and relationship rows (F5) for phase 1; seed packs and source facts for phase 2. |
-| Effort | 3 | Lines, new dependencies, new failure modes. |
+| Effort | 2 | Lines, new dependencies, new failure modes. |
 
 ## Scoring rules
 
@@ -82,10 +82,27 @@ memory and time, lower is better.
    the server's reused prompt tokens for the next chat prompt.
 6. Fill the matrix, decide, and add the summary entry to `docs/architext/data/decisions.json`.
 
+## Execution strategy depends on the host
+
+The model is one choice; how it runs is another. The strategy is chosen from the resources of the
+host, so extraction is as good as the host allows (principal, 2026-12-09). Extraction never runs
+at the same time as chat inference: contention makes both slow and can fail both.
+
+| Strategy | When | Cost |
+|----------|------|------|
+| Co-resident | The dedicated model fits in GPU memory next to the chat model. | Its memory, all the time. |
+| Swap when idle | It does not fit. The chat model is unloaded while extraction runs, then loaded again. | The reload time, and a cold prompt cache for the next chat turn. |
+| Chat model when idle (C2) | No dedicated model is better, or no memory is free. | Cache reuse of the next chat turn (F9). |
+
+Measured on the evaluation host (32 GiB): with the chat model loaded, C4 and C5 failed with GPU
+out of memory (`kIOGPUCommandBufferCallbackErrorOutOfMemory`), with no other load. So on this
+host a dedicated candidate runs as "swap when idle", and the bake-off measures the swap cost. The
+memory of each candidate alone is recorded, so the strategy can be chosen for other hosts.
+
 ## Open points before the run
 
 1. C2 needs the chat model. A second copy does not fit in memory next to the live one. It is measured
-   either on the live slot, while the live instance is idle, or with the live instance stopped.
+   with the live instance stopped (principal, 2026-12-09).
 2. C3 cannot run next to the chat model on this host. It is measured with the chat model stopped,
    and scores 0 on resident memory.
 3. The vector leg reads only embedded rows. The harness embeds fact rows; the production design of
