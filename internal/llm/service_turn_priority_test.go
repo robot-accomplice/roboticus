@@ -31,6 +31,13 @@ func priorityService(t *testing.T, isLocal bool) (svc *Service, release func(), 
 	started = make(chan struct{}, 8)
 	arrived = &atomic.Int32{}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only inference is held and counted. The served-window probe (GET /v1/models, KOP-201) is
+		// answered at once: held, it took the start signal meant for the turn and made every call wait
+		// out its 2-second timeout, so the refusal raced the test deadline under load.
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
 		arrived.Add(1)
 		started <- struct{}{}
 		select {
