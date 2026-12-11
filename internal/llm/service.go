@@ -24,7 +24,9 @@ import (
 //	Circuit breaker → Client (format translation + HTTP) →
 //	Cache store → Response
 type Service struct {
-	providers         map[string]*Client
+	providers map[string]*Client
+	// priority makes background inference on a local route yield to the user's turn.
+	priority          turnPriority
 	router            *Router
 	breakers          *BreakerRegistry
 	dedup             *Dedup

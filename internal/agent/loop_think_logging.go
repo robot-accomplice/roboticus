@@ -6,6 +6,7 @@ package agent
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
@@ -37,10 +38,13 @@ func logThinkRequest(turn int, session *Session, req *llm.Request) {
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
-		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
+		// requested_model, not llm/model: this line runs BEFORE routing, and the request usually
+		// names no model (the router picks it inside the llm service). These fields once read
+		// "llm=unknown model=" on every routed turn, which looked like a routing failure. The route
+		// is on the "llm attempt: sending request" line that the llm service writes per attempt.
+		Str("requested_model", requestedModelForLog(req.Model)).
 		Int("tools_in_request", len(req.Tools)).
 		Int("messages", len(req.Messages)).
-		Str("model", req.Model).
 		Str("last_user", lastUserSnippet).
 		// last_system_TAIL, not prefix. This is the LAST system message: the dynamic
 		// grounding tail, whose closing <<<TRUST_BOUNDARY:HMAC>>> marker rotates EVERY
@@ -99,4 +103,16 @@ func logThinkResponse(turn int, session *Session, route string, resp *llm.Respon
 		Str("model", resp.Model).
 		Str("content_preview", respSnippet).
 		Msg("agent loop: LLM response received")
+}
+
+// requestedModelRouter is the requested_model value when the request names no model.
+const requestedModelRouter = "router"
+
+// requestedModelForLog returns the model the request names, or requestedModelRouter when the llm
+// service's router will choose it.
+func requestedModelForLog(model string) string {
+	if m := strings.TrimSpace(model); m != "" {
+		return m
+	}
+	return requestedModelRouter
 }

@@ -98,6 +98,11 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	trace.AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
 	pc.tr.Annotate("turn_policy_reason", pc.policy.Reason)
+	// The send-obligation inputs and outcome, so a wrong obligation is attributable from the
+	// trace (2026-12-05: a greeting took the obligation and no record held the margin).
+	pc.tr.Annotate("communication_margin", turnCl.CommunicationMargin)
+	pc.tr.Annotate("intent_social_margin", turnCl.IntentSocialMargin)
+	pc.tr.Annotate("communication_obligation", communicationObligationLabel(pc.policy))
 	pc.tr.EndSpan("ok")
 
 	if pc.cfg.TaskOperatingState != "" || pc.cfg.DecompositionGate {
@@ -371,5 +376,17 @@ func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, percept p
 				},
 			)
 		}
+	}
+}
+
+// communicationObligationLabel names the send obligation a policy carries, for the trace.
+func communicationObligationLabel(policy turnpolicy.TurnEnvelopePolicy) string {
+	switch {
+	case policy.RequireCommunication:
+		return "required"
+	case policy.SuggestCommunication:
+		return "conditional"
+	default:
+		return "none"
 	}
 }

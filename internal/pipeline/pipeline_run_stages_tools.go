@@ -74,6 +74,9 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.RequireCommunication {
 		notes = append(notes, communicationExecutionNote(pc.session))
 	}
+	if pc.policy.SuggestCommunication {
+		notes = append(notes, conditionalCommunicationExecutionNote)
+	}
 	if pc.toolGrounded {
 		notes = append(notes, toolGroundingExecutionNote)
 	}
@@ -109,6 +112,11 @@ func communicationExecutionNote(session *Session) string {
 	}
 	return "This turn instructs you to send a message, but no message-sending tool is selected. Report that concrete tool-surface blocker. Do not state or imply that the message was sent or will be sent."
 }
+
+// conditionalCommunicationExecutionNote is the note for a turn where the communication head
+// fired but the turn leans social (turnpolicy SuggestCommunication). It sets no obligation: the
+// model decides from the user's words. A greeting to the agent is answered as a greeting.
+const conditionalCommunicationExecutionNote = "If the user's message asks you to send a message to someone else, send it with a sending tool and report only the observed result; if no sending tool is available, say so. If the message is addressed to you, such as a greeting or thanks, answer it normally: no message needs to be sent."
 
 func focusedMemoryActionExecutionNote(session *Session) string {
 	memoryTools := selectedToolsByOperation(session, agenttools.OperationMemoryRead)
@@ -147,10 +155,10 @@ func requiredActionEvidenceForTurn(policy turnpolicy.TurnEnvelopePolicy, synthes
 	// asked. RequireCommunication is derived from the user's own imperative, which is direct
 	// evidence of what was asked. Recorded: "email zack the quarterly report" and "reply to
 	// that message and copy me" both synthesize as intent "conversational", so without this
-	// they would shed a send obligation the user plainly stated. This cannot re-open the
-	// 2026-08-12 greeting deadlock: no greeting matches a send imperative, and when no
-	// sending tool is on the surface communicationExecutionNote directs the turn to finalize
-	// by reporting that blocker.
+	// they would shed a send obligation the user plainly stated. Greetings DID match: on
+	// 2026-12-05 "good morning, Duncan!" fired the head (+0.0181 against +0.016), and the
+	// agent answered a greeting with a missing-send-tool blocker. A social-leaning turn
+	// therefore never reaches this branch: turnpolicy demotes it to SuggestCommunication.
 	if policy.RequireCommunication {
 		return requiredActionEvidenceForTurnPolicy(policy)
 	}

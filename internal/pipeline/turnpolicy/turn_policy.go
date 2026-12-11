@@ -46,6 +46,16 @@ type TurnEnvelopePolicy struct {
 	// evidence, so a turn that only ANNOUNCES a send cannot finalize. See
 	// requiredActionEvidenceForTurnPolicy for the recorded defect.
 	RequireCommunication bool
+	// SuggestCommunication marks a turn where the communication head fired but the turn
+	// also leans social (a greeting, thanks, banter). The head cannot tell those apart:
+	// measured 2026-12-05 on the bundled nomic embedder, "good morning, Duncan!" scored
+	// +0.0181 and "Good morning Duncan" +0.0216 against the +0.016 cut, while the
+	// greeting-shaped order "wish the team a good morning in slack" scored +0.0196. So no
+	// cut separates them, and a hard obligation on a greeting told the agent to answer
+	// "good morning" with a missing-send-tool blocker. Such a turn gets NO obligation, only
+	// a conditional note: the model decides from the user's words whether a send was
+	// asked for. Exactly one of RequireCommunication and SuggestCommunication can be set.
+	SuggestCommunication bool
 	Reason               string
 	// WidenedSurface marks a policy produced by Expanded() to recover a real
 	// registered tool the model reached for off a narrow focused surface. The widen
@@ -101,7 +111,11 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	// them (the recorded sends classified as intent "task", which carries no profile
 	// at all). Setting the flag per branch would leave the rest of the table silently
 	// uncovered, which is exactly how the obligation came to be missing.
-	policy.RequireCommunication = requiresCommunicationSend(strings.ToLower(content), cl)
+	if requiresCommunicationSend(strings.ToLower(content), cl) {
+		// A social lean demotes the obligation to a conditional note: see SuggestCommunication.
+		policy.RequireCommunication = !cl.LeansSocial()
+		policy.SuggestCommunication = cl.LeansSocial()
+	}
 	return policy
 }
 

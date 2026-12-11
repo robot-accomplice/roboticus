@@ -160,7 +160,11 @@ func (d workspaceDomain) judgeDetritus(ctx context.Context) []ambiguousCandidate
 	for _, c := range cands {
 		verdict, err := d.judge.ClassifyFile(ctx, c.evidence)
 		if err != nil {
-			continue // fail-safe: a judge error never proposes the file
+			// Fail-safe: a judge error never proposes the file. It also ends the pass: the next
+			// file goes to the same route, which just failed. Recorded 2026-12-05: a local route
+			// slower than the 6s judge deadline took one timed-out call per candidate, back to
+			// back, for the whole workspace. The rest wait for the next heartbeat.
+			break
 		}
 		if verdict.proposeDetritus() {
 			confirmed = append(confirmed, c)
