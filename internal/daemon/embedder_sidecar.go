@@ -94,7 +94,8 @@ func (d *Daemon) runEmbedderSidecar(daemonCtx, ctx context.Context, binPath stri
 			Sandbox:     d.cfg.SandboxApplier(), // confine the supervised llama-server (no-op when disabled)
 		},
 		proc.SupervisorConfig{
-			Health: func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },
+			Health:    func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },
+			Preflight: proc.PortFree(port),
 			OnHealthy: func() {
 				// /health only proves the process is up. Validate it produces
 				// well-formed, meaningful nomic vectors BEFORE binding the shared

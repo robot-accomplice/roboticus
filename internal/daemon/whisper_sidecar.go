@@ -190,7 +190,8 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 			Sandbox:     d.cfg.SandboxApplier(),
 		},
 		proc.SupervisorConfig{
-			Health: func(hctx context.Context) error { return probeWhisperUpstream(hctx, upstreamPort) },
+			Health:    func(hctx context.Context) error { return probeWhisperUpstream(hctx, upstreamPort) },
+			Preflight: proc.PortFree(upstreamPort),
 			OnHealthy: func() {
 				log.Info().Str("model", spec.ModelName).Int("port", attestPort).
 					Msg("bundled whisper sidecar serving; speech-to-text is live on the daemon-owned endpoint")

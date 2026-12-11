@@ -31,6 +31,9 @@ type startGate struct {
 type providerHooks struct {
 	mu    sync.Mutex
 	hooks []func()
+	// last is the provider identity the hooks last ran for. A bind or rebind to the same
+	// identity changes nothing that a hook caches, so the hooks do not run again (#40).
+	last string
 }
 
 // NewStartingEmbeddingClient builds a client for the bundled engine before its
@@ -94,14 +97,35 @@ func (ec *EmbeddingClient) waitForStart(ctx context.Context) {
 	}
 }
 
-// providerChanged opens the start gate and runs the change hooks. Callers set the
-// provider and its runtime version first, so a hook sees the complete new state.
+// providerChanged opens the start gate and runs the change hooks when the provider identity
+// changed. Callers set the provider and its runtime version first, so a hook sees the complete
+// new state. A rebind to the same identity runs no hook: each hook run re-embeds every tool
+// descriptor, and a flapping sidecar rebinds to the same provider every few seconds (#40).
 func (ec *EmbeddingClient) providerChanged() {
 	ec.openStartGate()
+	id := ec.providerIdentity()
 	ec.changeHooks.mu.Lock()
+	prev := ec.changeHooks.last
+	if id == prev {
+		ec.changeHooks.mu.Unlock()
+		log.Debug().Str("provider", id).Msg("embedder rebound to the same provider; change hooks not run")
+		return
+	}
+	ec.changeHooks.last = id
 	hooks := slices.Clone(ec.changeHooks.hooks)
 	ec.changeHooks.mu.Unlock()
+	log.Info().Str("from", prev).Str("to", id).Int("hooks", len(hooks)).Msg("embedder provider changed; running change hooks")
 	for _, fn := range hooks {
 		fn()
 	}
+}
+
+// providerIdentity names what a change hook depends on: the endpoint and the vector space
+// (model, prefix scheme, runtime). Two binds with the same identity produce the same vectors.
+func (ec *EmbeddingClient) providerIdentity() string {
+	url := ""
+	if p := ec.provider.Load(); p != nil {
+		url = p.URL
+	}
+	return url + "|" + ec.CurrentEmbeddingVersion()
 }
