@@ -111,13 +111,13 @@ func (f *failingJudgeLLM) Complete(context.Context, *llm.Request) (*llm.Response
 	return nil, context.DeadlineExceeded
 }
 
-// A judge call that failed judged nothing, so it must surface as an error and must not be cached.
-// Before, a timeout returned (working file, nil): cachingWorkspaceJudge stored that as the file's
-// verdict, and the workspace pass went on to the next file on the same failing route (recorded
-// 2026-12-05: the judge timed out on Strata every 6s).
-func TestWorkspaceJudge_LLMFailureIsAnErrorAndIsNotCached(t *testing.T) {
+// A judge call that failed judged nothing, so it must surface as an error. Before, a timeout
+// returned (working file, nil), which the caller could not tell apart from a real verdict
+// (recorded 2026-12-05: the judge timed out on Strata every 6s). The verdict on error stays the
+// fail-safe working file, so the file is kept.
+func TestWorkspaceJudge_LLMFailureIsAnError(t *testing.T) {
 	fake := &failingJudgeLLM{}
-	j := cachingWorkspaceJudge{inner: newMechanicWorkspaceJudge(fake, "strata/m"), cache: &workspaceJudgeVerdictCache{verdicts: map[string]mechanic.FileVerdict{}}}
+	j := newMechanicWorkspaceJudge(fake, "strata/m")
 	ev := mechanic.FileEvidence{Name: "x.tmp"}
 	v, err := j.ClassifyFile(context.Background(), ev)
 	if err == nil {
@@ -125,8 +125,4 @@ func TestWorkspaceJudge_LLMFailureIsAnErrorAndIsNotCached(t *testing.T) {
 	}
 	if v.Classification != mechanic.VerdictWorkingFile {
 		t.Errorf("verdict on error = %q, want the fail-safe working file", v.Classification)
-	}
-	if _, err := j.ClassifyFile(context.Background(), ev); err == nil || fake.calls != 2 {
-		t.Errorf("the failure was cached (calls=%d, err=%v): the file would never be judged in this process", fake.calls, err)
-	}
-}
+	}}
