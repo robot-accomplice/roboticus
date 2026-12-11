@@ -300,6 +300,9 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
 		st.sysTokCount += cb.estimateTokens(cb.dynamicGroundingTail)
 	}
+	if strings.TrimSpace(cb.lessons) != "" {
+		st.sysTokCount += cb.estimateTokens(cb.lessons)
+	}
 	st.overlayTokCount = cb.resolveTrailingOverlay(session, trailingSystemOverlay, st)
 
 	// Backstop: cap the hydrated tool-schema preamble against the budget so the
@@ -329,6 +332,10 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	if strings.TrimSpace(cb.toolCatalog) != "" && (session == nil || surfaceWidenAllowed(session)) {
 		st.toolTokCount += cb.estimateTokens(cb.toolCatalog)
 		st.result = append(st.result, llm.Message{Role: "system", Content: cb.toolCatalog, ContextKind: llm.ContextKindToolCatalog})
+	}
+	// Lessons follow the catalog in the fixed head (SetLessons). Counted above, with the grounding tail.
+	if strings.TrimSpace(cb.lessons) != "" {
+		st.result = append(st.result, llm.Message{Role: "system", Content: cb.lessons, ContextKind: llm.ContextKindLessons})
 	}
 
 	// The frozen tool surface and the catalog are now charged, so this is the first point at which

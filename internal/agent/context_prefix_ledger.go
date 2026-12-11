@@ -37,7 +37,7 @@ const maxPromptLedgerSessions = 64
 type promptLedgerEntry struct {
 	messages []llm.Message          // the request as last built for the session
 	history  []ledgerHistoryMessage // the session history the request was built from
-	head     [32]byte               // the fixed head: system prompt and tool catalog
+	head     [32]byte               // the fixed head: system prompt, tool catalog and lessons
 	tools    [32]byte               // tool schemas, which render ahead of every message
 	context  [32]byte               // retrieved context the model last received
 	used     uint64
@@ -201,7 +201,7 @@ func coveredHistory(prev []ledgerHistoryMessage, history []llm.Message) (int, st
 	return len(kept), ""
 }
 
-// splitPreamble returns the digest of the fixed head (system prompt and tool catalog), the
+// splitPreamble returns the digest of the fixed head (system prompt, tool catalog and lessons), the
 // retrieved context in front of the history, and the index of the first session message.
 func splitPreamble(msgs []llm.Message) (head [32]byte, retrieved []llm.Message, firstSession int) {
 	firstSession = -1
@@ -212,7 +212,7 @@ func splitPreamble(msgs []llm.Message) (head [32]byte, retrieved []llm.Message, 
 			break
 		}
 		switch m.ContextKind {
-		case llm.ContextKindSystem, llm.ContextKindToolCatalog:
+		case llm.ContextKindSystem, llm.ContextKindToolCatalog, llm.ContextKindLessons:
 			fixed = append(fixed, m)
 		case llm.ContextKindDynamicGrounding, llm.ContextKindReflection, llm.ContextKindExecutionOverlay:
 			// Placed by position rules of their own; the fresh build puts them after the history.

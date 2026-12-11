@@ -100,6 +100,7 @@ func applyThreatCautionCeiling(authority, ceiling core.AuthorityLevel) (core.Aut
 // ── Stage 8.5: Memory retrieval ────────────────────────────────────────
 
 func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext) {
+	p.recallLessons(ctx, pc)
 	retrievalStrat := tasksynth.DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), p.settings.MemoryBudget)
 	if !pc.policy.AllowRetrieval {
 		retrievalStrat = tasksynth.RetrievalStrategy{
@@ -240,4 +241,16 @@ func (p *Pipeline) recordMessageAuthority(ctx context.Context, pc *pipelineConte
 	if err := db.NewSessionRepository(p.store).RecordMessageAuthority(ctx, pc.msgID, pc.secClaim.Authority.String()); err != nil {
 		log.Warn().Err(err).Str("message_id", pc.msgID).Msg("could not record the message authority; its facts cannot become durable")
 	}
+}
+
+// recallLessons sets the turn's lesson block: the principal's lessons on an operator turn, none on
+// any other. It runs on every turn, whatever the retrieval strategy, because the block is part of the
+// prompt's fixed head: a block that came and went with the strategy would change the head and cost
+// the prompt cache on the turns between.
+func (p *Pipeline) recallLessons(ctx context.Context, pc *pipelineContext) {
+	block := ""
+	if pc.session.Authority == core.AuthorityOperator {
+		block = agentmemory.RecallLessons(agentmemory.WithRetrievalTracer(ctx, pc.tr), p.store, p.settings.LessonRecall).Block
+	}
+	pc.session.SetLessons(block)
 }

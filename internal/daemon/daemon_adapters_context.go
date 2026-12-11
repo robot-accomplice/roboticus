@@ -330,6 +330,9 @@ func injectSessionMemory(ctxBuilder *agent.ContextBuilder, sess *session.Session
 	if memIdx := sess.MemoryIndex(); memIdx != "" {
 		ctxBuilder.SetMemoryIndex(memIdx)
 	}
+	if lessons := sess.Lessons(); lessons != "" {
+		ctxBuilder.SetLessons(lessons)
+	}
 	if hippo := sess.HippocampusSummary(); hippo != "" {
 		ctxBuilder.AppendSystemNote(hippo)
 	}

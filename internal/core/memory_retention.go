@@ -161,6 +161,14 @@ type MemoryCorrectionCaptureConfig struct {
 	// MaxCandidates is how many earlier lessons one repeat request shows with a new lesson.
 	// 0 = DefaultCorrectionCaptureMaxCandidates.
 	MaxCandidates int `json:"max_candidates" toml:"max_candidates" mapstructure:"max_candidates"`
+	// RecallDisabled stops lessons from reaching the turn. Curation still writes them.
+	RecallDisabled bool `json:"recall_disabled,omitempty" toml:"recall_disabled" mapstructure:"recall_disabled"`
+	// RecallTokens caps the lesson block of an operator turn. The block holds the newest lesson of
+	// each group, the most repeated first, and drops the rest. 0 = DefaultCorrectionCaptureRecallTokens.
+	RecallTokens int `json:"recall_tokens" toml:"recall_tokens" mapstructure:"recall_tokens"`
+	// RecallGroups is how many lesson groups one turn reads before the token cap applies.
+	// 0 = DefaultCorrectionCaptureRecallGroups.
+	RecallGroups int `json:"recall_groups" toml:"recall_groups" mapstructure:"recall_groups"`
 }
 
 // Defaults of memory.correction_capture. The context values are those of the measurement.
@@ -176,6 +184,10 @@ const (
 	DefaultCorrectionCaptureEchoMinChars = 30
 	// DefaultCorrectionCaptureMaxCandidates bounds one repeat request to about 2,000 tokens.
 	DefaultCorrectionCaptureMaxCandidates = 40
+	// DefaultCorrectionCaptureRecallTokens holds about 15 lessons of about 40 tokens each.
+	DefaultCorrectionCaptureRecallTokens = 600
+	// DefaultCorrectionCaptureRecallGroups bounds the read; the token cap usually binds first.
+	DefaultCorrectionCaptureRecallGroups = 50
 )
 
 // CorrectionCaptureSettings is MemoryCorrectionCaptureConfig with every 0 = default key resolved.
@@ -189,11 +201,14 @@ type CorrectionCaptureSettings struct {
 	ContextRunes    int
 	EchoMinChars    int
 	MaxCandidates   int
+	// RecallTokens is 0 when recall is off.
+	RecallTokens int
+	RecallGroups int
 }
 
 // Settings resolves the defaults, so they live in one place.
 func (c MemoryCorrectionCaptureConfig) Settings() CorrectionCaptureSettings {
-	return CorrectionCaptureSettings{
+	s := CorrectionCaptureSettings{
 		Enabled:         !c.Disabled,
 		UnitsPerRun:     orDefault(c.UnitsPerRun, DefaultCorrectionCaptureUnitsPerRun),
 		MaxTokens:       orDefault(c.MaxTokens, DefaultCorrectionCaptureMaxTokens),
@@ -203,7 +218,12 @@ func (c MemoryCorrectionCaptureConfig) Settings() CorrectionCaptureSettings {
 		ContextRunes:    orDefault(c.ContextRunes, DefaultCorrectionCaptureContextRunes),
 		EchoMinChars:    orDefault(c.EchoMinChars, DefaultCorrectionCaptureEchoMinChars),
 		MaxCandidates:   orDefault(c.MaxCandidates, DefaultCorrectionCaptureMaxCandidates),
+		RecallGroups:    orDefault(c.RecallGroups, DefaultCorrectionCaptureRecallGroups),
 	}
+	if !c.RecallDisabled {
+		s.RecallTokens = orDefault(c.RecallTokens, DefaultCorrectionCaptureRecallTokens)
+	}
+	return s
 }
 
 // validate rejects a negative memory.correction_capture key; 0 means the default.
@@ -220,6 +240,8 @@ func (c MemoryCorrectionCaptureConfig) validate() error {
 		{"context_runes", c.ContextRunes},
 		{"echo_min_chars", c.EchoMinChars},
 		{"max_candidates", c.MaxCandidates},
+		{"recall_tokens", c.RecallTokens},
+		{"recall_groups", c.RecallGroups},
 	} {
 		if k.v < 0 {
 			return fmt.Errorf("%w: memory.correction_capture.%s must be 0 (auto) or positive, got %d", ErrConfig, k.name, k.v)

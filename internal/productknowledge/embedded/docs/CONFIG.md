@@ -239,6 +239,9 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `correction_capture.context_runes` | int | `0` | n/a | Cuts each message of the check. 0 = DefaultCorrectionCaptureContextRunes. | `memory_retention.go:157` |
 | `correction_capture.echo_min_chars` | int | `0` | n/a | Shortest message that counts as a paste back when the assistant reply before it contains it. 0 = DefaultCorrectionCaptureEchoMinChars. | `memory_retention.go:160` |
 | `correction_capture.max_candidates` | int | `0` | n/a | How many earlier lessons one repeat request shows with a new lesson. 0 = DefaultCorrectionCaptureMaxCandidates. | `memory_retention.go:163` |
+| `correction_capture.recall_disabled` | bool | `false` | n/a | Stops lessons from reaching the turn. Curation still writes them. | `memory_retention.go:165` |
+| `correction_capture.recall_tokens` | int | `0` | n/a | Caps the lesson block of an operator turn. The block holds the newest lesson of each group, the most repeated first, and drops the rest. 0 = DefaultCorrectionCaptureRecallTokens. | `memory_retention.go:168` |
+| `correction_capture.recall_groups` | int | `0` | n/a | How many lesson groups one turn reads before the token cap applies. 0 = DefaultCorrectionCaptureRecallGroups. | `memory_retention.go:171` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:441`)
 

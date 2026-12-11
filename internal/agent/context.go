@@ -237,6 +237,7 @@ type ContextBuilder struct {
 	memory          string // current memory block
 	memoryIndex     string // lightweight memory index for recall_memory
 	toolCatalog     string // thin tool catalog injected so the model can call request_tools
+	lessons         string // lessons from the principal's corrections (S1); part of the fixed head
 
 	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
 	// proof obligations, capability snapshot, Local time / runtime metadata) that
@@ -343,6 +344,11 @@ func (cb *ContextBuilder) SetMemoryIndex(index string) {
 // descriptions) injected as a system message so the model can see what it may
 // hydrate via request_tools.
 func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
+
+// SetLessons sets the lesson block (docs/design/dreaming-corrections.md). It goes after the tool
+// catalog, in the fixed head: its bytes change only when curation writes a lesson, so the prompt
+// ledger re-reads the prompt then and keeps the cache on every other turn.
+func (cb *ContextBuilder) SetLessons(block string) { cb.lessons = block }
 
 // SetDynamicGroundingTail sets the per-turn grounding tail injected as its own system
 // message after the tool catalog (see the field doc). Empty leaves it off: a turn whose

@@ -15,7 +15,8 @@ import (
 // correctionModel answers by prompt: detect, confirm and repeat requests each get their own reply.
 type correctionModel struct {
 	detect, confirm, repeat string
-	block                   bool // the detect request waits until it is cancelled
+	block                   bool   // the detect request waits until it is cancelled
+	onBlock                 func() // runs when a blocked request starts waiting
 	calls                   []FactRequest
 }
 
@@ -29,6 +30,9 @@ func (m *correctionModel) ExtractFacts(ctx context.Context, req FactRequest) (Fa
 		call.Response = m.confirm
 	default:
 		if m.block {
+			if m.onBlock != nil {
+				m.onBlock()
+			}
 			<-ctx.Done()
 			return call, ctx.Err()
 		}
@@ -260,7 +264,7 @@ func TestCorrectionCaptureYieldsAndRetries(t *testing.T) {
 	p.TurnBusy = busy.Load
 	_, id := seedCorrection(t, store, "telegram:42", db.MessageAuthorityOperator, "Here is a draft.", "No, send it yourself", time.Now().UTC().Add(-time.Hour), time.Minute)
 
-	go func() { time.Sleep(20 * time.Millisecond); busy.Store(true) }()
+	m.onBlock = func() { busy.Store(true) } // a turn starts while the request runs
 	p.phaseCorrectionCapture(ctx, store)
 	if status, _, attempts := correctionLog(t, store, id); status != factStatusCancelled || attempts != 0 {
 		t.Fatalf("cancelled request: %s attempts=%d, want cancelled attempts=0", status, attempts)

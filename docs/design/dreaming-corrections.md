@@ -39,7 +39,6 @@ The embedder puts all lessons between 0.75 and 0.88, so no threshold separates t
 
 ## Out of scope, and why
 
-- **Lesson recall at turn time.** It changes the prompt band, so it needs the recall evaluation on a store copy and a cache measurement. It is the next change, built on the rows this step writes.
 - **Ranking repeat candidates by embedding.** The live store has fewer than 20 lessons, so the newest `max_candidates` (40) are all of them. When a run cuts the list, the step records it in the curation note, and ranking becomes the next change to this step.
 
 ## Measure
@@ -69,3 +68,21 @@ v4 has the recall of v1 and v2 at close to the precision of v3, with one call. A
 ## Built step on the store copy (2026-12-11)
 
 The built step (`factproto -mode corrections`) on a fresh copy of the labeled store, the maintenance model at temperature 0, scored with the same labels: precision 82% (14 right, 3 wrong), recall 70%. The shell measurement of the same design gave 79% and 75% (15 right, 4 wrong): one detection each way, within noise. The run checked 153 messages in 559 s: 28 not the principal's, 14 with no reply in the window, 111 sent to the model. It wrote 21 lessons in 12 groups. Of the 6 missed corrections, the confirming call rejected 3 that the detector found ("No you email as yourself on my behalf" among them), the detector named 2 as another act, and 1 ("I told you about our Madeira trip") came from an API session: the authority rule does not count an API scope as the principal, by design (as for durable facts). The shell measurement did not apply that rule.
+
+## Recall (2026-12-11)
+
+Lessons reach the turn as one block in the prompt's fixed head, after the tool catalog. Chosen by the principal, 2026-12-11, from three options:
+
+| | A. All lessons in the fixed head | B. Match by situation per turn | C. A lesson lookup tool |
+|---|---|---|---|
+| Recall | Every lesson on every operator turn | Weak: in 6 of 21 cases the principal's last message does not name the situation ("Please", "No", a photo) | Only when the agent thinks to look |
+| Cost | ~400 tokens for 12 groups; the prompt is re-read only when curation changes a lesson | No added cache cost (the memory band already changes per turn) | One tool call per lookup |
+| Measurable now | Yes, by the live repeat rate | Needs hand labels of which turns each lesson applies to | Same as B |
+
+1. The block holds the newest lesson of each group, with its repeat count, the most repeated group first. The newest wording replaces the older ones.
+2. Only operator turns carry it. The pipeline sets it on every turn, empty on other turns, so the block never outlives its turn and the head does not change with the retrieval strategy.
+3. `memory.correction_capture.recall_tokens` caps the block (default 600). Groups over the cap are dropped, the least repeated first.
+4. The prompt ledger counts the block as fixed head: a changed lesson rebuilds the request once, and every other turn extends the previous request.
+5. The trace annotation `lessons.recalled` records the lesson ids, the tokens and the dropped groups of each turn. A repeated mistake can then be traced to "not shown" or "shown and not followed".
+
+B becomes the next change when the cap starts to drop groups (`dropped` > 0 on the trace). Its evaluation will use the lessons and turns that A collects.
