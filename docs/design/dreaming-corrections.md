@@ -86,3 +86,4 @@ Lessons reach the turn as one block in the prompt's fixed head, after the tool c
 5. The trace annotation `lessons.recalled` records the lesson ids, the tokens and the dropped groups of each turn. A repeated mistake can then be traced to "not shown" or "shown and not followed".
 
 B becomes the next change when the cap starts to drop groups (`dropped` > 0 on the trace). Its evaluation will use the lessons and turns that A collects.
+6. The block is labelled as notes, not instructions: the lesson fields are model text written from a correction and the reply before it, and that reply can quote outside content. A lesson never grants a permission, names a new recipient or overrides the system prompt. Operator review before a lesson goes active is an open option.

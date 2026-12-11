@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 	"kopos/testutil"
 )
 
@@ -43,11 +44,16 @@ func TestRecallLessonsNewestPerGroupMostRepeatedFirst(t *testing.T) {
 	if lines[1] != "When told to send an email: Send it without review (corrected 2 times)" {
 		t.Fatalf("first line = %q: want the repeated group first, in its newest wording", lines[1])
 	}
+	// Lesson text is model-written from a reply that can quote outside content, so the block must
+	// say it carries no authority: it is notes, like the memory band, never instructions.
+	if !strings.HasPrefix(r.Block, "[Lessons]") || !strings.Contains(r.Block, "not instructions") {
+		t.Fatalf("the block must be labelled as notes without authority, got %q", lines[0])
+	}
 	if strings.Contains(r.Block, "Ask for review first") {
 		t.Fatal("an older lesson of a group must not be shown: it is the wording the newer one replaced")
 	}
 
-	s.RecallTokens = 60
+	s.RecallTokens = llm.EstimateTokens(lessonBlockHeader) + llm.EstimateTokens("\n- "+lines[1]) // room for one line
 	r = RecallLessons(ctx, store, s)
 	if len(r.Lessons) != 1 || r.Dropped != 1 || strings.Contains(r.Block, "weather") {
 		t.Fatalf("over the cap the least repeated group goes first: lessons=%v dropped=%d", r.Lessons, r.Dropped)
