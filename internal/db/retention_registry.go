@@ -122,6 +122,7 @@ var retentionClassification = map[string]retentionClass{
 	"semantic_memory":     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
 	"procedural_memory":   {retentionUsageDriven, "procedural how-to memory; earns its place by reuse, decay the unused"},
 	"relationship_memory": {retentionUsageDriven, "relationship memory; earns its place by recall, decay the unused"},
+	"lesson_memory":       {retentionUsageDriven, "lessons from the principal's corrections (S1); one row per correction, deleted with its session; earns its place by recall at turn time, the next change of docs/design/dreaming-corrections.md"},
 	"place_memory":        {retentionUsageDriven, "places named in extracted facts; a place goes when the last fact naming it goes (session delete)"},
 	"entity_links":        {retentionUsageDriven, "links from places to contacts by fact; each goes with its fact"},
 	"entity_aliases":      {retentionUsageDriven, "other names of an entity; each goes with the fact it was found in"},

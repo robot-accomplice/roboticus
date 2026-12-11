@@ -175,6 +175,8 @@ type MemoryConfig struct {
 	EpisodeSummary MemoryEpisodeSummaryConfig `json:"episode_summary" toml:"episode_summary" mapstructure:"episode_summary"`
 	// FactDurability sets which facts never fade, in idle curation (below in this file).
 	FactDurability MemoryFactDurabilityConfig `json:"fact_durability" toml:"fact_durability" mapstructure:"fact_durability"`
+	// CorrectionCapture sets the lessons that idle curation learns from corrections (below in this file).
+	CorrectionCapture MemoryCorrectionCaptureConfig `json:"correction_capture" toml:"correction_capture" mapstructure:"correction_capture"`
 }
 
 // MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
@@ -285,7 +287,7 @@ func (c *Config) validateMemoryRetrieval() error {
 			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)
 		}
 	}
-	return nil
+	return m.CorrectionCapture.validate()
 }
 
 // MemoryFactExtractionConfig sets fact extraction in idle memory curation (memory.fact_extraction).

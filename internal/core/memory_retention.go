@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // MemoryRetentionConfig holds the memory lifecycle thresholds: confidence decay, the cold window
@@ -124,6 +125,104 @@ func (c *Config) validateMemoryRetention() error {
 		}
 		if o.DecayFloor != nil && (*o.DecayFloor < 0 || *o.DecayFloor > 1) {
 			return bad("%s: decay_floor must be in [0,1], got %v", where, *o.DecayFloor)
+		}
+	}
+	return nil
+}
+
+// MemoryCorrectionCaptureConfig sets the correction capture of idle memory curation
+// (memory.correction_capture).
+//
+// WHY. A correction from the principal lived only in its session, so the agent could make the same
+// mistake in a later session. Curation now writes a lesson for each correction and groups the lessons
+// of the same mistake, so the repeat rate can be measured (scenario S1,
+// docs/design/dreaming-corrections.md). Every key is 0 = the default.
+type MemoryCorrectionCaptureConfig struct {
+	// Disabled turns the step off. No lesson is written.
+	Disabled bool `json:"disabled,omitempty" toml:"disabled" mapstructure:"disabled"`
+	// UnitsPerRun is how many messages one curation run checks. 0 = DefaultCorrectionCaptureUnitsPerRun.
+	UnitsPerRun int `json:"units_per_run" toml:"units_per_run" mapstructure:"units_per_run"`
+	// MaxTokens caps the reply of one request. 0 = DefaultCorrectionCaptureMaxTokens.
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// MaxAttempts is how often a message whose check failed or did not parse is tried again. A
+	// request cancelled because a turn started is not an attempt. 0 = DefaultCorrectionCaptureMaxAttempts.
+	MaxAttempts int `json:"max_attempts" toml:"max_attempts" mapstructure:"max_attempts"`
+	// ReplyWindowMinutes is how long after an assistant reply a message can still correct it.
+	// 0 = DefaultCorrectionCaptureReplyWindowMinutes.
+	ReplyWindowMinutes int `json:"reply_window_minutes" toml:"reply_window_minutes" mapstructure:"reply_window_minutes"`
+	// ContextMessages is how many earlier messages of that window go with the check.
+	// 0 = DefaultCorrectionCaptureContextMessages.
+	ContextMessages int `json:"context_messages" toml:"context_messages" mapstructure:"context_messages"`
+	// ContextRunes cuts each message of the check. 0 = DefaultCorrectionCaptureContextRunes.
+	ContextRunes int `json:"context_runes" toml:"context_runes" mapstructure:"context_runes"`
+	// EchoMinChars is the shortest message that counts as a paste back when the assistant reply
+	// before it contains it. 0 = DefaultCorrectionCaptureEchoMinChars.
+	EchoMinChars int `json:"echo_min_chars" toml:"echo_min_chars" mapstructure:"echo_min_chars"`
+	// MaxCandidates is how many earlier lessons one repeat request shows with a new lesson.
+	// 0 = DefaultCorrectionCaptureMaxCandidates.
+	MaxCandidates int `json:"max_candidates" toml:"max_candidates" mapstructure:"max_candidates"`
+}
+
+// Defaults of memory.correction_capture. The context values are those of the measurement.
+const (
+	DefaultCorrectionCaptureUnitsPerRun = 50
+	// DefaultCorrectionCaptureMaxTokens: a detection is a JSON object of five one-line fields.
+	DefaultCorrectionCaptureMaxTokens          = 300
+	DefaultCorrectionCaptureMaxAttempts        = DefaultFactExtractionMaxAttempts
+	DefaultCorrectionCaptureReplyWindowMinutes = 60
+	DefaultCorrectionCaptureContextMessages    = 4
+	DefaultCorrectionCaptureContextRunes       = 600
+	// DefaultCorrectionCaptureEchoMinChars: shorter messages ("No", "OK") occur inside most replies.
+	DefaultCorrectionCaptureEchoMinChars = 30
+	// DefaultCorrectionCaptureMaxCandidates bounds one repeat request to about 2,000 tokens.
+	DefaultCorrectionCaptureMaxCandidates = 40
+)
+
+// CorrectionCaptureSettings is MemoryCorrectionCaptureConfig with every 0 = default key resolved.
+type CorrectionCaptureSettings struct {
+	Enabled         bool
+	UnitsPerRun     int
+	MaxTokens       int
+	MaxAttempts     int
+	ReplyWindow     time.Duration
+	ContextMessages int
+	ContextRunes    int
+	EchoMinChars    int
+	MaxCandidates   int
+}
+
+// Settings resolves the defaults, so they live in one place.
+func (c MemoryCorrectionCaptureConfig) Settings() CorrectionCaptureSettings {
+	return CorrectionCaptureSettings{
+		Enabled:         !c.Disabled,
+		UnitsPerRun:     orDefault(c.UnitsPerRun, DefaultCorrectionCaptureUnitsPerRun),
+		MaxTokens:       orDefault(c.MaxTokens, DefaultCorrectionCaptureMaxTokens),
+		MaxAttempts:     orDefault(c.MaxAttempts, DefaultCorrectionCaptureMaxAttempts),
+		ReplyWindow:     time.Duration(orDefault(c.ReplyWindowMinutes, DefaultCorrectionCaptureReplyWindowMinutes)) * time.Minute,
+		ContextMessages: orDefault(c.ContextMessages, DefaultCorrectionCaptureContextMessages),
+		ContextRunes:    orDefault(c.ContextRunes, DefaultCorrectionCaptureContextRunes),
+		EchoMinChars:    orDefault(c.EchoMinChars, DefaultCorrectionCaptureEchoMinChars),
+		MaxCandidates:   orDefault(c.MaxCandidates, DefaultCorrectionCaptureMaxCandidates),
+	}
+}
+
+// validate rejects a negative memory.correction_capture key; 0 means the default.
+func (c MemoryCorrectionCaptureConfig) validate() error {
+	for _, k := range []struct {
+		name string
+		v    int
+	}{
+		{"units_per_run", c.UnitsPerRun},
+		{"max_tokens", c.MaxTokens},
+		{"max_attempts", c.MaxAttempts},
+		{"reply_window_minutes", c.ReplyWindowMinutes},
+		{"context_messages", c.ContextMessages},
+		{"context_runes", c.ContextRunes},
+		{"echo_min_chars", c.EchoMinChars},
+		{"max_candidates", c.MaxCandidates},
+	} {
+		if k.v < 0 {
+			return fmt.Errorf("%w: memory.correction_capture.%s must be 0 (auto) or positive, got %d", ErrConfig, k.name, k.v)
 		}
 	}
 	return nil

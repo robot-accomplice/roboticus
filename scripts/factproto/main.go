@@ -78,7 +78,7 @@ type logLine struct {
 func main() {
 	cfgPath := flag.String("config", "", "kopos.toml of the store copy")
 	endpoint := flag.String("endpoint", "", "OpenAI-compatible chat completions URL; empty with -mode sentences")
-	mode := flag.String("mode", "model", "model | sentences | curation | durability")
+	mode := flag.String("mode", "model", "model | sentences | curation | durability | corrections")
 	candidate := flag.String("candidate", "", "candidate id, recorded on every log line")
 	logPath := flag.String("log", "", "JSON lines log of every request and result")
 	flag.Parse()
@@ -102,6 +102,11 @@ func main() {
 	// Durability needs no embedder: it reads fact rows and calls the chat model only.
 	if *mode == "durability" {
 		runDurability(ctx, store, &cfg, *endpoint, *candidate)
+		return
+	}
+	// Correction capture needs no embedder either: it reads messages and calls the chat model only.
+	if *mode == "corrections" {
+		runCorrections(ctx, store, &cfg, *endpoint, *candidate, *logPath)
 		return
 	}
 	ec, stopEmbedder, err := daemon.LocalEmbedder(ctx, &cfg)

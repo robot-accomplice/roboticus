@@ -123,7 +123,9 @@ type ConsolidationReport struct {
 	EntitiesTyped      int
 	EpisodesSummarized int
 	// FactsDecided is how many facts the durability step decided (durable or decaying).
-	FactsDecided       int
+	FactsDecided int
+	// LessonsCaptured is how many lessons the correction step wrote.
+	LessonsCaptured    int
 	RepliesRetired     int
 	Superseded         int
 	ConfidenceDecayed  int
@@ -203,6 +205,8 @@ type ConsolidationPipeline struct {
 	EpisodeSummary core.EpisodeSummarySettings
 	// FactDurability holds the resolved memory.fact_durability settings.
 	FactDurability core.FactDurabilitySettings
+	// CorrectionCapture holds the resolved memory.correction_capture settings.
+	CorrectionCapture core.CorrectionCaptureSettings
 	// PrincipalScope says whether a session scope key resolves to operator authority under the
 	// pipeline's own rules. The durability step uses it for messages stored before message authority
 	// was recorded. nil leaves those facts undecided.
@@ -266,6 +270,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.EntitiesTyped = step(phaseEntitiesName, p.phaseEntities(ctx, store))
 	// After entity typing: supersession looks first at durable facts that share an entity.
 	report.FactsDecided = step(phaseFactDurabilityName, p.phaseFactDurability(ctx, store))
+	report.LessonsCaptured = step(phaseCorrectionCaptureName, p.phaseCorrectionCapture(ctx, store))
 	report.EpisodesSummarized = step(phaseEpisodeSummaryName, p.phaseEpisodeSummaries(ctx, store))
 	report.RepliesRetired = step(phaseRetireRepliesName, p.phaseRetireReplies(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))

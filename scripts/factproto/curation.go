@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"kopos/internal/agent/memory"
@@ -164,5 +165,64 @@ func runDurability(ctx context.Context, store *db.Store, cfg *core.Config, endpo
 	}
 	out, _ := json.Marshal(map[string]any{"candidate": candidate, "decided": decided, "durable": durable,
 		"decaying": decaying, "superseded": superseded, "seconds": time.Since(start).Seconds()})
+	fmt.Println(string(out))
+}
+
+// runCorrections runs the correction_capture step until no message waits, writes one JSON line per
+// checked message to logPath (the format of the detector measurement, scored against the hand
+// labels), and prints a summary. Messages stored before message authority are judged by their
+// session scope with the daemon's own rules.
+func runCorrections(ctx context.Context, store *db.Store, cfg *core.Config, endpoint, candidate, logPath string) {
+	p := memory.NewConsolidationPipeline()
+	p.FactExtractor = httpExtractor{endpoint: endpoint}
+	p.FactExtraction = cfg.Memory.FactExtraction.Settings()
+	p.CorrectionCapture = cfg.Memory.CorrectionCapture.Settings()
+	p.PrincipalScope = daemon.ScopeResolver(cfg, store)
+	start := time.Now()
+	lessons, lastAttempts := 0, -1
+	for {
+		lessons += p.RunCorrectionCapture(ctx, store)
+		var attempts int
+		if err := store.QueryRowContext(ctx, `SELECT COUNT(*) + COALESCE(SUM(attempts), 0) FROM correction_log`).Scan(&attempts); err != nil {
+			fail(err)
+		}
+		if attempts == lastAttempts {
+			break
+		}
+		lastAttempts = attempts
+	}
+	rows, err := store.QueryContext(ctx,
+		`SELECT substr(c.message_id, 1, 8), c.status, COALESCE(c.act, ''), COALESCE(c.reason, ''),
+		        c.lesson_id IS NOT NULL, COALESCE(l.group_id, ''), COALESCE(l.quote, ''), COALESCE(l.mistake, ''), COALESCE(l.lesson, '')
+		   FROM correction_log c
+		   JOIN session_messages m ON m.id = c.message_id
+		   LEFT JOIN lesson_memory l ON l.id = c.lesson_id
+		  ORDER BY m.created_at, m.id`)
+	if err != nil {
+		fail(err)
+	}
+	defer func() { _ = rows.Close() }()
+	f, err := os.Create(logPath)
+	if err != nil {
+		fail(err)
+	}
+	defer func() { _ = f.Close() }()
+	enc := json.NewEncoder(f)
+	statuses := map[string]int{}
+	for rows.Next() {
+		var id, status, act, reason, group, quote, mistake, lesson string
+		var correction bool
+		if err := rows.Scan(&id, &status, &act, &reason, &correction, &group, &quote, &mistake, &lesson); err != nil {
+			fail(err)
+		}
+		statuses[status]++
+		_ = enc.Encode(map[string]any{"id": id, "status": status, "act": act, "reason": reason, "correction": correction,
+			"group": group, "quote": quote, "mistake": mistake, "lesson": lesson})
+	}
+	if err := rows.Err(); err != nil {
+		fail(err)
+	}
+	out, _ := json.Marshal(map[string]any{"candidate": candidate, "lessons": lessons, "statuses": statuses,
+		"seconds": time.Since(start).Seconds()})
 	fmt.Println(string(out))
 }
