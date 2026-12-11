@@ -323,16 +323,16 @@ func seedEpisodeSummaryWithRelations(t *testing.T, store *db.Store,
 	seedRawEpisodeSummary(t, store, content)
 }
 
-// seedRawEpisodeSummary writes an episodic_memory row directly. The caller
+// seedRawEpisodeSummary writes an episode_mechanics row directly. The caller
 // is responsible for the wire-format shape — used by the malformed /
 // non-canonical guardrail tests where the test wants to bypass the
 // FormatForStorage helper to construct adversarial input.
 func seedRawEpisodeSummary(t *testing.T, store *db.Store, content string) {
 	t.Helper()
 	_, err := store.ExecContext(context.Background(),
-		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
-		 VALUES (?, ?, ?, ?, ?)`,
-		db.NewID(), "episode_summary", content, 0.6, "active")
+		`INSERT INTO episode_mechanics (id, content, importance, memory_state)
+		 VALUES (?, ?, ?, ?)`,
+		db.NewID(), content, 0.6, "active")
 	if err != nil {
 		t.Fatalf("seed episode_summary: %v", err)
 	}

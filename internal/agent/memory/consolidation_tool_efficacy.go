@@ -116,9 +116,8 @@ func (p *ConsolidationPipeline) phaseToolEfficacyDistillation(ctx context.Contex
 // outcomes carry no efficacy signal and are skipped rather than counted as evidence of nothing.
 func loadEfficacyEpisodes(ctx context.Context, store *db.Store) []efficacyEpisode {
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, COALESCE(content_json, '') FROM episodic_memory
-		  WHERE classification = 'episode_summary'
-		    AND memory_state = 'active'
+		`SELECT id, COALESCE(content_json, '') FROM episode_mechanics
+		  WHERE memory_state = 'active'
 		  ORDER BY created_at DESC
 		  LIMIT 400`)
 	if err != nil {

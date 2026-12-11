@@ -78,7 +78,7 @@ func TestStoreAssistantReply_StampsSession(t *testing.T) {
 	}
 	repo := NewSessionRepository(s)
 
-	if err := repo.StoreAssistantReply(context.Background(), "a1", "s1", "answer", ""); err != nil {
+	if err := repo.StoreAssistantReply(context.Background(), "a1", "s1", "answer", "", ""); err != nil {
 		t.Fatalf("StoreAssistantReply: %v", err)
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM session_messages WHERE id = 'a1' AND role = 'assistant'`); n != 1 {
@@ -95,7 +95,7 @@ func TestStoreAssistantReply_StampFailureLeavesNoReply(t *testing.T) {
 	failNext(t, s, `CREATE TRIGGER fail_stamp BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'stamp refused'); END`)
 	repo := NewSessionRepository(s)
 
-	if err := repo.StoreAssistantReply(context.Background(), "a1", "s1", "answer", ""); err == nil {
+	if err := repo.StoreAssistantReply(context.Background(), "a1", "s1", "answer", "", ""); err == nil {
 		t.Fatal("StoreAssistantReply returned nil although the session stamp failed")
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM session_messages WHERE id = 'a1'`); n != 0 {

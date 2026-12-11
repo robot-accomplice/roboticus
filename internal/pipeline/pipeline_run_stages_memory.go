@@ -228,3 +228,16 @@ func retrieveActiveMemoryContext(ctx context.Context, retriever MemoryRetriever,
 	}
 	return active.RetrieveActiveContext(ctx, sessionID, budget)
 }
+
+// recordMessageAuthority stores the authority resolved for the turn's user message. Idle curation
+// reads it: only a fact the principal stated (operator authority) can become durable
+// (docs/design/dreaming-durable-facts.md). A failed write leaves the message with no record, which
+// curation treats as not the principal's, so a failure can only withhold durability, never grant it.
+func (p *Pipeline) recordMessageAuthority(ctx context.Context, pc *pipelineContext) {
+	if pc.msgID == "" || p.store == nil {
+		return
+	}
+	if err := db.NewSessionRepository(p.store).RecordMessageAuthority(ctx, pc.msgID, pc.secClaim.Authority.String()); err != nil {
+		log.Warn().Err(err).Str("message_id", pc.msgID).Msg("could not record the message authority; its facts cannot become durable")
+	}
+}

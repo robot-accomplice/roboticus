@@ -49,6 +49,9 @@ type RecallResult struct {
 	VectorBackend *VectorBackend `json:"vector_backend,omitempty"`
 	// Outranked is the stale value the band showed before the answer, when it did.
 	Outranked string `json:"outranked_by,omitempty"`
+	// Band is the memory text retrieval returned, when the run asked for it (WithRecallBand): the
+	// evidence to find why a case missed.
+	Band string `json:"band,omitempty"`
 }
 
 // RecallScore is one point on the learning curve. Leg is the search candidate that produced it
@@ -111,8 +114,11 @@ func EvaluateRecallLegs(ctx context.Context, mrs []RecallRetriever, sessionID st
 		for i, mr := range mrs {
 			tracer := &bandCapture{}
 			start := time.Now()
-			text := strings.ToLower(mr.Retrieve(WithRetrievalTracer(ctx, tracer), sessionID, c.Query, budget))
-			res := scoreRecallCase(c, text, tracer.band)
+			band := mr.Retrieve(WithRetrievalTracer(ctx, tracer), sessionID, c.Query, budget)
+			res := scoreRecallCase(c, strings.ToLower(band), tracer.band)
+			if keepsRecallBand(ctx) {
+				res.Band = band
+			}
 			res.Micros = time.Since(start).Microseconds()
 			res.EmbedFailed = tracer.embedFailed
 			res.Expansion = tracer.expansion
@@ -217,4 +223,16 @@ func bandPrecision(results []RecallResult) float64 {
 		return 0
 	}
 	return float64(answer) / float64(total)
+}
+
+type recallBandKey struct{}
+
+// WithRecallBand makes EvaluateRecallLegs keep the memory text of each case in its result.
+func WithRecallBand(ctx context.Context) context.Context {
+	return context.WithValue(ctx, recallBandKey{}, true)
+}
+
+func keepsRecallBand(ctx context.Context) bool {
+	v, _ := ctx.Value(recallBandKey{}).(bool)
+	return v
 }

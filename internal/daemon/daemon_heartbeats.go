@@ -74,18 +74,13 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				LLMService:             d.llm,
 				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
 				Retention:              &d.cfg.Memory.Retention,
+				FactExtraction:         d.cfg.Memory.FactExtraction,
+				EpisodeSummary:         d.cfg.Memory.EpisodeSummary,
+				PrincipalNames:         d.cfg.Memory.PrincipalNames,
+				FactDurability:         d.cfg.Memory.FactDurability,
+				PrincipalScope:         func(scope string) bool { return d.scopeIsOperator(ctx, scope) },
 			})
-			event := log.Info()
-			if report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
-				event = log.Debug()
-			}
-			event.
-				Int("indexed", report.Indexed).
-				Int("deduped", report.Deduped).
-				Int("promoted", report.Promoted).
-				Int("pruned", report.Pruned).
-				Msg("memory curation completed")
-			return fmt.Sprintf("indexed=%d deduped=%d promoted=%d pruned=%d", report.Indexed, report.Deduped, report.Promoted, report.Pruned)
+			return logCurationReport(report)
 		},
 	}
 	interval := d.consolidationHeartbeatInterval()

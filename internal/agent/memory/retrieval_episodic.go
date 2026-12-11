@@ -248,8 +248,10 @@ func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []
 			score = scoreEpisodicCandidateIn(w, c.ageDays, relevance[i])
 		}
 
-		// Blend with precomputed embedding similarity (no API calls).
-		if queryEmbed != nil {
+		// Blend with precomputed embedding similarity (no API calls), for a search whose relevance
+		// does not already hold the vector leg. C3 and C4 count it in episodicRelevance; a second
+		// blend counted it twice, and on flat cosines it outranked the best keyword match.
+		if queryEmbed != nil && !mr.relevanceHasVector() {
 			if textEmbed, ok := storedEmbeds[c.id]; ok {
 				sim := llm.CosineSimilarity(queryEmbed, textEmbed)
 				score = (1-hybridWeight)*score + hybridWeight*sim

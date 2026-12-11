@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"kopos/internal/db"
 )
 
 // WHY. Live trace 2026-12-09: every recent keyword hit scored 1.00 (decay plus a flat boost,
@@ -62,5 +64,29 @@ func TestRankEpisodic_RowOverTheBudgetDoesNotEndTheBand(t *testing.T) {
 	_, ids := mr.rankAndRenderEpisodicIDs(context.Background(), cands, nil, 0, 100)
 	if strings.Join(ids, ",") != "first,small" {
 		t.Fatalf("want first and small in the band, huge skipped, got %v", ids)
+	}
+}
+
+// WHY. Store copy f2b (2026-12-10): "what did I ask you to summarize and rate" missed the record
+// "Asked: Summarize and rate the LinkedIn roles...", the first keyword match by far. C4 counts the
+// vector leg in its fused relevance, and the tier then blended the raw cosine in a second time.
+// Cosines to a question are flat (0.50 to 0.58 over all records), so the second count let any
+// record with a slightly higher cosine and no keyword match outrank the answer.
+func TestRankEpisodic_FusedSearchCountsTheVectorOnce(t *testing.T) {
+	mr, s := newScopeRetriever(t)
+	mr.config.Search = SearchHybridRRF
+	ec := ngramEmbedClient()
+	mr.SetEmbeddingClient(ec)
+	for id, v := range map[string][]float32{"answer": {0.50, 0.866}, "vague": {0.58, 0.815}} {
+		s.exec(`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
+		        VALUES (?, 'episodic_memory', ?, 'x', ?, 2, ?)`, "e-"+id, id, db.EmbeddingToBlob(v), ec.CurrentEmbeddingVersion())
+	}
+	cands := []episodicCandidate{
+		{id: "vague", content: "Asked: From the hike?", ageDays: 1, vec: 0.58},
+		{id: "answer", content: "Asked: Summarize and rate the LinkedIn roles", ageDays: 1, fts: 1, vec: 0.50},
+	}
+	_, ids := mr.rankAndRenderEpisodicIDs(context.Background(), cands, []float32{1, 0}, AdaptiveHybridWeight(0), 10000)
+	if len(ids) != 2 || ids[0] != "answer" {
+		t.Fatalf("want the keyword match first, got %v", ids)
 	}
 }

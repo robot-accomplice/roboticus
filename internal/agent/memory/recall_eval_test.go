@@ -219,3 +219,21 @@ func TestScoreRecallCase_PrecisionCountsAnsweringItems(t *testing.T) {
 func evaluateOne(ctx context.Context, mr RecallRetriever, sessionID string, cases []RecallCase, budget int) RecallScore {
 	return EvaluateRecallLegs(ctx, []RecallRetriever{mr}, sessionID, cases, budget)[0]
 }
+
+// A missed case can only be explained from what retrieval returned: with WithRecallBand the result
+// keeps that text, and without it the result stays small.
+func TestRecallEvalKeepsTheBandOnlyWhenAsked(t *testing.T) {
+	mr := fixedRetriever("Our flight leaves at 13:45.")
+	cases := []RecallCase{{ID: "c", Query: "flight", Expect: []string{"13:45"}}}
+	if got := EvaluateRecallLegs(context.Background(), []RecallRetriever{mr}, "s", cases, 100)[0].Results[0].Band; got != "" {
+		t.Fatalf("band kept without asking: %q", got)
+	}
+	got := EvaluateRecallLegs(WithRecallBand(context.Background()), []RecallRetriever{mr}, "s", cases, 100)[0].Results[0].Band
+	if got != "Our flight leaves at 13:45." {
+		t.Fatalf("band = %q", got)
+	}
+}
+
+type fixedRetriever string
+
+func (f fixedRetriever) Retrieve(context.Context, string, string, int) string { return string(f) }

@@ -64,7 +64,7 @@ func (p *Pipeline) persistAssistantMessage(ctx context.Context, sess *Session, c
 	// sessions.updated_at drives ListSessions order and the DB quiescence check; a
 	// stamp failure was only logged before, which left both stale.
 	if err := db.NewSessionRepository(p.store).StoreAssistantReply(
-		context.WithoutCancel(ctx), id, sess.ID, content, topicTag); err != nil {
+		context.WithoutCancel(ctx), id, sess.ID, content, topicTag, sess.TurnOutsideAuthorSource()); err != nil {
 		return "", err
 	}
 	return id, nil

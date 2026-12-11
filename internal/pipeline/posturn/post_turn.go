@@ -286,16 +286,15 @@ func (in Ingestor) ReflectOnTurn(ctx context.Context, turnID, userContent string
 		return
 	}
 
-	// Store as episodic memory. Failed or guard-violating episodes are retained
-	// for auditability but excluded from active retrieval so bad outcomes do not
-	// become reinforcing evidence for the same future task.
-	formatted := summary.FormatForStorage()
-	summaryJSON := summary.JSON()
+	// Store the mechanics of the turn (dreaming plan F2): distillation and tool efficacy read them,
+	// recall does not; idle curation writes the summary of what the turn was about. Failed or
+	// guard-violating episodes are retained for auditability but excluded from distillation so bad
+	// outcomes do not become reinforcing evidence for the same future task.
 	importance, memoryState, stateReason := episodeMemoryDisposition(summary)
-	err := in.insertEpisodic(ctx, untrustedSource,
-		`INSERT INTO episodic_memory (id, classification, content, content_json, importance, memory_state, state_reason)
-		 VALUES (?, 'episode_summary', ?, ?, ?, ?, ?)`,
-		formatted, summaryJSON, importance, memoryState, stateReason)
+	err := db.InsertEpisodeMechanics(ctx, in.Store, db.EpisodeMechanics{
+		Content: summary.FormatForStorage(), ContentJSON: summary.JSON(), Importance: importance,
+		MemoryState: memoryState, StateReason: stateReason, UntrustedSource: untrustedSource,
+	})
 	if err != nil {
 		log.Debug().Err(err).Msg("reflection: failed to store episode summary")
 	} else {

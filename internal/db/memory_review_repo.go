@@ -134,13 +134,12 @@ func (r *MemoryReviewRepository) EpisodicUntrustedSources(ctx context.Context, i
 	return out, rows.Err()
 }
 
-// CountUntrustedEpisodeSummaries counts the active episode summaries made from outside-author
+// CountUntrustedEpisodeSummaries counts the active episode mechanics rows made from outside-author
 // text. Distillation leaves them out; the curation report says how many.
 func (r *MemoryReviewRepository) CountUntrustedEpisodeSummaries(ctx context.Context) (int, error) {
 	var n int
 	err := r.q.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM episodic_memory
-		  WHERE classification = 'episode_summary' AND memory_state = 'active'
-		    AND id IN (SELECT episodic_id FROM episodic_untrusted_source)`).Scan(&n)
+		`SELECT COUNT(*) FROM episode_mechanics
+		  WHERE memory_state = 'active' AND untrusted_source IS NOT NULL`).Scan(&n)
 	return n, err
 }

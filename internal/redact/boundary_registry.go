@@ -121,11 +121,6 @@ var ContentBoundaries = []BoundarySite{
 		Reason: "storeProceduralMemory scrubs credentials at the sink. The held candidate was also scrubbed when holdCandidate queued it (KOP-311), so the review queue never holds a value the sink would remove.",
 	},
 	{
-		Sink: "storeSemanticMemory", Caller: "Manager.IngestTurn",
-		Class:  BoundaryRedacted,
-		Reason: "storeSemanticMemory scrubs credentials at the sink, so session content carrying a page-derived token no longer lands in permanent, cross-session memory. Closed KOP-119 (#353).",
-	},
-	{
 		Sink: "storeSemanticMemory", Caller: "Manager.PromoteSessionSummary",
 		Class:  BoundaryRedacted,
 		Reason: "storeSemanticMemory scrubs credentials at the sink; the summary inherits the same protection as every other write to the table. Closed KOP-119 (#353).",

@@ -47,6 +47,7 @@ var agedTelemetryTables = []string{
 	"agent_delegation_outcomes",
 	"consolidation_log",
 	"discovered_agents",
+	"episode_mechanics",
 	"heartbeat_task_results",
 	"mail_messages",
 	"metric_snapshots",
@@ -161,7 +162,7 @@ var userDecidedClasses = []userDecidedClass{
 		// outbound_write_attempts is here because it records what an app did outside the engine.
 		tables: []string{
 			"rbac_audit_events", "policy_decisions", "agency_decisions",
-			"skill_cli_grant_events", "approval_decision_refusals", "memory_review_queue", "memory_repairs",
+			"skill_cli_grant_events", "approval_decision_refusals", "memory_review_queue", "memory_repairs", "fact_supersession_log",
 			"setting_audit", "subagent_retirements",
 			"approval_requests", "consent_requests",
 			"app_action_autonomy_history", "app_action_outcomes", "app_action_shadow_log",

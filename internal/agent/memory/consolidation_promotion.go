@@ -16,9 +16,12 @@ import (
 // with the same scope set (see consolidation_scope.go), so a promoted row never carries one
 // principal's text under another principal's scope.
 func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db.Store) (int, int) {
+	// An episode summary (dreaming plan F2) is not promoted: it is the record of one turn, and it
+	// goes with its session. A promoted copy would outlive the session's deletion.
 	rows, err := store.QueryContext(ctx,
 		`SELECT id, content, classification FROM episodic_memory
 		 WHERE memory_state = 'active'
+		   AND classification <> '`+db.EpisodeSummaryClassification+`'
 		   AND content NOT LIKE '%Outcome: partial%'
 		   AND content NOT LIKE '%Outcome: failure%'
 		   AND content NOT LIKE '%GuardViolations:%'`)

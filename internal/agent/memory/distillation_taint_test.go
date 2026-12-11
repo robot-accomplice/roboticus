@@ -20,8 +20,7 @@ func TestPhaseEpisodeDistillation_SkipsMarkedEpisodes(t *testing.T) {
 		})
 	}
 	if _, err := store.ExecContext(ctx,
-		`INSERT INTO episodic_untrusted_source (episodic_id, source)
-		 SELECT id, 'read_inbox' FROM episodic_memory WHERE classification = 'episode_summary'`); err != nil {
+		`UPDATE episode_mechanics SET untrusted_source = 'read_inbox'`); err != nil {
 		t.Fatal(err)
 	}
 	pipeline := &ConsolidationPipeline{}

@@ -118,6 +118,13 @@ type ConsolidationReport struct {
 	Repaired           int // rows the repair step corrected (consolidation_repair.go)
 	Promoted           int
 	Distilled          int
+	ImagesDescribed    int
+	FactsExtracted     int
+	EntitiesTyped      int
+	EpisodesSummarized int
+	// FactsDecided is how many facts the durability step decided (durable or decaying).
+	FactsDecided       int
+	RepliesRetired     int
 	Superseded         int
 	ConfidenceDecayed  int
 	ImportanceDecayed  int
@@ -181,6 +188,28 @@ type ConsolidationPipeline struct {
 	// Retention holds the confidence decay factor and floor (memory.retention), with
 	// per-category overrides. nil = core.DefaultMemoryRetention().
 	Retention *core.MemoryRetentionConfig
+	// FactExtractor sends principal messages to the maintenance model for fact extraction
+	// (consolidation_fact_extraction.go). nil disables the step; the run records why.
+	FactExtractor FactExtractor
+	// ImageDescriber describes the photos of principal messages before fact extraction reads
+	// them (consolidation_image_description.go). Nil skips the step with a recorded reason.
+	ImageDescriber ImageDescriber
+	// PrincipalNames are the names of the principal (memory.principal_names): the entity step never
+	// stores one as a contact.
+	PrincipalNames []string
+	// FactExtraction holds the resolved memory.fact_extraction settings.
+	FactExtraction core.FactExtractionSettings
+	// EpisodeSummary holds the resolved memory.episode_summary settings.
+	EpisodeSummary core.EpisodeSummarySettings
+	// FactDurability holds the resolved memory.fact_durability settings.
+	FactDurability core.FactDurabilitySettings
+	// PrincipalScope says whether a session scope key resolves to operator authority under the
+	// pipeline's own rules. The durability step uses it for messages stored before message authority
+	// was recorded. nil leaves those facts undecided.
+	PrincipalScope func(scopeKey string) bool
+	// TurnBusy reports whether a turn is in flight. Steps that call a model stop, and cancel a
+	// running request, when it returns true. nil means no turn is ever in flight (tests, CLI).
+	TurnBusy func() bool
 }
 
 // defaultEmbeddingBackfillBatch is the per-tier embedding backfill cap when the
@@ -230,6 +259,15 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	}
 
 	report.DerivableStale = step("derivable_stale", p.Phase0_MarkDerivableStale(ctx, store))
+	// Fact extraction runs before indexing and embedding, so the facts it writes are searchable by
+	// both legs when this run ends.
+	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
+	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
+	report.EntitiesTyped = step(phaseEntitiesName, p.phaseEntities(ctx, store))
+	// After entity typing: supersession looks first at durable facts that share an entity.
+	report.FactsDecided = step(phaseFactDurabilityName, p.phaseFactDurability(ctx, store))
+	report.EpisodesSummarized = step(phaseEpisodeSummaryName, p.phaseEpisodeSummaries(ctx, store))
+	report.RepliesRetired = step(phaseRetireRepliesName, p.phaseRetireReplies(ctx, store))
 	report.Indexed = step("index_backfill", p.phaseIndexBackfill(ctx, store))
 	report.EmbeddingsBackfill = step("embedding_backfill", p.phaseEmbeddingBackfill(ctx, store))
 	// Rebuild knowledge-graph clusters after the embeddings are current, so cluster-aware

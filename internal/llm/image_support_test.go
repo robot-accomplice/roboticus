@@ -101,3 +101,42 @@ func TestImageSupport_AFailedCheckIsNotRepeatedEachTurn(t *testing.T) {
 		t.Fatalf("probe requests = %d, want 1 within the interval", stub.calls)
 	}
 }
+
+// Idle curation describes the principal's stored photos in bulk. It must use the maintenance
+// model when that reads images; else a vision model only with the consent the turn path needs
+// (vision_enabled and auto_describe_images) and only when it is local, so stored photos never go
+// to a hosted route; else no model, with the reason.
+func TestImageDescriptionModel_PicksALocalModelThatReadsImagesUnderConsent(t *testing.T) {
+	ctx := context.Background()
+	reads := llamaService(t, ProviderBehavior{}, &sequencedHTTP{responses: []scriptedResponse{{http.StatusOK, propsBody(true)}}})
+	if m, ok, _ := reads.ImageDescriptionModel(ctx); !ok || m != "llama-cpp/qwen" {
+		t.Fatalf("a maintenance model that reads images: got %q %v", m, ok)
+	}
+
+	textOnly := llamaService(t, ProviderBehavior{RejectImageContent: true}, &sequencedHTTP{})
+	withVision := func(local bool) {
+		c, err := NewClientWithHTTP(&Provider{Name: "vision", URL: "http://vision", Format: FormatOpenAI, IsLocal: local}, &sequencedHTTP{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		textOnly.providers["vision"] = c
+	}
+	consent := core.MultimodalConfig{VisionEnabled: true, AutoDescribeImages: true, VisionModel: "vision/v"}
+
+	withVision(true)
+	textOnly.multimodal = consent
+	if m, ok, _ := textOnly.ImageDescriptionModel(ctx); !ok || m != "vision/v" {
+		t.Fatalf("a local vision model with consent: got %q %v", m, ok)
+	}
+
+	textOnly.multimodal = core.MultimodalConfig{VisionEnabled: true, VisionModel: "vision/v"}
+	if _, ok, reason := textOnly.ImageDescriptionModel(ctx); ok || !strings.Contains(reason, "not enabled") {
+		t.Fatalf("auto_describe_images off: got ok=%v reason %q", ok, reason)
+	}
+
+	withVision(false)
+	textOnly.multimodal = consent
+	if _, ok, reason := textOnly.ImageDescriptionModel(ctx); ok || !strings.Contains(reason, "not local") {
+		t.Fatalf("a hosted vision model: got ok=%v reason %q", ok, reason)
+	}
+}

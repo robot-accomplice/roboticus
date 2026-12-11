@@ -42,6 +42,7 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 		if ev.Content == "" {
 			return dst
 		}
+		ev = mr.withContactContext(ctx, ev)
 		if used+len(ev.Content) > maxChars {
 			return dst
 		}
@@ -51,6 +52,9 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 
 	var evidence []Evidence
 	for _, ev := range mr.retrieveKnowledgeFactEvidence(ctx, query, mode, budgetTokens/2) {
+		evidence = appendEvidence(evidence, ev)
+	}
+	for _, ev := range mr.placeEvidence(ctx, query, mode) {
 		evidence = appendEvidence(evidence, ev)
 	}
 

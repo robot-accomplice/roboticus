@@ -20,7 +20,7 @@ func TestStoreAssistantReply_StampsReadableActivityTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := time.Now().UTC().Add(-time.Second)
-	if err := repo.StoreAssistantReply(ctx, NewID(), id, "Hi there!", ""); err != nil {
+	if err := repo.StoreAssistantReply(ctx, NewID(), id, "Hi there!", "", ""); err != nil {
 		t.Fatal(err)
 	}
 

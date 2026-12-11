@@ -123,3 +123,30 @@ func (c *Client) refreshImageCapability(ctx context.Context) {
 	c.images.set(props.Modalities.Vision)
 	log.Info().Str("provider", c.provider.Name).Bool("vision", props.Modalities.Vision).Msg("image capability probed")
 }
+
+// ImageDescriptionModel returns the model that idle memory curation uses to describe a photo: the
+// maintenance model when it reads images itself, else the vision model under the same consent the
+// turn path needs (vision_enabled and auto_describe_images), and only when it is local: curation
+// describes stored photos in bulk, and maintenance work never goes to a hosted route. ok is false
+// when no model qualifies; reason then says why.
+func (s *Service) ImageDescriptionModel(ctx context.Context) (model string, ok bool, reason string) {
+	maintenance := s.MaintenanceModel()
+	if s.ImageSupport(ctx, maintenance) == ImagesReadDirectly {
+		return maintenance, true, ""
+	}
+	vision := strings.TrimSpace(s.multimodal.VisionModel)
+	switch {
+	case vision == "" || !s.multimodal.VisionEnabled || !s.multimodal.AutoDescribeImages:
+		return "", false, "the maintenance model " + maintenance + " does not read images and image description is not enabled (multimodal.vision_enabled, auto_describe_images, vision_model)"
+	case !s.isLocalModel(vision):
+		return "", false, "the vision model " + vision + " is not local; curation does not send stored photos to a hosted route"
+	}
+	return vision, true, ""
+}
+
+// isLocalModel is whether the provider of spec ("provider/model") is configured and local.
+func (s *Service) isLocalModel(spec string) bool {
+	provider, _ := splitModelSpec(spec)
+	client, ok := s.providers[provider]
+	return ok && client != nil && client.provider != nil && client.provider.IsLocal
+}

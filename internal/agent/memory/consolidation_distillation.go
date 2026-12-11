@@ -1,5 +1,5 @@
 // consolidation_distillation.go implements Milestone 8's cross-tier promotion
-// phase: parse enriched episode_summary entries, detect patterns that recur
+// phase: parse enriched episode_mechanics rows, detect patterns that recur
 // across multiple successful episodes, and promote them into semantic memory.
 //
 // Why a dedicated phase? The existing episodicPromotion (phase 3) uses Jaccard
@@ -10,6 +10,9 @@
 // This phase reads those structured fields back out of storage and uses them
 // directly so repeat successes turn into reusable semantic knowledge without
 // waiting for the episode count to hit the Jaccard threshold.
+//
+// EvidenceRefs are not read (dreaming plan F3): they are the memory and tool results a turn
+// retrieved, not what happened in it. Promoting them fed retrieved memory back in as learned facts.
 
 package memory
 
@@ -24,13 +27,13 @@ import (
 	"kopos/internal/db"
 )
 
-// MinDistillSupport is the minimum number of episodes a fix pattern or
-// evidence reference must appear in before it is promoted. Keeping this at
+// MinDistillSupport is the minimum number of episodes a learning
+// must appear in before it is promoted. Keeping this at
 // 3 avoids anecdote hijacking — one episode is noise, two is a coincidence,
 // three is a pattern.
 const MinDistillSupport = 3
 
-// MinFixPatternSupport is more permissive than evidence support because fix
+// MinFixPatternSupport is more permissive than learning support because fix
 // patterns already carry a success-after-failure signal, so 2 occurrences
 // are meaningful.
 const MinFixPatternSupport = 2
@@ -57,12 +60,11 @@ const distilledRelationConfidenceCap = 0.9
 const distilledRelationSourceTable = "episodic_distillation"
 
 // distillationTallies accumulates the per-pattern observation counts and
-// exemplars gathered from the episode_summary rows in one pass so the
+// exemplars gathered from the episode_mechanics rows in one pass so the
 // promotion phases can apply their support thresholds.
 type distillationTallies struct {
 	episodes               []episodeFields
 	fixPatternCount        map[string]int
-	evidenceCount          map[string]int
 	learningCount          map[string]int
 	outcomePatternCount    map[string]int
 	outcomePatternExemplar map[string]EpisodeOutcomePattern
@@ -76,7 +78,7 @@ type distillationTallies struct {
 	relationExemplar map[string]EpisodeRelation
 }
 
-// phaseEpisodeDistillation inspects recent episode_summary entries, extracts
+// phaseEpisodeDistillation inspects recent episode_mechanics rows, extracts
 // the enriched structured fields, and promotes recurring patterns into
 // semantic_memory. The phase is idempotent: semantic_memory uses UPSERT on
 // (category, key) so re-running never duplicates.
@@ -90,10 +92,9 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 	}
 
 	rows, err := store.QueryContext(ctx,
-		`SELECT content, COALESCE(content_json, '') FROM episodic_memory
-		  WHERE classification = 'episode_summary'
-		    AND memory_state = 'active'
-		    AND id NOT IN (SELECT episodic_id FROM episodic_untrusted_source)
+		`SELECT content, COALESCE(content_json, '') FROM episode_mechanics
+		  WHERE memory_state = 'active'
+		    AND untrusted_source IS NULL
 		  ORDER BY created_at DESC
 		  LIMIT 200`)
 	if err != nil {
@@ -103,11 +104,11 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 	defer func() { _ = rows.Close() }()
 
 	t := tallyEpisodeDistillation(rows)
+	p.retireEvidenceFacts(ctx, store)
 
 	promoted := 0
 	promoted += p.promoteDistilledStrings(ctx, store, t.learningCount, t.episodes, MinDistillSupport, "episode_learning", "episode_learning:", func(f episodeFields) []string { return f.Learnings })
 	promoted += p.promoteDistilledStrings(ctx, store, t.fixPatternCount, t.episodes, MinFixPatternSupport, "fix_pattern", "fix_pattern:", func(f episodeFields) []string { return f.FixPatterns })
-	promoted += p.promoteDistilledStrings(ctx, store, t.evidenceCount, t.episodes, MinDistillSupport, "learned_fact", "learned_fact:", func(f episodeFields) []string { return f.EvidenceRefs })
 	promoted += p.promoteOutcomePatterns(ctx, store, t.outcomePatternCount, t.outcomePatternExemplar)
 
 	relationsPromoted := p.promoteDistilledRelations(ctx, store, t.relationCount, t.relationExemplar)
@@ -118,7 +119,6 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 			Int("promoted", promoted).
 			Int("learnings", len(t.learningCount)).
 			Int("fix_patterns", len(t.fixPatternCount)).
-			Int("evidence_refs", len(t.evidenceCount)).
 			Int("relations_distilled", relationsPromoted).
 			Int("episodes", len(t.episodes)).
 			Str("category", "consolidation_distillation").
@@ -128,9 +128,9 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 	if promoted == 0 {
 		// The counts say which cause it is: too few episodes, no pattern that repeats, or
 		// patterns that repeat but were already stored or filtered on the way in.
-		reason = fmt.Sprintf("nothing promoted: patterns at or over support: learnings %d, fix patterns %d, evidence %d (outside-author episodes left out: %d)",
+		reason = fmt.Sprintf("nothing promoted: patterns at or over support: learnings %d, fix patterns %d (outside-author episodes left out: %d)",
 			countAtLeast(t.learningCount, MinDistillSupport), countAtLeast(t.fixPatternCount, MinFixPatternSupport),
-			countAtLeast(t.evidenceCount, MinDistillSupport), untrustedEpisodeSummaries(ctx, store))
+			untrustedEpisodeSummaries(ctx, store))
 	}
 	notePhase(ctx, phaseEpisodeDistillationName, len(t.episodes), reason)
 	return promoted
@@ -156,12 +156,11 @@ func untrustedEpisodeSummaries(ctx context.Context, store *db.Store) int {
 	return n
 }
 
-// tallyEpisodeDistillation scans the episode_summary rows and accumulates the
+// tallyEpisodeDistillation scans the episode_mechanics rows and accumulates the
 // per-pattern observation counts and exemplars used by the promotion phases.
 func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
 	t := distillationTallies{
 		fixPatternCount:        make(map[string]int),
-		evidenceCount:          make(map[string]int),
 		learningCount:          make(map[string]int),
 		outcomePatternCount:    make(map[string]int),
 		outcomePatternExemplar: make(map[string]EpisodeOutcomePattern),
@@ -190,13 +189,6 @@ func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
 				}
 				t.fixPatternCount[key]++
 			}
-			for _, evidence := range fields.EvidenceRefs {
-				key := strings.ToLower(strings.TrimSpace(evidence))
-				if key == "" {
-					continue
-				}
-				t.evidenceCount[key]++
-			}
 			// Tally relations once per episode; a single chatty episode that
 			// mentions the same triple twice still counts as one observation
 			// of that relation.
@@ -211,7 +203,7 @@ func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
 				if !db.IsCanonicalGraphRelation(relType) {
 					// Relation didn't pass the canonical gate (the per-document
 					// extractor enforces this too, but defending in depth here
-					// means a malformed episode_summary can't sneak a non-
+					// means a malformed episode_mechanics row can't sneak a non-
 					// canonical relation past the write step).
 					continue
 				}
@@ -252,7 +244,7 @@ func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
 }
 
 // promoteDistilledStrings promotes free-text patterns (learnings, fix
-// patterns, evidence refs) that recurred at least minSupport times into
+// patterns) that recurred at least minSupport times into
 // semantic_memory under the given category/key prefix. selector picks the
 // matching slice from an episode for exemplar lookup.
 func (p *ConsolidationPipeline) promoteDistilledStrings(ctx context.Context, store *db.Store, counts map[string]int, episodes []episodeFields, minSupport int, category, keyPrefix string, selector func(episodeFields) []string) int {
@@ -387,3 +379,20 @@ func (p *ConsolidationPipeline) upsertDistilledFact(ctx context.Context, store *
 // episodeFields is the parsed shape of an EpisodeSummary.FormatForStorage
 // output. Keep the field list minimal — only what the distillation phase
 // uses — so the parser can remain a plain string splitter.
+
+// evidenceRetiredReason is the state_reason of a retired evidence fact.
+const evidenceRetiredReason = "evidence ref: memory a turn retrieved, not experience (dreaming plan F3)"
+
+// retireEvidenceFacts marks the learned_fact rows stale: distillation promoted them from evidence
+// refs, which it no longer reads. They hold retrieved memory and tool statistics, which the stores
+// they came from still hold.
+func (p *ConsolidationPipeline) retireEvidenceFacts(ctx context.Context, store *db.Store) {
+	n, err := db.NewFactRepository(store).RetireSemanticCategory(ctx, db.EvidenceFactCategory, evidenceRetiredReason)
+	if err != nil {
+		log.Warn().Err(err).Msg("consolidation: evidence fact retirement failed")
+		return
+	}
+	if n > 0 {
+		log.Info().Int("retired", n).Str("category", db.EvidenceFactCategory).Msg("consolidation: retired evidence facts")
+	}
+}

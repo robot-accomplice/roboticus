@@ -116,14 +116,19 @@ func insertTurn(ctx context.Context, q Querier, turnID, sessionID string) error 
 // StoreAssistantReply stores an assistant reply and stamps the session's
 // activity in one transaction (KOP-435). sessions.updated_at drives
 // ListSessions order and the DB quiescence check, so a reply without its stamp
-// leaves both stale.
-func (r *SessionRepository) StoreAssistantReply(ctx context.Context, id, sessionID, content, topicTag string) error {
+// leaves both stale. untrustedSource is the taint mark of the turn (KOP-311),
+// "" for a clean turn: curation reads the reply later, without the turn's tool
+// results, and learns the mark from message_untrusted_source.
+func (r *SessionRepository) StoreAssistantReply(ctx context.Context, id, sessionID, content, topicTag, untrustedSource string) error {
 	return r.inTx(ctx, func(q Querier) error {
 		if _, err := q.ExecContext(ctx,
 			`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
 			 VALUES (?, ?, 'assistant', ?, ?)`,
 			id, sessionID, content, topicTag); err != nil {
 			return fmt.Errorf("insert assistant message: %w", err)
+		}
+		if err := markReplyUntrusted(ctx, q, id, untrustedSource); err != nil {
+			return err
 		}
 		if _, err := q.ExecContext(ctx,
 			`UPDATE sessions SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = ?`,
@@ -176,6 +181,24 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		    AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?)`, sessionID); err != nil {
 		return fmt.Errorf("delete session_message embeddings: %w", err)
 	}
+	// What episode summaries wrote for this session (migration 209), before its messages go below.
+	for _, s := range episodeSummaryCascade {
+		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {
+			return fmt.Errorf("delete %s: %w", s.label, err)
+		}
+	}
+	// What the durability step wrote for this session's facts (migration 210), before the facts go below.
+	for _, s := range durabilityCascade {
+		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {
+			return fmt.Errorf("delete %s: %w", s.label, err)
+		}
+	}
+	// What entity typing wrote for this session's facts (migration 207), before the facts go below.
+	for _, s := range entityCascade {
+		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {
+			return fmt.Errorf("delete %s: %w", s.label, err)
+		}
+	}
 
 	stmts := []struct {
 		label string
@@ -195,6 +218,16 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		{"approval_requests", `DELETE FROM approval_requests WHERE session_id = ?`},
 		{"session_model_performance", `DELETE FROM session_model_performance WHERE session_id = ?`},
 		{"turns", `DELETE FROM turns WHERE session_id = ?`},
+		// Facts extracted from this session's messages (migration 205) go with the session: the
+		// sentence row and its embedding when no other message states the same fact, the typed
+		// row, and the extraction record, which holds the exact request bytes. They must run
+		// before session_messages, which they select through. ?1 is the session id.
+		{"fact embeddings", `DELETE FROM embeddings WHERE source_table = 'semantic_memory' AND source_id IN (` + sessionOnlyFactSQL + `)`},
+		{"fact sentences", `DELETE FROM semantic_memory WHERE id IN (` + sessionOnlyFactSQL + `)`},
+		{"knowledge_facts", `DELETE FROM knowledge_facts WHERE source_table = 'session_messages'
+		   AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)`},
+		{"fact_extraction_log", `DELETE FROM fact_extraction_log WHERE session_id = ?1`},
+		{"image_description_log", `DELETE FROM image_description_log WHERE session_id = ?1`},
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
 		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
 		{"consent_requests", `DELETE FROM consent_requests WHERE session_id = ?`},
@@ -364,7 +397,8 @@ func (h *HippocampusRegistry) SyncBuiltinTables(ctx context.Context) error {
 		{"episodic_memory", "Past events with temporal decay", `["id","classification","content","importance","created_at"]`, false},
 		{"semantic_memory", "Structured knowledge", `["id","category","key","value","confidence","created_at","updated_at"]`, false},
 		{"procedural_memory", "Tool usage statistics", `["id","name","steps","success_count","failure_count","created_at","updated_at"]`, false},
-		{"relationship_memory", "Entity interaction tracking", `["id","entity_id","entity_name","trust_score","interaction_summary","interaction_count","last_interaction","created_at","updated_at"]`, false},
+		{"relationship_memory", "Entity interaction tracking", `["id","entity_id","entity_name","trust_score","interaction_summary","interaction_count","last_interaction","created_at","updated_at","source"]`, false},
+		{"place_memory", "Places named in extracted facts", `["id","place_id","place_name","mention_count","last_mentioned","created_at","updated_at"]`, false},
 		{"knowledge_facts", "Typed graph facts and dependencies", `["id","subject","relation","object","source_table","source_id","confidence","created_at","updated_at"]`, false},
 		{"cron_jobs", "Scheduled jobs", `["id","name","description","enabled","schedule_kind","schedule_expr","schedule_every_ms","schedule_tz","agent_id","session_target","payload_json","delivery_mode","delivery_channel","delivery_recipient","last_run_at","last_status","next_run_at"]`, false},
 		{"cron_runs", "Job execution history", `["id","job_id","status","duration_ms","error_msg","timestamp"]`, false},
@@ -391,3 +425,13 @@ type TableEntry struct {
 	ColumnsJSON string
 	AgentOwned  bool
 }
+
+// sessionOnlyFactSQL selects the fact sentence rows (semantic_memory, category 'fact') that only
+// the messages of session ?1 state. A sentence that a message of another session also states stays.
+const sessionOnlyFactSQL = `SELECT k.semantic_id FROM knowledge_facts k
+	  WHERE k.source_table = 'session_messages' AND k.semantic_id IS NOT NULL
+	    AND k.source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)
+	    AND NOT EXISTS (SELECT 1 FROM knowledge_facts o
+	          WHERE o.semantic_id = k.semantic_id
+	            AND NOT (o.source_table = 'session_messages'
+	                     AND o.source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)))`

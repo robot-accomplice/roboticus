@@ -308,19 +308,9 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 		}
 	}
 
-	// Semantic: long reasoning/creative responses (confidence=0.6).
-	if (turnType == TurnReasoning || turnType == TurnCreative) && len(last.Content) >= 100 {
-		key := semanticKey(last.Content)
-		// Session message content: observed by the agent during a turn, not asserted by anyone.
-		value := safeUTF8Truncate(last.Content, 500)
-		if taintSource != "" {
-			// The reply may carry what the turn read from an outside author (KOP-311).
-			mm.holdForReview(ctx, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginTurnKnowledge,
-				Category: "knowledge", Key: key, Value: value, Provenance: ProvenanceObserved, UntrustedSource: taintSource})
-		} else {
-			mm.storeSemanticMemory(ctx, "knowledge", key, value, ProvenanceObserved)
-		}
-	}
+	// A reply is not stored as semantic knowledge (dreaming plan F1, issue #32): it is the
+	// assistant's prose, not a fact. The facts the principal states reach memory through fact
+	// extraction in idle curation, and curation retires the reply rows stored before.
 
 	// Procedural: tool success/failure tracking.
 	for _, m := range messages {
