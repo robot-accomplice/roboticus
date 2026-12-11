@@ -193,6 +193,12 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 			return fmt.Errorf("delete %s: %w", s.label, err)
 		}
 	}
+	// What the correction step wrote for this session's messages (migration 211).
+	for _, s := range correctionCascade {
+		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {
+			return fmt.Errorf("delete %s: %w", s.label, err)
+		}
+	}
 	// What entity typing wrote for this session's facts (migration 207), before the facts go below.
 	for _, s := range entityCascade {
 		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {

@@ -24,6 +24,8 @@ type ConsolidationOpts struct {
 	EpisodeSummary core.MemoryEpisodeSummaryConfig
 	// FactDurability is the memory.fact_durability config. The zero value is the defaults.
 	FactDurability core.MemoryFactDurabilityConfig
+	// CorrectionCapture is the memory.correction_capture config. The zero value is the defaults.
+	CorrectionCapture core.MemoryCorrectionCaptureConfig
 	// PrincipalNames is memory.principal_names.
 	PrincipalNames []string
 	// PrincipalScope resolves a session scope key to operator authority (see
@@ -45,6 +47,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 	pipe.FactExtraction = core.MemoryFactExtractionConfig{}.Settings()
 	pipe.EpisodeSummary = core.MemoryEpisodeSummaryConfig{}.Settings()
 	pipe.FactDurability = core.MemoryFactDurabilityConfig{}.Settings()
+	pipe.CorrectionCapture = core.MemoryCorrectionCaptureConfig{}.Settings()
 	if force {
 		pipe.MinInterval = 0
 	}
@@ -64,6 +67,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		pipe.EpisodeSummary = o.EpisodeSummary.Settings()
 		pipe.PrincipalNames = o.PrincipalNames
 		pipe.FactDurability = o.FactDurability.Settings()
+		pipe.CorrectionCapture = o.CorrectionCapture.Settings()
 		pipe.PrincipalScope = o.PrincipalScope
 	}
 	return pipe.Run(ctx, store)
