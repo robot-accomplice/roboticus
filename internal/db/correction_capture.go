@@ -127,6 +127,38 @@ func (r *CorrectionRepository) RecentLessons(ctx context.Context, limit int) ([]
 	return out, rows.Err()
 }
 
+// LessonGroup is the newest active lesson of one group and how many active lessons the group has.
+type LessonGroup struct {
+	Lesson
+	Count int
+}
+
+// LessonGroups returns up to limit lesson groups, each as its newest active lesson: the most
+// repeated group first, then the most recently corrected. The order is stable while no lesson
+// changes, so the block built from it keeps its bytes from turn to turn.
+func (r *CorrectionRepository) LessonGroups(ctx context.Context, limit int) ([]LessonGroup, error) {
+	rows, err := r.store.QueryContext(ctx,
+		`SELECT id, group_id, message_id, session_id, corrected_at, quote, mistake, situation, lesson, class, n FROM (
+		   SELECT *, COUNT(*) OVER (PARTITION BY group_id) AS n,
+		          ROW_NUMBER() OVER (PARTITION BY group_id ORDER BY corrected_at DESC, id DESC) AS rn
+		     FROM lesson_memory WHERE memory_state = 'active')
+		  WHERE rn = 1 ORDER BY n DESC, corrected_at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []LessonGroup
+	for rows.Next() {
+		var g LessonGroup
+		if err := rows.Scan(&g.ID, &g.GroupID, &g.MessageID, &g.SessionID, &g.CorrectedAt, &g.Quote,
+			&g.Mistake, &g.Situation, &g.Lesson.Lesson, &g.Class, &g.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
 // CountLessons returns how many active lessons there are.
 func (r *CorrectionRepository) CountLessons(ctx context.Context) (int, error) {
 	var n int

@@ -31,6 +31,8 @@ type Settings struct {
 	// MemoryBudget is the memory a turn may retrieve and how the turn kind scales it (memory.turn_budget_tokens
 	// and the factors after it).
 	MemoryBudget tasksynth.RetrievalBudget
+	// LessonRecall is the lesson block of operator turns (docs/design/dreaming-corrections.md).
+	LessonRecall core.CorrectionCaptureSettings
 	// TurnEnvelopes sizes each kind of turn envelope ([turn_envelopes]).
 	TurnEnvelopes core.TurnEnvelopesConfig
 }

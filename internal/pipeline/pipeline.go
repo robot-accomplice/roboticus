@@ -275,6 +275,10 @@ type PipelineDeps struct {
 	// zero value means the defaults, so ad-hoc callers and tests get the standard turn budget.
 	MemoryRetrieval core.MemoryRetrievalSettings
 
+	// LessonRecall carries the lesson block settings of operator turns (core.MemoryConfig.CorrectionCapture).
+	// The zero value is off: RecallTokens 0 shows no lessons.
+	LessonRecall core.CorrectionCaptureSettings
+
 	// TurnEnvelopes sizes each kind of turn envelope ([turn_envelopes]). The zero value means the defaults.
 	TurnEnvelopes core.TurnEnvelopesConfig
 
@@ -361,6 +365,7 @@ func New(deps PipelineDeps) *Pipeline {
 				LongConversationFactor: memRetrieval.LongConversationBudgetFactor,
 				LongConversationTurns:  memRetrieval.LongConversationTurns,
 			},
+			LessonRecall: deps.LessonRecall,
 		},
 	}
 }

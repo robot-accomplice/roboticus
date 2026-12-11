@@ -25,6 +25,7 @@ type Session struct {
 	pendingCalls            []llm.ToolCall
 	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
 	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
+	lessons                 string // Lesson block of an operator turn (S1); set every turn, empty on other turns.
 	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
 	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
@@ -353,6 +354,13 @@ func (s *Session) SetMemoryContext(block string) {
 
 // MemoryContext returns the pre-retrieved memory block, if any.
 func (s *Session) MemoryContext() string { return s.memoryContext }
+
+// SetLessons stores the lesson block of the turn. The pipeline sets it on every turn, empty when the
+// turn is not the operator's, so a block never outlives the turn it was built for.
+func (s *Session) SetLessons(block string) { s.lessons = block }
+
+// Lessons returns the lesson block of the turn, if any.
+func (s *Session) Lessons() string { return s.lessons }
 
 // SetConfiguredAccessSummary stores the authoritative configured-access facts
 // for the turn. This is model-facing grounding injected into the prompt so the
