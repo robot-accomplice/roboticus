@@ -27,10 +27,10 @@ var ftsStopWords = func() map[string]struct{} {
 // ftsMinTermLen drops one-character terms: as prefixes they match almost every row.
 const ftsMinTermLen = 2
 
-// AnyTermFTSQuery builds an FTS5 query that matches a row holding any content term of the
-// question in its content column, each term as a quoted prefix. It returns "" when the question
-// has no content term.
-func AnyTermFTSQuery(query string) string {
+// ContentTerms returns the content words of a question, lowercased and in order: function words,
+// one-character words and repeats are dropped, and FTS syntax characters are removed. Every
+// keyword match over memory uses it, so all of them agree on what a question is about.
+func ContentTerms(query string) []string {
 	cleaned := strings.NewReplacer("*", " ", "\"", " ", "(", " ", ")", " ").Replace(query)
 	seen := map[string]struct{}{}
 	var terms []string
@@ -46,6 +46,17 @@ func AnyTermFTSQuery(query string) string {
 			continue
 		}
 		seen[w] = struct{}{}
+		terms = append(terms, w)
+	}
+	return terms
+}
+
+// AnyTermFTSQuery builds an FTS5 query that matches a row holding any content term of the
+// question in its content column, each term as a quoted prefix. It returns "" when the question
+// has no content term.
+func AnyTermFTSQuery(query string) string {
+	var terms []string
+	for _, w := range ContentTerms(query) {
 		terms = append(terms, "\""+w+"\"*")
 	}
 	if len(terms) == 0 {

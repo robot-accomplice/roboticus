@@ -34,8 +34,16 @@ func TestAssembleContext_FullStructure(t *testing.T) {
 	if !strings.Contains(formatted, "canonical") {
 		t.Error("canonical flag should appear in evidence")
 	}
-	if !strings.Contains(formatted, "source=policy/deploy") {
-		t.Error("source label should appear in evidence")
+	// The row header carries only what the model can act on (tier, canonical, authority, age).
+	// The rank score, source label and retrieval leg are operator detail: they were a third of
+	// the memory band and stay in the retrieval trace (F7 of the dreaming plan).
+	for _, operatorDetail := range []string{"source=policy/deploy", "via=", "0.87", "0.92"} {
+		if strings.Contains(formatted, operatorDetail) {
+			t.Errorf("evidence row header carries operator detail %q:\n%s", operatorDetail, formatted)
+		}
+	}
+	if !strings.Contains(formatted, "[semantic, canonical, authority=0.95]") {
+		t.Errorf("semantic row header changed shape; the verifier reads the bracketed qualifiers:\n%s", formatted)
 	}
 	if !strings.Contains(formatted, "authority=") {
 		t.Error("authority score should appear in evidence")

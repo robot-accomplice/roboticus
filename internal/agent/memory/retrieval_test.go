@@ -125,7 +125,10 @@ func TestRetrieve_ProceduralMemory(t *testing.T) {
 	}
 }
 
-func TestRetrieveProceduralMemory_FallsBackWhenQueryFilterMisses(t *testing.T) {
+// The whole question never occurs inside a tool name, so the procedural tier matches its content
+// words: "read" finds read_file. Before F7 this case passed only through a browse fallback that
+// listed the most-used tools for any question.
+func TestRetrieveProceduralMemory_MatchesAContentWordOfTheQuestion(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -136,7 +139,37 @@ func TestRetrieveProceduralMemory_FallsBackWhenQueryFilterMisses(t *testing.T) {
 	result := mr.retrieveProceduralMemory(ctx, "how to read files", RetrievalKeyword, 200)
 
 	if !strings.Contains(result, "read_file") {
-		t.Fatalf("expected fallback procedural retrieval to include read_file, got %q", result)
+		t.Fatalf("a question about reading files must find read_file, got %q", result)
+	}
+	if strings.Contains(result, "bash") {
+		t.Errorf("bash matches no word of the question, so it must not be listed: %q", result)
+	}
+}
+
+// Recorded defect (F7, 2026-12-14): every memory band held the 15 most-used tools and 5 learned
+// workflows, whatever the question, through browse fallbacks. They were 30% of the band and never
+// answered a memory question. A question that matches no procedure must bring no procedural rows.
+func TestRetrieveProceduralMemory_UnrelatedQuestionGetsNoToolRows(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	testutil.SeedProceduralMemory(t, store, "read_file", 45, 5)
+	testutil.SeedProceduralMemory(t, store, "bash", 20, 10)
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO learned_skills (id, name, description, steps_json, success_count, priority, memory_state)
+		 VALUES (?, 'http_fetch-http_fetch', 'fetch pages', '[]', 40, 100, 'active')`, db.NewID()); err != nil {
+		t.Fatalf("seed learned skill: %v", err)
+	}
+
+	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
+	for _, q := range []string{"where are we on holiday", "what is our hotel called"} {
+		if result := mr.retrieveProceduralMemory(ctx, q, RetrievalKeyword, 200); strings.TrimSpace(result) != "" {
+			t.Errorf("question %q matches no procedure but got procedural rows: %q", q, result)
+		}
+	}
+	// Control: the learned skill is still found when the question names it.
+	if result := mr.retrieveProceduralMemory(ctx, "fetch the pages again", RetrievalKeyword, 200); !strings.Contains(result, "http_fetch") {
+		t.Errorf("a question about fetching pages must still find the learned skill, got %q", result)
 	}
 }
 
