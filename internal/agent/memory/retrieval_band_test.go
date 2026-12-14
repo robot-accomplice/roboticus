@@ -42,6 +42,10 @@ func TestRetrieve_RecordsEveryInjectedItemInTheTrace(t *testing.T) {
 			if it.ID == "" || it.Table == "" || it.Tokens <= 0 {
 				t.Fatalf("item lacks its identity or cost: %+v", it)
 			}
+			// The rendered row no longer shows the retrieval leg (F7), so the trace must keep it.
+			if it.Via == "" {
+				t.Fatalf("item lacks the retrieval leg that found it: %+v", it)
+			}
 		}
 	}
 	if !found {

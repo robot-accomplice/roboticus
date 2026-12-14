@@ -22,12 +22,15 @@ type RetrievalBand struct {
 // RetrievalBandItem is one injected item. Working state and ambient notes are not rows of a
 // searched tier, so each is one item with an empty ID.
 type RetrievalBandItem struct {
-	Tier    string  `json:"tier"`
-	Table   string  `json:"table,omitempty"`
-	ID      string  `json:"id,omitempty"`
-	Score   float64 `json:"score"`
-	Tokens  int     `json:"tokens"`
-	Preview string  `json:"preview"`
+	Tier  string  `json:"tier"`
+	Table string  `json:"table,omitempty"`
+	ID    string  `json:"id,omitempty"`
+	Score float64 `json:"score"`
+	// Via is the retrieval leg that found the row (fts, hybrid, keyword). The rendered row no longer
+	// shows it (F7), so the trace is where it is kept.
+	Via     string `json:"via,omitempty"`
+	Tokens  int    `json:"tokens"`
+	Preview string `json:"preview"`
 	// text is the whole item, for in-process readers of the band (the recall evaluation scores
 	// precision from it). It is not serialized: a turn trace keeps the preview only.
 	text string
@@ -40,19 +43,19 @@ func (mr *Retriever) annotateRetrievalBand(ctx context.Context, mode string, bud
 		return
 	}
 	band := RetrievalBand{Mode: mode, Budget: budget, Tokens: mr.tokensOf(rendered)}
-	add := func(tier, table, id string, score float64, text string) {
+	add := func(tier, table, id, via string, score float64, text string) {
 		if text == "" {
 			return
 		}
 		band.Items = append(band.Items, RetrievalBandItem{
-			Tier: tier, Table: table, ID: id, Score: score,
+			Tier: tier, Table: table, ID: id, Score: score, Via: via,
 			Tokens: mr.tokensOf(text), Preview: safeUTF8Truncate(text, bandPreviewChars), text: text,
 		})
 	}
-	add("working", "", "", 0, working)
-	add("ambient", "", "", 0, ambient)
+	add("working", "", "", "", 0, working)
+	add("ambient", "", "", "", 0, ambient)
 	for _, e := range evidence {
-		add(e.SourceTier.String(), e.SourceTable, e.SourceID, e.Score, e.Content)
+		add(e.SourceTier.String(), e.SourceTable, e.SourceID, e.RetrievalMode, e.Score, e.Content)
 	}
 	tracer.Annotate(RetrievalBandKey, band)
 }
