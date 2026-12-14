@@ -54,6 +54,7 @@ Qwen2.5-7B) are not candidates: G stands for that size class.
 - Each criterion is scored 0 to 5 from its evidence. A criterion with no evidence scores "not
   measured" and the candidate cannot win until it is measured.
 - Weighted total = sum of score x weight / 5. Maximum 100.
+- Two runs of the same model on the same bands at temperature 0 gave 13 different answers of 108 (llama.cpp is not fully deterministic). An accuracy gap of 3 answers or fewer is a tie.
 
 ## Protocol
 
