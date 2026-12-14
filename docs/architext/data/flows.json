@@ -984,7 +984,7 @@
           "from": "memory-system",
           "to": "unified-pipeline",
           "action": "return memory context",
-          "summary": "Memory services return bounded context and citations to the pipeline.",
+          "summary": "Memory services return bounded context and citations to the pipeline. The band holds working state, retrieved evidence (procedural rows only when the question names a procedure), contradictions, and on operator turns the lesson block; every injected item is recorded on the trace (retrieval.band).",
           "data": [
             "memory-records",
             "telemetry"
@@ -1018,7 +1018,7 @@
           "from": "memory-system",
           "to": "sqlite-store",
           "action": "curate and repair memory",
-          "summary": "Background maintenance dedupes, indexes, prunes, repairs memory state, and rebuilds the knowledge-graph clusters (phaseClustering) over the freshly-backfilled embeddings, persisting a wholesale-replaced grouping.",
+          "summary": "Background maintenance dedupes, indexes, prunes, repairs memory state, and rebuilds the knowledge-graph clusters (phaseClustering) over the freshly-backfilled embeddings, persisting a wholesale-replaced grouping. Idle curation also marks durable facts (fact_durability) and captures lessons from the principal's corrections (correction_capture).",
           "data": [
             "memory-records",
             "telemetry"

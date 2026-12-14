@@ -1013,7 +1013,10 @@
         "Group memory embeddings into a rebuildable knowledge-graph clustering (threshold-incremental cosine grouping) so episodic recall spans topics and semantic structure is queryable.",
         "Link entity surface forms to one knowledge-graph node (canonicalEntityKey folds case/whitespace/punctuation/leading-article variants) so traversal spans variants; in-memory KnowledgeGraph only, knowledge_facts unchanged.",
         "Project the knowledge_facts graph into an AGENT-OWNED, rebuildable Obsidian-style markdown vault under the agent workspace (WriteKnowledgeVault) — a new filesystem write surface distinct from the SQLite store.",
-        "Offer HippoRAG-style associative retrieval (PersonalizedPageRank spreading activation over the existing graph adjacency) as a prototype for multi-hop memory association."
+        "Offer HippoRAG-style associative retrieval (PersonalizedPageRank spreading activation over the existing graph adjacency) as a prototype for multi-hop memory association.",
+        "Mark facts that do not fade (durable facts) in the fact_durability step of idle curation; a durable fact is retired only when a newer durable fact with the same relation supersedes it (store trigger semantic_durable_retire_guard).",
+        "Capture lessons from the principal's corrections in the correction_capture step of idle curation (the model names the act of the message, code decides), and recall the stored lessons on operator turns as a block marked as notes with no authority.",
+        "Keep the memory band small (F7): the procedural tier matches the content words of the question (db.ContentTerms) and has no browse fallback, so a question that names no procedure gets no tool counters or workflows; evidence rows show only tier, canonical, authority and age."
       ],
       "owner": "internal/agent/memory, internal/memorystate, internal/db memory repositories",
       "sourcePaths": [
@@ -1026,7 +1029,14 @@
         "internal/memorystate/",
         "internal/db/memory_repo.go",
         "internal/db/memory_clusters.go",
-        "docs/memory-architecture-spec.md"
+        "docs/memory-architecture-spec.md",
+        "internal/agent/memory/consolidation_fact_durability.go",
+        "internal/agent/memory/consolidation_corrections.go",
+        "internal/agent/memory/lesson_recall.go",
+        "internal/agent/memory/retrieval_band.go",
+        "internal/agent/memory/retrieval_tiers_procedural.go",
+        "internal/agent/memory/recall_eval.go",
+        "docs/design/dreaming-plan.md"
       ],
       "runtime": "Go services backed by SQLite",
       "interfaces": [
@@ -1036,7 +1046,9 @@
         "knowledge-graph clustering (AssignClusters, ClusterMemories) — threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, kopos memory cluster CLI",
         "entity linking (canonicalEntityKey) for graph node identity",
         "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, kopos memory vault CLI) — writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
-        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) — HippoRAG-style spreading activation prototype"
+        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) — HippoRAG-style spreading activation prototype",
+        "kopos memory recall-eval (recall, band tokens and precision on recall case sets; --show-band)",
+        "lesson block on operator turns (trace annotation LessonRecallKey)"
       ],
       "dependencies": [
         "sqlite-store",
@@ -1051,7 +1063,9 @@
         "Memory retrieval must respect session scope and explicit cross-channel consent."
       ],
       "observability": [
-        "Memory curation logs, retrieval artifacts, memory topic snapshots."
+        "Memory curation logs, retrieval artifacts, memory topic snapshots.",
+        "Trace annotation retrieval.band: every injected item with tier, table, row id, score, retrieval leg (via) and token cost. The rendered band no longer shows score or leg, so the trace is the record.",
+        "Trace annotation of the lessons each operator turn received, to tell a lesson not shown from a lesson not followed."
       ],
       "relatedFlows": [
         "memory-lifecycle",
@@ -1067,7 +1081,8 @@
       ],
       "verification": [
         "Memory repository tests",
-        "Behavioral memory recall soaks"
+        "Behavioral memory recall soaks",
+        "recall-eval on the English recall sets (plain, paraphrase, time, typo, episodes) against a store copy"
       ]
     },
     {
