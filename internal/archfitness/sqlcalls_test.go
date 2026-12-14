@@ -94,7 +94,7 @@ var knownRawSQL = map[string]int{
 	"internal/agent/memory/retrieval_path_telemetry.go":       1,
 	"internal/agent/memory/retrieval_tiers.go":                3,
 	"internal/agent/memory/retrieval_tiers_graph.go":          1,
-	"internal/agent/memory/retrieval_tiers_procedural.go":     10,
+	"internal/agent/memory/retrieval_tiers_procedural.go":     8,
 	"internal/agent/memory/retrieval_tiers_relationship.go":   4,
 	"internal/agent/memory/retrieval_working.go":              4,
 	"internal/agent/memory/scratchpad.go":                     13,

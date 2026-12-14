@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"kopos/internal/db"
 )
 
 func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) string {
@@ -30,7 +32,7 @@ func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string,
 		}
 	}
 
-	mr.writeProceduralToolStats(ctx, &b, query, mode, weight, filtered, isHybridMode, isSearch, len(workflows))
+	mr.writeProceduralToolStats(ctx, &b, query, mode, weight, filtered, isHybridMode, isSearch)
 	mr.writeProceduralLearnedSkills(ctx, &b, query, filtered)
 	mr.writeProceduralOutcomePatterns(ctx, &b, query, filtered)
 
@@ -38,11 +40,9 @@ func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string,
 }
 
 // writeProceduralToolStats emits tool success/failure summaries (Part 1):
-// hybrid FTS+vector primary path, LIKE safety net, and a final browse fallback
-// when the workflow tier was also empty. It annotates the procedural retrieval
-// path. workflowCount is len(workflows) from Part 0, used to gate the browse
-// fallback.
-func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Builder, query string, mode RetrievalMode, weight float64, filtered, isHybridMode, isSearch bool, workflowCount int) {
+// hybrid FTS+vector primary path, then a LIKE safety net on the question's content words. It
+// annotates the procedural retrieval path.
+func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Builder, query string, mode RetrievalMode, weight float64, filtered, isHybridMode, isSearch bool) {
 	scopeSQL, scopeArgs := scopeClause(ctx, "procedural_memory", "procedural_memory")
 	hybridEmitted := 0
 	var hybridFTS int
@@ -84,18 +84,20 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 	var err error
 	likeEmitted := 0
 	likeAttempted := false
-	if hybridEmitted == 0 {
-		// Hybrid leg returned zero relevant procedural rows; engage the
-		// LIKE safety net (or the no-search browse path).
+	match, matchArgs := likeAnyTerm(db.ContentTerms(query), "name", "steps", "preconditions", "error_modes")
+	if hybridEmitted == 0 && (!filtered || match != "") {
+		// Hybrid leg returned zero relevant procedural rows; engage the LIKE safety net (or the
+		// no-search browse path). The net matches any content word of the question, and there is no
+		// browse fallback after it: a question about something else carries no tool rows into the
+		// memory band (it was the largest part of the band, F7 of the dreaming plan).
 		if filtered {
 			likeAttempted = true
-			like := "%" + query + "%"
 			rows, err = mr.store.QueryContext(ctx,
 				`SELECT name, success_count, failure_count FROM procedural_memory
 				 WHERE (category IS NULL OR category != 'workflow')
-				   AND (name LIKE ? OR steps LIKE ? OR preconditions LIKE ? OR error_modes LIKE ?)`+scopeSQL+`
+				   AND `+match+scopeSQL+`
 				 ORDER BY (success_count + failure_count) DESC LIMIT ?`,
-				withLimit(append([]any{like, like, like, like}, scopeArgs...), mr.config.Settings.ProceduralStatRows)...)
+				withLimit(append(matchArgs, scopeArgs...), mr.config.Settings.ProceduralStatRows)...)
 		} else {
 			rows, err = mr.store.QueryContext(ctx,
 				`SELECT name, success_count, failure_count FROM procedural_memory
@@ -118,31 +120,6 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 				likeEmitted++
 			}
 			_ = rows.Close()
-			if filtered && likeEmitted == 0 && workflowCount == 0 {
-				// Final browse fallback when filtered LIKE matched nothing
-				// and the workflow tier was empty too — keeps procedural
-				// retrieval from silently disappearing.
-				rows, err = mr.store.QueryContext(ctx,
-					`SELECT name, success_count, failure_count FROM procedural_memory
-					 WHERE (category IS NULL OR category != 'workflow')`+scopeSQL+`
-					 ORDER BY (success_count + failure_count) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.ProceduralStatRows)...)
-				if err == nil {
-					for rows.Next() {
-						var name string
-						var successCount, failureCount int
-						if rows.Scan(&name, &successCount, &failureCount) != nil {
-							continue
-						}
-						total := successCount + failureCount
-						if total == 0 {
-							continue
-						}
-						pct := float64(successCount) / float64(total) * 100
-						fmt.Fprintf(b, "- %s: %d/%d (%.0f%% success)\n", name, successCount, total, pct)
-					}
-					_ = rows.Close()
-				}
-			}
 		}
 	}
 
@@ -158,8 +135,8 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 	}
 }
 
-// writeProceduralLearnedSkills emits auto-detected learned procedures (Part 2)
-// with a filtered query and a browse fallback when the filter matched nothing.
+// writeProceduralLearnedSkills emits auto-detected learned procedures (Part 2) that match a content
+// word of the question. There is no browse fallback: a question about something else gets none.
 func (mr *Retriever) writeProceduralLearnedSkills(ctx context.Context, b *strings.Builder, query string, filtered bool) {
 	// learned_skills is not a scoped memory layer, so no row can satisfy a scope filter: under a
 	// filter the whole section is dropped (fail closed) rather than returned unfiltered.
@@ -169,13 +146,16 @@ func (mr *Retriever) writeProceduralLearnedSkills(ctx context.Context, b *string
 	var skillRows *sql.Rows
 	var err error
 	if filtered {
-		like := "%" + query + "%"
+		match, matchArgs := likeAnyTerm(db.ContentTerms(query), "name", "description", "steps_json")
+		if match == "" {
+			return
+		}
 		skillRows, err = mr.store.QueryContext(ctx,
 			`SELECT name, success_count, priority FROM learned_skills
 			 WHERE memory_state = 'active' AND success_count >= ?
-			   AND (name LIKE ? OR description LIKE ? OR steps_json LIKE ?)
+			   AND `+match+`
 			 ORDER BY priority DESC, success_count DESC LIMIT ?`,
-			mr.config.Settings.SkillMinSuccesses, like, like, like, mr.config.Settings.ProceduralItemRows)
+			append(append([]any{mr.config.Settings.SkillMinSuccesses}, matchArgs...), mr.config.Settings.ProceduralItemRows)...)
 	} else {
 		skillRows, err = mr.store.QueryContext(ctx,
 			`SELECT name, success_count, priority FROM learned_skills
@@ -183,7 +163,6 @@ func (mr *Retriever) writeProceduralLearnedSkills(ctx context.Context, b *string
 			 ORDER BY priority DESC, success_count DESC LIMIT ?`, mr.config.Settings.SkillMinSuccesses, mr.config.Settings.ProceduralItemRows)
 	}
 	if err == nil {
-		emitted := 0
 		for skillRows.Next() {
 			var name string
 			var successCount, priority int
@@ -191,26 +170,8 @@ func (mr *Retriever) writeProceduralLearnedSkills(ctx context.Context, b *string
 				continue
 			}
 			fmt.Fprintf(b, "- [learned] %s: %d runs, priority=%d\n", name, successCount, priority)
-			emitted++
 		}
 		_ = skillRows.Close()
-		if filtered && emitted == 0 {
-			skillRows, err = mr.store.QueryContext(ctx,
-				`SELECT name, success_count, priority FROM learned_skills
-				 WHERE memory_state = 'active' AND success_count >= ?
-				 ORDER BY priority DESC, success_count DESC LIMIT ?`, mr.config.Settings.SkillMinSuccesses, mr.config.Settings.ProceduralItemRows)
-			if err == nil {
-				for skillRows.Next() {
-					var name string
-					var successCount, priority int
-					if skillRows.Scan(&name, &successCount, &priority) != nil {
-						continue
-					}
-					fmt.Fprintf(b, "- [learned] %s: %d runs, priority=%d\n", name, successCount, priority)
-				}
-				_ = skillRows.Close()
-			}
-		}
 	}
 }
 
@@ -293,3 +254,23 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 }
 
 // retrieveRelationshipMemory formats relationship data.
+
+// likeAnyTerm builds a SQL condition that holds when any of the columns contains any of the terms,
+// and its arguments. It returns "" when there are no terms, so the caller matches nothing rather
+// than everything. LIKE wildcards in a term are escaped: "read_file" matches only itself.
+func likeAnyTerm(terms []string, columns ...string) (string, []any) {
+	if len(terms) == 0 || len(columns) == 0 {
+		return "", nil
+	}
+	escape := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
+	var parts []string
+	var args []any
+	for _, t := range terms {
+		pattern := "%" + escape.Replace(t) + "%"
+		for _, c := range columns {
+			parts = append(parts, c+` LIKE ? ESCAPE '\'`)
+			args = append(args, pattern)
+		}
+	}
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}

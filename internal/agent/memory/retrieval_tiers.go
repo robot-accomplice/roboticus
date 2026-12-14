@@ -295,8 +295,9 @@ func scanSemanticFallbackRows(rows *sql.Rows, mode RetrievalMode, seen map[strin
 // retrieveProceduralMemory formats procedural memory for a query. Rich
 // workflows (category='workflow') are surfaced first — they carry steps,
 // preconditions, error modes, and context tags. Bare tool statistics
-// (category='tool' or unset) are retained as a lower-priority fallback so
-// procedural retrieval never silently disappears when no workflow matches.
+// (category='tool' or unset) follow when they match the question. A question
+// that matches no procedure gets no procedural rows: the old browse fallback put
+// the most-used tools into every memory band, whatever was asked (F7).
 //
 // M3.2: HybridSearch (FTS + vector) is the primary read path for both the
 // workflow leg and the tool-stat leg. The residual LIKE block is kept as

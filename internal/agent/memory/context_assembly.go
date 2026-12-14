@@ -130,17 +130,11 @@ func AssembleContext(
 			if e.AuthorityScore > 0 {
 				qualifiers = append(qualifiers, fmt.Sprintf("authority=%.2f", e.AuthorityScore))
 			}
-			if e.SourceLabel != "" {
-				qualifiers = append(qualifiers, "source="+e.SourceLabel)
-			}
-			if e.RetrievalMode != "" {
-				qualifiers = append(qualifiers, "via="+e.RetrievalMode)
-			}
 			if e.AgeDays >= 1 {
 				qualifiers = append(qualifiers, fmt.Sprintf("age=%.0fd", e.AgeDays))
 			}
 
-			meta := fmt.Sprintf("%s, %.2f", tier, e.Score)
+			meta := tier
 			if len(qualifiers) > 0 {
 				meta += ", " + strings.Join(qualifiers, ", ")
 			}
