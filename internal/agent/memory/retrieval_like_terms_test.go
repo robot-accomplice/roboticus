@@ -27,7 +27,7 @@ func TestLikeAnyTerm_EscapesWildcards(t *testing.T) {
 		if err != nil {
 			t.Fatalf("query %v: %v", terms, err)
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var got []string
 		for rows.Next() {
 			var n string
