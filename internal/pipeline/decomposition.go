@@ -116,10 +116,3 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 		Rationale: "standard single-agent execution",
 	}
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
