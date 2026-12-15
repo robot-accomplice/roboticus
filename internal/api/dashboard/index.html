@@ -3100,11 +3100,11 @@
         if (attention.length > 0) {
           var items = attention.map(function(item) {
             // Tolerate legacy plain-string items, but each item should carry one
-            // affordance: deep-link (nav), exact command (cmd), or a plain note.
+            // affordance: an in-app action, a deep-link (nav), or a plain note.
             if (typeof item === 'string') item = { text: item };
             var action = '';
-            if (item.nav) action = ' <button class="btn secondary" data-page-nav="' + esc(item.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(item.navLabel || 'Open') + '</button>';
-            else if (item.cmd) action = ' <code style="font-family:var(--font-mono);font-size:0.75rem;background:var(--surface-2);padding:0.1rem 0.35rem;border-radius:3px">' + esc(item.cmd) + '</code>';
+            if (item.embedProvision) action = ' <button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">Download &amp; enable</button>';
+            else if (item.nav) action = ' <button class="btn secondary" data-page-nav="' + esc(item.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(item.navLabel || 'Open') + '</button>';
             else if (item.note) action = ' <span style="color:var(--muted)">' + esc(item.note) + '</span>';
             return '<li style="margin-bottom:0.25rem">' + esc(item.text) + action + '</li>';
           }).join('');
@@ -3531,7 +3531,7 @@
         if (cronErrors > 0) attention.push({ text: 'Cron has ' + cronErrors + ' consecutive error(s)', nav: 'scheduler', navLabel: 'Open Scheduler' });
         if (breakerClass !== 'success') attention.push({ text: 'Circuit breaker is ' + (breaker.note || 'not closed'), nav: 'metrics', navLabel: 'View Observability' });
         if (healthClass === 'error' || healthClass === 'warning') attention.push({ text: 'System health reports "' + (health.status || 'unknown') + '"', nav: 'metrics', navLabel: 'View Observability' });
-        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', cmd: 'kopos models provision-embedder' });
+        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', embedProvision: true });
 
         return {
           cost: cardCost,
@@ -6921,7 +6921,7 @@
         + '<div class="settings-row"><div class="settings-label">Embedding model<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_model</div></div>'
         + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
         + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
-        + '<button class="btn secondary" id="embed-provision-btn" style="font-size:0.75rem">Provision &amp; activate local model</button>'
+        + '<button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem">Provision &amp; activate local model</button>'
         + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads the GGUF into the bundled sidecar runtime and hot-swaps the live embedder — no restart, no Ollama. Live tier also shows in Overview → System Health.</span></div>'
         + '</div>';
     },
@@ -10976,8 +10976,8 @@
       toast('Retrying websocket topic: ' + retryTopic);
       return;
     }
-    if (e.target.closest('#embed-provision-btn')) {
-      var provBtn = e.target.closest('#embed-provision-btn');
+    if (e.target.closest('[data-embed-provision]')) {
+      var provBtn = e.target.closest('[data-embed-provision]');
       provBtn.disabled = true;
       provBtn.textContent = 'Provisioning…';
       toast('Pulling embedding model and activating semantic tier…');
@@ -10990,7 +10990,9 @@
           toast('Embedder now: ' + (t.mode || 'unknown') + (t.model ? ' (' + t.model + ')' : ''));
         })
         .catch(function(err) { toast('Provision failed: ' + ((err && err.message) ? err.message : err)); })
-        .then(function() { App._rerenderConfigPage(); });
+        // Overview has the same button in its attention list: repaint it in place. A config
+        // page redraw would move the user from Overview to Settings.
+        .then(function() { if (App.page === 'overview') App.refresh('overview'); else App._rerenderConfigPage(); });
       return;
     }
     var mediaSelectBtn = e.target.closest('[data-media-select-path]');
