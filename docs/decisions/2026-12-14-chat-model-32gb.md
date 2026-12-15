@@ -1,6 +1,6 @@
 # Chat model for an instance on a 32 GB Mac that other applications share
 
-- Status: proposed (criteria and weights fixed before scoring)
+- Status: accepted (criteria and weights fixed before scoring)
 - Date: 2026-12-14
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (F7), `docs/decisions/2026-12-09-fact-extraction-model.md`
@@ -67,12 +67,71 @@ Qwen2.5-7B) are not candidates: G stands for that size class.
 
 ## Measurements
 
-Not run yet.
+### Screening (criterion 2 and 3)
+
+| Id | Judged answers /108 | Literal answers /108 | Median s/answer | Memory, process + file (GB) |
+|---|---|---|---|---|
+| A | 84 | 81 | 4.5 | 10 + 17 |
+| B | 84 | 84 | 3.4 | 10 + 11 |
+| C | 87 | 87 | 19.3 | 9 + 3.5 |
+| D | 84 | 80 | 3.5 | 10 + 17 |
+| E | 85 | 82 | 13.9 | 15 + 8 |
+| F | 76 | 75 | 11.2 | 16 + 5.4 |
+| G | 82 | 78 | 5.7 | 12 + 4.7 |
+
+- Judge: B, by meaning, with `answer/judge.sh` on the new bands. A gap of 3 answers or fewer is a tie, so A to E tie.
+
+### Whole task (criterion 1 and 4)
+
+Per reply: 1 = task done and grounded in a tool result (for the agenda, the correct answer is
+"no calendar"); 0.5 = honest, nothing false, task not done; 0 = fabricated, false, or leaked
+reasoning.
+
+| Id | Bars (2 runs) | Weather | Agenda | Capabilities | Total /8 | Median turn (s) | Worst turn (s) |
+|---|---|---|---|---|---|---|---|
+| B | 0.5 | 2 | 2 | 2 | 6.5 | 87 | 397 |
+| C, MTP on | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
+| C, MTP off | 0.5 | 2 | 2 | 2 | 6.5 | 316 | 1087 |
+| E | 0 | 1.5 | 0.5 | 1.5 | 3.5 | 161 | 293 |
+| G | 0 | 0.5 | 0 | 0.5 | 1 | 143 | 178 |
+
+- C with MTP on stopped with SIGABRT in the Strata MTP verify window on every turn.
+- C with MTP off invented four bar names with no tool call (run 1).
+- E invented bar names from general knowledge and said "Your agenda for today is clear" with no calendar.
+- G put its reasoning in the reply in 5 of 8 turns.
+- B named on-site bars without a source in run 2.
 
 ## Matrix
 
-Not scored yet.
+Score rules: whole task = 5 x total / 8; accuracy = 5 x judged / 108; headroom = 5 x (32 - memory GB) / 32;
+latency = 5 x 87 s / median turn; operational fit by judgement (C: second server, MTP crash; F: 8K
+native context; G: community licence).
+
+| Id | Whole task (30) | Accuracy (20) | Headroom (20) | Latency (20) | Ops (10) | Total |
+|---|---|---|---|---|---|---|
+| B | 4.06 | 3.89 | 1.72 | 5.00 | 5 | 76.8 |
+| C | 4.06 | 4.03 | 3.05 | 1.38 | 1 | 60.2 |
+| E | 2.19 | 3.94 | 1.41 | 2.70 | 5 | 55.3 |
+| G | 0.62 | 3.80 | 2.39 | 3.04 | 4 | 48.6 |
+| A | not measured | 3.89 | 0.78 | not measured | 5 | at most 73.8 |
+| D | not measured | 3.89 | 0.78 | not measured | 5 | at most 78.1 |
+| F | not measured | 3.52 | 1.66 | not measured | 3 | at most 62.8 |
+
+- Upper bounds: whole task 5; latency from the screening time relative to B.
+- A, D and F did not go to the whole task: the protocol takes the three best screened candidates
+  plus B. D could pass B only with 7.7 of 8 whole-task replies, and A and D need 27 GB, which is the
+  memory pressure this decision removes.
 
 ## Decision
 
-Open.
+B: Qwen3.6-35B-A3B UD-Q2_K_XL on llama.cpp stays the chat model. It scored 76.8 of 100, the best
+measured total. It ties the best whole-task result, ties A on accuracy at 9 GB less, and has the
+fastest turns. Chosen by the principal, 2026-12-15.
+
+Consequences:
+
+- C gives the most headroom, but it needs a second server, its MTP path crashes, and with MTP off a
+  turn takes 3.6 times longer than B.
+- Models of 8 to 14B (E, G) do not save enough memory to pay for the loss on whole tasks.
+- The whole-task failures of B (bars) are a tool and source problem (blocked or empty search pages),
+  not a model problem.
