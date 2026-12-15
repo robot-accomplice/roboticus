@@ -2,7 +2,9 @@
 package api
 
 import (
+	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -397,5 +399,42 @@ func TestDashboard_RuntimeVersionVisibleInHeaderAndFooter(t *testing.T) {
 		if !strings.Contains(content, needle) {
 			t.Errorf("dashboard missing runtime version chrome contract string %q", needle)
 		}
+	}
+}
+
+// The dashboard CSP is `script-src 'self' 'nonce-...'` with no 'unsafe-inline', so the browser
+// silently blocks every inline event-handler attribute. Nine of them shipped and none ran:
+// "Apply to runtime" could never open its confirmation, and the agency phrase check never
+// reported a match. Handlers belong in the delegated listeners.
+func TestDashboard_NoInlineEventHandlers(t *testing.T) {
+	content := dashboardSource(t)
+	attr := regexp.MustCompile(`\son[a-z]+=(?:"|\\')`)
+	if locs := attr.FindAllStringIndex(content, -1); len(locs) > 0 {
+		var found []string
+		for _, l := range locs {
+			line := 1 + strings.Count(content[:l[0]], "\n")
+			found = append(found, fmt.Sprintf("line %d: %s", line, content[l[0]:l[1]]))
+		}
+		t.Fatalf("inline event handlers are blocked by the dashboard CSP; use a delegated listener:\n%s",
+			strings.Join(found, "\n"))
+	}
+}
+
+// A snapshot arrives in the background, while the operator may be reading or typing. navigate()
+// swaps the page for a loading skeleton and rebuilds it, which dropped scroll position, open
+// <details> and the text being typed. Snapshot handlers repaint with App.refresh, which keeps
+// all three and waits while a field it cannot restore has focus.
+func TestDashboard_SnapshotHandlersRefreshNotNavigate(t *testing.T) {
+	content := dashboardSource(t)
+	start := strings.Index(content, "'agent.status.snapshot': function")
+	end := strings.Index(content, "'workspace.changed': function")
+	if start < 0 || end <= start {
+		t.Fatal("snapshot handler block not found; update the anchors")
+	}
+	if strings.Contains(content[start:end], "App.navigate(") {
+		t.Fatal("a snapshot handler calls App.navigate; use App.refresh for background repaints")
+	}
+	if !strings.Contains(content, "App.refresh('overview');\n    if ((App._metricsTab") {
+		t.Fatal("the stats snapshot must repaint Overview; it only cached the data and left Overview at zero")
 	}
 }
