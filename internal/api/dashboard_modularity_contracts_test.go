@@ -438,3 +438,39 @@ func TestDashboard_SnapshotHandlersRefreshNotNavigate(t *testing.T) {
 		t.Fatal("the stats snapshot must repaint Overview; it only cached the data and left Overview at zero")
 	}
 }
+
+// A tag with the same attribute twice keeps the first and drops the second. The p95 latency
+// cell carried two style attributes, so its error colour above 2800 ms never showed.
+func TestDashboard_NoDuplicateAttributes(t *testing.T) {
+	content := dashboardSource(t)
+	tag := regexp.MustCompile(`<[a-zA-Z][a-zA-Z0-9-]*\s[^<>]*`)
+	attr := regexp.MustCompile(`\s(style|class|id)="`)
+	for _, loc := range tag.FindAllStringIndex(content, -1) {
+		seen := map[string]bool{}
+		for _, m := range attr.FindAllStringSubmatch(content[loc[0]:loc[1]], -1) {
+			if seen[m[1]] {
+				line := 1 + strings.Count(content[:loc[0]], "\n")
+				t.Errorf("line %d: tag repeats %s=; the browser ignores the second", line, m[1])
+			}
+			seen[m[1]] = true
+		}
+	}
+}
+
+// Send must be disabled while there is nothing to send. An enabled Send on an empty box did
+// nothing when clicked, which reads as a broken button; unlocking after a reply re-enabled it
+// unconditionally.
+func TestDashboard_SendDisabledWhenEmpty(t *testing.T) {
+	content := dashboardSource(t)
+	for _, needle := range []string{
+		"function syncSendEnabled()",
+		"App._saveActiveSessionDraft(e.target.value || '');\n    syncSendEnabled();",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard missing %q", needle)
+		}
+	}
+	if strings.Contains(content, "sendBtn.disabled = false") {
+		t.Error("Send is re-enabled without checking for content; use syncSendEnabled()")
+	}
+}

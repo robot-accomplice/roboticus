@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"kopos/internal/core"
@@ -28,6 +29,11 @@ func TestReadSkillsCatalogReportsPluginCatalogFetchFailureSeparatelyFromFallback
 	}
 	if status["error"] == "" {
 		t.Fatalf("plugin catalog status missing fetch error: %#v", status)
+	}
+	// The message reports the fetch only. The dashboard adds the fallback sentence from
+	// fallback_used; when both said it, the notice read the same fact twice.
+	if msg, _ := status["message"].(string); strings.Contains(strings.ToLower(msg), "fallback") {
+		t.Fatalf("message %q repeats the fallback; fallback_used carries it", msg)
 	}
 	plugins, ok := payload["plugins"].([]map[string]any)
 	if !ok || len(plugins) == 0 {

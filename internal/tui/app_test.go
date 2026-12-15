@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -59,28 +60,25 @@ func TestConnectionStatusValues(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// visibleMessages
+// scrollWindow
 // ---------------------------------------------------------------------------
 
-func TestVisibleMessages(t *testing.T) {
-	tests := []struct {
-		height int
-		want   int
-	}{
-		{0, 3},   // clamp to minimum 3
-		{5, 3},   // 5-8 = -3, clamp to 3
-		{8, 3},   // 8-8 = 0, clamp to 3
-		{10, 3},  // 10-8 = 2, clamp to 3
-		{11, 3},  // 11-8 = 3, exactly 3
-		{12, 4},  // 12-8 = 4
-		{20, 12}, // 20-8 = 12
-		{50, 42}, // 50-8 = 42
+// The chat panel must show the newest lines and let the operator scroll back. View used to
+// render every line and ignore the scroll offset: a long chat overflowed the panel and up/down
+// changed nothing on screen.
+func TestScrollWindow_ShowsNewestAndScrollsBack(t *testing.T) {
+	var blocks []string
+	for i := 1; i <= 10; i++ {
+		blocks = append(blocks, fmt.Sprintf("line %d", i))
 	}
-	for _, tt := range tests {
-		got := visibleMessages(tt.height)
-		if got != tt.want {
-			t.Errorf("visibleMessages(%d) = %d, want %d", tt.height, got, tt.want)
-		}
+	if got := scrollWindow(blocks, 20, 3, 0); got != "line 8\nline 9\nline 10" {
+		t.Fatalf("at the bottom got %q", got)
+	}
+	if got := scrollWindow(blocks, 20, 3, 2); got != "line 6\nline 7\nline 8" {
+		t.Fatalf("2 lines back got %q", got)
+	}
+	if got := scrollWindow(blocks, 20, 3, 99); got != "line 1\nline 2\nline 3" {
+		t.Fatalf("past the top got %q, want the oldest lines", got)
 	}
 }
 

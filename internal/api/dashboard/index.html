@@ -140,7 +140,12 @@
   }
   function tickChatDlElapsed() {
     var cd = (App._localRuntimeSnapshot || {}).chat_download;
-    if (!cd || cd.status !== 'downloading' || !cd.started_at) return;
+    if (!cd || cd.status !== 'downloading' || !cd.started_at) {
+      // Nothing in flight: stop ticking. The next local_runtime snapshot starts it again.
+      clearInterval(App._chatDlTimer);
+      App._chatDlTimer = null;
+      return;
+    }
     var el = document.getElementById('chat-dl-elapsed');
     if (el) el.textContent = fmtDlElapsed(cd.started_at);
   }
@@ -462,10 +467,19 @@
       toast((err && err.message) || 'Response audio playback failed', 'error');
     }
   }
+  // syncSendEnabled disables Send when there is nothing to send. An enabled Send with an empty
+  // box did nothing when clicked, which reads as a broken button.
+  function syncSendEnabled() {
+    var btn = document.getElementById('btn-send-msg');
+    var input = document.getElementById('session-msg-input');
+    if (!btn || !input || !window.App || App._sendingMessage) return;
+    btn.disabled = !input.value.trim() && !(App._pendingSessionMedia || []).length;
+  }
   function refreshSessionMediaChips() {
     var host = document.getElementById('session-media-chips');
     if (!host || !window.App) return;
     var media = App._pendingSessionMedia || [];
+    syncSendEnabled();
     if (!media.length) { host.innerHTML = ''; return; }
     host.innerHTML = media.map(function(item, idx) {
       return '<span class="badge muted" style="font-size:0.625rem;margin-right:0.25rem">' + esc(item.type || 'media') + ': ' + esc(item.filename || 'attachment') + ' <button class="linklike" data-session-media-remove="' + idx + '" style="margin-left:0.25rem">x</button></span>';
@@ -3564,7 +3578,10 @@
             var turns = detail.turns || [];
             var feedbackByTurn = {};
             (detail.feedback || []).forEach(function(fb) { feedbackByTurn[fb.turn_id] = fb; });
-            var asstCount = 0;
+            // The server pairs each reply with its turn (m.turn_id); pairing by position put a
+            // rating on the wrong turn whenever a turn produced no reply.
+            var turnsById = {};
+            turns.forEach(function(t) { turnsById[t.id] = t; });
             var msgs = self._sessionMessages.map(function(m, idx) {
               var side = m.role === 'user' ? 'user' : 'assistant';
               var roleLabel = side === 'assistant'
@@ -3573,8 +3590,7 @@
               var expandBtn = side === 'assistant' ? '<button class="ctx-expand-btn" data-msg-idx="' + idx + '" data-session-id="' + esc(self._activeSession.id) + '" title="Toggle inline context details">&gt; Context</button>' : '';
               var gradeHtml = '';
               if (side === 'assistant') {
-                var turnForMsg = turns[asstCount] || null;
-                asstCount++;
+                var turnForMsg = (m.turn_id && turnsById[m.turn_id]) || null;
                 if (turnForMsg) {
                   var existingFb = feedbackByTurn[turnForMsg.id];
                   var existingGrade = existingFb ? existingFb.grade : 0;
@@ -3620,7 +3636,7 @@
             var draftText = self._restoreActiveSessionDraft ? self._restoreActiveSessionDraft() : '';
             var inputArea = isReadOnly
               ? '<div style="padding:0.75rem 1rem;background:rgba(245,158,11,0.08);border-top:1px solid var(--border-ghost);font-size:0.8125rem;color:var(--muted);text-align:center"><span style="color:var(--outline)">\u25cb</span> Read-only (' + readOnlyReason + ')</div>'
-              : '<div class="session-media-chips" id="session-media-chips"></div><div class="session-chat-input"><input id="session-media-file" type="file" accept="image/*,audio/*,video/*,.pdf,.txt,.md" style="display:none" multiple><button class="btn secondary" id="btn-session-attach" title="Attach media or file">Attach</button><button class="btn secondary" id="btn-session-camera" title="Capture a consented camera frame">Camera</button><button class="btn secondary" id="btn-session-mic" title="Record a voice message">Mic</button><textarea id="session-msg-input" placeholder="Type a message\u2026" rows="1" autocomplete="off">' + esc(draftText) + '</textarea><button class="btn" id="btn-send-msg">' + uiBtnLabel('send', 'Send') + '</button></div>';
+              : '<div class="session-media-chips" id="session-media-chips"></div><div class="session-chat-input"><input id="session-media-file" type="file" accept="image/*,audio/*,video/*,.pdf,.txt,.md" style="display:none" multiple><button class="btn secondary" id="btn-session-attach" title="Attach media or file">Attach</button><button class="btn secondary" id="btn-session-camera" title="Capture a consented camera frame">Camera</button><button class="btn secondary" id="btn-session-mic" title="Record a voice message">Mic</button><textarea id="session-msg-input" placeholder="Type a message\u2026" rows="1" autocomplete="off">' + esc(draftText) + '</textarea><button class="btn" id="btn-send-msg"' + (String(draftText || '').trim() || (self._pendingSessionMedia || []).length ? '' : ' disabled') + '>' + uiBtnLabel('send', 'Send') + '</button></div>';
             return '<div class="session-chat-wrap"><div class="session-chat-header"><button class="btn secondary" style="font-size:0.75rem;padding:0.3rem 0.75rem" id="btn-back-sessions">' + uiBtnLabel('back', 'Back') + '</button><span style="font-weight:600">' + esc(chatAgentLabel) + '</span><span class="session-nick" title="' + esc(self._activeSession.id) + '" style="color:var(--muted);font-size:0.75rem">' + esc(chatLabel) + '</span>' + copyIdBtn(self._activeSession.id) + (isReadOnly ? ' ' + statusBadgeHTML('warning', 'AUTO') : '') + '</div><div class="message-thread">' + msgs + '</div>' + inputArea + '</div>';
           });
         }
@@ -4046,7 +4062,9 @@
 
         // ── Plugins section ──
         // Merge catalog plugins with locally installed plugins
-        var pluginItems = catalogData.plugins || [];
+        // A copy: installed plugins are appended below, and catalogData is the cached snapshot
+        // that every later render reads.
+        var pluginItems = (catalogData.plugins || []).slice();
         var pluginCatalogNotice = '';
         if (pluginCatalogStatus && pluginCatalogStatus.message) {
           var pluginNoticeColor = pluginCatalogStatus.state === 'unavailable' ? 'var(--warning)' : 'var(--muted)';
@@ -5571,7 +5589,7 @@
             + '<td><span style="display:inline-flex;align-items:center;gap:7px"><span class="status-dot ' + (loc === 'local' ? 'success' : 'neutral') + '" style="background:' + (loc === 'local' ? 'var(--tertiary)' : 'var(--accent)') + '"></span><span class="dt-mono">' + esc(m.model) + '</span></span></td>'
             + '<td><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;min-width:50px;height:6px;border-radius:3px;background:var(--surface-4);overflow:hidden"><span style="display:block;height:6px;border-radius:3px;width:' + shareW + '%;background:var(--accent)"></span></span><span class="dt-mono" style="color:var(--muted);width:34px;text-align:right">' + sharePct + '%</span></span></td>'
             + '<td style="text-align:right" class="dt-mono">' + (m.lats.length ? fmtMs(mp50) : '—') + '</td>'
-            + '<td style="text-align:right" class="dt-mono" style="color:' + (mp95 > 2800 ? 'var(--error)' : 'var(--muted)') + '">' + (m.lats.length ? fmtMs(mp95) : '—') + '</td>'
+            + '<td class="dt-mono" style="text-align:right;color:' + (mp95 > 2800 ? 'var(--error)' : 'var(--muted)') + '">' + (m.lats.length ? fmtMs(mp95) : '—') + '</td>'
             + '<td style="text-align:right" class="dt-mono">$' + m.cost.toFixed(3) + '</td>'
             + '</tr>';
         }).join('');
@@ -6706,10 +6724,10 @@
         return '<div class="routing-slider-row"><label for="routing-slider-' + id + '"><span>' + label + '</span><span id="routing-slider-' + id + '-val">' + val + '</span></label><input id="routing-slider-' + id + '" data-routing-slider="' + id + '" type="range" min="0" max="1" step="0.01" value="' + val + '"></div>';
       }
       var metaCard = '<div class="card" style="margin-top:1.25rem;padding-bottom:0.75rem"><div class="card-title">Metascore weights · 6-axis profile</div>'
-        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">Adjust the six metascore dimensions to control model routing. Migrated from Prompt Performance → Tuning. Weights normalize to sum to 1.0.</div>'
+        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">Adjust the six metascore dimensions to control model routing. Migrated from Prompt Performance → Tuning. Saving scales the weights so they sum to 1.0.</div>'
         + '<div class="routing-profile-grid"><div id="routing-profile-spider-host">' + renderRoutingSpiderSvg(rpd) + '</div><div>'
         + rpSlider('efficacy', 'Efficacy') + rpSlider('cost', 'Cost') + rpSlider('availability', 'Availability') + rpSlider('locality', 'Locality') + rpSlider('confidence', 'Confidence') + rpSlider('speed', 'Speed')
-        + '<div style="font-size:0.72rem;color:var(--muted);margin-top:0.35rem">Total: <span id="routing-slider-total">' + routingProfileTotal(rpd).toFixed(2) + '</span> / 1.00</div>'
+        + '<div style="font-size:0.72rem;color:var(--muted);margin-top:0.35rem">Sum: <span id="routing-slider-total">' + routingProfileTotal(rpd).toFixed(2) + '</span> (saving scales it to 1.00)</div>'
         + '<div class="routing-profile-actions"><button class="btn" id="routing-profile-apply" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Apply profile</button><button class="btn secondary" id="routing-profile-reset" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Reset</button></div>'
         + '</div></div></div>';
       var knownOpts = (self._cachedModels || []).map(function(p) { return '<option value="' + esc(p.name || '') + '">'; }).join('');
@@ -7639,7 +7657,7 @@
           + (d.sidecar ? kv('supervisor', d.sidecar.chat || '—') : '')
           + (host.enabled ? '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn secondary" id="chat-host-disable" style="font-size:0.58rem;text-transform:uppercase;letter-spacing:0.05em">Disable</button></div>' : '')
           + '</div>';
-        var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Embedder</span><span class="badge ' + (engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
+        var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Embedder</span><span class="badge ' + (engine === 'bundled-llama.cpp' || engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
           + kv('engine', engine)
           + (d.sidecar ? kv('supervisor', d.sidecar.embedder || '—') : '')
           + '</div>';
@@ -7722,7 +7740,7 @@
       if (!self._configSnapshot) self._wsSubscribe(['config']);
       return Promise.all([
         Promise.resolve((self._walletSnapshot && self._walletSnapshot.balance) || { balance: '0', currency: 'ETH', tokens: [], network: 'Unknown' }),
-        Promise.resolve((self._walletSnapshot && self._walletSnapshot.address) || { address: '', chain_id: 1, network: 'Unknown' }),
+        Promise.resolve((self._walletSnapshot && self._walletSnapshot.address) || { address: '', chain_id: null, network: 'Unknown' }),
         Promise.resolve((App._wsStatsCache && App._wsStatsCache.transactions) || { transactions: [] }),
         Promise.resolve((self._servicesSnapshot && self._servicesSnapshot.swaps) || { swap_tasks: [] }),
         Promise.resolve((self._servicesSnapshot && self._servicesSnapshot.tax_payouts) || { tax_tasks: [] })
@@ -7731,7 +7749,9 @@
         var hasAddress = (addr.address != null && String(addr.address).trim() !== '');
         var addrStr = hasAddress ? addr.address : (addr.note || '');
         var network = bal.network || addr.network || 'Unknown';
-        var chainId = addr.chain_id || bal.chain_id || 1;
+        // Unknown is shown as unknown: the old fallback of 1 labelled every wallet without a
+        // reported chain as Ethereum mainnet, while the default chain is Base (8453).
+        var chainId = addr.chain_id || bal.chain_id || (_cachedConfig && _cachedConfig.wallet && _cachedConfig.wallet.chain_id) || null;
         var tokens = bal.tokens || [];
 
         txs = txs.filter(function(t) { return t.amount && t.amount !== 0; });
@@ -7762,7 +7782,7 @@
         var addrBody = hasAddress
           ? '<div class="card-mono" style="word-break:break-all" id="wallet-addr">' + esc(addrStr) + '</div><div style="display:flex;gap:0.5rem;margin-top:8px"><button class="btn secondary" id="copy-address" style="font-size:0.75rem;padding:0.3rem 0.75rem">Copy</button></div>'
           : emptyState('No wallet configured');
-        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + chainId + '</div>' + addrBody + '<p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Chain, RPC, and USDC settings are editable below (restart required to apply). The address is derived from the imported wallet key.</p></div>';
+        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + (chainId ? esc(String(chainId)) : 'unknown') + '</div>' + addrBody + '<p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Chain, RPC, and USDC settings are editable below (restart required to apply). The address is derived from the imported wallet key.</p></div>';
 
         // Token balances card
         var tokenRows = '';
@@ -11076,7 +11096,8 @@
         var tb = document.getElementById('thinking-bubble');
         if (tb) tb.remove();
         if (input) { input.disabled = false; input.focus(); }
-        if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send'; }
+        if (sendBtn) { sendBtn.textContent = 'Send'; }
+        syncSendEnabled();
       }
       (async function sendDashboardMessage() {
         var asstBubble = null;
@@ -13343,6 +13364,7 @@
     }
     if (!e.target || e.target.id !== 'session-msg-input') return;
     App._saveActiveSessionDraft(e.target.value || '');
+    syncSendEnabled();
   });
 
   if (content) content.addEventListener('input', function(e) {
