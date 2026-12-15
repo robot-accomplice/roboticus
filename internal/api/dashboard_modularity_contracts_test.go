@@ -520,3 +520,86 @@ func TestDashboard_SaveBarFollowsEdits(t *testing.T) {
 		t.Errorf("save bar markup appears %d times; want one shared renderer", n)
 	}
 }
+
+// Overview charts show only recorded history. The cards repeated one current value across
+// 24 buckets and reported 24h lows, highs and peaks from that invented line.
+func TestDashboard_OverviewChartsOnlyRecordedHistory(t *testing.T) {
+	content := dashboardSource(t)
+	if strings.Contains(content, "repeatedSeries") {
+		t.Error("dashboard still builds a series by repeating one value")
+	}
+	if !strings.Contains(content, "if (!series || series.length < 2) return '<div class=\"cc-spark-empty\">No history recorded</div>';") {
+		t.Error("renderSparkCanvas must draw no chart without a recorded series")
+	}
+	for _, invented := range []string{"24h Low", "24h High", "% avg over 24h"} {
+		if strings.Contains(content, invented) {
+			t.Errorf("dashboard still reports %q, which no recorded series backs", invented)
+		}
+	}
+}
+
+// A Session hit in the command palette opens the session. It opened the Metrics traces tab.
+func TestDashboard_PaletteSessionOpensSession(t *testing.T) {
+	content := dashboardSource(t)
+	i := strings.Index(content, "type: 'Session'")
+	if i < 0 {
+		t.Fatal("palette has no Session entries")
+	}
+	end := strings.Index(content[i:], "} }); });")
+	entry := content[i : i+end]
+	if strings.Contains(entry, "'metrics'") || !strings.Contains(entry, "cmdkGo('sessions')") {
+		t.Errorf("palette Session entry must open the Sessions page; got %q", entry)
+	}
+}
+
+// Settings shows one view control and one info banner. The page had Form/Access Control
+// tabs beside a Form/TOML pill (two "Form" buttons) and a helper banner that repeated
+// the info strip.
+func TestDashboard_SettingsHasOneViewControl(t *testing.T) {
+	content := dashboardSource(t)
+	if n := strings.Count(content, `data-settings-mode="form"`); n != 1 {
+		t.Errorf("found %d Form view controls on Settings; want 1", n)
+	}
+	if strings.Contains(content, "'settings-helper'") {
+		t.Error("Settings still has the generic helper banner beside its info strip")
+	}
+}
+
+// Every configured channel with an enabled flag gets the header badge and toggle. Slack
+// and Calendar have no CHANNEL_META entry and showed only a title.
+func TestDashboard_UnlistedChannelsGetEnabledHeader(t *testing.T) {
+	content := dashboardSource(t)
+	i := strings.Index(content, "Render any remaining non-channel keys in the channels section")
+	if i < 0 {
+		t.Fatal("channel fallback renderer not found")
+	}
+	fallback := content[i : i+2500]
+	if !strings.Contains(fallback, `data-settings-path="' + esc(path) + '.enabled"`) {
+		t.Error("channel fallback renderer has no enabled toggle")
+	}
+}
+
+// One agent label per session in the table and the header. The table printed the raw
+// agent id while the header printed the display name.
+func TestDashboard_SessionAgentLabelShared(t *testing.T) {
+	content := dashboardSource(t)
+	if !strings.Contains(content, `esc(sessionAgentLabel(s.agent_id, ''))`) {
+		t.Error("Sessions table agent cell must use sessionAgentLabel")
+	}
+	if strings.Contains(content, "agent_name: AGENT_DISPLAY_NAME") {
+		t.Error("session openers must not copy the root display name onto every session")
+	}
+}
+
+// Palette jumps change the URL hash, so a reload stays on the page the palette opened.
+func TestDashboard_PaletteJumpsUseHash(t *testing.T) {
+	content := dashboardSource(t)
+	i := strings.Index(content, "function cmdkBuild(q)")
+	j := strings.Index(content, "function cmdkRender()")
+	if i < 0 || j < i {
+		t.Fatal("palette builder not found")
+	}
+	if strings.Contains(content[i:j], "App.navigate(") {
+		t.Error("palette entries call App.navigate directly and leave the old page in the URL")
+	}
+}

@@ -73,7 +73,7 @@ func CanvasSystems() []map[string]any {
 		{"id": "web", "name": "Web / APIs", "kind": "Tool", "x": 0.50, "y": 0.12},
 		{"id": "files", "name": "File System", "kind": "Tool", "x": 0.50, "y": 0.88},
 		{"id": "tools_plugins", "name": "Tools / Plugins", "kind": "Plugin", "x": 0.965, "y": 0.50},
-		{"id": "shelter", "name": "Idle Agents", "kind": "Shelter", "x": 0.035, "y": 0.50},
+		{"id": "shelter", "name": "Idle Subagents", "kind": "Shelter", "x": 0.035, "y": 0.50},
 	}
 }
 

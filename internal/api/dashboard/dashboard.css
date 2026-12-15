@@ -218,6 +218,7 @@
     }
     .overview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; align-items: stretch; }
     .overview-grid > div > .composite-card { height: 100%; display: flex; flex-direction: column; }
+    .cc-spark-empty { height: 64px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: var(--muted); border: 1px dashed var(--border-ghost); border-radius: var(--radius); margin: 0.5rem 0; }
     .overview-grid > div > .composite-card .cc-header { flex: 0 0 auto; }
     .overview-grid > div > .composite-card .cc-chart-wrap { flex: 0 0 auto; }
     .overview-grid > div > .composite-card .cc-footer { flex: 0 0 auto; margin-top: auto; }

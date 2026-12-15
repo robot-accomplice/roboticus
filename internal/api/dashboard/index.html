@@ -2127,13 +2127,20 @@
       if (App._pendingRefresh && !userIsEditingContent()) App.refresh(App._pendingRefresh);
     }, 0);
   });
+  // One label per agent, used by the Sessions table and the session header: the root
+  // agent shows its display name, a subagent its id. The table printed the root agent's
+  // raw id while the header printed its display name, and the header printed the root
+  // display name for a subagent's session too.
+  function sessionAgentLabel(agentId, fallback) {
+    var id = String(agentId || '').trim();
+    var lower = id.toLowerCase();
+    var st = (typeof App !== 'undefined' && App._agentStatus) || {};
+    var root = String(st.agent_id || st.id || '').toLowerCase();
+    if (!id || lower === 'default' || (root && lower === root)) return AGENT_DISPLAY_NAME || id || fallback || 'assistant';
+    return id;
+  }
   function sessionAssistantLabel(session, fallback) {
-    var fallbackLabel = fallback || 'assistant';
-    if (!session) return AGENT_DISPLAY_NAME || fallbackLabel;
-    var candidate = (session.agent_name || session.agent_id || '').toString().trim();
-    if (candidate && candidate.toLowerCase() !== 'default') return candidate;
-    if (AGENT_DISPLAY_NAME) return AGENT_DISPLAY_NAME;
-    return fallbackLabel;
+    return sessionAgentLabel(session && session.agent_id, fallback);
   }
   function sanitizeMarkdownUrl(url) {
     var raw = String(url || '').trim();
@@ -2566,9 +2573,6 @@
     applySidebarIdentity(App._agentStatus || {}, {});
   }
 
-  function repeatedSeries(count, value) {
-    var pts = []; for (var i = 0; i < count; i++) pts.push(value); return pts;
-  }
 
   var PROVIDER_COLORS = { anthropic: '#f59e0b', openai: '#22c55e', google: '#06b6d4', moonshot: '#eab308', openrouter: '#ec4899', ollama: '#8b5cf6', 'ollama-gpu': '#7c3aed', mistral: '#f97316', deepseek: '#14b8a6', venice: '#0ea5e9', groq: '#ef4444', xai: '#64748b', together: '#84cc16', 'docker-model-runner': '#6366f1', 'llama-cpp': '#d946ef', 'bundled-llama.cpp': '#a855f7', 'bundled-embedder': '#c084fc' };
   var PROVIDERS = ['anthropic', 'openai', 'google'];
@@ -2591,6 +2595,8 @@
   }
   function renderSparkCanvas(series, opts) {
     opts = opts || {};
+    // No recorded series, no chart: a flat line drawn from one value reads as 24h of history.
+    if (!series || series.length < 2) return '<div class="cc-spark-empty">No history recorded</div>';
     var id = 'spark-' + (++sparklineId);
     var color = opts.color || '#c180ff';
     var fillFrom = opts.fillFrom != null ? opts.fillFrom : 0.25;
@@ -3266,8 +3272,8 @@
               integrations: { id: 'integrations-helper', text: 'Monitor channel health, message counts, and manage dead letters.' },
               metrics: { id: 'metrics-helper', text: 'Track costs, throughput, and provider capacity.' },
               wallet: { id: 'wallet-helper', text: 'Inspect treasury balances and token positions.' },
-              workspace: { id: 'workspace-helper', text: 'See live runtime activity across systems.' },
-              settings: { id: 'settings-helper', text: 'Edit runtime configuration safely.' }
+              workspace: { id: 'workspace-helper', text: 'See live runtime activity across systems.' }
+              // No settings entry: the Settings page has its own info strip with the same text.
             };
             var helperDef = helperDefs[page];
             if (page === 'sessions' && self._sessionsTab === 'context') {
@@ -3379,34 +3385,27 @@
         var agentLoadVal = agents.length > 0
           ? agents.reduce(function(sum, a) { return sum + agentActivityScore(a); }, 0) / agents.length
           : 0;
-        var cronSuccessVal = cronErrors > 0 ? 0.9 : (jobCount > 0 ? 1.0 : 0);
         var s = (timeseries && timeseries.series) || {};
-        var buckets = (timeseries && timeseries.labels && timeseries.labels.length) ? timeseries.labels.length : 24;
+        // Only series the server recorded are charted. Cache rate, wallet balance and error
+        // rate have no recorded history, and the others may be missing; the cards used to
+        // repeat one current value across 24 buckets and report 24h lows, highs and peaks
+        // computed from that invented line.
+        var nums = function(k) { return (s[k] || []).map(Number); };
         var TS = {
-          costPerHour: (s.cost_per_hour || []).map(Number),
-          tokensPerHour: (s.tokens_per_hour || []).map(Number),
-          cacheHitRate: repeatedSeries(buckets, hitRate || 0),
-          walletBalance: repeatedSeries(buckets, balance || 0),
-          requestLatency: (s.latency_p50_ms || []).map(Number),
-          sessionsPerHour: (s.sessions_per_hour || []).map(Number),
-          memoryEntries: repeatedSeries(buckets, 0),
-          cronSuccess: (s.cron_success_rate || []).map(Number),
-          breakerFailures: repeatedSeries(buckets, 0),
-          agentLoad: repeatedSeries(buckets, agentLoadVal),
+          costPerHour: nums('cost_per_hour'),
+          tokensPerHour: nums('tokens_per_hour'),
+          requestLatency: nums('latency_p50_ms'),
+          sessionsPerHour: nums('sessions_per_hour'),
+          cronSuccess: nums('cron_success_rate'),
         };
-        if (TS.costPerHour.length === 0) TS.costPerHour = repeatedSeries(buckets, costPerHr);
-        if (TS.tokensPerHour.length === 0) TS.tokensPerHour = repeatedSeries(buckets, tokPerHr);
-        if (TS.requestLatency.length === 0) TS.requestLatency = repeatedSeries(buckets, 0);
-        if (TS.sessionsPerHour.length === 0) TS.sessionsPerHour = repeatedSeries(buckets, sessionCount);
-        if (TS.cronSuccess.length === 0) TS.cronSuccess = repeatedSeries(buckets, cronSuccessVal);
-        // Error Rate reflects real inference activity (errors / requests), not cron
-        // success. With no requests it is unknown — rendered "—", never a computed
-        // 100% that implies a healthy idle system is failing (remediation A5).
+        var hasTS = function(k) { return TS[k].length > 0; };
+        // Error Rate reflects real inference activity (errors / requests) over the 24h cost
+        // window. With no requests it is unknown — rendered "—", never a computed 100% that
+        // implies a healthy idle system is failing (remediation A5).
         var totalRequests = costs.length;
         var totalInferenceErrors = costs.filter(function(c) { return c.error; }).length;
         var hasErrReq = totalRequests > 0;
         var errRateVal = hasErrReq ? totalInferenceErrors / totalRequests : 0;
-        TS.errorRate = repeatedSeries(buckets, errRateVal);
         pushFleetSnapshot(agents, agentActivity);
         TS.agentLoadByAgent = {};
         var agentCount = agents.length;
@@ -3420,23 +3419,25 @@
         });
         TS.agentLoadLabels = _fleetHistory.labels.slice();
 
-        var costLast = seriesLast(TS.costPerHour), costPrev = seriesPrev(TS.costPerHour);
-        var tokLast = seriesLast(TS.tokensPerHour), tokPrev = seriesPrev(TS.tokensPerHour);
-        var hitLast = seriesLast(TS.cacheHitRate), hitPrev = seriesPrev(TS.cacheHitRate);
-        var balLast = seriesLast(TS.walletBalance), balPrev = seriesPrev(TS.walletBalance);
-        var latLast = seriesLast(TS.requestLatency), latPrev = seriesPrev(TS.requestLatency);
-        var memLast = seriesLast(TS.memoryEntries);
+        var costLast = hasTS('costPerHour') ? seriesLast(TS.costPerHour) : costPerHr;
+        var tokLast = hasTS('tokensPerHour') ? seriesLast(TS.tokensPerHour) : tokPerHr;
+        var hitLast = hitRate || 0;
+        var balLast = balance || 0;
+        var latLast = hasTS('requestLatency') ? seriesLast(TS.requestLatency) : null;
+        var trendHtml = function(k, invert) {
+          if (!hasTS(k) || TS[k].length < 2) return '';
+          return invert ? deltaHtml(seriesPrev(TS[k]), seriesLast(TS[k])) : deltaHtml(seriesLast(TS[k]), seriesPrev(TS[k]));
+        };
+        var statOrDash = function(k, fn) { return hasTS(k) ? fn(TS[k]) : '—'; };
 
-        var cardCost = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Inference Cost (24h)</div><div class="cc-value">' + formatMoney(totalCost, true) + '</div><div class="cc-sub">' + formatMoney(costLast, false) + '/hr current</div></div><div class="cc-right">' + deltaHtml(costLast, costPrev) + '</div></div>' + renderSparkCanvas(TS.costPerHour, { color: TOK.accent }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatMoney(seriesAvg(TS.costPerHour), false) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + formatMoney(seriesMax(TS.costPerHour), false) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Requests</div><div class="cc-stat-value">' + formatCount(costs.length) + '</div></div></div></div>';
-        var cardTokens = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Token Throughput</div><div class="cc-value">' + formatCount(tokLast) + '</div><div class="cc-sub">tokens/hr current</div></div><div class="cc-right">' + deltaHtml(tokLast, tokPrev) + '</div></div>' + renderSparkCanvas(TS.tokensPerHour, { color: TOK.tertiary }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatCount(seriesAvg(TS.tokensPerHour)) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + formatCount(seriesMax(TS.tokensPerHour)) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Total (24h)</div><div class="cc-stat-value">' + formatCount(totalTokens) + '</div></div></div></div>';
+        var cardCost = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Inference Cost (24h)</div><div class="cc-value">' + formatMoney(totalCost, true) + '</div><div class="cc-sub">' + formatMoney(costLast, false) + (hasTS('costPerHour') ? '/hr current' : '/hr, 24h average') + '</div></div><div class="cc-right">' + trendHtml('costPerHour') + '</div></div>' + renderSparkCanvas(TS.costPerHour, { color: TOK.accent }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatMoney(hasTS('costPerHour') ? seriesAvg(TS.costPerHour) : costPerHr, false) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + statOrDash('costPerHour', function(v) { return formatMoney(seriesMax(v), false); }) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Requests</div><div class="cc-stat-value">' + formatCount(costs.length) + '</div></div></div></div>';
+        var cardTokens = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Token Throughput</div><div class="cc-value">' + formatCount(tokLast) + '</div><div class="cc-sub">' + (hasTS('tokensPerHour') ? 'tokens/hr current' : 'tokens/hr, 24h average') + '</div></div><div class="cc-right">' + trendHtml('tokensPerHour') + '</div></div>' + renderSparkCanvas(TS.tokensPerHour, { color: TOK.tertiary }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatCount(hasTS('tokensPerHour') ? seriesAvg(TS.tokensPerHour) : tokPerHr) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + statOrDash('tokensPerHour', function(v) { return formatCount(seriesMax(v)); }) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Total (24h)</div><div class="cc-stat-value">' + formatCount(totalTokens) + '</div></div></div></div>';
         var hasCacheData = cache.hit_rate != null && hasErrReq;
         var hitValDisp = hasCacheData ? (hitLast * 100).toFixed(1) + '%' : '—';
-        var hitAvgDisp = hasCacheData ? (seriesAvg(TS.cacheHitRate) * 100).toFixed(1) + '% avg over 24h' : 'no cache activity';
-        var hitFloorDisp = hasCacheData ? (Math.min.apply(null, TS.cacheHitRate) * 100).toFixed(1) + '%' : '—';
-        var hitCeilDisp = hasCacheData ? (seriesMax(TS.cacheHitRate) * 100).toFixed(1) + '%' : '—';
-        var cardCache = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Cache Hit Rate</div><div class="cc-value">' + hitValDisp + '</div><div class="cc-sub">' + hitAvgDisp + '</div></div><div class="cc-right">' + deltaHtml(hitLast, hitPrev) + '</div></div>' + renderSparkCanvas(TS.cacheHitRate, { color: TOK.success }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Floor</div><div class="cc-stat-value">' + hitFloorDisp + '</div></div><div class="cc-stat"><div class="cc-stat-label">Ceiling</div><div class="cc-stat-value">' + hitCeilDisp + '</div></div></div></div>';
-        var cardWallet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Wallet Balance</div><div class="cc-value">' + balLast.toFixed(3) + ' ' + esc(wallet.currency || 'USDC') + '</div><div class="cc-sub">managed wallet</div></div><div class="cc-right">' + deltaHtml(balLast, balPrev) + '</div></div>' + renderSparkCanvas(TS.walletBalance, { color: TOK.warning }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">24h Low</div><div class="cc-stat-value">' + Math.min.apply(null, TS.walletBalance).toFixed(3) + '</div></div><div class="cc-stat"><div class="cc-stat-label">24h High</div><div class="cc-stat-value">' + seriesMax(TS.walletBalance).toFixed(3) + '</div></div></div></div>';
-        var cardLatency = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Request Latency</div><div class="cc-value">' + Math.round(latLast) + 'ms</div><div class="cc-sub">p50 current</div></div><div class="cc-right">' + deltaHtml(latPrev, latLast) + '</div></div>' + renderSparkCanvas(TS.requestLatency, { color: TOK.tertiary }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg</div><div class="cc-stat-value">' + Math.round(seriesAvg(TS.requestLatency)) + 'ms</div></div><div class="cc-stat"><div class="cc-stat-label">p99</div><div class="cc-stat-value">' + Math.round(seriesMax(TS.requestLatency)) + 'ms</div></div></div></div>';
+        var hitAvgDisp = hasCacheData ? 'current rate' : 'no cache activity';
+        var cardCache = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Cache Hit Rate</div><div class="cc-value">' + hitValDisp + '</div><div class="cc-sub">' + hitAvgDisp + '</div></div><div class="cc-right"></div></div>' + renderSparkCanvas(null) + '</div>';
+        var cardWallet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Wallet Balance</div><div class="cc-value">' + balLast.toFixed(3) + ' ' + esc(wallet.currency || 'USDC') + '</div><div class="cc-sub">managed wallet</div></div><div class="cc-right"></div></div>' + renderSparkCanvas(null) + '</div>';
+        var cardLatency = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Request Latency</div><div class="cc-value">' + (latLast == null ? '—' : Math.round(latLast) + 'ms') + '</div><div class="cc-sub">p50 current</div></div><div class="cc-right">' + trendHtml('requestLatency', true) + '</div></div>' + renderSparkCanvas(TS.requestLatency, { color: TOK.tertiary }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg</div><div class="cc-stat-value">' + statOrDash('requestLatency', function(v) { return Math.round(seriesAvg(v)) + 'ms'; }) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Max p50</div><div class="cc-stat-value">' + statOrDash('requestLatency', function(v) { return Math.round(seriesMax(v)) + 'ms'; }) + '</div></div></div></div>';
         var cardSessions = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Sessions</div><div class="cc-value">' + sessionCount + ' active</div></div><div class="cc-right"><span class="cc-delta flat">' + sessionCount + ' open</span></div></div>' + renderSparkCanvas(TS.sessionsPerHour, { color: TOK.accent }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Skills</div><div class="cc-stat-value">' + enabledSkills + '/' + skillCount + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron jobs</div><div class="cc-stat-value">' + jobCount + '</div></div></div></div>';
         var healthStatus = String(health.status || 'unknown').toLowerCase();
         // "unknown" / unprobed health is NEUTRAL, not an error — a cold or idle
@@ -3454,15 +3455,10 @@
         var embedLabel = embedSemantic ? 'semantic' : (embedMode ? 'n-gram fallback' : 'unknown');
         var embedDetail = embed.detail ? String(embed.detail) : '';
         var embedTitle = embedSemantic && embed.model ? esc(String(embed.model)) : esc(embedDetail || 'no embedding model configured — behavioral correction runs on the n-gram floor');
-        var cardSystem ='<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">System Health</div><div class="cc-value"><span class="badge ' + healthClass + '">' + esc(health.status || 'unknown') + '</span></div><div class="cc-sub">uptime ' + formatUptime(health.uptime_seconds) + '</div></div><div class="cc-right"><span class="cc-delta up">' + (seriesLast(TS.cronSuccess) * 100).toFixed(0) + '% cron</span></div></div>' + renderSparkCanvas(TS.cronSuccess, { color: TOK.success }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Breaker</div><div class="cc-stat-value"><span class="badge ' + breakerClass + '" style="font-size:0.6875rem">' + esc(breaker.note || 'closed') + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Correction</div><div class="cc-stat-value"><span class="badge ' + embedClass + '" style="font-size:0.6875rem" title="' + embedTitle + '">' + embedLabel + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Cron errors</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
-        var errLast = seriesLast(TS.errorRate), errPrev = seriesPrev(TS.errorRate);
-        var errPeak = seriesMax(TS.errorRate);
-        var errAvg = seriesAvg(TS.errorRate);
-        var errColor = (hasErrReq && errLast > 0.05) ? TOK.error : TOK.success;
-        var errValDisp = hasErrReq ? (errLast * 100).toFixed(1) + '%' : '—';
-        var errAvgDisp = hasErrReq ? (errAvg * 100).toFixed(1) + '% avg over 24h' : 'no requests in 24h';
-        var errPeakDisp = hasErrReq ? (errPeak * 100).toFixed(1) + '%' : '—';
-        var cardErrors = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Error Rate</div><div class="cc-value">' + errValDisp + '</div><div class="cc-sub">' + errAvgDisp + '</div></div><div class="cc-right">' + deltaHtml(errPrev, errLast) + '</div></div>' + renderSparkCanvas(TS.errorRate, { color: errColor }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + errPeakDisp + '</div></div><div class="cc-stat"><div class="cc-stat-label">Inference errs</div><div class="cc-stat-value">' + totalInferenceErrors + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron errs</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
+        var cardSystem ='<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">System Health</div><div class="cc-value"><span class="badge ' + healthClass + '">' + esc(health.status || 'unknown') + '</span></div><div class="cc-sub">uptime ' + formatUptime(health.uptime_seconds) + '</div></div><div class="cc-right"><span class="cc-delta flat">' + (hasTS('cronSuccess') ? (seriesLast(TS.cronSuccess) * 100).toFixed(0) + '% cron' : (jobCount === 0 ? 'no cron jobs' : cronErrors + ' cron errors')) + '</span></div></div>' + renderSparkCanvas(TS.cronSuccess, { color: TOK.success }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Breaker</div><div class="cc-stat-value"><span class="badge ' + breakerClass + '" style="font-size:0.6875rem">' + esc(breaker.note || 'closed') + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Correction</div><div class="cc-stat-value"><span class="badge ' + embedClass + '" style="font-size:0.6875rem" title="' + embedTitle + '">' + embedLabel + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Cron errors</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
+        var errValDisp = hasErrReq ? (errRateVal * 100).toFixed(1) + '%' : '—';
+        var errAvgDisp = hasErrReq ? 'over the last 24h' : 'no requests in 24h';
+        var cardErrors = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Error Rate</div><div class="cc-value">' + errValDisp + '</div><div class="cc-sub">' + errAvgDisp + '</div></div><div class="cc-right"></div></div>' + renderSparkCanvas(null) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Requests</div><div class="cc-stat-value">' + totalRequests + '</div></div><div class="cc-stat"><div class="cc-stat-label">Inference errs</div><div class="cc-stat-value">' + totalInferenceErrors + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron errs</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
         var cardFleet = '';
 
         if (agents.length > 0) {
@@ -3495,7 +3491,7 @@
               yFormat: function(v) { return (v * 100).toFixed(0) + '%'; }
             }
           );
-          cardFleet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Agent Fleet Activity</div><div class="cc-value">' + (seriesLast(TS.agentLoad) * 100).toFixed(0) + '% active load</div><div class="cc-sub">' + agentActiveNow + ' / ' + agents.length + ' agents active now</div></div><div class="cc-right">' + deltaHtml(seriesLast(TS.agentLoad), seriesPrev(TS.agentLoad)) + '</div></div>' + fleetChart + '<div class="fleet-legend-grid">' + fleetLegend + '</div></div>';
+          cardFleet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Agent Fleet Activity</div><div class="cc-value">' + (agentLoadVal * 100).toFixed(0) + '% active load</div><div class="cc-sub">' + agentActiveNow + ' / ' + agents.length + ' agents active now</div></div><div class="cc-right">' + '' + '</div></div>' + fleetChart + '<div class="fleet-legend-grid">' + fleetLegend + '</div></div>';
         }
 
         // Each attention item carries a consistent next-step affordance: a deep-link
@@ -3629,7 +3625,7 @@
             var sessionAgentId = (self._activeSession.agent_id || '').toLowerCase();
             // A session belongs to the orchestrator when agent IDs match exactly,
             // or we can't determine the root agent (graceful degradation).
-            // Composite IDs like "duncan:automation_scripting" are non-orchestrator.
+            // Composite IDs like "root:automation_scripting" are non-orchestrator.
             var isOrchestratorSession = !rootAgentId || sessionAgentId === rootAgentId;
             var isReadOnly = self._activeSession.non_interactive || !isOrchestratorSession;
             // Non-orchestrator sessions show their own agent name, not the orchestrator's
@@ -3670,7 +3666,7 @@
           // Fallback label: nickname -> agent name for subagents -> truncated ID
           var sAgentLower = (s.agent_id || '').toLowerCase();
           var isSubagent = rootAgentId && sAgentLower !== rootAgentId;
-          // For composite IDs like "duncan:automation_scripting", show the subagent part
+          // For composite IDs like "root:automation_scripting", show the subagent part
           var subagentLabel = s.agent_id || '';
           if (subagentLabel.indexOf(':') > -1) subagentLabel = subagentLabel.split(':').slice(1).join(':');
           var label = s.nickname || (isSubagent ? subagentLabel : '') || truncate(s.id, 16);
@@ -3683,7 +3679,7 @@
             : '<button class="btn secondary session-archive-btn" data-archive-session="' + esc(s.id || '') + '" style="font-size:0.65rem;padding:0.2rem 0.5rem" title="Archive">Archive</button>';
           var selectCell = '<td style="width:1.5rem"><input type="checkbox" class="sess-select" data-id="' + esc(s.id || '') + '" data-status="' + esc(st) + '"></td>';
           var deleteBtn = '<button class="btn secondary danger session-delete-btn" aria-label="Delete session" data-delete-session="' + esc(s.id || '') + '" style="min-width:32px;min-height:32px;padding:0.25rem 0.5rem;border:1px solid var(--error);color:var(--error);background:transparent" title="Delete">\u2715</button>';
-          return '<tr data-id="' + esc(s.id || '') + '" data-non-interactive="' + (isNonInteractive ? '1' : '') + '" data-status="' + esc(st) + '" style="cursor:pointer" title="' + esc(s.id || '') + '">' + selectCell + '<td><span class="session-nick">' + esc(label) + '</span>' + copyIdBtn(s.id || '') + '</td><td data-agent-cell="1" style="font-family:var(--font-mono)">' + esc(s.agent_id || '') + '</td><td>' + statusBadgeHTML(st, st) + '</td><td style="font-family:var(--font-mono)" title="' + esc(formatTime(s.created_at)) + '">' + esc(formatRelative(s.created_at)) + '</td><td style="font-family:var(--font-mono)" title="' + esc(formatTime(s.updated_at)) + '">' + esc(formatRelative(s.updated_at)) + '</td><td style="display:flex;gap:0.25rem"><button class="btn secondary" style="font-size:0.65rem;padding:0.2rem 0.5rem">' + openLabel + '</button>' + archiveBtn + deleteBtn + '</td></tr>';
+          return '<tr data-id="' + esc(s.id || '') + '" data-non-interactive="' + (isNonInteractive ? '1' : '') + '" data-status="' + esc(st) + '" style="cursor:pointer" title="' + esc(s.id || '') + '">' + selectCell + '<td><span class="session-nick">' + esc(label) + '</span>' + copyIdBtn(s.id || '') + '</td><td data-agent-cell="1" data-agent-id="' + esc(s.agent_id || '') + '" style="font-family:var(--font-mono)">' + esc(sessionAgentLabel(s.agent_id, '')) + '</td><td>' + statusBadgeHTML(st, st) + '</td><td style="font-family:var(--font-mono)" title="' + esc(formatTime(s.created_at)) + '">' + esc(formatRelative(s.created_at)) + '</td><td style="font-family:var(--font-mono)" title="' + esc(formatTime(s.updated_at)) + '">' + esc(formatRelative(s.updated_at)) + '</td><td style="display:flex;gap:0.25rem"><button class="btn secondary" style="font-size:0.65rem;padding:0.2rem 0.5rem">' + openLabel + '</button>' + archiveBtn + deleteBtn + '</td></tr>';
         }).join('');
         var emptyHint = displaySessions.length === 0 ? '<div class="card" style="margin-top:1rem;color:var(--muted)">No sessions yet. Click <strong>New session</strong> to start one.</div>' : '';
         var pager = totalPages > 1 ? '<div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.75rem;justify-content:center"><button class="btn secondary" id="sess-prev" style="font-size:0.75rem;padding:0.2rem 0.6rem"' + (page === 0 ? ' disabled' : '') + '>\u2190 Prev</button><span style="font-size:0.75rem;color:var(--muted)">Page ' + (page + 1) + ' of ' + totalPages + '</span><button class="btn secondary" id="sess-next" style="font-size:0.75rem;padding:0.2rem 0.6rem"' + (page >= totalPages - 1 ? ' disabled' : '') + '>Next \u2192</button></div>' : '';
@@ -3884,7 +3880,7 @@
               + '<div style="margin-top:4px">' + formatMemContent(e.value || e.content || '') + '</div>'
               + '<div style="margin-top:6px">' + statusBadgeHTML('neutral', 'conf ' + memNumOrDash(e.confidence)) + '</div>'
               + '</div>';
-          }).join('') || '<p style="color:var(--muted)">No entries' + (cat ? ' in "' + esc(cat) + '"' : '') + '. Try a different category filter.</p>';
+          }).join('') || (cat ? '<p style="color:var(--muted)">No entries in "' + esc(cat) + '". Choose another category.</p>' : '<p style="color:var(--muted)">No semantic memory entries yet.</p>');
           var contentHtml = '<div>'
             + (cat ? '<div style="margin-bottom:0.75rem;font-size:0.78rem;color:var(--muted)">Showing category: <strong style="color:var(--text)">' + esc(cat) + '</strong></div>' : '')
             + memFilterBar()
@@ -7270,9 +7266,20 @@
         var val = sectionData[key];
         var path = 'channels.' + key;
         if (typeof val === 'object' && val !== null) {
+          // Channels without CHANNEL_META (Slack, Calendar) get the same enabled badge and
+          // header toggle as the others; they had only a title and an "enabled" field row.
+          var hasEnabled = typeof val.enabled === 'boolean';
           html += '<div class="channel-subsection">';
-          html += '<div class="channel-subsection-title">' + esc(prettyLabel(key)) + '</div>';
+          if (hasEnabled) {
+            html += '<div class="channel-subsection-title" style="display:flex;align-items:center;gap:0.75rem;justify-content:space-between;flex-wrap:wrap">'
+              + '<span>' + esc(prettyLabel(key)) + '</span>' + statusBadgeHTML(val.enabled ? 'success' : 'neutral', val.enabled ? 'enabled' : 'disabled')
+              + '<div class="settings-toggle-wrap" style="margin-left:auto"><label class="toggle"><input type="checkbox" aria-label="' + esc(prettyLabel(key)) + ' enabled" data-settings-path="' + esc(path) + '.enabled"' + (val.enabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val.enabled ? 'On' : 'Off') + '</span></div>'
+              + '</div>';
+          } else {
+            html += '<div class="channel-subsection-title">' + esc(prettyLabel(key)) + '</div>';
+          }
           Object.keys(val).forEach(function(subKey) {
+            if (hasEnabled && subKey === 'enabled') return;
             html += fieldHtml(subKey, val[subKey], path + '.' + subKey, self._settingsTooltipSpan(subKey, path + '.' + subKey));
           });
           html += '</div>';
@@ -7595,7 +7602,7 @@
           + '<div style="background:var(--surface);border:1px solid var(--accent-glow);border-radius:4px;padding:14px 16px;margin-bottom:18px"><div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Recommendation</div>'
           + '<div style="font-family:var(--font-mono);font-size:0.88rem;color:var(--accent);font-weight:600">' + esc(name) + '</div>'
           + '<div style="font-size:0.78rem;color:var(--muted);margin-top:6px">' + esc(r.why) + '</div>'
-          + '<div style="font-size:0.7rem;color:var(--outline);margin-top:8px">Enable it from the catalog below.</div></div>'
+          + '<div style="font-size:0.7rem;color:var(--outline);margin-top:8px">Use its Enable button on the Local runtime tab.</div></div>'
           + '<div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn secondary" id="concierge-close" style="font-size:0.66rem">Close</button></div>';
       }
       panel.innerHTML = rec();
@@ -7664,10 +7671,26 @@
         var engine = d.embedding_engine || '—';
 
         // restrained hero banner
+        // The hero states what runs now, from the runtime snapshot. It used to say "Runs on the
+        // bundled sidecar" and "Uninstall Ollama and Kopos still serves locally" whatever the
+        // chat host and embedder were doing.
+        var embBundled = engine === 'bundled-llama.cpp' || engine === 'bundled';
+        var heroTitle, heroText;
+        if (host.serving && embBundled) {
+          heroTitle = 'Runs on the bundled sidecar';
+          heroText = 'The chat host and embedder run inside the binary on llama.cpp. Kopos serves locally without Ollama; cloud routes are optional.';
+        } else if (host.serving) {
+          heroTitle = 'Chat runs on the bundled sidecar';
+          heroText = 'The chat host runs inside the binary on llama.cpp. The embedder uses ' + engine + '.';
+        } else {
+          heroTitle = host.enabled ? 'Bundled chat host is not serving' : 'Bundled chat host is off';
+          heroText = 'Kopos can serve chat inside the binary on llama.cpp, without Ollama. '
+            + (host.enabled ? 'The chat host is enabled, but it is not serving.' : 'Enable a model tier on this tab to turn it on.');
+        }
         var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'
-          + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">Runs on the bundled sidecar</span>'
-          + '<span class="badge success" style="font-size:0.6rem">no Ollama required</span></div>'
-          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Kopos still serves locally — cloud routes are optional.</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
+          + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">' + esc(heroTitle) + '</span>'
+          + (host.serving && embBundled ? '<span class="badge success" style="font-size:0.6rem">no Ollama required</span>' : '') + '</div>'
+          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">' + esc(heroText) + '</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
 
         // chat host + embedder + hardware cards
         function kv(k, v) { return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.78rem;color:var(--muted)"><span>' + esc(k) + '</span><b style="font-family:var(--font-mono);color:var(--text);font-weight:500;font-size:0.76rem">' + esc(v) + '</b></div>'; }
@@ -7765,6 +7788,9 @@
       // to 'config' so draft.wallet.* / draft.treasury.* and the schema are present
       // for the relocated editor + save-bar.
       if (!self._configSnapshot) self._wsSubscribe(['config']);
+      // Loading is not empty: before the first wallet snapshot the page said "No wallet
+      // configured". wallet.snapshot repaints the page when it arrives.
+      if (!self._walletSnapshot) return Promise.resolve(renderTopicLoadingCard('wallet', 'wallet'));
       return Promise.all([
         Promise.resolve((self._walletSnapshot && self._walletSnapshot.balance) || { balance: '0', currency: 'ETH', tokens: [], network: 'Unknown' }),
         Promise.resolve((self._walletSnapshot && self._walletSnapshot.address) || { address: '', chain_id: null, network: 'Unknown' }),
@@ -7876,7 +7902,7 @@
           || (bal.seed_exercise_progress && Object.keys(bal.seed_exercise_progress).some(function(k) { return bal.seed_exercise_progress[k] === true; }));
         var revenueSection;
         if (!revenueActive) {
-          revenueSection = '<div class="card" style="margin-bottom:1rem;border-style:dashed"><div class="card-title">Revenue automation</div><div style="font-size:0.8rem;color:var(--muted)">Not configured. Revenue swaps, the $50 seed exercise, and tax payouts appear here once enabled in the Treasury policy &amp; Revenue Swap configuration below.</div></div>';
+          revenueSection = '<div class="card" style="margin-bottom:1rem;border-style:dashed"><div class="card-title">Revenue automation</div><div style="font-size:0.8rem;color:var(--muted)">Not configured. Revenue swaps, the $50 seed exercise, and tax payouts appear here once enabled in the Treasury policy &amp; Revenue Swap configuration above.</div></div>';
         } else {
           var revExpanded = !!self._walletRevenueExpanded;
           var revInner = revExpanded ? (revenueSwapCard + seedReadinessCard + seedProgressCard + seedPlanCard + strategySummaryCard + feedbackSummaryCard + swapTasksCard + taxTasksCard) : '';
@@ -8459,7 +8485,7 @@
         if (specialists.length === 0) {
           html += '<div class="card" style="text-align:center;padding:3rem"><div style="margin-bottom:0.5rem">' + robotAvatar(34) + '</div>';
           html += '<div style="color:var(--muted)">No taskable sub-agents configured</div>';
-          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">kopos migrate import &lt;export-root&gt; --areas agents</code> or add one below</div>';
+          html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">kopos migrate import &lt;export-root&gt; --areas agents</code>, or use + Add Agent above.</div>';
           html += '</div>';
         }
 
@@ -8920,7 +8946,13 @@
           walk(draft, _cachedConfig || {});
           return n;
         })();
-        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
+        // One control for the three views. A separate Form/TOML pill beside the
+        // Form/Access Control tabs showed two "Form" buttons.
+        var tabs = '<div class="tabs" style="margin-bottom:1rem">'
+          + '<button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button>'
+          + '<button class="' + (mode === 'raw' ? 'active' : '') + '" data-settings-mode="raw">TOML</button>'
+          + '<button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button>'
+          + '</div>';
         // ── Signature sticky save bar (E4) ────────────────────────────────────
         // Appears only when dirty; reports the pending-change count and offers
         // Discard / Save to disk / Apply to runtime. Apply runs a confirm step
@@ -10265,14 +10297,25 @@
     // E1: global command palette (Cmd/Ctrl-K) — jump to any page, model, session,
     // agent, or skill from one keyboard-accessible entry point.
     var _cmdkItems = [], _cmdkIndex = 0;
+    // Palette jumps go through the hash, as sidebar links do, so the URL names the page
+    // shown and a reload stays there. App.navigate alone left the old page in the URL.
+    function cmdkGo(p) {
+      if ((window.location.hash || '').slice(1) === p) App.navigate(p);
+      else window.location.hash = p;
+    }
     function cmdkBuild(q) {
       q = (q || '').toLowerCase().trim();
       var out = [];
-      Object.keys(titles).forEach(function(p) { if (p === 'efficiency' || p === 'recommendations') return; /* retired routes (redirect only) */ out.push({ type: 'Page', label: titles[p], hint: '#' + p, run: function() { App.navigate(p); } }); });
-      ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { App.navigate('models'); } }); });
-      ((App._sessionsSnapshot && App._sessionsSnapshot.sessions) || []).forEach(function(s) { var sid = s.id || s.session_id || ''; out.push({ type: 'Session', label: sessionTraceLabel(s), hint: String(sid).slice(0, 8), run: function() { App._tracesSessionId = sid; App._metricsTab = 'traces'; App.navigate('metrics'); } }); });
-      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { App.navigate('agents'); } }); });
-      ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { App.navigate('skills'); } }); });
+      Object.keys(titles).forEach(function(p) { if (p === 'efficiency' || p === 'recommendations') return; /* retired routes (redirect only) */ out.push({ type: 'Page', label: titles[p], hint: '#' + p, run: function() { cmdkGo(p); } }); });
+      ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { cmdkGo('models'); } }); });
+      ((App._sessionsSnapshot && App._sessionsSnapshot.sessions) || []).forEach(function(s) { var sid = s.id || s.session_id || ''; out.push({ type: 'Session', label: sessionTraceLabel(s), hint: String(sid).slice(0, 8), run: function() {
+        // A Session hit opens that session, as a row click on the Sessions page does. It used
+        // to open its traces on the Metrics page.
+        App._activeSession = { id: sid, agent_id: s.agent_id || 'default', nickname: s.nickname || null, non_interactive: !!s.non_interactive, status: s.status || 'active' };
+        cmdkGo('sessions');
+      } }); });
+      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents'); } }); });
+      ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { cmdkGo('skills'); } }); });
       if (q) out = out.filter(function(it) { return (it.label + ' ' + it.type + ' ' + (it.hint || '')).toLowerCase().indexOf(q) !== -1; });
       return out.slice(0, 60);
     }
@@ -10460,6 +10503,9 @@
     var sub = slash === -1 ? '' : hash.slice(slash + 1);
     if (pages.indexOf(page) === -1) { page = 'overview'; sub = ''; }
     if (sub && pageTabKey[page]) App[pageTabKey[page]] = sub;
+    // A Sessions tab in the URL (#context, #sessions/context) closes the open session: the
+    // session view has no tabs, so #context used to show the chat instead of Context.
+    if (page === 'sessions' && sub) App._activeSession = null;
     ensureAuth().then(function() {
       refreshSidebarIdentity();
       App.navigate(page);
@@ -11012,7 +11058,7 @@
       App._resolveActiveAgentId().then(function(agentId) {
         return App._wsControlRequest('sessions.create', { agent_id: agentId, scope: 'dashboard' }).then(function(r) {
           var sid = r.session_id || r.id;
-          App._activeSession = { id: sid, agent_id: agentId, agent_name: AGENT_DISPLAY_NAME || null };
+          App._activeSession = { id: sid, agent_id: agentId };
           dismissHint('sessions-helper');
           try { window.localStorage.setItem('ic_sessions_helper_dismissed', '1'); } catch (_) {}
           toast('Session created');
@@ -11948,7 +11994,7 @@
     if (memSessBtn) { App._memorySessionId = memSessBtn.getAttribute('data-mem-session'); App.navigate('memory'); return; }
 
     var sessionsTab = e.target.closest('[data-sessions-tab]');
-    if (sessionsTab) { setActiveTab('sessions', sessionsTab.getAttribute('data-sessions-tab') || 'list'); return; }
+    if (sessionsTab) { App._activeSession = null; setActiveTab('sessions', sessionsTab.getAttribute('data-sessions-tab') || 'list'); return; }
 
     var agentsTab = e.target.closest('[data-agents-tab]');
     if (agentsTab) { setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster'); return; }
@@ -13034,8 +13080,7 @@
       try { window.localStorage.setItem('ic_sessions_helper_dismissed', '1'); } catch (_) {}
       App._activeSession = {
         id: id,
-        agent_id: agentTd ? agentTd.textContent.trim() : 'default',
-        agent_name: AGENT_DISPLAY_NAME || null,
+        agent_id: (agentTd && agentTd.getAttribute('data-agent-id')) || 'default',
         nickname: nick !== id ? nick : null,
         non_interactive: row.getAttribute('data-non-interactive') === '1',
         status: row.getAttribute('data-status') || 'active'
@@ -13694,7 +13739,7 @@
         { id: 'web', name: 'Web / APIs', kind: 'Tool', x: 0.50, y: 0.10 },
         { id: 'llm', name: 'LLM Inference', kind: 'Inference', x: 0.30, y: 0.25 },
         { id: 'memory', name: 'Memory', kind: 'Storage', x: 0.70, y: 0.25 },
-        { id: 'shelter', name: 'Idle Agents', kind: 'Shelter', x: 0.22, y: 0.50 },
+        { id: 'shelter', name: 'Idle Subagents', kind: 'Shelter', x: 0.22, y: 0.50 },
         { id: 'tools_plugins', name: 'Tools / Plugins', kind: 'Plugin', x: 0.78, y: 0.50 },
         { id: 'exec', name: 'Code Execution', kind: 'Execution', x: 0.30, y: 0.75 },
         { id: 'blockchain', name: 'Blockchain', kind: 'Blockchain', x: 0.70, y: 0.75 },
@@ -14067,6 +14112,8 @@
         ctx.beginPath(); ctx.arc(-10, 2, 3, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(0, 2, 3, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(10, 2, 3, 0, Math.PI * 2); ctx.fill();
+        // The orchestrator never goes to the shelter, so the count (and the station name,
+        // "Idle Subagents") covers subagents only. The Roster also lists the root agent.
         var sheltered = self.bots.filter(function(b) {
           var idle = !b.activeSkill && (b.animState === 'idle' || b.animState === 'walking');
           return b.role !== 'orchestrator' && idle && (b.currentStation === 'shelter' || b.currentStation === 'standby');
