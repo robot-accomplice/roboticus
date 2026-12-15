@@ -50,6 +50,7 @@ The machine-readable architecture and release source of truth lives under [docs/
 | Feature-complete contract | [feature-complete-checklist.md](feature-complete-checklist.md) |
 | Behavioral soak audit | [docs/testing/soak-suite-audit.md](testing/soak-suite-audit.md) |
 | Soak test design | [docs/testing/soak-test-design.md](testing/soak-test-design.md) |
+| Known model benchmarks | [docs/testing/model-benchmarks.md](testing/model-benchmarks.md) |
 | MCP release-blocker checklist | [docs/testing/mcp-release-blocker-checklist.md](testing/mcp-release-blocker-checklist.md) |
 | Procedures / checklists / boundary audits | [docs/testing/](testing/) |
 

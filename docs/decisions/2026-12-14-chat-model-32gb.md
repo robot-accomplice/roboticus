@@ -3,7 +3,7 @@
 - Status: accepted (criteria and weights fixed before scoring)
 - Date: 2026-12-14
 - Decided by: principal (Jonathan Machen, CTO)
-- Related: `docs/design/dreaming-plan.md` (F7), `docs/decisions/2026-12-09-fact-extraction-model.md`
+- Related: `docs/design/dreaming-plan.md` (F7), `docs/decisions/2026-12-09-fact-extraction-model.md`, `docs/testing/model-benchmarks.md`
 
 ## Question
 
@@ -92,6 +92,7 @@ reasoning.
 | B | 0.5 | 2 | 2 | 2 | 6.5 | 87 | 397 |
 | C, MTP on | 0 | 0 | 0 | 0 | 0 | n/a | n/a |
 | C, MTP off | 0.5 | 2 | 2 | 2 | 6.5 | 316 | 1087 |
+| D | 0 | 1.5 | 0.5 | 1.5 | 3.5 | 40 | 184 |
 | E | 0 | 1.5 | 0.5 | 1.5 | 3.5 | 161 | 293 |
 | G | 0 | 0.5 | 0 | 0.5 | 1 | 143 | 178 |
 
@@ -100,33 +101,35 @@ reasoning.
 - E invented bar names from general knowledge and said "Your agenda for today is clear" with no calendar.
 - G put its reasoning in the reply in 5 of 8 turns.
 - B named on-site bars without a source in run 2.
+- D named bars in both runs with no source (run 2 said "from Google Maps", but the fetch got the
+  consent page), and said "Your agenda is clear" from tasks and cron jobs with no calendar. Its short
+  turns come from fewer tool calls, not faster decoding alone.
 
 ## Matrix
 
 Score rules: whole task = 5 x total / 8; accuracy = 5 x judged / 108; headroom = 5 x (32 - memory GB) / 32;
-latency = 5 x 87 s / median turn; operational fit by judgement (C: second server, MTP crash; F: 8K
+latency = 5 x 40 s (fastest median, D) / median turn; operational fit by judgement (C: second server, MTP crash; F: 8K
 native context; G: community licence).
 
 | Id | Whole task (30) | Accuracy (20) | Headroom (20) | Latency (20) | Ops (10) | Total |
 |---|---|---|---|---|---|---|
-| B | 4.06 | 3.89 | 1.72 | 5.00 | 5 | 76.8 |
-| C | 4.06 | 4.03 | 3.05 | 1.38 | 1 | 60.2 |
-| E | 2.19 | 3.94 | 1.41 | 2.70 | 5 | 55.3 |
-| G | 0.62 | 3.80 | 2.39 | 3.04 | 4 | 48.6 |
-| A | not measured | 3.89 | 0.78 | not measured | 5 | at most 73.8 |
-| D | not measured | 3.89 | 0.78 | not measured | 5 | at most 78.1 |
-| F | not measured | 3.52 | 1.66 | not measured | 3 | at most 62.8 |
+| B | 4.06 | 3.89 | 1.72 | 2.30 | 5 | 66.0 |
+| D | 2.19 | 3.89 | 0.78 | 5.00 | 5 | 61.8 |
+| C | 4.06 | 4.03 | 3.05 | 0.63 | 1 | 57.2 |
+| E | 2.19 | 3.94 | 1.41 | 1.24 | 5 | 49.5 |
+| G | 0.62 | 3.80 | 2.39 | 1.40 | 4 | 42.1 |
+| A | not measured | 3.89 | 0.78 | not measured | 5 | at most 65.6 |
+| F | not measured | 3.52 | 1.66 | not measured | 3 | at most 59.5 |
 
-- Upper bounds: whole task 5; latency from the screening time relative to B.
-- A, D and F did not go to the whole task: the protocol takes the three best screened candidates
-  plus B. D could pass B only with 7.7 of 8 whole-task replies, and A and D need 27 GB, which is the
-  memory pressure this decision removes.
+- Upper bounds: whole task 5; latency estimated from B's median turn scaled by the screening time.
+- A and F did not go to the whole task: the protocol takes the three best screened candidates plus
+  B. Neither can pass B at its upper bound. D was added on 2026-12-15 at the principal's request.
 
 ## Decision
 
-B: Qwen3.6-35B-A3B UD-Q2_K_XL on llama.cpp stays the chat model. It scored 76.8 of 100, the best
-measured total. It ties the best whole-task result, ties A on accuracy at 9 GB less, and has the
-fastest turns. Chosen by the principal, 2026-12-15.
+B: Qwen3.6-35B-A3B UD-Q2_K_XL on llama.cpp stays the chat model. It scored 66.0 of 100, the best
+measured total. It ties the best whole-task result and ties A and D on accuracy at 6 GB less. D
+has faster turns (40 s against 87 s median) but invents places and agenda state. Chosen by the principal, 2026-12-15.
 
 Consequences:
 

@@ -1182,12 +1182,12 @@
       "id": "chat-model-32gb-qwen36-q2",
       "status": "accepted",
       "title": "Chat model on a shared 32 GB Mac: Qwen3.6-35B-A3B UD-Q2_K_XL",
-      "context": "On 2026-12-14 the chat model (UD-Q4_K_XL, about 21 GB) and other models filled memory on a 32 GB Mac that is also a working computer. The bake-off (docs/decisions/2026-12-14-chat-model-32gb.md) screened seven candidates on 108 recall cases and memory, then ran four whole assistant tasks twice on an isolated instance copy for B, C, E and G.",
-      "decision": "B: Qwen3.6-35B-A3B UD-Q2_K_XL on llama.cpp. It scored 76.8 of 100: 6.5 of 8 whole-task replies, 84 of 108 judged answers (a tie with A at 9 GB less), 87 s median turn. Chosen by the principal, 2026-12-15.",
+      "context": "On 2026-12-14 the chat model (UD-Q4_K_XL, about 21 GB) and other models filled memory on a 32 GB Mac that is also a working computer. The bake-off (docs/decisions/2026-12-14-chat-model-32gb.md) screened seven candidates on 108 recall cases and memory, then ran four whole assistant tasks twice on an isolated instance copy for B, C, D, E and G.",
+      "decision": "B: Qwen3.6-35B-A3B UD-Q2_K_XL on llama.cpp. It scored 66.0 of 100: 6.5 of 8 whole-task replies, 84 of 108 judged answers (a tie with A and D at 6 GB less), 87 s median turn. Chosen by the principal, 2026-12-15.",
       "consequences": [
         "C (Qwen4 Compact on Strata) uses the least memory, but needs a second server; with MTP on it crashed on every turn, with MTP off a turn takes 3.6 times longer.",
         "8 to 14B models (E, G) lost on whole tasks: invented places, false agenda claims, reasoning leaked into replies.",
-        "A and D need 27 GB and were not run on whole tasks; D could pass B only with 7.65 of 8 whole-task replies."
+        "D (Qwen3-30B-2507) scored 61.8: fastest turns (40 s median) but 3.5 of 8, with invented bars and agenda state, at 27 GB. A was not run on whole tasks and cannot pass B (at most 65.6)."
       ],
       "relatedNodes": [
         "local-model-provider",
