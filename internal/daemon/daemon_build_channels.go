@@ -301,7 +301,9 @@ func (b *daemonBuilder) registerA2A() bool {
 		return false
 	}
 	b.router.Register(a2aAdapter)
-	log.Info().Msg("a2a adapter registered")
+	bootAdvisory("a2a adapter registered, but it has no transport: it neither sends nor receives messages", func() {
+		log.Warn().Msg("a2a adapter registered, but it has no transport: it neither sends nor receives messages")
+	})
 	return true
 }
 

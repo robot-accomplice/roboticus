@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kopos/internal/version"
 	"kopos/testutil"
 )
 
@@ -222,6 +223,10 @@ func TestA2AHello(t *testing.T) {
 	body := jsonBody(t, rec)
 	if body["name"] != "kopos" {
 		t.Errorf("name = %v, want kopos", body["name"])
+	}
+	// The card must report the running build, not a literal: it said "0.1.0" for every release.
+	if body["version"] != version.Version {
+		t.Errorf("version = %v, want version.Version %q", body["version"], version.Version)
 	}
 	if body["protocol"] != "a2a/1.0" {
 		t.Errorf("protocol = %v, want a2a/1.0", body["protocol"])

@@ -9,6 +9,7 @@ import (
 	"kopos/internal/agentstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/version"
 )
 
 // ListAgents returns the shared operator agent registry projection.
@@ -57,11 +58,6 @@ func StopAgent(store *db.Store) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		n := int64(1)
-		if n == 0 {
-			writeError(w, http.StatusNotFound, "agent not found")
-			return
-		}
 		writeJSON(w, http.StatusOK, map[string]string{"id": id, "status": "stopped"})
 	}
 }
@@ -72,7 +68,7 @@ func A2AHello() http.HandlerFunc {
 		card := map[string]any{
 			"name":        "kopos",
 			"description": "Autonomous AI agent runtime",
-			"version":     "0.1.0",
+			"version":     version.Version,
 			"protocol":    "a2a/1.0",
 			"capabilities": []string{
 				"chat", "tool-use", "multi-model", "memory",

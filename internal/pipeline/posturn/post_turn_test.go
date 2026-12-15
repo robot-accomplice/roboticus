@@ -3,6 +3,7 @@ package posturn
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -108,6 +109,32 @@ func TestTruncatePreview_NeverSplitsRune(t *testing.T) {
 		out := TruncatePreview(s, maxLen)
 		if !utf8.ValidString(out) {
 			t.Fatalf("maxLen=%d produced invalid UTF-8: %q", maxLen, out)
+		}
+	}
+}
+
+// Each chunk is stored and embedded on its own, so it must be valid UTF-8. The hard-cut fallback
+// split a rune at the byte budget; and a budget smaller than one rune must still make progress, or
+// ChunkText never returns.
+func TestChunkText_HardCutKeepsRunesWhole(t *testing.T) {
+	for _, tc := range []struct {
+		in       string
+		maxChars int
+	}{{"ab" + strings.Repeat("é", 20), 5}, {"😀😀😀", 2}} {
+		done := make(chan []string, 1)
+		go func() { done <- ChunkText(tc.in, tc.maxChars) }()
+		select {
+		case chunks := <-done:
+			for _, c := range chunks {
+				if !utf8.ValidString(c) {
+					t.Fatalf("ChunkText(%q, %d) chunk %q is invalid UTF-8", tc.in, tc.maxChars, c)
+				}
+			}
+			if got := strings.Join(chunks, ""); got != tc.in {
+				t.Fatalf("ChunkText(%q, %d) rejoins to %q", tc.in, tc.maxChars, got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("ChunkText(%q, %d) did not return", tc.in, tc.maxChars)
 		}
 	}
 }

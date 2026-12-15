@@ -3,6 +3,7 @@ package channel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -176,7 +177,21 @@ func TestA2A_MaxMessageSize(t *testing.T) {
 		RecipientID: "bob",
 		Content:     "this message is way too long for the limit",
 	})
-	if err == nil {
-		t.Fatal("expected max size error")
+	if err == nil || errors.Is(err, ErrA2ANoTransport) {
+		t.Fatalf("Send = %v, want the max size error", err)
+	}
+}
+
+// A message A2A cannot deliver must fail, never succeed: Send used to encrypt, drop the ciphertext
+// and return nil, so the caller recorded a delivery no peer received.
+func TestA2A_SendFailsLoudlyWithoutTransport(t *testing.T) {
+	alice, _ := NewA2AAdapter(A2AConfig{})
+	bob, _ := NewA2AAdapter(A2AConfig{})
+	if err := alice.EstablishSession("bob", bob.PublicKeyHex(), "nonce-1"); err != nil {
+		t.Fatal(err)
+	}
+	err := alice.Send(context.Background(), OutboundMessage{RecipientID: "bob", Content: "hi"})
+	if !errors.Is(err, ErrA2ANoTransport) {
+		t.Fatalf("Send = %v, want ErrA2ANoTransport", err)
 	}
 }

@@ -4,6 +4,7 @@ package posturn
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/session"
@@ -75,8 +76,13 @@ func findSentenceBoundary(text string, maxChars int) int {
 		}
 	}
 
-	// Hard cut as last resort, on a rune boundary.
-	return len(textutil.TruncateBytes(text, maxChars))
+	// Hard cut as last resort, on a rune boundary. A budget smaller than the first rune would cut
+	// nothing and ChunkText would loop forever: take that one rune whole instead.
+	if cut := len(textutil.TruncateBytes(text, maxChars)); cut > 0 {
+		return cut
+	}
+	_, size := utf8.DecodeRuneInString(text)
+	return size
 }
 
 // extractErrorModesFromSession pulls error summaries from tool-result messages
