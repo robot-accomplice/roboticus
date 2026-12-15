@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -16,6 +15,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/httpx"
 )
 
 var (
@@ -144,7 +144,9 @@ func catalogEntry(t ThemeManifest, installed bool) map[string]any {
 	return entry
 }
 
-func InstallCatalogTheme(ctx context.Context, store *db.Store, id string) (ThemeManifest, error) {
+// InstallCatalogTheme installs a catalog theme. cfg supplies the texture size cap
+// (multimodal.max_image_size_bytes); nil means the default config.
+func InstallCatalogTheme(ctx context.Context, store *db.Store, cfg *core.Config, id string) (ThemeManifest, error) {
 	if strings.TrimSpace(id) == "" {
 		return ThemeManifest{}, fmt.Errorf("%w: id required", ErrInvalidThemeRequest)
 	}
@@ -163,7 +165,7 @@ func InstallCatalogTheme(ctx context.Context, store *db.Store, id string) (Theme
 		return ThemeManifest{}, ErrThemeNotFound
 	}
 	if len(theme.Textures) > 0 {
-		if err := DownloadThemeTextures(id, &theme); err != nil {
+		if err := DownloadThemeTextures(ctx, id, &theme, themeTextureMaxBytes(cfg)); err != nil {
 			log.Warn().Err(err).Str("theme", id).Msg("texture download failed (theme installed without textures)")
 		}
 	}
@@ -225,12 +227,24 @@ func WriteThemeManifest(themeID string, manifest ThemeManifest) error {
 	return core.WriteThemeManifest(themeID, data)
 }
 
-func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
+// themeTextureMaxBytes is the size cap for one downloaded texture: textures are images, so the
+// operator's image size limit applies.
+func themeTextureMaxBytes(cfg *core.Config) int64 {
+	if cfg == nil || cfg.Multimodal.MaxImageSizeBytes <= 0 {
+		return core.DefaultConfig().Multimodal.MaxImageSizeBytes
+	}
+	return cfg.Multimodal.MaxImageSizeBytes
+}
+
+func DownloadThemeTextures(ctx context.Context, themeID string, manifest *ThemeManifest, maxBytes int64) error {
 	coreTextures := make(map[string]core.ThemeTextureEntry, len(manifest.Textures))
 	for name, tex := range manifest.Textures {
 		coreTextures[name] = core.ThemeTextureEntry{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
 	}
-	updated, err := core.DownloadThemeTextures(themeID, coreTextures, downloadThemeTextureFile)
+	fetch := func(url, localPath string) error {
+		return downloadThemeTextureFile(ctx, url, localPath, maxBytes)
+	}
+	updated, err := core.DownloadThemeTextures(themeID, coreTextures, fetch)
 	if err != nil {
 		return err
 	}
@@ -254,11 +268,23 @@ func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
 	return nil
 }
 
+// themeTextureClient fetches catalog textures through the egress guard. It has no overall
+// timeout: the install's context bounds the request, and CopyLimited bounds the body.
+var themeTextureClient = httpx.GuardedHTTPClient(0)
+
 // downloadThemeTextureFile fetches a URL texture and writes it to localPath.
 // It is the net/http-backed URLFetcher passed to core.DownloadThemeTextures so
 // the net/http dependency lives here, not in core.
-func downloadThemeTextureFile(url, localPath string) error {
-	resp, err := http.Get(url) // theme texture URLs are admin-configured
+//
+// The URLs come from the built-in catalog, but the download still goes through the egress guard,
+// follows the caller's context, and refuses a body over maxBytes: a slow or oversized host must
+// not hang a theme install or fill the disk.
+func downloadThemeTextureFile(ctx context.Context, url, localPath string, maxBytes int64) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := themeTextureClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -271,8 +297,9 @@ func downloadThemeTextureFile(url, localPath string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	if err := httpx.CopyLimited(f, resp.Body, maxBytes); err != nil {
 		_ = f.Close()
+		_ = os.Remove(localPath)
 		return err
 	}
 	if err := f.Close(); err != nil {

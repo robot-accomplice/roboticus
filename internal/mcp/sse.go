@@ -40,6 +40,10 @@ const ssePostTimeout = 30 * time.Second
 // grow the client buffer without bound. An event over the cap is dropped and logged.
 const maxSSEEventBytes = 1 << 20
 
+// maxSSERedirects is net/http's own default redirect limit. A custom CheckRedirect replaces
+// that default, so sameOriginRedirect restates it rather than lifting the limit.
+const maxSSERedirects = 10
+
 // NewSSETransport connects to an MCP SSE server at the given URL.
 func NewSSETransport(ctx context.Context, url string) (*SSETransport, error) {
 	return NewSSETransportWithConfig(ctx, McpServerConfig{URL: url})
@@ -54,8 +58,8 @@ func NewSSETransportWithConfig(ctx context.Context, cfg McpServerConfig) (*SSETr
 	t := &SSETransport{
 		baseURL:         baseURL,
 		messageURL:      baseURL,
-		streamClient:    &http.Client{},
-		postClient:      &http.Client{Timeout: ssePostTimeout},
+		streamClient:    &http.Client{CheckRedirect: sameOriginRedirect},
+		postClient:      &http.Client{Timeout: ssePostTimeout, CheckRedirect: sameOriginRedirect},
 		headers:         cloneStringMap(cfg.Headers),
 		messages:        make(chan json.RawMessage, 64),
 		cancel:          cancel,
@@ -184,13 +188,38 @@ func resolveSSEEndpoint(baseURL, payload string) string {
 
 	base, err := neturl.Parse(baseURL)
 	if err != nil {
-		return raw
+		return ""
 	}
 	ref, err := neturl.Parse(raw)
 	if err != nil {
-		return raw
+		return ""
 	}
-	return strings.TrimSuffix(base.ResolveReference(ref).String(), "/")
+	resolved := base.ResolveReference(ref)
+	// The server names where Send posts, and Send attaches the configured auth headers. An
+	// endpoint on another origin would send those credentials to a host the operator never
+	// configured (another site, or 169.254.169.254), so only the server's own origin is accepted.
+	if !sameOrigin(base, resolved) {
+		return ""
+	}
+	return strings.TrimSuffix(resolved.String(), "/")
+}
+
+// sameOrigin reports whether a and b have the same scheme and host (with port).
+func sameOrigin(a, b *neturl.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+}
+
+// sameOriginRedirect keeps an MCP SSE request, and the auth headers on it, on the origin it
+// started on. Go drops Authorization on a cross-host redirect but forwards custom headers such
+// as X-API-Key, so a redirect to another origin is refused.
+func sameOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > 0 && !sameOrigin(via[0].URL, req.URL) {
+		return fmt.Errorf("mcp sse: refused redirect from %s to another origin %s", via[0].URL.Host, req.URL.Host)
+	}
+	if len(via) >= maxSSERedirects {
+		return fmt.Errorf("mcp sse: too many redirects")
+	}
+	return nil
 }
 
 // Send posts a JSON-RPC message to the SSE server.

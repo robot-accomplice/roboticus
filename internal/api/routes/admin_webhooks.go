@@ -130,7 +130,7 @@ func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier tele
 		duplicates := 0
 		var lastOutcome *pipeline.Outcome
 		for _, msg := range msgs {
-			if msg.Content == "" && len(msg.Media) == 0 {
+			if !hasInboundPayload(msg) {
 				continue
 			}
 			claimed, err := claimInboundMessage(r.Context(), claimer, msg)
@@ -226,7 +226,7 @@ func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier what
 		processed := 0
 		duplicates := 0
 		for _, msg := range msgs {
-			if msg.Content == "" {
+			if !hasInboundPayload(msg) {
 				continue
 			}
 			claimed, err := claimInboundMessage(r.Context(), claimer, msg)
@@ -260,4 +260,11 @@ func claimInboundMessage(ctx context.Context, claimer inboundMessageClaimer, msg
 		return true, nil
 	}
 	return claimer.ClaimInboundMessage(ctx, msg.Platform, msg.ChatID, msg.ID)
+}
+
+// hasInboundPayload reports whether a webhook message carries anything to process: text or
+// media. Every channel webhook uses this one rule; the WhatsApp webhook once checked text only
+// and dropped photo, voice and video messages that its adapter had parsed.
+func hasInboundPayload(msg channel.InboundMessage) bool {
+	return msg.Content != "" || len(msg.Media) > 0
 }

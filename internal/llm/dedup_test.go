@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -102,5 +103,41 @@ func TestDedup_SequentialCallAfterCompletionRunsAgain(t *testing.T) {
 	}
 	if first.Content == second.Content {
 		t.Fatalf("second call returned the first call's response %q", first.Content)
+	}
+}
+
+// A panic in the shared call must release its key. Before the fix the key stayed in flight, so
+// every later identical request blocked until its context ended: one panic stalled that request
+// for the life of the process.
+func TestDedup_PanicReleasesTheKeyAndFailsWaiters(t *testing.T) {
+	d := NewDedup()
+	entered, release := make(chan struct{}), make(chan struct{})
+	waiterErr := make(chan error, 1)
+
+	go func() {
+		defer func() { _ = recover() }()
+		_, _, _ = d.Do(context.Background(), "k", func() (*Response, error) {
+			close(entered)
+			<-release
+			panic("provider adapter bug")
+		})
+	}()
+	<-entered
+	go func() {
+		_, _, err := d.Do(context.Background(), "k", func() (*Response, error) { return &Response{}, nil })
+		waiterErr <- err
+	}()
+	// The waiter may join before the panic (it gets ErrDedupLeaderPanicked) or after the key is
+	// released (it runs its own call). Either is correct; blocking forever is not.
+	close(release)
+
+	if err := <-waiterErr; err != nil && !errors.Is(err, ErrDedupLeaderPanicked) {
+		t.Fatalf("waiter err = %v, want ErrDedupLeaderPanicked or a fresh result", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	resp, shared, err := d.Do(ctx, "k", func() (*Response, error) { return &Response{Content: "fresh"}, nil })
+	if err != nil || shared || resp == nil || resp.Content != "fresh" {
+		t.Fatalf("call after the panic: resp=%v shared=%v err=%v, want a fresh unshared result", resp, shared, err)
 	}
 }

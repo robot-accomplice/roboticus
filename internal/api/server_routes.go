@@ -129,7 +129,6 @@ func registerSkillPluginRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/plugins/{name}/enable", routes.EnablePlugin(state.Plugins, state.Tools, state.Embeddings))
 	r.Post("/api/plugins/{name}/disable", routes.DisablePlugin(state.Plugins, state.Tools, state.Embeddings))
 	r.Post("/api/plugins/catalog/install", routes.InstallPlugin(state.Config, state.Plugins, state.Tools, state.Embeddings))
-	r.Post("/api/plugins/{name}/execute/{tool}", routes.ExecutePluginTool(state.Plugins))
 }
 
 // registerStatsModelRoutes registers stats, model, and recommendation routes.
@@ -287,7 +286,7 @@ func registerTracesThemesRoutes(r chi.Router, state *AppState) {
 	// Themes.
 	r.Get("/api/themes", routes.GetThemesList())
 	r.Get("/api/themes/catalog", routes.GetThemeCatalog(state.Store))
-	r.Post("/api/themes/catalog/install", routes.InstallCatalogTheme(state.Store))
+	r.Post("/api/themes/catalog/install", routes.InstallCatalogTheme(state.Store, state.Config))
 	r.Post("/api/themes/catalog/uninstall", routes.UninstallCatalogTheme(state.Store))
 	r.Get("/api/themes/{id}/textures/{filename}", routes.ServeThemeTexture())
 	r.Get("/api/themes/active", routes.GetActiveTheme(state.Store))

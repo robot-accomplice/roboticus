@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -176,7 +175,10 @@ func registerClient(ctx context.Context, registrationEndpoint, redirectURI strin
 		return "", fmt.Errorf("mcp oauth: dynamic client registration POST %s: %w", registrationEndpoint, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := httpx.ReadAllLimited(resp.Body, maxSSEEventBytes) // one MCP server message, same cap as an SSE event
+	if err != nil {
+		return "", fmt.Errorf("mcp oauth: read client registration response: %w", err)
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return "", fmt.Errorf("mcp oauth: dynamic client registration failed (%d): %s", resp.StatusCode, string(raw))
 	}
@@ -213,7 +215,7 @@ func getJSON(ctx context.Context, u string, out any) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := httpx.ReadAllLimited(resp.Body, maxSSEEventBytes) // one MCP server message, same cap as an SSE event
 	if err != nil {
 		return err
 	}

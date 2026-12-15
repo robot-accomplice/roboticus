@@ -152,7 +152,7 @@ func TestInstallCatalogThemeAndActivate(t *testing.T) {
 
 	installReq := httptest.NewRequest("POST", "/api/themes/catalog/install", strings.NewReader(`{"id":"dracula"}`))
 	installRec := httptest.NewRecorder()
-	InstallCatalogTheme(store).ServeHTTP(installRec, installReq)
+	InstallCatalogTheme(store, nil).ServeHTTP(installRec, installReq)
 	if installRec.Code != http.StatusOK {
 		t.Fatalf("install status = %d", installRec.Code)
 	}
@@ -180,7 +180,7 @@ func TestInstallCatalogTheme_MaterializesBundledTexture(t *testing.T) {
 
 	installReq := httptest.NewRequest("POST", "/api/themes/catalog/install", strings.NewReader(`{"id":"psychedelic-freakout-marble"}`))
 	installRec := httptest.NewRecorder()
-	InstallCatalogTheme(store).ServeHTTP(installRec, installReq)
+	InstallCatalogTheme(store, nil).ServeHTTP(installRec, installReq)
 	if installRec.Code != http.StatusOK {
 		t.Fatalf("install status = %d", installRec.Code)
 	}

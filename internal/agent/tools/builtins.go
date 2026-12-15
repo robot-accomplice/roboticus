@@ -61,14 +61,9 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, err
 	}
 
-	data, err := tctx.GetFS().ReadFile(resolved)
+	data, err := readToolFile(tctx, resolved)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file: %w", err)
-	}
-
-	const maxBytes = 1 << 20 // 1MB
-	if len(data) > maxBytes {
-		return nil, fmt.Errorf("file exceeds 1MB limit (%d bytes)", len(data))
+		return nil, err
 	}
 
 	// Refuse a binary file rather than returning its bytes under a success status. A caller that
@@ -319,9 +314,9 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, err
 	}
 
-	data, err := tctx.GetFS().ReadFile(resolved)
+	data, err := readToolFile(tctx, resolved)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file: %w", err)
+		return nil, err
 	}
 
 	content := string(data)
@@ -382,4 +377,21 @@ func writeDestination(params string) string {
 		return ""
 	}
 	return pathargs.FirstValue(fields, pathargs.FileAliases)
+}
+
+// readToolFile reads a file for a tool, refusing one over MaxFileBytes before its bytes are
+// loaded. Checking the size after ReadFile, as read_file did, still loads a multi-gigabyte file
+// into daemon memory first, and edit_file had no size check at all.
+func readToolFile(tctx *Context, resolved string) ([]byte, error) {
+	if info, err := tctx.GetFS().Stat(resolved); err == nil && info != nil && info.Size() > MaxFileBytes {
+		return nil, fmt.Errorf("file exceeds 1MB limit (%d bytes)", info.Size())
+	}
+	data, err := tctx.GetFS().ReadFile(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read file: %w", err)
+	}
+	if len(data) > MaxFileBytes { // the file grew between Stat and ReadFile
+		return nil, fmt.Errorf("file exceeds 1MB limit (%d bytes)", len(data))
+	}
+	return data, nil
 }

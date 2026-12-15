@@ -46,14 +46,21 @@ func TestEvaluateRecall_RecordsTheRetrieversLeg(t *testing.T) {
 // standup time and the newer printer jam rank above the answer, so age does not yet order
 // contradicting records for C2 either.
 // After the sliding freshness score (2026-12-09) the time fixture is 5 of 6: the corrected invoice
-// address ranks first. With time windows ("yesterday", "last month") it is 6 of 6.
+// address ranks first. With time windows ("yesterday", "last month") it was recorded as 6 of 6.
+// Corrected 2026-12-15: 4 of 6. The 6 came from a tie. Two fixture sessions are both one day old,
+// and the cross-session "Previously:" line took whichever summary SQLite returned for equal
+// updated_at. A run that crossed a second boundary got 4, which failed local CI once. The tie now
+// goes to the later write, so the score no longer depends on timing. The two misses are real:
+// keyword-any does not find "Kestrel" for "which hotel am I staying at" (the stored text says
+// "you are at"), and the A3 summary on the Previously line sits above the Ricoh answer for "last
+// month", because that line ignores the time window.
 func TestRecallEvaluation_KeywordAny(t *testing.T) {
 	for _, tc := range []struct {
 		path  string
 		floor int
 	}{
 		{"testdata/recall/fixture.json", 5},
-		{"testdata/recall/time.json", 6},
+		{"testdata/recall/time.json", 4},
 	} {
 		if score := runRecallFixture(t, tc.path, SearchKeywordAny); score.Hits < tc.floor || score.Leg != string(SearchKeywordAny) {
 			t.Fatalf("%s: want at least %d hits under leg %s, got %d under %s", tc.path, tc.floor, SearchKeywordAny, score.Hits, score.Leg)

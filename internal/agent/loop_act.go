@@ -3,7 +3,6 @@ package agent
 
 import (
 	"context"
-	"strings"
 
 	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
@@ -227,7 +226,9 @@ func successfulReplayCount(session *Session, toolName string, fingerprint agentt
 		if msg.Role != "tool" || msg.Name != toolName {
 			continue
 		}
-		if strings.HasPrefix(msg.Content, "Error:") {
+		// The executor's typed verdict, not the "Error: " text prefix: compaction rewrites tool
+		// content, and a tool's own output can start with that word.
+		if msg.ToolFailed {
 			continue
 		}
 		if proofFingerprint := agenttools.ReplayFingerprintForResult(toolName, "", msg.Metadata); proofFingerprint.Key == fingerprint.Key {

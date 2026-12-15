@@ -1312,6 +1312,24 @@
         "edit": true,
         "delete": true
       }
+    },
+    {
+      "id": "tools-execute-only-through-the-pipeline",
+      "title": "Tools run only through the pipeline, never from an HTTP or WebSocket handler",
+      "summary": "No code in internal/api calls a tool executor (plugin ExecuteTool, MCP CallTool). Tool work starts as a pipeline turn, so tool policy, the approval gate, RBAC tool scoping and the turn ledger apply to every call. Enforced by TestArchitecture_HTTPDoesNotExecuteToolsDirectly.",
+      "category": "Security",
+      "criticality": "high",
+      "order": 376,
+      "source": "maintainer",
+      "rationale": "POST /api/plugins/{name}/execute/{tool} called plugin.Registry.ExecuteTool directly for any authenticated caller: no risk classification, no approval, no audit record, and the {name} segment was ignored. No first-party surface used it. Found by an external assessment on 2026-12-15 and removed.",
+      "appliesTo": [
+        "internal/api routes and WebSocket handlers",
+        "plugin and MCP tool execution"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
     }
   ]
 }

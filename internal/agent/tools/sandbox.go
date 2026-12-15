@@ -52,26 +52,52 @@ func ResolvePath(path, workspace string, snapshot *ToolSandboxSnapshot) (string,
 
 	if filepath.IsAbs(path) {
 		cleanPath := canonicalSandboxPath(path)
-		absWorkspace, err := filepath.Abs(workspace)
+		ok, err := canonicalPathConfined(cleanPath, workspace, snapshot)
 		if err != nil {
-			return "", fmt.Errorf("invalid workspace: %w", err)
+			return "", err
 		}
-		absWorkspace = canonicalSandboxPath(absWorkspace)
-		if pathWithinSandboxRoot(cleanPath, absWorkspace) {
-			return cleanPath, nil
+		if !ok {
+			return "", fmt.Errorf("%w: absolute paths must be in allowed_paths list", ErrSandboxDenied)
 		}
-		if snapshot != nil {
-			for _, allowed := range snapshot.AllowedPaths {
-				cleanAllowed := canonicalSandboxPath(allowed)
-				if pathWithinSandboxRoot(cleanPath, cleanAllowed) {
-					return cleanPath, nil
-				}
-			}
-		}
-		return "", fmt.Errorf("%w: absolute paths must be in allowed_paths list", ErrSandboxDenied)
+		return cleanPath, nil
 	}
 
-	return NormalizeWorkspaceRelPath(path, workspace)
+	// A relative path passes the lexical workspace check first, then the same canonical check as
+	// an absolute path: a symlink inside the workspace that points outside it (./escape -> /etc)
+	// is clean lexically and escapes only when resolved. The lexical path is returned, so callers
+	// keep the workspace-anchored form they display and compare.
+	abs, err := NormalizeWorkspaceRelPath(path, workspace)
+	if err != nil {
+		return "", err
+	}
+	ok, err := canonicalPathConfined(canonicalSandboxPath(abs), workspace, snapshot)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("%w: path %q resolves through a symlink outside workspace %q", ErrSandboxDenied, path, workspace)
+	}
+	return abs, nil
+}
+
+// canonicalPathConfined reports whether a canonical (symlink-resolved) path is inside the
+// canonical workspace or one of the snapshot's allowed paths.
+func canonicalPathConfined(cleanPath, workspace string, snapshot *ToolSandboxSnapshot) (bool, error) {
+	absWorkspace, err := filepath.Abs(workspace)
+	if err != nil {
+		return false, fmt.Errorf("invalid workspace: %w", err)
+	}
+	if pathWithinSandboxRoot(cleanPath, canonicalSandboxPath(absWorkspace)) {
+		return true, nil
+	}
+	if snapshot != nil {
+		for _, allowed := range snapshot.AllowedPaths {
+			if pathWithinSandboxRoot(cleanPath, canonicalSandboxPath(allowed)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // ValidatePath checks that the given path is within the workspace and within
