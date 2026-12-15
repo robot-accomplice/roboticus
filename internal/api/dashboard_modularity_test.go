@@ -89,8 +89,10 @@ func TestDashboard_SchedulerRunControlIsVisible(t *testing.T) {
 	if !strings.Contains(content, `Run failed: `) {
 		t.Fatal("scheduler run failures should be framed as scheduler failures in the UI")
 	}
-	if !strings.Contains(content, `no model provider is currently available`) {
-		t.Fatal("scheduler run no-provider failures should use operator-facing copy")
+	// The no-provider wording lives in the shared PLAIN_ERRORS table (see
+	// TestDashboard_PlainErrorsNeedStatusContext); run failures must go through it.
+	if !strings.Contains(content, `var cronRunFailure = function(raw) { return plainError(`) {
+		t.Fatal("scheduler run failures should use the shared plain-language error summaries")
 	}
 }
 

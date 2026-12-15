@@ -123,6 +123,40 @@
   var titles = { overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', models: 'Models', settings: 'Settings', workspace: 'Workspace' };
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  // Plain-language error summaries. Raw runtime errors ("dial tcp [::1]:11434: connect:
+  // connection refused") mean little to most users, so each display site shows a summary
+  // and keeps the raw text under "Technical details". The patterns match the text Go's
+  // net, net/http and crypto/x509 packages put in an error, and Kopos's own router text.
+  // Order matters: the first match wins. Unknown text is shown as it is, with no summary.
+  var PLAIN_ERRORS = [
+    [/no providers available/i, 'No AI model is available. Set up a model or provider, then try again.'],
+    [/no such host|server misbehaving/i, 'The service address could not be found. Check the address and the network connection.'],
+    [/connection refused|dial tcp|dial udp/i, 'Kopos could not connect to the service. It may not be running, or the network may block it.'],
+    [/connection reset|broken pipe|unexpected EOF/i, 'The connection to the service closed before the answer was complete.'],
+    [/deadline exceeded|timed out|i\/o timeout|Client\.Timeout/i, 'The service took too long to answer, so the request stopped.'],
+    [/x509:/i, 'The secure connection failed because the service certificate was not accepted.'],
+    [/tls: /i, 'The secure connection to the service failed.'],
+    [/(status|code|HTTP)\D{0,8}401\b|\b401 Unauthorized|invalid[_ ]api[_ ]key|incorrect api key/i, 'The service did not accept the credentials. Check the API key or the sign-in.'],
+    [/(status|code|HTTP)\D{0,8}403\b|\b403 Forbidden/i, 'The service refused the request. The account may not have access to it.'],
+    [/(status|code|HTTP)\D{0,8}429\b|\b429 Too Many Requests|rate.?limit/i, 'The service received too many requests and asked Kopos to slow down.'],
+    [/(status|code|HTTP)\D{0,8}5\d\d\b|\b50[0-4] (Internal|Not Implemented|Bad Gateway|Service Unavailable|Gateway Timeout)/i, 'The service had an internal problem. Try again later.'],
+    [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.']
+  ];
+  function plainError(raw) {
+    var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    for (var i = 0; i < PLAIN_ERRORS.length; i++) {
+      if (PLAIN_ERRORS[i][0].test(text)) return { summary: PLAIN_ERRORS[i][1], detail: text };
+    }
+    return { summary: text, detail: '' };
+  }
+  // errorDetailsHtml renders the summary, then the raw text in a closed expander. The
+  // caller styles the outer element; prefix is plain text put before the summary.
+  function errorDetailsHtml(raw, prefix) {
+    var pe = plainError(raw);
+    var html = esc((prefix || '') + pe.summary);
+    if (pe.detail) html += '<details class="err-details"><summary>Technical details</summary><code>' + esc(pe.detail) + '</code></details>';
+    return html;
+  }
   // Elapsed-time helpers for the local-model download bar. fmtDlElapsed renders M:SS from
   // a unix start time; tickChatDlElapsed runs on a 1s interval so the counter advances even
   // between throttled progress pushes (and while the bar sits at 0% on the first chunk).
@@ -3160,7 +3194,7 @@
             var st = channelStatus(ch);
             var stats = '';
             if (ch.messages_received != null) stats += '<div style="font-size:0.75rem;color:var(--muted);font-family:var(--font-mono)">In: ' + (ch.messages_received || 0) + ' / Out: ' + (ch.messages_sent || 0) + '</div>';
-            var errLine = ch.last_error ? '<div style="font-size:0.75rem;color:var(--error);word-break:break-all">' + esc(String(ch.last_error).substring(0, 80)) + '</div>' : '';
+            var errLine = ch.last_error ? '<div style="font-size:0.75rem;color:var(--error)">' + errorDetailsHtml(ch.last_error) + '</div>' : '';
             intHtml += '<div style="padding:0.65rem;border:1px solid var(--border);border-radius:6px">'
               + '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.4rem;margin-bottom:0.3rem">'
               + '<span style="font-weight:600;font-size:0.8rem">' + esc(ch.name || 'unknown') + '</span>'
@@ -3319,7 +3353,7 @@
           if (page === 'settings') setTimeout(syncSettingsHighlight, 0);
           if (workspaceCanvasActive) setTimeout(function() { startWorkspaceEngine(_cachedWorkspace || { agents: [], workstations: [] }); startWorkspaceRefresh(self); }, 0);
         }).catch(function(e) {
-          if (content) setHtml(content, '<div class="card"><p style="color:var(--error)">' + esc(e.message || 'Failed to load') + '</p></div>');
+          if (content) setHtml(content, '<div class="card"><div style="color:var(--error)">' + errorDetailsHtml(e.message || 'Failed to load') + '</div></div>');
         });
       }
     },
@@ -3331,7 +3365,7 @@
       this.renderSkills().then(function(html) {
         setHtml(content, html);
       }).catch(function(e) {
-        setHtml(content, '<div class="card"><p style="color:var(--error)">' + esc(e.message || 'Failed to load skills') + '</p></div>');
+        setHtml(content, '<div class="card"><div style="color:var(--error)">' + errorDetailsHtml(e.message || 'Failed to load skills') + '</div></div>');
       });
     },
 
@@ -5053,7 +5087,7 @@
           return '<div class="tasks-wrap"><div class="skeleton" style="height:48px;margin-bottom:1rem"></div><div class="skeleton" style="height:320px"></div></div>';
         }
         if (snap && snap.error) {
-          return '<div class="tasks-wrap"><div class="empty-state" style="color:var(--error);border-color:var(--error)">Could not load tasks: ' + esc(String(snap.error)) + '</div></div>';
+          return '<div class="tasks-wrap"><div class="empty-state" style="color:var(--error);border-color:var(--error)">' + errorDetailsHtml(snap.error, 'Could not load tasks: ') + '</div></div>';
         }
         var all = self._tasksFlatten(snap);
         var shown = self._tasksApplyFilters(all);
@@ -5458,7 +5492,7 @@
             html += badge;
             html += '<span style="font-size:0.8rem;color:var(--muted)">Received: ' + (ch.messages_received || 0) + ' · Sent: ' + (ch.messages_sent || 0) + (ch.error_count ? ' · Errors: ' + ch.error_count : '') + '</span>';
             html += '<span style="margin-left:auto;display:inline-flex;align-items:center;gap:0.4rem">' + channelTestControlHTML(ch.name, pendingTests[ch.name]) + '</span>';
-            if (ch.last_error) html += '<span style="color:var(--error);font-size:0.78rem;flex-basis:100%;word-break:break-all">' + esc(ch.last_error) + '</span>';
+            if (ch.last_error) html += '<div style="color:var(--error);font-size:0.78rem;flex-basis:100%">' + errorDetailsHtml(ch.last_error) + '</div>';
             html += '</div>';
           });
           html += '</div>';
@@ -7805,7 +7839,7 @@
       } else if (cd && cd.status === 'failed') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px">'
           + '<div style="font-size:0.82rem;color:var(--error)"><span class="badge error" style="font-size:0.6rem;margin-right:8px">download failed</span>' + esc(cd.file || cd.repo || 'model') + '</div>'
-          + (cd.error ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:6px;word-break:break-word">' + esc(cd.error) + '</div>' : '')
+          + (cd.error ? '<div style="font-size:0.78rem;color:var(--muted);margin-top:6px">' + errorDetailsHtml(cd.error) + '</div>' : '')
           + '<div style="font-size:0.72rem;color:var(--muted);margin-top:6px">Click Install again on the Catalog tab to retry.</div></div>';
       }
       return Promise.resolve(header + tabNav + dlBanner + body);
@@ -8231,7 +8265,7 @@
       }
       var snap = self._rbacSnapshot;
       var errBanner = snap.error
-        ? '<div style="margin-bottom:1rem;padding:12px 16px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px;color:var(--error);font-size:0.82rem">Could not load identity: ' + esc(snap.error) + '</div>'
+        ? '<div style="margin-bottom:1rem;padding:12px 16px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px;color:var(--error);font-size:0.82rem">' + errorDetailsHtml(snap.error, 'Could not load identity: ') + '</div>'
         : '';
 
       // Grant options: base roles + preset names.
@@ -9574,7 +9608,7 @@
           var htmlOut = '<div class="settings-section"><div class="settings-section-title">Runtime Media Devices</div>'
             + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.75rem">Device discovery is runtime-owned. Selecting a device here writes the same config fields as the form below; saving still goes through the central settings path.</div>';
           if (snapshot.error) {
-            htmlOut += '<div class="card" style="padding:0.7rem 0.85rem;margin-bottom:0.75rem;border-color:' + ERR_BORDER + ';color:var(--error)">Device inventory unavailable: ' + esc(snapshot.error) + '</div>';
+            htmlOut += '<div class="card" style="padding:0.7rem 0.85rem;margin-bottom:0.75rem;border-color:' + ERR_BORDER + ';color:var(--error)">' + errorDetailsHtml(snapshot.error, 'Device inventory unavailable: ') + '</div>';
           }
           // One on-design card per device group; a .dt table for discovered devices,
           // emptyState() when none. State / selected use statusBadgeHTML (no color-only,
@@ -10176,7 +10210,7 @@
           + '<div><div class="settings-label">Candidates</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.candidate_count || 0)) + '</div></div>'
           + '<div><div class="settings-label">Providers</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.provider_count || 0)) + '</div></div>'
           + '</div>'
-          + (evaluation.error ? '<div style="font-size:0.74rem;color:var(--error);margin-bottom:0.65rem">' + esc(evaluation.error) + '</div>' : '')
+          + (evaluation.error ? '<div style="font-size:0.74rem;color:var(--error);margin-bottom:0.65rem">' + errorDetailsHtml(evaluation.error) + '</div>' : '')
           + '<table class="table compact"><thead><tr><th>Provider</th><th>Found</th><th>Included</th><th>Skipped</th></tr></thead><tbody>' + providerRows + '</tbody></table>'
           + '</div>';
       }
@@ -13029,11 +13063,7 @@
     if (runBtn) {
       var runIdx = Number(runBtn.getAttribute('data-cal-run')); var rj = _cachedCronJobs[runIdx];
       if (rj && rj.id) {
-        var cronRunFailure = function(raw) {
-          var text = String(raw || 'run failed');
-          if (text.toLowerCase().indexOf('no providers available') !== -1) return 'no model provider is currently available. Configure a model/provider, then retry.';
-          return text.replace(/\s+/g, ' ').trim();
-        };
+        var cronRunFailure = function(raw) { return plainError(raw || 'run failed').summary; };
         App._wsControlRequest('cron.run', { id: rj.id }, 120000)
           .then(function(resp) {
             var msg = (resp.status === 'success' ? 'Ran ' : 'Run failed: ') + rj.name + (resp.error ? ' — ' + cronRunFailure(resp.error) : '');
