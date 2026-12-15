@@ -66,22 +66,6 @@
       ]
     },
     {
-      "id": "yield-multi-protocol-chain-support",
-      "title": "Implement additional yield protocols and chains (Compound, Ethereum, Polygon)",
-      "summary": "The yield subsystem (internal/wallet/yield.go) implements ONLY Aave V3 on Base: the IPool supply/withdraw selectors and pool/USDC/aToken wiring are Aave-specific, and there is no chain abstraction. The config previously OFFERED yield.protocol {aave,compound} and yield.chain {base,ethereum,polygon} in the settings UI (configstate knownEnums) with no validator, so an operator could set compound/ethereum/polygon and get non-functional config that silently no-ops. As of the coherency-audit follow-up, knownEnums and the new core validator (core.ValidYieldProtocols/ValidYieldChains, validateYield) are narrowed to the implemented set {aave}/{base}, and unimplemented values are validate-rejected with a clear message (Rule 16: do not offer config that does nothing). This item tracks ACTUALLY implementing the additional protocols/chains: add the protocol adapter abstraction (Compound supply/withdraw calldata), a chain registry (RPC + token addresses for Ethereum/Polygon), and widen the single-source sets so the UI offers them once they function.",
-      "kind": "feature",
-      "status": "planned",
-      "priority": "low",
-      "section": "Wallet & treasury",
-      "dateAdded": "2026-06-18T00:00:00.000Z",
-      "evidence": [
-        "internal/wallet/yield.go (Aave V3 / Base only; hardcoded aaveSupplySelector/aaveWithdrawSelector)",
-        "internal/core/config_enums.go (ValidYieldProtocols/ValidYieldChains scoped to aave/base)",
-        "internal/core/config_validation_financial.go (validateYield rejects unimplemented values)",
-        "internal/configstate/schema.go (knownEnums yield.protocol/yield.chain narrowed to single source)"
-      ]
-    },
-    {
       "id": "contradiction-detection-soak-calibration",
       "title": "Calibrate the contradiction-detection cosine threshold under the pinned, prefixed embedder",
       "summary": "SHIPPED v1.2.0 (status reconciled 2026-06-17). phaseContradictionDetection (internal/agent/memory/consolidation_phases.go) supersedes a semantic memory when cosine similarity > 0.7 AND subject overlap > 0.5. That 0.7 cutoff predates the nomic-task-v1 prefix scheme + ollama 0.30.6 runtime pin and has no dedicated soak anchoring it to that baseline (the comparison is internally consistent — both sides embed with TaskClustering — but the absolute cutoff is unanchored). Add a contradiction-detection soak that observes the cosine distribution of true contradictions vs complementary entries under the pinned, prefixed embedder, and re-derive the threshold with a documented gap, the same way PendingActionAffirmationFloor is calibrated. Surfaced by the embedder-foundation code review (2026-06-06).",
@@ -2214,14 +2198,17 @@
     {
       "id": "mechanic-config-hygiene-strip-unsupported",
       "title": "Mechanic strips/comments unsupported config elements in the TOML(s)",
-      "summary": "Once the configuration audit (config-audit-redundancy-distribution-intuitiveness) yields a VERIFIED set of supported config elements, give mechanic a config-hygiene domain that identifies UNSUPPORTED elements in the user's roboticus.toml(s) -- unwired knobs with no runtime reader, removed/renamed keys, legacy cruft -- and either STRIPS them or COMMENTS them out. Prefer comment-out (non-destructive, reversible, keeps the operator's intent visible) with strip as an explicit stronger action. Hard constraints: the authoritative supported-element set is DERIVED FROM THE CONFIG STRUCTS (the CONFIG.md audit substrate), never a hand-list that drifts; edits are BOM-free and TOML-valid with a health re-check after (see the Windows BOM trap); a backup is written first; and per the advise-not-parent posture the change is surfaced/confirmable rather than silently mutating operator config, especially prod. Depends on config-audit; do not build the stripper before the supported set is verified.",
+      "summary": "Once the configuration audit (config-audit-redundancy-distribution-intuitiveness) yields a VERIFIED set of supported config elements, give mechanic a config-hygiene domain that identifies UNSUPPORTED elements in the user's roboticus.toml(s) -- unwired knobs with no runtime reader, removed/renamed keys, legacy cruft -- and either STRIPS them or COMMENTS them out. Prefer comment-out (non-destructive, reversible, keeps the operator's intent visible) with strip as an explicit stronger action. Hard constraints: the authoritative supported-element set is DERIVED FROM THE CONFIG STRUCTS (the CONFIG.md audit substrate), never a hand-list that drifts; edits are BOM-free and TOML-valid with a health re-check after (see the Windows BOM trap); a backup is written first; and per the advise-not-parent posture the change is surfaced/confirmable rather than silently mutating operator config, especially prod. Depends on config-audit; do not build the stripper before the supported set is verified. -- SHIPPED (4a7b4228, KOP-91 #324 repair half): the supported set is derived from the config structs by strict decode (core.UnsupportedConfigKeys); boot warns (daemon_build_config_advisories.go); the mechanic config domain proposes, and on confirmation comments out, each unsupported key with a marker, a backup, and a re-parse and re-validate with automatic restore (core.CommentOutUnsupportedKeys). Strip is DECLINED, not deferred: comment-out keeps the operator's intent and a one-character undo, and no case has needed deletion.",
       "kind": "feature",
-      "status": "planned",
+      "status": "complete",
       "priority": "medium",
       "section": "Mechanic",
       "dateAdded": "2026-07-21T09:10:00.000Z",
       "evidence": [
-        "Operator direction 2026-07-21: after CONFIG.md + audit conclusions, mechanic must identify unsupported config elements and strip/comment them from the TOML(s)."
+        "internal/core/config_unsupported_keys.go (UnsupportedConfigKeys: strict decode against the config structs)",
+        "internal/core/config_comment_unsupported.go (CommentOutUnsupportedKeys: propose-only or confirmed comment-out)",
+        "internal/mechanic/domains.go (config domain proposes, then applies on confirmation)",
+        "internal/mechanic/config_unsupported_wiring_test.go (domain wiring)"
       ]
     },
     {

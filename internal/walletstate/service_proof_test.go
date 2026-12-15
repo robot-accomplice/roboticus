@@ -21,7 +21,7 @@ func TestTransitionServiceTask_RefusesProofThatDoesNotMatchTheQuote(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			store := walletTestStore(t)
 			seedServiceRequestWithStatus(t, store, "req", StatusQuoted)
-			_, err := TransitionServiceTask(context.Background(), store, "req", StatusPaymentVerified, proof)
+			_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req", StatusPaymentVerified, proof)
 			if !errors.Is(err, ErrTransitionRefused) {
 				t.Fatalf("err = %v, want ErrTransitionRefused", err)
 			}
@@ -44,7 +44,7 @@ func TestTransitionServiceTask_RefusesExpiredQuote(t *testing.T) {
 		`UPDATE service_requests SET quote_expires_at = datetime('now','-1 minute') WHERE id = 'req'`); err != nil {
 		t.Fatalf("expire quote: %v", err)
 	}
-	_, err := TransitionServiceTask(context.Background(), store, "req", StatusPaymentVerified, validProof("0x1"))
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req", StatusPaymentVerified, validProof("0x1"))
 	if !errors.Is(err, ErrTransitionRefused) {
 		t.Fatalf("err = %v, want ErrTransitionRefused", err)
 	}
@@ -56,11 +56,11 @@ func TestTransitionServiceTask_RefusesReusedTxHash(t *testing.T) {
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "first", StatusQuoted)
 	seedServiceRequestWithStatus(t, store, "second", StatusQuoted)
-	if _, err := TransitionServiceTask(context.Background(), store, "first", StatusPaymentVerified, validProof("0xAbC")); err != nil {
+	if _, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "first", StatusPaymentVerified, validProof("0xAbC")); err != nil {
 		t.Fatalf("first payment: %v", err)
 	}
 	// Hex case is not significant, so a re-cased hash is the same payment.
-	_, err := TransitionServiceTask(context.Background(), store, "second", StatusPaymentVerified, validProof("0xabc"))
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "second", StatusPaymentVerified, validProof("0xabc"))
 	if !errors.Is(err, ErrTransitionRefused) {
 		t.Fatalf("err = %v, want ErrTransitionRefused", err)
 	}
@@ -72,7 +72,7 @@ func TestTransitionServiceTask_RefusesReusedTxHash(t *testing.T) {
 // Probing for request ids must leave a trail even though there is no row to change.
 func TestTransitionServiceTask_UnknownIDIsAudited(t *testing.T) {
 	store := walletTestStore(t)
-	_, err := TransitionServiceTask(context.Background(), store, "ghost", StatusPaymentVerified, validProof("0x1"))
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "ghost", StatusPaymentVerified, validProof("0x1"))
 	if err == nil {
 		t.Fatal("transition of an unknown id must fail")
 	}
@@ -87,7 +87,7 @@ func TestTransitionServiceTask_UnknownIDIsAudited(t *testing.T) {
 func TestTransitionServiceTask_RefusesUnknownTarget(t *testing.T) {
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "req", StatusPending)
-	_, err := TransitionServiceTask(context.Background(), store, "req", "confirmed")
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req", "confirmed")
 	if !errors.Is(err, ErrTransitionRefused) {
 		t.Fatalf("err = %v, want ErrTransitionRefused", err)
 	}

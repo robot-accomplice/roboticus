@@ -32,12 +32,10 @@ func (c *Config) Validate() error {
 		c.validateRouting,
 		c.validateModelsCoherence,
 		c.validateVoiceCoherence,
-		c.validateYield,
 		c.validateSecurityCeiling,
 		c.validateSecurityAuthorities,
 		c.validateModelPolicyTiers,
 		c.validateHeartbeat,
-		c.validateRevenue,
 		c.validateCompaction,
 		c.validateApprovalRules,
 		c.validateSlack,
@@ -352,7 +350,6 @@ func (c *Config) validateCompaction() error {
 	return nil
 }
 
-// validateRevenue checks revenue config when enabled.
 // WarnEmptyFilesystemAllowlistFailureOpen logs when deny_on_empty_allowlist is false
 // (fail-open: an empty allowlist does not deny all paths). Default remains true.
 func WarnEmptyFilesystemAllowlistFailureOpen(c *Config) {

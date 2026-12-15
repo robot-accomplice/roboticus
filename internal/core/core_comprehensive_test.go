@@ -331,29 +331,3 @@ func TestValidate_HeartbeatInterval(t *testing.T) {
 		t.Errorf("heartbeat=30 should be valid: %v", err)
 	}
 }
-
-func TestValidate_Revenue(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Revenue.Enabled = true
-	cfg.Revenue.TaxRate = 0.5
-	cfg.Revenue.DestinationWallet = ""
-	if err := cfg.Validate(); err == nil {
-		t.Error("revenue enabled without destination_wallet should be invalid")
-	}
-
-	cfg.Revenue.DestinationWallet = "0xabc"
-	cfg.Revenue.TaxRate = -0.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("negative tax_rate should be invalid")
-	}
-
-	cfg.Revenue.TaxRate = 1.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("tax_rate > 1 should be invalid")
-	}
-
-	cfg.Revenue.TaxRate = 0.5
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("valid revenue config should pass: %v", err)
-	}
-}

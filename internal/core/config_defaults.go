@@ -113,8 +113,6 @@ func DefaultConfig() Config {
 		Approvals:      ApprovalsConfig{TimeoutSeconds: 300},
 		Agency:         defaultAgencyConfig(),
 		CircuitBreaker: CircuitBreakerConfig{Threshold: 3, WindowSeconds: 60, CooldownSeconds: 60, MaxCooldownSeconds: 900},
-		SelfFunding:    SelfFundingConfig{Tax: SelfFundingTaxConfig{Enabled: false, Rate: 0.0}},
-		Yield:          defaultYieldConfig(),
 		A2A:            defaultA2AConfig(),
 		Context:        defaultContextConfig(),
 		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true, RequireObservedNavigation: true},
@@ -240,6 +238,9 @@ func defaultWalletConfig(dataDir string) WalletConfig {
 		ChainID:            8453,
 		RPCURL:             "https://mainnet.base.org",
 		BalancePollSeconds: 60,
+		// Base makes a block about every 2 s, so 3 confirmations cost about 6 s and keep a
+		// shallow reorg from un-paying a request that was already marked paid.
+		PaymentConfirmations: 3,
 	}
 }
 
@@ -298,17 +299,6 @@ func defaultAgencyConfig() AgencyConfig {
 		// (free), cloud as fallback — stops paying a cloud provider for every
 		// observe/summarize/diagnose cadence tick. Scoped to autonomous turns only.
 		PreferLocalModel: true,
-	}
-}
-
-// defaultYieldConfig returns the default YieldConfig sub-struct.
-func defaultYieldConfig() YieldConfig {
-	return YieldConfig{
-		Enabled:             false,
-		Protocol:            "aave",
-		Chain:               "base",
-		MinDeposit:          50.0,
-		WithdrawalThreshold: 30.0,
 	}
 }
 
@@ -414,7 +404,6 @@ func defaultHeartbeatConfig() HeartbeatConfig {
 	return HeartbeatConfig{
 		IntervalSeconds:            60,
 		TreasuryIntervalSeconds:    300,
-		YieldIntervalSeconds:       600,
 		MemoryIntervalSeconds:      60,
 		MaintenanceIntervalSeconds: 60,
 		SessionIntervalSeconds:     60,

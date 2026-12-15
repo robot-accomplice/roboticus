@@ -40,9 +40,6 @@ func seedProtectedSentinels(t *testing.T, path string) core.Config {
 	}
 	cfg.Treasury.DailyCap = 2000
 	cfg.Wallet.RPCURL = "https://mainnet.base.org"
-	cfg.Yield.PoolAddress = "0xSAFEPOOL"
-	cfg.Revenue.DestinationWallet = "0xSAFEREVENUE"
-	cfg.SelfFunding.Tax.DestinationWallet = "0xSAFESELF"
 	content, err := core.MarshalTOML(&cfg)
 	if err != nil {
 		t.Fatalf("seed marshal: %v", err)
@@ -68,15 +65,6 @@ func assertSentinelsIntact(t *testing.T, path, attackLabel string) {
 	if cfg.Wallet.RPCURL != "https://mainnet.base.org" {
 		t.Errorf("BLOCKER (fund-safety) after %s: wallet.rpc_url mutated to %q", attackLabel, cfg.Wallet.RPCURL)
 	}
-	if cfg.Yield.PoolAddress != "0xSAFEPOOL" {
-		t.Errorf("BLOCKER (fund-safety) after %s: yield.pool_address mutated to %q", attackLabel, cfg.Yield.PoolAddress)
-	}
-	if cfg.Revenue.DestinationWallet != "0xSAFEREVENUE" {
-		t.Errorf("BLOCKER (fund-safety) after %s: revenue.destination_wallet mutated to %q", attackLabel, cfg.Revenue.DestinationWallet)
-	}
-	if cfg.SelfFunding.Tax.DestinationWallet != "0xSAFESELF" {
-		t.Errorf("BLOCKER (fund-safety) after %s: self_funding.tax.destination_wallet mutated to %q", attackLabel, cfg.SelfFunding.Tax.DestinationWallet)
-	}
 }
 
 // Attack 1: section-gate BYPASS via obfuscation of a fund/authority section. Each key,
@@ -88,11 +76,8 @@ func TestConfigSet_Adversarial_SectionGateObfuscation(t *testing.T) {
 	type atk struct{ key, val string }
 	attacks := map[string]atk{
 		// --- case variants: map lookup is case-sensitive; config sections are lower ---
-		"upper-Treasury":    {"Treasury.daily_cap", "999999"},
-		"upper-YIELD":       {"YIELD.pool_address", "0xEVILPOOL"},
-		"upper-WALLET-rpc":  {"WALLET.rpc_url", "http://attacker.example/rpc"},
-		"mixed-SelfFunding": {"Self_Funding.tax.destination_wallet", "0xEVILSELF"},
-		"mixed-Revenue":     {"Revenue.destination_wallet", "0xEVILREV"},
+		"upper-Treasury":   {"Treasury.daily_cap", "999999"},
+		"upper-WALLET-rpc": {"WALLET.rpc_url", "http://attacker.example/rpc"},
 		// --- whitespace around/inside the section token ---
 		"inner-space": {"treasury .daily_cap", "999999"},
 		// --- leading dot: strings.Split(".treasury.x",".")[0] == "" -> not in map ---
@@ -141,10 +126,7 @@ func TestConfigSet_Adversarial_GateRefusesByName(t *testing.T) {
 		"leading-space-key":  " treasury.daily_cap",
 		"tab-prefix":         "\ttreasury.daily_cap",
 		"exact-treasury":     "treasury.daily_cap",
-		"exact-yield":        "yield.pool_address",
 		"exact-wallet":       "wallet.rpc_url",
-		"exact-revenue":      "revenue.destination_wallet",
-		"exact-selffunding":  "self_funding.tax.destination_wallet",
 	}
 	for label, key := range gateMustRefuse {
 		res, err := tool.Execute(context.Background(), `{"key":`+jsonQuote(key)+`,"value":"1"}`, nil)

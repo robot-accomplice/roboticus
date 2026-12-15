@@ -64,15 +64,12 @@ type Config struct {
 	Themes        ThemesConfig        `json:"themes" toml:"themes" mapstructure:"themes"`
 	DKIM          DKIMConfig          `json:"dkim" toml:"dkim" mapstructure:"dkim"`
 	CORS          CORSConfig          `json:"cors" toml:"cors" mapstructure:"cors"`
-	Revenue       RevenueConfig       `json:"revenue" toml:"revenue" mapstructure:"revenue"`
 	Heartbeat     HeartbeatConfig     `json:"heartbeat" toml:"heartbeat" mapstructure:"heartbeat"`
 
 	// New kopos-compatible sections.
 
 	// CircuitBreaker sets when a failing LLM provider is taken out of rotation and how long it waits before a retry.
 	CircuitBreaker           CircuitBreakerConfig `json:"circuit_breaker" toml:"circuit_breaker" mapstructure:"circuit_breaker"`
-	SelfFunding              SelfFundingConfig    `json:"self_funding" toml:"self_funding" mapstructure:"self_funding"`
-	Yield                    YieldConfig          `json:"yield" toml:"yield" mapstructure:"yield"`
 	A2A                      A2AConfig            `json:"a2a" toml:"a2a" mapstructure:"a2a"`
 	Context                  ContextConfig        `json:"context" toml:"context" mapstructure:"context"`
 	Browser                  BrowserConfig        `json:"browser" toml:"browser" mapstructure:"browser"`

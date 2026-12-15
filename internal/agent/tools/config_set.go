@@ -14,7 +14,7 @@ import (
 
 // agentProtectedConfigSections are top-level config sections the agent may NEVER mutate,
 // even at the operator's request through this tool: fund-moving (wallet, plus the
-// treasury spend caps and the yield/revenue/self_funding fund-destination addresses),
+// treasury spend caps),
 // infrastructure
 // / transport secrets (server, a2a), the authority/trust model (security), and the
 // tool-gating allow/deny lists (approvals — a self-unblock vector). These stay
@@ -24,15 +24,12 @@ import (
 // is the belt to that suspenders, refusing whole sections before the write is attempted.
 var agentProtectedConfigSections = map[string]bool{
 	// --- fund / secret / authority (the original threat model) ---
-	"wallet":       true,
-	"treasury":     true, // autonomous-spend caps (daily/per-payment/transfer limits) — enforced in internal/wallet/treasury.go
-	"yield":        true, // pool_address is a live fund-destination the wallet supplies USDC to (internal/wallet/yield.go)
-	"revenue":      true, // destination_wallet — fund-destination class (defense-in-depth; unwired this cycle)
-	"self_funding": true, // destination_wallet — fund-destination class (defense-in-depth; unwired this cycle)
-	"server":       true,
-	"a2a":          true,
-	"security":     true,
-	"approvals":    true,
+	"wallet":    true,
+	"treasury":  true, // autonomous-spend caps (daily/per-payment/transfer limits) — enforced in internal/wallet/treasury.go
+	"server":    true,
+	"a2a":       true,
+	"security":  true,
+	"approvals": true,
 
 	// --- CONTAINMENT, CAPABILITY and AUDIT-EVIDENCE boundaries ---
 	//
@@ -115,7 +112,7 @@ func (t *ConfigSetTool) Description() string {
 		"equivalent of `kopos config set`). Pass key (a dotted path, e.g. " +
 		"\"context_budget.slow_route_budget\") and value. The change is validated before it is written and " +
 		"an audit record is kept; some keys take effect only after a restart (say so). Refused (operator must " +
-		"use the CLI): the fund-config sections wallet, treasury, yield, revenue, self_funding; the " +
+		"use the CLI): the fund-config sections wallet, treasury; the " +
 		"infrastructure/secret sections server, a2a, security, approvals; any authority/agency or " +
 		"unsafe-filesystem change; keyed/map sections like providers (they would drop siblings). An unknown " +
 		"section reports 'no change' (nothing is written). Only call this when the operator asks to change a " +

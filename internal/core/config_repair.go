@@ -313,6 +313,9 @@ func ApplyConfigRepairs(path string, confirmed bool) (applied []ConfigRepair, ba
 				lines, err = setScalarValue(lines, "security", "api_authority", quoteTOML(r.Proposed))
 			case "models.primary":
 				lines, err = setScalarValue(lines, "models", "primary", quoteTOML(r.Proposed))
+			case "agent.autonomy_max_react_turns":
+				// Integer scalar: write the bare number, not a quoted string.
+				lines, err = setScalarValue(lines, "agent", "autonomy_max_react_turns", r.Proposed)
 			case "tool_search.top_k":
 				// Integer scalar: write the bare number, not a quoted string.
 				lines, err = setScalarValue(lines, "tool_search", "top_k", r.Proposed)

@@ -36,3 +36,13 @@ func int64FromRoundedFloat(v float64, what string) (int64, error) {
 	}
 	return int64(v), nil
 }
+
+// usdcDecimalsScale is 10^6: USDC has six decimals by contract, so one dollar is 1e6 base units.
+const usdcDecimalsScale = 1e6
+
+// USDCBaseUnits converts a USDC dollar amount to base units, rounding to the nearest unit and
+// refusing a value that int64 cannot hold. Every USDC conversion uses it, so a quote, a payment
+// and a deposit of the same amount always mean the same number of base units.
+func USDCBaseUnits(amount float64) (int64, error) {
+	return int64FromRoundedFloat(math.Round(amount*usdcDecimalsScale), "USDC amount in base units")
+}

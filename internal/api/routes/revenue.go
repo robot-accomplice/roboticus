@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/walletstate"
 )
@@ -166,14 +167,16 @@ func GetServiceRequest(store *db.Store) http.HandlerFunc {
 // walletstate guard decides whether the move is legal; this handler only maps
 // its outcome to HTTP.
 func TransitionServiceRequest(store *db.Store, targetStatus string) http.HandlerFunc {
-	return transitionServiceRequest(store, targetStatus, func(*http.Request) (walletstate.ServiceTaskTransition, error) {
+	return transitionServiceRequest(store, nil, targetStatus, func(*http.Request) (walletstate.ServiceTaskTransition, error) {
 		return walletstate.ServiceTaskTransition{}, nil
 	})
 }
 
 // transitionServiceRequest runs the guarded transition with the evidence that
 // decode reads from the request body.
-func transitionServiceRequest(store *db.Store, targetStatus string, decode func(*http.Request) (walletstate.ServiceTaskTransition, error)) http.HandlerFunc {
+// cfg supplies the wallet settings for on-chain payment verification; it is read per request so
+// a settings change applies at once.
+func transitionServiceRequest(store *db.Store, cfg *core.Config, targetStatus string, decode func(*http.Request) (walletstate.ServiceTaskTransition, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		evidence, err := decode(r)
 		if err != nil {
@@ -181,7 +184,8 @@ func transitionServiceRequest(store *db.Store, targetStatus string, decode func(
 			return
 		}
 		evidence.Source = serviceTransitionSource
-		result, err := walletstate.TransitionServiceTask(r.Context(), store, chi.URLParam(r, "id"), targetStatus, evidence)
+		verifier := walletstate.PaymentVerifierFor(cfg, targetStatus)
+		result, err := walletstate.TransitionServiceTask(r.Context(), store, verifier, chi.URLParam(r, "id"), targetStatus, evidence)
 		switch {
 		case err == nil:
 			writeJSON(w, http.StatusOK, result)
@@ -228,9 +232,9 @@ func CreateServiceQuote(store *db.Store) http.HandlerFunc {
 }
 
 // VerifyServicePayment transitions a service request to "payment_verified"
-// when the body's proof matches the stored quote.
-func VerifyServicePayment(store *db.Store) http.HandlerFunc {
-	return transitionServiceRequest(store, walletstate.StatusPaymentVerified, func(r *http.Request) (walletstate.ServiceTaskTransition, error) {
+// when the body's proof matches the stored quote and the chain confirms the transfer.
+func VerifyServicePayment(store *db.Store, cfg *core.Config) http.HandlerFunc {
+	return transitionServiceRequest(store, cfg, walletstate.StatusPaymentVerified, func(r *http.Request) (walletstate.ServiceTaskTransition, error) {
 		var body struct {
 			TxHash     string  `json:"tx_hash"`
 			AmountUSDC float64 `json:"amount_usdc"`
@@ -248,7 +252,7 @@ func FulfillServiceRequest(store *db.Store) http.HandlerFunc {
 
 // FailServiceRequest transitions a service request to "failed" with the body's reason.
 func FailServiceRequest(store *db.Store) http.HandlerFunc {
-	return transitionServiceRequest(store, walletstate.StatusFailed, func(r *http.Request) (walletstate.ServiceTaskTransition, error) {
+	return transitionServiceRequest(store, nil, walletstate.StatusFailed, func(r *http.Request) (walletstate.ServiceTaskTransition, error) {
 		var body struct {
 			Reason string `json:"reason"`
 		}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
+	"kopos/internal/wallet"
 )
 
 // walletTestStore opens a real migrated store: these invariants live in SQL (CASE WHEN /
@@ -40,6 +41,14 @@ func paymentTxHash(t *testing.T, store *db.Store, id string) string {
 // proven later.
 // validProof is payment evidence that matches the quote seeded by
 // seedServiceRequestWithStatus: 10 USDC to 0xrecipient.
+// chainConfirms is a PaymentVerifier that confirms every transfer it is asked about, so a test of
+// the claim checks tests those checks and not the chain. The chain checks have their own tests.
+type chainConfirms struct{}
+
+func (chainConfirms) VerifyUSDCTransfer(_ context.Context, txHash, recipient string, baseUnits int64) (wallet.VerifiedTransfer, error) {
+	return wallet.VerifiedTransfer{TxHash: txHash, To: recipient, BaseUnits: baseUnits, Confirmations: 3}, nil
+}
+
 func validProof(txHash string) ServiceTaskTransition {
 	return ServiceTaskTransition{PaymentTxHash: txHash, PaidAmount: 10, PaidRecipient: "0xrecipient"}
 }
@@ -48,7 +57,7 @@ func TestTransitionServiceTask_RecordsThePaymentTxHash(t *testing.T) {
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "req-1", StatusQuoted)
 
-	result, err := TransitionServiceTask(context.Background(), store, "req-1", StatusPaymentVerified, validProof("0xdeadbeef"))
+	result, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-1", StatusPaymentVerified, validProof("0xdeadbeef"))
 	if err != nil {
 		t.Fatalf("transition: %v", err)
 	}
@@ -64,12 +73,12 @@ func TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash(t *testing.T
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "req-2", StatusQuoted)
 
-	if _, err := TransitionServiceTask(context.Background(), store, "req-2", StatusPaymentVerified, validProof("0xpaid")); err != nil {
+	if _, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-2", StatusPaymentVerified, validProof("0xpaid")); err != nil {
 		t.Fatalf("record payment: %v", err)
 	}
 
 	// Ordinary progress, carrying no hash.
-	if _, err := TransitionServiceTask(context.Background(), store, "req-2", StatusInProgress); err != nil {
+	if _, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-2", StatusInProgress); err != nil {
 		t.Fatalf("progress transition: %v", err)
 	}
 	if got := paymentTxHash(t, store, "req-2"); got != "0xpaid" {
@@ -77,7 +86,7 @@ func TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash(t *testing.T
 	}
 
 	// Whitespace must be treated as absent too, not written as junk over real evidence.
-	if _, err := TransitionServiceTask(context.Background(), store, "req-2", StatusFulfilled,
+	if _, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-2", StatusFulfilled,
 		ServiceTaskTransition{PaymentTxHash: "   "}); err != nil {
 		t.Fatalf("whitespace transition: %v", err)
 	}
@@ -89,7 +98,7 @@ func TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash(t *testing.T
 func TestTransitionServiceTask_UnknownIDFailsLoud(t *testing.T) {
 	store := walletTestStore(t)
 
-	_, err := TransitionServiceTask(context.Background(), store, "does-not-exist", "payment_verified",
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "does-not-exist", "payment_verified",
 		ServiceTaskTransition{PaymentTxHash: "0xghost"})
 	if err == nil {
 		t.Fatal("transitioning an unknown task must fail loudly, not report success")
@@ -106,13 +115,13 @@ func TestTransitionServiceTask_RejectsIncompleteInput(t *testing.T) {
 	store := walletTestStore(t)
 	ctx := context.Background()
 
-	if _, err := TransitionServiceTask(ctx, store, "  ", "payment_verified"); err == nil {
+	if _, err := TransitionServiceTask(ctx, store, chainConfirms{}, "  ", "payment_verified"); err == nil {
 		t.Error("empty id must be rejected")
 	}
-	if _, err := TransitionServiceTask(ctx, store, "req-x", "  "); err == nil {
+	if _, err := TransitionServiceTask(ctx, store, chainConfirms{}, "req-x", "  "); err == nil {
 		t.Error("empty status must be rejected")
 	}
-	if _, err := TransitionServiceTask(ctx, nil, "req-x", "payment_verified"); err == nil {
+	if _, err := TransitionServiceTask(ctx, nil, chainConfirms{}, "req-x", "payment_verified"); err == nil {
 		t.Error("a nil store must be reported, not panic: the money path must never be silently unavailable")
 	}
 }

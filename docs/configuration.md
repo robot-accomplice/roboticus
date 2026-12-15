@@ -963,7 +963,7 @@ include:
 
 `[approvals]`, `[abuse]`, `[rate_limit]`, `[matrix]`,
 `[classifier]`, `[planner]`, `[themes]`, `[dkim]`, `[cors]`, `[revenue]`, `[heartbeat]`,
-`[circuit_breaker]`, `[self_funding]`, `[yield]`, `[a2a]`, `[context]`, `[context_budget]`,
+`[circuit_breaker]`, `[a2a]`, `[context]`, `[context_budget]`,
 `[browser]`, `[daemon]`, `[update]`, `[tier_adapt]`, `[personality]`, `[digest]`,
 `[compaction]`, `[learning]`, `[multimodal]`, `[voice]`, `[camera]`, `[knowledge]`,
 `[workspace]`, `[devices]`, `[discovery]`, `[obsidian]`, `[tool_search]`, `[apps]`.
@@ -986,7 +986,7 @@ every other config writer, so a concurrent dashboard/CLI change cannot be lost.
 
 **What it will NOT change (refused by design - the operator must use the CLI/dashboard):**
 
-- **Fund-config** - `[wallet]`, `[treasury]`, `[yield]`, `[revenue]`, `[self_funding]`.
+- **Fund-config** - `[wallet]`, `[treasury]`.
   Fund-moving and spend-cap settings stay operator-CLI-only. This is the same
   *absence-of-capability* guarantee that keeps fund-moving tools off the agent surface:
   the agent cannot redirect funds or raise its own spend caps even if asked.

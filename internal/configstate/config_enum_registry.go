@@ -70,14 +70,6 @@ var configEnumRegistry = map[string]configEnumEntry{
 		canonical: core.ValidSessionScopeModes(),
 		accepts:   core.ValidSessionScopeMode,
 	},
-	"yield.protocol": {
-		canonical: core.ValidYieldProtocols(),
-		accepts:   core.ValidYieldProtocol,
-	},
-	"yield.chain": {
-		canonical: core.ValidYieldChains(),
-		accepts:   core.ValidYieldChain,
-	},
 	"context_budget.channel_minimum": {
 		canonical: core.ValidChannelMinimums(),
 		accepts:   core.ValidChannelMinimum,

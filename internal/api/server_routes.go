@@ -217,7 +217,7 @@ func registerWalletServiceRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/services/quote", routes.CreateServiceQuote(state.Store))
 	r.Get("/api/services/requests", routes.ListServiceRequests(state.Store))
 	r.Get("/api/services/requests/{id}", routes.GetServiceRequest(state.Store))
-	r.Post("/api/services/requests/{id}/payment/verify", routes.VerifyServicePayment(state.Store))
+	r.Post("/api/services/requests/{id}/payment/verify", routes.VerifyServicePayment(state.Store, state.Config))
 	r.Post("/api/services/requests/{id}/fulfill", routes.FulfillServiceRequest(state.Store))
 	r.Post("/api/services/requests/{id}/fail", routes.FailServiceRequest(state.Store))
 	r.Get("/api/services/opportunities", routes.ListRevenueOpportunities(state.Store))

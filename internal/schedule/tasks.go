@@ -101,13 +101,6 @@ func (t *TreasuryLoopTask) Run(ctx context.Context, tctx *TickContext) TaskResul
 	return TaskResult{Success: true, Message: fmt.Sprintf("usdc=%.4f native=%.4f atoken=%.4f", usdcBalance, nativeBalance, atokenBalance)}
 }
 
-// TaskYield has no task implementation. The kind stays in the taxonomy (it is classified
-// financial and tested as such), but the YieldLoopTask that once carried it was never
-// constructed anywhere and so could never run. R-BEH-34 allows a dormant subsystem loop to
-// be wired into startup or removed; removed is correct here because TreasuryLoopTask already
-// owns the treasury refresh the daemon actually starts, so wiring a second balance reader
-// would duplicate it rather than add a capability.
-
 // ---------------------------------------------------------------------------
 // MemoryLoopTask — runs memory consolidation.
 // Matches Rust's memory loop. Delegates to the consolidation function that

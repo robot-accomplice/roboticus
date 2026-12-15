@@ -80,7 +80,7 @@ func TestVerifyServicePayment_RefusedProofIsConflict(t *testing.T) {
 		 VALUES ('sr-under', 'svc1', 'user1', '{}', 'quoted', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'))`); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	r := chiRouter("POST", "/api/services/requests/{id}/payment/verify", VerifyServicePayment(store))
+	r := chiRouter("POST", "/api/services/requests/{id}/payment/verify", VerifyServicePayment(store, nil))
 	req := httptest.NewRequest("POST", "/api/services/requests/sr-under/payment/verify",
 		strings.NewReader(`{"tx_hash":"0xunder","amount_usdc":0.01,"recipient":"wallet1"}`))
 	rec := httptest.NewRecorder()

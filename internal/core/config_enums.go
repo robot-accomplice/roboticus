@@ -111,24 +111,3 @@ func ValidOutputValidationPolicies() []string {
 func ValidOutputValidationPolicy(v string) bool {
 	return containsString(ValidOutputValidationPolicies(), v)
 }
-
-// Yield protocol/chain single source, scoped to the IMPLEMENTED values only. The
-// yield subsystem (internal/wallet/yield.go) hardcodes Aave V3 IPool selectors on
-// the Base chain; "compound"/"ethereum"/"polygon" had no implementation and were
-// previously offered as non-functional config (Rule 16: do not offer config that
-// does nothing). The accessors below are the single source for both the UI schema
-// (configstate knownEnums) and the config validator; the unimplemented
-// protocols/chains are roadmapped (docs/architext/data/roadmap.json
-// yield-multi-protocol-chain-support), to be added here when implemented.
-const (
-	YieldProtocolAave = "aave"
-	YieldChainBase    = "base"
-)
-
-func ValidYieldProtocols() []string { return []string{YieldProtocolAave} }
-
-func ValidYieldProtocol(v string) bool { return containsString(ValidYieldProtocols(), v) }
-
-func ValidYieldChains() []string { return []string{YieldChainBase} }
-
-func ValidYieldChain(v string) bool { return containsString(ValidYieldChains(), v) }
