@@ -98,29 +98,23 @@ func TestValidateAddress(t *testing.T) {
 	}
 }
 
-func TestYieldEngine(t *testing.T) {
-	y := NewYieldEngine(YieldConfig{
-		Enabled:             true,
-		MinDeposit:          10.0,
-		WithdrawalThreshold: 20.0,
-	}, nil)
+func TestWallet_NewWallet_Defaults(t *testing.T) {
+	w, err := NewWallet(WalletConfig{})
+	if err != nil {
+		t.Fatalf("new: %v", err)
+	}
+	if w == nil {
+		t.Fatal("nil")
+	}
+}
 
-	excess := y.CalculateExcess(150.0, 100.0) // 150 - 100 - 10 buffer = 40
-	if excess != 40.0 {
-		t.Errorf("expected excess 40.0, got %.2f", excess)
+func TestWallet_Address_Generated(t *testing.T) {
+	w, _ := NewWallet(WalletConfig{})
+	addr := w.Address()
+	if addr == "" {
+		t.Error("should generate address")
 	}
-
-	if !y.ShouldDeposit(40.0) {
-		t.Error("should deposit when excess > min_deposit")
-	}
-	if y.ShouldDeposit(5.0) {
-		t.Error("should not deposit when excess < min_deposit")
-	}
-
-	if !y.ShouldWithdraw(15.0) {
-		t.Error("should withdraw when balance < threshold")
-	}
-	if y.ShouldWithdraw(25.0) {
-		t.Error("should not withdraw when balance > threshold")
+	if len(addr) < 10 {
+		t.Errorf("address too short: %s", addr)
 	}
 }

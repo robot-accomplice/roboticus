@@ -406,7 +406,7 @@ func handleServiceTaskTransitionControl(ctx context.Context, deps WSHandlerDeps,
 	requestID, _ := cmd.Patch["request_id"].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	status := stringFromPatch(cmd.Patch, "status")
-	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, id, status, serviceTransitionFromPatch(cmd.Patch))
+	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, walletstate.PaymentVerifierFor(deps.Config, status), id, status, serviceTransitionFromPatch(cmd.Patch))
 	if errors.Is(err, db.ErrNoRowsAffected) {
 		return controlErrorWithRequest("service_task.transition.error", "not_found", "service task not found", nil, requestID)
 	}

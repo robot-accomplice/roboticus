@@ -60,7 +60,7 @@ func TestTransitionServiceTask_RefusesIllegalTransition(t *testing.T) {
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "req-skip", "quoted")
 
-	_, err := TransitionServiceTask(context.Background(), store, "req-skip", "fulfilled")
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-skip", "fulfilled")
 	if err == nil {
 		t.Fatal("quoted -> fulfilled was accepted; an unpaid request must not be fulfilled")
 	}
@@ -78,7 +78,7 @@ func TestTransitionServiceTask_RefusesPaidWithoutProof(t *testing.T) {
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "req-unproven", "quoted")
 
-	_, err := TransitionServiceTask(context.Background(), store, "req-unproven", "payment_verified",
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-unproven", "payment_verified",
 		ServiceTaskTransition{PaymentTxHash: "0xdeadbeef"})
 	if err == nil {
 		t.Fatal("payment_verified without amount/recipient proof was accepted")
@@ -99,7 +99,7 @@ func TestTransitionServiceTask_RefusesLeavingTerminalState(t *testing.T) {
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "req-done", "fulfilled")
 
-	_, err := TransitionServiceTask(context.Background(), store, "req-done", "in_progress")
+	_, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-done", "in_progress")
 	if err == nil {
 		t.Fatal("fulfilled -> in_progress was accepted; terminal states must stay terminal")
 	}
@@ -116,7 +116,7 @@ func TestTransitionServiceTask_AcceptedTransitionIsAudited(t *testing.T) {
 	store := walletTestStore(t)
 	seedServiceRequestWithStatus(t, store, "req-start", "pending")
 
-	if _, err := TransitionServiceTask(context.Background(), store, "req-start", "in_progress"); err != nil {
+	if _, err := TransitionServiceTask(context.Background(), store, chainConfirms{}, "req-start", "in_progress"); err != nil {
 		t.Fatalf("pending -> in_progress: %v", err)
 	}
 	if got := eventOutcomes(t, store, "req-start"); len(got) != 1 || got[0] != "accepted" {

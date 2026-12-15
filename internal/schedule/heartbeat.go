@@ -16,7 +16,6 @@ type HeartbeatTaskKind string
 const (
 	TaskSurvivalCheck    HeartbeatTaskKind = "survival_check"
 	TaskUSDCMonitor      HeartbeatTaskKind = "usdc_monitor"
-	TaskYield            HeartbeatTaskKind = "yield"
 	TaskMemoryPrune      HeartbeatTaskKind = "memory_prune"
 	TaskCacheEvict       HeartbeatTaskKind = "cache_evict"
 	TaskMetricSnapshot   HeartbeatTaskKind = "metric_snapshot"
@@ -134,7 +133,7 @@ func (d *HeartbeatDaemon) Run(ctx context.Context, tickCtxFn func() *TickContext
 // DomainIntervals maps task domains to their individual tick intervals.
 // This allows different categories of tasks to run at different frequencies.
 type DomainIntervals struct {
-	Financial  time.Duration `json:"financial"`  // wallet, treasury, yield tasks
+	Financial  time.Duration `json:"financial"`  // wallet and treasury tasks
 	Memory     time.Duration `json:"memory"`     // memory pruning, cache eviction
 	Monitoring time.Duration `json:"monitoring"` // metric snapshots, health checks
 	Default    time.Duration `json:"default"`    // fallback for unclassified tasks
@@ -153,7 +152,7 @@ func DefaultDomainIntervals() DomainIntervals {
 // domainForTask classifies a task into a domain.
 func domainForTask(kind HeartbeatTaskKind) string {
 	switch kind {
-	case TaskSurvivalCheck, TaskUSDCMonitor, TaskYield:
+	case TaskSurvivalCheck, TaskUSDCMonitor:
 		return "financial"
 	case TaskMemoryPrune, TaskCacheEvict:
 		return "memory"

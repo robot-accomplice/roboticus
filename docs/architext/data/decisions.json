@@ -1194,6 +1194,37 @@
         "llm-service"
       ],
       "relatedFlows": []
+    },
+    {
+      "id": "remove-defi-yield-engine",
+      "status": "accepted",
+      "title": "Remove the unwired DeFi yield engine (Aave V3 on Base)",
+      "context": "internal/wallet/yield.go built Aave V3 supply and withdraw calldata, but no production code constructed a YieldEngine (dead-code baseline: test-only). Its driving loop, YieldLoopTask, had already been removed under R-BEH-34 because TreasuryLoopTask owns the treasury refresh. The [yield] config, its validators and enums, the TaskYield heartbeat kind, heartbeat.yield_interval_seconds, dashboard help text and the README still presented the feature as present. The 2026-12-15 external assessment (H4) found float truncation and a zero-address fallback in it.",
+      "decision": "Delete the engine and all of its scaffolding (principal: wire it in or delete it, 2026-12-15). Wiring it would be a new autonomous money-moving feature with its own strategy, reserve, approval and verification design, not a connection of existing code. A future yield feature starts from a design, not from this code.",
+      "consequences": [
+        "An existing [yield] section or heartbeat.yield_interval_seconds key in an operator's config is now reported as an unsupported key; loading still succeeds.",
+        "The roadmap item yield-multi-protocol-chain-support is withdrawn with the engine.",
+        "The treasury loop still records aToken balances from wallet_balances; that does not depend on the engine."
+      ],
+      "relatedNodes": [
+        "wallet-service"
+      ],
+      "relatedFlows": []
+    },
+    {
+      "id": "remove-revenue-and-self-funding-config",
+      "status": "accepted",
+      "title": "Remove the inert [revenue] and [self_funding] config sections",
+      "context": "[revenue] (enabled, tax_rate, destination_wallet) and [self_funding.tax] (enabled, rate, destination_wallet) were added in April 2026 for config parity with roboticus (d299906c, a29dce56). No production code read either section: only validateRevenue checked tax_rate and the wallet, and no code computed a tax, a settlement or a revenue diversion. The dashboard offered 'Enable revenue tracking and settlement' and 'Enable self-funding via on-chain revenue', toggles that changed nothing. Found while removing the yield engine (remove-defi-yield-engine).",
+      "decision": "Delete both sections, the revenue validator, the dashboard help keys and settings categories, and their config-tool guard entries (principal, 2026-12-15). The revenue subsystem itself (service requests, quotes, on-chain payment verification) stays; it never read these sections.",
+      "consequences": [
+        "An existing [revenue] or [self_funding] section in an operator's config is reported as an unsupported key; loading still succeeds.",
+        "A future settlement or self-funding feature needs its own design and config, and its fund-destination keys go back on the config tool's protected list when they are added."
+      ],
+      "relatedNodes": [
+        "wallet-service"
+      ],
+      "relatedFlows": []
     }
   ]
 }

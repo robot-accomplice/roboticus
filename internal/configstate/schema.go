@@ -74,13 +74,6 @@ var knownEnums = map[string][]string{
 	"security.trusted_authority":     core.SettableAuthorityNames(),
 	"security.api_authority":         core.SettableAuthorityNames(),
 	"context_budget.channel_minimum": core.ValidChannelMinimums(),
-	// Settable yield protocol/chain come from core's single source, scoped to the
-	// IMPLEMENTED values (internal/wallet/yield.go is Aave V3 on Base). The old
-	// hand-typed sets offered compound/ethereum/polygon, which had no
-	// implementation — non-functional config (Rule 16). Unimplemented
-	// protocols/chains are roadmapped (yield-multi-protocol-chain-support).
-	"yield.protocol": core.ValidYieldProtocols(),
-	"yield.chain":    core.ValidYieldChains(),
 }
 
 // modelPolicyReasonCodes / modelPolicySources come from the llm runtime single
@@ -210,6 +203,7 @@ var fieldDescriptions = map[string]string{
 	"wallet.chain_id":                             "Blockchain chain ID. Requires restart.",
 	"wallet.rpc_url":                              "RPC endpoint URL for blockchain. Requires restart.",
 	"wallet.balance_poll_seconds":                 "Seconds between wallet balance checks.",
+	"wallet.payment_confirmations":                "Blocks that must hold a service payment before it counts as paid.",
 	"cache.enabled":                               "Enable semantic cache.",
 	"cache.ttl_seconds":                           "Cache entry time-to-live in seconds.",
 	"cache.similarity_threshold":                  "Minimum similarity for cache hits.",

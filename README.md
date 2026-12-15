@@ -292,7 +292,6 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 - **AES-256-GCM** encrypted storage (Argon2id KDF, byte-compatible with Rust keystore)
 - **x402 protocol** - EIP-712 domain separator + EIP-3009 transferWithAuthorization signing
 - **Treasury policy** - per-payment cap, daily limits, minimum reserve, inference budget
-- **Yield engine** - Aave V3 supply/withdraw on Base L2 (USDC)
 - **Keystore** - audit trail, panic recovery, file change detection, legacy passphrase migration
 
 ---

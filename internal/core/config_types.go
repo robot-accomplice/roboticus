@@ -283,6 +283,10 @@ type WalletConfig struct {
 	// empty, the reserve gate is disabled (per-payment + hourly/daily still
 	// enforce) and the daemon warns at activation.
 	USDCAddress string `json:"usdc_address,omitempty" toml:"usdc_address" mapstructure:"usdc_address"`
+	// PaymentConfirmations is how many blocks must hold a service payment before the request
+	// may enter payment_verified (the payment block counts as 1). Default 3. Verification also
+	// needs RPCURL and USDCAddress; without them every payment is refused.
+	PaymentConfirmations int `json:"payment_confirmations" toml:"payment_confirmations" mapstructure:"payment_confirmations"`
 }
 
 // PluginsConfig holds plugin discovery settings.
@@ -352,16 +356,6 @@ func (s SecurityConfig) IsWorkspaceConfined() bool {
 	return s.Filesystem.WorkspaceOnly
 }
 
-// RevenueConfig holds revenue settlement settings.
-type RevenueConfig struct {
-	// Enabled enables revenue settlement. (gates below)
-	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// TaxRate is revenue tax rate. (with `enabled`)
-	TaxRate float64 `json:"tax_rate" toml:"tax_rate" mapstructure:"tax_rate"`
-	// DestinationWallet is settlement wallet.
-	DestinationWallet string `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
-}
-
 // CircuitBreakerConfig holds circuit breaker settings.
 type CircuitBreakerConfig struct {
 	// Threshold is how many consecutive provider failures trip the breaker open.
@@ -372,43 +366,6 @@ type CircuitBreakerConfig struct {
 	CooldownSeconds int `json:"cooldown_seconds" toml:"cooldown_seconds" mapstructure:"cooldown_seconds"`
 	// MaxCooldownSeconds caps the backoff so a breaker cannot wait indefinitely before re-probing.
 	MaxCooldownSeconds int `json:"max_cooldown_seconds" toml:"max_cooldown_seconds" mapstructure:"max_cooldown_seconds"`
-}
-
-// SelfFundingTaxConfig holds self-funding tax settings.
-type SelfFundingTaxConfig struct {
-	// Enabled turns on the self-funding tax that diverts a share of revenue.
-	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// Rate is the fraction of revenue diverted to the destination wallet (with enabled).
-	Rate float64 `json:"rate" toml:"rate" mapstructure:"rate"`
-	// DestinationWallet receives the diverted share (with enabled).
-	DestinationWallet string `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
-}
-
-// SelfFundingConfig holds self-funding settings.
-type SelfFundingConfig struct {
-	Tax SelfFundingTaxConfig `json:"tax" toml:"tax" mapstructure:"tax"`
-}
-
-// YieldConfig holds DeFi yield settings.
-type YieldConfig struct {
-	// Enabled enables DeFi yield.
-	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// Protocol is yield protocol.
-	Protocol string `json:"protocol" toml:"protocol" mapstructure:"protocol"`
-	// Chain is yield chain.
-	Chain string `json:"chain" toml:"chain" mapstructure:"chain"`
-	// MinDeposit is min deposit.
-	MinDeposit float64 `json:"min_deposit" toml:"min_deposit" mapstructure:"min_deposit"`
-	// WithdrawalThreshold is withdrawal threshold.
-	WithdrawalThreshold float64 `json:"withdrawal_threshold" toml:"withdrawal_threshold" mapstructure:"withdrawal_threshold"`
-	// ChainRPCURL is yield chain RPC.
-	ChainRPCURL string `json:"chain_rpc_url" toml:"chain_rpc_url" mapstructure:"chain_rpc_url"`
-	// PoolAddress is aave pool address.
-	PoolAddress string `json:"pool_address" toml:"pool_address" mapstructure:"pool_address"`
-	// USDCAddress is USDC contract.
-	USDCAddress string `json:"usdc_address" toml:"usdc_address" mapstructure:"usdc_address"`
-	// ATokenAddress is aToken contract.
-	ATokenAddress string `json:"atoken_address" toml:"atoken_address" mapstructure:"atoken_address"`
 }
 
 // A2AConfig holds agent-to-agent protocol settings.

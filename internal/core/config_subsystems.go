@@ -165,8 +165,6 @@ type HeartbeatConfig struct {
 	IntervalSeconds int `json:"interval_seconds" toml:"interval_seconds" mapstructure:"interval_seconds"`
 	// TreasuryIntervalSeconds is treasury loop cadence.
 	TreasuryIntervalSeconds int `json:"treasury_interval_seconds" toml:"treasury_interval_seconds" mapstructure:"treasury_interval_seconds"`
-	// YieldIntervalSeconds is yield loop cadence.
-	YieldIntervalSeconds int `json:"yield_interval_seconds" toml:"yield_interval_seconds" mapstructure:"yield_interval_seconds"`
 	// MemoryIntervalSeconds is memory loop cadence.
 	MemoryIntervalSeconds int `json:"memory_interval_seconds" toml:"memory_interval_seconds" mapstructure:"memory_interval_seconds"`
 	// MaintenanceIntervalSeconds is maintenance loop cadence.

@@ -67,3 +67,23 @@ func TestApplyConfigRepairs_RewritesStaleToolSearchTopK(t *testing.T) {
 		t.Errorf("on-disk tool_search.top_k = %d, want 3", cfg.ToolSearch.TopK)
 	}
 }
+
+// End-to-end: the agent.autonomy_max_react_turns heal is written to disk, not only proposed.
+//
+// THE DEFECT THIS CLOSES: the heal proposed 10 -> 0 (auto), but the surgical-edit switch had no case
+// for the field, so a confirmed repair aborted with "no surgical edit" and took every other config
+// repair in the same pass down with it, including the comment-out of unsupported keys.
+func TestApplyConfigRepairs_RewritesInertAutonomyMaxReactTurns(t *testing.T) {
+	path := writeTempConfig(t, "[agent]\nautonomy_max_react_turns = 10\n")
+
+	if _, _, err := ApplyConfigRepairs(path, true); err != nil {
+		t.Fatalf("ApplyConfigRepairs(confirmed): %v", err)
+	}
+	cfg, ok, err := rawPersistedConfig(path)
+	if err != nil || !ok {
+		t.Fatalf("re-read config: ok=%v err=%v", ok, err)
+	}
+	if cfg.Agent.AutonomyMaxReactTurns != 0 {
+		t.Errorf("on-disk agent.autonomy_max_react_turns = %d, want 0 (auto)", cfg.Agent.AutonomyMaxReactTurns)
+	}
+}

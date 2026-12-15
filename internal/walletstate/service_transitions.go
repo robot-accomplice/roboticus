@@ -11,7 +11,9 @@ import (
 	"math"
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/wallet"
 )
 
 // ErrTransitionRefused marks a service request transition that the guard
@@ -60,6 +62,45 @@ type ServiceTaskTransition struct {
 	PaidRecipient string
 	FailureReason string
 	Source        string // "api", "websocket", ...; recorded in the audit event
+
+	// Set by TransitionServiceTask, never by a caller: what the chain said about the payment.
+	onChain       *wallet.VerifiedTransfer
+	chainRefusal  string
+	verifiedQuote db.ServiceTransitionState
+}
+
+// PaymentVerifier proves a service payment on chain. The caller's own claim of amount and
+// recipient is never proof: before C4 (assessment 2026-12-15) any caller that sent a hash and the
+// quoted numbers moved a request to payment_verified with no transfer at all.
+type PaymentVerifier interface {
+	VerifyUSDCTransfer(ctx context.Context, txHash, recipient string, baseUnits int64) (wallet.VerifiedTransfer, error)
+}
+
+// PaymentVerifierFromConfig builds the on-chain verifier from the wallet settings. A nil result
+// with an error means payments cannot be verified; TransitionServiceTask then refuses them.
+func PaymentVerifierFromConfig(cfg *core.Config) (PaymentVerifier, error) {
+	if cfg == nil {
+		return nil, errors.New("no configuration")
+	}
+	confirmations := cfg.Wallet.PaymentConfirmations
+	if confirmations < 0 {
+		confirmations = 0
+	}
+	v, err := wallet.NewTransferVerifier(cfg.Wallet.RPCURL, cfg.Wallet.USDCAddress, uint64(confirmations))
+	if err != nil {
+		return nil, err // a nil interface, not a typed nil pointer the guard would call
+	}
+	return v, nil
+}
+
+// PaymentVerifierFor returns the verifier a transition to target needs: nil for every target but
+// payment_verified, and nil there too when the wallet settings cannot verify (the guard refuses).
+func PaymentVerifierFor(cfg *core.Config, target string) PaymentVerifier {
+	if target != StatusPaymentVerified {
+		return nil
+	}
+	v, _ := PaymentVerifierFromConfig(cfg)
+	return v
 }
 
 // TransitionServiceTask moves a service request to status only when the move is
@@ -67,7 +108,7 @@ type ServiceTaskTransition struct {
 // offered proof matches the stored quote. The status write is compare-and-set
 // on the observed source status, so a concurrent writer cannot be overwritten.
 // Every accepted and refused attempt on an existing id is audited.
-func TransitionServiceTask(ctx context.Context, store *db.Store, id, status string, transitions ...ServiceTaskTransition) (map[string]string, error) {
+func TransitionServiceTask(ctx context.Context, store *db.Store, verifier PaymentVerifier, id, status string, transitions ...ServiceTaskTransition) (map[string]string, error) {
 	if store == nil {
 		return nil, errors.New("service task database unavailable")
 	}
@@ -92,6 +133,10 @@ func TransitionServiceTask(ctx context.Context, store *db.Store, id, status stri
 	t.Source = strings.TrimSpace(t.Source)
 	if t.Source == "" {
 		t.Source = unspecifiedSource
+	}
+
+	if status == StatusPaymentVerified {
+		verifyPaymentOnChain(ctx, store, verifier, id, &t)
 	}
 
 	var observed db.ServiceTransitionState
@@ -138,23 +183,15 @@ func TransitionServiceTask(ctx context.Context, store *db.Store, id, status stri
 // checkServiceTransition returns why the move from state to target is refused,
 // or "" when it is allowed. It is pure so the rules read in one place.
 func checkServiceTransition(state db.ServiceTransitionState, target string, t ServiceTaskTransition) string {
-	sources, known := allowedServiceTransitions[target]
-	if !known {
-		return fmt.Sprintf("unknown target status %q", target)
-	}
-	legal := false
-	for _, s := range sources {
-		if s == state.Status {
-			legal = true
-			break
-		}
-	}
-	if !legal {
-		return fmt.Sprintf("illegal transition %q -> %q", state.Status, target)
+	if refusal := checkServiceEdge(state, target); refusal != "" {
+		return refusal
 	}
 	switch target {
 	case StatusPaymentVerified:
-		return checkPaymentProof(state, t)
+		if refusal := checkPaymentProof(state, t); refusal != "" {
+			return refusal
+		}
+		return checkOnChainProof(state, t)
 	case StatusFulfilled:
 		if !state.PaymentVerified {
 			return "cannot fulfill: payment was never verified"
@@ -165,6 +202,20 @@ func checkServiceTransition(state db.ServiceTransitionState, target string, t Se
 		}
 	}
 	return ""
+}
+
+// checkServiceEdge refuses a target that is unknown or not reachable from the current status.
+func checkServiceEdge(state db.ServiceTransitionState, target string) string {
+	sources, known := allowedServiceTransitions[target]
+	if !known {
+		return fmt.Sprintf("unknown target status %q", target)
+	}
+	for _, s := range sources {
+		if s == state.Status {
+			return ""
+		}
+	}
+	return fmt.Sprintf("illegal transition %q -> %q", state.Status, target)
 }
 
 // checkPaymentProof ports the Rust verify_service_payment checks. It proves the
@@ -183,6 +234,49 @@ func checkPaymentProof(state db.ServiceTransitionState, t ServiceTaskTransition)
 		return "payment recipient does not match the quote"
 	case math.Abs(state.QuotedAmount-t.PaidAmount) > paymentAmountTolerance:
 		return "paid amount does not match the quote"
+	}
+	return ""
+}
+
+// verifyPaymentOnChain asks the chain whether the offered tx paid the stored quote. It runs before
+// the database transaction, so a slow RPC never holds the single SQLite writer; the transaction
+// then refuses the move if the quote changed in between. The result goes into t for the guard
+// and the audit row.
+func verifyPaymentOnChain(ctx context.Context, store *db.Store, verifier PaymentVerifier, id string, t *ServiceTaskTransition) {
+	state, err := db.NewServiceRequestsRepository(store).TransitionState(ctx, id)
+	if err != nil || checkServiceEdge(state, StatusPaymentVerified) != "" || checkPaymentProof(state, *t) != "" {
+		return // the guard inside the transaction refuses it and records why
+	}
+	t.verifiedQuote = state
+	if verifier == nil {
+		t.chainRefusal = "on-chain payment verification is not configured (wallet.rpc_url and wallet.usdc_address)"
+		return
+	}
+	baseUnits, err := wallet.USDCBaseUnits(state.QuotedAmount)
+	if err != nil {
+		t.chainRefusal = err.Error()
+		return
+	}
+	proof, err := verifier.VerifyUSDCTransfer(ctx, t.PaymentTxHash, state.Recipient, baseUnits)
+	if err != nil {
+		t.chainRefusal = err.Error()
+		return
+	}
+	t.onChain = &proof
+}
+
+// checkOnChainProof refuses payment_verified unless the chain confirmed this tx paid the quote
+// the guard now sees.
+func checkOnChainProof(state db.ServiceTransitionState, t ServiceTaskTransition) string {
+	switch {
+	case t.chainRefusal != "":
+		return t.chainRefusal
+	case t.onChain == nil:
+		return "payment was not verified on chain"
+	case t.onChain.TxHash != "" && !strings.EqualFold(t.onChain.TxHash, t.PaymentTxHash):
+		return "verified transaction does not match the offered tx hash"
+	case t.verifiedQuote.QuotedAmount != state.QuotedAmount || !strings.EqualFold(t.verifiedQuote.Recipient, state.Recipient):
+		return "quote changed during payment verification"
 	}
 	return ""
 }
@@ -227,6 +321,8 @@ func serviceEvent(id string, state db.ServiceTransitionState, target, outcome, r
 			"paid_recipient":  t.PaidRecipient,
 			"failure_reason":  t.FailureReason,
 		},
+		"on_chain":         t.onChain,
+		"on_chain_refusal": t.chainRefusal,
 		"observed": map[string]any{
 			"quoted_amount":    state.QuotedAmount,
 			"recipient":        state.Recipient,

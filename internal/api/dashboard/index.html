@@ -9241,7 +9241,6 @@
             'default_chain': 'Default blockchain for swap execution (e.g. ETH, Base).',
             // --- Heartbeat ---
             'treasury_interval_seconds': 'Seconds between treasury balance sync cycles.',
-            'yield_interval_seconds': 'Seconds between yield strategy evaluation cycles.',
             'memory_interval_seconds': 'Seconds between memory consolidation cycles.',
             'maintenance_interval_seconds': 'Seconds between maintenance tasks (cleanup, compaction).',
             'session_interval_seconds': 'Seconds between session expiry checks.',
@@ -9283,12 +9282,9 @@
             'multimodal.enabled': 'Enable image/audio/video processing in conversations.',
             'obsidian.enabled': 'Enable Obsidian vault integration for knowledge sync.',
             'planner.enabled': 'Enable the action planner for multi-step task decomposition.',
-            'revenue.enabled': 'Enable revenue tracking and settlement.',
             'sandbox.enabled': 'Enable OS-level sandbox confinement for tool execution.',
-            'self_funding.enabled': 'Enable self-funding via on-chain revenue.',
             'tier_adapt.enabled': 'Enable adaptive tier adjustment based on query complexity.',
             'update.enabled': 'Check for kopos updates on startup.',
-            'yield.enabled': 'Enable DeFi yield strategies for idle treasury funds.',
             'classifier.enabled': 'Enable intent classification for routing decisions.',
             'devices.pairing_enabled': 'Enable device pairing for cross-device session sync.',
             'circuit_breaker.enabled': 'Enable circuit breakers for provider failure isolation.',
@@ -9379,8 +9375,8 @@
           daemon: true, devices: true, digest: true, disabled_bundled_providers: true,
           discovery: true, dkim: true, heartbeat: true, knowledge: true,
           learning: true, multimodal: true, obsidian: true, personality: true,
-          planner: true, rate_limit: true, revenue: true, sandbox: true,
-          self_funding: true, tier_adapt: true, workspace: true, yield: true
+          planner: true, rate_limit: true, sandbox: true,
+          tier_adapt: true, workspace: true
         };
         var renderMediaDeviceInventory = function() {
           var snapshot = self._mediaDevicesSnapshot || {};

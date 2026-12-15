@@ -162,9 +162,6 @@ func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	if cfg.Heartbeat.TreasuryIntervalSeconds != 300 {
 		t.Errorf("expected TreasuryIntervalSeconds=300, got %d", cfg.Heartbeat.TreasuryIntervalSeconds)
 	}
-	if cfg.Heartbeat.YieldIntervalSeconds != 600 {
-		t.Errorf("expected YieldIntervalSeconds=600, got %d", cfg.Heartbeat.YieldIntervalSeconds)
-	}
 	if cfg.Heartbeat.MemoryIntervalSeconds != 60 {
 		t.Errorf("expected MemoryIntervalSeconds=60, got %d", cfg.Heartbeat.MemoryIntervalSeconds)
 	}
