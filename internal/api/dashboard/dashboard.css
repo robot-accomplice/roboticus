@@ -860,6 +860,8 @@
     /* E1: command palette (Cmd/Ctrl-K) */
     .cmdk-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 1000; }
     .cmdk-panel { width: 92%; max-width: 600px; max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); display: flex; flex-direction: column; overflow: hidden; }
+    /* The record a palette hit opened: marked until the next repaint replaces it. */
+    .cmdk-hit { outline: 2px solid var(--accent); outline-offset: 2px; }
     .cmdk-input { padding: 15px 18px; font-size: 0.95rem; background: transparent; border: none; border-bottom: 1px solid var(--border-ghost); color: var(--text); outline: none; font-family: var(--font); }
     .cmdk-results { overflow-y: auto; padding: 6px; flex: 1; }
     .cmdk-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px; cursor: pointer; }

@@ -132,6 +132,21 @@
     var el = typeof target === 'string' ? document.querySelector(target) : target;
     if (el && el.isConnected && typeof el.focus === 'function') el.focus();
   }
+  // focusCmdkTarget brings the record a command-palette hit named into view and gives it
+  // focus, so a Model, Agent or Skill hit lands on that record and not only on its page.
+  // The page can first draw a loading card, so the target waits for the repaint that has
+  // the record. It is used once: a later repaint must not scroll the user back.
+  function focusCmdkTarget(content, page) {
+    var want = App._cmdkTarget;
+    if (!want || !content || want.page !== page) return;
+    var el = Array.prototype.find.call(content.querySelectorAll('[data-cmdk-target]'), function(n) { return n.getAttribute('data-cmdk-target') === want.key; });
+    if (!el) return;
+    App._cmdkTarget = null;
+    el.setAttribute('tabindex', '-1');
+    el.classList.add('cmdk-hit');
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+  }
   function fmtDlElapsed(startedAt) {
     var secs = Math.max(0, Math.floor(Date.now() / 1000 - startedAt));
     var m = Math.floor(secs / 60), s = secs % 60;
@@ -2107,13 +2122,24 @@
       focus = { id: el.id, value: el.isContentEditable ? null : el.value };
       try { focus.start = el.selectionStart; focus.end = el.selectionEnd; } catch (_) {}
     }
-    return { top: content.scrollTop, open: open, scrolls: scrolls, focus: focus };
+    // A record a palette hit marked stays marked (and focused, if it was) across the repaint.
+    var hitEl = content.querySelector('.cmdk-hit');
+    var hit = hitEl ? { key: hitEl.getAttribute('data-cmdk-target'), focused: document.activeElement === hitEl } : null;
+    return { top: content.scrollTop, open: open, scrolls: scrolls, focus: focus, hit: hit };
   }
   function restoreViewState(content, state) {
     var seen = {};
     content.querySelectorAll('details').forEach(function(d) { if (state.open[detailsKey(d, seen)]) d.open = true; });
     state.scrolls.forEach(function(pair) { var el = document.getElementById(pair[0]); if (el) el.scrollTop = pair[1]; });
     content.scrollTop = state.top;
+    if (state.hit) {
+      var hitEl = Array.prototype.find.call(content.querySelectorAll('[data-cmdk-target]'), function(n) { return n.getAttribute('data-cmdk-target') === state.hit.key; });
+      if (hitEl) {
+        hitEl.setAttribute('tabindex', '-1');
+        hitEl.classList.add('cmdk-hit');
+        if (state.hit.focused) hitEl.focus({ preventScroll: true });
+      }
+    }
     var f = state.focus;
     var el = f && document.getElementById(f.id);
     if (!el) return;
@@ -2959,7 +2985,7 @@
       var toggleHtml = builtIn
         ? statusBadgeHTML('success', 'always on')
         : '<label class="' + toggleClass + '"><input type="checkbox" data-skill-toggle="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '"' + (s.enabled ? ' checked' : '') + '><span class="toggle-track"></span></label>';
-      return '<div class="card skill-card" data-skill-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '">'
+      return '<div class="card skill-card" data-skill-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '" data-cmdk-target="' + esc('skill:' + (s.name || s.id || '')) + '">'
         + '<div class="skill-header"><div class="skill-info"><div class="card-title" style="color:' + kindColor + '">' + esc(kindLabel) + '</div><div class="card-value">' + esc(s.name || '') + '</div></div>' + toggleHtml + '</div>'
         + '<div class="skill-description-wrap"><div class="skill-description">' + esc(s.description || '') + '</div></div>'
         + '<div class="skill-footer">'
@@ -3230,6 +3256,8 @@
       var self = this;
       var background = !!(opts && opts.background);
       if (!background) this._pendingRefresh = null;
+      // A palette target belongs to the page it named; going anywhere else drops it.
+      if (!background && this._cmdkTarget && this._cmdkTarget.page !== page) this._cmdkTarget = null;
       // Prompt Performance retired (C3): its content folded into Observability
       // (advisories + telemetry → Performance) and Models (grades → Comparison,
       // weights → Routing). Redirect legacy routes so saved #efficiency /
@@ -3286,6 +3314,7 @@
             var helper = showHelper ? renderHintBanner(helperDef.id, helperDef.text) : '';
             setHtml(content, helper + html);
             if (keep) restoreViewState(content, keep);
+            focusCmdkTarget(content, page);
           }
           if (page === 'settings') setTimeout(syncSettingsHighlight, 0);
           if (workspaceCanvasActive) setTimeout(function() { startWorkspaceEngine(_cachedWorkspace || { agents: [], workstations: [] }); startWorkspaceRefresh(self); }, 0);
@@ -3524,6 +3553,7 @@
     },
 
     _activeSession: null,
+    _cmdkTarget: null, // { page, key }: the record a command-palette hit names; see focusCmdkTarget
     _sessionsTab: 'list',
     _sessionMessages: [],
     _sessionDraftKey: function(sessionID) {
@@ -4677,7 +4707,7 @@
       return s;
     },
     _schedSummary: function(s) {
-      if (s.freq === 'interval') return 'Every ' + s.interval + ' ' + s.intervalUnit;
+      if (s.freq === 'interval') return s.interval === 1 ? 'Every ' + s.intervalUnit.replace(/s$/, '') : 'Every ' + s.interval + ' ' + s.intervalUnit;
       if (s.freq === 'hourly') return 'Every hour at :' + s.minute;
       var dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']; var time = s.hour + ':' + s.minute;
       if (s.freq === 'weekly') return 'Weekly on ' + s.days.map(function(i) { return dayNames[i]; }).join(', ') + ' at ' + time;
@@ -7310,7 +7340,7 @@
             var healthCell = '<span style="display:flex;gap:8px;justify-content:flex-end;align-items:center">'
               + (resettable ? '<button class="model-order-btn" data-models-breaker-reset="' + esc(p.name || '') + '" title="Reset circuit breaker" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Reset</button>' : '')
               + '<span style="color:var(--muted);font-size:0.74rem">' + esc(health || '—') + '</span></span>';
-            return '<div style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
+            return '<div data-cmdk-target="' + esc('model:' + (p.name || '')) + '" style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
               + '<span style="font-family:var(--font-mono);font-size:0.78rem">' + esc(p.name || '') + '</span>'
               + '<span style="color:var(--muted)">' + (p.is_local ? 'local' : 'cloud') + '</span>'
               + '<span>' + brkBadge(p.state) + '</span>'
@@ -8425,7 +8455,7 @@
             ? statusBadgeHTML('success', 'enabled')
             : statusBadgeHTML('neutral', 'disabled');
           var roleBadge = '<span class="badge" style="background:var(--accent-dim);color:var(--accent);margin-left:0.25rem">' + esc(a.role) + '</span>';
-          c += '<div class="card" style="margin-bottom:0.75rem;opacity:' + (a.enabled ? '1' : '0.6') + '">';
+          c += '<div class="card" data-cmdk-target="' + esc('agent:' + (a.name || a.id || a.agent_id || '')) + '" style="margin-bottom:0.75rem;opacity:' + (a.enabled ? '1' : '0.6') + '">';
           c += '<div style="display:flex;align-items:center;justify-content:space-between">';
           c += '<div style="display:flex;align-items:center;gap:0.5rem">';
           c += robotAvatar(22);
@@ -10299,7 +10329,8 @@
     var _cmdkItems = [], _cmdkIndex = 0;
     // Palette jumps go through the hash, as sidebar links do, so the URL names the page
     // shown and a reload stays there. App.navigate alone left the old page in the URL.
-    function cmdkGo(p) {
+    function cmdkGo(p, target) {
+      App._cmdkTarget = target ? { page: p.split('/')[0], key: target } : null;
       if ((window.location.hash || '').slice(1) === p) App.navigate(p);
       else window.location.hash = p;
     }
@@ -10307,15 +10338,15 @@
       q = (q || '').toLowerCase().trim();
       var out = [];
       Object.keys(titles).forEach(function(p) { if (p === 'efficiency' || p === 'recommendations') return; /* retired routes (redirect only) */ out.push({ type: 'Page', label: titles[p], hint: '#' + p, run: function() { cmdkGo(p); } }); });
-      ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { cmdkGo('models'); } }); });
+      ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { cmdkGo('models/providers', 'model:' + n); } }); });
       ((App._sessionsSnapshot && App._sessionsSnapshot.sessions) || []).forEach(function(s) { var sid = s.id || s.session_id || ''; out.push({ type: 'Session', label: sessionTraceLabel(s), hint: String(sid).slice(0, 8), run: function() {
         // A Session hit opens that session, as a row click on the Sessions page does. It used
         // to open its traces on the Metrics page.
         App._activeSession = { id: sid, agent_id: s.agent_id || 'default', nickname: s.nickname || null, non_interactive: !!s.non_interactive, status: s.status || 'active' };
         cmdkGo('sessions');
       } }); });
-      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents'); } }); });
-      ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { cmdkGo('skills'); } }); });
+      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents/list', 'agent:' + n); } }); });
+      ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { cmdkGo('skills/installed', 'skill:' + n); } }); });
       if (q) out = out.filter(function(it) { return (it.label + ' ' + it.type + ' ' + (it.hint || '')).toLowerCase().indexOf(q) !== -1; });
       return out.slice(0, 60);
     }
