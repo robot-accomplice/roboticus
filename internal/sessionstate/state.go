@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 var ErrNotFound = errors.New("session not found")
@@ -304,7 +305,7 @@ func backfillNicknameFromFirstMessage(firstMsg *string) string {
 	}
 	nick := *firstMsg
 	if len(nick) > 50 {
-		nick = nick[:50]
+		nick = textutil.TruncateBytes(nick, 50)
 	}
 	return nick
 }

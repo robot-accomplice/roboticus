@@ -9,6 +9,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // InjectionDetector implements 4-layer prompt injection defense.
@@ -231,7 +232,7 @@ func (d *InjectionDetector) ScanOutput(text string) core.ThreatScore {
 	// Bounded by the prefix length, so still DoS-safe; a clean large output
 	// scores 0.0 and is passed through rather than dropped and mislabeled.
 	if len(text) > maxOutputScanBytes {
-		text = text[:maxOutputScanBytes]
+		text = textutil.TruncateBytes(text, maxOutputScanBytes)
 	}
 	// Decode HTML/percent entities BEFORE matching, mirroring CheckInput (:165) and Sanitize
 	// (:201). Without this, an entity-encoded injection in page content ("&#105;gnore all

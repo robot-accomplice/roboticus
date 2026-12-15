@@ -14,6 +14,7 @@ import (
 
 	"kopos/internal/httpx"
 	"kopos/internal/netguard"
+	"kopos/internal/textutil"
 )
 
 const (
@@ -263,7 +264,7 @@ func SanitizeFilename(name string) string {
 	}
 
 	if len(name) > maxFilenameLen {
-		name = name[:maxFilenameLen]
+		name = textutil.TruncateBytes(name, maxFilenameLen)
 	}
 
 	return name

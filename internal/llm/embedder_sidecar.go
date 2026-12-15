@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // EnvEmbedderPort / EnvChatSidecarPort override the bundled sidecar loopback ports
@@ -195,7 +196,7 @@ func ValidateSidecarEmbeddings(ctx context.Context, ec *EmbeddingClient) error {
 func SidecarRuntimeToken(spec GGUFSpec) string {
 	hash := spec.SHA256
 	if len(hash) > 12 {
-		hash = hash[:12]
+		hash = textutil.TruncateBytes(hash, 12)
 	}
 	return "sidecar-gguf-" + hash
 }

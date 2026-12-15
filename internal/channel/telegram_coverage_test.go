@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestNewTelegramAdapter_Defaults(t *testing.T) {
@@ -305,5 +306,25 @@ func TestTelegramRecv_MockedAPI(t *testing.T) {
 		// Expected: it will fail because it hits the real Telegram API, not our server.
 		// This is acceptable for coverage of the request-building path.
 		_ = msg
+	}
+}
+
+// Each chunk is sent as its own message, so each must be valid UTF-8 on its own. A byte cut put half
+// of "é" at the end of one message and the other half at the start of the next: both arrive broken.
+// The chunks must also rejoin to the input, and a maxLen smaller than one rune must not loop.
+func TestChunkText_NeverSplitsARune(t *testing.T) {
+	for _, tc := range []struct {
+		in     string
+		maxLen int
+	}{{"aéb", 2}, {"😀😀😀", 5}, {"😀", 1}} {
+		chunks := chunkText(tc.in, tc.maxLen)
+		for _, c := range chunks {
+			if !utf8.ValidString(c) {
+				t.Fatalf("chunkText(%q, %d) = %q: chunk %q is invalid UTF-8", tc.in, tc.maxLen, chunks, c)
+			}
+		}
+		if got := strings.Join(chunks, ""); got != tc.in {
+			t.Fatalf("chunkText(%q, %d) rejoins to %q", tc.in, tc.maxLen, got)
+		}
 	}
 }

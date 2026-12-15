@@ -12,7 +12,10 @@
 // helper cost, and there is one implementation to be right.
 package textutil
 
-import "unicode/utf8"
+import (
+	"unicode"
+	"unicode/utf8"
+)
 
 // TruncateBytes returns the longest prefix of s that fits in maxBytes AND is valid UTF-8.
 //
@@ -88,4 +91,16 @@ func TailBytes(s string, maxBytes int) string {
 		start++
 	}
 	return s[start:]
+}
+
+// UpperFirst upper-cases the first CHARACTER of s.
+//
+// `strings.ToUpper(s[:1]) + s[1:]` upper-cases the first BYTE. On text that starts with a
+// multi-byte rune ("élan") that splits the rune and writes invalid UTF-8.
+func UpperFirst(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }

@@ -12,6 +12,7 @@ import (
 
 	"kopos/internal/proc"
 	"kopos/internal/security"
+	"kopos/internal/version"
 )
 
 // Transport abstracts the JSON-RPC communication layer for MCP.
@@ -256,7 +257,7 @@ func (c *Connection) initialize(ctx context.Context) error {
 		"capabilities":    map[string]any{},
 		"clientInfo": map[string]string{
 			"name":    "kopos",
-			"version": "0.1.0",
+			"version": version.Version,
 		},
 	})
 	if err != nil {

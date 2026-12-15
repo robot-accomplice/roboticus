@@ -8,6 +8,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/modelbench"
+	"kopos/internal/textutil"
 	"os"
 	"strings"
 
@@ -306,7 +307,7 @@ Examples:
 			for _, entry := range result.PreviewChanges {
 				prompt := entry.Prompt
 				if len(prompt) > 72 {
-					prompt = prompt[:72] + "..."
+					prompt = textutil.TruncateBytes(prompt, 72) + "..."
 				}
 				rows = append(rows, []string{
 					entry.Model,

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"kopos/internal/proc"
+	"kopos/internal/textutil"
 )
 
 const gholaMaxStdoutBytes = 512 * 1024
@@ -219,7 +220,7 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 		}
 	}
 	if len(out) > gholaMaxStdoutBytes {
-		out = out[:gholaMaxStdoutBytes] + "\n...[truncated]"
+		out = textutil.TruncateBytes(out, gholaMaxStdoutBytes) + "\n...[truncated]"
 	}
 	outcome := OutcomeForExecError(ctx, execCtx, runErr)
 	// ghola exits with curl's codes, and every non-zero code is a failed transfer. Unlike a shell

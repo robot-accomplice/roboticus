@@ -3,6 +3,7 @@ package tui
 
 import (
 	"testing"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -377,5 +378,30 @@ func TestModel_Init(t *testing.T) {
 	cmd := m.Init()
 	if cmd == nil {
 		t.Error("Init should return a command (batch of window title + session creation)")
+	}
+}
+
+// Editing must move and delete by whole CHARACTERS. The cursor is a byte offset; stepping it by one
+// byte left it inside "é" (2 bytes), so backspace deleted half a character and the input held invalid
+// UTF-8 that was then sent as the message.
+func TestHandleKey_EditsMultiByteText(t *testing.T) {
+	m := NewModel()
+	for _, r := range "aé😀" {
+		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = asModel(t, updated)
+	}
+	press := func(k tea.KeyType) {
+		updated, _ := m.Update(tea.KeyMsg{Type: k})
+		m = asModel(t, updated)
+	}
+	press(tea.KeyLeft) // before 😀
+	press(tea.KeyBackspace)
+	if m.input != "a😀" || !utf8.ValidString(m.View()) {
+		t.Fatalf("after left+backspace input = %q, want %q", m.input, "a😀")
+	}
+	press(tea.KeyRight)
+	press(tea.KeyBackspace)
+	if m.input != "a" {
+		t.Fatalf("after right+backspace input = %q, want %q", m.input, "a")
 	}
 }

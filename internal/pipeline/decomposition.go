@@ -3,6 +3,7 @@ package pipeline
 import (
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/turntext"
+	"kopos/internal/textutil"
 	"strings"
 )
 
@@ -93,7 +94,7 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 		for _, sp := range specialists {
 			phrase, domain := sp.phrase, sp.domain
 			if strings.Contains(lower, phrase) {
-				query := content[:min(100, len(content))]
+				query := textutil.TruncateBytes(content, 100)
 				margin := utilityMargin(0.8, 1, 0.7)
 				return DecompositionResult{
 					Decision:  DecompSpecialistProposal,
@@ -114,11 +115,4 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 		Decision:  DecompCentralized,
 		Rationale: "standard single-agent execution",
 	}
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

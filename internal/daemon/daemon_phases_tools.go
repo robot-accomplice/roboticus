@@ -46,7 +46,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Introspection tools.
 	tools.Register(&agenttools.RuntimeContextTool{})
 	tools.Register(&agenttools.MemoryStatsTool{})
-	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
+	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, version, tools.Names)
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
 	tools.Register(&agenttools.RequestToolsTool{})

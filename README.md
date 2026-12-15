@@ -28,7 +28,7 @@
 
 Kopos is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box - a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
 
-**Multi-model routing** | **5-tier memory** | **7 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
+**Multi-model routing** | **5-tier memory** | **8 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
 
 ### Universal product rule
 
@@ -96,7 +96,7 @@ Most agent frameworks are libraries you call. Kopos is a **runtime you deploy**.
 │  DIRECTIVES.toml (goals) │  Prompt HMAC-SHA256 trust boundaries    │
 ├────────────────────────────────────────────────────────────────────┤
 │                    SQLite + FTS5 + WAL Mode                        │
-│              83 migrations │ 81 tables │ Pool(1w/4r)               │
+│                 versioned migrations │ Pool(1w/4r)                 │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -238,12 +238,15 @@ Each guard can **Pass**, **Rewrite** (deterministic fix), or **RetryRequested** 
 | --------- | ---------- | ------ | --------- | --------- |
 | **Telegram** | Bot API | MarkdownV2 | Long-poll + webhook | 18-char escape set, media attachments |
 | **Discord** | HTTP (webhooks) | Native Markdown | Webhook ingest | 2000-char chunking |
+| **Slack** | Web API | mrkdwn | Socket Mode | Bot or user mode, approval buttons |
 | **Signal** | JSON-RPC 2.0 | Plain text | signal-cli daemon | E2E encrypted, rate limited |
 | **WhatsApp** | Cloud API v21.0 | Templates | Webhook + HMAC verify | Read receipts, E.164 validation |
 | **Voice** | OpenAI API | TTS (tts-1) | STT (whisper-large-v3) | 16kHz sample rate |
 | **Email** | IMAP/SMTP | Markdown (HTML) | 30s poll interval | Threading (In-Reply-To/References), 1MB body limit |
 | **Matrix** | Client v3 | HTML subset | /sync polling | Optional E2E (Olm/Megolm), UUID transaction IDs |
-| **A2A** | Custom | AES-256-GCM | X25519 ECDH | Nonce replay prevention, timestamp validation, 256 session cap |
+
+
+**A2A** (agent-to-agent) is not a working channel yet. It has X25519 key agreement and AES-256-GCM encryption, but no transport: it neither sends nor receives, and `Send` fails with an error. It is not counted above.
 
 ### Delivery Queue
 
@@ -520,7 +523,7 @@ kopos/
 │   ├── channel/            # 8 channel adapters + delivery queue + formatters
 │   ├── core/               # Config, types, security claims, keystore, personality
 │   ├── daemon/             # Daemon lifecycle, channel wiring, heartbeat
-│   ├── db/                 # SQLite store, 81 tables, 83 migrations
+│   ├── db/                 # SQLite store, schema, versioned migrations
 │   ├── llm/                # LLM client (5 formats), router, cache, embedding
 │   ├── mcp/                # Model Context Protocol client
 │   ├── pipeline/           # 13-stage pipeline, 15 guards, intent registry

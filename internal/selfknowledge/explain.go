@@ -273,7 +273,7 @@ func IsRefusal(answer string) bool {
 	// to grade on merit.
 	lower := strings.ToLower(strings.TrimSpace(answer))
 	if len(lower) > refusalOpeningChars {
-		lower = lower[:refusalOpeningChars]
+		lower = textutil.TruncateBytes(lower, refusalOpeningChars)
 	}
 	for _, phrase := range RefusalPhrases {
 		if strings.Contains(lower, phrase) {

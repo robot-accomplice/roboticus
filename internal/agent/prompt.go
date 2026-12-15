@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 const defaultFirmwareContract = "- MUST: Preserve user trust by grounding answers in available evidence.\n" +
@@ -214,7 +215,7 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 			sum := sha256.Sum256([]byte(sec))
 			head := sec
 			if len(head) > 44 {
-				head = head[:44]
+				head = textutil.TruncateBytes(head, 44)
 			}
 			log.Debug().
 				Int("sec", i).

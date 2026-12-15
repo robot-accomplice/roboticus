@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 // scopedCLIMaxOutputBytes caps captured stdout+stderr so a chatty build can't
@@ -137,7 +138,7 @@ func (t *ScopedCLITool) Execute(ctx context.Context, params string, tctx *Contex
 		}
 	}
 	if len(out) > scopedCLIMaxOutputBytes {
-		out = out[:scopedCLIMaxOutputBytes] + "\n...[truncated]"
+		out = textutil.TruncateBytes(out, scopedCLIMaxOutputBytes) + "\n...[truncated]"
 	}
 	return &Result{Output: out, Source: "builtin", Outcome: OutcomeForExecError(ctx, ctx, runErr)}, nil
 }

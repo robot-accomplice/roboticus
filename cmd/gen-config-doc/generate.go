@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"kopos/internal/selfknowledge"
+	"kopos/internal/textutil"
 )
 
 // generate renders docs/CONFIG.md from the single config walk (records.go). Reflection over
@@ -179,7 +180,7 @@ func purposeText(doc, goFieldName string) string {
 			}
 		}
 		if rest != "" {
-			rest = strings.ToUpper(rest[:1]) + rest[1:]
+			rest = textutil.UpperFirst(rest)
 		}
 		return rest
 	}
@@ -189,7 +190,7 @@ func purposeText(doc, goFieldName string) string {
 	if strings.HasPrefix(s, goFieldName+" ") {
 		rest := strings.TrimSpace(s[len(goFieldName):])
 		if rest != "" {
-			return strings.ToUpper(rest[:1]) + rest[1:]
+			return textutil.UpperFirst(rest)
 		}
 	}
 	return s

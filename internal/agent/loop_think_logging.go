@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // logThinkRequest emits the turn-by-turn send-side instrumentation.
@@ -90,7 +91,7 @@ func systemHeadDigest(messages []llm.Message) string {
 func logThinkResponse(turn int, session *Session, route string, resp *llm.Response) {
 	respSnippet := resp.Content
 	if len(respSnippet) > 200 {
-		respSnippet = respSnippet[:200] + "…"
+		respSnippet = textutil.TruncateBytes(respSnippet, 200) + "…"
 	}
 	log.Info().
 		Int("turn", turn).

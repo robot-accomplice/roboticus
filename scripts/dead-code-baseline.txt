@@ -230,6 +230,7 @@ test-only internal/bundledsidecar/contract_types.go Symbol.String
 test-only internal/bundledsidecar/contract_types.go TestRef.String
 test-only internal/calsim/handler.go Server.Port
 test-only internal/camera/service.go WithClock
+test-only internal/channel/a2a.go A2AAdapter.encrypt
 test-only internal/channel/allowlist.go CheckAllowlist
 test-only internal/channel/allowlist.go phoneSuffixMatch
 test-only internal/channel/allowlist.go stripPhonePrefix

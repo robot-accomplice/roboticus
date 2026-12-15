@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // ContextFootprint is how a turn's context window was spent, by category.
@@ -369,7 +370,7 @@ func footprintLabel(key string) string {
 		if label == "" {
 			return "Other"
 		}
-		return strings.ToUpper(label[:1]) + label[1:]
+		return textutil.UpperFirst(label)
 	}
 }
 

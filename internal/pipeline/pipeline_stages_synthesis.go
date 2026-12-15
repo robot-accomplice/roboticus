@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input Input) (*Session, error) {
@@ -63,7 +64,7 @@ func (p *Pipeline) expandShortFollowup(session *Session, content string) string 
 		if prior != "" {
 			prefix := prior
 			if len(prefix) > 200 {
-				prefix = prefix[:200] + "..."
+				prefix = textutil.TruncateBytes(prefix, 200) + "..."
 			}
 			return fmt.Sprintf("[Regarding your previous response: %q]\n\n%s", prefix, content)
 		}

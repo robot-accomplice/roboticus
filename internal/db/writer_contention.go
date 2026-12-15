@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // Per-subsystem write accounting at the single serialized writer (Rule 14): the
@@ -52,7 +53,7 @@ func writeStatementTag(query string) string {
 	const maxLen = 80
 	tag := strings.Join(strings.Fields(query), " ")
 	if len(tag) > maxLen {
-		tag = tag[:maxLen]
+		tag = textutil.TruncateBytes(tag, maxLen)
 	}
 	return tag
 }

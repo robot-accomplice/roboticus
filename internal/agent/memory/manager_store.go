@@ -223,7 +223,7 @@ func (mm *Manager) ingestRelationshipsWithTrust(ctx context.Context, messages []
 func semanticKey(content string) string {
 	prefix := content
 	if len(prefix) > 60 {
-		prefix = prefix[:60]
+		prefix = textutil.TruncateBytes(prefix, 60)
 	}
 	h := fnv.New32a()
 	h.Write([]byte(content))
@@ -367,7 +367,7 @@ func knowledgeFactID(sourceTable, sourceID, subject, relation, object string) st
 func autoIndex(ctx context.Context, q db.Querier, sourceTable, sourceID, content string) error {
 	summary := content
 	if len(summary) > 200 {
-		summary = summary[:200]
+		summary = textutil.TruncateBytes(summary, 200)
 	}
 	if _, err := q.ExecContext(ctx,
 		`INSERT OR IGNORE INTO memory_index (id, source_table, source_id, summary)

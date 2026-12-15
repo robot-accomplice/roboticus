@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 func ReadRecommendations(ctx context.Context, store *db.Store, period string) (map[string]any, error) {
@@ -138,7 +139,7 @@ func emptyRecommendations(period string) map[string]any {
 func recommendation(category, priority, message, action string, value any) map[string]any {
 	displayPriority := priority
 	if len(displayPriority) > 0 {
-		displayPriority = strings.ToUpper(displayPriority[:1]) + displayPriority[1:]
+		displayPriority = textutil.UpperFirst(displayPriority)
 	}
 	rec := map[string]any{
 		"title":            message,

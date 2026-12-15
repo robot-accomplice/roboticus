@@ -313,8 +313,8 @@ func uint256ToBytes32(v *big.Int) []byte {
 }
 
 func trimHexPrefix(s string) string {
-	if len(s) >= 2 && s[:2] == "0x" {
-		return s[2:]
+	if rest, ok := strings.CutPrefix(s, "0x"); ok {
+		return rest
 	}
 	return s
 }

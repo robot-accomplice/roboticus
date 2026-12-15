@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // ── /breaker [reset [provider]] ───────────────────────────────────────────────
@@ -224,7 +225,7 @@ func (h *BotCommandHandler) cmdMemorySearch(ctx context.Context, query string, s
 			}
 			found++
 			if len(content) > 120 {
-				content = content[:120] + "..."
+				content = textutil.TruncateBytes(content, 120) + "..."
 			}
 			fmt.Fprintf(&b, "\n[episodic %d] %s", found, content)
 		}
@@ -246,7 +247,7 @@ func (h *BotCommandHandler) cmdMemorySearch(ctx context.Context, query string, s
 			}
 			found++
 			if len(val) > 80 {
-				val = val[:80] + "..."
+				val = textutil.TruncateBytes(val, 80) + "..."
 			}
 			fmt.Fprintf(&b, "\n[semantic %d] %s/%s: %s", found, cat, key, val)
 		}

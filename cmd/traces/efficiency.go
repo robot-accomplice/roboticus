@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"kopos/cmd/internal/cmdutil"
+	"kopos/internal/textutil"
 )
 
 func newEfficiencyCmd() *cobra.Command {
@@ -70,7 +71,7 @@ func runEfficiency(ctx context.Context, since string, limit int) error {
 	for _, e := range rows {
 		id := e.SessionID
 		if len(id) > 12 {
-			id = id[:12]
+			id = textutil.TruncateBytes(id, 12)
 		}
 		fmt.Printf("%-14s %6d %6d %6d %6.0f%% %7d %7d %10.0f %7.0f%%\n",
 			id, e.Calls, e.Actions, e.Reads, e.ReadPercent(), e.ActThenRead, e.RepeatedActions,
