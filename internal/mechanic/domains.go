@@ -173,31 +173,27 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 	return report, nil
 }
 
-// unsupportedKeyActions renders keys the runtime cannot read as proposals.
-//
-// They are reported as their own actions rather than folded into the repair list because the remedy
-// differs: a healable field has a correct value to write, while an unsupported key has no valid value
-// at all -- it is a typo, or a setting this version removed or renamed. The proposal says which,
-// because "unsupported" alone does not tell an operator whether to fix the spelling or drop the line.
-func unsupportedKeyActions(keys []string) []Action {
+// unsupportedKeyActions renders unsupported keys as proposals: what each one does now, and what the
+// repair will do to it. Both texts come from core's classification, so neither can claim an effect
+// the loader does not have.
+func unsupportedKeyActions(keys []core.UnsupportedKey) []Action {
 	out := make([]Action, 0, len(keys))
-	for _, k := range keys {
+	for _, u := range keys {
 		out = append(out, Action{
-			Key: "config-unsupported:" + k,
-			Summary: fmt.Sprintf("%s is set but this version has no such setting, so it has no effect "+
-				"(a typo, or a key an earlier version used)", k),
+			Key:      "config-unsupported:" + u.Key,
+			Summary:  u.Found() + "; " + u.Plan(),
 			Reversal: "commented out, not deleted: the line and its value stay in the file behind a #",
 		})
 	}
 	return out
 }
 
-// commentedKeyActions renders what the confirmed apply actually commented.
-func commentedKeyActions(keys []string) []Action {
+// commentedKeyActions renders what the confirmed apply actually did to each key.
+func commentedKeyActions(keys []core.UnsupportedKey) []Action {
 	out := make([]Action, 0, len(keys))
-	for _, k := range keys {
+	for _, u := range keys {
 		out = append(out, Action{
-			Summary:  fmt.Sprintf("commented out %s (no such setting in this version)", k),
+			Summary:  u.Done(),
 			Reversal: "remove the leading # to restore the line",
 		})
 	}
@@ -209,9 +205,9 @@ func commentedKeyActions(keys []string) []Action {
 type ConfigProposeResult struct {
 	Repairs  []core.ConfigRepair `json:"repairs"`
 	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
-	// UnsupportedKeys are set in the file but readable by no struct field: a typo, or a key an
-	// earlier version used. They have no effect and nothing said so before this (KOP-91 (#324)).
-	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
+	// UnsupportedKeys are set in the file but readable by no struct field (KOP-91 (#324)), each with
+	// what it actually does: most have no effect, a deprecated key may still be carried.
+	UnsupportedKeys []core.UnsupportedKey `json:"unsupported_keys,omitempty"`
 }
 
 // deadRefActions renders dead model references as report-only Proposed actions,
@@ -250,8 +246,9 @@ type ConfigApplyResult struct {
 	Repairs    []core.ConfigRepair `json:"repairs"`
 	BackupPath string              `json:"backup_path"`
 	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
-	// UnsupportedKeys are the keys this pass COMMENTED OUT: set in the file, readable by nothing.
-	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
+	// UnsupportedKeys are the keys this pass COMMENTED OUT, each with what it did before. A carried
+	// deprecated key had its value written to its replacement first.
+	UnsupportedKeys []core.UnsupportedKey `json:"unsupported_keys,omitempty"`
 }
 
 // configRepairsKey is the SINGLE Selection key shared by every config repair. The

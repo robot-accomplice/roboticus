@@ -9,7 +9,11 @@ import (
 // unsupportedKeyMarker is appended to a commented-out line so the operator can tell WHY it was
 // commented and find every one of them with a single grep. Without it a commented key is
 // indistinguishable from one the operator disabled themselves.
-const unsupportedKeyMarker = "# [kopos] commented out: this version has no such setting"
+// Every marker starts with commentedMarkerPrefix, so one grep finds every line this repair commented.
+const (
+	commentedMarkerPrefix = "# [kopos] commented out: "
+	unsupportedKeyMarker  = commentedMarkerPrefix + "this version has no such setting"
+)
 
 // CommentOutUnsupportedKeys comments out the keys in a config file that the runtime cannot read.
 //
@@ -28,21 +32,15 @@ const unsupportedKeyMarker = "# [kopos] commented out: this version has no such 
 // restore-from-backup if either fails. So a commenting bug cannot leave the operator with a config
 // that does not load -- which matters more here than usual, since the whole point is that these lines
 // were never read in the first place.
-func CommentOutUnsupportedKeys(path string, confirmed bool) (commented []string, backupPath string, err error) {
+func CommentOutUnsupportedKeys(path string, confirmed bool) (keys []UnsupportedKey, backupPath string, err error) {
 	path = selectedConfigPath(path)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, "", fmt.Errorf("read config %s: %w", path, err)
 	}
-	keys, err := UnsupportedConfigKeys(raw)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(keys) == 0 {
-		return nil, "", nil
-	}
-	if !confirmed {
-		return keys, "", nil
+	keys, err = ClassifyUnsupportedKeys(raw)
+	if err != nil || len(keys) == 0 || !confirmed {
+		return keys, "", err
 	}
 
 	backupPath, err = BackupConfigFile(path, configRepairBackupMaxCount, configRepairBackupMaxAgeDays)
@@ -50,18 +48,25 @@ func CommentOutUnsupportedKeys(path string, confirmed bool) (commented []string,
 		return nil, "", fmt.Errorf("backup config before commenting unsupported keys: %w", err)
 	}
 
-	var done []string
 	edit := func(lines []string) ([]string, error) {
-		for _, key := range keys {
-			out, ok := commentOutKeyLine(lines, key)
+		for _, u := range keys {
+			if u.Effect == EffectCarried {
+				// Write the replacement FIRST: commenting the old line alone would drop a value
+				// the loader still applies.
+				dot := strings.LastIndex(u.Replacement, ".")
+				var err error
+				if lines, err = setOrInsertScalarValue(lines, u.Replacement[:dot], u.Replacement[dot+1:], u.CarriedRHS); err != nil {
+					return nil, fmt.Errorf("migrate %s to %s: %w", u.Key, u.Replacement, err)
+				}
+			}
+			out, ok := commentOutKeyLine(lines, u.Key, u.Marker())
 			if !ok {
 				// A key the detector reported but the line editor cannot locate is NOT silently
 				// skipped: it means the two disagree about the file, and continuing would report
 				// work that did not happen.
-				return nil, fmt.Errorf("no assignment line found for unsupported key %q", key)
+				return nil, fmt.Errorf("no assignment line found for unsupported key %q", u.Key)
 			}
 			lines = out
-			done = append(done, key)
 		}
 		return lines, nil
 	}
@@ -69,7 +74,7 @@ func CommentOutUnsupportedKeys(path string, confirmed bool) (commented []string,
 	if err := surgicalRewriteConfig(path, backupPath, edit); err != nil {
 		return nil, backupPath, err
 	}
-	return done, backupPath, nil
+	return keys, backupPath, nil
 }
 
 // commentOutKeyLine comments out the assignment for a dotted key, returning ok=false if it cannot be
@@ -81,9 +86,9 @@ func CommentOutUnsupportedKeys(path string, confirmed bool) (commented []string,
 //
 // An already-commented line is left alone and reported as located, so re-running is idempotent rather
 // than producing `## key` and a second marker.
-func commentOutKeyLine(lines []string, dotted string) ([]string, bool) {
+func commentOutKeyLine(lines []string, dotted, marker string) ([]string, bool) {
 	// A whole unknown TABLE reports as its table name with no assignment line.
-	if out, ok := commentOutTable(lines, dotted); ok {
+	if out, ok := commentOutTable(lines, dotted, marker); ok {
 		return out, true
 	}
 	_, _, nested := strings.Cut(dotted, ".")
@@ -112,7 +117,7 @@ func commentOutKeyLine(lines []string, dotted string) ([]string, bool) {
 		return lines, true // already commented; idempotent
 	}
 	out := append([]string(nil), lines...)
-	out[idx] = "# " + out[idx] + "  " + unsupportedKeyMarker
+	out[idx] = "# " + out[idx] + "  " + marker
 	return out, true
 }
 
@@ -138,7 +143,7 @@ func keyTableRange(lines []string, dotted string) (start, end int, key string, f
 // table precedes it and switches that feature on. The result still parses and validates, so the
 // re-check after the write cannot catch it. The header carries the marker; body lines get a plain
 // "# " so the operator's values read as they were.
-func commentOutTable(lines []string, table string) ([]string, bool) {
+func commentOutTable(lines []string, table, marker string) ([]string, bool) {
 	var out []string
 	inside, alreadyDone := false, false
 	for i, line := range lines {
@@ -155,7 +160,7 @@ func commentOutTable(lines []string, table string) ([]string, bool) {
 				if out == nil {
 					out = append([]string(nil), lines...)
 				}
-				out[i] = "# " + line + "  " + unsupportedKeyMarker
+				out[i] = "# " + line + "  " + marker
 			}
 			continue
 		}
@@ -174,7 +179,7 @@ func commentOutTable(lines []string, table string) ([]string, bool) {
 // marker), or "".
 func commentedTableName(line string) string {
 	t := strings.TrimSpace(line)
-	if !strings.HasPrefix(t, "#") || !strings.Contains(t, unsupportedKeyMarker) {
+	if !strings.HasPrefix(t, "#") || !strings.Contains(t, commentedMarkerPrefix) {
 		return ""
 	}
 	t = strings.TrimSpace(strings.TrimPrefix(t, "#"))
