@@ -258,3 +258,22 @@ func TestUnmarshalGoogleResponse_FunctionCall(t *testing.T) {
 		t.Errorf("tool name = %q, want search", resp.ToolCalls[0].Function.Name)
 	}
 }
+
+// A reply can carry a functionCall block before a tool_call block. The strip collected spans per
+// marker, so the later-found span came first and the cursor moved backward: the text between the
+// calls was written twice and the tool_call JSON stayed in the visible reply.
+func TestStripToolCallsFromText_MarkersOutOfOrder(t *testing.T) {
+	in := `A {"functionCall": {"name": "f", "args": {}}} B {"tool_call": {"name": "g", "arguments": {}}} C`
+	got := StripToolCallsFromText(in)
+	if strings.Contains(got, "functionCall") || strings.Contains(got, "tool_call") {
+		t.Fatalf("tool call JSON survived the strip: %q", got)
+	}
+	if strings.Count(got, "B") != 1 {
+		t.Fatalf("text between the calls duplicated: %q", got)
+	}
+	for _, want := range []string{"A", "B", "C"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("prose %q lost: %q", want, got)
+		}
+	}
+}

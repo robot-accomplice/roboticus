@@ -339,3 +339,60 @@ func TestSandboxRefusalsAreTyped(t *testing.T) {
 
 // secondArg drops a (string, error) pair's value so the table above can hold the error alone.
 func secondArg(_ string, err error) error { return err }
+
+// A symlink inside the workspace that points outside it is clean lexically, so only symlink
+// resolution catches it. Before the fix, "escape/secret" read a file outside the workspace while
+// the same file by absolute path was refused: the two forms of one path got different answers.
+func TestResolvePath_RelativePathThroughOutsideSymlinkIsDenied(t *testing.T) {
+	ws, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("s"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(ws, "escape")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	for _, rel := range []string{"escape/secret", "escape", "escape/new-file"} {
+		if _, err := ResolvePath(rel, ws, nil); !errors.Is(err, ErrSandboxDenied) {
+			t.Errorf("ResolvePath(%q) err = %v, want ErrSandboxDenied", rel, err)
+		}
+		if err := ValidatePath(rel, ws, nil); !errors.Is(err, ErrSandboxDenied) {
+			t.Errorf("ValidatePath(%q) err = %v, want ErrSandboxDenied", rel, err)
+		}
+	}
+}
+
+// The same symlink is allowed when its target is an allowed path: relative and absolute forms
+// must agree, so the fix must not refuse what allowed_paths grants.
+func TestResolvePath_RelativePathThroughSymlinkToAllowedPathIsAllowed(t *testing.T) {
+	ws, allowed := t.TempDir(), t.TempDir()
+	if err := os.Symlink(allowed, filepath.Join(ws, "shared")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	snap := &ToolSandboxSnapshot{AllowedPaths: []string{allowed}}
+	got, err := ResolvePath("shared/file", ws, snap)
+	if err != nil {
+		t.Fatalf("ResolvePath err = %v", err)
+	}
+	if want := filepath.Join(ws, "shared", "file"); got != want {
+		t.Errorf("ResolvePath = %q, want the workspace-anchored %q", got, want)
+	}
+}
+
+// A symlink that stays inside the workspace keeps working, and the returned path keeps its
+// lexical workspace form.
+func TestResolvePath_RelativePathThroughInsideSymlinkIsAllowed(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(ws, "real"), filepath.Join(ws, "link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	got, err := ResolvePath("link/a.txt", ws, nil)
+	if err != nil {
+		t.Fatalf("ResolvePath err = %v", err)
+	}
+	if want := filepath.Join(ws, "link", "a.txt"); got != want {
+		t.Errorf("ResolvePath = %q, want %q", got, want)
+	}
+}

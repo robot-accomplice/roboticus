@@ -2,6 +2,7 @@ package pluginstate
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -116,4 +117,32 @@ func writePluginZip(t *testing.T, manifestPath string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// The install name becomes a directory under the plugins root, and a failed load removes it. A
+// name that is not one plain segment must be refused before any file is written, or "../x"
+// writes outside the root and a failed load then deletes the target directory.
+func TestInstallPluginRefusesNamesThatLeaveThePluginsRoot(t *testing.T) {
+	root := t.TempDir()
+	cfg := core.DefaultConfig()
+	cfg.Plugins.Dir = filepath.Join(root, "plugins")
+	if err := os.MkdirAll(cfg.Plugins.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(root, "victim")
+	if err := os.MkdirAll(victim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../escaped", "../victim", "a/b", "..", "/abs", `a\b`} {
+		_, err := InstallPlugin(context.Background(), &cfg, nil, nil, nil, InstallRequest{Name: name, Content: "echo hi"})
+		if !errors.Is(err, ErrInvalidInstallRequest) {
+			t.Errorf("InstallPlugin(%q) err = %v, want ErrInvalidInstallRequest", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "escaped")); !os.IsNotExist(err) {
+		t.Errorf("a directory was written outside the plugins root: stat err = %v", err)
+	}
+	if _, err := os.Stat(victim); err != nil {
+		t.Errorf("a directory outside the plugins root was touched: %v", err)
+	}
 }

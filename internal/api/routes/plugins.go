@@ -1,8 +1,6 @@
 package routes
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -66,32 +64,5 @@ func DisablePlugin(reg *plugin.Registry, tools pluginstate.ToolSurfaceSyncer, ec
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "disabled"})
-	}
-}
-
-// ExecutePluginTool executes a specific tool from a plugin.
-func ExecutePluginTool(reg *plugin.Registry) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if reg == nil {
-			writeError(w, http.StatusServiceUnavailable, "plugin registry not configured")
-			return
-		}
-		toolName := chi.URLParam(r, "tool")
-
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "failed to read request body")
-			return
-		}
-		if len(body) == 0 {
-			body = []byte("{}")
-		}
-
-		result, err := reg.ExecuteTool(r.Context(), toolName, json.RawMessage(body))
-		if err != nil {
-			writeError(w, http.StatusNotFound, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, result)
 	}
 }

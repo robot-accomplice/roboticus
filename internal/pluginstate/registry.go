@@ -56,6 +56,11 @@ func (e InstallRequest) validate() error {
 	if strings.TrimSpace(e.Name) == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalidInstallRequest)
 	}
+	// The name becomes a directory under the plugins root, and a failed load removes that
+	// directory. A name like "../x" would write outside the root and then delete what is there.
+	if !plugin.ValidName(strings.TrimSpace(e.Name)) {
+		return fmt.Errorf("%w: name %q must be letters, digits, '_' or '-'", ErrInvalidInstallRequest, e.Name)
+	}
 	if strings.TrimSpace(e.Content) == "" && strings.TrimSpace(e.SourcePath) == "" && strings.TrimSpace(e.SourceURL) == "" {
 		return fmt.Errorf("%w: content, source_path, or source_url is required", ErrInvalidInstallRequest)
 	}

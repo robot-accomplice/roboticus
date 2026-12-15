@@ -143,14 +143,16 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query
 	b.WriteString(recall)
 
 	// Cross-session continuity: if working memory is empty for this session,
-	// inject the most recent session summary to provide context.
+	// inject the most recent session summary to provide context. updated_at has whole-second
+	// resolution, so two summaries written in one second tie; rowid DESC makes the later write
+	// win. Without it SQLite picked either, and the recall evaluation passed or failed by timing.
 	if used == 0 && mr.store != nil {
 		var summary string
 		sumScopeSQL, sumScopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 		err := mr.store.QueryRowContext(ctx,
 			`SELECT value FROM semantic_memory
 			 WHERE category = 'session_summary' AND memory_state = 'active'`+sumScopeSQL+`
-			 ORDER BY updated_at DESC LIMIT 1`, sumScopeArgs...).Scan(&summary)
+			 ORDER BY updated_at DESC, rowid DESC LIMIT 1`, sumScopeArgs...).Scan(&summary)
 		if err == nil && summary != "" {
 			b.WriteString("- Previously: ")
 			b.WriteString(summary)

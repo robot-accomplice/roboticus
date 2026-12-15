@@ -337,7 +337,7 @@ func handleSkillDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 
 func handleThemeInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
-	theme, err := themestate.InstallCatalogTheme(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
+	theme, err := themestate.InstallCatalogTheme(ctx, deps.Store, deps.Config, stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return themeMutationError("theme.install.error", err, requestID)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -145,13 +146,19 @@ func StripToolCallsFromText(content string) string {
 		return normalizeStrippedToolCallText(content)
 	}
 
+	// Spans arrive grouped by marker, not by position, and two markers can claim overlapping
+	// text. Cut them in position order and never move the cursor backward, or text between
+	// spans is written twice and a later call survives the strip.
+	slices.SortFunc(spans, func(a, b span) int { return a.start - b.start })
 	var out strings.Builder
 	last := 0
 	for _, s := range spans {
 		if s.start > last {
 			out.WriteString(content[last:s.start])
 		}
-		last = s.end
+		if s.end > last {
+			last = s.end
+		}
 	}
 	if last < len(content) {
 		out.WriteString(content[last:])

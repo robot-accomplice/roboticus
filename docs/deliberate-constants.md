@@ -17,6 +17,7 @@ for values with **no** override path.
 | Constant | Location | Value | Why it will never change |
 | --- | --- | --- | --- |
 | `SidecarChatSlots` | `internal/llm` | `1` | The bundled chat host runs **serial** (one inference at a time): compute, not RAM, is the local bottleneck, so RAM-tiered parallel slots were deliberately removed and must not be re-added. Concurrent turns queue client-side via the provider's `MaxConcurrency`. A second slot would multiply the KV-cache footprint for no throughput gain on a single CPU/GPU-bound local model. |
+| `maxSSERedirects` | `internal/mcp` | `10` | It restates net/http's built-in redirect limit, which a custom `CheckRedirect` replaces. It is the standard library's value, not a Kopos tunable; a different value would only change how a misbehaving MCP server fails. |
 
 ## How to add an entry
 

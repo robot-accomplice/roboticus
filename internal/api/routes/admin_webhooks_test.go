@@ -240,3 +240,32 @@ func TestWebhookWhatsAppVerify_UsesVerifier(t *testing.T) {
 		t.Fatalf("challenge = %q", rec.Body.String())
 	}
 }
+
+// A photo, voice note or video with no caption has empty Content and its attachment in Media.
+// The WhatsApp webhook checked Content only, so it dropped every such message the adapter had
+// parsed, while the Telegram webhook kept them.
+func TestWebhookWhatsApp_KeepsMediaOnlyMessages(t *testing.T) {
+	runner := &webhookStubRunner{}
+	parser := stubWhatsAppWebhook{
+		stubBatchParser: stubBatchParser{
+			msgs: []channel.InboundMessage{
+				{Platform: "whatsapp", SenderID: "+3", ChatID: "+3", Content: "",
+					Media: []channel.MediaAttachment{{Type: channel.MediaImage, SourceURL: "media-id-1"}}},
+			},
+		},
+		verifyOK: true,
+		sigOK:    true,
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/webhooks/whatsapp", strings.NewReader(`{"entry":[]}`))
+	req.Header.Set("X-Hub-Signature-256", "sig")
+	rec := httptest.NewRecorder()
+
+	WebhookWhatsApp(runner, parser, parser, nil, nil).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if len(runner.inputs) != 1 {
+		t.Fatalf("pipeline inputs = %d, want the media-only message processed", len(runner.inputs))
+	}
+}

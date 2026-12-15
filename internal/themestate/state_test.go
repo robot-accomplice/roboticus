@@ -82,7 +82,7 @@ func TestFindThemeByID_BuiltinNotRegressed(t *testing.T) {
 func TestFindThemeByID_InstalledCatalogNotRegressed(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
-	if _, err := InstallCatalogTheme(ctx, store, "dracula"); err != nil {
+	if _, err := InstallCatalogTheme(ctx, store, nil, "dracula"); err != nil {
 		t.Fatalf("install catalog theme: %v", err)
 	}
 	got, ok := FindThemeByID(ctx, store, "dracula")

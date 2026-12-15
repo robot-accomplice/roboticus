@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	agent "kopos/internal/agent"
@@ -187,59 +186,6 @@ func TestDisablePlugin_NotFound(t *testing.T) {
 	reg := newTestRegistry(t)
 	r := chiRouter("POST", "/api/plugins/{name}/disable", DisablePlugin(reg, nil, nil))
 	req := httptest.NewRequest("POST", "/api/plugins/nonexistent/disable", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
-}
-
-func TestExecutePluginTool_NilRegistry(t *testing.T) {
-	r := chiRouter("POST", "/api/plugins/tools/{tool}/execute", ExecutePluginTool(nil))
-	req := httptest.NewRequest("POST", "/api/plugins/tools/test-tool/execute", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
-	}
-}
-
-func TestExecutePluginTool_Success(t *testing.T) {
-	reg := newTestRegistry(t)
-	r := chiRouter("POST", "/api/plugins/tools/{tool}/execute", ExecutePluginTool(reg))
-	req := httptest.NewRequest("POST", "/api/plugins/tools/test-tool/execute",
-		strings.NewReader(`{"input":"hello"}`))
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	body := jsonBody(t, rec)
-	if body["success"] != true {
-		t.Errorf("success = %v, want true", body["success"])
-	}
-}
-
-func TestExecutePluginTool_EmptyBody(t *testing.T) {
-	reg := newTestRegistry(t)
-	r := chiRouter("POST", "/api/plugins/tools/{tool}/execute", ExecutePluginTool(reg))
-	req := httptest.NewRequest("POST", "/api/plugins/tools/test-tool/execute", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (empty body defaults to {})", rec.Code)
-	}
-}
-
-func TestExecutePluginTool_NotFound(t *testing.T) {
-	reg := newTestRegistry(t)
-	r := chiRouter("POST", "/api/plugins/tools/{tool}/execute", ExecutePluginTool(reg))
-	req := httptest.NewRequest("POST", "/api/plugins/tools/nonexistent/execute",
-		strings.NewReader(`{}`))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
