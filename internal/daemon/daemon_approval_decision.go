@@ -13,6 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline"
+	"kopos/internal/textutil"
 )
 
 // handleInboundApprovalDecision authorizes and applies a parsed approval answer in the DAEMON
@@ -223,7 +224,7 @@ func approvalHandle(id string, width int) string {
 		core = core[i+1:]
 	}
 	if len(core) > width {
-		core = core[:width]
+		core = textutil.TruncateBytes(core, width)
 	}
 	return core
 }

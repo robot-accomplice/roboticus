@@ -16,6 +16,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // toolLedgerPersistTimeout bounds the detached ledger write. It mirrors the pipeline's
@@ -82,7 +83,7 @@ func (a *nicknameAdapter) Refine(ctx context.Context, session *session.Session) 
 	// Truncate long messages for the prompt.
 	snippet := firstUserMsg
 	if len(snippet) > 200 {
-		snippet = snippet[:200]
+		snippet = textutil.TruncateBytes(snippet, 200)
 	}
 
 	req := &llm.Request{

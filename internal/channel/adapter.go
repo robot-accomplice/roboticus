@@ -3,9 +3,9 @@ package channel
 import (
 	"context"
 	"time"
-	"unicode/utf8"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // Adapter is the interface every channel implementation must satisfy.
@@ -87,10 +87,7 @@ func SanitizePlatform(s string) string {
 	out := string(buf)
 	if len(out) > maxPlatformBytes {
 		// Truncate to maxPlatformBytes without splitting a multi-byte rune.
-		out = out[:maxPlatformBytes]
-		for !utf8.ValidString(out) {
-			out = out[:len(out)-1]
-		}
+		out = textutil.TruncateBytes(out, maxPlatformBytes)
 	}
 	return out
 }

@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"kopos/internal/httpx"
+	"kopos/internal/textutil"
 )
 
 // TelegramConfig holds Telegram Bot API connection parameters.
@@ -429,12 +431,15 @@ func chunkText(text string, maxLen int) []string {
 	}
 	var chunks []string
 	for len(text) > 0 {
-		end := maxLen
-		if end > len(text) {
-			end = len(text)
+		// Cut on a rune boundary: a split character arrives as two invalid halves, one per message.
+		chunk := textutil.TruncateBytes(text, maxLen)
+		if chunk == "" {
+			// maxLen is smaller than the first rune; send the rune whole rather than loop forever.
+			_, size := utf8.DecodeRuneInString(text)
+			chunk = text[:size]
 		}
-		chunks = append(chunks, text[:end])
-		text = text[end:]
+		chunks = append(chunks, chunk)
+		text = text[len(chunk):]
 	}
 	return chunks
 }

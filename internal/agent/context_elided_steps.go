@@ -6,6 +6,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // When the budget forces a current-turn step out of the request whole, the elision note alone says
@@ -50,7 +51,7 @@ func elidedSideEffectSteps(msgs []llm.Message) []string {
 				}
 			}
 			if len(line) > maxElidedStepLineChars {
-				line = line[:maxElidedStepLineChars] + "..."
+				line = textutil.TruncateBytes(line, maxElidedStepLineChars) + "..."
 			}
 			lines = append(lines, line)
 		}
@@ -112,7 +113,7 @@ func sideEffectStubSuffix(m llm.Message) string {
 		return ""
 	}
 	if len(first) > maxElidedStepLineChars {
-		first = first[:maxElidedStepLineChars] + "..."
+		first = textutil.TruncateBytes(first, maxElidedStepLineChars) + "..."
 	}
 	return " It reported: " + first
 }

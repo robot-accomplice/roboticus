@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"kopos/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -256,7 +257,7 @@ func (h *HippocampusRegistry) CompactSummary(ctx context.Context) (string, error
 
 	result := sb.String()
 	if len(result) > 1000 {
-		result = result[:1000]
+		result = textutil.TruncateBytes(result, 1000)
 		if idx := strings.LastIndex(result, "\n"); idx > 0 {
 			result = result[:idx]
 		}

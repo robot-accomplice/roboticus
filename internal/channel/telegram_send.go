@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kopos/internal/textutil"
 	"mime/multipart"
 	"net/http"
 	"strings"
@@ -74,7 +75,7 @@ func (t *TelegramAdapter) sendVoice(ctx context.Context, chatID, caption string,
 	}
 	if trimmed := strings.TrimSpace(caption); trimmed != "" {
 		if len(trimmed) > 1024 {
-			trimmed = trimmed[:1024]
+			trimmed = textutil.TruncateBytes(trimmed, 1024)
 		}
 		if err := writer.WriteField("caption", trimmed); err != nil {
 			return err

@@ -137,3 +137,13 @@ func TestTailBytes_AlwaysValidUTF8AndASuffix(t *testing.T) {
 		t.Errorf("a zero budget must return empty, got %q", got)
 	}
 }
+
+// UpperFirst must upper-case a whole first character: the byte-slice form it replaces split "élan"
+// into invalid UTF-8.
+func TestUpperFirst(t *testing.T) {
+	for in, want := range map[string]string{"élan": "Élan", "high": "High", "": "", "ß": "ß", "1st": "1st"} {
+		if got := UpperFirst(in); got != want || !utf8.ValidString(got) {
+			t.Errorf("UpperFirst(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

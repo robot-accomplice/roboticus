@@ -9,6 +9,7 @@ package db
 
 import (
 	"context"
+	"kopos/internal/textutil"
 	"sort"
 	"strings"
 )
@@ -96,7 +97,7 @@ func HybridSearchFTS(
 		ftsScore := RelativeBM25(bm25Score, best)
 		preview := content
 		if len(preview) > 200 {
-			preview = preview[:200]
+			preview = textutil.TruncateBytes(preview, 200)
 		}
 		results = append(results, VectorSearchResult{
 			SourceTable:    sourceTable,

@@ -235,14 +235,8 @@ func shouldDeliverEvent(event string, topics *TopicRegistry) bool {
 
 	// Topic-prefixed events: match "workspace.state" against "workspace" subscription.
 	for _, sep := range []string{"."} {
-		for i := 0; i < len(envelope.Type); i++ {
-			if string(envelope.Type[i]) == sep {
-				topicPrefix := envelope.Type[:i]
-				if topics.Has(topicPrefix) {
-					return true
-				}
-				break
-			}
+		if i := strings.Index(envelope.Type, sep); i >= 0 && topics.Has(envelope.Type[:i]) {
+			return true
 		}
 	}
 

@@ -7,6 +7,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // ChunkText splits text into chunks at sentence boundaries, each up to maxChars.
@@ -74,8 +75,8 @@ func findSentenceBoundary(text string, maxChars int) int {
 		}
 	}
 
-	// Hard cut as last resort.
-	return maxChars
+	// Hard cut as last resort, on a rune boundary.
+	return len(textutil.TruncateBytes(text, maxChars))
 }
 
 // extractErrorModesFromSession pulls error summaries from tool-result messages
@@ -119,7 +120,7 @@ func extractErrorModesFromSession(session *session.Session, steps []string) []st
 				firstLine = firstLine[:newline]
 			}
 			if len(firstLine) > 160 {
-				firstLine = firstLine[:160]
+				firstLine = textutil.TruncateBytes(firstLine, 160)
 			}
 			entry := tc.Function.Name + ": " + firstLine
 			key := strings.ToLower(entry)
@@ -169,7 +170,7 @@ func extractPreconditionsFromSession(session *session.Session) []string {
 			break
 		}
 		if len(goal) > 120 {
-			goal = goal[:120]
+			goal = textutil.TruncateBytes(goal, 120)
 		}
 		add("subgoal: " + goal)
 	}

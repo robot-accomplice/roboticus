@@ -10,6 +10,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )
@@ -185,7 +186,7 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 	}
 	memorySummary := strings.Join(summaryParts, "\n---\n")
 	if len(memorySummary) > 2000 {
-		memorySummary = memorySummary[:2000]
+		memorySummary = textutil.TruncateBytes(memorySummary, 2000)
 	}
 
 	// Last message as digest.
@@ -194,7 +195,7 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 	if len(msgs) > 0 {
 		digest = msgs[len(msgs)-1].Content
 		if len(digest) > 500 {
-			digest = digest[:500]
+			digest = textutil.TruncateBytes(digest, 500)
 		}
 	}
 

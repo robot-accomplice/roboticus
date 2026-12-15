@@ -4,7 +4,10 @@
 
 package memory
 
-import "strings"
+import (
+	"kopos/internal/textutil"
+	"strings"
+)
 
 func evidencePreviews(items []string, max int) []string {
 	if len(items) == 0 {
@@ -51,7 +54,7 @@ func dedupeAndTrim(items []string, max, maxChars int) []string {
 	}
 	for i, item := range trimmed {
 		if maxChars > 0 && len(item) > maxChars {
-			trimmed[i] = item[:maxChars]
+			trimmed[i] = textutil.TruncateBytes(item, maxChars)
 		}
 	}
 	return trimmed

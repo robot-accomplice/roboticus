@@ -1,6 +1,9 @@
 package tools
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"kopos/internal/textutil"
+)
 
 // ArtifactReadProof is the typed proof emitted by successful artifact-reading
 // tools. It is the authoritative evidence that a source artifact was actually
@@ -30,7 +33,7 @@ func NewArtifactReadProof(kind, path, content string) ArtifactReadProof {
 		proof.Content = content
 		return proof
 	}
-	proof.ContentPreview = content[:maxExactArtifactContentBytes]
+	proof.ContentPreview = textutil.TruncateBytes(content, maxExactArtifactContentBytes)
 	proof.ContentTruncated = true
 	return proof
 }

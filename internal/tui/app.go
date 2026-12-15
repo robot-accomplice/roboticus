@@ -3,8 +3,10 @@ package tui
 import (
 	"context"
 	"fmt"
+	"kopos/internal/textutil"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -162,8 +164,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "backspace":
 		if m.focused == PanelInput && m.cursor > 0 {
-			m.input = m.input[:m.cursor-1] + m.input[m.cursor:]
-			m.cursor--
+			// m.cursor is a byte offset kept on a rune boundary: step over a whole character.
+			_, size := utf8.DecodeLastRuneInString(m.input[:m.cursor])
+			m.input = m.input[:m.cursor-size] + m.input[m.cursor:]
+			m.cursor -= size
 		}
 		return m, nil
 
@@ -176,13 +180,15 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "left":
 		if m.focused == PanelInput && m.cursor > 0 {
-			m.cursor--
+			_, size := utf8.DecodeLastRuneInString(m.input[:m.cursor])
+			m.cursor -= size
 		}
 		return m, nil
 
 	case "right":
 		if m.focused == PanelInput && m.cursor < len(m.input) {
-			m.cursor++
+			_, size := utf8.DecodeRuneInString(m.input[m.cursor:])
+			m.cursor += size
 		}
 		return m, nil
 
@@ -278,7 +284,8 @@ func (m Model) View() string {
 	if m.focused == PanelInput {
 		// Show cursor.
 		if m.cursor < len(inputContent) {
-			inputContent = inputContent[:m.cursor] + "█" + inputContent[m.cursor+1:]
+			_, size := utf8.DecodeRuneInString(inputContent[m.cursor:])
+			inputContent = inputContent[:m.cursor] + "█" + inputContent[m.cursor+size:]
 		} else {
 			inputContent += "█"
 		}
@@ -297,7 +304,7 @@ func (m Model) View() string {
 	}
 	sessionText := ""
 	if m.sessionID != "" && len(m.sessionID) >= 8 {
-		sessionText = " | session:" + m.sessionID[:8]
+		sessionText = " | session:" + textutil.TruncateBytes(m.sessionID, 8)
 	}
 	statusBar := lipgloss.NewStyle().
 		Width(m.width).
@@ -381,5 +388,5 @@ func shortID(id string) string {
 	if len(id) <= 8 {
 		return id
 	}
-	return id[:8]
+	return textutil.TruncateBytes(id, 8)
 }

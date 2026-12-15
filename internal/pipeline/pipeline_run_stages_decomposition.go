@@ -14,6 +14,7 @@ import (
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/pipeline/turntext"
+	"kopos/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )
@@ -168,7 +169,7 @@ func (p *Pipeline) recordTaskSynthesisPlan(ctx context.Context, pc *pipelineCont
 		content = "task plan"
 	}
 	if len(content) > 200 {
-		content = content[:200]
+		content = textutil.TruncateBytes(content, 200)
 	}
 
 	// Before replacing the plan, detect a meaningful change vs any prior plan
@@ -269,7 +270,7 @@ func summarizePlanChange(added, removed []string) string {
 	}
 	summary := "plan revised: " + strings.Join(parts, "; ")
 	if len(summary) > 200 {
-		summary = summary[:200]
+		summary = textutil.TruncateBytes(summary, 200)
 	}
 	return summary
 }

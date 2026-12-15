@@ -3,6 +3,7 @@ package core
 import (
 	"log"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -104,7 +105,8 @@ func (ks *Keystore) TryLegacyPassphrases() bool {
 			ks.passphrase = currentPhrase
 			ks.dirty = true
 			ks.appendAuditEvent("legacy_migration", "", map[string]interface{}{
-				"legacy_format": phrase[:20] + "...",
+				// The format label only ("kopos-machine-key"): the phrase itself is key material.
+				"legacy_format": strings.SplitN(phrase, ":", 2)[0],
 			})
 			ks.mu.Unlock()
 

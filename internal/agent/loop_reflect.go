@@ -204,7 +204,7 @@ func logReflectRequest(turn int, sess *Session, totof session.TOTOF, req *llm.Re
 func logReflectResponse(turn int, sess *Session, route string, resp *llm.Response) {
 	respSnippet := resp.Content
 	if len(respSnippet) > 200 {
-		respSnippet = respSnippet[:200] + "…"
+		respSnippet = textutil.TruncateBytes(respSnippet, 200) + "…"
 	}
 	log.Info().
 		Int("turn", turn).

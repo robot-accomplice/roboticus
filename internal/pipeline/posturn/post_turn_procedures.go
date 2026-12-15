@@ -86,7 +86,7 @@ func extractAssumptionClause(rest string) string {
 	}
 	// Avoid picking up purely modal leftovers like "we are" after "assuming".
 	if len(clause) > 200 {
-		clause = clause[:200]
+		clause = textutil.TruncateBytes(clause, 200)
 	}
 	return clause
 }

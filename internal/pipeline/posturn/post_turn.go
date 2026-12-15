@@ -13,6 +13,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // PostTurnIngest runs background work after a turn completes.
@@ -174,11 +175,11 @@ func (in Ingestor) DispatchToObservers(ctx context.Context, sessionID, turnID, u
 	// Build turn summary for observers.
 	userSnippet := userContent
 	if len(userSnippet) > 500 {
-		userSnippet = userSnippet[:500]
+		userSnippet = textutil.TruncateBytes(userSnippet, 500)
 	}
 	assistantSnippet := assistantContent
 	if len(assistantSnippet) > 1000 {
-		assistantSnippet = assistantSnippet[:1000]
+		assistantSnippet = textutil.TruncateBytes(assistantSnippet, 1000)
 	}
 	summary := "[Turn Observation] User: " + userSnippet + "\nAssistant: " + assistantSnippet
 

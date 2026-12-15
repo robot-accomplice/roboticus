@@ -3,7 +3,10 @@
 
 package llm
 
-import "strings"
+import (
+	"kopos/internal/textutil"
+	"strings"
+)
 
 // scoreStructure evaluates response coherence: sentence structure, absence
 // of degenerate output (repetition, gibberish).
@@ -26,7 +29,7 @@ func scoreStructure(lower string, length int) float64 {
 		// Check if any 20-char substring repeats 3+ times.
 		chunk := lower
 		if len(chunk) > 500 {
-			chunk = chunk[:500]
+			chunk = textutil.TruncateBytes(chunk, 500)
 		}
 		for i := 0; i+20 < len(chunk); i += 20 {
 			sub := chunk[i : i+20]

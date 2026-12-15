@@ -3,6 +3,7 @@ package agent
 
 import (
 	"encoding/json"
+	"kopos/internal/textutil"
 	"slices"
 	"strings"
 	"unicode"
@@ -300,7 +301,7 @@ func recentUserContextByBudget(session *Session, limitMessages, maxChars int) st
 				if remaining <= 0 {
 					break
 				}
-				content = content[:remaining]
+				content = textutil.TruncateBytes(content, remaining)
 			}
 			parts = append(parts, content)
 			used += len(content)
