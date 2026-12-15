@@ -1,56 +1,87 @@
 package themestate
 
-import "sync"
+import (
+	"sort"
+	"strings"
+	"sync"
+)
 
 // ThemeRegistryBaseURL is the base URL used by hardcoded catalog texture URLs.
 var ThemeRegistryBaseURL = "https://kopos.ai/registry/themes"
 
 var catalogMu sync.RWMutex
 
+// builtinThemes is the one source of the builtin palettes. The dashboard page is assembled
+// with a stylesheet and a manifest list generated from it (BuiltinThemeCSS), so the page, the
+// themes topic and the theme previews cannot disagree. Each palette sets every colour token
+// the dashboard reads; muted text meets WCAG AA (4.5:1) on --surface-2.
 var builtinThemes = []ThemeManifest{
-	{ID: "ai-purple", Name: "AI Purple", Description: "Default: purple accent with lavender body text", Author: "kopos", Swatch: "#6366f1",
+	{ID: "ai-purple", Name: "AI Purple (Default)", Description: "The original Kopos control-room palette with cool blues, violet accents, and a crisp operator feel.", Author: "Kopos", Swatch: "#c180ff",
 		Variables: map[string]string{
-			"--bg": "#0a0a0a", "--surface": "#1a1a2e", "--accent": "#6366f1",
-			"--text": "#e0e0e0", "--highlight": "#818cf8", "--secondary": "#a78bfa",
+			"--bg": "#060e20", "--surface": "#081329", "--surface-2": "#0c1a36", "--surface-3": "#11224a", "--surface-4": "#16264f",
+			"--border": "#38476d", "--border-ghost": "rgba(56, 71, 109, 0.45)",
+			"--text": "#dee5ff", "--muted": "#9baad6", "--outline": "#65759e",
+			"--accent": "#c180ff", "--accent-dim": "rgba(193, 128, 255, 0.15)", "--accent-glow": "rgba(193, 128, 255, 0.4)",
+			"--secondary": "#c0c1ff", "--tertiary": "#7de9ff",
+			"--success": "#22c55e", "--warning": "#eab308", "--error": "#fd6f85",
+			"--crt-scanline": "rgba(0,0,0,0.03)", "--crt-vignette": "rgba(0,0,0,0.35)",
+			"--text-glow": "rgba(193, 128, 255, 0.12)", "--robot-color": "#c180ff",
 		},
 		Textures: map[string]ThemeTexture{
-			"noise": {Kind: "css", Value: "url(data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4' fill='%230a0a0a'/%3E%3Crect width='1' height='1' fill='%231a1a2e' opacity='0.2'/%3E%3C/svg%3E)"},
+			"noise": {Kind: "css", Value: "url(data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4' fill='%23060e20'/%3E%3Crect width='1' height='1' fill='%23081329' opacity='0.2'/%3E%3C/svg%3E)"},
 		},
-		Fonts:   []string{"https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap"},
-		Version: "1.0.0", Source: "builtin"},
-	{ID: "crt-green", Name: "CRT Green", Description: "Phosphor green CRT terminal emulation", Author: "kopos", Swatch: "#33ff33",
+		Version: "1.1.0", Source: "builtin"},
+	{ID: "crt-orange", Name: "CRT Orange", Description: "A warm phosphor console look with amber text, dark glass panels, and bunker-terminal energy.", Author: "Kopos", Swatch: "#ff8c00",
 		Variables: map[string]string{
-			"--bg": "#0a0a0a", "--surface": "#0d1a0d", "--accent": "#33ff33",
-			"--text": "#b8ffb8", "--highlight": "#66ff66", "--secondary": "#1a3a1a",
+			"--bg": "#0c0800", "--surface": "#1a1200", "--surface-2": "#241a00", "--surface-3": "#2e2200", "--surface-4": "#3a2b00",
+			"--border": "#4d3800", "--border-ghost": "rgba(77, 56, 0, 0.20)",
+			"--text": "#ffcc66", "--muted": "#ad7a3d", "--outline": "#8a6128",
+			"--accent": "#ff8c00", "--accent-dim": "rgba(255, 140, 0, 0.15)", "--accent-glow": "rgba(255, 140, 0, 0.4)",
+			"--secondary": "#ffaa44", "--tertiary": "#ffcc00",
+			"--success": "#ffaa00", "--warning": "#ff6600", "--error": "#ff3300",
+			"--crt-scanline": "rgba(0,0,0,0.1)", "--crt-vignette": "rgba(0,0,0,0.4)",
+			"--text-glow": "rgba(255,140,0,0.15)", "--robot-color": "#ff8c00",
 		},
 		Textures: map[string]ThemeTexture{
 			"scanlines": {Kind: "css", Value: "repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(0,0,0,0.15) 1px, rgba(0,0,0,0.15) 2px)"},
-			"glow":      {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(51,255,51,0.04) 0%, transparent 70%)"},
+			"glow":      {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(255,140,0,0.04) 0%, transparent 70%)"},
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=VT323&display=swap"},
-		Version: "1.0.0", Source: "builtin"},
-	{ID: "crt-orange", Name: "CRT Orange", Description: "Amber phosphor CRT terminal emulation", Author: "kopos", Swatch: "#ffb347",
+		Version: "1.1.0", Source: "builtin"},
+	{ID: "crt-green", Name: "CRT Green", Description: "Classic monochrome terminal phosphor with green glow, dense contrast, and old-school ops-room restraint.", Author: "Kopos", Swatch: "#00ff41",
 		Variables: map[string]string{
-			"--bg": "#0a0800", "--surface": "#1a1408", "--accent": "#ffb347",
-			"--text": "#ffd9a0", "--highlight": "#ffcc66", "--secondary": "#3a2a10",
+			"--bg": "#000c00", "--surface": "#001a00", "--surface-2": "#002600", "--surface-3": "#003300", "--surface-4": "#004400",
+			"--border": "#005500", "--border-ghost": "rgba(0, 85, 0, 0.20)",
+			"--text": "#33ff33", "--muted": "#1b9d33", "--outline": "#167e25",
+			"--accent": "#00ff41", "--accent-dim": "rgba(0, 255, 65, 0.12)", "--accent-glow": "rgba(0, 255, 65, 0.4)",
+			"--secondary": "#66ff88", "--tertiary": "#00ffcc",
+			"--success": "#00ff41", "--warning": "#99ff33", "--error": "#ff3333",
+			"--crt-scanline": "rgba(0,0,0,0.12)", "--crt-vignette": "rgba(0,0,0,0.45)",
+			"--text-glow": "rgba(0,255,65,0.2)", "--robot-color": "#00ff41",
 		},
 		Textures: map[string]ThemeTexture{
 			"scanlines": {Kind: "css", Value: "repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(0,0,0,0.15) 1px, rgba(0,0,0,0.15) 2px)"},
-			"glow":      {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(255,179,71,0.04) 0%, transparent 70%)"},
+			"glow":      {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(0,255,65,0.04) 0%, transparent 70%)"},
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=VT323&display=swap"},
-		Version: "1.0.0", Source: "builtin"},
-	{ID: "psychedelic-freakout", Name: "Psychedelic Freakout", Description: "Mind-melting color cycling chaos, not for the faint of heart", Author: "kopos", Swatch: "#ff00ff",
+		Version: "1.1.0", Source: "builtin"},
+	{ID: "psychedelic-freakout", Name: "Psychedelic Freakout", Description: "A maximalist neon chaos mode with saturated gradients and unmistakably unserious operator vibes.", Author: "Kopos", Swatch: "linear-gradient(135deg,#ff00ff,#00ffcc,#ffff00)",
 		Variables: map[string]string{
-			"--bg": "#0a0014", "--surface": "#1a0028", "--surface-2": "#2a0042",
-			"--accent": "#ff00ff", "--text": "#ff88ff", "--muted": "#cc66cc",
-			"--border": "#660066", "--highlight": "#00ffff", "--secondary": "#ffff00",
+			"--bg": "#0a0012", "--surface": "#150025", "--surface-2": "#1e0035", "--surface-3": "#2a0050", "--surface-4": "#350068",
+			"--border": "#4a0080", "--border-ghost": "rgba(74, 0, 128, 0.20)",
+			"--text": "#f0e0ff", "--muted": "#9966cc", "--outline": "#7c4aad",
+			"--accent": "#ff00ff", "--accent-dim": "rgba(255, 0, 255, 0.15)", "--accent-glow": "rgba(255, 0, 255, 0.4)",
+			"--secondary": "#cc66ff", "--tertiary": "#00ffcc",
+			"--success": "#00ffcc", "--warning": "#ffff00", "--error": "#ff0066",
+			"--crt-scanline": "rgba(0,0,0,0.06)", "--crt-vignette": "rgba(0,0,0,0.3)",
+			"--text-glow": "rgba(255,0,255,0.15)", "--robot-color": "#ff00ff",
 		},
 		Textures: map[string]ThemeTexture{
 			"body": {Kind: "css", Value: "linear-gradient(135deg, rgba(255,0,255,0.05) 0%, rgba(0,255,255,0.05) 33%, rgba(255,255,0,0.05) 66%, rgba(255,0,128,0.05) 100%)"},
 		},
-		Fonts:   []string{"https://fonts.googleapis.com/css2?family=Bungee+Shade&display=swap"},
-		Version: "1.0.0", Source: "builtin"},
+		// Bungee Shade is an outline display face: headings only, body text stays readable.
+		Fonts: []string{"https://fonts.googleapis.com/css2?family=Bungee+Shade&display=swap"}, FontScope: FontScopeHeadline,
+		Version: "1.1.0", Source: "builtin"},
 }
 
 var catalogThemes = []ThemeManifest{
@@ -233,4 +264,28 @@ func cloneManifests(src []ThemeManifest) []ThemeManifest {
 		out = append(out, m.clone())
 	}
 	return out
+}
+
+// BuiltinThemeCSS renders the builtin palettes as CSS custom properties, one block per theme.
+// The first builtin is also the :root default, so the page has a palette before any theme is
+// chosen. Keys are sorted so the output is stable.
+func BuiltinThemeCSS() string {
+	var b strings.Builder
+	for i, t := range BuiltinThemes() {
+		sel := `[data-theme="` + t.ID + `"]`
+		if i == 0 {
+			sel = ":root, " + sel
+		}
+		b.WriteString(sel + " {\n")
+		keys := make([]string, 0, len(t.Variables))
+		for k := range t.Variables {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			b.WriteString("  " + k + ": " + t.Variables[k] + ";\n")
+		}
+		b.WriteString("}\n")
+	}
+	return b.String()
 }

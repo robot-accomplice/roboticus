@@ -30,6 +30,12 @@ type ThemeTexture struct {
 	Tile  bool   `json:"tile,omitempty"`
 }
 
+// Theme font scopes.
+const (
+	FontScopeAll      = "all"
+	FontScopeHeadline = "headline"
+)
+
 type ThemeManifest struct {
 	ID          string                  `json:"id"`
 	Name        string                  `json:"name"`
@@ -40,8 +46,11 @@ type ThemeManifest struct {
 	Source      string                  `json:"source"`
 	Textures    map[string]ThemeTexture `json:"textures,omitempty"`
 	Fonts       []string                `json:"fonts,omitempty"`
-	Thumbnail   string                  `json:"thumbnail,omitempty"`
-	Version     string                  `json:"version,omitempty"`
+	// FontScope says where the first font applies: FontScopeAll (the default, also when empty)
+	// or FontScopeHeadline for display faces that are unreadable as body text.
+	FontScope string `json:"font_scope,omitempty"`
+	Thumbnail string `json:"thumbnail,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 func InstalledThemeIDs(ctx context.Context, store *db.Store) map[string]bool {
@@ -140,6 +149,9 @@ func catalogEntry(t ThemeManifest, installed bool) map[string]any {
 	}
 	if len(t.Fonts) > 0 {
 		entry["fonts"] = t.Fonts
+	}
+	if t.FontScope != "" {
+		entry["font_scope"] = t.FontScope
 	}
 	return entry
 }

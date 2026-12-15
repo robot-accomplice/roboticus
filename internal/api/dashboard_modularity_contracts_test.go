@@ -470,7 +470,53 @@ func TestDashboard_SendDisabledWhenEmpty(t *testing.T) {
 			t.Errorf("dashboard missing %q", needle)
 		}
 	}
+	// App is a local of the page script, never a window property: a window.App guard is
+	// always true, so the helper returned before doing anything (Send never enabled, media
+	// chips never drawn).
+	if strings.Contains(content, "window.App") {
+		t.Error("dashboard guards on window.App; App is script-local, use typeof App")
+	}
 	if strings.Contains(content, "sendBtn.disabled = false") {
 		t.Error("Send is re-enabled without checking for content; use syncSendEnabled()")
+	}
+}
+
+// Accessibility contracts (WCAG AA). Each needle is the mechanism, not a style detail:
+// the themed select must announce itself as a combobox with a listbox of options, motion
+// must stop when the operating system asks, and the job modal must close on Escape.
+func TestDashboard_AccessibilityContracts(t *testing.T) {
+	content := dashboardSource(t)
+	for _, needle := range []string{
+		"trigger.setAttribute('role', 'combobox')",
+		"trigger.setAttribute('aria-expanded', 'true')",
+		"menu.setAttribute('role', 'listbox')",
+		"item.setAttribute('role', 'option')",
+		"function typeahead(ch)",
+		"@media (prefers-reduced-motion: reduce)",
+		"App._calModalMode && document.querySelector('[data-cal-overlay]')",
+		"function restoreFocus(target)",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard missing accessibility mechanism %q", needle)
+		}
+	}
+}
+
+// Editing a setting must show the save bar at once. The bar was drawn only with the page, so
+// an edit showed nothing until an unrelated re-render; Settings also kept its own copy of the
+// bar beside the shared one.
+func TestDashboard_SaveBarFollowsEdits(t *testing.T) {
+	content := dashboardSource(t)
+	for _, needle := range []string{
+		"Object.defineProperty(App, '_settingsDirty'",
+		"_syncSettingsSaveBar: function()",
+		"var actions = self._renderSettingsSaveBar();",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard missing %q", needle)
+		}
+	}
+	if n := strings.Count(content, `'<div class="settings-savebar" `); n != 1 {
+		t.Errorf("save bar markup appears %d times; want one shared renderer", n)
 	}
 }
