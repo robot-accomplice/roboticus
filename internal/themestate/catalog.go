@@ -24,11 +24,8 @@ var builtinThemes = []ThemeManifest{
 			"--accent": "#c180ff", "--accent-dim": "rgba(193, 128, 255, 0.15)", "--accent-glow": "rgba(193, 128, 255, 0.4)",
 			"--secondary": "#c0c1ff", "--tertiary": "#7de9ff",
 			"--success": "#22c55e", "--warning": "#eab308", "--error": "#fd6f85",
-			"--crt-scanline": "rgba(0,0,0,0.03)", "--crt-vignette": "rgba(0,0,0,0.35)",
-			"--text-glow": "rgba(193, 128, 255, 0.12)", "--robot-color": "#c180ff",
-		},
-		Textures: map[string]ThemeTexture{
-			"noise": {Kind: "css", Value: "url(data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4' fill='%23060e20'/%3E%3Crect width='1' height='1' fill='%23081329' opacity='0.2'/%3E%3C/svg%3E)"},
+			"--crt-vignette": "rgba(0,0,0,0.35)",
+			"--robot-color":  "#c180ff",
 		},
 		Version: "1.1.0", Source: "builtin"},
 	{ID: "crt-orange", Name: "CRT Orange", Description: "A warm phosphor console look with amber text, dark glass panels, and bunker-terminal energy.", Author: "Kopos", Swatch: "#ff8c00",
@@ -43,8 +40,7 @@ var builtinThemes = []ThemeManifest{
 			"--text-glow": "rgba(255,140,0,0.15)", "--robot-color": "#ff8c00",
 		},
 		Textures: map[string]ThemeTexture{
-			"scanlines": {Kind: "css", Value: "repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(0,0,0,0.15) 1px, rgba(0,0,0,0.15) 2px)"},
-			"glow":      {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(255,140,0,0.04) 0%, transparent 70%)"},
+			"body": {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(255,140,0,0.04) 0%, transparent 70%)"},
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=VT323&display=swap"},
 		Version: "1.1.0", Source: "builtin"},
@@ -60,8 +56,7 @@ var builtinThemes = []ThemeManifest{
 			"--text-glow": "rgba(0,255,65,0.2)", "--robot-color": "#00ff41",
 		},
 		Textures: map[string]ThemeTexture{
-			"scanlines": {Kind: "css", Value: "repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(0,0,0,0.15) 1px, rgba(0,0,0,0.15) 2px)"},
-			"glow":      {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(0,255,65,0.04) 0%, transparent 70%)"},
+			"body": {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(0,255,65,0.04) 0%, transparent 70%)"},
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=VT323&display=swap"},
 		Version: "1.1.0", Source: "builtin"},

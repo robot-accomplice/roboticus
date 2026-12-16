@@ -4380,7 +4380,8 @@
       if ((ext.textures.body.kind === 'url' || ext.textures.body.kind === 'file') && texVal.indexOf('url(') !== 0) {
         texVal = "url('" + texVal + "')";
       }
-      document.body.style.backgroundImage = texVal;
+      // The inline image replaces the stylesheet's --theme-body-texture, so keep it as the top layer.
+      document.body.style.backgroundImage = 'var(--theme-body-texture, none), ' + texVal;
       // Tiled textures repeat naturally. Photos use cover sizing.
       if (ext.textures.body.tile) {
         document.body.style.backgroundRepeat = 'repeat';
