@@ -26,6 +26,9 @@ type memResult struct {
 	// render time because the renderer no longer has the store. Empty means the source table
 	// records no provenance, which reads as asserted and stays silent -- see memory.Provenance.
 	Provenance string `json:"provenance,omitempty"`
+	// provenanceUnread marks a row whose provenance lookup failed. It limits the turn as an outside
+	// row does (fail closed) but carries no disclosure, which would state a source nobody read.
+	provenanceUnread bool
 }
 
 const memoryPreviewCap = 300 // ceiling for a single preview line
@@ -128,7 +131,7 @@ func backfillProvenance(ctx context.Context, store *db.Store, results []memResul
 	byTable := map[string][]string{}
 	for _, r := range results {
 		switch r.SourceTable {
-		case "semantic_memory", "procedural_memory":
+		case "semantic_memory", "procedural_memory", "knowledge_facts":
 			if r.Provenance == "" {
 				byTable[r.SourceTable] = append(byTable[r.SourceTable], r.SourceID)
 			}
@@ -143,12 +146,18 @@ func backfillProvenance(ctx context.Context, store *db.Store, results []memResul
 		// The table name is not user input: it comes from the closed switch above, so this
 		// interpolation cannot carry a caller's string into SQL.
 		rows, err := store.QueryContext(ctx,
-			`SELECT id, COALESCE(provenance, '') FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
+			`SELECT id, `+provenanceSelect(table)+` FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
 		if err != nil {
 			// A failed lookup must not silently downgrade a distilled row to "asserted" by
-			// omission. Say so, and leave the value empty rather than inventing one.
-			log.Debug().Err(err).Str("table", table).
-				Msg("recall: could not read provenance; those entries will not carry a disclosure")
+			// omission. Say so, and leave the value empty rather than inventing one. The row
+			// still limits the turn (provenanceUnread): unknown provenance fails closed.
+			log.Warn().Err(err).Str("table", table).
+				Msg("recall: could not read provenance; those entries carry no disclosure and limit the turn")
+			for i := range results {
+				if results[i].SourceTable == table && results[i].Provenance == "" {
+					results[i].provenanceUnread = true
+				}
+			}
 			continue
 		}
 		found := map[string]string{}
@@ -197,7 +206,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	rows, err := store.QueryContext(ctx,
 		`SELECT 'knowledge_facts', id,
 		   subject || ' ' || relation || ' ' || object,
-		   'graph', ''
+		   'graph', CASE WHEN `+db.KnowledgeFactOutsideSQL("knowledge_facts")+` <> '' THEN '`+string(memory.ProvenanceOutside)+`' ELSE '' END
 		 FROM knowledge_facts
 		 WHERE (subject LIKE ? OR relation LIKE ? OR object LIKE ?)`+kfScope+`
 		 LIMIT ?`,
@@ -344,9 +353,18 @@ func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 // (dreaming plan F6). Such a result limits the turn as the mail or page it came from would.
 func anyOutsideRow(results []memResult) bool {
 	for _, r := range results {
-		if memory.Provenance(r.Provenance) == memory.ProvenanceOutside {
+		if r.provenanceUnread || memory.Provenance(r.Provenance) == memory.ProvenanceOutside {
 			return true
 		}
 	}
 	return false
+}
+
+// provenanceSelect is the provenance column of a memory table. knowledge_facts has none: its
+// provenance is outside when db.KnowledgeFactOutsideSQL names a source.
+func provenanceSelect(table string) string {
+	if table == "knowledge_facts" {
+		return "CASE WHEN " + db.KnowledgeFactOutsideSQL(table) + " <> '' THEN '" + string(memory.ProvenanceOutside) + "' ELSE '' END"
+	}
+	return "COALESCE(provenance, '')"
 }

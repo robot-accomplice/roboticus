@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"kopos/internal/db"
 )
 
 func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) []Evidence {
@@ -25,7 +27,7 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
 	rows, err := mr.store.QueryContext(ctx,
 		`SELECT id, subject, relation, object, confidence,
-		        julianday('now') - julianday(updated_at) AS age_days
+		        julianday('now') - julianday(updated_at) AS age_days, `+db.KnowledgeFactOutsideSQL("knowledge_facts")+`
 		 FROM knowledge_facts
 		 WHERE 1=1`+scopeSQL+`
 		 ORDER BY updated_at DESC, confidence DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.GraphScanRows)...)
@@ -37,7 +39,7 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 	var facts []graphFactRow
 	for rows.Next() {
 		var fact graphFactRow
-		if rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays) != nil {
+		if rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays, &fact.Outside) != nil {
 			continue
 		}
 		facts = append(facts, fact)
@@ -56,6 +58,7 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 			SourceTable:    "knowledge_facts",
 			SourceLabel:    knowledgeFactSourceLabel(fact.Subject, fact.Relation, fact.Object),
 			SourceCategory: "graph",
+			Outside:        fact.Outside,
 			Score:          fact.Confidence,
 			AgeDays:        fact.AgeDays,
 			AuthorityScore: fact.Confidence,
@@ -338,6 +341,7 @@ func graphPathEvidence(start, goal string, edges []graphEdge) Evidence {
 		SourceTable:    "knowledge_facts",
 		SourceLabel:    fmt.Sprintf("%s->%s", start, goal),
 		SourceCategory: "graph_path",
+		Outside:        edgesOutside(edges),
 		Score:          score / float64(len(edges)),
 		AgeDays:        ageDays,
 		AuthorityScore: score / float64(len(edges)),
@@ -372,6 +376,7 @@ func graphChainEvidence(seed string, edges []graphEdge, reverse bool) Evidence {
 		SourceTable:    "knowledge_facts",
 		SourceLabel:    seed,
 		SourceCategory: "graph_chain",
+		Outside:        edgesOutside(edges),
 		Score:          score / float64(len(edges)),
 		AgeDays:        ageDays,
 		AuthorityScore: score / float64(len(edges)),
@@ -416,4 +421,15 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// edgesOutside names the outside source of a path or chain: the first edge from outside text. One
+// such edge makes the whole summary outside text, since it repeats that edge.
+func edgesOutside(edges []graphEdge) string {
+	for _, e := range edges {
+		if e.Fact.Outside != "" {
+			return e.Fact.Outside
+		}
+	}
+	return ""
 }
