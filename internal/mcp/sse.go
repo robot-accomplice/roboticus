@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"errors"
 	"bufio"
 	"bytes"
 	"context"
@@ -118,12 +119,12 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 
 	resp, err := t.streamClient.Do(req)
 	if err != nil {
-		log.Warn().Err(err).Str("url", t.baseURL).Msg("mcp sse: event stream did not open")
+		log.Warn().AnErr("error", withoutURL(err)).Str("server", originOf(t.baseURL)).Msg("mcp sse: event stream did not open")
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		log.Warn().Int("status", resp.StatusCode).Str("url", t.baseURL).Msg("mcp sse: event stream refused")
+		log.Warn().Int("status", resp.StatusCode).Str("server", originOf(t.baseURL)).Msg("mcp sse: event stream refused")
 		return
 	}
 
@@ -170,7 +171,7 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 			}
 			eventBytes += len(data) + 1
 			if eventBytes > maxSSEEventBytes {
-				log.Warn().Str("url", t.baseURL).Int("max_bytes", maxSSEEventBytes).
+				log.Warn().Str("server", originOf(t.baseURL)).Int("max_bytes", maxSSEEventBytes).
 					Msg("mcp sse: event too large; dropped")
 				oversized, dataLines = true, nil
 				continue
@@ -180,7 +181,7 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 	}
 	dispatch()
 	if err := scanner.Err(); err != nil && ctx.Err() == nil {
-		log.Warn().Err(err).Str("url", t.baseURL).Msg("mcp sse: event stream ended with an error")
+		log.Warn().AnErr("error", withoutURL(err)).Str("server", originOf(t.baseURL)).Msg("mcp sse: event stream ended with an error")
 	}
 }
 
@@ -429,4 +430,24 @@ func truncateEvidencePreview(s string) string {
 		return s
 	}
 	return textutil.TruncateBytes(s, 240) + "..."
+}
+
+// originOf is the scheme and host of an MCP server URL, for logs: the userinfo, path and query
+// of a configured URL can carry a token.
+func originOf(raw string) string {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "(unparsed url)"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// withoutURL drops the request URL that net/http puts in its errors (*url.Error), for the same
+// reason as originOf.
+func withoutURL(err error) error {
+	var ue *neturl.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
 }
