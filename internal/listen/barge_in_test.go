@@ -110,7 +110,9 @@ func TestSession_BargeInCancelsInFlightThenDispatchesNextInOrder(t *testing.T) {
 		return disp.dispatchCount() == 2
 	})
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 
 	ev := disp.snapshot()
 	// Two distinct turn ids were dispatched: the session pre-mints a turn id per utterance so it can
@@ -173,7 +175,9 @@ func TestSession_BargeInRefusesWhenTheInFlightTurnDoesNotQuiesce(t *testing.T) {
 
 	close(disp.release) // let the stuck turn's goroutine exit cleanly
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 }
 
 // blockingBargeInDispatcher stands in for a barge-in-dispatched turn caught mid-work (an MCP tool call
@@ -314,7 +318,9 @@ func TestSession_BargeInDoesNotBusySpinBeforeRegistration(t *testing.T) {
 
 	close(release)
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 }
 
 // hasOrderedPrefix reports whether want appears as a subsequence-in-order at the start of got: every
