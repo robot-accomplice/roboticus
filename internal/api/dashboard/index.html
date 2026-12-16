@@ -140,7 +140,8 @@
     [/(status|code|HTTP)\D{0,8}403\b|\b403 Forbidden/i, 'The service refused the request. The account may not have access to it.'],
     [/(status|code|HTTP)\D{0,8}429\b|\b429 Too Many Requests|rate.?limit/i, 'The service received too many requests and asked Kopos to slow down.'],
     [/(status|code|HTTP)\D{0,8}5\d\d\b|\b50[0-4] (Internal|Not Implemented|Bad Gateway|Service Unavailable|Gateway Timeout)/i, 'The service had an internal problem. Try again later.'],
-    [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.']
+    [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.'],
+    [/n-gram fallback|provision-embedder|embedder failed to initialize/i, 'Memory uses basic keyword matching. Download the local embedding model to find memories by meaning.']
   ];
   function plainError(raw) {
     var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
@@ -2903,7 +2904,11 @@
     var sid = s.id || s.session_id || '';
     var latest = s.last_activity_at || s.updated_at || s.created_at || '';
     var when = latest ? formatTimestampLabel(latest) : '';
-    var subject = s.nickname || s.topic || s.title || s.agent_id || s.channel || '';
+    var agentLabel = s.agent_id || '';
+    if ((!agentLabel || agentLabel === 'default' || agentLabel === 'kopos-default') && typeof App !== 'undefined' && App._agentStatus && App._agentStatus.agent_name) {
+      agentLabel = App._agentStatus.agent_name;
+    }
+    var subject = s.nickname || s.topic || s.title || agentLabel || s.channel || '';
     if (!subject) subject = sid ? 'Session ' + truncate(sid, 8) : 'Session';
     var counts = [];
     if (s.turn_count) counts.push(s.turn_count + ' turns');
@@ -4078,7 +4083,21 @@
         App._activeSession = { id: sid, agent_id: s.agent_id || 'default', nickname: s.nickname || null, non_interactive: !!s.non_interactive, status: s.status || 'active' };
         cmdkGo('sessions');
       } }); });
-      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents/list', 'agent:' + n); } }); });
+      var seenAgents = {};
+      ((App._rosterSnapshot && App._rosterSnapshot.roster) || []).forEach(function(a) {
+        var n = a.display_name || a.name || a.id;
+        if (n && !seenAgents[n]) {
+          seenAgents[n] = true;
+          out.push({ type: 'Agent', label: n, hint: a.state || a.role || '', run: function() { cmdkGo('agents/roster', 'agent:' + (a.name || n)); } });
+        }
+      });
+      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) {
+        var n = a.name || a.id || a.agent_id;
+        if (n && !seenAgents[n]) {
+          seenAgents[n] = true;
+          out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents/list', 'agent:' + n); } });
+        }
+      });
       ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { cmdkGo('skills/installed', 'skill:' + n); } }); });
       if (q) out = out.filter(function(it) { return (it.label + ' ' + it.type + ' ' + (it.hint || '')).toLowerCase().indexOf(q) !== -1; });
       return out.slice(0, 60);
