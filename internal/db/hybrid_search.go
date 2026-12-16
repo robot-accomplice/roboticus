@@ -42,11 +42,12 @@ func HybridSearchScoped(
 	hybridWeight float64,
 	filters []Scope,
 ) []VectorSearchResult {
-	return HybridSearchFTS(ctx, store, SanitizeFTSQuery(queryText), limit, hybridWeight, filters)
+	return HybridSearchFTS(ctx, store, SanitizeFTSQuery(queryText), limit, hybridWeight, filters, SearchPool{})
 }
 
 // HybridSearchFTS is HybridSearchScoped with an FTS5 query the caller built, so a search candidate
-// of the memory search bake-off can choose how the question becomes a query.
+// of the memory search bake-off can choose how the question becomes a query. It ranks only the rows
+// of pool (SearchPool).
 func HybridSearchFTS(
 	ctx context.Context,
 	store *Store,
@@ -54,6 +55,7 @@ func HybridSearchFTS(
 	limit int,
 	hybridWeight float64,
 	filters []Scope,
+	pool SearchPool,
 ) []VectorSearchResult {
 	if limit <= 0 {
 		return nil
@@ -63,6 +65,8 @@ func HybridSearchFTS(
 	}
 
 	scopeSQL, scopeArgs := ScopeFilterClauseCol("memory_fts.source_table", "memory_fts.source_id", filters)
+	layerSQL, layerArgs := PoolFilterClause("memory_fts.source_table", "memory_fts.source_id", pool)
+	scopeSQL, scopeArgs = layerSQL+scopeSQL, append(layerArgs, scopeArgs...)
 	rows, err := store.QueryContext(ctx,
 		`SELECT content, source_table, source_id, bm25(memory_fts) AS score
 		 FROM memory_fts

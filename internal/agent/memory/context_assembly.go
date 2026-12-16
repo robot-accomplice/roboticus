@@ -129,7 +129,7 @@ func AssembleContext(
 			}
 			// The framework marks a row from outside text here, where the row cannot write: the band is
 			// not a tool result, so the untrusted-content envelope does not reach it (dreaming plan F6).
-			if strings.HasPrefix(e.SourceLabel, OutsideSourcePrefix) {
+			if e.outsideSource() != "" {
 				qualifiers = append(qualifiers, outsideBandQualifier)
 			}
 			if e.AuthorityScore > 0 {

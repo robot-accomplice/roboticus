@@ -71,7 +71,7 @@ func (t *MemoryRecallTool) recallToolOutput(ctx context.Context, toolCallID stri
 		Source: "builtin",
 		// The stored output of a mail or web read is still that outside author's text: recalling it
 		// by id must limit the turn as the first read did (KOP-311).
-		OutsideAuthor: TaintsTurn(toolName),
+		OutsideAuthor: TaintsTurn(toolName) || StoredOutputMayBeOutside(toolName),
 	}, true
 }
 

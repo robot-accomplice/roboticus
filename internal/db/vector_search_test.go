@@ -30,7 +30,7 @@ func TestVectorSearch_NearestFirstSameVersionVisibleRowsOnly(t *testing.T) {
 	seedVector(t, store, "episodic_memory", "stale", "v1", []float32{1, 0})
 	seedVector(t, store, "episodic_memory", "far", "v2", []float32{1, 0})
 
-	got := VectorSearch(ctx, store, []float32{1, 0}, "v1", 10, nil)
+	got := VectorSearch(ctx, store, []float32{1, 0}, "v1", 10, nil, SearchPool{})
 	var ids []string
 	for _, r := range got {
 		ids = append(ids, r.SourceID)

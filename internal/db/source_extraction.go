@@ -15,6 +15,9 @@ import (
 // SourceTableToolCalls is knowledge_facts.source_table for a fact taken from a tool result.
 const SourceTableToolCalls = "tool_calls"
 
+// SourceTableSessionMessages is the source_table of a fact from a principal message.
+const SourceTableSessionMessages = "session_messages"
+
 // ErrToolCallGone means the tool call was deleted (with its session) while its request ran.
 var ErrToolCallGone = errors.New("tool call no longer exists")
 
