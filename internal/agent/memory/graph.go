@@ -34,6 +34,9 @@ type GraphFactRow struct {
 	Object     string
 	Confidence float64
 	AgeDays    float64
+	// Outside names the tool that read the text this fact came from (db.KnowledgeFactOutsideSQL),
+	// or "" for a fact of the principal's own message.
+	Outside string
 }
 
 // GraphEdge represents a traversed edge in the knowledge graph.
@@ -284,7 +287,7 @@ func LoadGraphFacts(ctx context.Context, store *db.Store, maxFacts int) ([]Graph
 	// must not bridge through a fact the filter removed.
 	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
 	query := `SELECT id, subject, relation, object, confidence,
-		 julianday('now') - julianday(updated_at) AS age_days
+		 julianday('now') - julianday(updated_at) AS age_days, ` + db.KnowledgeFactOutsideSQL("knowledge_facts") + `
 		 FROM knowledge_facts
 		 WHERE 1=1` + scopeSQL + `
 		 ORDER BY updated_at DESC, confidence DESC`
@@ -310,7 +313,7 @@ func LoadGraphFacts(ctx context.Context, store *db.Store, maxFacts int) ([]Graph
 	var facts []GraphFactRow
 	for rows.Next() {
 		var fact GraphFactRow
-		if err := rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays); err != nil {
+		if err := rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays, &fact.Outside); err != nil {
 			continue
 		}
 		facts = append(facts, fact)

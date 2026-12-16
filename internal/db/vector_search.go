@@ -23,11 +23,14 @@ const vectorStateSQL = `((e.source_table = 'episodic_memory' AND e.source_id IN
 
 // VectorSearch returns the stored rows nearest to queryVec by cosine, best first, restricted to
 // rows that carry every scope in filters. Similarity and Cosine hold the cosine; FTSScore is 0.
-func VectorSearch(ctx context.Context, store *Store, queryVec []float32, version string, limit int, filters []Scope) []VectorSearchResult {
+// It ranks only the rows of pool (SearchPool).
+func VectorSearch(ctx context.Context, store *Store, queryVec []float32, version string, limit int, filters []Scope, pool SearchPool) []VectorSearchResult {
 	if limit <= 0 || len(queryVec) == 0 || version == "" {
 		return nil
 	}
 	scopeSQL, scopeArgs := ScopeFilterClauseCol("e.source_table", "e.source_id", filters)
+	layerSQL, layerArgs := PoolFilterClause("e.source_table", "e.source_id", pool)
+	scopeSQL, scopeArgs = layerSQL+scopeSQL, append(layerArgs, scopeArgs...)
 	rows, err := store.QueryContext(ctx,
 		`SELECT e.source_table, e.source_id, COALESCE(e.content_preview, ''), e.embedding_blob
 		   FROM embeddings e
@@ -71,9 +74,11 @@ type VectorRowState struct {
 // VectorEligibility says, for each of refs (Layer = source_table), whether its embedding of
 // version still exists in the row store (present in the map) and whether the vector leg may
 // return it under filters (Eligible): the rule VectorSearch applies.
-func VectorEligibility(ctx context.Context, store *Store, version string, refs []MemoryRef, filters []Scope) (map[MemoryRef]VectorRowState, error) {
+func VectorEligibility(ctx context.Context, store *Store, version string, refs []MemoryRef, filters []Scope, pool SearchPool) (map[MemoryRef]VectorRowState, error) {
 	out := make(map[MemoryRef]VectorRowState, len(refs))
 	scopeSQL, scopeArgs := ScopeFilterClauseCol("e.source_table", "e.source_id", filters)
+	poolSQL, poolArgs := PoolFilterClause("e.source_table", "e.source_id", pool)
+	scopeSQL, scopeArgs = poolSQL+scopeSQL, append(poolArgs, scopeArgs...)
 	for start := 0; start < len(refs); start += refBatchSize {
 		batch := refs[start:min(start+refBatchSize, len(refs))]
 		args := append([]any{}, scopeArgs...)

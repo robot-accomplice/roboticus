@@ -62,7 +62,7 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridResults := mr.hybridSearch(ctx, query, mr.config.Settings.CandidateLimit, hybridWeight)
+		hybridResults := mr.searchTier(ctx, query, "episodic_memory", mr.config.Settings.CandidateLimit, hybridWeight)
 		if len(hybridResults) > 0 {
 			// Batch the content+age lookup into one IN-list query instead of one
 			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).

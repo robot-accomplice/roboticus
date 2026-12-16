@@ -176,7 +176,8 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	results := mr.hybridSearch(ctx, query, mr.config.Settings.CandidateLimit, weight)
+	// The tier fills its budget in this order, so the pools are merged by score (searchTier).
+	results := mr.searchTier(ctx, query, "semantic_memory", mr.config.Settings.CandidateLimit, weight)
 	var evidence []Evidence
 	var ftsHits int
 	for _, hr := range results {

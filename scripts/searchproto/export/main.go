@@ -85,7 +85,7 @@ func main() {
 				fail(fmt.Errorf("%s/%s: %w", set, c.ID, err))
 			}
 			start := time.Now()
-			res := db.VectorSearch(ctx, store, vec, b.Version, topK, nil)
+			res := db.VectorSearch(ctx, store, vec, b.Version, topK, nil, db.SearchPool{})
 			q := query{Set: set, ID: c.ID, Query: c.Query, Vec: vec, ExactUS: time.Since(start).Microseconds()}
 			for _, r := range res {
 				q.Exact = append(q.Exact, r.SourceTable+"|"+r.SourceID)
