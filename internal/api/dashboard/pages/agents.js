@@ -141,7 +141,8 @@
           + '<td><button class="btn secondary" data-rbac-clear-policy="' + esc(p.role) + '" style="font-size:0.62rem;padding:2px 9px">Clear</button></td>'
           + '</tr>';
       }).join('');
-      var polTable = '<div style="font-size:0.78rem;font-weight:600;margin-bottom:7px">Role tool policies</div>'
+      var polTable = '<details class="settings-advanced" style="margin-top:1rem"><summary>Advanced: Role tool policies (' + (snap.policies || []).length + ')</summary>'
+        + '<div style="margin-top:0.65rem">'
         + '<div style="font-size:0.7rem;color:var(--muted);margin-bottom:9px">Purely restrictive: a policy only forbids tools a role’s authority would otherwise allow.</div>'
         + ((snap.policies || []).length
           ? '<table class="data-table" style="width:100%;margin-bottom:1rem"><thead><tr><th>Role</th><th>Mode</th><th>Tools</th><th></th></tr></thead><tbody>' + polRows + '</tbody></table>'
@@ -150,7 +151,8 @@
         + '<input id="rbac-policy-role" placeholder="role" style="width:120px">'
         + '<select id="rbac-policy-mode"><option value="deny">deny</option><option value="allow">allow</option></select>'
         + '<input id="rbac-policy-tools" placeholder="tool1, tool2" style="width:200px">'
-        + '<button class="btn" data-rbac-set-policy="1">Set policy</button></div>';
+        + '<button class="btn" data-rbac-set-policy="1">Set policy</button></div>'
+        + '</div></details>';
 
       return Promise.resolve(errBanner + grantForm + usersTable + polTable);
     },
