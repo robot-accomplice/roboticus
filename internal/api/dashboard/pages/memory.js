@@ -141,7 +141,7 @@
       var header = '<div style="font-size:0.78rem;color:var(--muted);margin:0.6rem 0 0.4rem">What the agent knows, grouped by topic (embedding similarity). Bar = relative cluster size.</div>';
       var body;
       if (!clusters.length) {
-        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No knowledge-graph clusters yet — they form during memory curation, or run <code>kopos memory cluster</code>.</div>';
+        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No topic clusters yet — they form automatically during idle memory curation once enough memories are embedded.</div>';
       } else {
         var maxSize = clusters.reduce(function(m, c) { return Math.max(m, c.size || 0); }, 1);
         body = '<div style="display:flex;flex-direction:column;gap:8px;padding-top:0.3rem">'

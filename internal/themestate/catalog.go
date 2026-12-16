@@ -161,7 +161,7 @@ var catalogThemes = []ThemeManifest{
 		Textures: map[string]ThemeTexture{
 			"body": {Kind: "bundled", Value: "psychedelic-freakout-marble/body.jpg"},
 		},
-		Fonts:   []string{"https://fonts.googleapis.com/css2?family=Bungee+Shade&display=swap"},
+		Fonts:   []string{"https://fonts.googleapis.com/css2?family=Bungee+Shade&display=swap"}, FontScope: FontScopeHeadline,
 		Version: "1.0.0", Source: "catalog"},
 	{ID: "solarized-cyan", Name: "Solarized Cyan", Description: "Solarized variant with cyan accent and noise texture", Author: "Kopos", Swatch: "#2aa198",
 		Variables: map[string]string{
