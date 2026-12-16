@@ -4520,7 +4520,7 @@
     info.className = 'theme-info';
     var nameEl = document.createElement('div');
     nameEl.className = 'theme-info-name';
-    nameEl.textContent = manifest.name + (manifest.id === DEFAULT_THEME ? ' (default)' : '');
+    nameEl.textContent = manifest.name;
     info.appendChild(nameEl);
     if (manifest.description) {
       var desc = document.createElement('div');
