@@ -125,4 +125,5 @@ func TestWorkspaceJudge_LLMFailureIsAnError(t *testing.T) {
 	}
 	if v.Classification != mechanic.VerdictWorkingFile {
 		t.Errorf("verdict on error = %q, want the fail-safe working file", v.Classification)
-	}}
+	}
+}
