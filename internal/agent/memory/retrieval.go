@@ -303,6 +303,9 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	if sink := evidenceSinkFromContext(ctx); sink != nil && assembled != nil {
 		sink.Evidence = assembled.EvidenceArtifact
 	}
+	if sink := evidenceSinkFromContext(ctx); sink != nil {
+		sink.Outside = outsideEvidence(filtered)
+	}
 
 	// ── Metrics ─────────────────────────────────────────────────────
 	metrics.EpisodicCount = countByTier(filtered, TierEpisodic)

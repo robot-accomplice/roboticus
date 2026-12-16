@@ -143,3 +143,60 @@ func (r *MemoryReviewRepository) CountUntrustedEpisodeSummaries(ctx context.Cont
 		  WHERE memory_state = 'active' AND untrusted_source IS NOT NULL`).Scan(&n)
 	return n, err
 }
+
+// ReviewExpired is the status of a candidate that nobody decided in time.
+const ReviewExpired = "expired"
+
+// ExpirePending marks every pending candidate created before cutoffMillis as expired, decided by
+// decidedBy. It returns how many it marked.
+func (r *MemoryReviewRepository) ExpirePending(ctx context.Context, cutoffMillis int64, decidedBy, reason string) (int, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE memory_review_queue
+		 SET status = ?, decided_by = ?, decision_reason = ?, decided_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+		 WHERE status = 'pending' AND created_at < ?`,
+		ReviewExpired, decidedBy, reason, cutoffMillis)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// Unannounced returns the ids of the pending candidates the operator was not told of, and the
+// creation time (Unix milliseconds) of the oldest, oldest first.
+func (r *MemoryReviewRepository) Unannounced(ctx context.Context) (ids []string, oldestMillis int64, err error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, created_at FROM memory_review_queue
+		  WHERE status = 'pending' AND notified_at IS NULL ORDER BY created_at, id`)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, 0, err
+		}
+		if len(ids) == 0 {
+			oldestMillis = at
+		}
+		ids = append(ids, id)
+	}
+	return ids, oldestMillis, rows.Err()
+}
+
+// MarkAnnounced records that the operator was told of the listed candidates.
+func (r *MemoryReviewRepository) MarkAnnounced(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE memory_review_queue SET notified_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+		  WHERE id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
+	return err
+}

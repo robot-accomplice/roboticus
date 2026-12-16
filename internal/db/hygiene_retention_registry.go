@@ -35,10 +35,9 @@ func effectiveRetentionDays(rule retentionRule, configurableRetentionDays int) i
 	return days
 }
 
-// pruneByRetentionRule executes rule and returns the total rows removed across its tables. Each
-// table is a single set-based DELETE, so the serialized writer is held only per statement --
-// matching the per-statement contention discipline of the hand-rolled funcs it backs.
-func (s *Store) pruneByRetentionRule(ctx context.Context, rule retentionRule, configurableRetentionDays int, now time.Time) (int64, error) {
+// agedRowPredicate is the WHERE clause, with its args, that selects the rows of rule that are past
+// their retention. Prune (DELETE) and payload clearing (UPDATE) share it, so both read one clock.
+func agedRowPredicate(rule retentionRule, configurableRetentionDays int, now time.Time) (string, []any) {
 	cutoff := now.AddDate(0, 0, -effectiveRetentionDays(rule, configurableRetentionDays)).UTC()
 	// KOP-434: SQLite orders every INTEGER before every TEXT, so one text cutoff would match
 	// every epoch-ms row. While columns move to INTEGER, a table can hold both forms; compare
@@ -48,7 +47,14 @@ func (s *Store) pruneByRetentionRule(ctx context.Context, rule retentionRule, co
 	if rule.ExtraWhere != "" {
 		pred = rule.ExtraWhere + " AND " + pred
 	}
-	args := append(append([]any{}, rule.ExtraWhereArgs...), EpochMs(cutoff), cutoff.Format("2006-01-02 15:04:05"))
+	return pred, append(append([]any{}, rule.ExtraWhereArgs...), EpochMs(cutoff), cutoff.Format("2006-01-02 15:04:05"))
+}
+
+// pruneByRetentionRule executes rule and returns the total rows removed across its tables. Each
+// table is a single set-based DELETE, so the serialized writer is held only per statement --
+// matching the per-statement contention discipline of the hand-rolled funcs it backs.
+func (s *Store) pruneByRetentionRule(ctx context.Context, rule retentionRule, configurableRetentionDays int, now time.Time) (int64, error) {
+	pred, args := agedRowPredicate(rule, configurableRetentionDays, now)
 	var total int64
 	for _, table := range rule.Tables {
 		res, err := s.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+pred, args...)

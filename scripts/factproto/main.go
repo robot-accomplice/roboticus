@@ -78,7 +78,7 @@ type logLine struct {
 func main() {
 	cfgPath := flag.String("config", "", "kopos.toml of the store copy")
 	endpoint := flag.String("endpoint", "", "OpenAI-compatible chat completions URL; empty with -mode sentences")
-	mode := flag.String("mode", "model", "model | sentences | curation | durability | corrections")
+	mode := flag.String("mode", "model", "model | sentences | curation | sources | durability | corrections")
 	candidate := flag.String("candidate", "", "candidate id, recorded on every log line")
 	logPath := flag.String("log", "", "JSON lines log of every request and result")
 	flag.Parse()
@@ -116,6 +116,10 @@ func main() {
 	defer stopEmbedder()
 	if *mode == "curation" {
 		runCuration(ctx, store, ec, cfg.Memory, *endpoint, *candidate)
+		return
+	}
+	if *mode == "sources" {
+		runSources(ctx, store, ec, cfg.Memory, *endpoint, *candidate)
 		return
 	}
 

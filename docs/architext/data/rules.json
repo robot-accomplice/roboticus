@@ -1072,7 +1072,7 @@
     {
       "id": "third-party-tool-output-provenance",
       "title": "Mark third-party tool output as untrusted data",
-      "summary": "Tool output that a third party can write (mail, calendar, web, files, MCP results) reaches the model only inside the untrusted-content envelope that buildRequestFromMessages adds. Forged framework markers are stripped at record time. Classification is fail-closed through tools.ReturnsThirdPartyText: a tool that is not explicitly framework-internal is marked.",
+      "summary": "Tool output that a third party can write (mail, calendar, web, files, MCP results) reaches the model only inside the untrusted-content envelope that buildRequestFromMessages adds. A tool result marked OutsideAuthor gets the envelope too (recall_memory returning a fact from a mail). A fact that source extraction took from such output reaches the model in the memory band, which is not a tool result: there the framework marks the row in its meta, and the turn that recalls it is tainted as the turn that read the source was. Forged framework markers are stripped at record time. Classification is fail-closed through tools.ReturnsThirdPartyText: a tool that is not explicitly framework-internal is marked.",
       "category": "Security",
       "criticality": "critical",
       "order": 85,

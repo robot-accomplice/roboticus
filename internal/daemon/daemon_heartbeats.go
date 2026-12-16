@@ -80,6 +80,9 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				FactDurability:         d.cfg.Memory.FactDurability,
 				CorrectionCapture:      d.cfg.Memory.CorrectionCapture,
 				PrincipalScope:         func(scope string) bool { return d.scopeIsOperator(ctx, scope) },
+				SourceExtraction:       d.cfg.Memory.SourceExtraction,
+				Review:                 d.cfg.Memory.Review,
+				ReviewNotice:           d.reviewNotice,
 			})
 			return logCurationReport(report)
 		},

@@ -138,7 +138,10 @@ func isUntrustedToolResult(m llm.Message) bool {
 	default:
 		return false
 	}
-	return agenttools.ReturnsThirdPartyText(m.Name)
+	// OutsideAuthor covers a tool that is not third-party by class but returned outside text this
+	// time: recall_memory with a fact from a mail (dreaming plan F6), a scratchpad entry from a
+	// tainted turn, an mcp_status quote of a server error.
+	return m.OutsideAuthor || agenttools.ReturnsThirdPartyText(m.Name)
 }
 
 // splitUntrustedClose splits a tool result wrapped by wrapUntrusted into its body and its close

@@ -593,8 +593,6 @@ test-only internal/security/sandbox_protect.go splitDir
 test-only internal/security/sandbox_protect.go symlinkIsSafe
 test-only internal/themestate/catalog.go CatalogThemes
 test-only internal/tui/app.go NewModel
-test-only internal/tui/markdown.go RenderMarkdown
-test-only internal/tui/markdown.go wrapLine
 test-only internal/tui/ui.go ChatModel.Init
 test-only internal/tui/ui.go ChatModel.Input
 test-only internal/tui/ui.go ChatModel.Messages

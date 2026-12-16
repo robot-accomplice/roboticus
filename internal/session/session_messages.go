@@ -227,15 +227,25 @@ func (s *Session) MarkOutsideAuthor(callID string) {
 // TurnOutsideAuthorSource names the tool of the latest outside-author result in the current turn,
 // or "" when the turn read none. The turn starts at the last user message: the session is rebuilt
 // for each turn, and only the turn input adds a user message.
+//
+// A turn whose memory band holds an outside-author row (SetRecalledOutside) and that read no such
+// tool result names memory:<tool>: the taint follows the recalled text.
 func (s *Session) TurnOutsideAuthorSource() string {
 	msgs := s.messages
 	for i := len(msgs) - 1; i >= 0; i-- {
 		switch {
 		case msgs[i].Role == "user":
-			return ""
+			return s.recalledOutsideSource()
 		case msgs[i].Role == "tool" && msgs[i].OutsideAuthor:
 			return msgs[i].Name
 		}
 	}
-	return ""
+	return s.recalledOutsideSource()
+}
+
+func (s *Session) recalledOutsideSource() string {
+	if len(s.recalledOutside) == 0 {
+		return ""
+	}
+	return RecalledOutsideSourcePrefix + s.recalledOutside[0].Source
 }

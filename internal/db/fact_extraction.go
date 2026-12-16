@@ -130,7 +130,7 @@ func (r *FactRepository) CommitFactExtraction(ctx context.Context, rec FactExtra
 			return err
 		}
 		for _, f := range facts {
-			if err := writeStoredFact(ctx, tx, rec, f); err != nil {
+			if err := writeStoredFact(ctx, tx, rec.Speaker, rec.At, rec.MessageID, f); err != nil {
 				return err
 			}
 		}
@@ -160,15 +160,16 @@ func messageExists(ctx context.Context, q Querier, msgID string) error {
 
 // writeStoredFact stores one fact: its sentence as an active semantic row dated at the message (the
 // same sentence stated again moves the date forward), and its triple, linked to the sentence and
-// to the message.
-func writeStoredFact(ctx context.Context, q Querier, rec FactExtractionRecord, f StoredFact) error {
+// to its source row (sourceID in f.SourceTable). speaker is the source label; at is the time of the
+// source, "2006-01-02 15:04:05" UTC.
+func writeStoredFact(ctx context.Context, q Querier, speaker, at, sourceID string, f StoredFact) error {
 	if _, err := q.ExecContext(ctx,
 		`INSERT INTO semantic_memory (id, category, key, value, confidence, provenance, source_label, created_at, updated_at, effective_date)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(category, key) DO UPDATE SET
 		   updated_at = MAX(updated_at, excluded.updated_at),
 		   effective_date = MAX(COALESCE(effective_date, ''), excluded.effective_date)`,
-		NewID(), f.Category, f.Key, f.Sentence, f.Confidence, f.Provenance, rec.Speaker, rec.At, rec.At, rec.At); err != nil {
+		NewID(), f.Category, f.Key, f.Sentence, f.Confidence, f.Provenance, speaker, at, at, at); err != nil {
 		return fmt.Errorf("store fact sentence: %w", err)
 	}
 	var semID string
@@ -182,7 +183,7 @@ func writeStoredFact(ctx context.Context, q Querier, rec FactExtractionRecord, f
 		 ON CONFLICT(id) DO UPDATE SET
 		   speaker = excluded.speaker, valid_until = excluded.valid_until,
 		   semantic_id = excluded.semantic_id, updated_at = datetime('now')`,
-		f.FactID, f.Subject, f.Relation, f.Object, f.SourceTable, rec.MessageID, f.Confidence, rec.Speaker, f.ValidUntil, semID); err != nil {
+		f.FactID, f.Subject, f.Relation, f.Object, f.SourceTable, sourceID, f.Confidence, speaker, f.ValidUntil, semID); err != nil {
 		return fmt.Errorf("store fact triple: %w", err)
 	}
 	return nil

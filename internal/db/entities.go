@@ -184,8 +184,7 @@ func recountEntity(ctx context.Context, tx *sql.Tx, e Entity) error {
 }
 
 // entityFactsOfSessionSQL selects the extracted facts of the session ?1.
-const entityFactsOfSessionSQL = `SELECT id FROM knowledge_facts WHERE source_table = 'session_messages'
-	   AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)`
+var entityFactsOfSessionSQL = `SELECT f.id FROM knowledge_facts f WHERE ` + factOfSessionSQL("f")
 
 // entityCascade is the part of the session delete that removes what entity typing wrote for the
 // session's facts. It runs before knowledge_facts is deleted. An entity row that no fact names
