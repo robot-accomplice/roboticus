@@ -211,6 +211,24 @@ anniversary". With F6, the only loss to the same code without F6 is
 38 ms; the live instance ran during the eval, so these times are indicative only. Hit counts do
 not depend on it.
 
+Fact precision. The prompt shows the principal's request so the model can see what matters, and
+the model listed the request's own words as facts of the text: "Principal completed activity
+whale watching" from a search for a hiking trail. Code now drops a fact whose object has no word
+in the text but has a word in the request (`factsOfTheText`). On the copy this drops 58 of 404
+typed facts. A hand label of 30 of the rest:
+
+| Label | Facts |
+|---|---|
+| Correct, from the text, worth recalling (orders, prices, bookings, transport, weather) | 14 |
+| Correct, from the text, noise (job alerts, offers, newsletters) | 8 |
+| Junk (object "null") | 1 |
+| Still from the request | 7 |
+
+The 7 pass because the page repeats the principal's words: a search page shows its own query
+("madeira+levada+dragon"). Next fix: the prompt must say that the request is context and never a
+source. It needs a new extraction run on a store copy (2 h, with the live instance stopped) to
+measure, so it is not in this change.
+
 ## Not in this change
 
 - Entity typing of source facts. A contact row is a candidate that agency may reach out to. A mail
