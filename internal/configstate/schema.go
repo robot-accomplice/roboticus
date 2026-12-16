@@ -61,6 +61,12 @@ var criticalFields = map[string]bool{
 	"memory.embedding_model":    true,
 }
 
+// essentialProviderKeys are the provider settings (core.ProviderConfig JSON keys) that a
+// provider card shows; the card puts every other key (paths, headers, wire format,
+// behavior flags) in its Advanced expander. Providers are a map, not schema fields, so
+// they have this list instead of entries in essentialFields.
+var essentialProviderKeys = []string{"url", "is_local"}
+
 // immutableSections lists top-level config sections that require a restart.
 var immutableSections = map[string]bool{
 	"server":   true,
@@ -251,7 +257,8 @@ func BuildSchema(cfg *core.Config) map[string]any {
 	defaults := core.DefaultConfig()
 	fields := walkStruct(reflect.ValueOf(defaults), reflect.ValueOf(*cfg), "", "")
 	return map[string]any{
-		"fields": fields,
+		"fields":                  fields,
+		"essential_provider_keys": essentialProviderKeys,
 	}
 }
 

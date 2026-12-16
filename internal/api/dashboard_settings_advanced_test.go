@@ -43,3 +43,51 @@ func TestDashboard_SettingsAdvancedExpanderFollowsSchema(t *testing.T) {
 		t.Errorf("wallet and channel editors delegate to settingsLabelCell %d times, want 2", n)
 	}
 }
+
+// Models puts tuning behind Advanced too: provider cards show the schema's
+// essential_provider_keys and put the other keys in a closed expander, and the routing
+// weights sit in a closed drawer. Local runtime text names what the operator gets, not the
+// engine; the engine names stay in tooltips.
+func TestDashboard_ModelsAdvancedAndPlainLabels(t *testing.T) {
+	content := dashboardSource(t)
+	for _, want := range []string{
+		"var essentialProviderKeys = ((self._configSnapshot && self._configSnapshot.schema) || {}).essential_provider_keys || [];",
+		"if (essentialProviderKeys.indexOf(pKey) >= 0) html += row;",
+		`'<details class="settings-advanced" data-provider-advanced="' + esc(pName) + '"><summary>Advanced settings</summary>'`,
+		`<details class="settings-advanced card" style="margin-top:1.25rem;padding-bottom:0.75rem"><summary title="Metascore weights (6-axis routing profile)">Custom routing weights (Advanced)</summary>`,
+		"heroTitle = host.enabled ? 'On-device chat is not running' : 'On-device chat is off';",
+		`>Memory search quality</div>`,
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("models disclosure: %s missing", want)
+		}
+	}
+	for _, jargon := range []string{
+		"'Runs on the bundled sidecar'",
+		"'Bundled chat host is off'",
+		">Behavioral Correction — Embedding<",
+		">Provision &amp; activate local model<",
+	} {
+		if strings.Contains(content, jargon) {
+			t.Errorf("models page shows engine jargon as primary text again: %s", jargon)
+		}
+	}
+}
+
+// An edit on a page repaints that page. A foreground repaint drops scroll and closes every
+// <details>, so it would close the Advanced expander the operator is editing in. Editors
+// repaint through App.rerender, a background repaint that keeps view state.
+func TestDashboard_EditorRepaintKeepsAdvancedOpen(t *testing.T) {
+	content := dashboardSource(t)
+	if !strings.Contains(content, "rerender: function() {\n      return this.navigate(this.page, { background: true });") {
+		t.Fatal("App.rerender is missing or no longer a background repaint")
+	}
+	for _, foreground := range []string{
+		"App.navigate(App.page); // re-render the page this editor is on",
+		"App.navigate(App.page || 'models');",
+	} {
+		if strings.Contains(content, foreground) {
+			t.Errorf("an editor repaints in the foreground and closes open expanders: %s", foreground)
+		}
+	}
+}

@@ -3317,6 +3317,11 @@
         self.navigate(page, { background: true });
       }, REFRESH_COALESCE_MS);
     },
+    // Repaint the current page after an edit on it. A background repaint keeps scroll, focus
+    // and open <details> (Advanced expanders), so an edit does not close the drawer it is in.
+    rerender: function() {
+      return this.navigate(this.page, { background: true });
+    },
     navigate: function(page, opts) {
       var self = this;
       var background = !!(opts && opts.background);
@@ -6549,7 +6554,7 @@
       self._settingsRawText = null;
       self._mcpCloseMod();
       toast(isEdit ? 'Server updated (save to apply)' : 'Server added (save to apply)');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
     },
     _mcpStartOAuth: function(name) {
       // Non-CLI MCP OAuth via the websocket control seam: the daemon discovers + registers
@@ -6576,7 +6581,7 @@
         self._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
         self._settingsRawText = null;
         toast('Server removed (save to apply)');
-        App.navigate(App.page); // re-render the page this editor is on
+        App.rerender();
       });
     },
     _mcpToggleServer: function(idx) {
@@ -6587,7 +6592,7 @@
       self._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
       self._settingsRawText = null;
       toast('Server ' + (draft.mcp.servers[idx].enabled ? 'enabled' : 'disabled') + ' (save to apply)');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
     },
     _mcpTestServer: function(name) {
       var btn = document.querySelector('[data-mcp-test="' + name + '"]');
@@ -6825,13 +6830,14 @@
         var val = round2(rpd[id] || 0).toFixed(2);
         return '<div class="routing-slider-row"><label for="routing-slider-' + id + '"><span>' + label + '</span><span id="routing-slider-' + id + '-val">' + val + '</span></label><input id="routing-slider-' + id + '" data-routing-slider="' + id + '" type="range" min="0" max="1" step="0.01" value="' + val + '"></div>';
       }
-      var metaCard = '<div class="card" style="margin-top:1.25rem;padding-bottom:0.75rem"><div class="card-title">Metascore weights · 6-axis profile</div>'
-        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">Adjust the six metascore dimensions to control model routing. Migrated from Prompt Performance → Tuning. Saving scales the weights so they sum to 1.0.</div>'
+      // The weights are tuning, not setup: they sit in a closed Advanced drawer (P3 disclosure).
+      var metaCard = '<details class="settings-advanced card" style="margin-top:1.25rem;padding-bottom:0.75rem"><summary title="Metascore weights (6-axis routing profile)">Custom routing weights (Advanced)</summary>'
+        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">When Kopos chooses among models, it scores each one on six factors. Each slider sets how much one factor counts. Saving scales the weights so they add up to 1.0.</div>'
         + '<div class="routing-profile-grid"><div id="routing-profile-spider-host">' + renderRoutingSpiderSvg(rpd) + '</div><div>'
         + rpSlider('efficacy', 'Efficacy') + rpSlider('cost', 'Cost') + rpSlider('availability', 'Availability') + rpSlider('locality', 'Locality') + rpSlider('confidence', 'Confidence') + rpSlider('speed', 'Speed')
         + '<div style="font-size:0.72rem;color:var(--muted);margin-top:0.35rem">Sum: <span id="routing-slider-total">' + routingProfileTotal(rpd).toFixed(2) + '</span> (saving scales it to 1.00)</div>'
         + '<div class="routing-profile-actions"><button class="btn" id="routing-profile-apply" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Apply profile</button><button class="btn secondary" id="routing-profile-reset" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Reset</button></div>'
-        + '</div></div></div>';
+        + '</div></div></details>';
       var knownOpts = (self._cachedModels || []).map(function(p) { return '<option value="' + esc(p.name || '') + '">'; }).join('');
       var addRow = '<div class="model-order-add" style="margin-top:0.6rem"><input id="models-route-add" class="settings-input" list="models-route-known" type="text" placeholder="Add model (provider/name)" style="font-family:var(--font-mono)"><datalist id="models-route-known">' + knownOpts + '</datalist><button class="btn secondary" id="models-route-add-btn">Add model</button></div>';
       var info = '<div style="font-size:0.74rem;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Reorder with the arrows, make a model primary, or add/remove models; the local floor always answers, even offline. Order changes apply on restart.</div>';
@@ -6977,7 +6983,7 @@
         + '<span aria-hidden="true">⚠</span> Using basic keyword matching for memory. Provision a local embedding model to enable full semantic recall (catches paraphrases, not just exact words).</div>';
       return '<div style="margin-bottom:1.25rem;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:1rem 1.25rem 1.1rem">'
         + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">'
-        + '<div class="settings-section-title" style="margin-bottom:0.35rem">Behavioral Correction — Embedding</div>' + badge + '</div>'
+        + '<div class="settings-section-title" style="margin-bottom:0.35rem" title="Embedding model for memory recall and behavioral correction">Memory search quality</div>' + badge + '</div>'
         + '<div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div>'
         + warn
         + '<div class="settings-row">' + settingsLabelCell('Embedding provider', 'memory.embedding_provider', '', ' ' + criticalBadge)
@@ -6985,8 +6991,8 @@
         + '<div class="settings-row">' + settingsLabelCell('Embedding model', 'memory.embedding_model', '', '')
         + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
         + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
-        + '<button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem">Provision &amp; activate local model</button>'
-        + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads the GGUF into the bundled sidecar runtime and hot-swaps the live embedder — no restart, no Ollama. Live tier also shows in Overview → System Health.</span></div>'
+        + '<button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem" title="Provision the GGUF embedder into the bundled sidecar and hot-swap the live embedder">Download &amp; enable local model</button>'
+        + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads a small model that finds memories by meaning, then switches to it at once, with no restart. Overview → System Health shows the live quality.</span></div>'
         + '</div>';
     },
     // ── Reusable editable provider config ─────────────────────────────────────
@@ -7079,10 +7085,16 @@
           + '<span style="margin-left:0.5rem">' + keyBadge + '</span>'
           + '<button class="btn secondary remove-provider-btn" data-provider="' + esc(pName) + '" style="margin-left:auto;font-size:0.7rem;padding:0.2rem 0.55rem;border-color:' + ERR_BORDER + ';color:var(--error)" title="Remove provider">✕ Remove</button>'
           + '</div>';
+        // The schema names the keys a card shows (essential_provider_keys); paths, headers,
+        // wire format and behavior flags go in the card's closed Advanced expander.
+        var essentialProviderKeys = ((self._configSnapshot && self._configSnapshot.schema) || {}).essential_provider_keys || [];
+        var provAdvanced = '';
         Object.keys(pData).forEach(function(pKey) {
           if (pKey.charAt(0) === '_') return;
           var pVal = pData[pKey]; var pPath = 'providers.' + pName + '.' + pKey;
-          html += fieldHtml(pKey, pVal, pPath, self._settingsTooltipSpan(pKey, pPath));
+          var row = fieldHtml(pKey, pVal, pPath, self._settingsTooltipSpan(pKey, pPath));
+          if (essentialProviderKeys.indexOf(pKey) >= 0) html += row;
+          else provAdvanced += row;
         });
         if (keyStatus === 'missing' && !keystoreLocked) {
           html += '<div class="key-manage-row" data-provider="' + esc(pName) + '">'
@@ -7095,6 +7107,7 @@
             + '<button class="key-manage-btn remove" data-action="remove-key">Remove</button>'
             + '<span class="key-manage-msg"></span></div>';
         }
+        if (provAdvanced) html += '<details class="settings-advanced" data-provider-advanced="' + esc(pName) + '"><summary>Advanced settings</summary>' + provAdvanced + '</details>';
         html += '</div>';
       });
       var providerSuggestions = {};
@@ -7768,19 +7781,20 @@
         // chat host and embedder were doing.
         var embBundled = engine === 'bundled-llama.cpp' || engine === 'bundled';
         var heroTitle, heroText;
+        // Plain words for the operator; the engine names are in the title tooltip.
         if (host.serving && embBundled) {
-          heroTitle = 'Runs on the bundled sidecar';
-          heroText = 'The chat host and embedder run inside the binary on llama.cpp. Kopos serves locally without Ollama; cloud routes are optional.';
+          heroTitle = 'On-device AI is on';
+          heroText = 'Chat and memory search can run on this computer, so Kopos can answer without an internet connection. Cloud models are optional.';
         } else if (host.serving) {
-          heroTitle = 'Chat runs on the bundled sidecar';
-          heroText = 'The chat host runs inside the binary on llama.cpp. The embedder uses ' + engine + '.';
+          heroTitle = 'On-device chat is on';
+          heroText = 'Chat can run on this computer. Memory search uses ' + engine + '.';
         } else {
-          heroTitle = host.enabled ? 'Bundled chat host is not serving' : 'Bundled chat host is off';
-          heroText = 'Kopos can serve chat inside the binary on llama.cpp, without Ollama. '
-            + (host.enabled ? 'The chat host is enabled, but it is not serving.' : 'Enable a model tier on this tab to turn it on.');
+          heroTitle = host.enabled ? 'On-device chat is not running' : 'On-device chat is off';
+          heroText = 'Kopos can run a chat model on this computer, with no other software to install. '
+            + (host.enabled ? 'It is turned on, but the model is not running.' : 'Pick a model below and click Enable to turn it on.');
         }
         var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'
-          + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">' + esc(heroTitle) + '</span>'
+          + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600" title="Bundled llama.cpp chat host and embedder (sidecar)">' + esc(heroTitle) + '</span>'
           + (host.serving && embBundled ? '<span class="badge success" style="font-size:0.6rem">no Ollama required</span>' : '') + '</div>'
           + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">' + esc(heroText) + '</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
 
@@ -7794,14 +7808,14 @@
           : (host.enabled
               ? '<span class="badge neutral" style="font-size:0.6rem;color:var(--warning)">' + esc((d.sidecar && d.sidecar.chat) || 'starting') + '</span>'
               : '<span class="badge neutral" style="font-size:0.6rem">off</span>');
-        var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Chat host</span>' + chatBadge + '</div>'
+        var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem" title="Bundled llama.cpp chat host">On-device chat</span>' + chatBadge + '</div>'
           + kv('model', host.current_id || (host.enabled ? (host.current_repo || 'custom') : 'not set'))
-          + (d.sidecar ? kv('supervisor', d.sidecar.chat || '—') : '')
+          + (d.sidecar ? kv('process', d.sidecar.chat || '—') : '')
           + (host.enabled ? '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn secondary" id="chat-host-disable" style="font-size:0.58rem;text-transform:uppercase;letter-spacing:0.05em">Disable</button></div>' : '')
           + '</div>';
-        var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Embedder</span><span class="badge ' + (engine === 'bundled-llama.cpp' || engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
+        var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem" title="Embedder">Memory search</span><span class="badge ' + (engine === 'bundled-llama.cpp' || engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
           + kv('engine', engine)
-          + (d.sidecar ? kv('supervisor', d.sidecar.embedder || '—') : '')
+          + (d.sidecar ? kv('process', d.sidecar.embedder || '—') : '')
           + '</div>';
         var recTier = null;
         tiers.forEach(function(t) { if (t.recommended) recTier = t; });
@@ -7843,7 +7857,7 @@
             + '<span style="text-align:right">' + status + '</span></div>';
         }).join('');
         var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; enabling one downloads it (with a progress bar) and activates it live \u2014 no restart needed. Embedding provider/model config lives in the section below.</div>';
+        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span><span title="Enable downloads the GGUF weights into the bundled runtime and activates them live.">Pick a model size for on-device chat. A bigger model gives better answers but needs more memory. Enable downloads the model, with a progress bar, and turns it on at once, with no restart. Memory search settings are below.</span></div>';
 
         // Embedding config now lives on Models too (operator IA). It reads/writes the
         // same shared draft as Settings did; the save-bar persists edits in place.
@@ -11006,7 +11020,7 @@
     }
     if (e.target.closest('#routing-profile-reset')) {
       App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults || {});
-      App.navigate(App.page || 'models');
+      App.rerender();
       return;
     }
     if (e.target.closest('#routing-profile-apply')) {
@@ -11025,7 +11039,7 @@
         App._routingProfilePersistedAt = new Date().toISOString();
         App._routingProfilePersisted = !!(resp && resp.persisted);
         toast(App._routingProfilePersisted ? 'Routing profile applied and persisted.' : 'Routing profile applied.');
-        App.navigate(App.page || 'models');
+        App.rerender();
       }).catch(function(err) {
         if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = 'Apply profile'; }
         toast(err.message || 'Failed to apply routing profile');
@@ -11105,7 +11119,7 @@
         b.style.pointerEvents = '';
       });
       toast('Selected ' + mediaID + ' for ' + mediaPath + '. Save or apply settings to persist it.');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var dismissHintBtn = e.target.closest('[data-dismiss-hint]');
@@ -12791,7 +12805,7 @@
       if (App._settingsModelOrder.indexOf(modelName) !== -1) { toast('Model already in order list'); return; }
       App._settingsModelOrder.push(modelName);
       App._syncModelOrderToDraft();
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.closest('#revenue-swap-chain-add-btn')) {
@@ -12813,7 +12827,7 @@
       });
       if (chainInput) chainInput.value = '';
       App._settingsDirty = JSON.stringify(draftSwapAdd) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var revenueSwapRemoveBtn = e.target.closest('[data-revenue-swap-remove-chain]');
@@ -12826,7 +12840,7 @@
       if (!swapChains || removeIdx < 0 || removeIdx >= swapChains.length) return;
       swapChains.splice(removeIdx, 1);
       App._settingsDirty = JSON.stringify(draftSwapRemove) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var modelPrimaryBtn = e.target.closest('[data-model-order-make-primary]');
@@ -12836,7 +12850,7 @@
       var primaryName = App._settingsModelOrder.splice(pIdx, 1)[0];
       App._settingsModelOrder.unshift(primaryName);
       App._syncModelOrderToDraft();
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var modelRemoveBtn = e.target.closest('[data-model-order-remove]');
@@ -12845,7 +12859,7 @@
       if (!App._settingsModelOrder || rIdx < 0 || rIdx >= App._settingsModelOrder.length) return;
       App._settingsModelOrder.splice(rIdx, 1);
       App._syncModelOrderToDraft();
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var agencyToggle = e.target.closest('[data-agency-toggle]');
@@ -12854,7 +12868,7 @@
       if (!App._agencyDraft) App._agencyDraft = JSON.parse(JSON.stringify((_cachedConfig && _cachedConfig.agency) || {}));
       App._agencyDraft[agencyToggleField] = !!agencyToggle.checked;
       App._agencyDirty = true;
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.closest('#agency-control-save')) {
@@ -12883,7 +12897,7 @@
       App._agencyDraft = null;
       App._agencyDirty = false;
       toast('Agency control changes discarded');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.closest('#settings-save') || e.target.closest('#settings-apply')) {
@@ -12989,7 +13003,7 @@
         App._setNestedValue(draft, 'wallet.rpc_url', preset.rpc_url);
         App._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
         App._settingsRawText = null;
-        App.navigate(App.page); // re-render the page this editor is on
+        App.rerender();
       }
       return;
     }
@@ -13637,7 +13651,7 @@
     var moved = App._settingsModelOrder.splice(fromIdx, 1)[0];
     App._settingsModelOrder.splice(toIdx, 0, moved);
     App._syncModelOrderToDraft();
-    App.navigate(App.page); // re-render the page this editor is on
+    App.rerender();
   });
   if (content) content.addEventListener('dragend', function() {
     document.querySelectorAll('.model-order-item.drop-target,.model-order-item.dragging').forEach(function(el) { el.classList.remove('drop-target'); el.classList.remove('dragging'); });
@@ -13662,7 +13676,7 @@
       if (!draft.models) draft.models = {};
       draft.models.auto_order = e.target.checked;
       App._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.classList && e.target.classList.contains('startup-ann-check')) {

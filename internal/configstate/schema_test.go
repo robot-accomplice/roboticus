@@ -1,6 +1,8 @@
 package configstate
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 
 	"kopos/internal/core"
@@ -96,5 +98,27 @@ func TestBuildSchema_MarksEssentialFields(t *testing.T) {
 		if !marked[path] {
 			t.Errorf("essentialFields names %s, but no schema field with that path is marked", path)
 		}
+	}
+}
+
+// A provider card shows only essentialProviderKeys and puts the rest under Advanced. A key
+// that is not a real ProviderConfig JSON key would hide nothing and show nothing, so each
+// must match a field tag, and the schema payload must carry the list to the dashboard.
+func TestBuildSchema_EssentialProviderKeysAreProviderFields(t *testing.T) {
+	tags := map[string]bool{}
+	rt := reflect.TypeOf(core.ProviderConfig{})
+	for i := 0; i < rt.NumField(); i++ {
+		name, _, _ := strings.Cut(rt.Field(i).Tag.Get("json"), ",")
+		tags[name] = true
+	}
+	for _, k := range essentialProviderKeys {
+		if !tags[k] {
+			t.Errorf("essentialProviderKeys names %q, which is not a core.ProviderConfig JSON key", k)
+		}
+	}
+	cfg := core.DefaultConfig()
+	got, ok := BuildSchema(&cfg)["essential_provider_keys"].([]string)
+	if !ok || len(got) != len(essentialProviderKeys) {
+		t.Fatalf("schema payload essential_provider_keys = %v, want %v", got, essentialProviderKeys)
 	}
 }
