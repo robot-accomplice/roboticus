@@ -224,8 +224,8 @@
       var draft = self._getSettingsDraft() || {};
       var walletData = (draft && draft.wallet) || {};
       var treasuryData = (draft && draft.treasury) || {};
-      var ERR_FILL = 'rgba(253,111,133,0.1)';
-      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var ERR_FILL = 'color-mix(in srgb, var(--error) 10%, transparent)';
+      var ERR_BORDER = 'color-mix(in srgb, var(--error) 35%, transparent)';
       var WARN_FILL = 'rgba(234,179,8,0.1)';
       var WARN_BORDER = 'rgba(234,179,8,0.4)';
       var schemaIdx = self._schemaIndex || {};

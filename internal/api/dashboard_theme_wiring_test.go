@@ -39,3 +39,21 @@ func TestDashboard_EveryThemeTextureIsDrawn(t *testing.T) {
 		}
 	}
 }
+
+// A colour from one palette written into the page shows in every theme. When the default
+// became light, 130 such literals (the old violet accent, its navy panels, white overlays
+// and an --accent-rgb that no theme ever set) would have drawn dark patches and violet tints
+// on a light page. Translucent palette colours must be color-mix() of a theme variable.
+// Hex values stay legal: the page uses them as fallbacks (`|| '#c180ff'`) and as fixed
+// category colours.
+func TestDashboard_NoPaletteColourOutsideTheThemes(t *testing.T) {
+	page := assembleDashboard(dashboardFS, dashboardParts) // the source, before theme CSS is injected
+	for _, lit := range []string{
+		"193,128,255", "253,111,133", "125,233,255", "222,229,255", "155,170,214",
+		"6,14,32", "8,19,41", "12,25,52", "255,255,255", "--accent-rgb",
+	} {
+		if strings.Contains(strings.ReplaceAll(page, " ", ""), lit) {
+			t.Errorf("the page hard-codes %s: use color-mix(in srgb, var(--token) N%%, transparent)", lit)
+		}
+	}
+}

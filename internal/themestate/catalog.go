@@ -11,12 +11,31 @@ var ThemeRegistryBaseURL = "https://kopos.ai/registry/themes"
 
 var catalogMu sync.RWMutex
 
+// DefaultThemeID is the theme a dashboard shows until its user picks one, and the active theme
+// of a store that has none. It is the one place to change the default.
+const DefaultThemeID = "light"
+
 // builtinThemes is the one source of the builtin palettes. The dashboard page is assembled
 // with a stylesheet and a manifest list generated from it (BuiltinThemeCSS), so the page, the
 // themes topic and the theme previews cannot disagree. Each palette sets every colour token
 // the dashboard reads; muted text meets WCAG AA (4.5:1) on --surface-2.
 var builtinThemes = []ThemeManifest{
-	{ID: "ai-purple", Name: "AI Purple (Default)", Description: "The original Kopos control-room palette with cool blues, violet accents, and a crisp operator feel.", Author: "Kopos", Swatch: "#c180ff",
+	{ID: "light", Name: "Light", Description: "A light, plain palette: white and grey panels, slate text and one blue accent.", Author: "Kopos", Swatch: "#1d4ed8",
+		Variables: map[string]string{
+			"--bg": "#f3f4f6", "--surface": "#ffffff", "--surface-2": "#ffffff", "--surface-3": "#f3f4f6", "--surface-4": "#e5e7eb",
+			"--border": "#cfd5de", "--border-ghost": "rgba(15, 23, 42, 0.10)",
+			"--text": "#111827", "--muted": "#4b5563", "--outline": "#6b7280",
+			"--accent": "#1d4ed8", "--accent-dim": "rgba(29, 78, 216, 0.10)", "--accent-glow": "rgba(29, 78, 216, 0.25)",
+			"--secondary": "#334155", "--tertiary": "#0e7490",
+			"--success": "#15803d", "--warning": "#b45309", "--error": "#b91c1c",
+			"--crt-vignette": "transparent",
+			"--robot-color":  "#1d4ed8",
+			"--overlay":      "#0f172a", "--on-accent": "#ffffff", "--shadow-ink": "#94a3b8", "--shadow-tint": "#94a3b8", "--shade": "#cbd5e1",
+			"--font-headline": "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+			"--tok-num":       "#b45309",
+		},
+		Version: "1.0.0", Source: "builtin"},
+	{ID: "ai-purple", Name: "Geek", Description: "The original Kopos control-room palette: dark blue panels, violet accents and a crisp operator feel.", Author: "Kopos", Swatch: "#c180ff",
 		Variables: map[string]string{
 			"--bg": "#060e20", "--surface": "#081329", "--surface-2": "#0c1a36", "--surface-3": "#11224a", "--surface-4": "#16264f",
 			"--border": "#38476d", "--border-ghost": "rgba(56, 71, 109, 0.45)",
@@ -26,6 +45,7 @@ var builtinThemes = []ThemeManifest{
 			"--success": "#22c55e", "--warning": "#eab308", "--error": "#fd6f85",
 			"--crt-vignette": "rgba(0,0,0,0.35)",
 			"--robot-color":  "#c180ff",
+			"--overlay":      "#ffffff", "--on-accent": "#000000", "--shadow-ink": "#000000", "--shadow-tint": "#060e20", "--shade": "#000000", "--tok-num": "#f0b95c", "--font-headline": "'Space Grotesk', 'Inter', sans-serif",
 		},
 		Version: "1.1.0", Source: "builtin"},
 	{ID: "crt-orange", Name: "CRT Orange", Description: "A warm phosphor console look with amber text, dark glass panels, and bunker-terminal energy.", Author: "Kopos", Swatch: "#ff8c00",
@@ -38,6 +58,7 @@ var builtinThemes = []ThemeManifest{
 			"--success": "#ffaa00", "--warning": "#ff6600", "--error": "#ff3300",
 			"--crt-scanline": "rgba(0,0,0,0.1)", "--crt-vignette": "rgba(0,0,0,0.4)",
 			"--text-glow": "rgba(255,140,0,0.15)", "--robot-color": "#ff8c00",
+			"--overlay": "#ffffff", "--on-accent": "#000000", "--shadow-ink": "#000000", "--shadow-tint": "#060e20", "--shade": "#000000", "--tok-num": "#f0b95c", "--font-headline": "'Space Grotesk', 'Inter', sans-serif",
 		},
 		Textures: map[string]ThemeTexture{
 			"body": {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(255,140,0,0.04) 0%, transparent 70%)"},
@@ -54,6 +75,7 @@ var builtinThemes = []ThemeManifest{
 			"--success": "#00ff41", "--warning": "#99ff33", "--error": "#ff3333",
 			"--crt-scanline": "rgba(0,0,0,0.12)", "--crt-vignette": "rgba(0,0,0,0.45)",
 			"--text-glow": "rgba(0,255,65,0.2)", "--robot-color": "#00ff41",
+			"--overlay": "#ffffff", "--on-accent": "#000000", "--shadow-ink": "#000000", "--shadow-tint": "#060e20", "--shade": "#000000", "--tok-num": "#f0b95c", "--font-headline": "'Space Grotesk', 'Inter', sans-serif",
 		},
 		Textures: map[string]ThemeTexture{
 			"body": {Kind: "css", Value: "radial-gradient(ellipse at 50% 50%, rgba(0,255,65,0.04) 0%, transparent 70%)"},
@@ -70,6 +92,7 @@ var builtinThemes = []ThemeManifest{
 			"--success": "#00ffcc", "--warning": "#ffff00", "--error": "#ff0066",
 			"--crt-scanline": "rgba(0,0,0,0.06)", "--crt-vignette": "rgba(0,0,0,0.3)",
 			"--text-glow": "rgba(255,0,255,0.15)", "--robot-color": "#ff00ff",
+			"--overlay": "#ffffff", "--on-accent": "#000000", "--shadow-ink": "#000000", "--shadow-tint": "#060e20", "--shade": "#000000", "--tok-num": "#f0b95c", "--font-headline": "'Space Grotesk', 'Inter', sans-serif",
 		},
 		Textures: map[string]ThemeTexture{
 			"body": {Kind: "css", Value: "linear-gradient(135deg, rgba(255,0,255,0.05) 0%, rgba(0,255,255,0.05) 33%, rgba(255,255,0,0.05) 66%, rgba(255,0,128,0.05) 100%)"},
@@ -262,13 +285,13 @@ func cloneManifests(src []ThemeManifest) []ThemeManifest {
 }
 
 // BuiltinThemeCSS renders the builtin palettes as CSS custom properties, one block per theme.
-// The first builtin is also the :root default, so the page has a palette before any theme is
-// chosen. Keys are sorted so the output is stable.
+// The default theme (DefaultThemeID) is also the :root palette, so the page has one before any
+// theme is chosen. Keys are sorted so the output is stable.
 func BuiltinThemeCSS() string {
 	var b strings.Builder
-	for i, t := range BuiltinThemes() {
+	for _, t := range BuiltinThemes() {
 		sel := `[data-theme="` + t.ID + `"]`
-		if i == 0 {
+		if t.ID == DefaultThemeID {
 			sel = ":root, " + sel
 		}
 		b.WriteString(sel + " {\n")

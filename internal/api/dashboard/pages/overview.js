@@ -369,7 +369,7 @@
             var isRunning = (a.state || '').toLowerCase() === 'running';
             var lastVal = agentActivity[k] || 0;
             var stateLabel = (a.activity || a.state || 'idle').toString().toLowerCase();
-            var color = a.color || '#c180ff';
+            var color = a.color || themeColor('--accent');
             fleetColors[k] = color;
             return '<div class="fleet-legend-item">' +
               '<div class="fleet-legend-swatch" style="background:' + color + '"></div>' +

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/themestate"
 	"kopos/testutil"
 )
 
@@ -116,8 +117,8 @@ func TestGetActiveTheme_DefaultWhenEmpty(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := jsonBody(t, rec)
-	if body["id"] != "ai-purple" {
-		t.Errorf("id = %v, want ai-purple", body["id"])
+	if body["id"] != themestate.DefaultThemeID {
+		t.Errorf("id = %v, want %s", body["id"], themestate.DefaultThemeID)
 	}
 }
 

@@ -136,7 +136,7 @@
     _gradeChip: function(g) {
       if (!g) return '<span style="display:inline-block;min-width:1.6rem;text-align:center;padding:2px 7px;border-radius:3px;font-family:var(--font-mono);font-size:0.66rem;font-weight:600;background:var(--surface-3);color:var(--outline)">—</span>';
       var L = String(g).charAt(0);
-      var palette = { A: ['var(--success)', 'rgba(34,197,94,0.16)'], B: ['var(--tertiary)', 'rgba(125,233,255,0.14)'], C: ['var(--warning)', 'rgba(234,179,8,0.16)'], D: ['var(--error)', 'rgba(253,111,133,0.16)'] };
+      var palette = { A: ['var(--success)', 'rgba(34,197,94,0.16)'], B: ['var(--tertiary)', 'color-mix(in srgb, var(--tertiary) 14.000000000000002%, transparent)'], C: ['var(--warning)', 'rgba(234,179,8,0.16)'], D: ['var(--error)', 'color-mix(in srgb, var(--error) 16%, transparent)'] };
       var c = palette[L] || ['var(--muted)', 'var(--surface-3)'];
       return '<span style="display:inline-block;min-width:1.6rem;text-align:center;padding:2px 7px;border-radius:3px;font-family:var(--font-mono);font-size:0.66rem;font-weight:600;color:' + c[0] + ';background:' + c[1] + '">' + esc(g) + '</span>';
     },
@@ -393,7 +393,7 @@
       // border, deep shadow, blurred dark scrim.
       overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(4,9,20,0.72);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:1.5rem';
       var panel = document.createElement('div');
-      panel.style.cssText = 'max-width:30rem;width:min(30rem,100%);background:var(--surface-2);border:1px solid var(--accent-glow);box-shadow:0 24px 70px rgba(0,0,0,0.6);border-radius:8px;padding:1.5rem;color:var(--text)';
+      panel.style.cssText = 'max-width:30rem;width:min(30rem,100%);background:var(--surface-2);border:1px solid var(--accent-glow);box-shadow:0 24px 70px color-mix(in srgb, var(--shadow-ink) 60%, transparent);border-radius:8px;padding:1.5rem;color:var(--text)';
       function rec() {
         var r = recommend(self._conciergePriority);
         var name = r.pick ? (r.pick.label || r.pick.id) : '—';

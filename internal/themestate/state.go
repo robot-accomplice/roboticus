@@ -142,7 +142,7 @@ func catalogEntry(t ThemeManifest, installed bool) map[string]any {
 		"installed": installed,
 	}
 	if len(t.Variables) > 0 {
-		entry["variables"] = t.Variables
+		entry["variables"] = completeTokens(t)
 	}
 	if len(t.Textures) > 0 {
 		entry["textures"] = ResolveTextureURLs(t.ID, t.Textures)
@@ -208,7 +208,7 @@ func UninstallCatalogTheme(ctx context.Context, store *db.Store, id string) erro
 }
 
 func ActiveTheme(ctx context.Context, store *db.Store) ThemeManifest {
-	themeID := "ai-purple"
+	themeID := DefaultThemeID
 	if store != nil {
 		var stored string
 		if db.NewRouteQueries(store).GetIdentityValue(ctx, "active_theme").Scan(&stored) == nil {
@@ -382,4 +382,30 @@ func ResolveTextureURLs(themeID string, textures map[string]ThemeTexture) map[st
 		}
 	}
 	return resolved
+}
+
+// TokenFallbackThemeID is the builtin whose values fill each token a non-builtin theme does
+// not set. Catalog and installed themes were drawn on top of this palette when it was the
+// default, so they keep its values and look the same after the default changes.
+const TokenFallbackThemeID = "ai-purple"
+
+// completeTokens returns the theme's variables with every builtin token it leaves out filled
+// from TokenFallbackThemeID. Without this, a dark catalog theme would take its missing tokens
+// from the default palette, which may be light.
+func completeTokens(t ThemeManifest) map[string]string {
+	if t.Source == "builtin" {
+		return t.Variables
+	}
+	out := make(map[string]string, len(t.Variables))
+	for _, b := range builtinThemes {
+		if b.ID == TokenFallbackThemeID {
+			for k, v := range b.Variables {
+				out[k] = v
+			}
+		}
+	}
+	for k, v := range t.Variables {
+		out[k] = v
+	}
+	return out
 }

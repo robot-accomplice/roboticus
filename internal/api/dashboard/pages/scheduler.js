@@ -190,7 +190,7 @@
           var evtHtml = '';
           if (dayRuns.length > 0) {
             var dots = dayRuns.slice(0, 6).map(function(r) {
-              var job = jobMap[r.job_id || r.job]; var color = job ? job.color : 'var(--muted)'; // §01 token, was hardcoded #9baad6
+              var job = jobMap[r.job_id || r.job]; var color = job ? job.color : 'var(--muted)'; // §01 token, was hardcoded var(--muted)
               var dotCls = 'cal-dot' + (r.status === 'error' ? ' err' : (r.status === 'scheduled' ? ' sched' : ''));
               var statusText = r.status === 'scheduled' ? 'scheduled' : (r.count + ' runs, ' + r.status);
               return '<span class="' + dotCls + '" style="--cal-dot:' + color + '" title="' + esc(r.job) + ' (' + statusText + ')"' + (isPast ? ' data-past="true"' : '') + ' data-evt-job="' + esc(r.job) + '"></span>';

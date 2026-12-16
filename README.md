@@ -315,7 +315,7 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 Embedded SPA served from the binary via `go:embed`. No build step, no npm, no CDN.
 
 - **12 pages** - Overview, Sessions, Memory, Skills, Agents, Scheduler, Metrics, Models, Integrations, Tasks, Wallet, Settings
-- **4 themes** - AI Purple (default), CRT Orange, CRT Green, Psychedelic
+- **5 themes** - Light (default), Geek, CRT Orange, CRT Green, Psychedelic
 - **Real-time** - WebSocket event streaming with ticket-based auth (32-byte entropy, 30s TTL)
 - **Security** - CSP nonce injection, X-Frame-Options, HSTS, RFC 6585 rate limit headers
 - **Charts** - Sparkline cost/token graphs, SVG spider routing profiles

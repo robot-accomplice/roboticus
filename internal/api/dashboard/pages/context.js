@@ -10,7 +10,7 @@
         var sessions = data.sessions || [];
         var liveBanner = '';
         if (self._liveStreamTurn && self._liveStreamTurn.turn_id) {
-          liveBanner = '<div class="card" style="margin-bottom:0.75rem;padding:0.625rem 0.75rem;background:rgba(193,128,255,0.08);border-color:rgba(193,128,255,0.3)">'
+          liveBanner = '<div class="card" style="margin-bottom:0.75rem;padding:0.625rem 0.75rem;background:color-mix(in srgb, var(--accent) 8%, transparent);border-color:color-mix(in srgb, var(--accent) 30%, transparent)">'
             + '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">'
             + '<div style="font-size:0.75rem;color:var(--muted)">'
             + '<span class="badge" style="background:var(--accent);color:#fff;font-size:0.55rem;margin-right:0.35rem">LIVE</span>'
@@ -58,7 +58,7 @@
             if (toolCalls.length > 0) {
               detailHtml += '<details class="ctx-section"><summary>Tool Calls (' + toolCalls.length + ')</summary>';
               toolCalls.forEach(function(tc) {
-                detailHtml += '<div style="margin:0.375rem 0;padding:0.375rem;background:rgba(0,0,0,0.15);border-radius:3px;font-size:0.75rem">';
+                detailHtml += '<div style="margin:0.375rem 0;padding:0.375rem;background:color-mix(in srgb, var(--shade) 15%, transparent);border-radius:3px;font-size:0.75rem">';
                 detailHtml += '<span class="badge ' + (tc.status === 'success' ? 'success' : 'error') + '" style="font-size:0.5625rem;margin-right:0.25rem">' + esc(tc.status) + '</span>';
                 detailHtml += '<strong>' + esc(tc.tool_name) + '</strong>';
                 if (tc.duration_ms != null) detailHtml += ' <span style="color:var(--muted)">' + tc.duration_ms + 'ms</span>';
