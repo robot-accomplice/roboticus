@@ -194,9 +194,11 @@
       "owner": "internal/api/dashboard/index.html",
       "sourcePaths": [
         "internal/api/dashboard/index.html",
+        "internal/api/dashboard/pages/",
         "internal/api/dashboard/dashboard.css",
         "internal/api/dashboard.go",
         "internal/api/dashboard_modularity_test.go",
+        "internal/api/dashboard_browser_test.go",
         "ARCHITECTURE.md"
       ],
       "runtime": "Browser JavaScript",
@@ -3362,7 +3364,8 @@
         "Maintains browser-local presentation state derived from websocket topic snapshots and events."
       ],
       "sourcePaths": [
-        "internal/api/dashboard/index.html"
+        "internal/api/dashboard/index.html",
+        "internal/api/dashboard/pages/"
       ],
       "dependencies": [],
       "dataHandled": [],
