@@ -20,12 +20,27 @@ var dashboardFS embed.FS
 
 // dashboardParts lists each marker line in dashboard/index.html and the file that replaces it.
 // The browser still gets one page, so the CSP nonce scheme and the routes do not change.
-var dashboardParts = []struct{ marker, file string }{
+type dashboardPart struct{ marker, file string }
+
+var dashboardParts = []dashboardPart{
 	{"/*@css*/\n", "dashboard/dashboard.css"},
+	{"/*@pages/sessions.js*/\n", "dashboard/pages/sessions.js"},
+	{"/*@pages/memory.js*/\n", "dashboard/pages/memory.js"},
+	{"/*@pages/skills.js*/\n", "dashboard/pages/skills.js"},
+	{"/*@pages/scheduler.js*/\n", "dashboard/pages/scheduler.js"},
+	{"/*@pages/tasks.js*/\n", "dashboard/pages/tasks.js"},
+	{"/*@pages/integrations.js*/\n", "dashboard/pages/integrations.js"},
+	{"/*@pages/metrics.js*/\n", "dashboard/pages/metrics.js"},
+	{"/*@pages/wallet.js*/\n", "dashboard/pages/wallet.js"},
+	{"/*@pages/models.js*/\n", "dashboard/pages/models.js"},
+	{"/*@pages/agents.js*/\n", "dashboard/pages/agents.js"},
+	{"/*@pages/context.js*/\n", "dashboard/pages/context.js"},
+	{"/*@pages/settings.js*/\n", "dashboard/pages/settings.js"},
+	{"/*@pages/overview.js*/\n", "dashboard/pages/overview.js"},
 }
 
 // dashboardHTML is the assembled page. It is built once, at package init.
-var dashboardHTML = injectBuiltinThemes(assembleDashboard(dashboardFS))
+var dashboardHTML = injectBuiltinThemes(assembleDashboard(dashboardFS, dashboardParts))
 
 // Builtin theme markers. The palette stylesheet and the manifest list are generated from the
 // Go theme catalog, the one source of the builtin palettes.
@@ -53,9 +68,9 @@ func injectBuiltinThemes(page string) string {
 
 // assembleDashboard puts each part into its marker line in dashboard/index.html. A missing or
 // repeated marker is a build defect, so it panics at init instead of serving a broken page.
-func assembleDashboard(fsys fs.FS) string {
+func assembleDashboard(fsys fs.FS, parts []dashboardPart) string {
 	page := mustReadDashboardFile(fsys, "dashboard/index.html")
-	for _, p := range dashboardParts {
+	for _, p := range parts {
 		if n := strings.Count(page, p.marker); n != 1 {
 			panic(fmt.Sprintf("dashboard: marker %q occurs %d times in index.html, want 1", p.marker, n))
 		}

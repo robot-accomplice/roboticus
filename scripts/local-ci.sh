@@ -78,6 +78,15 @@ for f in "FuzzInjectionDetector_CheckInput ./internal/agent/" "FuzzInjectionDete
 done
 step "soak + extended fuzz"    bash scripts/run-soak-fuzz.sh
 step "architecture"            go test -run TestArchitecture ./internal/api/
+# Dashboard browser tests need Chrome (docs/decisions/2026-12-16-dashboard-browser-tests.md).
+# The vet step always runs, so the tagged file still builds on a host without Chrome.
+step "lint: go vet (browser tag)" go vet -tags browser ./internal/api/
+if [ -n "${KOPOS_CHROME:-}" ] || [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] \
+   || command -v google-chrome >/dev/null || command -v chromium >/dev/null || command -v chromium-browser >/dev/null; then
+  step "browser: dashboard"    go test -tags browser -run '^TestBrowser_' -count=1 -timeout 10m ./internal/api/
+else
+  echo "    SKIP  browser: dashboard (no Chrome found; set KOPOS_CHROME to its binary)"
+fi
 step "build: linux/amd64" env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$work/kopos-linux-amd64" .
 for t in linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
   step "cross-compile: $t" env CGO_ENABLED=0 GOOS="${t%%/*}" GOARCH="${t#*/}" go build -trimpath -o "$work/kopos-xc" .
