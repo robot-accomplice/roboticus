@@ -223,7 +223,7 @@ func (t *GraphQueryTool) runPath(graph *agentmemory.KnowledgeGraph, args graphQu
 	} else {
 		result.Summary = fmt.Sprintf("no path from %s to %s within %d hop(s)", from, to, depth)
 	}
-	return marshalGraphResult(result)
+	return marshalGraphResult(result, edgesFromOutside(edges))
 }
 
 func (t *GraphQueryTool) runTraversal(graph *agentmemory.KnowledgeGraph, args graphQueryArgs, stats graphStatsJSON, reverse bool) (*Result, error) {
@@ -254,7 +254,9 @@ func (t *GraphQueryTool) runTraversal(graph *agentmemory.KnowledgeGraph, args gr
 		Graph: stats,
 	}
 	seen := make(map[string]int)
+	outside := false
 	for _, path := range paths {
+		outside = outside || edgesFromOutside(path.Edges)
 		edges := make([]graphPathHopJSON, 0, len(path.Edges))
 		for _, edge := range path.Edges {
 			edges = append(edges, graphPathHopJSON{
@@ -285,15 +287,28 @@ func (t *GraphQueryTool) runTraversal(graph *agentmemory.KnowledgeGraph, args gr
 	} else {
 		result.Summary = fmt.Sprintf("found %d %s node(s) within %d hop(s) of %s", len(result.Nodes), mode, depth, seed)
 	}
-	return marshalGraphResult(result)
+	return marshalGraphResult(result, outside)
 }
 
 // marshalGraphResult serialises a graph result struct to a Result payload,
 // keeping the Output as compact JSON the agent can parse verbatim.
-func marshalGraphResult(result any) (*Result, error) {
+//
+// outside marks a result that shows a fact from outside text (dreaming plan F6): node names and
+// relations from a mail limit the turn as the mail did (KOP-311).
+func marshalGraphResult(result any, outside bool) (*Result, error) {
 	buf, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return &Result{Output: "failed to marshal graph query result: " + err.Error()}, nil
 	}
-	return &Result{Output: string(buf), Source: "builtin"}, nil
+	return &Result{Output: string(buf), Source: "builtin", OutsideAuthor: outside}, nil
+}
+
+// edgesFromOutside reports whether any edge is a fact taken from outside text.
+func edgesFromOutside(edges []agentmemory.GraphEdge) bool {
+	for _, e := range edges {
+		if e.Fact.Outside != "" {
+			return true
+		}
+	}
+	return false
 }

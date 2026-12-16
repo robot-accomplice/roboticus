@@ -78,9 +78,21 @@ func evidenceSinkFromContext(ctx context.Context) *EvidenceSink {
 func outsideEvidence(evidence []Evidence) []session.RecalledOutside {
 	var out []session.RecalledOutside
 	for _, e := range evidence {
-		if tool, ok := strings.CutPrefix(e.SourceLabel, OutsideSourcePrefix); ok {
+		if tool := e.outsideSource(); tool != "" {
 			out = append(out, session.RecalledOutside{Source: tool, Text: e.Content})
 		}
 	}
 	return out
+}
+
+// outsideSource names the tool that read the outside text of an evidence row, or "" for a row of
+// the principal's own. A typed fact carries it in Outside, a semantic fact in its source label.
+func (e Evidence) outsideSource() string {
+	if e.Outside != "" {
+		return e.Outside
+	}
+	if tool, ok := strings.CutPrefix(e.SourceLabel, OutsideSourcePrefix); ok {
+		return tool
+	}
+	return ""
 }

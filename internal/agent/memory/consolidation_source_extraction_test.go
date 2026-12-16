@@ -234,3 +234,40 @@ func TestSourceExtractionRequestIsTheMessageThatOpenedTheTurn(t *testing.T) {
 		t.Fatalf("request = %q, want the message that opened the call's turn, not the next one in the same second", calls[0].Request)
 	}
 }
+
+// The prompt shows the principal's request so the model can see what matters, and the model then
+// lists the request's own words as facts of the text (2026-12-16 store copy: a search for a hiking
+// trail gave "Principal completed activity whale watching"). Such a fact is dropped. A fact the
+// text states in other words than the request (a mail in French) is kept.
+func TestFactsOfTheText_DropsWhatOnlyTheRequestSaid(t *testing.T) {
+	request := "We already did whale watching; find the Tail of the Dragon trail for a relaxed day"
+	text := "Vereda do Fanal: trail 11 km, moderate. Le service clients est ouvert du lundi au vendredi."
+	facts := []ExtractedFact{
+		{Subject: "Principal", Predicate: "completed activity", Object: "whale watching"},
+		{Subject: "Vereda do Fanal", Predicate: "length", Object: "11 km"},
+		{Subject: "Le Temps", Predicate: "customer service hours", Object: "Monday to Friday"},
+		{Subject: "Principal", Predicate: "prefers", Object: "a relaxed day"},
+	}
+	kept, dropped := factsOfTheText(facts, text, request, core.DefaultSourceExtractionMatchWordRunes)
+	if dropped != 2 || len(kept) != 2 || kept[0].Subject != "Vereda do Fanal" || kept[1].Subject != "Le Temps" {
+		t.Fatalf("kept %+v, dropped %d; want the trail length and the service hours kept, the two request facts dropped", kept, dropped)
+	}
+}
+
+// The step must apply factsOfTheText: a reply that repeats the request as a fact of the page stores
+// only the fact the page states.
+func TestSourceExtractionStoresOnlyFactsOfTheText(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	seedToolCall(t, store, "we already did whale watching, find the Fanal trail", "http_fetch",
+		"Vereda do Fanal: trail 11 km, moderate.", time.Now().Add(-time.Hour))
+	x := &fakeExtractor{reply: `{"facts":[
+{"subject":"Principal","predicate":"completed activity","object":"whale watching","valid_until":null,"source":"a page","sentence":"The principal went whale watching."},
+{"subject":"Vereda do Fanal","predicate":"length","object":"11 km","valid_until":null,"source":"a page","sentence":"Vereda do Fanal is 11 km long."}]}`}
+	if n := sourcePipeline(x).phaseSourceExtraction(ctx, store); n != 1 {
+		t.Fatalf("facts written = %d, want 1: the whale watching fact came from the request", n)
+	}
+	if n := countRows(t, store, `SELECT COUNT(*) FROM knowledge_facts WHERE object = 'whale watching'`); n != 0 {
+		t.Fatal("a fact of the request is stored as a fact of the page")
+	}
+}

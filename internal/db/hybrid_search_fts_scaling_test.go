@@ -50,7 +50,7 @@ func TestHybridSearch_BestMatchScoresHighestAndSurvivesTheLimit(t *testing.T) {
 	seedFTSEntry(t, store, "weak", "fact", "a long note about the weather the car the hotel and one hike")
 	seedFTSEntry(t, store, "other", "fact", "dinner at the harbour")
 
-	results := HybridSearchFTS(ctx, store, AnyTermFTSQuery("hike"), 1, 0, nil)
+	results := HybridSearchFTS(ctx, store, AnyTermFTSQuery("hike"), 1, 0, nil, SearchPool{})
 	if len(results) != 1 || results[0].SourceID != "best" {
 		t.Fatalf("want the best match kept at limit 1, got %+v", results)
 	}

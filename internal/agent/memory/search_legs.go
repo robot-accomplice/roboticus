@@ -64,29 +64,32 @@ func (mr *Retriever) vectorLegStates() []string {
 // hybridSearch finds candidate rows across tiers for this retriever's candidate. Similarity keeps
 // the scale the tiers expect: the best row of a leg scores (1 - weight) for the keyword leg and
 // weight for the vector leg, as HybridWeight defines (0 = keyword only, 1 = vector only).
-func (mr *Retriever) hybridSearch(ctx context.Context, query string, limit int, weight float64) []db.VectorSearchResult {
+//
+// pool is the rows the caller reads (db.SearchPool): each leg ranks only those rows before its
+// limit.
+func (mr *Retriever) hybridSearch(ctx context.Context, query string, pool db.SearchPool, limit int, weight float64) []db.VectorSearchResult {
 	switch mr.config.Search.effective() {
 	case SearchVectorExact:
-		return mr.vectorSearch(ctx, limit, weight)
+		return mr.vectorSearch(ctx, pool, limit, weight)
 	case SearchHybridRRF:
-		return mergeByRRF(mr.keywordSearch(ctx, query, limit, weight), mr.vectorSearch(ctx, limit, weight), weight, mr.config.Settings.RRFK)
+		return mergeByRRF(mr.keywordSearch(ctx, query, pool, limit, weight), mr.vectorSearch(ctx, pool, limit, weight), weight, mr.config.Settings.RRFK)
 	default:
-		return mr.keywordSearch(ctx, query, limit, weight)
+		return mr.keywordSearch(ctx, query, pool, limit, weight)
 	}
 }
 
-func (mr *Retriever) keywordSearch(ctx context.Context, query string, limit int, weight float64) []db.VectorSearchResult {
-	return db.HybridSearchFTS(ctx, mr.store, mr.ftsQuery(ctx, query), limit, weight, ScopeFiltersFrom(ctx))
+func (mr *Retriever) keywordSearch(ctx context.Context, query string, pool db.SearchPool, limit int, weight float64) []db.VectorSearchResult {
+	return db.HybridSearchFTS(ctx, mr.store, mr.ftsQuery(ctx, query), limit, weight, ScopeFiltersFrom(ctx), pool)
 }
 
 // vectorSearch is the C3 leg. Without a query vector (no embedder, or the embedding failed) it
 // finds nothing; the recall evaluation records that case as embed_failed.
-func (mr *Retriever) vectorSearch(ctx context.Context, limit int, weight float64) []db.VectorSearchResult {
+func (mr *Retriever) vectorSearch(ctx context.Context, pool db.SearchPool, limit int, weight float64) []db.VectorSearchResult {
 	qv := queryEmbeddingFromContext(ctx)
 	if len(qv) == 0 || mr.embedClient == nil || weight <= 0 {
 		return nil
 	}
-	results := mr.nearestVectors(ctx, qv, mr.embedClient.CurrentEmbeddingVersion(), limit)
+	results := mr.nearestVectors(ctx, qv, mr.embedClient.CurrentEmbeddingVersion(), pool, limit)
 	if len(results) == 0 || results[0].Cosine <= 0 {
 		return nil
 	}
@@ -110,17 +113,17 @@ type VectorBackend struct {
 
 // nearestVectors is the vector leg's top limit rows. The index answers when it is attached; when
 // it fails, the row store answers with the same rows, slower, and the trace records why.
-func (mr *Retriever) nearestVectors(ctx context.Context, qv []float32, version string, limit int) []db.VectorSearchResult {
+func (mr *Retriever) nearestVectors(ctx context.Context, qv []float32, version string, pool db.SearchPool, limit int) []db.VectorSearchResult {
 	filters := ScopeFiltersFrom(ctx)
-	return memoNearest(ctx, fmt.Sprint(version, filters), limit, func(limit int) []db.VectorSearchResult {
-		return mr.searchVectors(ctx, qv, version, limit, filters)
+	return memoNearest(ctx, fmt.Sprint(version, filters, pool), limit, func(limit int) []db.VectorSearchResult {
+		return mr.searchVectors(ctx, qv, version, pool, limit, filters)
 	})
 }
 
-func (mr *Retriever) searchVectors(ctx context.Context, qv []float32, version string, limit int, filters []db.Scope) []db.VectorSearchResult {
+func (mr *Retriever) searchVectors(ctx context.Context, qv []float32, version string, pool db.SearchPool, limit int, filters []db.Scope) []db.VectorSearchResult {
 	tracer := retrievalTracerFromContext(ctx)
 	if mr.vectorIndex != nil {
-		results, st, err := mr.vectorIndex.Search(ctx, qv, version, limit, filters)
+		results, st, err := mr.vectorIndex.Search(ctx, qv, version, limit, filters, pool)
 		if err == nil {
 			if tracer != nil {
 				tracer.Annotate(VectorBackendKey, VectorBackend{Backend: "index", Index: &st})
@@ -131,12 +134,12 @@ func (mr *Retriever) searchVectors(ctx context.Context, qv []float32, version st
 		if tracer != nil {
 			tracer.Annotate(VectorBackendKey, VectorBackend{Backend: "row_store", IndexError: err.Error()})
 		}
-		return db.VectorSearch(ctx, mr.store, qv, version, limit, filters)
+		return db.VectorSearch(ctx, mr.store, qv, version, limit, filters, pool)
 	}
 	if tracer != nil {
 		tracer.Annotate(VectorBackendKey, VectorBackend{Backend: "row_store"})
 	}
-	return db.VectorSearch(ctx, mr.store, qv, version, limit, filters)
+	return db.VectorSearch(ctx, mr.store, qv, version, limit, filters, pool)
 }
 
 // mergeByRRF merges the keyword and vector results by weighted reciprocal rank fusion. A row's
@@ -262,4 +265,38 @@ func ranksBy(cands []episodicCandidate, value func(episodicCandidate) float64) [
 // args so a shared scope argument slice is never written.
 func withLimit(args []any, limit int) []any {
 	return append(append(make([]any, 0, len(args)+1), args...), limit)
+}
+
+// mergePoolsByScore is the union of the results of several search pools, best Similarity first.
+// Each pool is ranked on its own scale, best row near 1, so no pool comes first by its order.
+func mergePoolsByScore(pools ...[]db.VectorSearchResult) []db.VectorSearchResult {
+	var out []db.VectorSearchResult
+	for _, p := range pools {
+		out = append(out, p...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Similarity > out[j].Similarity })
+	return out
+}
+
+// scaleSimilarity multiplies the Similarity of every result by w.
+func scaleSimilarity(results []db.VectorSearchResult, w float64) []db.VectorSearchResult {
+	for i := range results {
+		results[i].Similarity *= w
+	}
+	return results
+}
+
+// searchTier searches every pool of a memory table (db.PoolsOf) and merges them by score, a row of
+// outside text at memory.outside_rank_weight. Every tier reads its candidates through it, so no
+// class of rows can take every place of another (2026-12-16 store copy).
+func (mr *Retriever) searchTier(ctx context.Context, query, layer string, limit int, weight float64) []db.VectorSearchResult {
+	var pools [][]db.VectorSearchResult
+	for _, pool := range db.PoolsOf(layer) {
+		r := mr.hybridSearch(ctx, query, pool, limit, weight)
+		if pool.Source == db.PoolOutside {
+			r = scaleSimilarity(r, mr.config.Settings.OutsideRankWeight)
+		}
+		pools = append(pools, r)
+	}
+	return mergePoolsByScore(pools...)
 }
