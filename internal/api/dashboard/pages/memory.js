@@ -2,6 +2,124 @@
     _memoryCategory: '',
     _memoryFilter: '',
     _memoryPage: 0,
+    _reviewStatus: 'pending',
+    _reviewSnapshot: null,
+    _reviewPendingCount: null,
+    _reviewLoading: false,
+    _reviewError: '',
+    _reviewBusyId: '',
+    _loadMemoryReview: function(status) {
+      var self = this;
+      var target = status || self._reviewStatus || 'pending';
+      self._reviewStatus = target;
+      self._reviewLoading = true;
+      self._reviewError = '';
+      App._wsControlRequest('memory.review.list', { status: target }, 15000).then(function(r) {
+        self._reviewSnapshot = (r && r.candidates) || [];
+        if (r && typeof r.pending_count === 'number') self._reviewPendingCount = r.pending_count;
+        self._reviewLoading = false;
+        App.navigate('memory');
+      }).catch(function(err) {
+        self._reviewError = (err && err.message) || String(err);
+        self._reviewSnapshot = [];
+        self._reviewLoading = false;
+        App.navigate('memory');
+      });
+    },
+    _decideMemoryReview: function(id, action, reason) {
+      var self = this;
+      if (!id || self._reviewBusyId) return;
+      self._reviewBusyId = id;
+      App.navigate('memory');
+      var cmd = action === 'approve' ? 'memory.review.approve' : 'memory.review.reject';
+      var patch = action === 'approve' ? { id: id } : { id: id, reason: reason || '' };
+      App._wsControlRequest(cmd, patch, 15000).then(function() {
+        self._reviewBusyId = '';
+        self._reviewSnapshot = null;
+        toast(action === 'approve' ? 'Candidate approved and saved to memory' : 'Candidate rejected', 'success');
+        self._loadMemoryReview(self._reviewStatus);
+      }).catch(function(err) {
+        self._reviewBusyId = '';
+        toast((err && err.message) || ('Failed to ' + action + ' candidate'), 'error');
+        App.navigate('memory');
+      });
+    },
+    _renderMemoryReviewTab: function(tabButtons) {
+      var self = this;
+      if (!self._reviewSnapshot && !self._reviewLoading) {
+        self._loadMemoryReview(self._reviewStatus);
+      }
+      var status = self._reviewStatus || 'pending';
+      var statuses = [
+        { id: 'pending', label: 'Pending' },
+        { id: 'approved', label: 'Approved' },
+        { id: 'rejected', label: 'Rejected' },
+        { id: 'expired', label: 'Expired' },
+        { id: 'all', label: 'All' }
+      ];
+      var controls = '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;margin:0.6rem 0 0.75rem">'
+        + '<div style="display:flex;flex-wrap:wrap;gap:0.35rem">'
+        + statuses.map(function(s) {
+          var active = status === s.id;
+          return '<button class="btn ' + (active ? '' : 'secondary') + '" data-review-status="' + s.id + '" style="font-size:0.75rem;padding:0.25rem 0.65rem">' + s.label + '</button>';
+        }).join('')
+        + '</div>'
+        + '<button class="btn secondary" data-review-refresh="1" style="font-size:0.75rem;padding:0.25rem 0.65rem">Refresh</button>'
+        + '</div>';
+      var intro = '<div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.75rem">Items extracted from outside-author text (email, web, external tools) wait here until you decide. Approving promotes an item into permanent memory; rejecting discards it.</div>';
+      if (!self._reviewSnapshot) {
+        return Promise.resolve(tabButtons + controls + intro + '<div style="padding:1.25rem;color:var(--muted)">Loading review queue\u2026</div>');
+      }
+      var errHtml = self._reviewError ? '<div class="card" style="margin-bottom:0.75rem;color:var(--error)">Could not load review queue: ' + esc(self._reviewError) + '</div>' : '';
+      var items = self._reviewSnapshot;
+      function fmtEpoch(ms) {
+        if (!ms) return '';
+        try { return new Date(ms).toISOString().substring(0, 16).replace('T', ' ') + ' UTC'; } catch (_) { return ''; }
+      }
+      var listHtml;
+      if (!items.length) {
+        listHtml = '<div class="card" style="color:var(--muted);font-size:0.85rem">'
+          + (status === 'pending' ? 'No pending memory candidates waiting for review.' : 'No ' + esc(status) + ' memory review candidates.')
+          + '</div>';
+      } else {
+        listHtml = items.map(function(c) {
+          var busy = self._reviewBusyId === c.id;
+          var layerMeta = c.category ? (c.layer + ' \u00b7 ' + c.category) : (c.layer || 'memory');
+          var statusKind = c.status === 'approved' ? 'ok' : (c.status === 'rejected' || c.status === 'expired' ? 'muted' : 'warn');
+          var created = fmtEpoch(c.created_at);
+          var decided = fmtEpoch(c.decided_at);
+          var footerHtml = '';
+          if (c.status === 'pending') {
+            footerHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;margin-top:0.75rem;padding-top:0.65rem;border-top:1px solid var(--border-ghost)">'
+              + '<button class="btn" data-review-approve="' + esc(c.id) + '" style="font-size:0.78rem;padding:0.3rem 0.8rem"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Working\u2026' : 'Approve') + '</button>'
+              + '<input type="text" data-review-reason-for="' + esc(c.id) + '" placeholder="Optional rejection reason\u2026" style="flex:1;min-width:160px;padding:0.3rem 0.6rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);font-size:0.78rem"' + (busy ? ' disabled' : '') + '>'
+              + '<button class="btn secondary" data-review-reject="' + esc(c.id) + '" style="font-size:0.78rem;padding:0.3rem 0.8rem"' + (busy ? ' disabled' : '') + '>Reject</button>'
+              + '</div>';
+          } else {
+            footerHtml = '<div style="margin-top:0.6rem;font-size:0.75rem;color:var(--muted)">'
+              + 'Decided by <strong style="color:var(--text)">' + esc(c.decided_by || '\u2014') + '</strong>'
+              + (decided ? ' on ' + esc(decided) : '')
+              + (c.decision_reason ? ' \u2014 ' + esc(c.decision_reason) : '')
+              + '</div>';
+          }
+          return '<div class="card" style="margin-bottom:0.65rem">'
+            + '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.4rem;margin-bottom:0.45rem">'
+            + '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.35rem">'
+            + '<span class="badge active" title="Source tool">' + esc(c.untrusted_source || 'outside') + '</span>'
+            + '<span class="badge muted">' + esc(layerMeta) + '</span>'
+            + (c.origin ? '<span class="badge muted">' + esc(c.origin) + '</span>' : '')
+            + statusBadgeHTML(statusKind, c.status || 'pending')
+            + '</div>'
+            + (created ? '<span style="font-size:0.72rem;color:var(--muted)">' + esc(created) + '</span>' : '')
+            + '</div>'
+            + (c.key ? '<div style="font-family:var(--font-mono);font-size:0.8rem;font-weight:600;color:var(--text);margin-bottom:0.3rem">' + esc(c.key) + '</div>' : '')
+            + '<div style="font-size:0.86rem;line-height:1.45;color:var(--text)">' + formatMemContent(c.value || '') + '</div>'
+            + footerHtml
+            + '</div>';
+        }).join('');
+      }
+      return Promise.resolve(tabButtons + controls + intro + errHtml + listHtml);
+    },
     _renderMemoryClustersTab: function(tabButtons) {
       var self = this;
       // One-shot fetch, cached; cleared on tab entry elsewhere isn't needed for a browse view.
@@ -48,9 +166,13 @@
         + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working" title="Working memory: context for the current session">Short-term</button>'
         + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic" title="Episodic memory: what happened in past sessions">History</button>'
         + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic" title="Semantic memory: facts and knowledge, by category">Facts</button>'
+        + '<button class="' + (tab === 'review' ? 'active' : '') + '" data-tab="review" title="Held memory candidates from outside-author text waiting for your approval">Review Queue' + (this._reviewPendingCount > 0 ? ' <span class="badge active" style="margin-left:4px">' + this._reviewPendingCount + '</span>' : '') + '</button>'
         + '<button class="' + (tab === 'clusters' ? 'active' : '') + '" data-tab="clusters" title="Knowledge-graph clusters">Topic clusters</button>'
         + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
         + '</div>';
+      if (tab === 'review') {
+        return this._renderMemoryReviewTab(tabButtons);
+      }
       // Knowledge-graph clusters come from a one-shot control (not the memory topic snapshot).
       if (tab === 'clusters') {
         return this._renderMemoryClustersTab(tabButtons);
