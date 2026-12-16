@@ -70,7 +70,7 @@ func TestDashboard_BuiltinPalettesHaveOneSource(t *testing.T) {
 			t.Errorf("dashboard.css sets theme token %s; it comes from themestate", token)
 		}
 	}
-	page := mustReadDashboardFile(dashboardFS, "dashboard/index.html")
+	page := assembleDashboard(dashboardFS) // index.html with its page files, before the theme catalog goes in
 	if strings.Contains(page, "'--accent':") {
 		t.Error("the page script carries its own builtin palette; it comes from themestate")
 	}

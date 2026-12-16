@@ -22,6 +22,7 @@ var dashboardFS embed.FS
 // The browser still gets one page, so the CSP nonce scheme and the routes do not change.
 var dashboardParts = []struct{ marker, file string }{
 	{"/*@css*/\n", "dashboard/dashboard.css"},
+	{"/*@pages/sessions.js*/\n", "dashboard/pages/sessions.js"},
 }
 
 // dashboardHTML is the assembled page. It is built once, at package init.
