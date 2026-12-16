@@ -88,6 +88,8 @@ const (
 	DefaultMemoryFilteredSearchRows = 30
 	// DefaultMemoryEntityContextFacts is how many facts recall shows with a contact or a place.
 	DefaultMemoryEntityContextFacts = 3
+	// DefaultMemoryContactWriteSeconds waits out a busy writer lock; a later recall writes again.
+	DefaultMemoryContactWriteSeconds = 5
 
 	// Memory lifecycle defaults (memory.retention). These are the values that were hard-coded
 	// before they became configurable; an app that sets nothing gets exactly this behaviour.
@@ -262,6 +264,7 @@ type MemoryRetrievalSettings struct {
 	CharsPerToken                int
 	FilteredSearchRows           int
 	EntityContextFacts           int
+	ContactWriteSeconds          int
 }
 
 // RetrievalSettings resolves the memory retrieval keys: a key of 0 takes its default.
@@ -286,5 +289,6 @@ func (m MemoryConfig) RetrievalSettings() MemoryRetrievalSettings {
 		CharsPerToken:                orDefault(m.CharsPerToken, DefaultMemoryCharsPerToken),
 		FilteredSearchRows:           orDefault(m.FilteredSearchRows, DefaultMemoryFilteredSearchRows),
 		EntityContextFacts:           orDefault(m.EntityContextFacts, DefaultMemoryEntityContextFacts),
+		ContactWriteSeconds:          orDefault(m.ContactWriteSeconds, DefaultMemoryContactWriteSeconds),
 	}
 }

@@ -209,7 +209,7 @@ func TestIndex_SyncPreloadsBeforeSearch(t *testing.T) {
 	if err != nil || copied != 2 {
 		t.Fatalf("Sync: copied=%d err=%v, want 2", copied, err)
 	}
-	got, st, err := ix.Search(ctx, []float32{1, 0}, testVersion, 5, nil)
+	got, st, err := ix.Search(ctx, []float32{1, 0}, testVersion, 5, nil, db.SearchPool{})
 	if err != nil || st.Copied != 0 || !slices.Equal(ids(got), []string{"e2", "e3", "e1"}) {
 		t.Fatalf("post-Sync Search: got=%v copied=%d err=%v", ids(got), st.Copied, err)
 	}

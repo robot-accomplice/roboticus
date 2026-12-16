@@ -374,3 +374,11 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 	}
 	return b.daemonRef, nil
 }
+
+// vectorIndexSync is the retriever's vector index sync for curation, or nil without a retriever.
+func (d *Daemon) vectorIndexSync() func(context.Context) {
+	if d.retriever == nil {
+		return nil
+	}
+	return d.retriever.SyncVectorIndex
+}

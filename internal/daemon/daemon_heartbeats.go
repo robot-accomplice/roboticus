@@ -69,15 +69,11 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				log.Debug().Msg("memory curation: deferred (user turn in flight)")
 				return "deferred: user turn in flight"
 			}
-			var syncVec func(context.Context)
-			if d.retriever != nil {
-				syncVec = d.retriever.SyncVectorIndex
-			}
 			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, pipeline.ConsolidationOpts{
 				EmbedClient:            d.embedClient,
 				LLMService:             d.llm,
 				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
-				SyncVectorIndex:        syncVec,
+				SyncVectorIndex:        d.vectorIndexSync(),
 				Retention:              &d.cfg.Memory.Retention,
 				FactExtraction:         d.cfg.Memory.FactExtraction,
 				EpisodeSummary:         d.cfg.Memory.EpisodeSummary,
