@@ -71,6 +71,6 @@ func ReviewNoticeText(n int, first time.Time) string {
 	}
 	return fmt.Sprintf("Memory review: %s for your decision. Each came from text that an outside author wrote, "+
 		"and it may hold instructions, so it enters memory only if you approve it. "+
-		"A candidate that nobody decides expires. The first expires on %s. To see and decide them, run: kopos memory review",
+		"A candidate that nobody decides expires. The first expires on %s. To see and decide them, open Memory -> Review Queue in the dashboard or run: kopos memory review",
 		what, first.UTC().Format("2006-01-02 15:04 UTC"))
 }

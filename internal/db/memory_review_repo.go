@@ -19,6 +19,8 @@ type MemoryReviewRow struct {
 	Status          string
 	DecidedBy       string
 	DecisionReason  string
+	DecidedAt       int64 // epoch ms; 0 when undecided
+	CreatedAt       int64 // epoch ms
 }
 
 // MemoryReviewRepository reads and writes memory_review_queue and episodic_untrusted_source.
@@ -43,14 +45,16 @@ func (r *MemoryReviewRepository) Insert(ctx context.Context, row MemoryReviewRow
 }
 
 const memoryReviewColumns = `id, layer, origin, category, key, value, provenance, COALESCE(scopes_json, ''),
-	untrusted_source, status, COALESCE(decided_by, ''), COALESCE(decision_reason, '')`
+	untrusted_source, status, COALESCE(decided_by, ''), COALESCE(decision_reason, ''),
+	COALESCE(decided_at, 0), created_at`
 
 type memoryReviewScanner interface{ Scan(dest ...any) error }
 
 func scanMemoryReview(s memoryReviewScanner) (MemoryReviewRow, error) {
 	var row MemoryReviewRow
 	err := s.Scan(&row.ID, &row.Layer, &row.Origin, &row.Category, &row.Key, &row.Value, &row.Provenance,
-		&row.ScopesJSON, &row.UntrustedSource, &row.Status, &row.DecidedBy, &row.DecisionReason)
+		&row.ScopesJSON, &row.UntrustedSource, &row.Status, &row.DecidedBy, &row.DecisionReason,
+		&row.DecidedAt, &row.CreatedAt)
 	return row, err
 }
 
