@@ -441,7 +441,7 @@ Budget percentages control how much of the context window is allocated to each m
 | `semantic_budget` | float | `20` | % allocated to semantic memory (structured knowledge). |
 | `procedural_budget` | float | `15` | % allocated to procedural memory (tool statistics). |
 | `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
-| `embedding_engine` | string | `unset` (bundled) | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs kopos's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
+| `embedding_engine` | string | `unset` (bundled-llama.cpp) | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled-llama.cpp` runs kopos's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled-llama.cpp`; an explicit selection always wins. The retired value `bundled` is still read as `bundled-llama.cpp`. |
 | `embedding_backfill_batch` | int | `0` | Per-tier cap on how many active-but-unembedded memories the consolidation cycle re-embeds each run. `0` uses the built-in default (25). Raise it to heal a large dark corpus faster (more embed calls per cycle); lower it to ease a slow local embedder. |
 
 ```toml
@@ -454,7 +454,7 @@ relationship_budget = 10.0
 # embedding_backfill_batch = 0   # 0 = default 25 rows/tier re-embedded per consolidation cycle
 # Built-in local embedder (default). Switch to an external provider with e.g.
 #   embedding_engine = "ollama"   (and configure it under [providers]).
-embedding_engine = "bundled"
+embedding_engine = "bundled-llama.cpp"
 ```
 
 ### `[memory.retention]` - Decay, Demotion and Pruning Windows
@@ -500,7 +500,7 @@ Invalid values (negative days, a `decay_factor` outside (0, 1], a `decay_floor` 
 Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
 older install that still uses an external embedder get a one-time, plain-language
 notice on daemon start inviting them to switch; to do so, run
-`kopos config set memory.embedding_engine bundled` and restart. Keeping the
+`kopos config set memory.embedding_engine bundled-llama.cpp` and restart. Keeping the
 external setup requires no action - the notice does not repeat until the next update.
 
 ---

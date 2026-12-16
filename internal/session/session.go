@@ -110,6 +110,7 @@ type Session struct {
 	forceToolCall      bool
 	slowLocalRoute     bool
 	contextBudgetCap   int
+	assembled          *AssembledContext
 	skillsDispatchable bool
 	pendingAction      *PendingActionArtifact
 

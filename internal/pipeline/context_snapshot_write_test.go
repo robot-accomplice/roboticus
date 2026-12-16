@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/session"
 	"kopos/testutil"
 )
 
@@ -19,12 +20,14 @@ func TestRecordContextSnapshot_PersistsRetrievalCountableRow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mustExec(`INSERT INTO sessions (id, agent_id) VALUES ('sess-1','duncan')`)
+	mustExec(`INSERT INTO sessions (id, agent_id) VALUES ('sess-1','agent-1')`)
 	mustExec(`INSERT INTO turns (id, session_id) VALUES ('turn-1','sess-1')`)
 
 	p := &Pipeline{store: store}
 	pc := &pipelineContext{turnID: "turn-1", session: &Session{ID: "sess-1"}, cfg: Config{ModelOverride: "test-model"}}
-	p.recordContextSnapshot(ctx, pc, 8000, 100, 250, 300, 4)
+	p.recordContextSnapshot(ctx, pc) // nothing assembled yet: no row
+	pc.session.SetAssembledContext(assembledForTest(8000, 100, 250, 300, 4))
+	p.recordContextSnapshot(ctx, pc)
 
 	var memTok, depth int64
 	var model string
@@ -35,7 +38,15 @@ func TestRecordContextSnapshot_PersistsRetrievalCountableRow(t *testing.T) {
 	if memTok != 250 {
 		t.Errorf("memory_tokens must persist (drives retrieval_hits), got %d", memTok)
 	}
+	var rows int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM context_snapshots`).Scan(&rows); err != nil || rows != 1 {
+		t.Errorf("rows = %d (%v), want one: a turn with no assembly records none", rows, err)
+	}
 	if depth != 4 || model != "test-model" {
 		t.Errorf("snapshot fields wrong: depth=%d model=%q", depth, model)
 	}
+}
+
+func assembledForTest(budget, sys, mem, hist, depth int) session.AssembledContext {
+	return session.AssembledContext{Budget: budget, SystemTokens: sys, MemoryTokens: mem, HistoryTokens: hist, HistoryDepth: depth}
 }
