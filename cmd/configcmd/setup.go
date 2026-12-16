@@ -92,7 +92,7 @@ var setupCmd = &cobra.Command{
 		// config exit-0 just bricks the next load. BackupExisting is what makes the overwrite
 		// recoverable; confirmConfigReplacement above is what makes it intentional.
 		if _, err := core.WriteConfigRawToPathWithOptions(configPath, []byte(content),
-			core.ConfigPatchOptions{BackupExisting: true}); err != nil {
+			core.ConfigPatchOptions{BackupExisting: true, AllowAuthoritySurface: true}); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
 		}
 		if apiKey != "" {

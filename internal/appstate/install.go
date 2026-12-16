@@ -252,8 +252,10 @@ func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, plugins
 	}
 	// ConfirmUnsafe is intentionally NOT set: the allowlist keeps every security and
 	// authority key at its safe default, so any residual unsafe/authority change
-	// fails loud here instead of being silently bypassed.
-	if _, err := core.WriteConfigRawToPathWithOptions(configPath, merged, core.ConfigPatchOptions{}); err != nil {
+	// fails loud here instead of being silently bypassed. AllowAuthoritySurface is set: the
+	// allowlist (appOverridableKeys) admits approvals keys on purpose, and the operator who
+	// installs the app accepts them. An agency key still fails the install.
+	if _, err := core.WriteConfigRawToPathWithOptions(configPath, merged, core.ConfigPatchOptions{AllowAuthoritySurface: true}); err != nil {
 		return fmt.Errorf("write profile config: %w", err)
 	}
 	return nil

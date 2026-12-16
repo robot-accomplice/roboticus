@@ -2459,6 +2459,35 @@
     return requestDashboardConfirmation(unsafeConfigWarningText(err.data), { confirmLabel: 'Save Anyway' });
   }
 
+  // saveConfigWithConfirmations sends a config save, and when the server asks for a confirmation
+  // (an unsafe change, or a change of security, approvals, wallet or the API key) shows the
+  // warnings and sends it again with that confirmation. send(flags) returns the request promise.
+  function saveConfigWithConfirmations(send) {
+    var flags = { confirm_unsafe: false, confirm_authority: false };
+    var attempt = function() {
+      return send(flags).catch(function(err) {
+        var code = err && err.data && err.data.code;
+        if (code === 'unsafe_confirmation_required' && !flags.confirm_unsafe) {
+          return requestUnsafeConfigConfirmation(err).then(function(ok) {
+            if (!ok) throw err;
+            flags.confirm_unsafe = true;
+            return attempt();
+          });
+        }
+        if (code === 'authority_confirmation_required' && !flags.confirm_authority) {
+          var warnings = (err.data.warnings || []).join('\n\n');
+          return requestDashboardConfirmation(warnings + '\n\nThis changes what may act without you. Save it?', { confirmLabel: 'Save' }).then(function(ok) {
+            if (!ok) throw err;
+            flags.confirm_authority = true;
+            return attempt();
+          });
+        }
+        throw err;
+      });
+    };
+    return attempt();
+  }
+
   // Three-way prompt shown when a model download is requested while one is already
   // underway. Resolves 'replace' | 'queue' | 'cancel'. Mirrors requestDashboardConfirmation's
   // overlay so it feels native, but offers three actions instead of a binary confirm.
@@ -6502,14 +6531,8 @@
       var isApply = !!e.target.closest('#settings-apply');
       if (App._settingsMode === 'raw') {
         var rawBody = App._settingsRawText || '';
-        var saveRaw = function(confirmUnsafe) {
-          return App._wsControlRequest('config.raw.update', { raw: rawBody }, 30000, { confirm_unsafe: !!confirmUnsafe });
-        };
-        saveRaw(false).catch(function(err) {
-          return requestUnsafeConfigConfirmation(err).then(function(confirmed) {
-            if (confirmed) return saveRaw(true);
-            throw err;
-          });
+        saveConfigWithConfirmations(function(flags) {
+          return App._wsControlRequest('config.raw.update', { raw: rawBody }, 30000, flags);
         }).then(function() {
           App._settingsDraft = null;
           App._settingsDirty = false;
@@ -6522,14 +6545,8 @@
       var draft = App._getSettingsDraft();
       var patch = App._buildMutableConfigPatch(draft);
       var statusEl = document.getElementById('settings-status');
-      var savePatch = function(confirmUnsafe) {
-        return App._wsControlRequest('config.patch', patch, 30000, { confirm_unsafe: !!confirmUnsafe });
-      };
-      savePatch(false).catch(function(err) {
-        return requestUnsafeConfigConfirmation(err).then(function(confirmed) {
-          if (confirmed) return savePatch(true);
-          throw err;
-        });
+      saveConfigWithConfirmations(function(flags) {
+        return App._wsControlRequest('config.patch', patch, 30000, flags);
       }).then(function() {
         var merged = JSON.parse(JSON.stringify(_cachedConfig || {}));
         Object.keys(patch || {}).forEach(function(k) { merged[k] = patch[k]; });
