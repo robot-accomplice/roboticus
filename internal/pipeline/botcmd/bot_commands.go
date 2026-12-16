@@ -38,6 +38,9 @@ type BotCommandHandler struct {
 	// construction, which the daemon performs during boot (daemon_init), so it
 	// tracks process start within startup latency.
 	startTime time.Time
+	// toolNames lists the tools the agent can use, for /tools. nil when the pipeline has no tool
+	// inventory; /tools then says so.
+	toolNames func() []string
 }
 
 // NewBotCommandHandler creates a handler with built-in commands registered.
@@ -55,8 +58,8 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 	h.Register("models", h.cmdModels)   // Rust parity
 	h.Register("breaker", h.cmdBreaker) // Rust parity
 	h.Register("retry", h.cmdRetry)     // Rust parity
-	h.Register("tools", cmdTools)
-	h.Register("skills", cmdSkills)
+	h.Register("tools", h.cmdTools)
+	h.Register("skills", h.cmdSkills)
 	h.Register("memory", h.cmdMemory)
 	h.Register("whoami", cmdWhoami)
 	h.Register("clear", h.cmdClear)
@@ -67,6 +70,11 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 // SetEmbeddings gives /status the embedder, so that it can report the active tier.
 func (h *BotCommandHandler) SetEmbeddings(c *llm.EmbeddingClient) {
 	h.embeddings = c
+}
+
+// SetToolNames gives /tools the tool inventory.
+func (h *BotCommandHandler) SetToolNames(f func() []string) {
+	h.toolNames = f
 }
 
 func (h *BotCommandHandler) Register(name string, fn CommandFunc) {
@@ -145,7 +153,7 @@ func (h *BotCommandHandler) cmdHelp(_ context.Context, _ string, s *session.Sess
 			"Commands:\n"+
 			"  /help     : this message\n"+
 			"  /status   : operational status\n"+
-			"  /model    : show/set model override\n"+
+			"  /model    : show the current model\n"+
 			"  /models   : list available models\n"+
 			"  /breaker  : circuit breaker status\n"+
 			"  /retry    : replay last response\n"+
@@ -426,18 +434,11 @@ func (h *BotCommandHandler) cmdModel(_ context.Context, args string, s *session.
 		return denial, nil
 	}
 
-	lower := strings.ToLower(args)
-	if lower == "reset" || lower == "clear" {
-		return &Reply{
-			SessionID: s.ID,
-			Content:   "Model override cleared. Routing will use default selection.",
-		}, nil
-	}
-
-	// Set model override.
+	// No session model override exists, so a reply that said one was set or cleared was false.
 	return &Reply{
 		SessionID: s.ID,
-		Content:   fmt.Sprintf("Model override set to: %s\nNote: override applies to this session's next inference.", args),
+		Content: "The model cannot be changed from chat. Change models.primary in Settings, or run " +
+			"`kopos config set models.primary <provider/model>`.",
 	}, nil
 }
 

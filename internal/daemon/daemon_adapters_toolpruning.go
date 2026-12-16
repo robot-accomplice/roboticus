@@ -396,3 +396,15 @@ func isIntrospectionQuery(query string) bool {
 	}
 	return false
 }
+
+// ToolNames lists the tools the agent can use (pipeline.ToolInventory): the persona's frozen
+// surface when one is configured, else every registered tool.
+func (p *prunerAdapter) ToolNames() []string {
+	if len(p.personaToolNames) > 0 {
+		return append([]string(nil), p.personaToolNames...)
+	}
+	if p.tools == nil {
+		return nil
+	}
+	return p.tools.Names()
+}
