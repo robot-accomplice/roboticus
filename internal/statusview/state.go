@@ -140,8 +140,10 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 // no live probe is available, so the configured tier is reported instead.
 func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time, tier llm.EmbeddingTier) map[string]any {
 	providers := []llm.ProviderStatus{}
+	chatRouteConfigured := false
 	if llmSvc != nil {
 		providers = llmSvc.Status()
+		chatRouteConfigured = llmSvc.ChatRouteConfigured()
 	}
 	if tier.Mode == "" {
 		tier = llm.ResolveEmbeddingTier(cfg)
@@ -175,7 +177,9 @@ func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time,
 		"cache_entries":          0,
 		"cache_hit_rate_pct":     0.0,
 		"providers":              providers,
-		"embedding":              tier,
+		// True when a configured chat route can authenticate; see llm.Service.ChatRouteConfigured.
+		"chat_route_configured": chatRouteConfigured,
+		"embedding":             tier,
 		// Which embedder backend the config selects (bundled sidecar vs a
 		// config-resolved provider) — so status shows whether the bundled
 		// embedder is the active engine, distinct from the live tier/mode.

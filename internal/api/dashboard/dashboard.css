@@ -710,6 +710,10 @@
     .settings-toggle-wrap { display: flex; align-items: center; gap: 0.5rem; }
     .settings-toggle-label { font-size: 0.75rem; color: var(--muted); }
     .settings-nested { margin-left: 0.75rem; padding-left: 0.75rem; border-left: 2px solid var(--border-ghost); }
+    .settings-advanced { margin-top: 0.75rem; border-top: 1px solid var(--border-ghost); padding-top: 0.5rem; }
+    .settings-advanced > summary { cursor: pointer; color: var(--muted); font-family: var(--font-headline); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.25rem 0; }
+    .settings-advanced[open] > summary { margin-bottom: 0.5rem; }
+    .tabs-group-label { align-self: center; margin: 0 0.25rem 0 0.75rem; padding-left: 0.75rem; border-left: 1px solid var(--border-ghost); font-family: var(--font-headline); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
     .channel-subsection { margin-top: 0.75rem; padding: 0.875rem 1rem; background: var(--bg); border: 1px solid var(--border-ghost); border-radius: 4px; }
     .channel-subsection + .channel-subsection { margin-top: 0.5rem; }
     .channel-subsection-title { font-size: 0.8125rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); margin-bottom: 0.75rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-ghost); display: flex; align-items: center; gap: 0.5rem; }
@@ -860,6 +864,12 @@
     /* E1: command palette (Cmd/Ctrl-K) */
     .cmdk-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 1000; }
     .cmdk-panel { width: 92%; max-width: 600px; max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); display: flex; flex-direction: column; overflow: hidden; }
+    /* Raw error text under a plain summary: closed by default, selectable when open. */
+    .err-details { margin-top: 0.25rem; color: var(--muted); font-size: 0.72rem; }
+    .err-details summary { cursor: pointer; }
+    .err-details code { display: block; margin-top: 0.25rem; font-family: var(--font-mono); word-break: break-word; white-space: pre-wrap; }
+    /* The record a palette hit opened: marked until the next repaint replaces it. */
+    .cmdk-hit { outline: 2px solid var(--accent); outline-offset: 2px; }
     .cmdk-input { padding: 15px 18px; font-size: 0.95rem; background: transparent; border: none; border-bottom: 1px solid var(--border-ghost); color: var(--text); outline: none; font-family: var(--font); }
     .cmdk-results { overflow-y: auto; padding: 6px; flex: 1; }
     .cmdk-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px; cursor: pointer; }

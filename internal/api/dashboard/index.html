@@ -123,6 +123,40 @@
   var titles = { overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', models: 'Models', settings: 'Settings', workspace: 'Workspace' };
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  // Plain-language error summaries. Raw runtime errors ("dial tcp [::1]:11434: connect:
+  // connection refused") mean little to most users, so each display site shows a summary
+  // and keeps the raw text under "Technical details". The patterns match the text Go's
+  // net, net/http and crypto/x509 packages put in an error, and Kopos's own router text.
+  // Order matters: the first match wins. Unknown text is shown as it is, with no summary.
+  var PLAIN_ERRORS = [
+    [/no providers available/i, 'No AI model is available. Set up a model or provider, then try again.'],
+    [/no such host|server misbehaving/i, 'The service address could not be found. Check the address and the network connection.'],
+    [/connection refused|dial tcp|dial udp/i, 'Kopos could not connect to the service. It may not be running, or the network may block it.'],
+    [/connection reset|broken pipe|unexpected EOF/i, 'The connection to the service closed before the answer was complete.'],
+    [/deadline exceeded|timed out|i\/o timeout|Client\.Timeout/i, 'The service took too long to answer, so the request stopped.'],
+    [/x509:/i, 'The secure connection failed because the service certificate was not accepted.'],
+    [/tls: /i, 'The secure connection to the service failed.'],
+    [/(status|code|HTTP)\D{0,8}401\b|\b401 Unauthorized|invalid[_ ]api[_ ]key|incorrect api key/i, 'The service did not accept the credentials. Check the API key or the sign-in.'],
+    [/(status|code|HTTP)\D{0,8}403\b|\b403 Forbidden/i, 'The service refused the request. The account may not have access to it.'],
+    [/(status|code|HTTP)\D{0,8}429\b|\b429 Too Many Requests|rate.?limit/i, 'The service received too many requests and asked Kopos to slow down.'],
+    [/(status|code|HTTP)\D{0,8}5\d\d\b|\b50[0-4] (Internal|Not Implemented|Bad Gateway|Service Unavailable|Gateway Timeout)/i, 'The service had an internal problem. Try again later.'],
+    [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.']
+  ];
+  function plainError(raw) {
+    var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    for (var i = 0; i < PLAIN_ERRORS.length; i++) {
+      if (PLAIN_ERRORS[i][0].test(text)) return { summary: PLAIN_ERRORS[i][1], detail: text };
+    }
+    return { summary: text, detail: '' };
+  }
+  // errorDetailsHtml renders the summary, then the raw text in a closed expander. The
+  // caller styles the outer element; prefix is plain text put before the summary.
+  function errorDetailsHtml(raw, prefix) {
+    var pe = plainError(raw);
+    var html = esc((prefix || '') + pe.summary);
+    if (pe.detail) html += '<details class="err-details"><summary>Technical details</summary><code>' + esc(pe.detail) + '</code></details>';
+    return html;
+  }
   // Elapsed-time helpers for the local-model download bar. fmtDlElapsed renders M:SS from
   // a unix start time; tickChatDlElapsed runs on a 1s interval so the counter advances even
   // between throttled progress pushes (and while the bar sits at 0% on the first chunk).
@@ -131,6 +165,21 @@
   function restoreFocus(target) {
     var el = typeof target === 'string' ? document.querySelector(target) : target;
     if (el && el.isConnected && typeof el.focus === 'function') el.focus();
+  }
+  // focusCmdkTarget brings the record a command-palette hit named into view and gives it
+  // focus, so a Model, Agent or Skill hit lands on that record and not only on its page.
+  // The page can first draw a loading card, so the target waits for the repaint that has
+  // the record. It is used once: a later repaint must not scroll the user back.
+  function focusCmdkTarget(content, page) {
+    var want = App._cmdkTarget;
+    if (!want || !content || want.page !== page) return;
+    var el = Array.prototype.find.call(content.querySelectorAll('[data-cmdk-target]'), function(n) { return n.getAttribute('data-cmdk-target') === want.key; });
+    if (!el) return;
+    App._cmdkTarget = null;
+    el.setAttribute('tabindex', '-1');
+    el.classList.add('cmdk-hit');
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
   }
   function fmtDlElapsed(startedAt) {
     var secs = Math.max(0, Math.floor(Date.now() / 1000 - startedAt));
@@ -1977,6 +2026,27 @@
       row.style.display = 'none';
     });
   }
+  // Overview first-run checklist. Each step's done state comes from live server state, so the
+  // list is true whatever the operator did elsewhere (CLI, config file, another tab). Returns
+  // null until agent status and sessions have both arrived: an unknown state is not "not done".
+  // Step 2 counts attempted turns (turn_count includes failed turns); step 1 says whether a
+  // model can answer.
+  function overviewSetupSteps(agentStatus, sessionsSnap, channelsSnap) {
+    if (!agentStatus || !sessionsSnap) return null;
+    var chatted = (sessionsSnap.sessions || []).some(function(s) { return (s.turn_count || 0) > 0; });
+    var channelReady = ((channelsSnap && channelsSnap.channels) || []).some(function(c) { return c.status === 'configured'; });
+    return [
+      { text: 'Pick an AI model', done: agentStatus.chat_route_configured === true, nav: 'models', navLabel: 'Open Models' },
+      { text: 'Say hello in a chat session', done: chatted, nav: 'sessions', navLabel: 'Open Sessions' },
+      { text: 'Connect Telegram, Slack, Discord or WhatsApp', done: channelReady, optional: true, nav: 'integrations', navLabel: 'Open Integrations' }
+    ];
+  }
+  // Label cell for a config field on any page (Settings, Wallet, Integrations): the plain
+  // name, then the (?) help trigger and badges. The raw config key is in the tooltip, for the
+  // operator who edits kopos.toml or reads logs; it is not printed under every label.
+  function settingsLabelCell(label, configPath, tooltipHtml, badges) {
+    return '<div class="settings-label" title="' + esc('Config key: ' + configPath) + '">' + esc(label) + (tooltipHtml || '') + (badges || '') + '</div>';
+  }
   var HINTS_ENABLED_KEY = 'ic_hints_enabled';
   var HINTS_PROMPTED_KEY = 'ic_hints_prompted';
   var HINTS_DISMISSED_KEY = 'ic_hints_dismissed';
@@ -2107,13 +2177,24 @@
       focus = { id: el.id, value: el.isContentEditable ? null : el.value };
       try { focus.start = el.selectionStart; focus.end = el.selectionEnd; } catch (_) {}
     }
-    return { top: content.scrollTop, open: open, scrolls: scrolls, focus: focus };
+    // A record a palette hit marked stays marked (and focused, if it was) across the repaint.
+    var hitEl = content.querySelector('.cmdk-hit');
+    var hit = hitEl ? { key: hitEl.getAttribute('data-cmdk-target'), focused: document.activeElement === hitEl } : null;
+    return { top: content.scrollTop, open: open, scrolls: scrolls, focus: focus, hit: hit };
   }
   function restoreViewState(content, state) {
     var seen = {};
     content.querySelectorAll('details').forEach(function(d) { if (state.open[detailsKey(d, seen)]) d.open = true; });
     state.scrolls.forEach(function(pair) { var el = document.getElementById(pair[0]); if (el) el.scrollTop = pair[1]; });
     content.scrollTop = state.top;
+    if (state.hit) {
+      var hitEl = Array.prototype.find.call(content.querySelectorAll('[data-cmdk-target]'), function(n) { return n.getAttribute('data-cmdk-target') === state.hit.key; });
+      if (hitEl) {
+        hitEl.setAttribute('tabindex', '-1');
+        hitEl.classList.add('cmdk-hit');
+        if (state.hit.focused) hitEl.focus({ preventScroll: true });
+      }
+    }
     var f = state.focus;
     var el = f && document.getElementById(f.id);
     if (!el) return;
@@ -2959,7 +3040,7 @@
       var toggleHtml = builtIn
         ? statusBadgeHTML('success', 'always on')
         : '<label class="' + toggleClass + '"><input type="checkbox" data-skill-toggle="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '"' + (s.enabled ? ' checked' : '') + '><span class="toggle-track"></span></label>';
-      return '<div class="card skill-card" data-skill-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '">'
+      return '<div class="card skill-card" data-skill-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '" data-cmdk-target="' + esc('skill:' + (s.name || s.id || '')) + '">'
         + '<div class="skill-header"><div class="skill-info"><div class="card-title" style="color:' + kindColor + '">' + esc(kindLabel) + '</div><div class="card-value">' + esc(s.name || '') + '</div></div>' + toggleHtml + '</div>'
         + '<div class="skill-description-wrap"><div class="skill-description">' + esc(s.description || '') + '</div></div>'
         + '<div class="skill-footer">'
@@ -3074,11 +3155,11 @@
         if (attention.length > 0) {
           var items = attention.map(function(item) {
             // Tolerate legacy plain-string items, but each item should carry one
-            // affordance: deep-link (nav), exact command (cmd), or a plain note.
+            // affordance: an in-app action, a deep-link (nav), or a plain note.
             if (typeof item === 'string') item = { text: item };
             var action = '';
-            if (item.nav) action = ' <button class="btn secondary" data-page-nav="' + esc(item.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(item.navLabel || 'Open') + '</button>';
-            else if (item.cmd) action = ' <code style="font-family:var(--font-mono);font-size:0.75rem;background:var(--surface-2);padding:0.1rem 0.35rem;border-radius:3px">' + esc(item.cmd) + '</code>';
+            if (item.embedProvision) action = ' <button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">Download &amp; enable</button>';
+            else if (item.nav) action = ' <button class="btn secondary" data-page-nav="' + esc(item.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(item.navLabel || 'Open') + '</button>';
             else if (item.note) action = ' <span style="color:var(--muted)">' + esc(item.note) + '</span>';
             return '<li style="margin-bottom:0.25rem">' + esc(item.text) + action + '</li>';
           }).join('');
@@ -3096,12 +3177,22 @@
         maybePromptHintPreference();
       }
       var ovOnboarding = document.getElementById('ov-onboarding');
-      if (ovOnboarding && hintsEnabled() && !window.localStorage.getItem('ic_dash_onboarding_dismissed')) {
+      var setupSteps = overviewSetupSteps(self._agentStatus, self._sessionsSnapshot, self._channelsSnapshot);
+      var setupOpen = setupSteps && setupSteps.some(function(s) { return !s.optional && !s.done; });
+      if (ovOnboarding && setupOpen && !window.localStorage.getItem('ic_dash_onboarding_dismissed')) {
+        var stepItems = setupSteps.map(function(s, i) {
+          var mark = s.done
+            ? '<span style="color:var(--success)" aria-label="Done">✓</span>'
+            : '<span style="color:var(--muted)" aria-label="Not done">' + (i + 1) + '.</span>';
+          var action = s.done ? '' : ' <button class="btn secondary" data-page-nav="' + esc(s.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(s.navLabel) + '</button>';
+          return '<li style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.35rem">' + mark
+            + '<span' + (s.done ? ' style="color:var(--muted)"' : '') + '>' + esc(s.text) + (s.optional ? ' <span style="color:var(--muted)">(optional)</span>' : '') + '</span>' + action + '</li>';
+        }).join('');
         setHtml(
           ovOnboarding,
           '<div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start">'
-            + '<div><strong>Quick Start</strong><div style="margin-top:0.35rem;color:var(--muted);font-size:0.85rem">1) Open <em>Sessions</em> and start a conversation. 2) Use <em>Context</em> to inspect token and reasoning traces. 3) Use <em>Observability &rarr; Performance</em> to tune latency/cost.</div></div>'
-            + '<button class="btn secondary" id="dismiss-onboarding" title="Dismiss hint" aria-label="Dismiss hint">✕</button>'
+            + '<div><strong>Get started</strong><ul style="list-style:none;margin:0.5rem 0 0;padding:0;font-size:0.875rem">' + stepItems + '</ul></div>'
+            + '<button class="btn secondary" id="dismiss-onboarding" title="Hide the setup checklist" aria-label="Hide the setup checklist">✕</button>'
             + '</div>'
         );
         ovOnboarding.style.display = '';
@@ -3134,7 +3225,7 @@
             var st = channelStatus(ch);
             var stats = '';
             if (ch.messages_received != null) stats += '<div style="font-size:0.75rem;color:var(--muted);font-family:var(--font-mono)">In: ' + (ch.messages_received || 0) + ' / Out: ' + (ch.messages_sent || 0) + '</div>';
-            var errLine = ch.last_error ? '<div style="font-size:0.75rem;color:var(--error);word-break:break-all">' + esc(String(ch.last_error).substring(0, 80)) + '</div>' : '';
+            var errLine = ch.last_error ? '<div style="font-size:0.75rem;color:var(--error)">' + errorDetailsHtml(ch.last_error) + '</div>' : '';
             intHtml += '<div style="padding:0.65rem;border:1px solid var(--border);border-radius:6px">'
               + '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.4rem;margin-bottom:0.3rem">'
               + '<span style="font-weight:600;font-size:0.8rem">' + esc(ch.name || 'unknown') + '</span>'
@@ -3226,10 +3317,17 @@
         self.navigate(page, { background: true });
       }, REFRESH_COALESCE_MS);
     },
+    // Repaint the current page after an edit on it. A background repaint keeps scroll, focus
+    // and open <details> (Advanced expanders), so an edit does not close the drawer it is in.
+    rerender: function() {
+      return this.navigate(this.page, { background: true });
+    },
     navigate: function(page, opts) {
       var self = this;
       var background = !!(opts && opts.background);
       if (!background) this._pendingRefresh = null;
+      // A palette target belongs to the page it named; going anywhere else drops it.
+      if (!background && this._cmdkTarget && this._cmdkTarget.page !== page) this._cmdkTarget = null;
       // Prompt Performance retired (C3): its content folded into Observability
       // (advisories + telemetry → Performance) and Models (grades → Comparison,
       // weights → Routing). Redirect legacy routes so saved #efficiency /
@@ -3286,11 +3384,12 @@
             var helper = showHelper ? renderHintBanner(helperDef.id, helperDef.text) : '';
             setHtml(content, helper + html);
             if (keep) restoreViewState(content, keep);
+            focusCmdkTarget(content, page);
           }
           if (page === 'settings') setTimeout(syncSettingsHighlight, 0);
           if (workspaceCanvasActive) setTimeout(function() { startWorkspaceEngine(_cachedWorkspace || { agents: [], workstations: [] }); startWorkspaceRefresh(self); }, 0);
         }).catch(function(e) {
-          if (content) setHtml(content, '<div class="card"><p style="color:var(--error)">' + esc(e.message || 'Failed to load') + '</p></div>');
+          if (content) setHtml(content, '<div class="card"><div style="color:var(--error)">' + errorDetailsHtml(e.message || 'Failed to load') + '</div></div>');
         });
       }
     },
@@ -3302,7 +3401,7 @@
       this.renderSkills().then(function(html) {
         setHtml(content, html);
       }).catch(function(e) {
-        setHtml(content, '<div class="card"><p style="color:var(--error)">' + esc(e.message || 'Failed to load skills') + '</p></div>');
+        setHtml(content, '<div class="card"><div style="color:var(--error)">' + errorDetailsHtml(e.message || 'Failed to load skills') + '</div></div>');
       });
     },
 
@@ -3502,7 +3601,7 @@
         if (cronErrors > 0) attention.push({ text: 'Cron has ' + cronErrors + ' consecutive error(s)', nav: 'scheduler', navLabel: 'Open Scheduler' });
         if (breakerClass !== 'success') attention.push({ text: 'Circuit breaker is ' + (breaker.note || 'not closed'), nav: 'metrics', navLabel: 'View Observability' });
         if (healthClass === 'error' || healthClass === 'warning') attention.push({ text: 'System health reports "' + (health.status || 'unknown') + '"', nav: 'metrics', navLabel: 'View Observability' });
-        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', cmd: 'kopos models provision-embedder' });
+        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', embedProvision: true });
 
         return {
           cost: cardCost,
@@ -3524,6 +3623,7 @@
     },
 
     _activeSession: null,
+    _cmdkTarget: null, // { page, key }: the record a command-palette hit names; see focusCmdkTarget
     _sessionsTab: 'list',
     _sessionMessages: [],
     _sessionDraftKey: function(sessionID) {
@@ -3751,11 +3851,12 @@
       var tab = this._memoryTab;
       var sessionId = this._memorySessionId || '';
       var cat = this._memoryCategory || '';
+      // Plain tab names; the memory tier each one shows is in its tooltip.
       var tabButtons = '<div class="tabs">'
-        + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working">Working</button>'
-        + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic">Episodic</button>'
-        + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic">Semantic</button>'
-        + '<button class="' + (tab === 'clusters' ? 'active' : '') + '" data-tab="clusters">Clusters</button>'
+        + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working" title="Working memory: context for the current session">Short-term</button>'
+        + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic" title="Episodic memory: what happened in past sessions">History</button>'
+        + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic" title="Semantic memory: facts and knowledge, by category">Facts</button>'
+        + '<button class="' + (tab === 'clusters' ? 'active' : '') + '" data-tab="clusters" title="Knowledge-graph clusters">Topic clusters</button>'
         + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
         + '</div>';
       // Knowledge-graph clusters come from a one-shot control (not the memory topic snapshot).
@@ -3837,14 +3938,15 @@
               + '<span style="font-family:var(--font-headline);font-size:1.25rem;font-weight:700;line-height:1;color:' + valColor + '">' + value + '</span>'
               + '</div>';
           };
-          healthStripHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:0.75rem 0.95rem;margin-bottom:0.85rem;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:var(--radius)">'
-            + '<span style="font-family:var(--font-headline);font-size:0.5625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:var(--muted);white-space:nowrap">Retrieval Health</span>'
+          // Recall statistics are diagnostics: a closed Advanced expander (P3 disclosure).
+          healthStripHtml = '<details class="settings-advanced" style="margin-top:0;margin-bottom:0.85rem"><summary title="Retrieval health: hit rate, similarity, budget use, tier breakdown">Recall diagnostics</summary>'
+            + '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:0.75rem 0.95rem;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:var(--radius)">'
             + '<div style="display:flex;flex-wrap:wrap;gap:1.75rem;align-items:flex-end">'
             + memKpi(hitRatePct, 'Hit Rate', 'var(--accent)')
             + memKpi(avgSim, 'Avg Similarity', 'var(--tertiary)')
             + memKpi(budgetPct, 'Budget Util', 'var(--accent)')
             + (tierItems ? '<div style="display:flex;flex-direction:column;gap:0.2rem"><span style="font-family:var(--font-headline);font-size:0.6rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.12em">Tier Breakdown</span><div style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center">' + tierItems + '</div></div>' : '')
-            + '</div></div>';
+            + '</div></div></details>';
         }
 
         var filterHtml = '';
@@ -4677,7 +4779,7 @@
       return s;
     },
     _schedSummary: function(s) {
-      if (s.freq === 'interval') return 'Every ' + s.interval + ' ' + s.intervalUnit;
+      if (s.freq === 'interval') return s.interval === 1 ? 'Every ' + s.intervalUnit.replace(/s$/, '') : 'Every ' + s.interval + ' ' + s.intervalUnit;
       if (s.freq === 'hourly') return 'Every hour at :' + s.minute;
       var dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']; var time = s.hour + ':' + s.minute;
       if (s.freq === 'weekly') return 'Weekly on ' + s.days.map(function(i) { return dayNames[i]; }).join(', ') + ' at ' + time;
@@ -5023,7 +5125,7 @@
           return '<div class="tasks-wrap"><div class="skeleton" style="height:48px;margin-bottom:1rem"></div><div class="skeleton" style="height:320px"></div></div>';
         }
         if (snap && snap.error) {
-          return '<div class="tasks-wrap"><div class="empty-state" style="color:var(--error);border-color:var(--error)">Could not load tasks: ' + esc(String(snap.error)) + '</div></div>';
+          return '<div class="tasks-wrap"><div class="empty-state" style="color:var(--error);border-color:var(--error)">' + errorDetailsHtml(snap.error, 'Could not load tasks: ') + '</div></div>';
         }
         var all = self._tasksFlatten(snap);
         var shown = self._tasksApplyFilters(all);
@@ -5428,7 +5530,7 @@
             html += badge;
             html += '<span style="font-size:0.8rem;color:var(--muted)">Received: ' + (ch.messages_received || 0) + ' · Sent: ' + (ch.messages_sent || 0) + (ch.error_count ? ' · Errors: ' + ch.error_count : '') + '</span>';
             html += '<span style="margin-left:auto;display:inline-flex;align-items:center;gap:0.4rem">' + channelTestControlHTML(ch.name, pendingTests[ch.name]) + '</span>';
-            if (ch.last_error) html += '<span style="color:var(--error);font-size:0.78rem;flex-basis:100%;word-break:break-all">' + esc(ch.last_error) + '</span>';
+            if (ch.last_error) html += '<div style="color:var(--error);font-size:0.78rem;flex-basis:100%">' + errorDetailsHtml(ch.last_error) + '</div>';
             html += '</div>';
           });
           html += '</div>';
@@ -6454,7 +6556,7 @@
       self._settingsRawText = null;
       self._mcpCloseMod();
       toast(isEdit ? 'Server updated (save to apply)' : 'Server added (save to apply)');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
     },
     _mcpStartOAuth: function(name) {
       // Non-CLI MCP OAuth via the websocket control seam: the daemon discovers + registers
@@ -6481,7 +6583,7 @@
         self._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
         self._settingsRawText = null;
         toast('Server removed (save to apply)');
-        App.navigate(App.page); // re-render the page this editor is on
+        App.rerender();
       });
     },
     _mcpToggleServer: function(idx) {
@@ -6492,7 +6594,7 @@
       self._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
       self._settingsRawText = null;
       toast('Server ' + (draft.mcp.servers[idx].enabled ? 'enabled' : 'disabled') + ' (save to apply)');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
     },
     _mcpTestServer: function(name) {
       var btn = document.querySelector('[data-mcp-test="' + name + '"]');
@@ -6575,9 +6677,8 @@
         if (!k) return k;
         return k.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
       };
-      var fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
-        return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
-          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+      var fieldLabelCell = function(displayKey, configPath, tooltipHtml, badges) {
+        return settingsLabelCell(prettyLabel(displayKey), configPath, tooltipHtml, badges);
       };
       // String-returning twin of the renderSettings closure field renderer. Drives
       // the same data-settings-path inputs → shared draft. Treasury money leaves run
@@ -6591,7 +6692,7 @@
         if (sf && sf.critical) {
           immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
         }
-        var labelCell = fieldLabelCell(key, key, tooltipHtml, immutableHint);
+        var labelCell = fieldLabelCell(key, path, tooltipHtml, immutableHint);
         var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
         if (typeof val === 'boolean') {
           return '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
@@ -6731,13 +6832,14 @@
         var val = round2(rpd[id] || 0).toFixed(2);
         return '<div class="routing-slider-row"><label for="routing-slider-' + id + '"><span>' + label + '</span><span id="routing-slider-' + id + '-val">' + val + '</span></label><input id="routing-slider-' + id + '" data-routing-slider="' + id + '" type="range" min="0" max="1" step="0.01" value="' + val + '"></div>';
       }
-      var metaCard = '<div class="card" style="margin-top:1.25rem;padding-bottom:0.75rem"><div class="card-title">Metascore weights · 6-axis profile</div>'
-        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">Adjust the six metascore dimensions to control model routing. Migrated from Prompt Performance → Tuning. Saving scales the weights so they sum to 1.0.</div>'
+      // The weights are tuning, not setup: they sit in a closed Advanced drawer (P3 disclosure).
+      var metaCard = '<details class="settings-advanced card" style="margin-top:1.25rem;padding-bottom:0.75rem"><summary title="Metascore weights (6-axis routing profile)">Custom routing weights (Advanced)</summary>'
+        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">When Kopos chooses among models, it scores each one on six factors. Each slider sets how much one factor counts. Saving scales the weights so they add up to 1.0.</div>'
         + '<div class="routing-profile-grid"><div id="routing-profile-spider-host">' + renderRoutingSpiderSvg(rpd) + '</div><div>'
         + rpSlider('efficacy', 'Efficacy') + rpSlider('cost', 'Cost') + rpSlider('availability', 'Availability') + rpSlider('locality', 'Locality') + rpSlider('confidence', 'Confidence') + rpSlider('speed', 'Speed')
         + '<div style="font-size:0.72rem;color:var(--muted);margin-top:0.35rem">Sum: <span id="routing-slider-total">' + routingProfileTotal(rpd).toFixed(2) + '</span> (saving scales it to 1.00)</div>'
         + '<div class="routing-profile-actions"><button class="btn" id="routing-profile-apply" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Apply profile</button><button class="btn secondary" id="routing-profile-reset" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Reset</button></div>'
-        + '</div></div></div>';
+        + '</div></div></details>';
       var knownOpts = (self._cachedModels || []).map(function(p) { return '<option value="' + esc(p.name || '') + '">'; }).join('');
       var addRow = '<div class="model-order-add" style="margin-top:0.6rem"><input id="models-route-add" class="settings-input" list="models-route-known" type="text" placeholder="Add model (provider/name)" style="font-family:var(--font-mono)"><datalist id="models-route-known">' + knownOpts + '</datalist><button class="btn secondary" id="models-route-add-btn">Add model</button></div>';
       var info = '<div style="font-size:0.74rem;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Reorder with the arrows, make a model primary, or add/remove models; the local floor always answers, even offline. Order changes apply on restart.</div>';
@@ -6883,16 +6985,16 @@
         + '<span aria-hidden="true">⚠</span> Using basic keyword matching for memory. Provision a local embedding model to enable full semantic recall (catches paraphrases, not just exact words).</div>';
       return '<div style="margin-bottom:1.25rem;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:1rem 1.25rem 1.1rem">'
         + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">'
-        + '<div class="settings-section-title" style="margin-bottom:0.35rem">Behavioral Correction — Embedding</div>' + badge + '</div>'
+        + '<div class="settings-section-title" style="margin-bottom:0.35rem" title="Embedding model for memory recall and behavioral correction">Memory search quality</div>' + badge + '</div>'
         + '<div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div>'
         + warn
-        + '<div class="settings-row"><div class="settings-label">Embedding provider ' + criticalBadge + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_provider</div></div>'
+        + '<div class="settings-row">' + settingsLabelCell('Embedding provider', 'memory.embedding_provider', '', ' ' + criticalBadge)
         + '<select class="settings-input" data-settings-path="memory.embedding_provider" style="min-width:200px">' + opts + '</select></div>'
-        + '<div class="settings-row"><div class="settings-label">Embedding model<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_model</div></div>'
+        + '<div class="settings-row">' + settingsLabelCell('Embedding model', 'memory.embedding_model', '', '')
         + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
         + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
-        + '<button class="btn secondary" id="embed-provision-btn" style="font-size:0.75rem">Provision &amp; activate local model</button>'
-        + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads the GGUF into the bundled sidecar runtime and hot-swaps the live embedder — no restart, no Ollama. Live tier also shows in Overview → System Health.</span></div>'
+        + '<button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem" title="Provision the GGUF embedder into the bundled sidecar and hot-swap the live embedder">Download &amp; enable local model</button>'
+        + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads a small model that finds memories by meaning, then switches to it at once, with no restart. Overview → System Health shows the live quality.</span></div>'
         + '</div>';
     },
     // ── Reusable editable provider config ─────────────────────────────────────
@@ -6928,8 +7030,7 @@
         if (sf && sf.critical) {
           immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
         }
-        var labelCell = '<div class="settings-label">' + esc(prettyLabel(key)) + (tooltipHtml || '') + immutableHint
-          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(key) + '</div></div>';
+        var labelCell = settingsLabelCell(prettyLabel(key), path, tooltipHtml, immutableHint);
         var placeholder = 'none';
         if (sf && sf['default'] != null && sf['default'] !== '') placeholder = String(sf['default']);
         var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
@@ -6986,10 +7087,16 @@
           + '<span style="margin-left:0.5rem">' + keyBadge + '</span>'
           + '<button class="btn secondary remove-provider-btn" data-provider="' + esc(pName) + '" style="margin-left:auto;font-size:0.7rem;padding:0.2rem 0.55rem;border-color:' + ERR_BORDER + ';color:var(--error)" title="Remove provider">✕ Remove</button>'
           + '</div>';
+        // The schema names the keys a card shows (essential_provider_keys); paths, headers,
+        // wire format and behavior flags go in the card's closed Advanced expander.
+        var essentialProviderKeys = ((self._configSnapshot && self._configSnapshot.schema) || {}).essential_provider_keys || [];
+        var provAdvanced = '';
         Object.keys(pData).forEach(function(pKey) {
           if (pKey.charAt(0) === '_') return;
           var pVal = pData[pKey]; var pPath = 'providers.' + pName + '.' + pKey;
-          html += fieldHtml(pKey, pVal, pPath, self._settingsTooltipSpan(pKey, pPath));
+          var row = fieldHtml(pKey, pVal, pPath, self._settingsTooltipSpan(pKey, pPath));
+          if (essentialProviderKeys.indexOf(pKey) >= 0) html += row;
+          else provAdvanced += row;
         });
         if (keyStatus === 'missing' && !keystoreLocked) {
           html += '<div class="key-manage-row" data-provider="' + esc(pName) + '">'
@@ -7002,6 +7109,7 @@
             + '<button class="key-manage-btn remove" data-action="remove-key">Remove</button>'
             + '<span class="key-manage-msg"></span></div>';
         }
+        if (provAdvanced) html += '<details class="settings-advanced" data-provider-advanced="' + esc(pName) + '"><summary>Advanced settings</summary>' + provAdvanced + '</details>';
         html += '</div>';
       });
       var providerSuggestions = {};
@@ -7038,9 +7146,8 @@
         if (!k) return k;
         return k.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
       };
-      var fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
-        return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
-          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+      var fieldLabelCell = function(displayKey, configPath, tooltipHtml, badges) {
+        return settingsLabelCell(prettyLabel(displayKey), configPath, tooltipHtml, badges);
       };
       // String-returning twin of the renderSettings closure field renderer (used for
       // the generic non-channel keys tail). Drives the same data-settings-path
@@ -7054,7 +7161,7 @@
         if (sf && sf.critical) {
           immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
         }
-        var labelCell = fieldLabelCell(key, key, tooltipHtml, immutableHint);
+        var labelCell = fieldLabelCell(key, path, tooltipHtml, immutableHint);
         var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
         if (typeof val === 'boolean') {
           return '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
@@ -7155,7 +7262,7 @@
       var startupChecks = startupKnown.map(function(ch) {
         return '<label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.2rem 0.5rem 0.2rem 0"><input type="checkbox" class="startup-ann-check" data-startup-channel="' + esc(ch) + '"' + (startupSet[ch] ? ' checked' : '') + '> <span style="font-size:0.75rem">' + esc(ch) + '</span></label>';
       }).join('');
-      html += '<div class="settings-row"><div class="settings-label">Startup Announcements<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.startup_announcements</div></div><div>'
+      html += '<div class="settings-row">' + settingsLabelCell('Startup Announcements', 'channels.startup_announcements', '', '') + '<div>'
         + '<div style="display:flex;flex-wrap:wrap">' + startupChecks + '</div>'
         + '<div style="font-size:0.7rem;color:var(--muted);margin-top:0.35rem">Select channels to announce on startup. Leave all unchecked to disable announcements.</div>'
         + '</div></div>';
@@ -7175,7 +7282,7 @@
       var trustedBadges = trustedList.map(function(v) {
         return chipHtml(v, 'class="trusted-sender-remove" data-trusted-sender="' + esc(v) + '"');
       }).join('');
-      html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">security.trusted_sender_ids</div></div><div>'
+      html += '<div class="settings-row">' + settingsLabelCell('Trusted Sender IDs', 'security.trusted_sender_ids', '', '') + '<div>'
         + '<div class="model-order-add" style="margin-bottom:0.35rem">'
         + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
         + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
@@ -7247,7 +7354,7 @@
             if (meta.listField && subKey === meta.listField) return;
             var subVal = chData[subKey]; var subPath = 'channels.' + ch + '.' + subKey;
             var type = typeof subVal === 'number' ? 'number' : 'text';
-            var chLabelCell = fieldLabelCell(subKey, subKey, self._settingsTooltipSpan(subKey, subPath), '');
+            var chLabelCell = fieldLabelCell(subKey, subPath, self._settingsTooltipSpan(subKey, subPath), '');
             if (typeof subVal === 'boolean') {
               html += '<div class="settings-row">' + chLabelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(subPath) + '"' + (subVal ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (subVal ? 'On' : 'Off') + '</span></div></div>';
             } else if (subVal !== null && typeof subVal !== 'object') {
@@ -7310,7 +7417,7 @@
             var healthCell = '<span style="display:flex;gap:8px;justify-content:flex-end;align-items:center">'
               + (resettable ? '<button class="model-order-btn" data-models-breaker-reset="' + esc(p.name || '') + '" title="Reset circuit breaker" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Reset</button>' : '')
               + '<span style="color:var(--muted);font-size:0.74rem">' + esc(health || '—') + '</span></span>';
-            return '<div style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
+            return '<div data-cmdk-target="' + esc('model:' + (p.name || '')) + '" style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
               + '<span style="font-family:var(--font-mono);font-size:0.78rem">' + esc(p.name || '') + '</span>'
               + '<span style="color:var(--muted)">' + (p.is_local ? 'local' : 'cloud') + '</span>'
               + '<span>' + brkBadge(p.state) + '</span>'
@@ -7676,19 +7783,20 @@
         // chat host and embedder were doing.
         var embBundled = engine === 'bundled-llama.cpp' || engine === 'bundled';
         var heroTitle, heroText;
+        // Plain words for the operator; the engine names are in the title tooltip.
         if (host.serving && embBundled) {
-          heroTitle = 'Runs on the bundled sidecar';
-          heroText = 'The chat host and embedder run inside the binary on llama.cpp. Kopos serves locally without Ollama; cloud routes are optional.';
+          heroTitle = 'On-device AI is on';
+          heroText = 'Chat and memory search can run on this computer, so Kopos can answer without an internet connection. Cloud models are optional.';
         } else if (host.serving) {
-          heroTitle = 'Chat runs on the bundled sidecar';
-          heroText = 'The chat host runs inside the binary on llama.cpp. The embedder uses ' + engine + '.';
+          heroTitle = 'On-device chat is on';
+          heroText = 'Chat can run on this computer. Memory search uses ' + engine + '.';
         } else {
-          heroTitle = host.enabled ? 'Bundled chat host is not serving' : 'Bundled chat host is off';
-          heroText = 'Kopos can serve chat inside the binary on llama.cpp, without Ollama. '
-            + (host.enabled ? 'The chat host is enabled, but it is not serving.' : 'Enable a model tier on this tab to turn it on.');
+          heroTitle = host.enabled ? 'On-device chat is not running' : 'On-device chat is off';
+          heroText = 'Kopos can run a chat model on this computer, with no other software to install. '
+            + (host.enabled ? 'It is turned on, but the model is not running.' : 'Pick a model below and click Enable to turn it on.');
         }
         var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'
-          + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">' + esc(heroTitle) + '</span>'
+          + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600" title="Bundled llama.cpp chat host and embedder (sidecar)">' + esc(heroTitle) + '</span>'
           + (host.serving && embBundled ? '<span class="badge success" style="font-size:0.6rem">no Ollama required</span>' : '') + '</div>'
           + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">' + esc(heroText) + '</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
 
@@ -7702,14 +7810,14 @@
           : (host.enabled
               ? '<span class="badge neutral" style="font-size:0.6rem;color:var(--warning)">' + esc((d.sidecar && d.sidecar.chat) || 'starting') + '</span>'
               : '<span class="badge neutral" style="font-size:0.6rem">off</span>');
-        var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Chat host</span>' + chatBadge + '</div>'
+        var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem" title="Bundled llama.cpp chat host">On-device chat</span>' + chatBadge + '</div>'
           + kv('model', host.current_id || (host.enabled ? (host.current_repo || 'custom') : 'not set'))
-          + (d.sidecar ? kv('supervisor', d.sidecar.chat || '—') : '')
+          + (d.sidecar ? kv('process', d.sidecar.chat || '—') : '')
           + (host.enabled ? '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn secondary" id="chat-host-disable" style="font-size:0.58rem;text-transform:uppercase;letter-spacing:0.05em">Disable</button></div>' : '')
           + '</div>';
-        var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Embedder</span><span class="badge ' + (engine === 'bundled-llama.cpp' || engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
+        var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem" title="Embedder">Memory search</span><span class="badge ' + (engine === 'bundled-llama.cpp' || engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
           + kv('engine', engine)
-          + (d.sidecar ? kv('supervisor', d.sidecar.embedder || '—') : '')
+          + (d.sidecar ? kv('process', d.sidecar.embedder || '—') : '')
           + '</div>';
         var recTier = null;
         tiers.forEach(function(t) { if (t.recommended) recTier = t; });
@@ -7751,7 +7859,7 @@
             + '<span style="text-align:right">' + status + '</span></div>';
         }).join('');
         var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; enabling one downloads it (with a progress bar) and activates it live \u2014 no restart needed. Embedding provider/model config lives in the section below.</div>';
+        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span><span title="Enable downloads the GGUF weights into the bundled runtime and activates them live.">Pick a model size for on-device chat. A bigger model gives better answers but needs more memory. Enable downloads the model, with a progress bar, and turns it on at once, with no restart. Memory search settings are below.</span></div>';
 
         // Embedding config now lives on Models too (operator IA). It reads/writes the
         // same shared draft as Settings did; the save-bar persists edits in place.
@@ -7775,7 +7883,7 @@
       } else if (cd && cd.status === 'failed') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px">'
           + '<div style="font-size:0.82rem;color:var(--error)"><span class="badge error" style="font-size:0.6rem;margin-right:8px">download failed</span>' + esc(cd.file || cd.repo || 'model') + '</div>'
-          + (cd.error ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:6px;word-break:break-word">' + esc(cd.error) + '</div>' : '')
+          + (cd.error ? '<div style="font-size:0.78rem;color:var(--muted);margin-top:6px">' + errorDetailsHtml(cd.error) + '</div>' : '')
           + '<div style="font-size:0.72rem;color:var(--muted);margin-top:6px">Click Install again on the Catalog tab to retry.</div></div>';
       }
       return Promise.resolve(header + tabNav + dlBanner + body);
@@ -8201,7 +8309,7 @@
       }
       var snap = self._rbacSnapshot;
       var errBanner = snap.error
-        ? '<div style="margin-bottom:1rem;padding:12px 16px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px;color:var(--error);font-size:0.82rem">Could not load identity: ' + esc(snap.error) + '</div>'
+        ? '<div style="margin-bottom:1rem;padding:12px 16px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px;color:var(--error);font-size:0.82rem">' + errorDetailsHtml(snap.error, 'Could not load identity: ') + '</div>'
         : '';
 
       // Grant options: base roles + preset names.
@@ -8425,7 +8533,7 @@
             ? statusBadgeHTML('success', 'enabled')
             : statusBadgeHTML('neutral', 'disabled');
           var roleBadge = '<span class="badge" style="background:var(--accent-dim);color:var(--accent);margin-left:0.25rem">' + esc(a.role) + '</span>';
-          c += '<div class="card" style="margin-bottom:0.75rem;opacity:' + (a.enabled ? '1' : '0.6') + '">';
+          c += '<div class="card" data-cmdk-target="' + esc('agent:' + (a.name || a.id || a.agent_id || '')) + '" style="margin-bottom:0.75rem;opacity:' + (a.enabled ? '1' : '0.6') + '">';
           c += '<div style="display:flex;align-items:center;justify-content:space-between">';
           c += '<div style="display:flex;align-items:center;gap:0.5rem">';
           c += robotAvatar(22);
@@ -8950,8 +9058,11 @@
         // Form/Access Control tabs showed two "Form" buttons.
         var tabs = '<div class="tabs" style="margin-bottom:1rem">'
           + '<button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button>'
-          + '<button class="' + (mode === 'raw' ? 'active' : '') + '" data-settings-mode="raw">TOML</button>'
-          + '<button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button>'
+          // The config file editor and the authority matrix are expert views: grouped apart
+          // under an "Advanced" marker so the form reads as the normal path.
+          + '<span class="tabs-group-label" aria-hidden="true">Advanced</span>'
+          + '<button class="' + (mode === 'raw' ? 'active' : '') + '" data-settings-mode="raw" title="Edit kopos.toml directly">Config file (TOML)</button>'
+          + '<button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access" title="Authority matrix: who may use which tools">Access Control</button>'
           + '</div>';
         // ── Signature sticky save bar (E4) ────────────────────────────────────
         // Appears only when dirty; reports the pending-change count and offers
@@ -9544,7 +9655,7 @@
           var htmlOut = '<div class="settings-section"><div class="settings-section-title">Runtime Media Devices</div>'
             + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.75rem">Device discovery is runtime-owned. Selecting a device here writes the same config fields as the form below; saving still goes through the central settings path.</div>';
           if (snapshot.error) {
-            htmlOut += '<div class="card" style="padding:0.7rem 0.85rem;margin-bottom:0.75rem;border-color:' + ERR_BORDER + ';color:var(--error)">Device inventory unavailable: ' + esc(snapshot.error) + '</div>';
+            htmlOut += '<div class="card" style="padding:0.7rem 0.85rem;margin-bottom:0.75rem;border-color:' + ERR_BORDER + ';color:var(--error)">' + errorDetailsHtml(snapshot.error, 'Device inventory unavailable: ') + '</div>';
           }
           // One on-design card per device group; a .dt table for discovered devices,
           // emptyState() when none. State / selected use statusBadgeHTML (no color-only,
@@ -9621,12 +9732,36 @@
 
         // Schema-driven field renderer — defined before sectionGroups loop so immutable sections can use it.
         var _schemaIdx = self._schemaIndex || {};
-        // Field label cell: human Title-Case primary + mono raw-key sublabel (§3).
-        // The raw key/path stays visible (mono, --outline) for the power user, and
-        // the (?) help trigger and restart/critical badges sit beside the label.
-        var _fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
-          return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
-            + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+        // Field label cell: the plain name, with the (?) help trigger and restart/critical
+        // badges beside it. The raw config key is in the label's tooltip, for the operator
+        // who edits kopos.toml or reads logs.
+        var _fieldLabelCell = function(displayKey, configPath, tooltipHtml, badges) {
+          return settingsLabelCell(prettyLabel(displayKey), configPath, tooltipHtml, badges);
+        };
+        // Per-section Advanced expander. While a section renders, _advSink collects the rows
+        // of fields the schema does not mark essential (or critical); the section loop puts
+        // them in a closed "Advanced settings" <details> at the end of the section. null means
+        // no split: every row goes to the page (the Themes/Update group is already collapsed).
+        var _advSink = null;
+        var _isEssentialPath = function(path) {
+          var sf = _schemaIdx[path];
+          return !!(sf && (sf.essential || sf.critical));
+        };
+        var _emitRow = function(path, row) {
+          if (_advSink !== null && !_isEssentialPath(path)) _advSink += row;
+          else html += row;
+        };
+        // A nested group (e.g. Filesystem) splits the same way: its heading goes with each part
+        // that has rows, so an advanced row never loses the group it belongs to.
+        var _emitNested = function(label, renderChildren) {
+          var outerHtml = html, outerAdv = _advSink;
+          html = ''; if (_advSink !== null) _advSink = '';
+          renderChildren();
+          var basicRows = html, advRows = _advSink;
+          html = outerHtml; _advSink = outerAdv;
+          var head = '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(label) + '</div>';
+          if (basicRows) html += head + basicRows + '</div>';
+          if (advRows) _advSink += head + advRows + '</div>';
         };
         var _renderSettingsField = function(key, val, path, tooltipHtml) {
           var displayKey = _fieldDisplayNames[path] || key;
@@ -9642,7 +9777,7 @@
           if (sf && sf.critical) {
             immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
           }
-          var labelCell = _fieldLabelCell(displayKey, key, tooltipHtml, immutableHint);
+          var labelCell = _fieldLabelCell(displayKey, path, tooltipHtml, immutableHint);
           // Placeholder from schema default.
           var placeholder = 'none';
           if (sf && sf['default'] != null && sf['default'] !== '') {
@@ -9652,30 +9787,30 @@
           var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
 
           if (typeof val === 'boolean') {
-            html += '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
+            _emitRow(path, '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>');
           } else if (enumValues) {
             var selHtml = '<select class="settings-input" data-settings-path="' + esc(path) + '" style="min-width:160px">';
             enumValues.forEach(function(o) { selHtml += '<option value="' + esc(o) + '"' + (String(val) === o ? ' selected' : '') + '>' + esc(o) + '</option>'; });
             selHtml += '</select>';
-            html += '<div class="settings-row">' + labelCell + selHtml + '</div>';
+            _emitRow(path, '<div class="settings-row">' + labelCell + selHtml + '</div>');
           } else if (Array.isArray(val)) {
             var joined = val.join('\n');
-            html += '<div class="settings-row">' + labelCell
+            _emitRow(path, '<div class="settings-row">' + labelCell
               + '<textarea class="settings-input" data-settings-path="' + esc(path) + '" data-settings-array="1" '
-              + 'rows="' + Math.max(2, Math.min(6, val.length + 1)) + '" placeholder="One entry per line" style="font-family:var(--font-mono);font-size:0.75rem">' + esc(joined) + '</textarea></div>';
+              + 'rows="' + Math.max(2, Math.min(6, val.length + 1)) + '" placeholder="One entry per line" style="font-family:var(--font-mono);font-size:0.75rem">' + esc(joined) + '</textarea></div>');
           } else if (typeof val === 'object' && val !== null) {
-            html += '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(prettyLabel(key)) + '</div>';
-            Object.keys(val).forEach(function(subKey) {
-              var subVal = val[subKey]; var subPath = path + '.' + subKey;
-              var subTooltipHtml = tooltipSpan(subKey, subPath);
-              _renderSettingsField(subKey, subVal, subPath, subTooltipHtml);
+            _emitNested(prettyLabel(key), function() {
+              Object.keys(val).forEach(function(subKey) {
+                var subVal = val[subKey]; var subPath = path + '.' + subKey;
+                var subTooltipHtml = tooltipSpan(subKey, subPath);
+                _renderSettingsField(subKey, subVal, subPath, subTooltipHtml);
+              });
             });
-            html += '</div>';
           } else {
             var type = (sf && (sf.type === 'integer' || sf.type === 'float')) ? 'number' : (typeof val === 'number' ? 'number' : 'text');
             var sv = (val == null || val === '') ? '' : esc(String(val));
             var step = (sf && sf.type === 'float') ? ' step="any"' : '';
-            html += '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="' + esc(placeholder) + '"' + step + '></div>';
+            _emitRow(path, '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="' + esc(placeholder) + '"' + step + '></div>');
           }
         };
 
@@ -9742,6 +9877,8 @@
         }
 
         groupSections.forEach(function(section) {
+          _advSink = '';
+          (function() {
           var sectionData = draft[section];
           if (typeof sectionData !== 'object' || sectionData === null) return;
           var isImmutableSection = !!immutableSet[section];
@@ -9765,7 +9902,7 @@
             html += '<div class="settings-section"><div class="settings-section-title">Models</div>';
             html += self._renderProviderDiscoveryAlerts();
             var routingMode = (sectionData.routing && sectionData.routing.mode) || 'auto';
-            html += '<div class="settings-row"><div class="settings-label">Routing' + tooltipSpan('mode', 'models.routing.mode') + '</div><select class="settings-input" data-settings-path="models.routing.mode" style="max-width:200px">'
+            html += '<div class="settings-row"><div class="settings-label" title="Config key: models.routing.mode">Routing' + tooltipSpan('mode', 'models.routing.mode') + '</div><select class="settings-input" data-settings-path="models.routing.mode" style="max-width:200px">'
               + '<option value="primary"' + (routingMode === 'primary' ? ' selected' : '') + '>Primary Only</option>'
               + '<option value="fallback"' + (routingMode === 'fallback' ? ' selected' : '') + '>Fallback</option>'
               + '<option value="auto"' + (routingMode === 'auto' || routingMode === 'metascore' || routingMode === 'routed' ? ' selected' : '') + '>Auto / Routed</option>'
@@ -9775,7 +9912,7 @@
               config: draft,
               includeControlModes: false
             });
-            html += '<div class="settings-row"><div class="settings-label">Primary' + tooltipSpan('primary', 'models.primary') + '</div><div style="position:relative;width:100%"><input class="settings-input" list="model-list" type="text" data-settings-path="models.primary" value="' + esc(primaryVal) + '" placeholder="Select or type a model"><datalist id="model-list">' + modelOpts + '</datalist></div></div>';
+            html += '<div class="settings-row"><div class="settings-label" title="Config key: models.primary">Primary' + tooltipSpan('primary', 'models.primary') + '</div><div style="position:relative;width:100%"><input class="settings-input" list="model-list" type="text" data-settings-path="models.primary" value="' + esc(primaryVal) + '" placeholder="Select or type a model"><datalist id="model-list">' + modelOpts + '</datalist></div></div>';
             Object.keys(sectionData).forEach(function(key) {
               if (key === 'mode' || key === 'routing' || key === 'primary') return;
               var val = sectionData[key]; var path = 'models.' + key;
@@ -10027,7 +10164,7 @@
             // Filesystem subsection
             if (secData.filesystem && typeof secData.filesystem === 'object') {
               secRendered.filesystem = true;
-              html += '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">Filesystem</div>';
+              _emitNested('Filesystem', function() {
               var fsFields = ['workspace_only', 'deny_on_empty_allowlist', 'script_fs_confinement', 'protected_paths', 'extra_protected_paths', 'script_allowed_paths', 'tool_allowed_paths'];
               var fsRendered = {};
               var fsData = secData.filesystem;
@@ -10041,7 +10178,7 @@
                 if (fsRendered[key]) return;
                 _renderSettingsField(key, fsData[key], 'security.filesystem.' + key, tooltipSpan(key, 'security.filesystem.' + key));
               });
-              html += '</div>';
+              });
             }
             // Remaining security keys not hand-crafted
             Object.keys(secData).forEach(function(key) {
@@ -10064,6 +10201,13 @@
             _renderSettingsField(key, val, path, tooltipHtml);
           });
           html += '</div>';
+        })();
+          var advRows = _advSink; _advSink = null;
+          if (!advRows) return;
+          // Every field-rendering branch ends by closing its settings-section div; the expander
+          // goes just inside it, after the essential rows.
+          var close = html.lastIndexOf('</div>');
+          html = html.slice(0, close) + '<details class="settings-advanced" data-settings-advanced="' + esc(section) + '"><summary>Advanced settings</summary>' + advRows + '</details>' + html.slice(close);
         });
         }); // end sectionGroups.forEach
         html += '</div></div></div>' + actions;
@@ -10146,7 +10290,7 @@
           + '<div><div class="settings-label">Candidates</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.candidate_count || 0)) + '</div></div>'
           + '<div><div class="settings-label">Providers</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.provider_count || 0)) + '</div></div>'
           + '</div>'
-          + (evaluation.error ? '<div style="font-size:0.74rem;color:var(--error);margin-bottom:0.65rem">' + esc(evaluation.error) + '</div>' : '')
+          + (evaluation.error ? '<div style="font-size:0.74rem;color:var(--error);margin-bottom:0.65rem">' + errorDetailsHtml(evaluation.error) + '</div>' : '')
           + '<table class="table compact"><thead><tr><th>Provider</th><th>Found</th><th>Included</th><th>Skipped</th></tr></thead><tbody>' + providerRows + '</tbody></table>'
           + '</div>';
       }
@@ -10161,11 +10305,15 @@
       var confirmPhrase = 'CONFIRM AGENCY AUTHORITY CHANGE';
       var html = '<div class="settings-form agency-authority-readonly" style="max-width:1080px">'
         + '<div class="settings-section" style="border-color:rgba(234,179,8,0.4);background:linear-gradient(100deg,rgba(234,179,8,0.08),transparent)">'
-        + '<div class="settings-section-title" style="color:var(--warning)">Agency Authority</div>'
+        + '<div class="settings-section-title" style="color:var(--warning)" title="Agency authority">Proactive behavior and safety</div>'
         + '<div style="font-size:0.78rem;line-height:1.55;color:var(--text);margin-bottom:0.65rem">'
-        + 'Agency and autonomy are authority-bearing runtime controls. This panel renders finite persisted controls and intentionally does not save through ordinary config routes.'
+        + 'These settings decide how much Kopos does on its own, and when it must ask you first. A change needs your typed confirmation, and Kopos records it.'
         + '</div>'
-        + '<div style="font-size:0.72rem;line-height:1.5;color:var(--muted)">Writable dashboard controls use the runtime websocket/control channel with explicit operator confirmation and audit evidence.</div>'
+        + '<details class="settings-advanced"><summary>How changes are applied</summary>'
+        + '<div style="font-size:0.72rem;line-height:1.5;color:var(--muted)">Agency and autonomy are authority-bearing runtime controls. This panel renders finite persisted controls and intentionally does not save through ordinary config routes. '
+        + 'Writable dashboard controls use the runtime websocket/control channel with explicit operator confirmation and audit evidence. '
+        + 'No agency-specific REST endpoint is used here. Raising agency or autonomy through generic settings is blocked by the central config service.</div>'
+        + '</details>'
         + '</div>'
         + '<div class="settings-section">'
         + '<div class="settings-section-title">Current Policy Summary</div>'
@@ -10181,8 +10329,8 @@
         + '<div style="margin-top:0.65rem"><div class="settings-label">Allowed action classes</div>' + listValue(agency.allowed_action_classes || []) + '</div>'
         + '</div>'
         + renderLastEvaluation(agency.last_evaluation)
-        + renderDiscreteSlider('Agency Slider', 'agency_level', agencyLevel, agencyStops, 'Agency controls how proactively the runtime searches for useful work.')
-        + renderDiscreteSlider('Autonomy Slider', 'autonomy_level', autonomyLevel, autonomyStops, 'Autonomy controls when the runtime must ask before executing approved work.')
+        + renderDiscreteSlider('How proactive (agency)', 'agency_level', agencyLevel, agencyStops, 'How actively Kopos looks for useful work on its own.')
+        + renderDiscreteSlider('When to ask first (autonomy)', 'autonomy_level', autonomyLevel, autonomyStops, 'When Kopos must ask you before it does approved work.')
         + '<div class="settings-section" style="border-color:var(--border-ghost)">'
         + '<div class="settings-section-title">Autonomy is not permission</div>'
         + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">Autonomy controls <strong>when</strong> the agent asks before acting and whether it self-initiates work. It does <strong>not</strong> grant the agent the <strong>capability</strong> to run shell/CLI/tools — that is gated separately by the security allowlists (filesystem, interpreter, tool surfaces). Setting autonomy to a level that never asks does not enable any tool the security policy still denies; it only removes the confirmation step for actions already permitted.</div>'
@@ -10194,8 +10342,8 @@
         + '<input class="settings-input" id="agency-cloud-token-daily-limit" data-agency-number="cloud_token_daily_limit" type="number" min="0" step="1" value="' + esc(String(agency.cloud_token_daily_limit || 0)) + '" style="max-width:14rem">'
         + '</div>'
         + '<div class="settings-section" style="border-color:' + (this._agencyDirty ? 'var(--accent-glow)' : 'var(--border-ghost)') + '">'
-        + '<div class="settings-section-title">Mutation Path</div>'
-        + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">No agency-specific REST endpoint is used here. Raising agency or autonomy through generic settings is blocked by the central config service. This tab applies changes only as a confirmed websocket/control-channel command.</div>'
+        + '<div class="settings-section-title">Confirm the change</div>'
+        + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">Changes on this tab apply only after you confirm them here.</div>'
         + '<div style="margin-top:0.85rem;display:grid;gap:0.55rem">'
         + '<label style="display:flex;align-items:center;gap:0.5rem;font-size:0.74rem;color:var(--text)"><input type="checkbox" id="agency-confirm-authority"> I understand this changes what the runtime may do proactively or without asking.</label>'
         + '<div style="margin-top:0.1rem;font-size:0.72rem;color:var(--muted)">Type the confirmation phrase exactly:</div>'
@@ -10299,7 +10447,8 @@
     var _cmdkItems = [], _cmdkIndex = 0;
     // Palette jumps go through the hash, as sidebar links do, so the URL names the page
     // shown and a reload stays there. App.navigate alone left the old page in the URL.
-    function cmdkGo(p) {
+    function cmdkGo(p, target) {
+      App._cmdkTarget = target ? { page: p.split('/')[0], key: target } : null;
       if ((window.location.hash || '').slice(1) === p) App.navigate(p);
       else window.location.hash = p;
     }
@@ -10307,15 +10456,15 @@
       q = (q || '').toLowerCase().trim();
       var out = [];
       Object.keys(titles).forEach(function(p) { if (p === 'efficiency' || p === 'recommendations') return; /* retired routes (redirect only) */ out.push({ type: 'Page', label: titles[p], hint: '#' + p, run: function() { cmdkGo(p); } }); });
-      ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { cmdkGo('models'); } }); });
+      ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { cmdkGo('models/providers', 'model:' + n); } }); });
       ((App._sessionsSnapshot && App._sessionsSnapshot.sessions) || []).forEach(function(s) { var sid = s.id || s.session_id || ''; out.push({ type: 'Session', label: sessionTraceLabel(s), hint: String(sid).slice(0, 8), run: function() {
         // A Session hit opens that session, as a row click on the Sessions page does. It used
         // to open its traces on the Metrics page.
         App._activeSession = { id: sid, agent_id: s.agent_id || 'default', nickname: s.nickname || null, non_interactive: !!s.non_interactive, status: s.status || 'active' };
         cmdkGo('sessions');
       } }); });
-      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents'); } }); });
-      ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { cmdkGo('skills'); } }); });
+      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents/list', 'agent:' + n); } }); });
+      ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { cmdkGo('skills/installed', 'skill:' + n); } }); });
       if (q) out = out.filter(function(it) { return (it.label + ' ' + it.type + ' ' + (it.hint || '')).toLowerCase().indexOf(q) !== -1; });
       return out.slice(0, 60);
     }
@@ -10880,7 +11029,7 @@
     }
     if (e.target.closest('#routing-profile-reset')) {
       App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults || {});
-      App.navigate(App.page || 'models');
+      App.rerender();
       return;
     }
     if (e.target.closest('#routing-profile-apply')) {
@@ -10899,7 +11048,7 @@
         App._routingProfilePersistedAt = new Date().toISOString();
         App._routingProfilePersisted = !!(resp && resp.persisted);
         toast(App._routingProfilePersisted ? 'Routing profile applied and persisted.' : 'Routing profile applied.');
-        App.navigate(App.page || 'models');
+        App.rerender();
       }).catch(function(err) {
         if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = 'Apply profile'; }
         toast(err.message || 'Failed to apply routing profile');
@@ -10945,8 +11094,8 @@
       toast('Retrying websocket topic: ' + retryTopic);
       return;
     }
-    if (e.target.closest('#embed-provision-btn')) {
-      var provBtn = e.target.closest('#embed-provision-btn');
+    if (e.target.closest('[data-embed-provision]')) {
+      var provBtn = e.target.closest('[data-embed-provision]');
       provBtn.disabled = true;
       provBtn.textContent = 'Provisioning…';
       toast('Pulling embedding model and activating semantic tier…');
@@ -10959,7 +11108,9 @@
           toast('Embedder now: ' + (t.mode || 'unknown') + (t.model ? ' (' + t.model + ')' : ''));
         })
         .catch(function(err) { toast('Provision failed: ' + ((err && err.message) ? err.message : err)); })
-        .then(function() { App._rerenderConfigPage(); });
+        // Overview has the same button in its attention list: repaint it in place. A config
+        // page redraw would move the user from Overview to Settings.
+        .then(function() { if (App.page === 'overview') App.refresh('overview'); else App._rerenderConfigPage(); });
       return;
     }
     var mediaSelectBtn = e.target.closest('[data-media-select-path]');
@@ -10977,7 +11128,7 @@
         b.style.pointerEvents = '';
       });
       toast('Selected ' + mediaID + ' for ' + mediaPath + '. Save or apply settings to persist it.');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var dismissHintBtn = e.target.closest('[data-dismiss-hint]');
@@ -12663,7 +12814,7 @@
       if (App._settingsModelOrder.indexOf(modelName) !== -1) { toast('Model already in order list'); return; }
       App._settingsModelOrder.push(modelName);
       App._syncModelOrderToDraft();
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.closest('#revenue-swap-chain-add-btn')) {
@@ -12685,7 +12836,7 @@
       });
       if (chainInput) chainInput.value = '';
       App._settingsDirty = JSON.stringify(draftSwapAdd) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var revenueSwapRemoveBtn = e.target.closest('[data-revenue-swap-remove-chain]');
@@ -12698,7 +12849,7 @@
       if (!swapChains || removeIdx < 0 || removeIdx >= swapChains.length) return;
       swapChains.splice(removeIdx, 1);
       App._settingsDirty = JSON.stringify(draftSwapRemove) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var modelPrimaryBtn = e.target.closest('[data-model-order-make-primary]');
@@ -12708,7 +12859,7 @@
       var primaryName = App._settingsModelOrder.splice(pIdx, 1)[0];
       App._settingsModelOrder.unshift(primaryName);
       App._syncModelOrderToDraft();
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var modelRemoveBtn = e.target.closest('[data-model-order-remove]');
@@ -12717,7 +12868,7 @@
       if (!App._settingsModelOrder || rIdx < 0 || rIdx >= App._settingsModelOrder.length) return;
       App._settingsModelOrder.splice(rIdx, 1);
       App._syncModelOrderToDraft();
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     var agencyToggle = e.target.closest('[data-agency-toggle]');
@@ -12726,7 +12877,7 @@
       if (!App._agencyDraft) App._agencyDraft = JSON.parse(JSON.stringify((_cachedConfig && _cachedConfig.agency) || {}));
       App._agencyDraft[agencyToggleField] = !!agencyToggle.checked;
       App._agencyDirty = true;
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.closest('#agency-control-save')) {
@@ -12755,7 +12906,7 @@
       App._agencyDraft = null;
       App._agencyDirty = false;
       toast('Agency control changes discarded');
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.closest('#settings-save') || e.target.closest('#settings-apply')) {
@@ -12861,7 +13012,7 @@
         App._setNestedValue(draft, 'wallet.rpc_url', preset.rpc_url);
         App._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
         App._settingsRawText = null;
-        App.navigate(App.page); // re-render the page this editor is on
+        App.rerender();
       }
       return;
     }
@@ -12996,11 +13147,7 @@
     if (runBtn) {
       var runIdx = Number(runBtn.getAttribute('data-cal-run')); var rj = _cachedCronJobs[runIdx];
       if (rj && rj.id) {
-        var cronRunFailure = function(raw) {
-          var text = String(raw || 'run failed');
-          if (text.toLowerCase().indexOf('no providers available') !== -1) return 'no model provider is currently available. Configure a model/provider, then retry.';
-          return text.replace(/\s+/g, ' ').trim();
-        };
+        var cronRunFailure = function(raw) { return plainError(raw || 'run failed').summary; };
         App._wsControlRequest('cron.run', { id: rj.id }, 120000)
           .then(function(resp) {
             var msg = (resp.status === 'success' ? 'Ran ' : 'Run failed: ') + rj.name + (resp.error ? ' — ' + cronRunFailure(resp.error) : '');
@@ -13513,7 +13660,7 @@
     var moved = App._settingsModelOrder.splice(fromIdx, 1)[0];
     App._settingsModelOrder.splice(toIdx, 0, moved);
     App._syncModelOrderToDraft();
-    App.navigate(App.page); // re-render the page this editor is on
+    App.rerender();
   });
   if (content) content.addEventListener('dragend', function() {
     document.querySelectorAll('.model-order-item.drop-target,.model-order-item.dragging').forEach(function(el) { el.classList.remove('drop-target'); el.classList.remove('dragging'); });
@@ -13538,7 +13685,7 @@
       if (!draft.models) draft.models = {};
       draft.models.auto_order = e.target.checked;
       App._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
-      App.navigate(App.page); // re-render the page this editor is on
+      App.rerender();
       return;
     }
     if (e.target.classList && e.target.classList.contains('startup-ann-check')) {

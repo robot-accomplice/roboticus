@@ -398,3 +398,21 @@ type dedupKeyFields struct {
 	ContextBudget    int           `json:"context_budget"`
 	AvoidRoutes      []string      `json:"avoid_routes"`
 }
+
+// ChatRouteConfigured reports whether the configured chat routes (the primary, then the
+// fallbacks, as the router builds them) hold at least one route whose provider is registered
+// and can authenticate. It is a configuration check: it calls no provider, so a local model
+// server that is configured but not running still counts. The dashboard's first-run
+// checklist reads it to mark "Set up an AI model" done.
+func (s *Service) ChatRouteConfigured() bool {
+	chain, err := s.buildProviderChain(&Request{Model: s.primary})
+	if err != nil {
+		return false
+	}
+	for _, pm := range chain {
+		if client, ok := s.providers[pm.provider]; ok && providerHasResolvableKey(client.provider) {
+			return true
+		}
+	}
+	return false
+}
