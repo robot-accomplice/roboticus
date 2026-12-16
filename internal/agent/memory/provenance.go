@@ -30,6 +30,10 @@ const (
 	// anything the agent read, including a page's own words, so this is the weakest tier and the
 	// one recall must surface.
 	ProvenanceDistilled Provenance = "distilled"
+	// ProvenanceOutside: a fact that source extraction took from a tool result an outside author wrote
+	// (mail, a web page). A turn that recalls such a row is limited as a turn that read the text
+	// itself (KOP-311): the taint follows the data (dreaming plan F6).
+	ProvenanceOutside Provenance = "outside"
 )
 
 // NeedsDisclosure reports whether recall must tell the model where this memory came from.
@@ -49,6 +53,8 @@ func (p Provenance) Disclosure() string {
 		return "[recorded from a task scratchpad, which may contain text the agent read on a page rather than verified]"
 	case ProvenanceObserved:
 		return "[recorded from a past session's own content]"
+	case ProvenanceOutside:
+		return "[stated in text an outside author wrote, not by the principal]"
 	default:
 		return ""
 	}

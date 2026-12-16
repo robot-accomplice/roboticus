@@ -320,6 +320,9 @@ const (
 	controlRBACRolePolicySet     = "rbac.role_policy.set"
 	controlRBACUserRemove        = "rbac.user.remove"
 	controlMemoryClustersList    = "memory.clusters.list"
+	controlMemoryReviewList      = "memory.review.list"
+	controlMemoryReviewApprove   = "memory.review.approve"
+	controlMemoryReviewReject    = "memory.review.reject"
 	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )

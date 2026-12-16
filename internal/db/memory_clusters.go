@@ -17,6 +17,33 @@ type EmbeddingForClustering struct {
 	Vec     []float32
 }
 
+// ClusteringNeedsRebuild reports whether the embeddings table differs from the persisted
+// memory_clusters summary (new unclustered embeddings or deleted/pruned embeddings). Avoids
+// loading all vectors into RAM and rewriting memory_clusters on idle ticks with no vector churn.
+func (s *Store) ClusteringNeedsRebuild(ctx context.Context) bool {
+	if s == nil {
+		return false
+	}
+	var unassigned int
+	if err := s.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM embeddings WHERE cluster_id IS NULL AND embedding_blob IS NOT NULL)`).Scan(&unassigned); err != nil {
+		return true
+	}
+	if unassigned != 0 {
+		return true
+	}
+	var totalEmbeddings, clusteredSize int
+	if err := s.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM embeddings WHERE embedding_blob IS NOT NULL`).Scan(&totalEmbeddings); err != nil {
+		return true
+	}
+	if err := s.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(size), 0) FROM memory_clusters`).Scan(&clusteredSize); err != nil {
+		return true
+	}
+	return totalEmbeddings != clusteredSize
+}
+
 // LoadEmbeddingsForClustering returns every stored embedding with a decodable vector, ordered
 // deterministically by (source_table, source_id) so the incremental clustering pass is stable
 // run to run. Rows with an empty/unreadable blob are skipped. Each row carries its version so the

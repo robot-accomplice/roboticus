@@ -54,6 +54,8 @@ type ExtractedFact struct {
 	Object     string  `json:"object"`
 	ValidUntil *string `json:"valid_until"`
 	Sentence   string  `json:"sentence"`
+	// Source names who states the fact, as the text names it. Only source extraction asks for it.
+	Source string `json:"source,omitempty"`
 }
 
 // Until returns the end of the fact's validity window, or "" when it has none.

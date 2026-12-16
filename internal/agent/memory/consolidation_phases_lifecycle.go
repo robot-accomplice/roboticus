@@ -24,6 +24,10 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 	if p.EmbedClient == nil || store == nil {
 		return 0
 	}
+	if p.turnBusy() {
+		notePhase(ctx, "contradiction_detection", 0, "skipped: turn in flight")
+		return 0
+	}
 
 	// Get all active semantic entries, ordered newest first.
 	// We compare each entry against all others in the same category.
@@ -52,15 +56,29 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 		return 0
 	}
 
+	// Memoize TaskClustering embeddings within this run so no value is embedded more than once.
+	vecByValue := make(map[string][]float32, len(activeEntries))
+	embedCached := func(val string) []float32 {
+		if vec, ok := vecByValue[val]; ok {
+			return vec
+		}
+		vec, err := p.EmbedClient.EmbedSingle(ctx, val, llm.TaskClustering)
+		if err != nil || len(vec) == 0 {
+			vecByValue[val] = nil
+			return nil
+		}
+		vecByValue[val] = vec
+		return vec
+	}
+
 	superseded := 0
 	alreadySuperseded := make(map[string]bool) // Track IDs superseded in this run.
 	for _, entry := range activeEntries {
+		if p.turnBusy() {
+			break
+		}
 		if alreadySuperseded[entry.id] {
 			continue // This entry was already superseded by a newer one — skip.
-		}
-		newVec, err := p.EmbedClient.EmbedSingle(ctx, entry.value, llm.TaskClustering)
-		if err != nil || len(newVec) == 0 {
-			continue
 		}
 
 		// Find other active entries in the same category.
@@ -73,17 +91,40 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 			continue
 		}
 
+		// Pre-filter with cheap deterministic subjectSimilarity before issuing any embedding call:
+		// a pair that fails subjectSimilarity <= 0.5 can never be superseded regardless of cosine.
+		type peer struct {
+			id, value string
+		}
+		var candidates []peer
 		for existRows.Next() {
 			var existID, existValue string
 			if existRows.Scan(&existID, &existValue) != nil {
 				continue
 			}
-			// Skip if values are identical (not a contradiction, just a duplicate).
-			if existValue == entry.value {
+			if alreadySuperseded[existID] || existValue == entry.value {
 				continue
 			}
-			existVec, err := p.EmbedClient.EmbedSingle(ctx, existValue, llm.TaskClustering)
-			if err != nil || len(existVec) == 0 {
+			if subjectSimilarity(entry.value, existValue) > 0.5 {
+				candidates = append(candidates, peer{id: existID, value: existValue})
+			}
+		}
+		_ = existRows.Close()
+
+		if len(candidates) == 0 {
+			continue
+		}
+		newVec := embedCached(entry.value)
+		if len(newVec) == 0 {
+			continue
+		}
+
+		for _, cand := range candidates {
+			if p.turnBusy() {
+				return superseded
+			}
+			existVec := embedCached(cand.value)
+			if len(existVec) == 0 {
 				continue
 			}
 			// This 0.7 cosine cutoff predates the nomic-task-v1 prefix + ollama
@@ -91,26 +132,18 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 			// the comparison is internally consistent, but the absolute cutoff is
 			// not yet anchored to that baseline. Roadmap item
 			// contradiction-detection-soak-calibration tracks re-deriving it.
-			sim := llm.CosineSimilarity(newVec, existVec)
-			if sim > 0.7 {
-				// High similarity + different content → check if same subject (contradiction)
-				// vs different subject (complementary). Same-subject entries that differ
-				// in predicate are contradictions; different-subject entries are complementary.
-				if subjectSimilarity(entry.value, existValue) > 0.5 {
-					if _, err := store.ExecContext(ctx,
-						`UPDATE semantic_memory
-						    SET memory_state = 'stale',
-						        state_reason = 'superseded by newer entry',
-						        superseded_by = ?
-						  WHERE id = ?`, entry.id, existID); err == nil {
-						alreadySuperseded[existID] = true
-						superseded++
-					}
+			if llm.CosineSimilarity(newVec, existVec) > 0.7 {
+				if _, err := store.ExecContext(ctx,
+					`UPDATE semantic_memory
+					    SET memory_state = 'stale',
+					        state_reason = 'superseded by newer entry',
+					        superseded_by = ?
+					  WHERE id = ?`, entry.id, cand.id); err == nil {
+					alreadySuperseded[cand.id] = true
+					superseded++
 				}
-				// Different subjects → complementary facts → leave both active.
 			}
 		}
-		_ = existRows.Close()
 	}
 	return superseded
 }

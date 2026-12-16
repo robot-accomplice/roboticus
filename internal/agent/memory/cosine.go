@@ -11,26 +11,6 @@ func CosineSimilarity(a, b []float32) float64 {
 	return vecmath.CosineSimilarity(a, b)
 }
 
-// CentroidOf computes the mean vector of a set of vectors.
-// All vectors must have the same dimensionality.
-func CentroidOf(vecs [][]float32) []float32 {
-	if len(vecs) == 0 {
-		return nil
-	}
-	dim := len(vecs[0])
-	centroid := make([]float32, dim)
-	for _, v := range vecs {
-		for i := range v {
-			centroid[i] += v[i]
-		}
-	}
-	n := float32(len(vecs))
-	for i := range centroid {
-		centroid[i] /= n
-	}
-	return centroid
-}
-
 // NgramEmbedding creates a simple character n-gram embedding as a fallback
 // when no external embedding provider is available. Uses 3-grams hashed
 // into a fixed-size vector. Not as good as neural embeddings but sufficient

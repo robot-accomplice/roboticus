@@ -249,3 +249,147 @@ func (c MemoryCorrectionCaptureConfig) validate() error {
 	}
 	return nil
 }
+
+// MemorySourceExtractionConfig sets source extraction in idle memory curation
+// (memory.source_extraction).
+//
+// WHY. Fact extraction read only the principal's messages, so the facts in mail, web pages and
+// other outside-author tool results never reached memory (dreaming plan F6, decision B). Curation
+// now sends each chunk of such a result to the maintenance model and stores the facts it returns,
+// each with its source (docs/design/dreaming-f6-sources.md). Every key is 0 = the default.
+type MemorySourceExtractionConfig struct {
+	// Disabled turns the step off. Curation then records why it did nothing.
+	Disabled bool `json:"disabled,omitempty" toml:"disabled" mapstructure:"disabled"`
+	// UnitsPerRun is how many chunks one curation run sends. 0 = DefaultSourceExtractionUnitsPerRun.
+	UnitsPerRun int `json:"units_per_run" toml:"units_per_run" mapstructure:"units_per_run"`
+	// MaxTokens caps the reply of one request. 0 = DefaultFactExtractionMaxTokens.
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// ChunkRunes is the length of one chunk of a tool result. 0 = DefaultSourceExtractionChunkRunes.
+	ChunkRunes int `json:"chunk_runes" toml:"chunk_runes" mapstructure:"chunk_runes"`
+	// MaxChunks is how many chunks of one tool result are sent; the record of a longer result says
+	// how many chunks it had. 0 = DefaultSourceExtractionMaxChunks.
+	MaxChunks int `json:"max_chunks" toml:"max_chunks" mapstructure:"max_chunks"`
+	// RequestRunes cuts the principal's message that goes with each chunk.
+	// 0 = DefaultFactExtractionContextRunes.
+	RequestRunes int `json:"request_runes" toml:"request_runes" mapstructure:"request_runes"`
+	// MaxAttempts is how often a chunk whose request failed or did not parse is tried again. A
+	// request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts.
+	MaxAttempts int `json:"max_attempts" toml:"max_attempts" mapstructure:"max_attempts"`
+	// SourceNameRunes cuts the source name the model gives for a fact (a sender and a date, or a
+	// site). 0 = DefaultSourceExtractionSourceNameRunes.
+	SourceNameRunes int `json:"source_name_runes" toml:"source_name_runes" mapstructure:"source_name_runes"`
+	// MatchWordRunes is the shortest word of a fact that counts when curation checks whether the
+	// fact came from the text or from the principal's request. 0 = DefaultSourceExtractionMatchWordRunes.
+	MatchWordRunes int `json:"match_word_runes" toml:"match_word_runes" mapstructure:"match_word_runes"`
+}
+
+// Defaults of memory.source_extraction.
+const (
+	DefaultSourceExtractionUnitsPerRun = 50
+	// DefaultSourceExtractionChunkRunes is about 1,500 tokens: four times the principal unit, still a
+	// small request next to a chat prompt.
+	DefaultSourceExtractionChunkRunes = 6000
+	// DefaultSourceExtractionMaxChunks covers 384,000 runes of one result. The longest measured
+	// result (a 7-day mailbox listing) was 263,845.
+	DefaultSourceExtractionMaxChunks = 64
+	// DefaultSourceExtractionSourceNameRunes fits a sender, a subject and a date.
+	DefaultSourceExtractionSourceNameRunes = 120
+	// DefaultSourceExtractionMatchWordRunes skips short words ("the", "on"), which match any text.
+	DefaultSourceExtractionMatchWordRunes = 4
+)
+
+// SourceExtractionSettings is MemorySourceExtractionConfig with every 0 = default key resolved.
+type SourceExtractionSettings struct {
+	Enabled      bool
+	UnitsPerRun  int
+	MaxTokens    int
+	ChunkRunes   int
+	MaxChunks    int
+	RequestRunes int
+	MaxAttempts  int
+	// SourceNameRunes and MatchWordRunes: see MemorySourceExtractionConfig.
+	SourceNameRunes int
+	MatchWordRunes  int
+}
+
+// Settings resolves the defaults, so they live in one place.
+func (c MemorySourceExtractionConfig) Settings() SourceExtractionSettings {
+	return SourceExtractionSettings{
+		Enabled:         !c.Disabled,
+		UnitsPerRun:     orDefault(c.UnitsPerRun, DefaultSourceExtractionUnitsPerRun),
+		MaxTokens:       orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
+		ChunkRunes:      orDefault(c.ChunkRunes, DefaultSourceExtractionChunkRunes),
+		MaxChunks:       orDefault(c.MaxChunks, DefaultSourceExtractionMaxChunks),
+		RequestRunes:    orDefault(c.RequestRunes, DefaultFactExtractionContextRunes),
+		MaxAttempts:     orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
+		SourceNameRunes: orDefault(c.SourceNameRunes, DefaultSourceExtractionSourceNameRunes),
+		MatchWordRunes:  orDefault(c.MatchWordRunes, DefaultSourceExtractionMatchWordRunes),
+	}
+}
+
+// MemoryReviewConfig sets the review queue of memory candidates made from outside-author text
+// (memory.review).
+//
+// WHY. Only `kopos memory review` resolved the queue, and items waited there for weeks. A pending
+// item now expires, and the operator gets one notice for each new item (dreaming plan F6).
+type MemoryReviewConfig struct {
+	// ExpiryHours is how long a candidate waits for a decision before it expires.
+	// 0 = DefaultMemoryReviewExpiryHours.
+	ExpiryHours int `json:"expiry_hours" toml:"expiry_hours" mapstructure:"expiry_hours"`
+}
+
+// DefaultMemoryReviewExpiryHours is one week.
+const DefaultMemoryReviewExpiryHours = 168
+
+// Expiry returns how long a candidate waits before it expires.
+func (c MemoryReviewConfig) Expiry() time.Duration {
+	return time.Duration(orDefault(c.ExpiryHours, DefaultMemoryReviewExpiryHours)) * time.Hour
+}
+
+// MemoryInspirationConfig sets the idle reflection pass that proposes ideas from recent memory
+// (memory.inspiration, dreaming plan phase 3). Every key is 0 = the default.
+type MemoryInspirationConfig struct {
+	// Episodes is how many of the newest episodes the pass reads.
+	Episodes int `json:"episodes" toml:"episodes" mapstructure:"episodes"`
+	// Facts is how many of the newest facts the pass reads.
+	Facts int `json:"facts" toml:"facts" mapstructure:"facts"`
+	// OpenLoops is how many of the newest open loops the pass reads.
+	OpenLoops int `json:"open_loops" toml:"open_loops" mapstructure:"open_loops"`
+	// IdeasPerRun is the most ideas one pass keeps. The prompt states the same number.
+	IdeasPerRun int `json:"ideas_per_run" toml:"ideas_per_run" mapstructure:"ideas_per_run"`
+	// MaxTokens caps the reply of the pass.
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// SnippetRunes cuts each episode, fact or loop in the request.
+	SnippetRunes int `json:"snippet_runes" toml:"snippet_runes" mapstructure:"snippet_runes"`
+	// Candidates is how many pending ideas agency reads on one tick.
+	Candidates int `json:"candidates" toml:"candidates" mapstructure:"candidates"`
+}
+
+// Defaults of memory.inspiration.
+const (
+	DefaultInspirationEpisodes     = 12
+	DefaultInspirationFacts        = 20
+	DefaultInspirationOpenLoops    = 10
+	DefaultInspirationIdeasPerRun  = 3
+	DefaultInspirationMaxTokens    = 700
+	DefaultInspirationSnippetRunes = 240
+	DefaultInspirationCandidates   = 5
+)
+
+// InspirationSettings is MemoryInspirationConfig with every 0 = default key resolved.
+type InspirationSettings struct {
+	Episodes, Facts, OpenLoops, IdeasPerRun, MaxTokens, SnippetRunes, Candidates int
+}
+
+// Settings resolves the defaults, so they live in one place.
+func (c MemoryInspirationConfig) Settings() InspirationSettings {
+	return InspirationSettings{
+		Episodes:     orDefault(c.Episodes, DefaultInspirationEpisodes),
+		Facts:        orDefault(c.Facts, DefaultInspirationFacts),
+		OpenLoops:    orDefault(c.OpenLoops, DefaultInspirationOpenLoops),
+		IdeasPerRun:  orDefault(c.IdeasPerRun, DefaultInspirationIdeasPerRun),
+		MaxTokens:    orDefault(c.MaxTokens, DefaultInspirationMaxTokens),
+		SnippetRunes: orDefault(c.SnippetRunes, DefaultInspirationSnippetRunes),
+		Candidates:   orDefault(c.Candidates, DefaultInspirationCandidates),
+	}
+}

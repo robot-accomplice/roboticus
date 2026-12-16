@@ -200,28 +200,62 @@ func (ix *Index) copyNew(ctx context.Context) (int, error) {
 		if err != nil || len(rows) == 0 {
 			return copied, err
 		}
+		// Keep only the latest rowid per (dim, version, source_table, source_id) within this batch.
+		type batchKey struct {
+			dim     int
+			version string
+			ref     db.MemoryRef
+		}
+		latestIdx := make(map[batchKey]int, len(rows))
+		for i, r := range rows {
+			if len(r.Vector) == 0 {
+				continue
+			}
+			latestIdx[batchKey{dim: len(r.Vector), version: r.Version, ref: r.Ref}] = i
+		}
+
 		tx, err := ix.duck.BeginTx(ctx, nil)
 		if err != nil {
 			return copied, err
 		}
-		for _, r := range rows {
+		createdInBatch := map[int]bool{}
+		type dimVer struct {
+			dim     int
+			version string
+		}
+		toReplace := map[dimVer][]db.MemoryRef{}
+		var toInsert []db.VectorRow
+		for i, r := range rows {
 			d := len(r.Vector)
 			if d == 0 {
 				continue
 			}
-			if !ix.dims[d] {
+			if latestIdx[batchKey{dim: d, version: r.Version, ref: r.Ref}] != i {
+				continue
+			}
+			if !ix.dims[d] && !createdInBatch[d] {
 				if _, err := tx.ExecContext(ctx, fmt.Sprintf(
 					`CREATE TABLE IF NOT EXISTS vec_%d (source_table VARCHAR, source_id VARCHAR, version VARCHAR, embedding FLOAT[%d])`, d, d)); err != nil {
 					_ = tx.Rollback()
 					return copied, err
 				}
+				createdInBatch[d] = true
 			}
-			// A re-embedded row replaces its older vector of the same version.
-			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM vec_%d WHERE source_table = ? AND source_id = ? AND version = ?`, d),
-				r.Ref.Layer, r.Ref.ID, r.Version); err != nil {
+			// Only pre-existing tables can hold an older vector for a re-embedded row.
+			if ix.dims[d] {
+				k := dimVer{dim: d, version: r.Version}
+				toReplace[k] = append(toReplace[k], r.Ref)
+			}
+			toInsert = append(toInsert, r)
+		}
+		for k, refs := range toReplace {
+			if err := deleteBatch(ctx, tx, k.dim, k.version, refs); err != nil {
 				_ = tx.Rollback()
 				return copied, err
 			}
+		}
+		for _, r := range toInsert {
+			d := len(r.Vector)
 			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT INTO vec_%d VALUES (?, ?, ?, ?::FLOAT[%d])`, d, d),
 				r.Ref.Layer, r.Ref.ID, r.Version, r.Vector); err != nil {
 				_ = tx.Rollback()
@@ -236,18 +270,30 @@ func (ix *Index) copyNew(ctx context.Context) (int, error) {
 		if err := tx.Commit(); err != nil {
 			return copied, err
 		}
-		for _, r := range rows {
-			ix.dims[len(r.Vector)] = true
+		for d := range createdInBatch {
+			ix.dims[d] = true
 		}
 		ix.watermark = last
 		copied += len(rows)
 	}
 }
 
+// Sync copies any new embeddings from the row store into DuckDB ahead of interactive searches.
+// Intended for background callers (e.g. after consolidation embedding backfill) so the next user
+// turn does not pay the copy cost synchronously on the hot path.
+func (ix *Index) Sync(ctx context.Context) (int, error) {
+	if ix == nil {
+		return 0, nil
+	}
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return ix.copyNew(ctx)
+}
+
 // Search returns the limit rows nearest to queryVec by cosine, best first, among the rows
 // db.VectorSearch would compare: the same embedding version, eligible memory state, every scope
-// in filters. Similarity and Cosine hold the cosine.
-func (ix *Index) Search(ctx context.Context, queryVec []float32, version string, limit int, filters []db.Scope) ([]db.VectorSearchResult, Stats, error) {
+// in filters, the rows of pool (db.SearchPool). Similarity and Cosine hold the cosine.
+func (ix *Index) Search(ctx context.Context, queryVec []float32, version string, limit int, filters []db.Scope, pool db.SearchPool) ([]db.VectorSearchResult, Stats, error) {
 	start := time.Now()
 	var st Stats
 	if limit <= 0 || len(queryVec) == 0 || version == "" {
@@ -270,7 +316,7 @@ func (ix *Index) Search(ctx context.Context, queryVec []float32, version string,
 	for fetch := limit * fetchFactor; ; fetch *= fetchFactor {
 		st.Rounds++
 		t0 := time.Now()
-		near, err := ix.nearest(ctx, queryVec, version, fetch)
+		near, err := ix.nearest(ctx, queryVec, version, pool.Layer, fetch)
 		if err != nil {
 			return nil, st, err
 		}
@@ -281,7 +327,7 @@ func (ix *Index) Search(ctx context.Context, queryVec []float32, version string,
 			refs[i] = db.MemoryRef{Layer: n.SourceTable, ID: n.SourceID}
 		}
 		t1 := time.Now()
-		states, err := db.VectorEligibility(ctx, ix.store, version, refs, filters)
+		states, err := db.VectorEligibility(ctx, ix.store, version, refs, filters, pool)
 		st.CheckUS += time.Since(t1).Microseconds()
 		if err != nil {
 			return nil, st, fmt.Errorf("eligibility: %w", err)
@@ -311,11 +357,13 @@ func (ix *Index) Search(ctx context.Context, queryVec []float32, version string,
 	}
 }
 
-func (ix *Index) nearest(ctx context.Context, queryVec []float32, version string, n int) ([]db.VectorSearchResult, error) {
+func (ix *Index) nearest(ctx context.Context, queryVec []float32, version, layer string, n int) ([]db.VectorSearchResult, error) {
 	d := len(queryVec)
+	layerSQL, layerArgs := db.PoolFilterClause("source_table", "source_id", db.SearchPool{Layer: layer})
+	args := append(append([]any{queryVec, version}, layerArgs...), n)
 	rows, err := ix.duck.QueryContext(ctx, fmt.Sprintf(
 		`SELECT source_table, source_id, array_cosine_similarity(embedding, ?::FLOAT[%d]) AS cos
-		   FROM vec_%d WHERE version = ? ORDER BY cos DESC LIMIT ?`, d, d), queryVec, version, n)
+		   FROM vec_%d WHERE version = ?`+layerSQL+` ORDER BY cos DESC LIMIT ?`, d, d), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -336,12 +384,31 @@ func (ix *Index) nearest(ctx context.Context, queryVec []float32, version string
 	return out, rows.Err()
 }
 
-func (ix *Index) deleteGone(ctx context.Context, dim int, version string, gone []db.MemoryRef) error {
-	for _, g := range gone {
-		if _, err := ix.duck.ExecContext(ctx, fmt.Sprintf(`DELETE FROM vec_%d WHERE source_table = ? AND source_id = ? AND version = ?`, dim),
-			g.Layer, g.ID, version); err != nil {
+const deleteBatchSize = 200
+
+func deleteBatch(ctx context.Context, x execer, dim int, version string, refs []db.MemoryRef) error {
+	for start := 0; start < len(refs); start += deleteBatchSize {
+		chunk := refs[start:min(start+deleteBatchSize, len(refs))]
+		args := make([]any, 0, 1+len(chunk)*2)
+		args = append(args, version)
+		for _, g := range chunk {
+			args = append(args, g.Layer, g.ID)
+		}
+		placeholders := strings.TrimSuffix(strings.Repeat("(?, ?), ", len(chunk)), ", ")
+		query := fmt.Sprintf(
+			`DELETE FROM vec_%d WHERE version = ? AND (source_table, source_id) IN (VALUES %s)`,
+			dim, placeholders,
+		)
+		if _, err := x.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (ix *Index) deleteGone(ctx context.Context, dim int, version string, gone []db.MemoryRef) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	return deleteBatch(ctx, ix.duck, dim, version, gone)
 }

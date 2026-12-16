@@ -83,6 +83,12 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRBACUserRemoveControl(ctx, deps, cmd)
 	case controlMemoryClustersList:
 		return handleMemoryClustersListControl(ctx, deps, cmd)
+	case controlMemoryReviewList:
+		return handleMemoryReviewListControl(ctx, deps, cmd)
+	case controlMemoryReviewApprove:
+		return handleMemoryReviewApproveControl(ctx, deps, cmd)
+	case controlMemoryReviewReject:
+		return handleMemoryReviewRejectControl(ctx, deps, cmd)
 	case controlMCPOAuthStart:
 		return handleMCPOAuthStartControl(ctx, deps, cmd)
 	case controlPluginInstall:

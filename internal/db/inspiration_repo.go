@@ -1,0 +1,198 @@
+package db
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"kopos/internal/core"
+)
+
+// ReflectionSnippet is one memory row (episode, fact, or open loop) fed to the Dreaming Phase 3
+// reflection pass with its canonical evidence reference ("table:id").
+type ReflectionSnippet struct {
+	Ref     string // e.g. "episodic_memory:<id>", "semantic_memory:<id>", "working_memory:<id>"
+	Label   string // category or entry_type
+	Content string
+}
+
+// ReflectionInputs holds the bounded recent context fed into one idle reflection pass.
+type ReflectionInputs struct {
+	Episodes []ReflectionSnippet
+	Facts    []ReflectionSnippet
+	Loops    []ReflectionSnippet
+}
+
+// Total returns how many input snippets are present across all three sources.
+func (in ReflectionInputs) Total() int {
+	return len(in.Episodes) + len(in.Facts) + len(in.Loops)
+}
+
+// InspirationIdeaRow is one candidate idea to persist in inspiration_ideas.
+type InspirationIdeaRow struct {
+	ID           string
+	Title        string
+	Rationale    string
+	NextStep     string
+	EvidenceRefs []string
+	DedupHash    string
+	Model        string
+}
+
+// InspirationLogRow records one idle reflection run for RCA (Rule 13 / Dreaming Rule §5).
+type InspirationLogRow struct {
+	ID            string
+	Status        string
+	InputEpisodes int
+	InputFacts    int
+	InputLoops    int
+	IdeasWritten  int
+	Model         string
+	Request       string
+	Response      string
+	Error         string
+	DurationMS    int64
+}
+
+// InspirationRepository reads reflection inputs and persists candidate ideas + forensic logs.
+type InspirationRepository struct {
+	store *Store
+}
+
+// NewInspirationRepository creates a repository for Dreaming Phase 3 inspiration state.
+func NewInspirationRepository(store *Store) *InspirationRepository {
+	return &InspirationRepository{store: store}
+}
+
+// LoadReflectionInputs gathers recent active episodes, active semantic facts, and open working
+// memory loops (unresolved questions, goals, assumptions) so reflection ideas can cite real IDs.
+func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpisodes, maxFacts, maxLoops int) (ReflectionInputs, error) {
+	var out ReflectionInputs
+	if r.store == nil {
+		return out, nil
+	}
+	if maxEpisodes > 0 {
+		rows, err := r.store.QueryContext(ctx, `
+			SELECT id, COALESCE(classification, 'episode'), content
+			  FROM episodic_memory
+			 WHERE memory_state IN ('active', 'promoted')
+			 ORDER BY created_at DESC LIMIT ?`, maxEpisodes)
+		if err != nil {
+			return out, err
+		}
+		for rows.Next() {
+			var id, cls, content string
+			if rows.Scan(&id, &cls, &content) == nil {
+				out.Episodes = append(out.Episodes, ReflectionSnippet{
+					Ref: "episodic_memory:" + id, Label: cls, Content: content,
+				})
+			}
+		}
+		_ = rows.Close()
+	}
+	if maxFacts > 0 {
+		rows, err := r.store.QueryContext(ctx, `
+			SELECT id, COALESCE(category, 'fact'), value
+			  FROM semantic_memory
+			 WHERE memory_state = 'active'
+			 ORDER BY updated_at DESC LIMIT ?`, maxFacts)
+		if err != nil {
+			return out, err
+		}
+		for rows.Next() {
+			var id, cat, val string
+			if rows.Scan(&id, &cat, &val) == nil {
+				out.Facts = append(out.Facts, ReflectionSnippet{
+					Ref: "semantic_memory:" + id, Label: cat, Content: val,
+				})
+			}
+		}
+		_ = rows.Close()
+	}
+	if maxLoops > 0 {
+		rows, err := r.store.QueryContext(ctx, `
+			SELECT id, entry_type, content
+			  FROM working_memory
+			 WHERE entry_type IN ('unresolved_question', 'goal', 'assumption')
+			 ORDER BY importance DESC, created_at DESC LIMIT ?`, maxLoops)
+		if err != nil {
+			return out, err
+		}
+		for rows.Next() {
+			var id, et, content string
+			if rows.Scan(&id, &et, &content) == nil {
+				out.Loops = append(out.Loops, ReflectionSnippet{
+					Ref: "working_memory:" + id, Label: et, Content: content,
+				})
+			}
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}
+
+// InsertIdea persists a candidate idea if its dedup_hash has not been recorded before.
+// Returns inserted=true when a new row was written, false when deduplicated.
+func (r *InspirationRepository) InsertIdea(ctx context.Context, row InspirationIdeaRow) (bool, error) {
+	evJSON, err := json.Marshal(row.EvidenceRefs)
+	if err != nil {
+		return false, err
+	}
+	nowMs := time.Now().UnixMilli()
+	res, err := r.store.ExecContext(ctx, `
+		INSERT OR IGNORE INTO inspiration_ideas
+			(id, title, rationale, next_step, evidence_json, dedup_hash, status, model, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+		row.ID, row.Title, row.Rationale, row.NextStep, string(evJSON), row.DedupHash, row.Model, nowMs, nowMs)
+	if err != nil {
+		return false, err
+	}
+	affected, _ := res.RowsAffected()
+	return affected > 0, nil
+}
+
+// RecordReflectionLog persists a forensic curation log entry for one idle reflection run.
+func (r *InspirationRepository) RecordReflectionLog(ctx context.Context, row InspirationLogRow) error {
+	_, err := r.store.ExecContext(ctx, `
+		INSERT INTO inspiration_log
+			(id, status, input_episodes, input_facts, input_loops, ideas_written, model, request, response, error, duration_ms)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		row.ID, row.Status, row.InputEpisodes, row.InputFacts, row.InputLoops, row.IdeasWritten,
+		row.Model, row.Request, row.Response, row.Error, row.DurationMS)
+	return err
+}
+
+// PendingInspirationIdeas returns up to limit pending reflection ideas for the agency candidate provider.
+func (r *InspirationRepository) PendingInspirationIdeas(ctx context.Context, limit int) ([]core.AgencyInspirationRow, error) {
+	if r.store == nil || limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.store.QueryContext(ctx, `
+		SELECT id, title, rationale, next_step, evidence_json, status, created_at
+		  FROM inspiration_ideas
+		 WHERE status = 'pending'
+		 ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []core.AgencyInspirationRow
+	for rows.Next() {
+		var row core.AgencyInspirationRow
+		var evJSON string
+		if err := rows.Scan(&row.ID, &row.Title, &row.Rationale, &row.NextStep, &evJSON, &row.Status, &row.CreatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(evJSON), &row.EvidenceRefs)
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// MarkIdeaStatus updates an inspiration idea's lifecycle status ("surfaced", "accepted", "rejected", "expired").
+func (r *InspirationRepository) MarkIdeaStatus(ctx context.Context, id, status string) error {
+	_, err := r.store.ExecContext(ctx,
+		`UPDATE inspiration_ideas SET status = ?, updated_at = ? WHERE id = ?`,
+		status, time.Now().UnixMilli(), id)
+	return err
+}

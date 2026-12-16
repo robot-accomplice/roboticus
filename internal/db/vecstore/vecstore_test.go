@@ -86,8 +86,8 @@ func TestIndex_SameRowsAsRowStoreSearch(t *testing.T) {
 	for q := range 20 {
 		qv := randomVec(rng, 16)
 		for _, filters := range [][]db.Scope{nil, {scoped}} {
-			want := db.VectorSearch(ctx, store, qv, testVersion, 20, filters)
-			got, _, err := ix.Search(ctx, qv, testVersion, 20, filters)
+			want := db.VectorSearch(ctx, store, qv, testVersion, 20, filters, db.SearchPool{})
+			got, _, err := ix.Search(ctx, qv, testVersion, 20, filters, db.SearchPool{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +114,7 @@ func TestIndex_FollowsTheRowStore(t *testing.T) {
 	q := []float32{1, 0}
 
 	addEpisode(t, store, "new", "active", testVersion, []float32{1, 0.1})
-	got, st, err := ix.Search(ctx, q, testVersion, 5, nil)
+	got, st, err := ix.Search(ctx, q, testVersion, 5, nil, db.SearchPool{})
 	if err != nil || !slices.Equal(ids(got), []string{"new", "old"}) || st.Copied == 0 {
 		t.Fatalf("new vector: got %v copied %d err %v", ids(got), st.Copied, err)
 	}
@@ -122,18 +122,18 @@ func TestIndex_FollowsTheRowStore(t *testing.T) {
 	if _, err := store.ExecContext(ctx, `UPDATE episodic_memory SET memory_state = 'stale' WHERE id = 'new'`); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ = ix.Search(ctx, q, testVersion, 5, nil); !slices.Equal(ids(got), []string{"old"}) {
+	if got, _, _ = ix.Search(ctx, q, testVersion, 5, nil, db.SearchPool{}); !slices.Equal(ids(got), []string{"old"}) {
 		t.Fatalf("demoted row still returned: %v", ids(got))
 	}
 
 	if _, err := store.ExecContext(ctx, `DELETE FROM embeddings WHERE source_id = 'old'`); err != nil {
 		t.Fatal(err)
 	}
-	got, st, _ = ix.Search(ctx, q, testVersion, 5, nil)
+	got, st, _ = ix.Search(ctx, q, testVersion, 5, nil, db.SearchPool{})
 	if len(got) != 0 || st.Gone != 1 {
 		t.Fatalf("deleted embedding: got %v gone %d", ids(got), st.Gone)
 	}
-	if _, st, _ = ix.Search(ctx, q, testVersion, 5, nil); st.Gone != 0 {
+	if _, st, _ = ix.Search(ctx, q, testVersion, 5, nil, db.SearchPool{}); st.Gone != 0 {
 		t.Fatalf("a deleted embedding must leave the index once, gone %d on the next search", st.Gone)
 	}
 }
@@ -150,7 +150,7 @@ func TestIndex_FetchesDeeperWhenNearestRowsAreNotEligible(t *testing.T) {
 		addEpisode(t, store, fmt.Sprintf("live%d", i), "active", testVersion, []float32{0.2, 1 + float32(i)})
 	}
 	ix := openIndex(t, store, filepath.Join(t.TempDir(), FileName), "store-a")
-	got, st, err := ix.Search(ctx, []float32{1, 0}, testVersion, 2, nil)
+	got, st, err := ix.Search(ctx, []float32{1, 0}, testVersion, 2, nil, db.SearchPool{})
 	if err != nil || len(got) != 2 || st.Rounds < 2 {
 		t.Fatalf("want 2 live rows after more than one fetch, got %v rounds %d err %v", ids(got), st.Rounds, err)
 	}
@@ -170,7 +170,7 @@ func TestIndex_RebuildsForAnotherStore(t *testing.T) {
 	addEpisode(t, b, "b1", "active", testVersion, []float32{1, 0}) // same rowid as a1
 	addEpisode(t, b, "b2", "active", testVersion, []float32{1, 0.5})
 	ixB := openIndex(t, b, path, "store-b")
-	got, _, _ := ixB.Search(ctx, []float32{1, 0}, testVersion, 5, nil)
+	got, _, _ := ixB.Search(ctx, []float32{1, 0}, testVersion, 5, nil, db.SearchPool{})
 	if !slices.Equal(ids(got), []string{"b1", "b2"}) {
 		t.Fatalf("store b must see all and only its own vectors: got %v", ids(got))
 	}
@@ -189,7 +189,28 @@ func TestIndex_RebuildsAFileThatCannotOpen(t *testing.T) {
 	if ix.Recovered == nil {
 		t.Fatal("want the open error recorded in Recovered")
 	}
-	if got, _, _ := ix.Search(context.Background(), []float32{1, 0}, testVersion, 5, nil); !slices.Equal(ids(got), []string{"e1"}) {
+	if got, _, _ := ix.Search(context.Background(), []float32{1, 0}, testVersion, 5, nil, db.SearchPool{}); !slices.Equal(ids(got), []string{"e1"}) {
 		t.Fatalf("rebuilt index: got %v", ids(got))
+	}
+}
+
+// WHY. Calling Sync in the background after consolidation backfill lets the next interactive
+// Search run with zero synchronous copy latency (st.Copied == 0).
+func TestIndex_SyncPreloadsBeforeSearch(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	addEpisode(t, store, "e1", "active", testVersion, []float32{0, 1})
+	ix := openIndex(t, store, filepath.Join(t.TempDir(), FileName), "store-a")
+
+	addEpisode(t, store, "e2", "active", testVersion, []float32{1, 0})
+	addEpisode(t, store, "e3", "active", testVersion, []float32{0.9, 0.1})
+
+	copied, err := ix.Sync(ctx)
+	if err != nil || copied != 2 {
+		t.Fatalf("Sync: copied=%d err=%v, want 2", copied, err)
+	}
+	got, st, err := ix.Search(ctx, []float32{1, 0}, testVersion, 5, nil, db.SearchPool{})
+	if err != nil || st.Copied != 0 || !slices.Equal(ids(got), []string{"e2", "e3", "e1"}) {
+		t.Fatalf("post-Sync Search: got=%v copied=%d err=%v", ids(got), st.Copied, err)
 	}
 }

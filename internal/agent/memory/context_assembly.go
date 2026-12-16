@@ -127,6 +127,11 @@ func AssembleContext(
 			if e.IsCanonical {
 				qualifiers = append(qualifiers, "canonical")
 			}
+			// The framework marks a row from outside text here, where the row cannot write: the band is
+			// not a tool result, so the untrusted-content envelope does not reach it (dreaming plan F6).
+			if e.outsideSource() != "" {
+				qualifiers = append(qualifiers, outsideBandQualifier)
+			}
 			if e.AuthorityScore > 0 {
 				qualifiers = append(qualifiers, fmt.Sprintf("authority=%.2f", e.AuthorityScore))
 			}

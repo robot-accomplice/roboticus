@@ -135,9 +135,10 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	}
 	results := searchMemories(ctx, t.store, args.Query, args.Limit)
 	return &Result{
-		Output:   renderMemoryResults(args.Query, results),
-		Metadata: buildMemoryFactEnvelope(results),
-		Source:   "builtin",
+		Output:        renderMemoryResults(args.Query, results),
+		Metadata:      buildMemoryFactEnvelope(results),
+		Source:        "builtin",
+		OutsideAuthor: anyOutsideRow(results),
 	}, nil
 }
 
@@ -227,9 +228,10 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 	content["id"] = sourceID
 	b, _ := json.MarshalIndent(content, "", "  ")
 	return &Result{
-		Output:   string(b),
-		Metadata: buildMemoryFactEnvelope([]memResult{fact}),
-		Source:   "builtin",
+		Output:        string(b),
+		Metadata:      buildMemoryFactEnvelope([]memResult{fact}),
+		Source:        "builtin",
+		OutsideAuthor: t.recalledRowOutside(ctx, sourceTable, sourceID),
 	}, true
 }
 
@@ -515,9 +517,11 @@ func normalizeQueries(queries []string, single string, max int) []string {
 func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int) *Result {
 	var b strings.Builder
 	facts := make([]map[string]json.RawMessage, 0, len(queries))
+	outside := false
 	found := 0
 	for _, q := range queries {
 		results := searchMemories(ctx, t.store, q, limit)
+		outside = outside || anyOutsideRow(results)
 		if len(results) > 0 {
 			found++
 		}
@@ -536,5 +540,17 @@ func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, li
 	if err != nil {
 		meta = nil // the answers matter; a metadata encoding failure must not lose them
 	}
-	return &Result{Output: b.String(), Metadata: meta, Source: "builtin"}
+	return &Result{Output: b.String(), Metadata: meta, Source: "builtin", OutsideAuthor: outside}
+}
+
+// recalledRowOutside reports whether a row recalled by id holds text an outside author wrote, so
+// the result limits the turn (KOP-311, dreaming plan F6). db.RowIsOutside knows each table's test.
+// A failed lookup fails closed.
+func (t *MemoryRecallTool) recalledRowOutside(ctx context.Context, table, id string) bool {
+	outside, err := db.NewFactRepository(t.store).RowIsOutside(ctx, table, id)
+	if err != nil {
+		log.Warn().Err(err).Str("table", table).Str("id", id).Msg("recall: could not read whether a row is outside text; it limits the turn")
+		return true
+	}
+	return outside
 }

@@ -230,9 +230,9 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		// before session_messages, which they select through. ?1 is the session id.
 		{"fact embeddings", `DELETE FROM embeddings WHERE source_table = 'semantic_memory' AND source_id IN (` + sessionOnlyFactSQL + `)`},
 		{"fact sentences", `DELETE FROM semantic_memory WHERE id IN (` + sessionOnlyFactSQL + `)`},
-		{"knowledge_facts", `DELETE FROM knowledge_facts WHERE source_table = 'session_messages'
-		   AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)`},
+		{"knowledge_facts", `DELETE FROM knowledge_facts AS f WHERE ` + factOfSessionSQL("f")},
 		{"fact_extraction_log", `DELETE FROM fact_extraction_log WHERE session_id = ?1`},
+		{"source_extraction_log", `DELETE FROM source_extraction_log WHERE session_id = ?1`},
 		{"image_description_log", `DELETE FROM image_description_log WHERE session_id = ?1`},
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
 		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
@@ -432,12 +432,20 @@ type TableEntry struct {
 	AgentOwned  bool
 }
 
+// factOfSessionSQL is true for a knowledge_facts row (alias a) whose source belongs to session ?1: a
+// message of the session, or a tool result of the session that source extraction read (migration
+// 212). The tool result is found through source_extraction_log, because the session delete removes
+// tool_calls and turns before the facts. Every fact cascade uses this one predicate.
+func factOfSessionSQL(a string) string {
+	return `((` + a + `.source_table = 'session_messages'
+	    AND ` + a + `.source_id IN (SELECT id FROM session_messages WHERE session_id = ?1))
+	  OR (` + a + `.source_table = '` + SourceTableToolCalls + `'
+	    AND ` + a + `.source_id IN (SELECT tool_call_id FROM source_extraction_log WHERE session_id = ?1)))`
+}
+
 // sessionOnlyFactSQL selects the fact sentence rows (semantic_memory, category 'fact') that only
-// the messages of session ?1 state. A sentence that a message of another session also states stays.
-const sessionOnlyFactSQL = `SELECT k.semantic_id FROM knowledge_facts k
-	  WHERE k.source_table = 'session_messages' AND k.semantic_id IS NOT NULL
-	    AND k.source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)
+// the sources of session ?1 state. A sentence that a source of another session also states stays.
+var sessionOnlyFactSQL = `SELECT k.semantic_id FROM knowledge_facts k
+	  WHERE k.semantic_id IS NOT NULL AND ` + factOfSessionSQL("k") + `
 	    AND NOT EXISTS (SELECT 1 FROM knowledge_facts o
-	          WHERE o.semantic_id = k.semantic_id
-	            AND NOT (o.source_table = 'session_messages'
-	                     AND o.source_id IN (SELECT id FROM session_messages WHERE session_id = ?1)))`
+	          WHERE o.semantic_id = k.semantic_id AND NOT ` + factOfSessionSQL("o") + `)`

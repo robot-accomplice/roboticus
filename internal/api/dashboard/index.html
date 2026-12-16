@@ -5756,7 +5756,26 @@
       return;
     }
     var tabBtn = e.target.closest('.tabs button[data-tab]');
-    if (tabBtn) { App._memoryTab = tabBtn.getAttribute('data-tab'); App._memoryCategory = ''; App._memorySessionId = ''; App.navigate('memory'); return; }
+    if (tabBtn) {
+      App._memoryTab = tabBtn.getAttribute('data-tab');
+      App._memoryCategory = '';
+      App._memorySessionId = '';
+      if (App._memoryTab === 'review') App._reviewSnapshot = null;
+      App.navigate('memory');
+      return;
+    }
+    var reviewStatusBtn = e.target.closest('[data-review-status]');
+    if (reviewStatusBtn) { App._reviewSnapshot = null; App._loadMemoryReview(reviewStatusBtn.getAttribute('data-review-status')); return; }
+    if (e.target.closest('[data-review-refresh]')) { App._reviewSnapshot = null; App._loadMemoryReview(App._reviewStatus); return; }
+    var reviewApproveBtn = e.target.closest('[data-review-approve]');
+    if (reviewApproveBtn) { App._decideMemoryReview(reviewApproveBtn.getAttribute('data-review-approve'), 'approve', ''); return; }
+    var reviewRejectBtn = e.target.closest('[data-review-reject]');
+    if (reviewRejectBtn) {
+      var rid = reviewRejectBtn.getAttribute('data-review-reject');
+      var reasonInput = document.querySelector('[data-review-reason-for="' + CSS.escape(rid) + '"]');
+      App._decideMemoryReview(rid, 'reject', reasonInput ? reasonInput.value : '');
+      return;
+    }
     var memCatBtn = e.target.closest('[data-mem-cat]');
     if (memCatBtn) { App._memoryCategory = memCatBtn.getAttribute('data-mem-cat'); App._memoryPage = 0; App.navigate('memory'); return; }
     var memSessBtn = e.target.closest('[data-mem-session]');

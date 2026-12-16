@@ -4,6 +4,7 @@ import (
 	"context"
 
 	agentmemory "kopos/internal/agent/memory"
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
@@ -31,6 +32,16 @@ type ConsolidationOpts struct {
 	// PrincipalScope resolves a session scope key to operator authority (see
 	// ConsolidationPipeline.PrincipalScope). nil leaves facts of older messages undecided.
 	PrincipalScope func(scopeKey string) bool
+	// SourceExtraction is the memory.source_extraction config. The zero value is the defaults.
+	SourceExtraction core.MemorySourceExtractionConfig
+	// Inspiration is the memory.inspiration config. The zero value is the defaults.
+	Inspiration core.MemoryInspirationConfig
+	// Review is the memory.review config.
+	Review core.MemoryReviewConfig
+	// ReviewNotice sends one notice to the operator. nil leaves new review candidates unannounced.
+	ReviewNotice func(ctx context.Context, text string) error
+	// SyncVectorIndex proactively syncs newly backfilled embeddings into the vector index.
+	SyncVectorIndex func(ctx context.Context)
 }
 
 // RunMemoryConsolidation executes production Memory Curation from the canonical
@@ -48,6 +59,8 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 	pipe.EpisodeSummary = core.MemoryEpisodeSummaryConfig{}.Settings()
 	pipe.FactDurability = core.MemoryFactDurabilityConfig{}.Settings()
 	pipe.CorrectionCapture = core.MemoryCorrectionCaptureConfig{}.Settings()
+	pipe.SourceExtraction = core.MemorySourceExtractionConfig{}.Settings()
+	pipe.Inspiration = core.MemoryInspirationConfig{}.Settings()
 	if force {
 		pipe.MinInterval = 0
 	}
@@ -69,6 +82,14 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		pipe.FactDurability = o.FactDurability.Settings()
 		pipe.CorrectionCapture = o.CorrectionCapture.Settings()
 		pipe.PrincipalScope = o.PrincipalScope
+		pipe.SourceExtraction = o.SourceExtraction.Settings()
+		pipe.Inspiration = o.Inspiration.Settings()
+		pipe.ReviewExpiry = o.Review.Expiry()
+		pipe.ReviewNotice = o.ReviewNotice
+		pipe.SyncVectorIndex = o.SyncVectorIndex
 	}
+	// The turn taint's classification, for every caller (daemon heartbeat and API): one list of
+	// outside-author tools decides both what limits a turn and what source extraction reads.
+	pipe.OutsideSource = agenttools.TaintsTurn
 	return pipe.Run(ctx, store)
 }

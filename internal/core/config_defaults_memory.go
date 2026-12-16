@@ -130,6 +130,10 @@ type MemoryConfig struct {
 	CandidateLimit int `json:"candidate_limit" toml:"candidate_limit" mapstructure:"candidate_limit"`
 	// RRFK is the k of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK).
 	RRFK float64 `json:"rrf_k" toml:"rrf_k" mapstructure:"rrf_k"`
+	// OutsideRankWeight scales the rank of a row from outside text (a mail, a web page) against a
+	// row of the principal's in the same memory tier, from 0 to 1. Lower keeps more of the
+	// principal's own memory in a small band. 0 = auto (DefaultMemoryOutsideRankWeight).
+	OutsideRankWeight float64 `json:"outside_rank_weight" toml:"outside_rank_weight" mapstructure:"outside_rank_weight"`
 	// EvidenceTokens is the expected tokens of one evidence item; it caps the items kept. 0 = auto
 	// (DefaultMemoryEvidenceTokens).
 	EvidenceTokens int `json:"evidence_tokens" toml:"evidence_tokens" mapstructure:"evidence_tokens"`
@@ -164,6 +168,9 @@ type MemoryConfig struct {
 	// EntityContextFacts is how many of the latest facts that name a person, an organization or a place
 	// recall shows with it. 0 = auto (DefaultMemoryEntityContextFacts).
 	EntityContextFacts int `json:"entity_context_facts" toml:"entity_context_facts" mapstructure:"entity_context_facts"`
+	// ContactWriteSeconds bounds one background write of recall contact (last_contacted_at), which
+	// runs after the turn's read. 0 = auto (DefaultMemoryContactWriteSeconds).
+	ContactWriteSeconds int `json:"contact_write_seconds" toml:"contact_write_seconds" mapstructure:"contact_write_seconds"`
 	// PrincipalNames are the names of the principal. A fact that names one of them is about the
 	// principal: the name is never stored as a contact (dreaming plan F5).
 	PrincipalNames []string `json:"principal_names,omitempty" toml:"principal_names" mapstructure:"principal_names"`
@@ -177,54 +184,13 @@ type MemoryConfig struct {
 	FactDurability MemoryFactDurabilityConfig `json:"fact_durability" toml:"fact_durability" mapstructure:"fact_durability"`
 	// CorrectionCapture sets the lessons that idle curation learns from corrections (below in this file).
 	CorrectionCapture MemoryCorrectionCaptureConfig `json:"correction_capture" toml:"correction_capture" mapstructure:"correction_capture"`
-}
-
-// MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
-// resolved to its default. Read the settings through MemoryConfig.RetrievalSettings so the defaults
-// live in one place.
-type MemoryRetrievalSettings struct {
-	TurnBudgetTokens             int
-	ComplexBudgetFactor          float64
-	LongConversationBudgetFactor float64
-	LongConversationTurns        int
-	CandidateLimit               int
-	RRFK                         float64
-	EvidenceTokens               int
-	EvidenceMinItems             int
-	WorkingScanRows              int
-	GraphScanRows                int
-	AmbientHours                 int
-	AmbientRows                  int
-	ProceduralStatRows           int
-	ProceduralItemRows           int
-	SkillMinSuccesses            int
-	CharsPerToken                int
-	FilteredSearchRows           int
-	EntityContextFacts           int
-}
-
-// RetrievalSettings resolves the memory retrieval keys: a key of 0 takes its default.
-func (m MemoryConfig) RetrievalSettings() MemoryRetrievalSettings {
-	return MemoryRetrievalSettings{
-		TurnBudgetTokens:             orDefault(m.TurnBudgetTokens, DefaultMemoryTurnBudgetTokens),
-		ComplexBudgetFactor:          orDefault(m.ComplexBudgetFactor, DefaultMemoryComplexBudgetFactor),
-		LongConversationBudgetFactor: orDefault(m.LongConversationBudgetFactor, DefaultMemoryLongConversationBudgetFactor),
-		LongConversationTurns:        orDefault(m.LongConversationTurns, DefaultMemoryLongConversationTurns),
-		CandidateLimit:               orDefault(m.CandidateLimit, DefaultMemoryCandidateLimit),
-		RRFK:                         orDefault(m.RRFK, DefaultMemoryRRFK),
-		EvidenceTokens:               orDefault(m.EvidenceTokens, DefaultMemoryEvidenceTokens),
-		EvidenceMinItems:             orDefault(m.EvidenceMinItems, DefaultMemoryEvidenceMinItems),
-		WorkingScanRows:              orDefault(m.WorkingScanRows, DefaultMemoryWorkingScanRows),
-		GraphScanRows:                orDefault(m.GraphScanRows, DefaultMemoryGraphScanRows),
-		AmbientHours:                 orDefault(m.AmbientHours, DefaultMemoryAmbientHours),
-		AmbientRows:                  orDefault(m.AmbientRows, DefaultMemoryAmbientRows),
-		ProceduralStatRows:           orDefault(m.ProceduralStatRows, DefaultMemoryProceduralStatRows),
-		ProceduralItemRows:           orDefault(m.ProceduralItemRows, DefaultMemoryProceduralItemRows),
-		SkillMinSuccesses:            orDefault(m.SkillMinSuccesses, DefaultMemorySkillMinSuccesses),
-		CharsPerToken:                orDefault(m.CharsPerToken, DefaultMemoryCharsPerToken),
-		FilteredSearchRows:           orDefault(m.FilteredSearchRows, DefaultMemoryFilteredSearchRows),
-		EntityContextFacts:           orDefault(m.EntityContextFacts, DefaultMemoryEntityContextFacts),
-	}
+	// SourceExtraction sets the facts that idle curation takes from mail, web and other tool results
+	// (memory_retention.go).
+	SourceExtraction MemorySourceExtractionConfig `json:"source_extraction" toml:"source_extraction" mapstructure:"source_extraction"`
+	// Review sets the expiry of held memory candidates (memory_retention.go).
+	Review MemoryReviewConfig `json:"review" toml:"review" mapstructure:"review"`
+	// Inspiration sets the idle reflection pass that proposes ideas (memory_retention.go).
+	Inspiration MemoryInspirationConfig `json:"inspiration" toml:"inspiration" mapstructure:"inspiration"`
 }
 
 // DefaultMemoryRetrievalSettings is RetrievalSettings of a config that sets none of the keys.
@@ -252,6 +218,7 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"long_conversation_turns", float64(m.LongConversationTurns)},
 		{"candidate_limit", float64(m.CandidateLimit)},
 		{"rrf_k", m.RRFK},
+		{"outside_rank_weight", m.OutsideRankWeight},
 		{"evidence_tokens", float64(m.EvidenceTokens)},
 		{"evidence_min_items", float64(m.EvidenceMinItems)},
 		{"working_scan_rows", float64(m.WorkingScanRows)},
@@ -261,6 +228,7 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"procedural_stat_rows", float64(m.ProceduralStatRows)},
 		{"procedural_item_rows", float64(m.ProceduralItemRows)},
 		{"skill_min_successes", float64(m.SkillMinSuccesses)},
+		{"contact_write_seconds", float64(m.ContactWriteSeconds)},
 		{"chars_per_token", float64(m.CharsPerToken)},
 		{"filtered_search_rows", float64(m.FilteredSearchRows)},
 		{"entity_context_facts", float64(m.EntityContextFacts)},
