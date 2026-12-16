@@ -1,0 +1,221 @@
+package memory
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/db"
+)
+
+const (
+	phaseInspirationName       = "inspiration_reflection"
+	inspirationMaxEpisodes     = 12
+	inspirationMaxFacts        = 20
+	inspirationMaxLoops        = 10
+	inspirationMaxIdeasPerRun  = 3
+	inspirationMaxTokens       = 700
+	inspirationSnippetMaxRunes = 240
+)
+
+// InspirationPrompt instructs the model to synthesize grounded proactive ideas strictly from the
+// supplied episodes, facts, and open loops, citing exact evidence refs.
+const InspirationPrompt = `You are reviewing a user's recent episodes, known facts, and open loops while the assistant is idle.
+Propose at most 3 concrete, helpful proactive ideas the assistant could suggest to the user.
+Every idea MUST cite at least one exact evidence ref from the input (for example "semantic_memory:abc" or "episodic_memory:def" or "working_memory:ghi").
+Never invent facts or evidence refs that are not in the input. If nothing genuinely useful stands out, return {"ideas": []}.
+Respond with JSON only:
+{"ideas":[{"title":"short title","rationale":"why this matters now","next_step":"concrete proposed action","evidence":["semantic_memory:..."]}]}`
+
+// ParsedInspirationIdea is one candidate idea decoded from the reflection model reply.
+type ParsedInspirationIdea struct {
+	Title     string   `json:"title"`
+	Rationale string   `json:"rationale"`
+	NextStep  string   `json:"next_step"`
+	Evidence  []string `json:"evidence"`
+}
+
+// ParseInspirationReply decodes the JSON reply of the reflection pass.
+func ParseInspirationReply(raw string) ([]ParsedInspirationIdea, bool) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return nil, false
+	}
+	if strings.HasPrefix(text, "```") {
+		if idx := strings.Index(text, "\n"); idx >= 0 {
+			text = text[idx+1:]
+		}
+		text = strings.TrimSuffix(strings.TrimSpace(text), "```")
+		text = strings.TrimSpace(text)
+	}
+	start := strings.Index(text, "{")
+	end := strings.LastIndex(text, "}")
+	if start < 0 || end <= start {
+		return nil, false
+	}
+	var wrapper struct {
+		Ideas []ParsedInspirationIdea `json:"ideas"`
+	}
+	if err := json.Unmarshal([]byte(text[start:end+1]), &wrapper); err != nil {
+		return nil, false
+	}
+	var out []ParsedInspirationIdea
+	for _, idea := range wrapper.Ideas {
+		idea.Title = strings.TrimSpace(idea.Title)
+		idea.Rationale = strings.TrimSpace(idea.Rationale)
+		idea.NextStep = strings.TrimSpace(idea.NextStep)
+		if idea.Title == "" || idea.Rationale == "" || idea.NextStep == "" {
+			continue
+		}
+		out = append(out, idea)
+		if len(out) >= inspirationMaxIdeasPerRun {
+			break
+		}
+	}
+	return out, true
+}
+
+func formatReflectionInput(in db.ReflectionInputs) (string, map[string]bool) {
+	valid := make(map[string]bool, in.Total())
+	var b strings.Builder
+	writeSection := func(header string, items []db.ReflectionSnippet) {
+		if len(items) == 0 {
+			return
+		}
+		fmt.Fprintf(&b, "## %s\n", header)
+		for _, it := range items {
+			valid[it.Ref] = true
+			fmt.Fprintf(&b, "- [%s] (%s) %s\n", it.Ref, it.Label, safeUTF8Truncate(strings.Join(strings.Fields(it.Content), " "), inspirationSnippetMaxRunes))
+		}
+		b.WriteByte('\n')
+	}
+	writeSection("Open Loops", in.Loops)
+	writeSection("Recent Facts", in.Facts)
+	writeSection("Recent Episodes", in.Episodes)
+	return b.String(), valid
+}
+
+func inspirationDedupHash(title, nextStep string) string {
+	norm := strings.ToLower(strings.Join(strings.Fields(title+"\n"+nextStep), " "))
+	sum := sha256.Sum256([]byte(norm))
+	return hex.EncodeToString(sum[:])
+}
+
+// phaseInspirationReflection runs the Dreaming Phase 3 idle reflection pass, reading recent
+// episodes, facts, and open loops and persisting grounded candidate ideas for agency.
+func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, store *db.Store) int {
+	if store == nil || p.FactExtractor == nil {
+		notePhase(ctx, phaseInspirationName, 0, "no model extractor configured")
+		return 0
+	}
+	if p.turnBusy() {
+		notePhase(ctx, phaseInspirationName, 0, "skipped: turn in flight")
+		return 0
+	}
+	repo := db.NewInspirationRepository(store)
+	inputs, err := repo.LoadReflectionInputs(ctx, inspirationMaxEpisodes, inspirationMaxFacts, inspirationMaxLoops)
+	if err != nil {
+		log.Warn().Err(err).Msg("inspiration reflection: load inputs failed")
+		notePhase(ctx, phaseInspirationName, 0, "load inputs failed: "+err.Error())
+		return 0
+	}
+	if inputs.Total() == 0 {
+		notePhase(ctx, phaseInspirationName, 0, "no episodes, facts, or open loops to reflect on")
+		return 0
+	}
+
+	userPrompt, validRefs := formatReflectionInput(inputs)
+	var call FactCall
+	var callErr error
+	start := time.Now()
+	poll := p.FactExtraction.TurnPoll
+	if poll <= 0 {
+		poll = 200 * time.Millisecond
+	}
+	byTurn := p.yieldingCall(ctx, poll, func(reqCtx context.Context) {
+		call, callErr = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
+			System:    InspirationPrompt,
+			User:      userPrompt,
+			MaxTokens: inspirationMaxTokens,
+		})
+	})
+
+	logRow := db.InspirationLogRow{
+		ID:            db.NewID(),
+		InputEpisodes: len(inputs.Episodes),
+		InputFacts:    len(inputs.Facts),
+		InputLoops:    len(inputs.Loops),
+		Model:         call.Model,
+		Request:       userPrompt,
+		Response:      call.Response,
+		DurationMS:    time.Since(start).Milliseconds(),
+	}
+
+	written := 0
+	switch {
+	case byTurn:
+		logRow.Status = "cancelled"
+		notePhase(ctx, phaseInspirationName, inputs.Total(), "yielded to interactive turn")
+	case callErr != nil:
+		logRow.Status = "error"
+		logRow.Error = callErr.Error()
+		notePhase(ctx, phaseInspirationName, inputs.Total(), "model call failed: "+callErr.Error())
+	default:
+		ideas, parsed := ParseInspirationReply(call.Response)
+		if !parsed {
+			logRow.Status = "unparsed"
+			notePhase(ctx, phaseInspirationName, inputs.Total(), "model reply was not valid inspiration JSON")
+			break
+		}
+		for _, idea := range ideas {
+			var verified []string
+			seenRef := map[string]bool{}
+			for _, ref := range idea.Evidence {
+				ref = strings.TrimSpace(ref)
+				if validRefs[ref] && !seenRef[ref] {
+					verified = append(verified, ref)
+					seenRef[ref] = true
+				}
+			}
+			// Guardrail: never store an ungrounded idea with zero verified evidence citations.
+			if len(verified) == 0 {
+				continue
+			}
+			inserted, ierr := repo.InsertIdea(ctx, db.InspirationIdeaRow{
+				ID:           db.NewID(),
+				Title:        idea.Title,
+				Rationale:    idea.Rationale,
+				NextStep:     idea.NextStep,
+				EvidenceRefs: verified,
+				DedupHash:    inspirationDedupHash(idea.Title, idea.NextStep),
+				Model:        call.Model,
+			})
+			if ierr != nil {
+				log.Warn().Err(ierr).Str("title", idea.Title).Msg("inspiration reflection: insert idea failed")
+				continue
+			}
+			if inserted {
+				written++
+			}
+		}
+		if written == 0 {
+			logRow.Status = "empty"
+			notePhase(ctx, phaseInspirationName, inputs.Total(), "no new grounded ideas")
+		} else {
+			logRow.Status = "ok"
+			logRow.IdeasWritten = written
+			notePhase(ctx, phaseInspirationName, inputs.Total(), "")
+		}
+	}
+
+	if rerr := repo.RecordReflectionLog(ctx, logRow); rerr != nil {
+		log.Warn().Err(rerr).Msg("inspiration reflection: record log failed")
+	}
+	return written
+}

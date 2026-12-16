@@ -28,6 +28,18 @@ type AgencyMemoryRow struct {
 	CreatedAt  string
 }
 
+// AgencyInspirationRow is a candidate idea produced by the idle Dreaming reflection pass
+// (Phase 3 items 1-2), carrying its cited evidence refs and proposed next step.
+type AgencyInspirationRow struct {
+	ID           string
+	Title        string
+	Rationale    string
+	NextStep     string
+	EvidenceRefs []string
+	Status       string
+	CreatedAt    int64
+}
+
 // AgencyDormantContactRow is a relationship_memory entry the agency may surface
 // as a "consider reaching out" observation: a contact interacted with often but
 // not recently. DormancyDays is the computed age of last_interaction in days,

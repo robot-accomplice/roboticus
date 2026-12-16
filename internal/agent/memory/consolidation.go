@@ -124,6 +124,8 @@ type ConsolidationReport struct {
 	SourceFactsExtracted int
 	// ReviewsExpired is how many held candidates expired; ReviewsAnnounced how many the operator was told of.
 	ReviewsExpired, ReviewsAnnounced int
+	// IdeasGenerated is how many grounded proactive ideas the Phase 3 reflection pass recorded.
+	IdeasGenerated int
 	EntitiesTyped                    int
 	EpisodesSummarized               int
 	// FactsDecided is how many facts the durability step decided (durable or decaying).
@@ -315,6 +317,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.Orphaned, report.ScopesSwept = step("orphan_cleanup", orphaned), scopesSwept
 	expired, announced := p.phaseReviewQueue(ctx, store)
 	report.ReviewsExpired, report.ReviewsAnnounced = step(phaseReviewQueueName, expired), announced
+	report.IdeasGenerated = step(phaseInspirationName, p.phaseInspirationReflection(ctx, store))
 
 	// Record the run.
 	p.recordRun(ctx, store, report)
