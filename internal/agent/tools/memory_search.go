@@ -339,3 +339,14 @@ func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 	}
 	return b
 }
+
+// anyOutsideRow reports whether a recall returns a fact taken from text an outside author wrote
+// (dreaming plan F6). Such a result limits the turn as the mail or page it came from would.
+func anyOutsideRow(results []memResult) bool {
+	for _, r := range results {
+		if memory.Provenance(r.Provenance) == memory.ProvenanceOutside {
+			return true
+		}
+	}
+	return false
+}

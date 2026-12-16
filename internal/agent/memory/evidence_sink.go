@@ -23,6 +23,7 @@ package memory
 
 import (
 	"context"
+	"strings"
 
 	"kopos/internal/session"
 )
@@ -39,6 +40,10 @@ type EvidenceSink struct {
 	// success; left nil on early-return paths (empty query, broken
 	// store).
 	Evidence *session.VerificationEvidence
+	// Outside lists the band rows that hold text an outside author wrote (source label
+	// outside:<tool>). The pipeline records them on the session, so the turn taint (KOP-311)
+	// follows the recalled text.
+	Outside []session.RecalledOutside
 }
 
 // evidenceSinkKey is the unexported context key.
@@ -67,4 +72,15 @@ func evidenceSinkFromContext(ctx context.Context) *EvidenceSink {
 	}
 	sink, _ := v.(*EvidenceSink)
 	return sink
+}
+
+// outsideEvidence returns the evidence rows whose source label marks text an outside author wrote.
+func outsideEvidence(evidence []Evidence) []session.RecalledOutside {
+	var out []session.RecalledOutside
+	for _, e := range evidence {
+		if tool, ok := strings.CutPrefix(e.SourceLabel, OutsideSourcePrefix); ok {
+			out = append(out, session.RecalledOutside{Source: tool, Text: e.Content})
+		}
+	}
+	return out
 }

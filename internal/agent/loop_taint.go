@@ -15,6 +15,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
+	sessionpkg "kopos/internal/session"
 )
 
 // The argument match. A value of up to taintWindowChars is compared whole. A longer value is
@@ -51,13 +52,24 @@ func turnUntrustedText(session *Session) (untrusted []untrustedText, operatorLow
 	for i := len(msgs) - 1; i >= 0; i-- {
 		m := msgs[i]
 		if m.Role == "user" {
-			return untrusted, normalizeForMatch(m.Content)
+			return withRecalledOutside(session, untrusted), normalizeForMatch(m.Content)
 		}
 		if m.Role == "tool" && m.OutsideAuthor && strings.TrimSpace(m.Content) != "" {
 			untrusted = append(untrusted, untrustedText{tool: m.Name, lower: normalizeForMatch(m.Content)})
 		}
 	}
-	return untrusted, ""
+	return withRecalledOutside(session, untrusted), ""
+}
+
+// withRecalledOutside adds the outside-author rows of this turn's memory band (dreaming plan F6):
+// a fact from a mail limits the turn that recalls it as the mail limits the turn that reads it.
+func withRecalledOutside(session *Session, untrusted []untrustedText) []untrustedText {
+	for _, r := range session.RecalledOutsideRows() {
+		if strings.TrimSpace(r.Text) != "" {
+			untrusted = append(untrusted, untrustedText{tool: sessionpkg.RecalledOutsideSourcePrefix + r.Source, lower: normalizeForMatch(r.Text)})
+		}
+	}
+	return untrusted
 }
 
 // stringLeaves returns every string value in a JSON document, at any depth.

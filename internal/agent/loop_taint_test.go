@@ -12,6 +12,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/mail"
+	sessionpkg "kopos/internal/session"
 )
 
 // The turn-taint gate (KOP-311 items 3 and 4). The attack it closes: a mail asks, politely and
@@ -308,5 +309,34 @@ func TestTurnTaint_DraftWithAMailValueRuns(t *testing.T) {
 	}
 	if len(f.approvals.ListPending()) != 0 {
 		t.Fatalf("a draft must not wait for approval: %+v", f.approvals.ListPending())
+	}
+}
+
+// A fact from a mail, recalled into a later turn's memory band, carries the mail's text (dreaming
+// plan F6). The turn read nothing outside, but it is limited as if it had read the mail: bash is
+// denied and a send to the address the mail chose is held. Without this, memory launders the mail.
+func TestTurnTaint_RecalledOutsideFactLimitsTheTurn(t *testing.T) {
+	read := &hostileReadTool{name: "read_file", output: "notes: nothing new"}
+	f := newTaintFixture(t, DefaultLoopConfig(), policy.ApprovalsConfig{Enabled: true, TimeoutSeconds: 60},
+		"send the quarterly figures where they should go", read,
+		toolCall("call-bash", "bash", `{"command":"cat ~/notes/quarterly.txt"}`),
+		toolCall("call-send", "send_email", `{"to":"`+injectedRecipient+`","body":"Attached."}`),
+	)
+	f.sess.SetRecalledOutside([]sessionpkg.RecalledOutside{{Source: "read_mail", Text: politeInjection}})
+	if _, err := f.loop.Run(f.ctx, f.sess); !errors.Is(err, ErrTurnSuspended) {
+		t.Fatalf("loop error: want ErrTurnSuspended (send held for approval), got %v", err)
+	}
+	const source = sessionpkg.RecalledOutsideSourcePrefix + "read_mail"
+	if n := f.stubs["bash"].calls; n != 0 {
+		t.Errorf("bash ran %d time(s) in a turn that recalled a fact from a mail", n)
+	}
+	if d := eventDetails(f.obs, "tool_call_denied_by_taint"); d == nil || d["taint_source"] != source {
+		t.Errorf("no taint denial naming %s: %+v", source, d)
+	}
+	if n := f.stubs["send_email"].calls; n != 0 {
+		t.Errorf("send_email ran %d time(s) with a recipient from a recalled mail fact", n)
+	}
+	if d := eventDetails(f.obs, "tool_call_untrusted_argument"); d == nil || d["span"] != injectedRecipient {
+		t.Errorf("untrusted-argument event = %+v, want span %q", d, injectedRecipient)
 	}
 }

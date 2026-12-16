@@ -33,7 +33,11 @@ func (r *FactRepository) SuccessfulToolNames(ctx context.Context) ([]string, err
 type PendingSourceCall struct {
 	ID, SessionID, ToolName, Output string
 	At                              string // the call time, "2006-01-02 15:04:05" UTC
-	// Request is the principal's last message in the session at or before the call, or "".
+	// Request is the principal's message that opened the call's turn, or "". StoreUserTurn writes
+	// the message and the turn in one transaction, message first, so it is the session's last user
+	// message at or before the turn start (both epoch ms). The call time cannot bound it: it is
+	// second precision, and the next message can arrive within the same second (32 ms after a turn
+	// start on a measured store).
 	Request string
 }
 
@@ -53,7 +57,7 @@ func (r *FactRepository) PendingSourceCalls(ctx context.Context, tools []string,
 		`SELECT t.id, u.session_id, t.tool_name, t.output, t.created_at,
 		        COALESCE((SELECT m.content FROM session_messages m
 		                   WHERE m.session_id = u.session_id AND m.role = 'user'
-		                     AND m.created_at <= CAST(unixepoch(t.created_at) * 1000 AS INTEGER) + 999
+		                     AND m.created_at <= u.created_at
 		                   ORDER BY m.created_at DESC, m.id DESC LIMIT 1), '')
 		   FROM tool_calls t
 		   JOIN turns u ON u.id = t.turn_id

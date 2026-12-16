@@ -23,14 +23,15 @@ type Session struct {
 
 	messages                []llm.Message
 	pendingCalls            []llm.ToolCall
-	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
-	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
-	lessons                 string // Lesson block of an operator turn (S1); set every turn, empty on other turns.
-	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
-	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
-	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
-	sessionNamesNote        string // Transient: the user's names for things, rendered after the current turn when it refers back.
-	toolRankingFocus        string // Transient: the resolved action and task that tool ranking embeds instead of the execution note.
+	memoryContext           string            // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
+	recalledOutside         []RecalledOutside // outside-author rows of this turn's memory band (recalled_outside.go)
+	memoryIndex             string            // Pre-built memory index block for recall/search tool guidance.
+	lessons                 string            // Lesson block of an operator turn (S1); set every turn, empty on other turns.
+	configuredAccessSummary string            // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
+	skillGuidance           string            // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
+	turnExecutionNote       string            // Transient current-turn scaffold; not persisted or mined as transcript.
+	sessionNamesNote        string            // Transient: the user's names for things, rendered after the current turn when it refers back.
+	toolRankingFocus        string            // Transient: the resolved action and task that tool ranking embeds instead of the execution note.
 	taskIntent              string
 	taskComplexity          string
 	taskPlannedAction       string

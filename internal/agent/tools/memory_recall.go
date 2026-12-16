@@ -135,9 +135,10 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	}
 	results := searchMemories(ctx, t.store, args.Query, args.Limit)
 	return &Result{
-		Output:   renderMemoryResults(args.Query, results),
-		Metadata: buildMemoryFactEnvelope(results),
-		Source:   "builtin",
+		Output:        renderMemoryResults(args.Query, results),
+		Metadata:      buildMemoryFactEnvelope(results),
+		Source:        "builtin",
+		OutsideAuthor: anyOutsideRow(results),
 	}, nil
 }
 
@@ -227,9 +228,10 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 	content["id"] = sourceID
 	b, _ := json.MarshalIndent(content, "", "  ")
 	return &Result{
-		Output:   string(b),
-		Metadata: buildMemoryFactEnvelope([]memResult{fact}),
-		Source:   "builtin",
+		Output:        string(b),
+		Metadata:      buildMemoryFactEnvelope([]memResult{fact}),
+		Source:        "builtin",
+		OutsideAuthor: mapString(content, "provenance") == string(memory.ProvenanceOutside),
 	}, true
 }
 
@@ -515,9 +517,11 @@ func normalizeQueries(queries []string, single string, max int) []string {
 func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int) *Result {
 	var b strings.Builder
 	facts := make([]map[string]json.RawMessage, 0, len(queries))
+	outside := false
 	found := 0
 	for _, q := range queries {
 		results := searchMemories(ctx, t.store, q, limit)
+		outside = outside || anyOutsideRow(results)
 		if len(results) > 0 {
 			found++
 		}
@@ -536,5 +540,5 @@ func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, li
 	if err != nil {
 		meta = nil // the answers matter; a metadata encoding failure must not lose them
 	}
-	return &Result{Output: b.String(), Metadata: meta, Source: "builtin"}
+	return &Result{Output: b.String(), Metadata: meta, Source: "builtin", OutsideAuthor: outside}
 }

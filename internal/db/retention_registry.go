@@ -53,6 +53,14 @@ var retentionCutoffColumn = map[string]string{
 	// while the meeting is still ahead -- a live record, not an aged one. The question the policy
 	// asks is how long after a meeting ends the pointer to it is kept, so ends_at is the column.
 	"calendar_refs": "ends_at",
+	// The memory curation logs stamp updated_at: the last attempt is when the row's RCA life begins.
+	"fact_extraction_log":   "updated_at",
+	"image_description_log": "updated_at",
+	"entity_typing_log":     "updated_at",
+	"episode_summary_log":   "updated_at",
+	"fact_durability_log":   "updated_at",
+	"correction_log":        "updated_at",
+	"source_extraction_log": "updated_at",
 }
 
 // cutoffColumnFor returns the timestamp column an age prune (and the reclamation probe) must use
@@ -180,4 +188,21 @@ var retentionClassification = map[string]retentionClass{
 	"app_action_shadow_log":       {retentionUserDecided, "what an app would have done in shadow mode; a named auditor reads it before graduation (PM-R70), so the operator decides how long it is kept"},
 	"outbound_write_queue":        {retentionStaticExempt, "outbound write queue, modelled on delivery_queue and classed the same: it holds live work, and a dead-lettered write is operator work (list, replay) that age must never expire. Succeeded rows are pruned on request, not by age policy: PruneSucceeded names the status in the statement, so no age can reach a dead letter"},
 	"outbound_write_attempts":     {retentionUserDecided, "one row per attempt with its outcome and error: the only trail of why a write failed or dead-lettered, since the queue row keeps just the last error. It is the record of what an agent sent to an external system, so it sits on the audit window (hygiene_retention_age_rules.go) and the operator decides how long it is kept"},
+	// --- tables that stamp updated_at and no created_at (the enumeration reads both) ---
+	"treasury_state":          {retentionStaticExempt, "one row of current treasury balances, overwritten in place"},
+	"runtime_settings":        {retentionStaticExempt, "one row per runtime setting key; bounded by the set of keys"},
+	"wallet_balances":         {retentionStaticExempt, "one row per wallet asset, overwritten in place; bounded by held assets"},
+	"rbac_role_tool_policies": {retentionStaticExempt, "one tool policy per RBAC role; bounded by roles"},
+	"rbac_channel_usernames":  {retentionStaticExempt, "one row per channel username to sender binding; bounded by identities"},
+	"memory_clusters":         {retentionStaticExempt, "derived cache of memory clusters, rebuilt from memory by clustering; its lifecycle follows its source"},
+	// The memory curation logs. A row is the watermark that stops curation from sending a unit to
+	// the model again, so it lives as long as its source and is deleted with its session. Its
+	// request and reply payloads are cleared past the diagnostics window (clearAgedCurationPayloads).
+	"fact_extraction_log":   {retentionStaticExempt, "one watermark row per principal message, deleted with its session; payloads cleared by age"},
+	"image_description_log": {retentionStaticExempt, "one watermark row per image message, deleted with its session; payloads cleared by age"},
+	"entity_typing_log":     {retentionStaticExempt, "one watermark row per typed fact, deleted with the fact's session; payloads cleared by age"},
+	"episode_summary_log":   {retentionStaticExempt, "one watermark row per summarized episode, deleted with its session; payloads cleared by age"},
+	"fact_durability_log":   {retentionStaticExempt, "one watermark row per durability decision, deleted with the fact's session; payloads cleared by age"},
+	"correction_log":        {retentionStaticExempt, "one watermark row per principal message checked for a correction, deleted with its session; payloads cleared by age"},
+	"source_extraction_log": {retentionStaticExempt, "one watermark row per tool-result chunk, deleted with its session; payloads (up to chunk_runes of outside text) cleared by age"},
 }

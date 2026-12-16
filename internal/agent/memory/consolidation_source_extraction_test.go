@@ -67,8 +67,10 @@ func TestSourceExtractionStoresFactsWithTheirSource(t *testing.T) {
 	if len(x.calls) != 1 {
 		t.Fatalf("requests = %d, want 1: bash output is the operator's own, not an outside source", len(x.calls))
 	}
-	want := "According to the mail from easyJet Car Rental of 2026-10-31 (read with read_mail): The car hire booking reference is PT290816230."
-	if n := countRows(t, store, `SELECT COUNT(*) FROM semantic_memory WHERE category = 'fact' AND value = ? AND source_label = 'outside:read_mail'`, want); n != 1 {
+	// The frame comes first and the model's source label is quoted, so a label cannot pose as the
+	// framework or the principal.
+	want := `Outside text read with read_mail on %, from "the mail from easyJet Car Rental of 2026-10-31": The car hire booking reference is PT290816230.`
+	if n := countRows(t, store, `SELECT COUNT(*) FROM semantic_memory WHERE category = 'fact' AND value LIKE ? AND source_label = 'outside:read_mail' AND provenance = 'outside'`, want); n != 1 {
 		t.Fatalf("the sourced sentence is not stored as %q", want)
 	}
 	if n := countRows(t, store, `SELECT COUNT(*) FROM knowledge_facts WHERE source_table = 'tool_calls' AND source_id = ? AND speaker = 'outside:read_mail'`, call); n != 1 {
@@ -196,5 +198,39 @@ func TestSourceExtractionNeedsTheClassifier(t *testing.T) {
 	p.OutsideSource = nil
 	if n := p.phaseSourceExtraction(context.Background(), store); n != 0 || len(x.calls) != 0 {
 		t.Fatalf("facts = %d, requests = %d, want none", n, len(x.calls))
+	}
+}
+
+// The principal's request gives a tool result its relevance, so it must be the request that opened
+// the call's turn. The call time is second precision, and the next message can arrive within the
+// same second: on a measured store, 32 ms after a turn start. The turn start (epoch ms) bounds it.
+func TestSourceExtractionRequestIsTheMessageThatOpenedTheTurn(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 16, 9, 30, 0, 100*int(time.Millisecond), time.UTC)
+	sid, call := seedToolCall(t, store, "find the car hire booking", "read_mail", "Booking reference PT290816230", at)
+	// The next message and its turn, 200 ms later: the same second as the call.
+	next := at.Add(200 * time.Millisecond)
+	for _, s := range []struct {
+		q    string
+		args []any
+	}{
+		{`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES (?, ?, 'user', 'what is the weather', ?)`, []any{db.NewID(), sid, next.UnixMilli()}},
+		{`INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, ?)`, []any{db.NewID(), sid, next.UnixMilli()}},
+	} {
+		if _, err := store.ExecContext(ctx, s.q, s.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	calls, err := db.NewFactRepository(store).PendingSourceCalls(ctx, []string{"read_mail"}, 10, 3, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || calls[0].ID != call {
+		t.Fatalf("pending calls = %+v, want the one read_mail call", calls)
+	}
+	if calls[0].Request != "find the car hire booking" {
+		t.Fatalf("request = %q, want the message that opened the call's turn, not the next one in the same second", calls[0].Request)
 	}
 }

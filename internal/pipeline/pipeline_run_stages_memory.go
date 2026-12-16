@@ -124,6 +124,8 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		}
 	}
 
+	// Set on every turn, nil when the band holds no outside-author row (session/recalled_outside.go).
+	pc.session.SetRecalledOutside(nil)
 	if p.retriever != nil && retrievalStrat.Strategy != "none" {
 		pc.tr.BeginSpan("memory_retrieval")
 		// M3.2: attach the active trace recorder to ctx so memory tier
@@ -145,6 +147,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		if evidenceSink.Evidence != nil {
 			pc.session.SetVerificationEvidence(evidenceSink.Evidence)
 		}
+		pc.session.SetRecalledOutside(evidenceSink.Outside)
 		fragmentCount := 0
 		if pc.memoryBlock != "" {
 			fragmentCount = strings.Count(pc.memoryBlock, "---") + 1

@@ -242,14 +242,14 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `correction_capture.recall_disabled` | bool | `false` | n/a | Stops lessons from reaching the turn. Curation still writes them. | `memory_retention.go:165` |
 | `correction_capture.recall_tokens` | int | `0` | n/a | Caps the lesson block of an operator turn. The block holds the newest lesson of each group, the most repeated first, and drops the rest. 0 = DefaultCorrectionCaptureRecallTokens. | `memory_retention.go:168` |
 | `correction_capture.recall_groups` | int | `0` | n/a | How many lesson groups one turn reads before the token cap applies. 0 = DefaultCorrectionCaptureRecallGroups. | `memory_retention.go:171` |
-| `source_extraction.disabled` | bool | `false` | n/a | Turns the step off. Curation then records why it did nothing. | `memory_sources.go:14` |
-| `source_extraction.units_per_run` | int | `0` | n/a | How many chunks one curation run sends. 0 = DefaultSourceExtractionUnitsPerRun. | `memory_sources.go:16` |
-| `source_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactExtractionMaxTokens. | `memory_sources.go:18` |
-| `source_extraction.chunk_runes` | int | `0` | n/a | Length of one chunk of a tool result. 0 = DefaultSourceExtractionChunkRunes. | `memory_sources.go:20` |
-| `source_extraction.max_chunks` | int | `0` | n/a | How many chunks of one tool result are sent; the record of a longer result says how many chunks it had. 0 = DefaultSourceExtractionMaxChunks. | `memory_sources.go:23` |
-| `source_extraction.request_runes` | int | `0` | n/a | Cuts the principal's message that goes with each chunk. 0 = DefaultFactExtractionContextRunes. | `memory_sources.go:26` |
-| `source_extraction.max_attempts` | int | `0` | n/a | How often a chunk whose request failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `memory_sources.go:29` |
-| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_sources.go:75` |
+| `source_extraction.disabled` | bool | `false` | n/a | Turns the step off. Curation then records why it did nothing. | `memory_retention.go:262` |
+| `source_extraction.units_per_run` | int | `0` | n/a | How many chunks one curation run sends. 0 = DefaultSourceExtractionUnitsPerRun. | `memory_retention.go:264` |
+| `source_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactExtractionMaxTokens. | `memory_retention.go:266` |
+| `source_extraction.chunk_runes` | int | `0` | n/a | Length of one chunk of a tool result. 0 = DefaultSourceExtractionChunkRunes. | `memory_retention.go:268` |
+| `source_extraction.max_chunks` | int | `0` | n/a | How many chunks of one tool result are sent; the record of a longer result says how many chunks it had. 0 = DefaultSourceExtractionMaxChunks. | `memory_retention.go:271` |
+| `source_extraction.request_runes` | int | `0` | n/a | Cuts the principal's message that goes with each chunk. 0 = DefaultFactExtractionContextRunes. | `memory_retention.go:274` |
+| `source_extraction.max_attempts` | int | `0` | n/a | How often a chunk whose request failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `memory_retention.go:277` |
+| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_retention.go:323` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:398`)
 

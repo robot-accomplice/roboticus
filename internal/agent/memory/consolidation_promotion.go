@@ -147,6 +147,8 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 			// extraction stores its facts with their source (dreaming plan F6), so the group is
 			// neither promoted nor held for the operator: the queue held 23 such groups on a live
 			// store and none was worth a decision. The members are marked, so no run groups them again.
+			// A source fact limits the turn that recalls it (session.SetRecalledOutside and
+			// recall_memory), so an instruction in the outside text cannot act through memory.
 			stateReason = promotionReasonOutside
 		} else {
 			copied, err := upsertPromotedSemantic(ctx, store, best.classification, key, semanticValue, groupScopes)

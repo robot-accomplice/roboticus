@@ -13,13 +13,15 @@ import (
 // (working/episodic memory 79-99% stale, ~46MB pipeline_traces) all came from append-only tables
 // nobody remembered to prune; this turns "did you decide how this table earns its place?" into a
 // compile-the-tests gate, not tribal memory. Detection is by created_at column, NOT naming
-// (session_messages, a worst-offender, would dodge a *_events/_log naming heuristic).
+// (session_messages, a worst-offender, would dodge a *_events/_log naming heuristic). updated_at
+// counts too: the memory curation logs stamp only updated_at, and seven of them, one holding up to
+// 6,000 runes of mail per row, went unclassified while the test was green.
 func TestRetentionRegistry_EveryTimestampedTableClassified(t *testing.T) {
 	store := testStore(t)
 	rows, err := store.QueryContext(context.Background(),
 		`SELECT DISTINCT m.name
 		   FROM sqlite_master m
-		   JOIN pragma_table_info(m.name) p ON p.name = 'created_at'
+		   JOIN pragma_table_info(m.name) p ON p.name IN ('created_at', 'updated_at')
 		  WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'
 		  ORDER BY m.name`)
 	if err != nil {
@@ -43,7 +45,7 @@ func TestRetentionRegistry_EveryTimestampedTableClassified(t *testing.T) {
 
 	if len(unclassified) > 0 {
 		sort.Strings(unclassified)
-		t.Errorf("these created_at-bearing tables are unclassified in retentionClassification.\n"+
+		t.Errorf("these created_at- or updated_at-bearing tables are unclassified in retentionClassification.\n"+
 			"Classify each (retentionAgeBounded | retentionUsageDriven | retentionUserDecided | retentionStaticExempt) with a reason so it cannot silently bloat state.db:\n  %s",
 			strings.Join(unclassified, "\n  "))
 	}
