@@ -141,7 +141,7 @@
     [/(status|code|HTTP)\D{0,8}429\b|\b429 Too Many Requests|rate.?limit/i, 'The service received too many requests and asked Kopos to slow down.'],
     [/(status|code|HTTP)\D{0,8}5\d\d\b|\b50[0-4] (Internal|Not Implemented|Bad Gateway|Service Unavailable|Gateway Timeout)/i, 'The service had an internal problem. Try again later.'],
     [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.'],
-    [/n-gram fallback|provision-embedder|embedder failed to initialize/i, 'Smart Recall is using basic text matching — download the local recall model for semantic search.']
+    [/n-gram fallback|provision-embedder|embedder failed to initialize/i, 'Memory uses basic keyword matching. Download the local embedding model to find memories by meaning.']
   ];
   function plainError(raw) {
     var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();

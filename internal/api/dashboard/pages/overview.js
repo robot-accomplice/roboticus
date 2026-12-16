@@ -404,7 +404,7 @@
         if (cronErrors > 0) attention.push({ text: 'Cron has ' + cronErrors + ' consecutive error(s)', nav: 'scheduler', navLabel: 'Open Scheduler' });
         if (breakerClass !== 'success') attention.push({ text: 'Circuit breaker is ' + (breaker.note || 'not closed'), nav: 'metrics', navLabel: 'View Observability' });
         if (healthClass === 'error' || healthClass === 'warning') attention.push({ text: 'System health reports "' + (health.status || 'unknown') + '"', nav: 'metrics', navLabel: 'View Observability' });
-        if (embedMode && !embedSemantic) attention.push({ text: 'Smart Recall is using basic text matching — download the local recall model for semantic search', detail: embedDetail || '', embedProvision: true });
+        if (embedMode && !embedSemantic) attention.push({ text: 'Memory uses basic keyword matching. Download the local embedding model to find memories by meaning.', detail: embedDetail || '', embedProvision: true });
 
         return {
           cost: cardCost,
