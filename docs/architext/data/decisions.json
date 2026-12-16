@@ -1225,6 +1225,37 @@
         "wallet-service"
       ],
       "relatedFlows": []
+    },
+    {
+      "id": "dashboard-source-split",
+      "status": "accepted",
+      "title": "Split the dashboard source into per-page files assembled into one closure",
+      "context": "internal/api/dashboard/index.html is one 15,487-line file whose script is one closure (192 functions, 43 vars, the App literal with 130 methods). Bake-off of five candidates (keep, assembled files, ES modules, bundler, classic scripts): docs/decisions/2026-12-16-dashboard-source-split.md.",
+      "decision": "Move each page's App methods to internal/api/dashboard/pages/<page>.js as Object.assign(App, {...}), placed by dashboardParts markers inside the closure (principal, 2026-12-15; matrix 2026-12-16).",
+      "consequences": [
+        "The browser still gets one page with one nonce; no new route or build tool.",
+        "Each move must leave the App fingerprint (method names and function source hashes, read in a real browser) unchanged.",
+        "Shared helpers stay in index.html; ES modules are revisited when they are small enough to export by hand."
+      ],
+      "relatedNodes": [
+        "dashboard-spa-state"
+      ],
+      "relatedFlows": []
+    },
+    {
+      "id": "dashboard-browser-tests-chromedp",
+      "status": "accepted",
+      "title": "Drive dashboard browser tests with chromedp",
+      "context": "Go string tests cannot see CSP violations, console errors or layout overflow at run time. Bake-off of chromedp, rod, playwright-go, Playwright (Node) and no browser tests, with a measured probe: docs/decisions/2026-12-16-dashboard-browser-tests.md.",
+      "decision": "Use chromedp (Go-native, 4 modules, released 2026-12-08) behind a browser build tag (principal: Go-native by bake-off, 2026-12-15).",
+      "consequences": [
+        "go test ./... does not need Chrome; a just recipe runs the browser tests and local-ci runs it when Chrome is found and says when it skips.",
+        "First tests: zero console errors per page at 1440x900 and 390x844, no horizontal overflow, Overview websocket hydration, App fingerprint for the source split."
+      ],
+      "relatedNodes": [
+        "dashboard-spa-state"
+      ],
+      "relatedFlows": []
     }
   ]
 }
