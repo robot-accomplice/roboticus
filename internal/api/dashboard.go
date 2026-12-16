@@ -24,6 +24,7 @@ var dashboardParts = []struct{ marker, file string }{
 	{"/*@css*/\n", "dashboard/dashboard.css"},
 	{"/*@pages/sessions.js*/\n", "dashboard/pages/sessions.js"},
 	{"/*@pages/memory.js*/\n", "dashboard/pages/memory.js"},
+	{"/*@pages/skills.js*/\n", "dashboard/pages/skills.js"},
 }
 
 // dashboardHTML is the assembled page. It is built once, at package init.
