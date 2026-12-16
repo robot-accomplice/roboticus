@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/session"
 	"kopos/internal/textutil"
 )
@@ -111,26 +112,18 @@ func (h *BotCommandHandler) cmdSkills(ctx context.Context, _ string, s *session.
 	if h.store == nil {
 		return &Reply{SessionID: s.ID, Content: "The skill list is not available: no store."}, nil
 	}
-	rows, err := h.store.QueryContext(ctx, `SELECT name, enabled FROM skills ORDER BY name`)
+	skills, err := db.NewSkillsRepository(h.store).List(ctx, "")
 	if err != nil {
 		return nil, fmt.Errorf("skills: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
+	sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
 	var on, off []string
-	for rows.Next() {
-		var name string
-		var enabled bool
-		if err := rows.Scan(&name, &enabled); err != nil {
-			return nil, fmt.Errorf("skills: %w", err)
-		}
-		if enabled {
-			on = append(on, name)
+	for _, sk := range skills {
+		if sk.Enabled {
+			on = append(on, sk.Name)
 		} else {
-			off = append(off, name)
+			off = append(off, sk.Name)
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("skills: %w", err)
 	}
 	if len(on)+len(off) == 0 {
 		return &Reply{SessionID: s.ID, Content: "No skills are installed."}, nil
