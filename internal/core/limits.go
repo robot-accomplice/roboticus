@@ -16,6 +16,10 @@ const (
 	// MaxDeliveryItemBytes is the maximum delivery queue item size (100 KB).
 	MaxDeliveryItemBytes = 100 * 1024
 
+	// DefaultMCPConnectTimeoutSeconds bounds connect, TLS and response headers of an sse MCP
+	// server when its entry sets connect_timeout_seconds = 0.
+	DefaultMCPConnectTimeoutSeconds = 10
+
 	// MaxInterviewTurns caps interview sessions to prevent unbounded growth.
 	MaxInterviewTurns = 200
 

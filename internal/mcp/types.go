@@ -16,6 +16,8 @@ type McpServerConfig struct {
 	ToolAllowlist []string          `json:"tool_allowlist,omitempty" mapstructure:"tool_allowlist"`
 	// ParallelToolCalls lets the agent run this server's tools concurrently within one response. Off by default: Kopos cannot know whether a third-party server is safe for concurrent calls.
 	ParallelToolCalls bool `json:"parallel_tool_calls,omitempty" mapstructure:"parallel_tool_calls"`
+	// ConnectTimeoutSeconds bounds connect, TLS and response headers of an sse server. 0 = the default.
+	ConnectTimeoutSeconds int `json:"connect_timeout_seconds,omitempty" mapstructure:"connect_timeout_seconds"`
 }
 
 // SSEValidationEvidence captures a reproducible validation artifact for a named

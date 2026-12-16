@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kopos/internal/core"
 	"kopos/internal/textutil"
+	"net"
 	"net/http"
 	neturl "net/url"
 	"strings"
@@ -44,6 +46,35 @@ const maxSSEEventBytes = 1 << 20
 // that default, so sameOriginRedirect restates it rather than lifting the limit.
 const maxSSERedirects = 10
 
+// connectTimeout is the connect, TLS and response-header limit of the server entry
+// (connect_timeout_seconds, 0 = core.DefaultMCPConnectTimeoutSeconds).
+func (c McpServerConfig) connectTimeout() time.Duration {
+	s := c.ConnectTimeoutSeconds
+	if s <= 0 {
+		s = core.DefaultMCPConnectTimeoutSeconds
+	}
+	return time.Duration(s) * time.Second
+}
+
+// sseTransport bounds each phase before the first response byte: a server that accepts the
+// connection and never answers would otherwise hold the event stream open with no events, and the
+// connection would look up while every request waits for a reply that cannot come. The stream
+// body has no limit: it is meant to stay open.
+//
+// It is not httpx.GuardedHTTPClient: that client refuses loopback and private addresses, and an
+// MCP server the operator configures is often local. The SSRF risk it guards against is closed
+// here by origin: the endpoint event and every redirect must stay on the configured origin
+// (resolveSSEEndpoint, sameOriginRedirect).
+func sseTransport(connect time.Duration) *http.Transport {
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: connect}).DialContext,
+		TLSHandshakeTimeout:   connect,
+		ResponseHeaderTimeout: connect,
+		ForceAttemptHTTP2:     true,
+	}
+}
+
 // NewSSETransport connects to an MCP SSE server at the given URL.
 func NewSSETransport(ctx context.Context, url string) (*SSETransport, error) {
 	return NewSSETransportWithConfig(ctx, McpServerConfig{URL: url})
@@ -55,11 +86,12 @@ func NewSSETransportWithConfig(ctx context.Context, cfg McpServerConfig) (*SSETr
 	ctx, cancel := context.WithCancel(ctx)
 
 	baseURL := strings.TrimSuffix(cfg.URL, "/")
+	transport := sseTransport(cfg.connectTimeout())
 	t := &SSETransport{
 		baseURL:         baseURL,
 		messageURL:      baseURL,
-		streamClient:    &http.Client{CheckRedirect: sameOriginRedirect},
-		postClient:      &http.Client{Timeout: ssePostTimeout, CheckRedirect: sameOriginRedirect},
+		streamClient:    &http.Client{Transport: transport, CheckRedirect: sameOriginRedirect},
+		postClient:      &http.Client{Transport: transport, Timeout: ssePostTimeout, CheckRedirect: sameOriginRedirect},
 		headers:         cloneStringMap(cfg.Headers),
 		messages:        make(chan json.RawMessage, 64),
 		cancel:          cancel,
@@ -86,9 +118,14 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 
 	resp, err := t.streamClient.Do(req)
 	if err != nil {
+		log.Warn().Err(err).Str("url", t.baseURL).Msg("mcp sse: event stream did not open")
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		log.Warn().Int("status", resp.StatusCode).Str("url", t.baseURL).Msg("mcp sse: event stream refused")
+		return
+	}
 
 	t.markStreamReady()
 
@@ -142,6 +179,9 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 		}
 	}
 	dispatch()
+	if err := scanner.Err(); err != nil && ctx.Err() == nil {
+		log.Warn().Err(err).Str("url", t.baseURL).Msg("mcp sse: event stream ended with an error")
+	}
 }
 
 func (t *SSETransport) handleSSEEvent(ctx context.Context, eventName, payload string) {
