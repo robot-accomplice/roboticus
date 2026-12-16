@@ -2026,6 +2026,21 @@
       row.style.display = 'none';
     });
   }
+  // Overview first-run checklist. Each step's done state comes from live server state, so the
+  // list is true whatever the operator did elsewhere (CLI, config file, another tab). Returns
+  // null until agent status and sessions have both arrived: an unknown state is not "not done".
+  // Step 2 counts attempted turns (turn_count includes failed turns); step 1 says whether a
+  // model can answer.
+  function overviewSetupSteps(agentStatus, sessionsSnap, channelsSnap) {
+    if (!agentStatus || !sessionsSnap) return null;
+    var chatted = (sessionsSnap.sessions || []).some(function(s) { return (s.turn_count || 0) > 0; });
+    var channelReady = ((channelsSnap && channelsSnap.channels) || []).some(function(c) { return c.status === 'configured'; });
+    return [
+      { text: 'Pick an AI model', done: agentStatus.chat_route_configured === true, nav: 'models', navLabel: 'Open Models' },
+      { text: 'Say hello in a chat session', done: chatted, nav: 'sessions', navLabel: 'Open Sessions' },
+      { text: 'Connect Telegram, Slack, Discord or WhatsApp', done: channelReady, optional: true, nav: 'integrations', navLabel: 'Open Integrations' }
+    ];
+  }
   var HINTS_ENABLED_KEY = 'ic_hints_enabled';
   var HINTS_PROMPTED_KEY = 'ic_hints_prompted';
   var HINTS_DISMISSED_KEY = 'ic_hints_dismissed';
@@ -3156,12 +3171,22 @@
         maybePromptHintPreference();
       }
       var ovOnboarding = document.getElementById('ov-onboarding');
-      if (ovOnboarding && hintsEnabled() && !window.localStorage.getItem('ic_dash_onboarding_dismissed')) {
+      var setupSteps = overviewSetupSteps(self._agentStatus, self._sessionsSnapshot, self._channelsSnapshot);
+      var setupOpen = setupSteps && setupSteps.some(function(s) { return !s.optional && !s.done; });
+      if (ovOnboarding && setupOpen && !window.localStorage.getItem('ic_dash_onboarding_dismissed')) {
+        var stepItems = setupSteps.map(function(s, i) {
+          var mark = s.done
+            ? '<span style="color:var(--success)" aria-label="Done">✓</span>'
+            : '<span style="color:var(--muted)" aria-label="Not done">' + (i + 1) + '.</span>';
+          var action = s.done ? '' : ' <button class="btn secondary" data-page-nav="' + esc(s.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(s.navLabel) + '</button>';
+          return '<li style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.35rem">' + mark
+            + '<span' + (s.done ? ' style="color:var(--muted)"' : '') + '>' + esc(s.text) + (s.optional ? ' <span style="color:var(--muted)">(optional)</span>' : '') + '</span>' + action + '</li>';
+        }).join('');
         setHtml(
           ovOnboarding,
           '<div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start">'
-            + '<div><strong>Quick Start</strong><div style="margin-top:0.35rem;color:var(--muted);font-size:0.85rem">1) Open <em>Sessions</em> and start a conversation. 2) Use <em>Context</em> to inspect token and reasoning traces. 3) Use <em>Observability &rarr; Performance</em> to tune latency/cost.</div></div>'
-            + '<button class="btn secondary" id="dismiss-onboarding" title="Dismiss hint" aria-label="Dismiss hint">✕</button>'
+            + '<div><strong>Get started</strong><ul style="list-style:none;margin:0.5rem 0 0;padding:0;font-size:0.875rem">' + stepItems + '</ul></div>'
+            + '<button class="btn secondary" id="dismiss-onboarding" title="Hide the setup checklist" aria-label="Hide the setup checklist">✕</button>'
             + '</div>'
         );
         ovOnboarding.style.display = '';
