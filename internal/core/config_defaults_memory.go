@@ -189,6 +189,8 @@ type MemoryConfig struct {
 	SourceExtraction MemorySourceExtractionConfig `json:"source_extraction" toml:"source_extraction" mapstructure:"source_extraction"`
 	// Review sets the expiry of held memory candidates (memory_retention.go).
 	Review MemoryReviewConfig `json:"review" toml:"review" mapstructure:"review"`
+	// Inspiration sets the idle reflection pass that proposes ideas (memory_retention.go).
+	Inspiration MemoryInspirationConfig `json:"inspiration" toml:"inspiration" mapstructure:"inspiration"`
 }
 
 // DefaultMemoryRetrievalSettings is RetrievalSettings of a config that sets none of the keys.

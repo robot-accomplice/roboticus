@@ -134,6 +134,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 			opts.FactDurability = cfg.Memory.FactDurability
 			opts.CorrectionCapture = cfg.Memory.CorrectionCapture
 			opts.SourceExtraction = cfg.Memory.SourceExtraction
+			opts.Inspiration = cfg.Memory.Inspiration
 			opts.Review = cfg.Memory.Review
 		}
 		report := pipeline.RunMemoryConsolidation(r.Context(), store, force, opts)

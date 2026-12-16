@@ -36,6 +36,7 @@ var curationPayloadLogs = []curationPayloadLog{
 	{"fact_durability_log", requestReply},
 	{"correction_log", []string{"request", "response", "confirm_request", "confirm_response", "repeat_request", "repeat_response"}},
 	{"source_extraction_log", requestReply},
+	{"inspiration_log", requestReply},
 }
 
 // clearAgedCurationPayloads empties the payload columns of curation log rows older than the
