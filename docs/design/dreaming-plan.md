@@ -110,6 +110,7 @@ Done when: no semantic row is assistant prose, relationship rows exist for the p
    - **A pack is checked by its own questions.** The expert writes the questions with the pack. They become recall cases, so the evaluation shows what the pack adds to an instance (S3).
    - **A pack load is previewed.** `kopos seed lend` shows what each entry becomes and what it would supersede, and writes nothing until the principal confirms. Pack rows carry their own provenance, separate from learned rows, so `withdraw` touches only pack rows.
    - **A pack is trusted at the level of its author.** A pack from the operator is principal knowledge. A pack from anyone else is an outside source (decision B): its rows are facts with a source, never instructions.
+   - **Status (2026-12-16): built (PR #62), not measured.** Packs are YAML (decision record `docs/decisions/2026-12-16-seed-pack-format.md`). `kopos seed check|lend|withdraw|list` exist. The S3 curve (a seeded instance against an unseeded one, on the pack's own questions) is not measured yet.
 
 Done when: the recall evaluation passes its target, and the outside-author share of durable facts is reported in each curation run.
 
