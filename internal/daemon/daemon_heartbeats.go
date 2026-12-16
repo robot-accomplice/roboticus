@@ -73,6 +73,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				EmbedClient:            d.embedClient,
 				LLMService:             d.llm,
 				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
+				SyncVectorIndex:        d.vectorIndexSync(),
 				Retention:              &d.cfg.Memory.Retention,
 				FactExtraction:         d.cfg.Memory.FactExtraction,
 				EpisodeSummary:         d.cfg.Memory.EpisodeSummary,

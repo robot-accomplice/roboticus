@@ -147,6 +147,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// before the watchdog starts and before any stage runs, so every descendant context has it.
 	pc.humanWait = &core.HumanWait{}
 	ctx = core.WithHumanWait(ctx, pc.humanWait)
+	// Deduplicate identical (version, task, text) EmbedSingle calls across turn classifiers,
+	// follow-up checks, and retrieval stages within a single turn.
+	ctx = llm.WithEmbedCache(ctx)
 
 	watchdogDone := make(chan struct{})
 	go p.runStageWatchdog(ctx, pc, watchdogDone)

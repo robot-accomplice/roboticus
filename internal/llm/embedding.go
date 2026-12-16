@@ -213,13 +213,26 @@ func (ec *EmbeddingClient) StorableVersion(vec []float32) (string, bool) {
 }
 
 // EmbedSingle generates an embedding for a single text under the given task.
+// When ctx carries a turn-scoped cache (WithEmbedCache), identical (version, task, text)
+// lookups within the same turn reuse the first computed vector.
 func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string, task EmbedTask) ([]float32, error) {
+	cache := embedCacheFromContext(ctx)
+	var key embedCacheKey
+	if cache != nil {
+		key = embedCacheKey{version: ec.CurrentEmbeddingVersion(), task: task, text: text}
+		if cached, ok := cache.get(key); ok {
+			return cached, nil
+		}
+	}
 	results, err := ec.Embed(ctx, []string{text}, task)
 	if err != nil {
 		return nil, err
 	}
 	if len(results) == 0 {
 		return nil, fmt.Errorf("embedding returned no results")
+	}
+	if cache != nil {
+		cache.set(key, results[0])
 	}
 	return results[0], nil
 }

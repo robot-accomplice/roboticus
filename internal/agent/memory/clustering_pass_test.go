@@ -111,4 +111,19 @@ func TestPhaseClustering(t *testing.T) {
 	if clusters < 1 {
 		t.Fatal("phaseClustering must persist clusters")
 	}
+
+	// Re-running with no embedding changes must skip the full-corpus rebuild (delta-gated).
+	if n := (&ConsolidationPipeline{}).phaseClustering(ctx, store); n != 0 {
+		t.Fatalf("phaseClustering with no embedding changes must skip rebuild, got %d", n)
+	}
+
+	// Adding a new unclustered embedding triggers a rebuild, unless a turn is in flight.
+	seed("s3", []float32{0, 1})
+	busy := &ConsolidationPipeline{TurnBusy: func() bool { return true }}
+	if n := busy.phaseClustering(ctx, store); n != 0 {
+		t.Fatalf("phaseClustering must yield when a turn is in flight, got %d", n)
+	}
+	if n := (&ConsolidationPipeline{}).phaseClustering(ctx, store); n < 2 {
+		t.Fatalf("phaseClustering must rebuild once new embeddings arrive, got %d", n)
+	}
 }

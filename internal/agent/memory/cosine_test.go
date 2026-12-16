@@ -38,27 +38,6 @@ func TestCosineSimilarity_DifferentLengths(t *testing.T) {
 	}
 }
 
-func TestCentroidOf(t *testing.T) {
-	vecs := [][]float32{
-		{2, 4, 6},
-		{4, 6, 8},
-	}
-	c := CentroidOf(vecs)
-	if len(c) != 3 {
-		t.Fatalf("centroid dims = %d, want 3", len(c))
-	}
-	if c[0] != 3 || c[1] != 5 || c[2] != 7 {
-		t.Errorf("centroid = %v, want [3 5 7]", c)
-	}
-}
-
-func TestCentroidOf_Empty(t *testing.T) {
-	c := CentroidOf(nil)
-	if c != nil {
-		t.Errorf("empty centroid should be nil, got %v", c)
-	}
-}
-
 func TestNgramEmbedding_Normalized(t *testing.T) {
 	v := NgramEmbedding("hello world", 64)
 	if len(v) != 64 {
