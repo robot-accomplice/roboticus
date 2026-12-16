@@ -24,11 +24,8 @@ var builtinThemes = []ThemeManifest{
 			"--accent": "#c180ff", "--accent-dim": "rgba(193, 128, 255, 0.15)", "--accent-glow": "rgba(193, 128, 255, 0.4)",
 			"--secondary": "#c0c1ff", "--tertiary": "#7de9ff",
 			"--success": "#22c55e", "--warning": "#eab308", "--error": "#fd6f85",
-			"--crt-scanline": "rgba(0,0,0,0.03)", "--crt-vignette": "rgba(0,0,0,0.35)",
-			"--text-glow": "rgba(193, 128, 255, 0.12)", "--robot-color": "#c180ff",
-		},
-		Textures: map[string]ThemeTexture{
-			"body": {Kind: "css", Value: "url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%274%27%20height=%274%27%3E%3Crect%20width=%274%27%20height=%274%27%20fill=%27%23060e20%27/%3E%3Crect%20width=%271%27%20height=%271%27%20fill=%27%23081329%27%20opacity=%270.2%27/%3E%3C/svg%3E)", Tile: true},
+			"--crt-vignette": "rgba(0,0,0,0.35)",
+			"--robot-color":  "#c180ff",
 		},
 		Version: "1.1.0", Source: "builtin"},
 	{ID: "crt-orange", Name: "CRT Orange", Description: "A warm phosphor console look with amber text, dark glass panels, and bunker-terminal energy.", Author: "Kopos", Swatch: "#ff8c00",
