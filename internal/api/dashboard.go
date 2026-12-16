@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
+	"kopos/internal/themestate"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,7 +25,31 @@ var dashboardParts = []struct{ marker, file string }{
 }
 
 // dashboardHTML is the assembled page. It is built once, at package init.
-var dashboardHTML = assembleDashboard(dashboardFS)
+var dashboardHTML = injectBuiltinThemes(assembleDashboard(dashboardFS))
+
+// Builtin theme markers. The palette stylesheet and the manifest list are generated from the
+// Go theme catalog, the one source of the builtin palettes.
+const (
+	dashboardThemesCSSMarker  = "/*@themes*/\n"
+	dashboardThemesJSONMarker = "/*@builtin-themes*/[]"
+)
+
+func injectBuiltinThemes(page string) string {
+	manifests, err := json.Marshal(themestate.BuiltinThemes())
+	if err != nil {
+		panic(fmt.Sprintf("dashboard: marshal builtin themes: %v", err))
+	}
+	for marker, part := range map[string]string{
+		dashboardThemesCSSMarker:  themestate.BuiltinThemeCSS(),
+		dashboardThemesJSONMarker: string(manifests),
+	} {
+		if n := strings.Count(page, marker); n != 1 {
+			panic(fmt.Sprintf("dashboard: marker %q occurs %d times, want 1", marker, n))
+		}
+		page = strings.Replace(page, marker, part, 1)
+	}
+	return page
+}
 
 // assembleDashboard puts each part into its marker line in dashboard/index.html. A missing or
 // repeated marker is a build defect, so it panics at init instead of serving a broken page.

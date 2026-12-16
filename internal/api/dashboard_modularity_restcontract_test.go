@@ -102,7 +102,7 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		"Catalog refresh requested",
 		"App._wsSetPageTopics(['skills', 'plugins'], true);",
 		"renderTopicLoadingCard('skills', 'skills catalog')",
-		"if (App.page === 'skills') App.navigate('skills');",
+		"if (App.page === 'skills') App.refresh('skills');",
 	} {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard catalog rendering must use explicit catalog status %q", needle)

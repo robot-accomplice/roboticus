@@ -145,8 +145,10 @@ func readPlugins(ctx context.Context, reg *plugin.Registry, cfg *core.Config) ([
 		}
 		status["fallback_used"] = fallbackCount > 0
 		status["fallback_count"] = fallbackCount
+		// The message says what the catalog fetch did; the dashboard adds that fallback plugins are
+		// shown from fallback_used. Both used to say it, and the notice repeated itself.
 		if status["state"] == catalogStatusAvailable && fallbackCount > 0 {
-			status["message"] = "Remote plugin catalog returned no installable entries; showing bundled fallback plugins."
+			status["message"] = "Remote plugin catalog returned no installable entries."
 		}
 	}
 	status["count"] = len(plugins)
@@ -206,14 +208,14 @@ func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedN
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Debug().Err(err).Str("url", catalogURL).Msg("plugin catalog fetch failed (non-fatal)")
-		status["message"] = "Plugin catalog could not be reached; showing bundled fallback plugins."
+		status["message"] = "Plugin catalog could not be reached."
 		status["error"] = err.Error()
 		return status
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		log.Debug().Int("status", resp.StatusCode).Str("url", catalogURL).Msg("plugin catalog returned non-200")
-		status["message"] = fmt.Sprintf("Plugin catalog returned HTTP %d; showing bundled fallback plugins.", resp.StatusCode)
+		status["message"] = fmt.Sprintf("Plugin catalog returned HTTP %d.", resp.StatusCode)
 		status["error"] = http.StatusText(resp.StatusCode)
 		return status
 	}
@@ -221,7 +223,7 @@ func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedN
 	var catalog []catalogPlugin
 	if err := json.NewDecoder(resp.Body).Decode(&catalog); err != nil {
 		log.Debug().Err(err).Msg("plugin catalog JSON decode failed")
-		status["message"] = "Plugin catalog response could not be parsed; showing bundled fallback plugins."
+		status["message"] = "Plugin catalog response could not be parsed."
 		status["error"] = err.Error()
 		return status
 	}

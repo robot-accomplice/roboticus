@@ -1,6 +1,7 @@
 package api
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -14,8 +15,13 @@ func TestDashboard_AssembledPageHasNoMarkers(t *testing.T) {
 			t.Errorf("served dashboard still contains marker %q", p.marker)
 		}
 	}
-	if !strings.Contains(dashboardHTML, "<style>\n    :root, [data-theme=\"ai-purple\"] {") {
-		t.Error("dashboard.css is not inside the <style> block")
+	for _, m := range []string{dashboardThemesCSSMarker, dashboardThemesJSONMarker} {
+		if strings.Contains(dashboardHTML, m) {
+			t.Errorf("served dashboard still contains marker %q", m)
+		}
+	}
+	if !strings.Contains(dashboardHTML, "<style>\n:root, [data-theme=\"ai-purple\"] {") {
+		t.Error("the builtin palettes are not at the top of the <style> block")
 	}
 }
 
@@ -49,5 +55,23 @@ func TestAssembleDashboard_PanicsOnBadMarkerCount(t *testing.T) {
 			}()
 			assembleDashboard(fsys)
 		})
+	}
+}
+
+// The builtin palettes have one source, the Go theme catalog. dashboard.css and the page script
+// each carried their own copy with different colours, and the themes topic then overwrote the
+// page palette with the Go one a moment after load.
+func TestDashboard_BuiltinPalettesHaveOneSource(t *testing.T) {
+	css := mustReadDashboardFile(dashboardFS, "dashboard/dashboard.css")
+	// Animation keyframes (the psychedelic accent cycle) may move a token; palettes may not.
+	static := regexp.MustCompile(`@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}`).ReplaceAllString(css, "")
+	for _, token := range []string{"--bg:", "--accent:", "--text:", "--muted:"} {
+		if strings.Contains(static, token) {
+			t.Errorf("dashboard.css sets theme token %s; it comes from themestate", token)
+		}
+	}
+	page := mustReadDashboardFile(dashboardFS, "dashboard/index.html")
+	if strings.Contains(page, "'--accent':") {
+		t.Error("the page script carries its own builtin palette; it comes from themestate")
 	}
 }

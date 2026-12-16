@@ -47,14 +47,25 @@ func TestDashboard_EveryNavPageHasRenderer(t *testing.T) {
 	}
 }
 
-// TestDashboard_EveryNavItemHasDataPage verifies nav items have data-page attributes.
+// Every page must be reachable on a phone. The bottom bar holds the main pages and a More
+// control; More opens the sidebar drawer, which lists every page. Before, the bottom bar held
+// all twelve pages, ran off the screen and had no cue, and no control opened the sidebar.
 func TestDashboard_EveryNavItemHasDataPage(t *testing.T) {
 	content := strings.ReplaceAll(dashboardSource(t), "\r\n", "\n")
-
-	// Count data-page attributes in nav links.
-	navCount := strings.Count(content, `data-page="`)
-	if navCount < 20 { // Desktop + mobile nav = 2x pages.
-		t.Errorf("expected at least 20 data-page nav items, got %d", navCount)
+	sidebar := content[strings.Index(content, `<nav class="sidebar-nav"`):]
+	sidebar = sidebar[:strings.Index(sidebar, "</nav>")]
+	if n := strings.Count(sidebar, `data-page="`); n < 12 {
+		t.Errorf("sidebar has %d data-page links, want every page (at least 12)", n)
+	}
+	mobile := content[strings.Index(content, `<nav class="mobile-nav">`):]
+	mobile = mobile[:strings.Index(mobile, "</nav>")]
+	if n := strings.Count(mobile, `data-page="`); n > 5 {
+		t.Errorf("bottom bar has %d pages; more than 5 do not fit a phone width", n)
+	}
+	for _, needle := range []string{`id="mobile-nav-more" aria-controls="sidebar"`, `id="sidebar-open"`, "function setSidebarOpen("} {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard missing %q: nothing opens the sidebar drawer on a phone", needle)
+		}
 	}
 }
 

@@ -48,7 +48,7 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 		// than a blocking fetch. Same intent as the retired Settings editor's
 		// "discoveredModels: self._cachedModels || []".
 		"var knownOpts = (self._cachedModels || []).map(function(p) { return '<option value=\"' + esc(p.name || '') + '\">'; }).join('');",
-		"if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');",
+		"if (App.page === 'settings' && App._settingsMode === 'models') App.refresh('settings');",
 		"Configured order is the active preference list.",
 		"Detected and catalog models remain available through the Add model field.",
 	} {
