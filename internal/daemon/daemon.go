@@ -92,6 +92,7 @@ type Daemon struct {
 	quiesceTimer  *time.Timer
 	quiesceRec    sidecarQuiesceRecord
 	memMgr        *memory.Manager
+	retriever     *memory.Retriever
 	skillInv      *skillInventory
 	agencySvc     *agency.Service
 	agencyRunner  pipeline.Runner

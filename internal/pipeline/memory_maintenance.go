@@ -38,6 +38,8 @@ type ConsolidationOpts struct {
 	Review core.MemoryReviewConfig
 	// ReviewNotice sends one notice to the operator. nil leaves new review candidates unannounced.
 	ReviewNotice func(ctx context.Context, text string) error
+	// SyncVectorIndex proactively syncs newly backfilled embeddings into the vector index.
+	SyncVectorIndex func(ctx context.Context)
 }
 
 // RunMemoryConsolidation executes production Memory Curation from the canonical
@@ -80,6 +82,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		pipe.SourceExtraction = o.SourceExtraction.Settings()
 		pipe.ReviewExpiry = o.Review.Expiry()
 		pipe.ReviewNotice = o.ReviewNotice
+		pipe.SyncVectorIndex = o.SyncVectorIndex
 	}
 	// The turn taint's classification, for every caller (daemon heartbeat and API): one list of
 	// outside-author tools decides both what limits a turn and what source extraction reads.

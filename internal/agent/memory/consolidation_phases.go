@@ -43,6 +43,9 @@ func (p *ConsolidationPipeline) phaseEmbeddingBackfill(ctx context.Context, stor
 	// Numbered parameters: backfillTierEmbeddings passes the version first.
 	backfilled += p.backfillTierEmbeddings(ctx, store, "semantic_memory", semanticBackfillQuery, version, factCategory, batch)
 
+	if backfilled > 0 && p.SyncVectorIndex != nil {
+		p.SyncVectorIndex(ctx)
+	}
 	return backfilled
 }
 

@@ -193,3 +193,24 @@ func TestIndex_RebuildsAFileThatCannotOpen(t *testing.T) {
 		t.Fatalf("rebuilt index: got %v", ids(got))
 	}
 }
+
+// WHY. Calling Sync in the background after consolidation backfill lets the next interactive
+// Search run with zero synchronous copy latency (st.Copied == 0).
+func TestIndex_SyncPreloadsBeforeSearch(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	addEpisode(t, store, "e1", "active", testVersion, []float32{0, 1})
+	ix := openIndex(t, store, filepath.Join(t.TempDir(), FileName), "store-a")
+
+	addEpisode(t, store, "e2", "active", testVersion, []float32{1, 0})
+	addEpisode(t, store, "e3", "active", testVersion, []float32{0.9, 0.1})
+
+	copied, err := ix.Sync(ctx)
+	if err != nil || copied != 2 {
+		t.Fatalf("Sync: copied=%d err=%v, want 2", copied, err)
+	}
+	got, st, err := ix.Search(ctx, []float32{1, 0}, testVersion, 5, nil)
+	if err != nil || st.Copied != 0 || !slices.Equal(ids(got), []string{"e2", "e3", "e1"}) {
+		t.Fatalf("post-Sync Search: got=%v copied=%d err=%v", ids(got), st.Copied, err)
+	}
+}

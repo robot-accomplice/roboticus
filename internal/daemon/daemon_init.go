@@ -361,6 +361,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		errBus:             b.errBus,
 		embedClient:        b.embedClient,
 		memMgr:             b.memMgr,
+		retriever:          b.retriever,
 		skillInv:           b.skillInv,
 		agencySvc:          b.agencySvc,
 		vaultScan:          b.vaultScan,
