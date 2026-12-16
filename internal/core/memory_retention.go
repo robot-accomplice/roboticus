@@ -275,6 +275,12 @@ type MemorySourceExtractionConfig struct {
 	// MaxAttempts is how often a chunk whose request failed or did not parse is tried again. A
 	// request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts.
 	MaxAttempts int `json:"max_attempts" toml:"max_attempts" mapstructure:"max_attempts"`
+	// SourceNameRunes cuts the source name the model gives for a fact (a sender and a date, or a
+	// site). 0 = DefaultSourceExtractionSourceNameRunes.
+	SourceNameRunes int `json:"source_name_runes" toml:"source_name_runes" mapstructure:"source_name_runes"`
+	// MatchWordRunes is the shortest word of a fact that counts when curation checks whether the
+	// fact came from the text or from the principal's request. 0 = DefaultSourceExtractionMatchWordRunes.
+	MatchWordRunes int `json:"match_word_runes" toml:"match_word_runes" mapstructure:"match_word_runes"`
 }
 
 // Defaults of memory.source_extraction.
@@ -286,6 +292,10 @@ const (
 	// DefaultSourceExtractionMaxChunks covers 384,000 runes of one result. The longest measured
 	// result (a 7-day mailbox listing) was 263,845.
 	DefaultSourceExtractionMaxChunks = 64
+	// DefaultSourceExtractionSourceNameRunes fits a sender, a subject and a date.
+	DefaultSourceExtractionSourceNameRunes = 120
+	// DefaultSourceExtractionMatchWordRunes skips short words ("the", "on"), which match any text.
+	DefaultSourceExtractionMatchWordRunes = 4
 )
 
 // SourceExtractionSettings is MemorySourceExtractionConfig with every 0 = default key resolved.
@@ -297,18 +307,23 @@ type SourceExtractionSettings struct {
 	MaxChunks    int
 	RequestRunes int
 	MaxAttempts  int
+	// SourceNameRunes and MatchWordRunes: see MemorySourceExtractionConfig.
+	SourceNameRunes int
+	MatchWordRunes  int
 }
 
 // Settings resolves the defaults, so they live in one place.
 func (c MemorySourceExtractionConfig) Settings() SourceExtractionSettings {
 	return SourceExtractionSettings{
-		Enabled:      !c.Disabled,
-		UnitsPerRun:  orDefault(c.UnitsPerRun, DefaultSourceExtractionUnitsPerRun),
-		MaxTokens:    orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
-		ChunkRunes:   orDefault(c.ChunkRunes, DefaultSourceExtractionChunkRunes),
-		MaxChunks:    orDefault(c.MaxChunks, DefaultSourceExtractionMaxChunks),
-		RequestRunes: orDefault(c.RequestRunes, DefaultFactExtractionContextRunes),
-		MaxAttempts:  orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
+		Enabled:         !c.Disabled,
+		UnitsPerRun:     orDefault(c.UnitsPerRun, DefaultSourceExtractionUnitsPerRun),
+		MaxTokens:       orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
+		ChunkRunes:      orDefault(c.ChunkRunes, DefaultSourceExtractionChunkRunes),
+		MaxChunks:       orDefault(c.MaxChunks, DefaultSourceExtractionMaxChunks),
+		RequestRunes:    orDefault(c.RequestRunes, DefaultFactExtractionContextRunes),
+		MaxAttempts:     orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
+		SourceNameRunes: orDefault(c.SourceNameRunes, DefaultSourceExtractionSourceNameRunes),
+		MatchWordRunes:  orDefault(c.MatchWordRunes, DefaultSourceExtractionMatchWordRunes),
 	}
 }
 

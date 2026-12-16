@@ -231,7 +231,7 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 		Output:        string(b),
 		Metadata:      buildMemoryFactEnvelope([]memResult{fact}),
 		Source:        "builtin",
-		OutsideAuthor: t.recalledRowOutside(ctx, sourceTable, sourceID, content),
+		OutsideAuthor: t.recalledRowOutside(ctx, sourceTable, sourceID),
 	}, true
 }
 
@@ -544,17 +544,13 @@ func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, li
 }
 
 // recalledRowOutside reports whether a row recalled by id holds text an outside author wrote, so
-// the result limits the turn (KOP-311, dreaming plan F6). A semantic or procedural row says so in
-// its provenance; a typed fact in its source (db.KnowledgeFactOutsideSQL). A failed lookup fails
-// closed.
-func (t *MemoryRecallTool) recalledRowOutside(ctx context.Context, table, id string, content map[string]any) bool {
-	if table != "knowledge_facts" {
-		return mapString(content, "provenance") == string(memory.ProvenanceOutside)
-	}
-	source, err := db.NewFactRepository(t.store).KnowledgeFactOutside(ctx, id)
+// the result limits the turn (KOP-311, dreaming plan F6). db.RowIsOutside knows each table's test.
+// A failed lookup fails closed.
+func (t *MemoryRecallTool) recalledRowOutside(ctx context.Context, table, id string) bool {
+	outside, err := db.NewFactRepository(t.store).RowIsOutside(ctx, table, id)
 	if err != nil {
-		log.Warn().Err(err).Str("id", id).Msg("recall: could not read the source of a typed fact; it limits the turn")
+		log.Warn().Err(err).Str("table", table).Str("id", id).Msg("recall: could not read whether a row is outside text; it limits the turn")
 		return true
 	}
-	return source != ""
+	return outside
 }

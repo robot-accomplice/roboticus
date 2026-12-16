@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"kopos/internal/db"
 )
 
 // semanticAuthority returns the (is_canonical, authority_score) pair for a
@@ -177,14 +176,8 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	// The principal's facts and the facts from outside text are searched as two pools, so the
-	// larger cannot take every place (db.SearchPool). The tier fills its budget in this order, so
-	// the union is ranked by score, the outside rows at memory.outside_rank_weight: placing one pool
-	// first would give it the whole budget.
-	results := mergePoolsByScore(
-		mr.hybridSearch(ctx, query, db.SearchPool{Layer: "semantic_memory", Source: db.PoolOwn}, mr.config.Settings.CandidateLimit, weight),
-		scaleSimilarity(mr.hybridSearch(ctx, query, db.SearchPool{Layer: "semantic_memory", Source: db.PoolOutside}, mr.config.Settings.CandidateLimit, weight),
-			mr.config.Settings.OutsideRankWeight))
+	// The tier fills its budget in this order, so the pools are merged by score (searchTier).
+	results := mr.searchTier(ctx, query, "semantic_memory", mr.config.Settings.CandidateLimit, weight)
 	var evidence []Evidence
 	var ftsHits int
 	for _, hr := range results {

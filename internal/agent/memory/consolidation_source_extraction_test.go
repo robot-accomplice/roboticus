@@ -248,7 +248,7 @@ func TestFactsOfTheText_DropsWhatOnlyTheRequestSaid(t *testing.T) {
 		{Subject: "Le Temps", Predicate: "customer service hours", Object: "Monday to Friday"},
 		{Subject: "Principal", Predicate: "prefers", Object: "a relaxed day"},
 	}
-	kept, dropped := factsOfTheText(facts, text, request)
+	kept, dropped := factsOfTheText(facts, text, request, core.DefaultSourceExtractionMatchWordRunes)
 	if dropped != 2 || len(kept) != 2 || kept[0].Subject != "Vereda do Fanal" || kept[1].Subject != "Le Temps" {
 		t.Fatalf("kept %+v, dropped %d; want the trail length and the service hours kept, the two request facts dropped", kept, dropped)
 	}

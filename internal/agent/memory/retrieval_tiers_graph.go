@@ -24,11 +24,12 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 		return append(dst, ev)
 	}
 
-	// The newest rows are scanned per source class (db.SearchPool): one window over every row let
-	// the facts source extraction took from mail, all newer, push out every fact of the principal.
-	facts := append(
-		mr.scanKnowledgeFacts(ctx, db.SearchPool{Layer: "knowledge_facts", Source: db.PoolOwn}),
-		mr.scanKnowledgeFacts(ctx, db.SearchPool{Layer: "knowledge_facts", Source: db.PoolOutside})...)
+	// The newest rows are scanned per pool (db.PoolsOf): one window over every row let the facts
+	// source extraction took from mail, all newer, push out every fact of the principal.
+	var facts []graphFactRow
+	for _, pool := range db.PoolsOf("knowledge_facts") {
+		facts = append(facts, mr.scanKnowledgeFacts(ctx, pool)...)
+	}
 
 	ordered := rankKnowledgeFactsForQuery(facts, query, mode, mr.config.Settings.CandidateLimit, mr.config.Settings.OutsideRankWeight)
 	var evidence []Evidence
