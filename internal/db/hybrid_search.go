@@ -42,11 +42,12 @@ func HybridSearchScoped(
 	hybridWeight float64,
 	filters []Scope,
 ) []VectorSearchResult {
-	return HybridSearchFTS(ctx, store, SanitizeFTSQuery(queryText), limit, hybridWeight, filters)
+	return HybridSearchFTS(ctx, store, SanitizeFTSQuery(queryText), limit, hybridWeight, filters, SearchPool{})
 }
 
 // HybridSearchFTS is HybridSearchScoped with an FTS5 query the caller built, so a search candidate
-// of the memory search bake-off can choose how the question becomes a query.
+// of the memory search bake-off can choose how the question becomes a query. It ranks only the rows
+// of pool (SearchPool).
 func HybridSearchFTS(
 	ctx context.Context,
 	store *Store,
@@ -54,6 +55,7 @@ func HybridSearchFTS(
 	limit int,
 	hybridWeight float64,
 	filters []Scope,
+	pool SearchPool,
 ) []VectorSearchResult {
 	if limit <= 0 {
 		return nil
@@ -63,6 +65,8 @@ func HybridSearchFTS(
 	}
 
 	scopeSQL, scopeArgs := ScopeFilterClauseCol("memory_fts.source_table", "memory_fts.source_id", filters)
+	layerSQL, layerArgs := PoolFilterClause("memory_fts.source_table", "memory_fts.source_id", pool)
+	scopeSQL, scopeArgs = layerSQL+scopeSQL, append(layerArgs, scopeArgs...)
 	rows, err := store.QueryContext(ctx,
 		`SELECT content, source_table, source_id, bm25(memory_fts) AS score
 		 FROM memory_fts
@@ -155,4 +159,62 @@ func KeywordStrength(bm25 float64) float64 { return max(-bm25, ftsScoreFloor) }
 // -1.67 scored 0.374). The best hit keeps the score of about 1.0 that tier thresholds expect.
 func RelativeBM25(bm25, best float64) float64 {
 	return min(max(KeywordStrength(bm25)/KeywordStrength(best), ftsScoreFloor), 1)
+}
+
+// PoolSource picks the rows of a search pool by who wrote them.
+type PoolSource int
+
+const (
+	// PoolAnySource keeps every row.
+	PoolAnySource PoolSource = iota
+	// PoolOwn keeps the rows that are not outside text: what the principal said or the agent saw.
+	PoolOwn
+	// PoolOutside keeps the rows that source extraction took from text an outside author wrote.
+	PoolOutside
+)
+
+// SearchPool is the set of rows one search leg ranks before its limit: one memory table (Layer ""
+// is every table) and, for a table that holds outside text, one source class.
+//
+// WHY (2026-12-16): one pool cut to N rows lets the largest class of rows take all N. A search over
+// every table let 387 facts from mail push the principal's episodes out of the top 20; a search of
+// semantic_memory let the same facts push out every fact the principal stated. Each class now gets
+// its own N, and fusion ranks the union.
+type SearchPool struct {
+	Layer  string
+	Source PoolSource
+}
+
+// outsideRowSQL is, per memory table that can hold outside text, the predicate over its own
+// columns that is true for an outside row.
+var outsideRowSQL = map[string]string{
+	"semantic_memory": "provenance = 'outside'",
+	"knowledge_facts": KnowledgeFactOutsideSQL("knowledge_facts") + " <> ''",
+}
+
+// PoolFilterClause is the SQL that keeps only the rows of pool, for a query whose source table
+// and source id are layerCol and idCol: " AND ..." and its arguments, or nothing for every row.
+// The filter is inside the SQL, before the limit. For a query that reads pool.Layer itself, pass
+// layerCol "" and idCol "": the clause then tests the table's own columns.
+func PoolFilterClause(layerCol, idCol string, pool SearchPool) (string, []any) {
+	if pool.Layer == "" {
+		return "", nil
+	}
+	var sql string
+	var args []any
+	if layerCol != "" {
+		sql, args = " AND "+layerCol+" = ?", []any{pool.Layer}
+	}
+	pred, ok := outsideRowSQL[pool.Layer]
+	if !ok || pool.Source == PoolAnySource {
+		return sql, args
+	}
+	not := ""
+	if pool.Source == PoolOwn {
+		not = "NOT "
+	}
+	if idCol == "" {
+		return sql + " AND " + not + "(" + pred + ")", args
+	}
+	return sql + " AND " + idCol + " " + not + "IN (SELECT id FROM " + pool.Layer + " WHERE " + pred + ")", args
 }

@@ -292,8 +292,8 @@ func (ix *Index) Sync(ctx context.Context) (int, error) {
 
 // Search returns the limit rows nearest to queryVec by cosine, best first, among the rows
 // db.VectorSearch would compare: the same embedding version, eligible memory state, every scope
-// in filters. Similarity and Cosine hold the cosine.
-func (ix *Index) Search(ctx context.Context, queryVec []float32, version string, limit int, filters []db.Scope) ([]db.VectorSearchResult, Stats, error) {
+// in filters, the rows of pool (db.SearchPool). Similarity and Cosine hold the cosine.
+func (ix *Index) Search(ctx context.Context, queryVec []float32, version string, limit int, filters []db.Scope, pool db.SearchPool) ([]db.VectorSearchResult, Stats, error) {
 	start := time.Now()
 	var st Stats
 	if limit <= 0 || len(queryVec) == 0 || version == "" {
@@ -316,7 +316,7 @@ func (ix *Index) Search(ctx context.Context, queryVec []float32, version string,
 	for fetch := limit * fetchFactor; ; fetch *= fetchFactor {
 		st.Rounds++
 		t0 := time.Now()
-		near, err := ix.nearest(ctx, queryVec, version, fetch)
+		near, err := ix.nearest(ctx, queryVec, version, pool.Layer, fetch)
 		if err != nil {
 			return nil, st, err
 		}
@@ -327,7 +327,7 @@ func (ix *Index) Search(ctx context.Context, queryVec []float32, version string,
 			refs[i] = db.MemoryRef{Layer: n.SourceTable, ID: n.SourceID}
 		}
 		t1 := time.Now()
-		states, err := db.VectorEligibility(ctx, ix.store, version, refs, filters)
+		states, err := db.VectorEligibility(ctx, ix.store, version, refs, filters, pool)
 		st.CheckUS += time.Since(t1).Microseconds()
 		if err != nil {
 			return nil, st, fmt.Errorf("eligibility: %w", err)
@@ -357,11 +357,13 @@ func (ix *Index) Search(ctx context.Context, queryVec []float32, version string,
 	}
 }
 
-func (ix *Index) nearest(ctx context.Context, queryVec []float32, version string, n int) ([]db.VectorSearchResult, error) {
+func (ix *Index) nearest(ctx context.Context, queryVec []float32, version, layer string, n int) ([]db.VectorSearchResult, error) {
 	d := len(queryVec)
+	layerSQL, layerArgs := db.PoolFilterClause("source_table", "source_id", db.SearchPool{Layer: layer})
+	args := append(append([]any{queryVec, version}, layerArgs...), n)
 	rows, err := ix.duck.QueryContext(ctx, fmt.Sprintf(
 		`SELECT source_table, source_id, array_cosine_similarity(embedding, ?::FLOAT[%d]) AS cos
-		   FROM vec_%d WHERE version = ? ORDER BY cos DESC LIMIT ?`, d, d), queryVec, version, n)
+		   FROM vec_%d WHERE version = ?`+layerSQL+` ORDER BY cos DESC LIMIT ?`, d, d), args...)
 	if err != nil {
 		return nil, err
 	}

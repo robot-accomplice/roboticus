@@ -71,10 +71,21 @@ func (t *MemoryRecallTool) recallToolOutput(ctx context.Context, toolCallID stri
 		Source: "builtin",
 		// The stored output of a mail or web read is still that outside author's text: recalling it
 		// by id must limit the turn as the first read did (KOP-311).
-		OutsideAuthor: TaintsTurn(toolName),
+		OutsideAuthor: TaintsTurn(toolName) || mayQuoteOutsideText[toolName],
 	}, true
 }
 
 // recalledOutputPrefix opens a recall-by-id result: the recalled tool's name, its id and status,
 // then the stored output on the next line.
 const recalledOutputPrefix = "Recalled output of "
+
+// mayQuoteOutsideText lists the tools whose output carries outside text only on some calls: the
+// loop marks those calls OutsideAuthor at run time, and tool_calls does not keep the mark. A
+// stored output of one of them, recalled by id, limits the turn (fail closed), because the mark
+// it had cannot be read back.
+var mayQuoteOutsideText = map[string]bool{
+	"scratchpad":            true,
+	"mcp_status":            true,
+	"recall_memory":         true,
+	"query_knowledge_graph": true,
+}

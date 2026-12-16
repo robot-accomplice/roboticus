@@ -47,7 +47,7 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 	hybridEmitted := 0
 	var hybridFTS int
 	if isHybridMode && isSearch {
-		results := mr.hybridSearch(ctx, query, mr.config.Settings.FilteredSearchRows, weight)
+		results := mr.hybridSearch(ctx, query, db.SearchPool{Layer: "procedural_memory"}, mr.config.Settings.FilteredSearchRows, weight)
 		for _, hr := range results {
 			if hr.SourceTable != "procedural_memory" {
 				continue
