@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/themestate"
 	"kopos/testutil"
 )
 
@@ -118,8 +119,8 @@ func TestGetThemeCatalog(t *testing.T) {
 
 	body := jsonBody(t, rec)
 	themes := body["themes"].([]any)
-	if len(themes) != 15 {
-		t.Errorf("got %d themes, want 15 (4 builtin + 11 catalog)", len(themes))
+	if want := len(themestate.BuiltinThemes()) + len(themestate.CatalogThemes()); len(themes) != want {
+		t.Errorf("got %d themes, want %d (every builtin and catalog theme)", len(themes), want)
 	}
 }
 

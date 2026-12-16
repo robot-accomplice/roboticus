@@ -45,8 +45,9 @@ var dashboardHTML = injectBuiltinThemes(assembleDashboard(dashboardFS, dashboard
 // Builtin theme markers. The palette stylesheet and the manifest list are generated from the
 // Go theme catalog, the one source of the builtin palettes.
 const (
-	dashboardThemesCSSMarker  = "/*@themes*/\n"
-	dashboardThemesJSONMarker = "/*@builtin-themes*/[]"
+	dashboardThemesCSSMarker    = "/*@themes*/\n"
+	dashboardThemesJSONMarker   = "/*@builtin-themes*/[]"
+	dashboardDefaultThemeMarker = "/*@default-theme*/''"
 )
 
 func injectBuiltinThemes(page string) string {
@@ -55,8 +56,9 @@ func injectBuiltinThemes(page string) string {
 		panic(fmt.Sprintf("dashboard: marshal builtin themes: %v", err))
 	}
 	for marker, part := range map[string]string{
-		dashboardThemesCSSMarker:  themestate.BuiltinThemeCSS(),
-		dashboardThemesJSONMarker: string(manifests),
+		dashboardThemesCSSMarker:    themestate.BuiltinThemeCSS(),
+		dashboardThemesJSONMarker:   string(manifests),
+		dashboardDefaultThemeMarker: strconv.Quote(themestate.DefaultThemeID),
 	} {
 		if n := strings.Count(page, marker); n != 1 {
 			panic(fmt.Sprintf("dashboard: marker %q occurs %d times, want 1", marker, n))

@@ -141,7 +141,7 @@
           + '</tbody></table></div></div>';
 
         var txRows = txs.map(function(t) { return '<tr><td class="card-mono">' + esc(t.tx_type || '') + '</td><td>' + esc((t.amount || '') + ' ' + (t.currency || '')) + '</td><td>' + esc(t.counterparty || '') + '</td><td>' + esc(t.created_at || '') + '</td></tr>'; }).join('');
-        var costRows = costs.slice(0, 20).map(function(c) { var pColor = PROVIDER_COLORS[(c.provider || '').toLowerCase()] || '#9baad6'; return '<tr><td class="card-mono">' + esc(truncate(c.id, 10)) + '</td><td>' + esc(c.model || '') + '</td><td><span style="color:' + pColor + '">' + esc(c.provider || '') + '</span></td><td>' + (c.tokens_in || 0) + '</td><td>' + (c.tokens_out || 0) + '</td><td>$' + Number(c.cost || 0).toFixed(6) + '</td><td>' + esc(c.created_at || '') + '</td></tr>'; }).join('');
+        var costRows = costs.slice(0, 20).map(function(c) { var pColor = PROVIDER_COLORS[(c.provider || '').toLowerCase()] || 'var(--muted)'; return '<tr><td class="card-mono">' + esc(truncate(c.id, 10)) + '</td><td>' + esc(c.model || '') + '</td><td><span style="color:' + pColor + '">' + esc(c.provider || '') + '</span></td><td>' + (c.tokens_in || 0) + '</td><td>' + (c.tokens_out || 0) + '</td><td>$' + Number(c.cost || 0).toFixed(6) + '</td><td>' + esc(c.created_at || '') + '</td></tr>'; }).join('');
         var capNames = Object.keys(capacity).sort();
         var capRows = capNames.map(function(name) {
           var p = capacity[name] || {};
@@ -200,7 +200,7 @@
           // Advisories — folded from Prompt Performance → Recommendations (C3).
           var recs = ((App._recommendationsSnapshot || {}).recommendations) || [];
           var advFg = function(p) { p = String(p || '').toLowerCase(); return (p === 'high' || p === 'critical') ? 'var(--error)' : p === 'medium' ? 'var(--warning)' : 'var(--muted)'; };
-          var advBg = function(p) { p = String(p || '').toLowerCase(); return (p === 'high' || p === 'critical') ? 'rgba(253,111,133,0.14)' : p === 'medium' ? 'rgba(234,179,8,0.14)' : 'rgba(120,130,160,0.14)'; };
+          var advBg = function(p) { p = String(p || '').toLowerCase(); return (p === 'high' || p === 'critical') ? 'color-mix(in srgb, var(--error) 14.000000000000002%, transparent)' : p === 'medium' ? 'rgba(234,179,8,0.14)' : 'rgba(120,130,160,0.14)'; };
           var advItems = recs.length
             ? recs.map(function(r) { return '<div style="padding:8px 0;border-top:1px solid var(--border-ghost);display:flex;gap:10px;align-items:flex-start"><span class="badge" style="font-size:0.55rem;background:' + advBg(r.priority) + ';color:' + advFg(r.priority) + ';flex-shrink:0;text-transform:uppercase">' + esc(r.priority || 'info') + '</span><div style="min-width:0"><div style="font-size:0.82rem;color:var(--text)">' + esc(r.title || '') + '</div>' + (r.action ? '<div style="font-size:0.74rem;color:var(--muted);margin-top:2px">' + esc(r.action) + '</div>' : '') + '</div></div>'; }).join('')
             : '<div style="padding:8px 0;border-top:1px solid var(--border-ghost);color:var(--muted);font-size:0.78rem">No advisories yet. Generate an analysis from current prompt-performance metrics.</div>';

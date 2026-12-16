@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kopos Dashboard</title>
   <!-- Self-hosted favicon: the kopos-site mascot mark, recolored from site
-       green to the ai-purple accent (#c180ff) so a self-hosted instance is
+       green to a fixed violet (#c180ff, the Geek accent) so a self-hosted instance is
        visually distinct from the public website. -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23060e20'/%3E%3Cg fill='%23c180ff' stroke='%23c180ff'%3E%3Ccircle cx='256' cy='80' r='30' stroke='none'/%3E%3Crect x='250' y='96' width='12' height='40' rx='6' stroke='none'/%3E%3Crect x='120' y='120' width='272' height='224' rx='46' fill='none' stroke-width='30'/%3E%3Crect x='178' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='282' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='196' y='286' width='120' height='20' rx='10' stroke='none'/%3E%3Crect x='150' y='372' width='212' height='40' rx='18' stroke='none'/%3E%3C/g%3E%3C/svg%3E">
   <style>
@@ -21,7 +21,7 @@
              via --robot-color so it tracks the active accent. -->
         <svg class="robot-icon" viewBox="0 0 512 512" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect width="512" height="512" rx="112" fill="var(--surface-4, #142449)"/>
-          <g fill="var(--robot-color, #c180ff)" stroke="var(--robot-color, #c180ff)">
+          <g fill="var(--robot-color, var(--accent))" stroke="var(--robot-color, var(--accent))">
             <circle cx="256" cy="80" r="30" stroke="none"/>
             <rect x="250" y="96" width="12" height="40" rx="6" stroke="none"/>
             <rect x="120" y="120" width="272" height="224" rx="46" fill="none" stroke-width="30"/>
@@ -72,7 +72,7 @@
           <button type="button" id="cmdk-open" title="Search & jump (Cmd/Ctrl-K)" style="display:flex;align-items:center;gap:7px;padding:5px 10px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--muted);cursor:pointer;font-family:var(--font)"><svg viewBox="0 0 16 16" width="13" height="13"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10.8" y1="10.8" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="cmdk-label" style="font-size:0.72rem">Search</span><kbd class="cmdk-kbd" style="font-size:0.6rem;background:var(--surface-3);border:1px solid var(--border-ghost);border-radius:3px;padding:1px 5px;font-family:var(--font-mono)">⌘K</kbd></button>
           <div class="theme-picker">
             <span class="theme-picker-label" style="font-size:0.6875rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em">Theme</span>
-            <button class="theme-btn" id="theme-toggle"><div class="theme-swatch"></div><span id="theme-name">AI Purple (Default)</span></button>
+            <button class="theme-btn" id="theme-toggle"><div class="theme-swatch"></div><span id="theme-name"></span></button>
             <div class="theme-dropdown" id="theme-dropdown"></div>
           </div>
           <button type="button" class="header-help-btn" id="header-help-open" title="Help, docs, and hints" aria-haspopup="dialog" aria-controls="sidebar-help-dialog"><svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="8" y="11.5" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700">?</text></svg></button>
@@ -423,7 +423,7 @@
     var html = '<div style="font-size:0.8rem;line-height:1.45">';
     segments.forEach(function(seg) {
       if (seg.type === 'json') {
-        html += '<div style="margin:6px 0;padding:6px 8px;border-left:2px solid var(--accent);background:rgba(255,255,255,0.02);border-radius:0 4px 4px 0">' + formatMemValue(seg.value, 0) + '</div>';
+        html += '<div style="margin:6px 0;padding:6px 8px;border-left:2px solid var(--accent);background:color-mix(in srgb, var(--overlay) 2%, transparent);border-radius:0 4px 4px 0">' + formatMemValue(seg.value, 0) + '</div>';
       } else {
         var text = esc(seg.value.trim());
         if (text.length === 0) return;
@@ -773,7 +773,7 @@
     }
     return '<svg viewBox="0 0 220 220" width="220" height="220" aria-label="routing profile spider graph">'
       + grid + axes
-      + '<polygon points="' + polyPts.join(' ') + '" fill="rgba(193,128,255,0.25)" stroke="var(--accent)" stroke-width="2"/>'
+      + '<polygon points="' + polyPts.join(' ') + '" fill="color-mix(in srgb, var(--accent) 25%, transparent)" stroke="var(--accent)" stroke-width="2"/>'
       + labelEls
       + '</svg>';
   }
@@ -783,7 +783,7 @@
     var fg = '#22c55e';
     if (normalized === 'niche') { bg = 'rgba(234,179,8,0.18)'; fg = '#facc15'; }
     else if (normalized === 'disabled') { bg = 'rgba(239,68,68,0.18)'; fg = '#ef4444'; }
-    else if (normalized === 'benchmark_only') { bg = 'rgba(125,233,255,0.16)'; fg = 'var(--tertiary)'; }
+    else if (normalized === 'benchmark_only') { bg = 'color-mix(in srgb, var(--tertiary) 16%, transparent)'; fg = 'var(--tertiary)'; }
     var title = source ? ' title="policy source: ' + esc(source) + '"' : '';
     return '<span class="badge" style="font-size:0.5625rem;padding:0.1rem 0.35rem;background:' + bg + ';color:' + fg + '"' + title + '>' + esc(normalized.replace(/_/g, ' ')) + '</span>';
   }
@@ -1328,7 +1328,7 @@
     if (!rows.length) return '<div style="color:var(--muted);font-size:0.75rem">No host resource snapshot recorded.</div>';
     return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:0.35rem">'
       + rows.map(function(row) {
-        return '<div style="padding:0.35rem 0.45rem;background:rgba(0,0,0,0.15);border:1px solid var(--border-ghost);border-radius:4px">'
+        return '<div style="padding:0.35rem 0.45rem;background:color-mix(in srgb, var(--shade) 15%, transparent);border:1px solid var(--border-ghost);border-radius:4px">'
           + '<div style="font-size:0.58rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em">' + esc(row[0]) + '</div>'
           + '<div style="font-size:0.72rem;color:var(--text);font-family:var(--font-mono);margin-top:0.15rem">' + esc(row[1]) + '</div>'
           + '</div>';
@@ -2472,7 +2472,7 @@
       overlay.setAttribute('aria-modal', 'true');
       overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
       var panel = document.createElement('div');
-      panel.style.cssText = 'max-width:36rem;width:min(36rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1rem;color:var(--text)';
+      panel.style.cssText = 'max-width:36rem;width:min(36rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px color-mix(in srgb, var(--shadow-ink) 45%, transparent);border-radius:var(--radius);padding:1rem;color:var(--text)';
       var title = document.createElement('div');
       title.style.cssText = 'font-family:var(--font-headline);font-size:0.75rem;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);margin-bottom:0.75rem';
       title.textContent = 'Download already underway';
@@ -2521,7 +2521,7 @@
       overlay.setAttribute('aria-modal', 'true');
       overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
       var panel = document.createElement('div');
-      panel.style.cssText = 'max-width:34rem;width:min(34rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1rem;color:var(--text)';
+      panel.style.cssText = 'max-width:34rem;width:min(34rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px color-mix(in srgb, var(--shadow-ink) 45%, transparent);border-radius:var(--radius);padding:1rem;color:var(--text)';
       var title = document.createElement('div');
       title.style.cssText = 'font-family:var(--font-headline);font-size:0.75rem;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);margin-bottom:0.75rem';
       title.textContent = options.title || 'Confirm Action';
@@ -2575,7 +2575,7 @@
       overlay.setAttribute('aria-modal', 'true');
       overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
       var panel = document.createElement('div');
-      panel.style.cssText = 'max-width:34rem;width:min(34rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1rem;color:var(--text)';
+      panel.style.cssText = 'max-width:34rem;width:min(34rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px color-mix(in srgb, var(--shadow-ink) 45%, transparent);border-radius:var(--radius);padding:1rem;color:var(--text)';
       var title = document.createElement('div');
       title.style.cssText = 'font-family:var(--font-headline);font-size:0.75rem;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);margin-bottom:0.75rem';
       title.textContent = options.title || 'Input Required';
@@ -2662,6 +2662,9 @@
   // Build a valid rgba() from a base color + alpha (0..1), accepting BOTH #rrggbb
   // and rgb(...)/rgba(...) inputs. getComputedStyle returns rgb(...) for tokens, so the
   // old `color + 'hexAlpha'` concatenation produced invalid colors (canvas addColorStop threw).
+  // A canvas cannot read CSS variables, so canvas code asks for the current theme's value.
+  function themeColor(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
   function colorWithAlpha(color, a) {
     color = String(color || '').trim();
     if (color.charAt(0) === '#') {
@@ -2679,7 +2682,7 @@
     // No recorded series, no chart: a flat line drawn from one value reads as 24h of history.
     if (!series || series.length < 2) return '<div class="cc-spark-empty">No history recorded</div>';
     var id = 'spark-' + (++sparklineId);
-    var color = opts.color || '#c180ff';
+    var color = opts.color || themeColor('--accent');
     var fillFrom = opts.fillFrom != null ? opts.fillFrom : 0.25;
     var lineWidth = opts.lineWidth || 2;
     var height = opts.height || 64;
@@ -2725,7 +2728,7 @@
       ctx.strokeStyle = color; ctx.lineWidth = lineWidth; ctx.stroke();
       var lastX = toX(series.length - 1), lastY = toY(series[series.length - 1]);
       ctx.fillStyle = color; ctx.beginPath(); ctx.arc(lastX, lastY, 3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#060e20'; ctx.beginPath(); ctx.arc(lastX, lastY, 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = themeColor('--bg'); ctx.beginPath(); ctx.arc(lastX, lastY, 1.5, 0, Math.PI * 2); ctx.fill();
     }, 0);
     if (axisTopLabel || axisBottomLabel) {
       var top = axisTopLabel ? '<span class="cc-chart-axis top">' + esc(axisTopLabel) + '</span>' : '';
@@ -2763,7 +2766,7 @@
       function toX(i) { return padLeft + (i / (len - 1)) * chartW; }
       function toY(v) { return padTop + chartH - (v / maxTotal) * chartH; }
       for (var k = keys.length - 1; k >= 0; k--) {
-        var color = colors[keys[k]] || '#9baad6';
+        var color = colors[keys[k]] || themeColor('--muted');
         var grad = ctx.createLinearGradient(0, padTop, 0, H - padBot);
         grad.addColorStop(0, colorWithAlpha(color, 0.33)); grad.addColorStop(1, colorWithAlpha(color, 0.03));
         ctx.beginPath(); ctx.moveTo(toX(0), toY(0));
@@ -2782,7 +2785,7 @@
         ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke();
       }
       if (opts.yAxis) {
-        ctx.fillStyle = '#9baad6'; ctx.font = '9px ui-monospace, monospace'; ctx.textAlign = 'right';
+        ctx.fillStyle = themeColor('--muted'); ctx.font = '9px ui-monospace, monospace'; ctx.textAlign = 'right';
         var steps = 4;
         for (var s = 0; s <= steps; s++) {
           var val = (maxTotal / steps) * s, y = toY(val);
@@ -2791,7 +2794,7 @@
         }
       }
       if (showLabels) {
-        ctx.fillStyle = '#9baad6'; ctx.font = '9px ui-monospace, monospace'; ctx.textAlign = 'center';
+        ctx.fillStyle = themeColor('--muted'); ctx.font = '9px ui-monospace, monospace'; ctx.textAlign = 'center';
         var labelStep = Math.max(1, Math.floor(len / 6));
         for (var i = 0; i < len; i += labelStep) { var label = opts.xLabels ? opts.xLabels[i] : (i + 'h'); ctx.fillText(label, toX(i), H - 4); }
       }
@@ -3234,7 +3237,7 @@
     // redraw the bar when an edit changes the draft.
     _settingsSaveBarInner: function(dirty, dirtyCount, dirtyText, savebarBtnBase) {
       if (!dirty) return '';
-      return '<div class="settings-savebar" style="position:sticky;bottom:0;z-index:30;margin-top:1.25rem;max-width:1080px;background:rgba(8,19,41,0.95);backdrop-filter:blur(7px);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:0.7rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -10px 34px rgba(0,0,0,0.45)">'
+      return '<div class="settings-savebar" style="position:sticky;bottom:0;z-index:30;margin-top:1.25rem;max-width:1080px;background:color-mix(in srgb, var(--surface) 95%, transparent);backdrop-filter:blur(7px);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:0.7rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -10px 34px color-mix(in srgb, var(--shadow-ink) 45%, transparent)">'
         + '<span style="display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;color:' + (dirty ? 'var(--text)' : 'var(--muted)') + '"><span class="settings-dirty-dot" style="margin-left:0;' + (dirty ? '' : 'background:var(--outline);box-shadow:none;') + '"></span><span id="settings-dirty-label">' + esc(dirtyText) + '</span></span>'
         + '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
         + '<div id="settings-status" style="display:none;min-width:180px"></div>'
@@ -3288,8 +3291,8 @@
     _renderEmbeddingConfigCard: function() {
       var self = this;
       var draft = self._getSettingsDraft() || {};
-      var ERR_FILL = 'rgba(253,111,133,0.1)';
-      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var ERR_FILL = 'color-mix(in srgb, var(--error) 10%, transparent)';
+      var ERR_BORDER = 'color-mix(in srgb, var(--error) 35%, transparent)';
       var mem = (draft && draft.memory) || {};
       var ep = mem.embedding_provider || '';
       var em = mem.embedding_model || '';
@@ -3360,8 +3363,8 @@
       var draft = self._getSettingsDraft() || {};
       var sectionData = (draft && draft.providers) || {};
       var keystoreLocked = !!(_cachedConfig && _cachedConfig._keystore_locked);
-      var ERR_FILL = 'rgba(253,111,133,0.1)';
-      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var ERR_FILL = 'color-mix(in srgb, var(--error) 10%, transparent)';
+      var ERR_BORDER = 'color-mix(in srgb, var(--error) 35%, transparent)';
       var WARN_FILL = 'rgba(234,179,8,0.1)';
       var WARN_BORDER = 'rgba(234,179,8,0.4)';
       var schemaIdx = self._schemaIndex || {};
@@ -3489,8 +3492,8 @@
       var self = this;
       var draft = self._getSettingsDraft() || {};
       var sectionData = (draft && draft.channels) || {};
-      var ERR_FILL = 'rgba(253,111,133,0.1)';
-      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var ERR_FILL = 'color-mix(in srgb, var(--error) 10%, transparent)';
+      var ERR_BORDER = 'color-mix(in srgb, var(--error) 35%, transparent)';
       var schemaIdx = self._schemaIndex || {};
       var prettyLabel = function(key) {
         var k = String(key == null ? '' : key);
@@ -4313,6 +4316,8 @@
     document.head.appendChild(link);
   })();
   var builtinThemeManifests = /*@builtin-themes*/[];
+  // The theme shown until the user picks one (themestate.DefaultThemeID).
+  var DEFAULT_THEME = /*@default-theme*/'';
   var themeNames = {};
   var loadedThemes = {};  // id -> ThemeManifest
   var themeStyleEl = null; // injected <style> for external themes
@@ -4568,11 +4573,11 @@
     });
     // Re-apply active theme so updated textures take effect immediately.
     var saved = localStorage.getItem('kopos-theme');
-    if (saved && loadedThemes[saved]) applyTheme(saved);
+    applyTheme(saved && loadedThemes[saved] ? saved : DEFAULT_THEME);
   }
 
   var savedTheme = localStorage.getItem('kopos-theme');
-  if (savedTheme && themeNames[savedTheme]) applyTheme(savedTheme);
+  applyTheme(savedTheme && themeNames[savedTheme] ? savedTheme : DEFAULT_THEME);
 
   // External themes are loaded via the WebSocket themes topic; the dashboard
   // does not call same-origin REST for first-party theme state.
@@ -5087,7 +5092,7 @@
               items.forEach(function(s) {
                 var skillName = String(s || '');
                 var skillId = skillIdByName[skillName.toLowerCase()] || '';
-                skillsHtml += '<span data-skill-open="' + esc(skillId) + '" data-skill-name="' + esc(skillName) + '" style="cursor:pointer;font-size:0.7rem;padding:1px 6px;border-radius:3px;background:rgba(255,255,255,0.05);color:var(--text);border:1px solid rgba(255,255,255,0.08)">' + esc(skillName) + '</span>';
+                skillsHtml += '<span data-skill-open="' + esc(skillId) + '" data-skill-name="' + esc(skillName) + '" style="cursor:pointer;font-size:0.7rem;padding:1px 6px;border-radius:3px;background:color-mix(in srgb, var(--overlay) 5%, transparent);color:var(--text);border:1px solid color-mix(in srgb, var(--overlay) 8%, transparent)">' + esc(skillName) + '</span>';
               });
               skillsHtml += '</div></div>';
             });
@@ -5097,7 +5102,7 @@
               var name = typeof s === 'string' ? s : (s.name || String(s));
               var desc = (typeof s === 'object' && s.description) ? s.description : '';
               var skillId = skillIdByName[String(name).toLowerCase()] || '';
-              skillsHtml += '<span data-skill-open="' + esc(skillId) + '" data-skill-name="' + esc(name) + '" title="' + esc(desc) + '" style="cursor:pointer;font-size:0.7rem;padding:1px 6px;border-radius:3px;background:rgba(255,255,255,0.05);color:var(--text);border:1px solid rgba(255,255,255,0.08)">' + esc(name) + '</span>';
+              skillsHtml += '<span data-skill-open="' + esc(skillId) + '" data-skill-name="' + esc(name) + '" title="' + esc(desc) + '" style="cursor:pointer;font-size:0.7rem;padding:1px 6px;border-radius:3px;background:color-mix(in srgb, var(--overlay) 5%, transparent);color:var(--text);border:1px solid color-mix(in srgb, var(--overlay) 8%, transparent)">' + esc(name) + '</span>';
             });
             skillsHtml += '</div>';
           }
@@ -5179,8 +5184,8 @@
           + '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted)">' + esc(agent.name || '') + '</div>'
           + '<div id="roster-model-display" style="display:flex;align-items:center;gap:0.5rem;margin-top:0.5rem">'
           + '<span style="font-family:var(--font-mono);font-size:0.75rem;color:' + color + '">' + esc(agent.model || '—') + '</span>'
-          + '<button id="roster-change-model-btn" style="font-size:0.6rem;padding:1px 6px;border-radius:3px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:var(--muted);cursor:pointer" title="Change model">change</button>'
-          + (!isCmd ? '<button id="roster-edit-subagent-btn" style="font-size:0.6rem;padding:1px 6px;border-radius:3px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:var(--muted);cursor:pointer" title="Edit agent">edit</button>' : '')
+          + '<button id="roster-change-model-btn" style="font-size:0.6rem;padding:1px 6px;border-radius:3px;background:color-mix(in srgb, var(--overlay) 8%, transparent);border:1px solid color-mix(in srgb, var(--overlay) 15%, transparent);color:var(--muted);cursor:pointer" title="Change model">change</button>'
+          + (!isCmd ? '<button id="roster-edit-subagent-btn" style="font-size:0.6rem;padding:1px 6px;border-radius:3px;background:color-mix(in srgb, var(--overlay) 8%, transparent);border:1px solid color-mix(in srgb, var(--overlay) 15%, transparent);color:var(--muted);cursor:pointer" title="Edit agent">edit</button>' : '')
           + '</div>'
           + '<div id="roster-model-editor" style="display:none;margin-top:0.5rem">'
           + (function() {
@@ -6221,7 +6226,7 @@
         nodes.forEach(function(n, i) {
           var row = document.createElement('div');
           row.style.cssText = 'display:flex;align-items:center;gap:0.5rem;padding:0.3rem 0.25rem;font-size:0.75rem;cursor:pointer;border-radius:4px;transition:background 0.1s';
-          row.addEventListener('mouseenter', function() { row.style.background = 'rgba(193,128,255,0.06)'; });
+          row.addEventListener('mouseenter', function() { row.style.background = 'color-mix(in srgb, var(--accent) 6%, transparent)'; });
           row.addEventListener('mouseleave', function() { row.style.background = ''; });
           if (i > 0) { var arrow = document.createElement('span'); arrow.style.color = 'var(--muted)'; arrow.textContent = '\u2192'; row.appendChild(arrow); }
           var dot = document.createElement('span');
@@ -6254,7 +6259,7 @@
             var stateFg = '#22c55e';
             if (policyState === 'niche') { stateBg = 'rgba(234,179,8,0.18)'; stateFg = '#facc15'; }
             else if (policyState === 'disabled') { stateBg = 'rgba(239,68,68,0.18)'; stateFg = '#ef4444'; }
-            else if (policyState === 'benchmark_only') { stateBg = 'rgba(125,233,255,0.16)'; stateFg = 'var(--tertiary)'; }
+            else if (policyState === 'benchmark_only') { stateBg = 'color-mix(in srgb, var(--tertiary) 16%, transparent)'; stateFg = 'var(--tertiary)'; }
             policyTag.style.cssText = 'font-size:0.5625rem;padding:0.1rem 0.4rem;border-radius:3px;background:' + stateBg + ';color:' + stateFg + ';white-space:nowrap';
             policyTag.textContent = policyState.replace(/_/g, ' ');
             row.appendChild(policyTag);
@@ -7113,7 +7118,7 @@
           stopsEls[si].classList.toggle('active', on);
           var dot = stopsEls[si].children[0];
           var lbl = stopsEls[si].children[1];
-          if (dot) { dot.style.background = on ? 'var(--accent)' : 'var(--border)'; dot.style.boxShadow = on ? '0 0 0 4px rgba(193,128,255,0.14)' : 'none'; }
+          if (dot) { dot.style.background = on ? 'var(--accent)' : 'var(--border)'; dot.style.boxShadow = on ? '0 0 0 4px color-mix(in srgb, var(--accent) 14.000000000000002%, transparent)' : 'none'; }
           if (lbl) { lbl.style.color = on ? 'var(--accent)' : 'var(--muted)'; }
         }
       }
@@ -7444,7 +7449,7 @@
     var initialAnimState = stateKey === 'sleeping' ? 'sleeping' : ((activityKey && activityKey !== 'idle') ? 'working' : 'idle');
     return {
       id: a.id, name: a.name, role: a.role || 'subagent',
-      model: a.model || '', state: botState, color: a.color || '#c180ff',
+      model: a.model || '', state: botState, color: a.color || themeColor('--accent'),
       activity: activityKey,
       subordinates: a.subordinates || [], supervisor: a.supervisor || null,
       skills: a.skills || [], activeSkill: a.active_skill || null, skillFade: 0,

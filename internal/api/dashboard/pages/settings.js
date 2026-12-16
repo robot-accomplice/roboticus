@@ -36,7 +36,7 @@
       modal.id = 'mcp-server-modal';
       modal.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:1.5rem';
 
-      var contentHtml = '<div style="width:min(700px,100%);background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px rgba(0,0,0,0.45);display:flex;flex-direction:column;max-height:calc(100vh - 3rem);overflow:auto">'
+      var contentHtml = '<div style="width:min(700px,100%);background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px color-mix(in srgb, var(--shadow-ink) 45%, transparent);display:flex;flex-direction:column;max-height:calc(100vh - 3rem);overflow:auto">'
         + '<div style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;border-bottom:1px solid var(--border-ghost)">'
         + '<h3 style="font-size:0.8125rem;text-transform:uppercase;letter-spacing:0.06em;margin:0">MCP Server Catalog</h3>'
         + '<button data-mcp-modal-close style="background:none;border:none;color:var(--muted);font-size:1.25rem;cursor:pointer;font-family:var(--font)">x</button></div>'
@@ -150,7 +150,7 @@
       modal.id = 'mcp-server-modal';
       modal.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:1.5rem';
 
-      var formHtml = '<div style="width:min(520px,100%);background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px rgba(0,0,0,0.45);display:flex;flex-direction:column;max-height:calc(100vh - 3rem);overflow:auto">'
+      var formHtml = '<div style="width:min(520px,100%);background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px color-mix(in srgb, var(--shadow-ink) 45%, transparent);display:flex;flex-direction:column;max-height:calc(100vh - 3rem);overflow:auto">'
         + '<div style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;border-bottom:1px solid var(--border-ghost)">'
         + '<h3 style="font-size:0.8125rem;text-transform:uppercase;letter-spacing:0.06em;margin:0">' + (isEdit ? 'Edit MCP Server' : 'Add MCP Server') + '</h3>'
         + '<button data-mcp-modal-close style="background:none;border:none;color:var(--muted);font-size:1.25rem;cursor:pointer;font-family:var(--font)">x</button></div>'
@@ -179,7 +179,7 @@
         + '<input id="mcp-f-auth" class="settings-input" type="text" value="' + esc(srv.auth_token_env || '') + '" placeholder="e.g. MCP_AUTH_TOKEN"></div>';
       // Setup notes from catalog template.
       if (srv._setup_notes) {
-        formHtml += '<div style="background:rgba(var(--accent-rgb,99,102,241),0.1);border:1px solid rgba(var(--accent-rgb,99,102,241),0.3);border-radius:6px;padding:0.5rem 0.75rem;font-size:0.75rem;color:var(--text);line-height:1.4">'
+        formHtml += '<div style="background:color-mix(in srgb, var(--accent) 10%, transparent);border:1px solid color-mix(in srgb, var(--accent) 30%, transparent);border-radius:6px;padding:0.5rem 0.75rem;font-size:0.75rem;color:var(--text);line-height:1.4">'
           + '<strong style="color:var(--accent)">Setup:</strong> ' + esc(srv._setup_notes) + '</div>';
       }
       // Enabled toggle
@@ -360,8 +360,8 @@
       // ── Design-language helpers (scoped to Settings) ───────────────────────
       // Off-palette colors are banned (§01): error fills use --error at low alpha,
       // caution uses --warning at low alpha. There is no --warning-dim.
-      var ERR_FILL = 'rgba(253,111,133,0.1)';     // --error #fd6f85 @ .10
-      var ERR_BORDER = 'rgba(253,111,133,0.35)';  // --error @ .35
+      var ERR_FILL = 'color-mix(in srgb, var(--error) 10%, transparent)';     // --error var(--error) @ .10
+      var ERR_BORDER = 'color-mix(in srgb, var(--error) 35%, transparent)';  // --error @ .35
       var WARN_FILL = 'rgba(234,179,8,0.1)';      // --warning #eab308 @ .10
       var WARN_BORDER = 'rgba(234,179,8,0.4)';    // --warning @ .40
       // Human-readable label from a snake_case / lowercase config key. The raw key
@@ -1622,7 +1622,7 @@
         var markers = stops.map(function(stop, idx) {
           var active = idx === selected;
           return '<div class="agency-stop' + (active ? ' active' : '') + '" style="flex:1;min-width:6rem;padding:0 0.4rem;text-align:center">'
-            + '<div style="height:0.55rem;width:0.55rem;border-radius:9999px;margin:0 auto 0.4rem;background:' + (active ? 'var(--accent)' : 'var(--border)') + ';box-shadow:' + (active ? '0 0 0 4px rgba(193,128,255,0.14)' : 'none') + '"></div>'
+            + '<div style="height:0.55rem;width:0.55rem;border-radius:9999px;margin:0 auto 0.4rem;background:' + (active ? 'var(--accent)' : 'var(--border)') + ';box-shadow:' + (active ? '0 0 0 4px color-mix(in srgb, var(--accent) 14.000000000000002%, transparent)' : 'none') + '"></div>'
             + '<div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;text-transform:uppercase;color:' + (active ? 'var(--accent)' : 'var(--muted)') + '">' + esc(stop[1]) + '</div>'
             + '<div style="font-size:0.67rem;color:var(--muted);line-height:1.35;margin-top:0.25rem">' + esc(stop[2]) + '</div>'
             + '</div>';

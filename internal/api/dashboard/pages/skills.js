@@ -63,7 +63,7 @@
             var installedMark = isInstalled
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">installed</span>'
               : '';
-            return '<label data-catalog-row="1" data-catalog-search="' + esc(searchText) + '" style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:rgba(255,255,255,0.01)">'
+            return '<label data-catalog-row="1" data-catalog-search="' + esc(searchText) + '" style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:color-mix(in srgb, var(--overlay) 1%, transparent)">'
               + '<input type="checkbox" class="cat-skill-check" value="' + esc(name) + '"' + (isInstalled ? ' checked' : '') + ' data-installed="' + (isInstalled ? '1' : '0') + '" data-content="' + esc(item.content || item.source_content || '') + '">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
@@ -149,7 +149,7 @@
               : tier === 'community'
                 ? statusBadgeHTML('neutral', 'community')
                 : statusBadgeHTML('neutral', tier);
-            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:rgba(255,255,255,0.01)">'
+            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:color-mix(in srgb, var(--overlay) 1%, transparent)">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
               + '<span style="font-family:var(--font-mono);font-size:0.82rem;color:var(--text)">' + esc(name) + '</span>'
@@ -337,7 +337,7 @@
             var tierBadge = tier === 'official'
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">official</span>'
               : '<span class="badge neutral" style="font-size:0.62rem;padding:0.08rem 0.35rem">' + esc(tier) + '</span>';
-            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:rgba(255,255,255,0.01)">'
+            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:color-mix(in srgb, var(--overlay) 1%, transparent)">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
               + '<span style="font-family:var(--font-mono);font-size:0.82rem;color:var(--text)">' + esc(name) + '</span>'
@@ -421,7 +421,7 @@
           + '<span class="badge ' + (skill.enabled ? 'success' : 'muted') + '">' + (skill.enabled ? 'enabled' : 'disabled') + '</span>';
 
         var html = ''
-          + '<div style="width:min(960px, 100%);max-height:calc(100vh - 3rem);overflow:hidden;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px rgba(0,0,0,0.45);display:flex;flex-direction:column">'
+          + '<div style="width:min(960px, 100%);max-height:calc(100vh - 3rem);overflow:hidden;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px color-mix(in srgb, var(--shadow-ink) 45%, transparent);display:flex;flex-direction:column">'
           + '  <div style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;justify-content:space-between;gap:1rem">'
           + '    <div style="min-width:0">'
           + '      <div style="font-weight:700;font-size:1rem">' + esc(skill.name || skillName || 'Skill') + '</div>'
@@ -525,7 +525,7 @@
       modal.style.padding = '1.5rem';
 
       var html = ''
-        + '<div style="width:min(780px,100%);max-height:calc(100vh - 3rem);overflow:hidden;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px rgba(0,0,0,0.45);display:flex;flex-direction:column">'
+        + '<div style="width:min(780px,100%);max-height:calc(100vh - 3rem);overflow:hidden;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px color-mix(in srgb, var(--shadow-ink) 45%, transparent);display:flex;flex-direction:column">'
         + '  <div style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:1rem">'
         + '    <div style="font-weight:700;font-size:1rem">' + (isCreate ? 'Create Skill' : 'Edit Skill') + '</div>'
         + '    <button class="btn secondary" data-skill-editor-close style="padding:0.25rem 0.6rem">Close</button>'
@@ -606,7 +606,7 @@
       modal.style.padding = '1.5rem';
 
       var html = ''
-        + '<div style="width:min(520px, 100%);background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px rgba(0,0,0,0.45)">'
+        + '<div style="width:min(520px, 100%);background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 20px 40px color-mix(in srgb, var(--shadow-ink) 45%, transparent)">'
         + '  <div style="padding:1rem 1.25rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:1rem">'
         + '    <div style="font-weight:700">Delete Skill</div>'
         + '    <button class="btn secondary" data-skill-delete-cancel style="padding:0.25rem 0.6rem">Close</button>'

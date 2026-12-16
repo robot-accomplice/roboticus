@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"kopos/internal/themestate"
 )
 
 // The browser must get one self-contained page: a marker left in the served HTML would ship a
@@ -15,12 +17,12 @@ func TestDashboard_AssembledPageHasNoMarkers(t *testing.T) {
 			t.Errorf("served dashboard still contains marker %q", p.marker)
 		}
 	}
-	for _, m := range []string{dashboardThemesCSSMarker, dashboardThemesJSONMarker} {
+	for _, m := range []string{dashboardThemesCSSMarker, dashboardThemesJSONMarker, dashboardDefaultThemeMarker} {
 		if strings.Contains(dashboardHTML, m) {
 			t.Errorf("served dashboard still contains marker %q", m)
 		}
 	}
-	if !strings.Contains(dashboardHTML, "<style>\n:root, [data-theme=\"ai-purple\"] {") {
+	if !strings.Contains(dashboardHTML, "<style>\n:root, [data-theme=\""+themestate.DefaultThemeID+"\"] {") {
 		t.Error("the builtin palettes are not at the top of the <style> block")
 	}
 }
