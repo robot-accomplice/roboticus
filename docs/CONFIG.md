@@ -208,28 +208,28 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `retention.override[].stale_days` | *int | `unset` | n/a | Overrides memory.retention.stale_days for this category. Unset inherits; 0 = never delete. | `memory_retention.go:39` |
 | `retention.override[].decay_factor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_factor. Semantic tier only. Unset inherits. | `memory_retention.go:41` |
 | `retention.override[].decay_floor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_floor. Semantic tier only. Unset inherits. | `memory_retention.go:43` |
-| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_defaults_memory.go:302` |
-| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_defaults_memory.go:306` |
-| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_defaults_memory.go:308` |
-| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_defaults_memory.go:311` |
-| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_defaults_memory.go:314` |
-| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_defaults_memory.go:317` |
-| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_defaults_memory.go:320` |
-| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_defaults_memory.go:322` |
-| `fact_extraction.entity_facts_per_request` | int | `0` | n/a | How many extracted facts one entity typing request sends: the step that finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest. | `config_defaults_memory.go:325` |
-| `fact_extraction.entity_known_names` | int | `0` | n/a | How many of the names memory holds (most named first) an entity typing request lists, so the model can say that a new name is a nickname or another form of one of them. 0 = DefaultFactExtractionEntityKnownNames. | `config_defaults_memory.go:329` |
-| `episode_summary.disabled` | bool | `false` | n/a | Turns episode summaries off. Curation then records why the step did nothing. | `config_defaults_memory.go:388` |
-| `episode_summary.units_per_run` | int | `0` | n/a | How many turns one curation run summarizes. The rest wait for the next idle run. 0 = DefaultEpisodeSummaryUnitsPerRun. | `config_defaults_memory.go:391` |
-| `episode_summary.max_tokens` | int | `0` | n/a | Caps the reply of one summary request. 0 = DefaultEpisodeSummaryMaxTokens. | `config_defaults_memory.go:393` |
-| `episode_summary.context_messages` | int | `0` | n/a | How many earlier messages of the same sitting the request carries, so a follow-up gets its meaning. 0 = DefaultEpisodeSummaryContextMessages. | `config_defaults_memory.go:396` |
-| `episode_summary.context_runes` | int | `0` | n/a | How much of each message (the turn and its context) the request carries. 0 = DefaultEpisodeSummaryContextRunes. | `config_defaults_memory.go:399` |
-| `episode_summary.max_attempts` | int | `0` | n/a | How often a turn whose summary failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultEpisodeSummaryMaxAttempts. | `config_defaults_memory.go:402` |
-| `fact_durability.disabled` | bool | `false` | n/a | Turns the step off. Facts then stay undecided and decay as before. | `config_defaults_memory.go:447` |
-| `fact_durability.units_per_run` | int | `0` | n/a | How many facts one curation run decides. 0 = DefaultFactDurabilityUnitsPerRun. | `config_defaults_memory.go:449` |
-| `fact_durability.batch_size` | int | `0` | n/a | How many facts one decision request carries. 0 = DefaultFactDurabilityBatchSize. | `config_defaults_memory.go:451` |
-| `fact_durability.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactDurabilityMaxTokens. | `config_defaults_memory.go:453` |
-| `fact_durability.max_attempts` | int | `0` | n/a | How often a fact whose decision failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactDurabilityMaxAttempts. | `config_defaults_memory.go:456` |
-| `fact_durability.max_candidates` | int | `0` | n/a | How many older durable facts one supersession request shows with a new durable fact. 0 = DefaultFactDurabilityMaxCandidates. | `config_defaults_memory.go:459` |
+| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_defaults_memory.go:307` |
+| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_defaults_memory.go:311` |
+| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_defaults_memory.go:313` |
+| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_defaults_memory.go:316` |
+| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_defaults_memory.go:319` |
+| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_defaults_memory.go:322` |
+| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_defaults_memory.go:325` |
+| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_defaults_memory.go:327` |
+| `fact_extraction.entity_facts_per_request` | int | `0` | n/a | How many extracted facts one entity typing request sends: the step that finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest. | `config_defaults_memory.go:330` |
+| `fact_extraction.entity_known_names` | int | `0` | n/a | How many of the names memory holds (most named first) an entity typing request lists, so the model can say that a new name is a nickname or another form of one of them. 0 = DefaultFactExtractionEntityKnownNames. | `config_defaults_memory.go:334` |
+| `episode_summary.disabled` | bool | `false` | n/a | Turns episode summaries off. Curation then records why the step did nothing. | `config_defaults_memory.go:393` |
+| `episode_summary.units_per_run` | int | `0` | n/a | How many turns one curation run summarizes. The rest wait for the next idle run. 0 = DefaultEpisodeSummaryUnitsPerRun. | `config_defaults_memory.go:396` |
+| `episode_summary.max_tokens` | int | `0` | n/a | Caps the reply of one summary request. 0 = DefaultEpisodeSummaryMaxTokens. | `config_defaults_memory.go:398` |
+| `episode_summary.context_messages` | int | `0` | n/a | How many earlier messages of the same sitting the request carries, so a follow-up gets its meaning. 0 = DefaultEpisodeSummaryContextMessages. | `config_defaults_memory.go:401` |
+| `episode_summary.context_runes` | int | `0` | n/a | How much of each message (the turn and its context) the request carries. 0 = DefaultEpisodeSummaryContextRunes. | `config_defaults_memory.go:404` |
+| `episode_summary.max_attempts` | int | `0` | n/a | How often a turn whose summary failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultEpisodeSummaryMaxAttempts. | `config_defaults_memory.go:407` |
+| `fact_durability.disabled` | bool | `false` | n/a | Turns the step off. Facts then stay undecided and decay as before. | `config_defaults_memory.go:452` |
+| `fact_durability.units_per_run` | int | `0` | n/a | How many facts one curation run decides. 0 = DefaultFactDurabilityUnitsPerRun. | `config_defaults_memory.go:454` |
+| `fact_durability.batch_size` | int | `0` | n/a | How many facts one decision request carries. 0 = DefaultFactDurabilityBatchSize. | `config_defaults_memory.go:456` |
+| `fact_durability.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactDurabilityMaxTokens. | `config_defaults_memory.go:458` |
+| `fact_durability.max_attempts` | int | `0` | n/a | How often a fact whose decision failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactDurabilityMaxAttempts. | `config_defaults_memory.go:461` |
+| `fact_durability.max_candidates` | int | `0` | n/a | How many older durable facts one supersession request shows with a new durable fact. 0 = DefaultFactDurabilityMaxCandidates. | `config_defaults_memory.go:464` |
 | `correction_capture.disabled` | bool | `false` | n/a | Turns the step off. No lesson is written. | `memory_retention.go:142` |
 | `correction_capture.units_per_run` | int | `0` | n/a | How many messages one curation run checks. 0 = DefaultCorrectionCaptureUnitsPerRun. | `memory_retention.go:144` |
 | `correction_capture.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultCorrectionCaptureMaxTokens. | `memory_retention.go:146` |
@@ -242,6 +242,14 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `correction_capture.recall_disabled` | bool | `false` | n/a | Stops lessons from reaching the turn. Curation still writes them. | `memory_retention.go:165` |
 | `correction_capture.recall_tokens` | int | `0` | n/a | Caps the lesson block of an operator turn. The block holds the newest lesson of each group, the most repeated first, and drops the rest. 0 = DefaultCorrectionCaptureRecallTokens. | `memory_retention.go:168` |
 | `correction_capture.recall_groups` | int | `0` | n/a | How many lesson groups one turn reads before the token cap applies. 0 = DefaultCorrectionCaptureRecallGroups. | `memory_retention.go:171` |
+| `source_extraction.disabled` | bool | `false` | n/a | Turns the step off. Curation then records why it did nothing. | `memory_sources.go:14` |
+| `source_extraction.units_per_run` | int | `0` | n/a | How many chunks one curation run sends. 0 = DefaultSourceExtractionUnitsPerRun. | `memory_sources.go:16` |
+| `source_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactExtractionMaxTokens. | `memory_sources.go:18` |
+| `source_extraction.chunk_runes` | int | `0` | n/a | Length of one chunk of a tool result. 0 = DefaultSourceExtractionChunkRunes. | `memory_sources.go:20` |
+| `source_extraction.max_chunks` | int | `0` | n/a | How many chunks of one tool result are sent; the record of a longer result says how many chunks it had. 0 = DefaultSourceExtractionMaxChunks. | `memory_sources.go:23` |
+| `source_extraction.request_runes` | int | `0` | n/a | Cuts the principal's message that goes with each chunk. 0 = DefaultFactExtractionContextRunes. | `memory_sources.go:26` |
+| `source_extraction.max_attempts` | int | `0` | n/a | How often a chunk whose request failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `memory_sources.go:29` |
+| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_sources.go:75` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:398`)
 

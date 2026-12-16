@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"kopos/internal/agent/memory"
+	"kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/daemon"
 	"kopos/internal/db"
@@ -224,5 +225,49 @@ func runCorrections(ctx context.Context, store *db.Store, cfg *core.Config, endp
 	}
 	out, _ := json.Marshal(map[string]any{"candidate": candidate, "lessons": lessons, "statuses": statuses,
 		"seconds": time.Since(start).Seconds()})
+	fmt.Println(string(out))
+}
+
+// runSources runs the source_extraction step (dreaming plan F6) with the daemon's outside-author
+// classification until a pass changes nothing, and prints a summary of source_extraction_log.
+func runSources(ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, mem core.MemoryConfig, endpoint, candidate string) {
+	p := memory.NewConsolidationPipeline()
+	p.FactExtractor = httpExtractor{endpoint: endpoint}
+	p.FactExtraction = mem.FactExtraction.Settings()
+	p.SourceExtraction = mem.SourceExtraction.Settings()
+	p.OutsideSource = tools.TaintsTurn
+	p.EmbedClient = ec
+	start := time.Now()
+	facts, embedded, last := 0, 0, -1
+	for {
+		f, e := p.RunSourceExtraction(ctx, store)
+		facts, embedded = facts+f, embedded+e
+		var attempts int
+		if err := store.QueryRowContext(ctx, `SELECT COUNT(*) + COALESCE(SUM(attempts), 0) FROM source_extraction_log`).Scan(&attempts); err != nil {
+			fail(err)
+		}
+		if attempts == last && e == 0 {
+			break
+		}
+		last = attempts
+	}
+	statuses := map[string]int{}
+	rows, err := store.QueryContext(ctx, `SELECT status, COUNT(*) FROM source_extraction_log GROUP BY status`)
+	if err != nil {
+		fail(err)
+	}
+	for rows.Next() {
+		var s string
+		var n int
+		if err := rows.Scan(&s, &n); err != nil {
+			fail(err)
+		}
+		statuses[s] = n
+	}
+	_ = rows.Close()
+	var sentMillis int64
+	_ = store.QueryRowContext(ctx, `SELECT COALESCE(SUM(duration_ms), 0) FROM source_extraction_log`).Scan(&sentMillis)
+	out, _ := json.Marshal(map[string]any{"candidate": candidate, "facts_written": facts, "embedded": embedded,
+		"statuses": statuses, "model_seconds": float64(sentMillis) / 1000, "seconds": time.Since(start).Seconds()})
 	fmt.Println(string(out))
 }

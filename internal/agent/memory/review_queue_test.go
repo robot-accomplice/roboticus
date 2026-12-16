@@ -83,10 +83,11 @@ func TestPromoteSessionSummary_CleanTurnIsWritten(t *testing.T) {
 	}
 }
 
-// Consolidation promotes a group of similar episodic rows. One marked member holds the group. The
-// members are still marked promoted, so the next run does not hold the same group again. Approval
-// then writes the row the promotion would have written.
-func TestConsolidation_MarkedGroupIsHeldThenApproved(t *testing.T) {
+// Consolidation groups similar episodic rows. A group with a member made from outside-author text
+// is neither promoted nor held: its text is data, and source extraction stores its facts with their
+// source (dreaming plan F6). The live queue held 23 such groups and none was worth a decision. The
+// members are marked, so a second run does not group them again.
+func TestConsolidation_MarkedGroupIsLeftOutNotHeld(t *testing.T) {
 	store := testutil.TempStore(t)
 	mm := NewManager(DefaultConfig(), store)
 	ctx := context.Background()
@@ -98,23 +99,37 @@ func TestConsolidation_MarkedGroupIsHeldThenApproved(t *testing.T) {
 	}
 	pipe := NewConsolidationPipeline()
 	pipe.Distiller = &mockDistiller{} // promotion needs a distilled fact
-	pipe.episodicPromotion(ctx, store)
-
+	if promoted, _ := pipe.episodicPromotion(ctx, store); promoted != 0 {
+		t.Fatalf("promoted = %d, want 0: an outside-author group is not a promotion", promoted)
+	}
 	if n := countRows(t, store, `SELECT COUNT(*) FROM semantic_memory`); n != 0 {
 		t.Fatalf("a group with a mail-made member entered semantic memory (%d rows)", n)
 	}
-	held := pendingByOrigin(t, mm, ReviewOriginConsolidation)
-	if len(held) != 1 || held[0].UntrustedSource != "read_inbox" {
-		t.Fatalf("held promotions = %+v, want one from read_inbox", held)
+	if held := pendingByOrigin(t, mm, ReviewOriginConsolidation); len(held) != 0 {
+		t.Fatalf("an outside-author group was held for review: %+v", held)
 	}
-	if n := countRows(t, store, `SELECT COUNT(*) FROM episodic_memory WHERE memory_state = 'promoted' AND state_reason = ?`, promotionReasonHeld); n != 3 {
-		t.Fatalf("members marked held = %d, want 3", n)
+	if n := countRows(t, store, `SELECT COUNT(*) FROM episodic_memory WHERE state_reason = ?`, promotionReasonOutside); n != 3 {
+		t.Fatalf("members marked left out = %d, want 3", n)
 	}
 	pipe.episodicPromotion(ctx, store)
-	if again := pendingByOrigin(t, mm, ReviewOriginConsolidation); len(again) != 1 {
-		t.Fatalf("a second run held the group again: %d pending", len(again))
+	if n := countRows(t, store, `SELECT COUNT(*) FROM memory_review_queue`); n != 0 {
+		t.Fatalf("a second run queued %d candidates", n)
 	}
+}
 
+// A promotion held before the F6 change can still be approved: approval writes the row the
+// promotion would have written, once.
+func TestReview_LegacyHeldPromotionApproves(t *testing.T) {
+	store := testutil.TempStore(t)
+	mm := NewManager(DefaultConfig(), store)
+	ctx := context.Background()
+	holdCandidate(ctx, store, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginConsolidation,
+		Category: "fact", Key: "board-minutes", Value: "Board minutes go to Dana.", Provenance: ProvenanceDistilled,
+		UntrustedSource: "read_inbox"})
+	held := pendingByOrigin(t, mm, ReviewOriginConsolidation)
+	if len(held) != 1 {
+		t.Fatalf("held = %d, want 1", len(held))
+	}
 	if err := mm.ApproveReviewCandidate(ctx, held[0].ID, "operator_cli"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mechanic"
@@ -80,6 +81,10 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				FactDurability:         d.cfg.Memory.FactDurability,
 				CorrectionCapture:      d.cfg.Memory.CorrectionCapture,
 				PrincipalScope:         func(scope string) bool { return d.scopeIsOperator(ctx, scope) },
+				SourceExtraction:       d.cfg.Memory.SourceExtraction,
+				OutsideSource:          tools.TaintsTurn,
+				Review:                 d.cfg.Memory.Review,
+				ReviewNotice:           d.reviewNotice,
 			})
 			return logCurationReport(report)
 		},

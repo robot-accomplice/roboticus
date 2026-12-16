@@ -17,7 +17,9 @@ import (
 // tell its rows from those of the current rule.
 const (
 	promotionReasonDistilled = "distilled to semantic"
-	promotionReasonHeld      = "distilled, held for review"
+	// promotionReasonOutside: a member was made from outside-author text. Source extraction stores the
+	// facts of that text with their source (dreaming plan F6), so the group is not promoted or held.
+	promotionReasonOutside = "outside source: facts come from source extraction"
 
 	legacyPromotionReasonCopied = "consolidated to semantic"
 	legacyPromotionReasonHeld   = "held for review"

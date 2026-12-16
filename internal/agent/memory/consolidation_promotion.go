@@ -69,7 +69,7 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 	for i, e := range entries {
 		texts[i] = promotionText(e.content)
 	}
-	promoted, scopesCopied := 0, 0
+	promoted, scopesCopied, outsideGroups := 0, 0, 0
 	largestGroup := 0
 	used := make(map[int]bool)
 	for i := 0; i < len(entries); i++ {
@@ -143,13 +143,11 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 			}
 		}
 		if source != "" {
-			// A member was made from outside-author text (KOP-311): hold the promotion for the
-			// operator. The members are still marked promoted, so the next run does not hold the
-			// same group again.
-			holdCandidate(ctx, store, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginConsolidation,
-				Category: best.classification, Key: key, Value: semanticValue, Provenance: ProvenanceDistilled,
-				Scopes: groupScopes, UntrustedSource: source})
-			stateReason = promotionReasonHeld
+			// A member was made from outside-author text (KOP-311). Its text is data, and source
+			// extraction stores its facts with their source (dreaming plan F6), so the group is
+			// neither promoted nor held for the operator: the queue held 23 such groups on a live
+			// store and none was worth a decision. The members are marked, so no run groups them again.
+			stateReason = promotionReasonOutside
 		} else {
 			copied, err := upsertPromotedSemantic(ctx, store, best.classification, key, semanticValue, groupScopes)
 			if err != nil {
@@ -167,9 +165,15 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 				log.Warn().Err(err).Str("id", entries[idx].id).Msg("consolidation: failed to mark episodic as promoted")
 			}
 		}
+		if source != "" {
+			outsideGroups++
+			continue
+		}
 		promoted++
 	}
-	if promoted == 0 {
+	if promoted == 0 && outsideGroups > 0 {
+		notePhase(ctx, phaseEpisodicPromotionName, len(entries), fmt.Sprintf("%d groups left out: a member came from outside-author text (source extraction stores its facts)", outsideGroups))
+	} else if promoted == 0 {
 		notePhase(ctx, phaseEpisodicPromotionName, len(entries), fmt.Sprintf("no group of %d or more similar episodes (largest group %d)", minPromotionGroup, largestGroup))
 	} else {
 		notePhase(ctx, phaseEpisodicPromotionName, len(entries), "")

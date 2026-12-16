@@ -113,15 +113,19 @@ func jaccardSimilarity(a, b string) float64 {
 // ConsolidationReport holds per-phase counts from a memory curation run.
 // The type name is retained for compatibility with existing call sites.
 type ConsolidationReport struct {
-	Indexed            int
-	Deduped            int
-	Repaired           int // rows the repair step corrected (consolidation_repair.go)
-	Promoted           int
-	Distilled          int
-	ImagesDescribed    int
-	FactsExtracted     int
-	EntitiesTyped      int
-	EpisodesSummarized int
+	Indexed         int
+	Deduped         int
+	Repaired        int // rows the repair step corrected (consolidation_repair.go)
+	Promoted        int
+	Distilled       int
+	ImagesDescribed int
+	FactsExtracted  int
+	// SourceFactsExtracted is how many facts source extraction took from outside-author tool results.
+	SourceFactsExtracted int
+	// ReviewsExpired is how many held candidates expired; ReviewsAnnounced how many the operator was told of.
+	ReviewsExpired, ReviewsAnnounced int
+	EntitiesTyped                    int
+	EpisodesSummarized               int
 	// FactsDecided is how many facts the durability step decided (durable or decaying).
 	FactsDecided int
 	// LessonsCaptured is how many lessons the correction step wrote.
@@ -214,6 +218,18 @@ type ConsolidationPipeline struct {
 	// TurnBusy reports whether a turn is in flight. Steps that call a model stop, and cancel a
 	// running request, when it returns true. nil means no turn is ever in flight (tests, CLI).
 	TurnBusy func() bool
+	// SourceExtraction holds the resolved memory.source_extraction settings.
+	SourceExtraction core.SourceExtractionSettings
+	// OutsideSource reports whether a tool returns text that an outside author wrote: the turn taint
+	// classification (tools.TaintsTurn), passed in because this package cannot import tools. nil skips
+	// source extraction with a recorded reason.
+	OutsideSource func(toolName string) bool
+	// ReviewExpiry is how long a held candidate waits for a decision (memory.review.expiry_hours).
+	// 0 = core.DefaultMemoryReviewExpiryHours.
+	ReviewExpiry time.Duration
+	// ReviewNotice sends one notice to the operator. nil leaves new candidates unannounced, with a
+	// recorded reason, until a run that has it.
+	ReviewNotice func(ctx context.Context, text string) error
 }
 
 // defaultEmbeddingBackfillBatch is the per-tier embedding backfill cap when the
@@ -267,6 +283,8 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	// both legs when this run ends.
 	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
 	report.FactsExtracted = step(phaseFactExtractionName, p.phaseFactExtraction(ctx, store))
+	// Before entity typing and durability, so a source fact is typed and decided in the same run.
+	report.SourceFactsExtracted = step(phaseSourceExtractionName, p.phaseSourceExtraction(ctx, store))
 	report.EntitiesTyped = step(phaseEntitiesName, p.phaseEntities(ctx, store))
 	// After entity typing: supersession looks first at durable facts that share an entity.
 	report.FactsDecided = step(phaseFactDurabilityName, p.phaseFactDurability(ctx, store))
@@ -295,6 +313,8 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.Pruned = step("pruning", p.phasePruning(ctx, store))
 	orphaned, scopesSwept := p.orphanCleanup(ctx, store)
 	report.Orphaned, report.ScopesSwept = step("orphan_cleanup", orphaned), scopesSwept
+	expired, announced := p.phaseReviewQueue(ctx, store)
+	report.ReviewsExpired, report.ReviewsAnnounced = step(phaseReviewQueueName, expired), announced
 
 	// Record the run.
 	p.recordRun(ctx, store, report)

@@ -177,6 +177,11 @@ type MemoryConfig struct {
 	FactDurability MemoryFactDurabilityConfig `json:"fact_durability" toml:"fact_durability" mapstructure:"fact_durability"`
 	// CorrectionCapture sets the lessons that idle curation learns from corrections (below in this file).
 	CorrectionCapture MemoryCorrectionCaptureConfig `json:"correction_capture" toml:"correction_capture" mapstructure:"correction_capture"`
+	// SourceExtraction sets the facts that idle curation takes from mail, web and other tool results
+	// (memory_sources.go).
+	SourceExtraction MemorySourceExtractionConfig `json:"source_extraction" toml:"source_extraction" mapstructure:"source_extraction"`
+	// Review sets the expiry of held memory candidates (memory_sources.go).
+	Review MemoryReviewConfig `json:"review" toml:"review" mapstructure:"review"`
 }
 
 // MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
