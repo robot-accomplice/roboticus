@@ -25,13 +25,16 @@ func TestDashboard_AssembledPageHasNoMarkers(t *testing.T) {
 	}
 }
 
+// cssOnly is a one-part list for the fake pages below.
+var cssOnly = []dashboardPart{{"/*@css*/\n", "dashboard/dashboard.css"}}
+
 // The part replaces the marker line exactly, so the served bytes match the pre-split page.
 func TestAssembleDashboard_ReplacesMarkerLineExactly(t *testing.T) {
 	fsys := fstest.MapFS{
 		"dashboard/index.html":    {Data: []byte("<style>\n/*@css*/\n</style>\n")},
 		"dashboard/dashboard.css": {Data: []byte("  a { b: c; }\n")},
 	}
-	if got, want := assembleDashboard(fsys), "<style>\n  a { b: c; }\n</style>\n"; got != want {
+	if got, want := assembleDashboard(fsys, cssOnly), "<style>\n  a { b: c; }\n</style>\n"; got != want {
 		t.Fatalf("assembleDashboard() = %q, want %q", got, want)
 	}
 }
@@ -53,7 +56,7 @@ func TestAssembleDashboard_PanicsOnBadMarkerCount(t *testing.T) {
 					t.Fatal("assembleDashboard did not panic")
 				}
 			}()
-			assembleDashboard(fsys)
+			assembleDashboard(fsys, cssOnly)
 		})
 	}
 }
@@ -70,7 +73,7 @@ func TestDashboard_BuiltinPalettesHaveOneSource(t *testing.T) {
 			t.Errorf("dashboard.css sets theme token %s; it comes from themestate", token)
 		}
 	}
-	page := assembleDashboard(dashboardFS) // index.html with its page files, before the theme catalog goes in
+	page := assembleDashboard(dashboardFS, dashboardParts) // index.html with its page files, before the theme catalog goes in
 	if strings.Contains(page, "'--accent':") {
 		t.Error("the page script carries its own builtin palette; it comes from themestate")
 	}
