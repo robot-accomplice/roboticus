@@ -70,7 +70,9 @@ func TestDashboard_PlainErrorsDescribeRealNetworkFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	ln.Close()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
 	_, refused := net.Dial("tcp", addr)
 	if refused == nil {
 		t.Skip("port was reused before the dial")
