@@ -2,19 +2,23 @@ package memory
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/testutil"
 )
 
 type stubInspirationExtractor struct {
-	reply string
-	calls int
+	reply  string
+	calls  int
+	system string
 }
 
-func (s *stubInspirationExtractor) ExtractFacts(_ context.Context, _ FactRequest) (FactCall, error) {
+func (s *stubInspirationExtractor) ExtractFacts(_ context.Context, req FactRequest) (FactCall, error) {
 	s.calls++
+	s.system = req.System
 	return FactCall{Model: "test-model", Response: s.reply}, nil
 }
 
@@ -50,15 +54,19 @@ func TestPhaseInspirationReflection_GroundedIdeasDeduplicatedAndYieldsWhenBusy(t
 
 	// 1. Yields when a turn is in flight (zero LLM calls).
 	busy := &ConsolidationPipeline{
-		FactExtractor: extractor,
-		TurnBusy:      func() bool { return true },
+		FactExtraction: core.MemoryFactExtractionConfig{}.Settings(),
+		Inspiration:    core.MemoryInspirationConfig{}.Settings(),
+		FactExtractor:  extractor,
+		TurnBusy:       func() bool { return true },
 	}
 	if n := busy.phaseInspirationReflection(ctx, store); n != 0 || extractor.calls != 0 {
 		t.Fatalf("expected yield while busy: n=%d calls=%d", n, extractor.calls)
 	}
 
 	// 2. Idle run writes only the grounded idea, stripping the hallucinated ref.
-	idle := &ConsolidationPipeline{FactExtractor: extractor}
+	idle := &ConsolidationPipeline{FactExtractor: extractor,
+		FactExtraction: core.MemoryFactExtractionConfig{}.Settings(),
+		Inspiration:    core.MemoryInspirationConfig{}.Settings()}
 	if n := idle.phaseInspirationReflection(ctx, store); n != 1 {
 		t.Fatalf("expected 1 grounded idea written, got %d", n)
 	}
@@ -73,5 +81,31 @@ func TestPhaseInspirationReflection_GroundedIdeasDeduplicatedAndYieldsWhenBusy(t
 	// 3. Second run with identical output deduplicates and writes 0 new ideas.
 	if n := idle.phaseInspirationReflection(ctx, store); n != 0 {
 		t.Fatalf("expected deduplication on repeat idea, got %d", n)
+	}
+}
+
+// The operator's memory.inspiration.ideas_per_run must bound both what the model is asked for and
+// what is kept. A prompt that asks for more than the parser keeps wastes model time; a parser that
+// keeps more than asked lets a verbose model flood the agency queue.
+func TestPhaseInspirationReflection_IdeasPerRunBoundsPromptAndStore(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		VALUES ('fact-1', 'travel', 'flight', 'Flight leaves Sunday at 14:20', 0.9, 'active')`); err != nil {
+		t.Fatal(err)
+	}
+	idea := func(n string) string {
+		return `{"title":"idea ` + n + `","rationale":"r","next_step":"step ` + n + `","evidence":["semantic_memory:fact-1"]}`
+	}
+	extractor := &stubInspirationExtractor{reply: `{"ideas":[` + idea("1") + `,` + idea("2") + `,` + idea("3") + `]}`}
+	p := &ConsolidationPipeline{FactExtractor: extractor,
+		FactExtraction: core.MemoryFactExtractionConfig{}.Settings(),
+		Inspiration:    core.MemoryInspirationConfig{IdeasPerRun: 2}.Settings()}
+	if n := p.phaseInspirationReflection(ctx, store); n != 2 {
+		t.Fatalf("ideas_per_run 2 stored %d ideas", n)
+	}
+	if !strings.Contains(extractor.system, "at most 2 ") {
+		t.Fatalf("the prompt does not ask for at most 2 ideas:\n%s", extractor.system)
 	}
 }

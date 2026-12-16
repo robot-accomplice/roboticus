@@ -182,10 +182,12 @@ type MemoryConfig struct {
 	// CorrectionCapture sets the lessons that idle curation learns from corrections (below in this file).
 	CorrectionCapture MemoryCorrectionCaptureConfig `json:"correction_capture" toml:"correction_capture" mapstructure:"correction_capture"`
 	// SourceExtraction sets the facts that idle curation takes from mail, web and other tool results
-	// (memory_sources.go).
+	// (memory_retention.go).
 	SourceExtraction MemorySourceExtractionConfig `json:"source_extraction" toml:"source_extraction" mapstructure:"source_extraction"`
-	// Review sets the expiry of held memory candidates (memory_sources.go).
+	// Review sets the expiry of held memory candidates (memory_retention.go).
 	Review MemoryReviewConfig `json:"review" toml:"review" mapstructure:"review"`
+	// Inspiration sets the idle reflection pass that proposes ideas (memory_retention.go).
+	Inspiration MemoryInspirationConfig `json:"inspiration" toml:"inspiration" mapstructure:"inspiration"`
 }
 
 // DefaultMemoryRetrievalSettings is RetrievalSettings of a config that sets none of the keys.

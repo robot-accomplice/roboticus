@@ -32,7 +32,7 @@ func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.Embedd
 		agency.NewTaskProvider(candidates),
 		agency.NewMemoryProvider(candidates),
 		agency.NewRelationshipProvider(candidates),
-		agency.NewInspirationProvider(db.NewInspirationRepository(store)),
+		agency.NewInspirationProvider(db.NewInspirationRepository(store), cfg.Memory.Inspiration.Settings().Candidates),
 	}
 	// Vault provider (proactive episodic recall, "your vault is my map"): wired only
 	// when Obsidian is enabled, with the scanned vault as the lexical-search adapter

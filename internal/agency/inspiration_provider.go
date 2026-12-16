@@ -12,8 +12,6 @@ const (
 	// reflection ideas. Because HasExecutor("propose_idea") is false, Policy.Classify always
 	// degrades it to DispositionProposeOnly so ideas are proposed to the principal, never run alone.
 	ActionClassProposeIdea = "propose_idea"
-
-	maxInspirationCandidates = 5
 )
 
 // inspirationSource is the narrow consumer-declared port InspirationProvider depends on.
@@ -25,11 +23,13 @@ type inspirationSource interface {
 // the agency service. Every candidate starts in propose_only mode.
 type InspirationProvider struct {
 	q inspirationSource
+	// limit is how many pending ideas one tick reads (memory.inspiration.candidates).
+	limit int
 }
 
 // NewInspirationProvider creates an InspirationProvider backed by q.
-func NewInspirationProvider(q inspirationSource) *InspirationProvider {
-	return &InspirationProvider{q: q}
+func NewInspirationProvider(q inspirationSource, limit int) *InspirationProvider {
+	return &InspirationProvider{q: q, limit: limit}
 }
 
 func (p *InspirationProvider) ProviderName() string {
@@ -40,7 +40,7 @@ func (p *InspirationProvider) Candidates(ctx context.Context, cfg core.AgencyCon
 	if p == nil || p.q == nil || (!contains(cfg.AllowedScopes, "memory") && !contains(cfg.AllowedScopes, "inspiration")) {
 		return nil, nil
 	}
-	ideas, err := p.q.PendingInspirationIdeas(ctx, maxInspirationCandidates)
+	ideas, err := p.q.PendingInspirationIdeas(ctx, p.limit)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (p *InspirationProvider) Candidates(ctx context.Context, cfg core.AgencyCon
 		refs = append(refs, "inspiration_ideas:"+idea.ID)
 		candidates = append(candidates, CandidateAction{
 			ID:                 "inspiration-idea-" + idea.ID,
-			Summary:            fmt.Sprintf("Idea: %s — %s (Proposed next step: %s)", idea.Title, idea.Rationale, idea.NextStep),
+			Summary:            fmt.Sprintf("Idea: %s: %s (Proposed next step: %s)", idea.Title, idea.Rationale, idea.NextStep),
 			Scope:              "memory",
 			ActionClass:        ActionClassProposeIdea,
 			MinimumAgencyLevel: core.AgencyLevelConservative,

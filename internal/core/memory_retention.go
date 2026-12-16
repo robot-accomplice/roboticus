@@ -345,3 +345,51 @@ const DefaultMemoryReviewExpiryHours = 168
 func (c MemoryReviewConfig) Expiry() time.Duration {
 	return time.Duration(orDefault(c.ExpiryHours, DefaultMemoryReviewExpiryHours)) * time.Hour
 }
+
+// MemoryInspirationConfig sets the idle reflection pass that proposes ideas from recent memory
+// (memory.inspiration, dreaming plan phase 3). Every key is 0 = the default.
+type MemoryInspirationConfig struct {
+	// Episodes is how many of the newest episodes the pass reads.
+	Episodes int `json:"episodes" toml:"episodes" mapstructure:"episodes"`
+	// Facts is how many of the newest facts the pass reads.
+	Facts int `json:"facts" toml:"facts" mapstructure:"facts"`
+	// OpenLoops is how many of the newest open loops the pass reads.
+	OpenLoops int `json:"open_loops" toml:"open_loops" mapstructure:"open_loops"`
+	// IdeasPerRun is the most ideas one pass keeps. The prompt states the same number.
+	IdeasPerRun int `json:"ideas_per_run" toml:"ideas_per_run" mapstructure:"ideas_per_run"`
+	// MaxTokens caps the reply of the pass.
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// SnippetRunes cuts each episode, fact or loop in the request.
+	SnippetRunes int `json:"snippet_runes" toml:"snippet_runes" mapstructure:"snippet_runes"`
+	// Candidates is how many pending ideas agency reads on one tick.
+	Candidates int `json:"candidates" toml:"candidates" mapstructure:"candidates"`
+}
+
+// Defaults of memory.inspiration.
+const (
+	DefaultInspirationEpisodes     = 12
+	DefaultInspirationFacts        = 20
+	DefaultInspirationOpenLoops    = 10
+	DefaultInspirationIdeasPerRun  = 3
+	DefaultInspirationMaxTokens    = 700
+	DefaultInspirationSnippetRunes = 240
+	DefaultInspirationCandidates   = 5
+)
+
+// InspirationSettings is MemoryInspirationConfig with every 0 = default key resolved.
+type InspirationSettings struct {
+	Episodes, Facts, OpenLoops, IdeasPerRun, MaxTokens, SnippetRunes, Candidates int
+}
+
+// Settings resolves the defaults, so they live in one place.
+func (c MemoryInspirationConfig) Settings() InspirationSettings {
+	return InspirationSettings{
+		Episodes:     orDefault(c.Episodes, DefaultInspirationEpisodes),
+		Facts:        orDefault(c.Facts, DefaultInspirationFacts),
+		OpenLoops:    orDefault(c.OpenLoops, DefaultInspirationOpenLoops),
+		IdeasPerRun:  orDefault(c.IdeasPerRun, DefaultInspirationIdeasPerRun),
+		MaxTokens:    orDefault(c.MaxTokens, DefaultInspirationMaxTokens),
+		SnippetRunes: orDefault(c.SnippetRunes, DefaultInspirationSnippetRunes),
+		Candidates:   orDefault(c.Candidates, DefaultInspirationCandidates),
+	}
+}

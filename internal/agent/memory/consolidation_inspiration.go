@@ -14,20 +14,13 @@ import (
 	"kopos/internal/db"
 )
 
-const (
-	phaseInspirationName       = "inspiration_reflection"
-	inspirationMaxEpisodes     = 12
-	inspirationMaxFacts        = 20
-	inspirationMaxLoops        = 10
-	inspirationMaxIdeasPerRun  = 3
-	inspirationMaxTokens       = 700
-	inspirationSnippetMaxRunes = 240
-)
+const phaseInspirationName = "inspiration_reflection"
 
 // InspirationPrompt instructs the model to synthesize grounded proactive ideas strictly from the
 // supplied episodes, facts, and open loops, citing exact evidence refs.
+// Its %d is memory.inspiration.ideas_per_run (inspirationPrompt), the cap ParseInspirationReply applies.
 const InspirationPrompt = `You are reviewing a user's recent episodes, known facts, and open loops while the assistant is idle.
-Propose at most 3 concrete, helpful proactive ideas the assistant could suggest to the user.
+Propose at most %d concrete, helpful proactive ideas the assistant could suggest to the user.
 Every idea MUST cite at least one exact evidence ref from the input (for example "semantic_memory:abc" or "episodic_memory:def" or "working_memory:ghi").
 Never invent facts or evidence refs that are not in the input. If nothing genuinely useful stands out, return {"ideas": []}.
 Respond with JSON only:
@@ -42,7 +35,7 @@ type ParsedInspirationIdea struct {
 }
 
 // ParseInspirationReply decodes the JSON reply of the reflection pass.
-func ParseInspirationReply(raw string) ([]ParsedInspirationIdea, bool) {
+func ParseInspirationReply(raw string, maxIdeas int) ([]ParsedInspirationIdea, bool) {
 	text := strings.TrimSpace(raw)
 	if text == "" {
 		return nil, false
@@ -74,14 +67,14 @@ func ParseInspirationReply(raw string) ([]ParsedInspirationIdea, bool) {
 			continue
 		}
 		out = append(out, idea)
-		if len(out) >= inspirationMaxIdeasPerRun {
+		if len(out) >= maxIdeas {
 			break
 		}
 	}
 	return out, true
 }
 
-func formatReflectionInput(in db.ReflectionInputs) (string, map[string]bool) {
+func formatReflectionInput(in db.ReflectionInputs, snippetRunes int) (string, map[string]bool) {
 	valid := make(map[string]bool, in.Total())
 	var b strings.Builder
 	writeSection := func(header string, items []db.ReflectionSnippet) {
@@ -91,7 +84,7 @@ func formatReflectionInput(in db.ReflectionInputs) (string, map[string]bool) {
 		fmt.Fprintf(&b, "## %s\n", header)
 		for _, it := range items {
 			valid[it.Ref] = true
-			fmt.Fprintf(&b, "- [%s] (%s) %s\n", it.Ref, it.Label, safeUTF8Truncate(strings.Join(strings.Fields(it.Content), " "), inspirationSnippetMaxRunes))
+			fmt.Fprintf(&b, "- [%s] (%s) %s\n", it.Ref, it.Label, safeUTF8Truncate(strings.Join(strings.Fields(it.Content), " "), snippetRunes))
 		}
 		b.WriteByte('\n')
 	}
@@ -119,7 +112,7 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		return 0
 	}
 	repo := db.NewInspirationRepository(store)
-	inputs, err := repo.LoadReflectionInputs(ctx, inspirationMaxEpisodes, inspirationMaxFacts, inspirationMaxLoops)
+	inputs, err := repo.LoadReflectionInputs(ctx, p.Inspiration.Episodes, p.Inspiration.Facts, p.Inspiration.OpenLoops)
 	if err != nil {
 		log.Warn().Err(err).Msg("inspiration reflection: load inputs failed")
 		notePhase(ctx, phaseInspirationName, 0, "load inputs failed: "+err.Error())
@@ -130,19 +123,15 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		return 0
 	}
 
-	userPrompt, validRefs := formatReflectionInput(inputs)
+	userPrompt, validRefs := formatReflectionInput(inputs, p.Inspiration.SnippetRunes)
 	var call FactCall
 	var callErr error
 	start := time.Now()
-	poll := p.FactExtraction.TurnPoll
-	if poll <= 0 {
-		poll = 200 * time.Millisecond
-	}
-	byTurn := p.yieldingCall(ctx, poll, func(reqCtx context.Context) {
+	byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
 		call, callErr = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
-			System:    InspirationPrompt,
+			System:    inspirationPrompt(p.Inspiration.IdeasPerRun),
 			User:      userPrompt,
-			MaxTokens: inspirationMaxTokens,
+			MaxTokens: p.Inspiration.MaxTokens,
 		})
 	})
 
@@ -167,7 +156,7 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		logRow.Error = callErr.Error()
 		notePhase(ctx, phaseInspirationName, inputs.Total(), "model call failed: "+callErr.Error())
 	default:
-		ideas, parsed := ParseInspirationReply(call.Response)
+		ideas, parsed := ParseInspirationReply(call.Response, p.Inspiration.IdeasPerRun)
 		if !parsed {
 			logRow.Status = "unparsed"
 			notePhase(ctx, phaseInspirationName, inputs.Total(), "model reply was not valid inspiration JSON")
@@ -219,3 +208,6 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 	}
 	return written
 }
+
+// inspirationPrompt is InspirationPrompt for at most n ideas.
+func inspirationPrompt(n int) string { return fmt.Sprintf(InspirationPrompt, n) }

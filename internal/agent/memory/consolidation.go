@@ -125,9 +125,9 @@ type ConsolidationReport struct {
 	// ReviewsExpired is how many held candidates expired; ReviewsAnnounced how many the operator was told of.
 	ReviewsExpired, ReviewsAnnounced int
 	// IdeasGenerated is how many grounded proactive ideas the Phase 3 reflection pass recorded.
-	IdeasGenerated int
-	EntitiesTyped                    int
-	EpisodesSummarized               int
+	IdeasGenerated     int
+	EntitiesTyped      int
+	EpisodesSummarized int
 	// FactsDecided is how many facts the durability step decided (durable or decaying).
 	FactsDecided int
 	// LessonsCaptured is how many lessons the correction step wrote.
@@ -222,6 +222,8 @@ type ConsolidationPipeline struct {
 	TurnBusy func() bool
 	// SourceExtraction holds the resolved memory.source_extraction settings.
 	SourceExtraction core.SourceExtractionSettings
+	// Inspiration holds the resolved memory.inspiration settings.
+	Inspiration core.InspirationSettings
 	// OutsideSource reports whether a tool returns text that an outside author wrote: the turn taint
 	// classification (tools.TaintsTurn), passed in because this package cannot import tools. nil skips
 	// source extraction with a recorded reason.

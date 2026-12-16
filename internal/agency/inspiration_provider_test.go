@@ -34,7 +34,7 @@ func TestInspirationProvider_SurfacesGroundedIdeasAsProposeOnly(t *testing.T) {
 	cfg.AllowedScopes = []string{"memory"}
 	cfg.AllowedActionClasses = []string{"observe", "summarize", "diagnose", agency.ActionClassProposeIdea}
 
-	provider := agency.NewInspirationProvider(repo)
+	provider := agency.NewInspirationProvider(repo, core.DefaultInspirationCandidates)
 	candidates, err := provider.Candidates(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
