@@ -28,6 +28,8 @@
       font-family: var(--font); background: var(--bg); color: var(--text);
       overflow: hidden; display: flex;
       -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+      text-shadow: 0 0 1px var(--text-glow, transparent);
+      background-image: var(--theme-body-texture, none);
     }
     .layout { display: flex; width: 100%; height: 100%; }
     .sidebar {
@@ -719,7 +721,9 @@
     .channel-subsection-title { font-size: 0.8125rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); margin-bottom: 0.75rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-ghost); display: flex; align-items: center; gap: 0.5rem; }
     .channel-subsection-title .badge { font-size: 0.55rem; vertical-align: middle; }
     .channel-subsection.disabled { opacity: 0.55; }
-    .channels-divider { border: none; border-top: 1px solid var(--border-ghost); margin: 1rem 0 0.5rem; }
+    /* A theme can replace the divider line with its own separator (--theme-separator). */
+    hr { border: none; height: var(--theme-separator-height, 1px); background: var(--theme-separator, var(--border-ghost)); }
+    .channels-divider { margin: 1rem 0 0.5rem; }
     .settings-dirty-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); margin-left: 0.5rem; vertical-align: middle; }
     .settings-input::placeholder { color: var(--muted); opacity: 0.45; font-style: italic; }
     .settings-input.warn { border-color: var(--error); background: rgba(239,68,68,0.06); }
@@ -954,11 +958,10 @@
     @keyframes psychBg { 0% { --accent: #ff00ff; } 25% { --accent: #00ffcc; } 50% { --accent: #ffff00; } 75% { --accent: #ff0066; } 100% { --accent: #ff00ff; } }
     @property --accent { syntax: '<color>'; inherits: true; initial-value: #c180ff; }
     .crt-overlay { position: fixed; inset: 0; pointer-events: none; z-index: 9999; }
+    /* Each theme sets its scanline strength in --crt-scanline. A theme that sets none has none. */
     .crt-overlay::before {
       content: ''; position: absolute; inset: 0;
-      background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
-      background-size: 100% 2px, 3px 100%;
-      opacity: var(--crt-scanline-opacity, 0.03);
+      background: repeating-linear-gradient(0deg, transparent, transparent 1px, var(--crt-scanline, transparent) 1px, var(--crt-scanline, transparent) 2px);
     }
     .crt-overlay::after {
       content: ''; position: absolute; inset: 0;
@@ -988,7 +991,7 @@
     /* Stitch custom scrollbars */
     ::-webkit-scrollbar { width: 4px; height: 4px; }
     ::-webkit-scrollbar-track { background: rgba(12, 25, 52, 0.1); }
-    ::-webkit-scrollbar-thumb { background: rgba(193, 128, 255, 0.2); border-radius: 10px; }
+    ::-webkit-scrollbar-thumb { background: var(--theme-scrollbar, rgba(193, 128, 255, 0.2)); border-radius: 10px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(193, 128, 255, 0.4); }
     /* Glow text utility */
     .glow-text { text-shadow: 0 0 12px var(--accent-glow); }

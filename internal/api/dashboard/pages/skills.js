@@ -209,10 +209,6 @@
                 : '';
             var vars = th.variables || {};
             var textures = th.textures || {};
-            var textureNames = Object.keys(textures);
-            var textureHint = textureNames.length > 0
-              ? '<div style="margin-top:0.15rem;font-size:0.62rem;color:var(--accent-dim);text-transform:uppercase;letter-spacing:0.05em">\u2728 ' + textureNames.join(', ') + ' texture' + (textureNames.length > 1 ? 's' : '') + '</div>'
-              : '';
             var fonts = th.fonts || [];
             _catalogThemeVars = _catalogThemeVars || [];
             var varIdx = _catalogThemeVars.length;
