@@ -3851,11 +3851,12 @@
       var tab = this._memoryTab;
       var sessionId = this._memorySessionId || '';
       var cat = this._memoryCategory || '';
+      // Plain tab names; the memory tier each one shows is in its tooltip.
       var tabButtons = '<div class="tabs">'
-        + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working">Working</button>'
-        + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic">Episodic</button>'
-        + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic">Semantic</button>'
-        + '<button class="' + (tab === 'clusters' ? 'active' : '') + '" data-tab="clusters">Clusters</button>'
+        + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working" title="Working memory: context for the current session">Short-term</button>'
+        + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic" title="Episodic memory: what happened in past sessions">History</button>'
+        + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic" title="Semantic memory: facts and knowledge, by category">Facts</button>'
+        + '<button class="' + (tab === 'clusters' ? 'active' : '') + '" data-tab="clusters" title="Knowledge-graph clusters">Topic clusters</button>'
         + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
         + '</div>';
       // Knowledge-graph clusters come from a one-shot control (not the memory topic snapshot).
@@ -3937,14 +3938,15 @@
               + '<span style="font-family:var(--font-headline);font-size:1.25rem;font-weight:700;line-height:1;color:' + valColor + '">' + value + '</span>'
               + '</div>';
           };
-          healthStripHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:0.75rem 0.95rem;margin-bottom:0.85rem;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:var(--radius)">'
-            + '<span style="font-family:var(--font-headline);font-size:0.5625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:var(--muted);white-space:nowrap">Retrieval Health</span>'
+          // Recall statistics are diagnostics: a closed Advanced expander (P3 disclosure).
+          healthStripHtml = '<details class="settings-advanced" style="margin-top:0;margin-bottom:0.85rem"><summary title="Retrieval health: hit rate, similarity, budget use, tier breakdown">Recall diagnostics</summary>'
+            + '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:0.75rem 0.95rem;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:var(--radius)">'
             + '<div style="display:flex;flex-wrap:wrap;gap:1.75rem;align-items:flex-end">'
             + memKpi(hitRatePct, 'Hit Rate', 'var(--accent)')
             + memKpi(avgSim, 'Avg Similarity', 'var(--tertiary)')
             + memKpi(budgetPct, 'Budget Util', 'var(--accent)')
             + (tierItems ? '<div style="display:flex;flex-direction:column;gap:0.2rem"><span style="font-family:var(--font-headline);font-size:0.6rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.12em">Tier Breakdown</span><div style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center">' + tierItems + '</div></div>' : '')
-            + '</div></div>';
+            + '</div></div></details>';
         }
 
         var filterHtml = '';
@@ -9056,8 +9058,11 @@
         // Form/Access Control tabs showed two "Form" buttons.
         var tabs = '<div class="tabs" style="margin-bottom:1rem">'
           + '<button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button>'
-          + '<button class="' + (mode === 'raw' ? 'active' : '') + '" data-settings-mode="raw">TOML</button>'
-          + '<button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button>'
+          // The config file editor and the authority matrix are expert views: grouped apart
+          // under an "Advanced" marker so the form reads as the normal path.
+          + '<span class="tabs-group-label" aria-hidden="true">Advanced</span>'
+          + '<button class="' + (mode === 'raw' ? 'active' : '') + '" data-settings-mode="raw" title="Edit kopos.toml directly">Config file (TOML)</button>'
+          + '<button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access" title="Authority matrix: who may use which tools">Access Control</button>'
           + '</div>';
         // ── Signature sticky save bar (E4) ────────────────────────────────────
         // Appears only when dirty; reports the pending-change count and offers
@@ -10300,11 +10305,15 @@
       var confirmPhrase = 'CONFIRM AGENCY AUTHORITY CHANGE';
       var html = '<div class="settings-form agency-authority-readonly" style="max-width:1080px">'
         + '<div class="settings-section" style="border-color:rgba(234,179,8,0.4);background:linear-gradient(100deg,rgba(234,179,8,0.08),transparent)">'
-        + '<div class="settings-section-title" style="color:var(--warning)">Agency Authority</div>'
+        + '<div class="settings-section-title" style="color:var(--warning)" title="Agency authority">Proactive behavior and safety</div>'
         + '<div style="font-size:0.78rem;line-height:1.55;color:var(--text);margin-bottom:0.65rem">'
-        + 'Agency and autonomy are authority-bearing runtime controls. This panel renders finite persisted controls and intentionally does not save through ordinary config routes.'
+        + 'These settings decide how much Kopos does on its own, and when it must ask you first. A change needs your typed confirmation, and Kopos records it.'
         + '</div>'
-        + '<div style="font-size:0.72rem;line-height:1.5;color:var(--muted)">Writable dashboard controls use the runtime websocket/control channel with explicit operator confirmation and audit evidence.</div>'
+        + '<details class="settings-advanced"><summary>How changes are applied</summary>'
+        + '<div style="font-size:0.72rem;line-height:1.5;color:var(--muted)">Agency and autonomy are authority-bearing runtime controls. This panel renders finite persisted controls and intentionally does not save through ordinary config routes. '
+        + 'Writable dashboard controls use the runtime websocket/control channel with explicit operator confirmation and audit evidence. '
+        + 'No agency-specific REST endpoint is used here. Raising agency or autonomy through generic settings is blocked by the central config service.</div>'
+        + '</details>'
         + '</div>'
         + '<div class="settings-section">'
         + '<div class="settings-section-title">Current Policy Summary</div>'
@@ -10320,8 +10329,8 @@
         + '<div style="margin-top:0.65rem"><div class="settings-label">Allowed action classes</div>' + listValue(agency.allowed_action_classes || []) + '</div>'
         + '</div>'
         + renderLastEvaluation(agency.last_evaluation)
-        + renderDiscreteSlider('Agency Slider', 'agency_level', agencyLevel, agencyStops, 'Agency controls how proactively the runtime searches for useful work.')
-        + renderDiscreteSlider('Autonomy Slider', 'autonomy_level', autonomyLevel, autonomyStops, 'Autonomy controls when the runtime must ask before executing approved work.')
+        + renderDiscreteSlider('How proactive (agency)', 'agency_level', agencyLevel, agencyStops, 'How actively Kopos looks for useful work on its own.')
+        + renderDiscreteSlider('When to ask first (autonomy)', 'autonomy_level', autonomyLevel, autonomyStops, 'When Kopos must ask you before it does approved work.')
         + '<div class="settings-section" style="border-color:var(--border-ghost)">'
         + '<div class="settings-section-title">Autonomy is not permission</div>'
         + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">Autonomy controls <strong>when</strong> the agent asks before acting and whether it self-initiates work. It does <strong>not</strong> grant the agent the <strong>capability</strong> to run shell/CLI/tools — that is gated separately by the security allowlists (filesystem, interpreter, tool surfaces). Setting autonomy to a level that never asks does not enable any tool the security policy still denies; it only removes the confirmation step for actions already permitted.</div>'
@@ -10333,8 +10342,8 @@
         + '<input class="settings-input" id="agency-cloud-token-daily-limit" data-agency-number="cloud_token_daily_limit" type="number" min="0" step="1" value="' + esc(String(agency.cloud_token_daily_limit || 0)) + '" style="max-width:14rem">'
         + '</div>'
         + '<div class="settings-section" style="border-color:' + (this._agencyDirty ? 'var(--accent-glow)' : 'var(--border-ghost)') + '">'
-        + '<div class="settings-section-title">Mutation Path</div>'
-        + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">No agency-specific REST endpoint is used here. Raising agency or autonomy through generic settings is blocked by the central config service. This tab applies changes only as a confirmed websocket/control-channel command.</div>'
+        + '<div class="settings-section-title">Confirm the change</div>'
+        + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">Changes on this tab apply only after you confirm them here.</div>'
         + '<div style="margin-top:0.85rem;display:grid;gap:0.55rem">'
         + '<label style="display:flex;align-items:center;gap:0.5rem;font-size:0.74rem;color:var(--text)"><input type="checkbox" id="agency-confirm-authority"> I understand this changes what the runtime may do proactively or without asking.</label>'
         + '<div style="margin-top:0.1rem;font-size:0.72rem;color:var(--muted)">Type the confirmation phrase exactly:</div>'

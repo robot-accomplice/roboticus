@@ -91,3 +91,22 @@ func TestDashboard_EditorRepaintKeepsAdvancedOpen(t *testing.T) {
 		}
 	}
 }
+
+// Memory, Agents and the Settings tab row follow the same disclosure: plain names first,
+// technical names in tooltips, diagnostics and expert views marked Advanced.
+func TestDashboard_MemoryAgentsSettingsDisclosure(t *testing.T) {
+	content := dashboardSource(t)
+	for _, want := range []string{
+		`data-tab="working" title="Working memory: context for the current session">Short-term</button>`,
+		`data-tab="episodic" title="Episodic memory: what happened in past sessions">History</button>`,
+		`data-tab="semantic" title="Semantic memory: facts and knowledge, by category">Facts</button>`,
+		`<summary title="Retrieval health: hit rate, similarity, budget use, tier breakdown">Recall diagnostics</summary>`,
+		`title="Agency authority">Proactive behavior and safety</div>`,
+		`<details class="settings-advanced"><summary>How changes are applied</summary>`,
+		`<span class="tabs-group-label" aria-hidden="true">Advanced</span>`,
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("disclosure: %s missing", want)
+		}
+	}
+}
