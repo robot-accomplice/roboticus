@@ -140,6 +140,8 @@ messages.
 
 `memory.source_extraction`: `disabled`, `units_per_run`, `max_tokens`, `chunk_runes`,
 `max_chunks`, `max_attempts`. Every key is 0 = the default. `memory.review.expiry_hours`.
+`memory.outside_rank_weight` (default 0.7): the rank of an outside row against a row of the
+principal's in the same tier (see Results).
 
 ## Measurement
 
@@ -155,6 +157,59 @@ On a copy of the live store, with the daemon stopped so that no turn shares the 
 
 Done when source recall improves, no existing set loses a case that a source fact displaced, and
 the outside-author share of durable facts is 0 and reported in each curation run.
+
+### Results (2026-12-16, store copy)
+
+Extraction: 230 tool calls in 461 chunks, 2 h 13 min (model time 88 min). Chunks: 286 ok, 147
+duplicate, 28 unparsed. Facts: 490 typed facts written, 387 semantic facts embedded. A request
+took 7.8 s at the median and 44 s at the 90th percentile.
+
+The first recall run lost 15 of the principal's cases at 2,048 tokens. The cause was not the facts.
+It was how each tier found its candidates:
+
+1. Each tier searched every memory table, cut the result to 20 rows, then kept its own table's
+   rows. Job-alert facts from mail took the 20 places: the principal's episode "alert me … from
+   payrollplus" fell from keyword rank 13 to 67. A pool of 60 did not help.
+2. In `semantic_memory`, 387 outside rows and 121 of the principal's shared one pool, and the
+   outside rows took every place.
+3. The typed-fact leg read the newest 200 rows. The 401 outside triples were all newer.
+
+Fix: a search leg ranks one pool of rows (`db.SearchPool`): one table and, where a table holds
+outside text, one source class. The filter is in the SQL, before the limit, as the scope filter
+is. The semantic tier merges its two pools by score, and an outside row ranks at
+`memory.outside_rank_weight`. Fusion weights could not do this: each tier fills its own budget
+in candidate order, so a weight in fusion changed nothing (measured).
+
+Weight sweep (hits at 2,048 tokens; sources, plain, paraphrase, time, typo, French, episodes):
+
+| Weight | Hits |
+|---|---|
+| 1.0 | 7 17 46 6 17 9 7 |
+| 0.8 | 7 17 49 6 17 10 7 |
+| 0.7 | 7 18 50 6 17 10 7 |
+| 0.6 | 5 18 50 6 17 10 7 |
+| 0.05 | 5 18 50 6 17 10 7 |
+
+0.7 is the highest weight that keeps the principal's sets and the source gain at the turn budget.
+
+Final recall. Both copies use the new search code; the old code is shown for the baseline:
+
+| Set | Old code, no F6 | New code, no F6 | New code, F6 (2048) | New code, F6 (8192) |
+|---|---|---|---|---|
+| sources | 5/14 | 5/14 | 7/14 | 7/14 |
+| plain | 18/18 | 18/18 | 18/18 | 18/18 |
+| paraphrase | 49/54 | 51/54 | 50/54 | 54/54 |
+| time | 6/9 | 6/9 | 6/9 | 7/9 |
+| typo | 18/18 | 17/18 | 17/18 | 18/18 |
+| French | 8/18 | 10/18 | 10/18 | 13/18 (14 without F6) |
+| episodes | 7/9 | 7/9 | 7/9 | 8/9 |
+
+The first three columns are at 2,048 tokens. The new code loses typo case `arrival-date/typo` on
+the old store, but the old hit was false: the scorer matched "5th" inside "15th wedding
+anniversary". With F6, the only loss to the same code without F6 is
+1 paraphrase case at 2,048 tokens and 1 French case at 8,192 tokens. Retrieval p95 stayed at 20 to
+38 ms; the live instance ran during the eval, so these times are indicative only. Hit counts do
+not depend on it.
 
 ## Not in this change
 

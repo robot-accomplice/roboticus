@@ -24,28 +24,13 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 		return append(dst, ev)
 	}
 
-	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
-	rows, err := mr.store.QueryContext(ctx,
-		`SELECT id, subject, relation, object, confidence,
-		        julianday('now') - julianday(updated_at) AS age_days, `+db.KnowledgeFactOutsideSQL("knowledge_facts")+`
-		 FROM knowledge_facts
-		 WHERE 1=1`+scopeSQL+`
-		 ORDER BY updated_at DESC, confidence DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.GraphScanRows)...)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
+	// The newest rows are scanned per source class (db.SearchPool): one window over every row let
+	// the facts source extraction took from mail, all newer, push out every fact of the principal.
+	facts := append(
+		mr.scanKnowledgeFacts(ctx, db.SearchPool{Layer: "knowledge_facts", Source: db.PoolOwn}),
+		mr.scanKnowledgeFacts(ctx, db.SearchPool{Layer: "knowledge_facts", Source: db.PoolOutside})...)
 
-	var facts []graphFactRow
-	for rows.Next() {
-		var fact graphFactRow
-		if rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays, &fact.Outside) != nil {
-			continue
-		}
-		facts = append(facts, fact)
-	}
-
-	ordered := rankKnowledgeFactsForQuery(facts, query, mode, mr.config.Settings.CandidateLimit)
+	ordered := rankKnowledgeFactsForQuery(facts, query, mode, mr.config.Settings.CandidateLimit, mr.config.Settings.OutsideRankWeight)
 	var evidence []Evidence
 	for _, ev := range synthesizeGraphTraversalEvidence(facts, query, mode) {
 		evidence = appendEvidence(evidence, ev)
@@ -68,7 +53,8 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 	return evidence
 }
 
-func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode RetrievalMode, limit int) []graphFactRow {
+// A fact from outside text ranks at outsideWeight of its score (memory.outside_rank_weight).
+func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode RetrievalMode, limit int, outsideWeight float64) []graphFactRow {
 	if len(facts) == 0 {
 		return nil
 	}
@@ -89,7 +75,7 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 
 	tokens := graphQueryTokens(query)
 	if len(tokens) == 0 {
-		return rankKnowledgeFactsForQuery(facts, "", mode, limit)
+		return rankKnowledgeFactsForQuery(facts, "", mode, limit, outsideWeight)
 	}
 
 	type scoredFact struct {
@@ -123,7 +109,7 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 	}
 
 	if len(scored) == 0 {
-		return rankKnowledgeFactsForQuery(facts, "", mode, limit)
+		return rankKnowledgeFactsForQuery(facts, "", mode, limit, outsideWeight)
 	}
 
 	if mode == RetrievalGraph {
@@ -163,8 +149,8 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 		left := scored[i]
 		right := scored[j]
 
-		leftScore := left.seedScore*10 + left.connectScore*5 + left.fact.Confidence - left.fact.AgeDays/365
-		rightScore := right.seedScore*10 + right.connectScore*5 + right.fact.Confidence - right.fact.AgeDays/365
+		leftScore := outsideScaled(left.fact, left.seedScore*10+left.connectScore*5+left.fact.Confidence-left.fact.AgeDays/365, outsideWeight)
+		rightScore := outsideScaled(right.fact, right.seedScore*10+right.connectScore*5+right.fact.Confidence-right.fact.AgeDays/365, outsideWeight)
 		if leftScore == rightScore {
 			return left.fact.ID < right.fact.ID
 		}
@@ -432,4 +418,37 @@ func edgesOutside(edges []graphEdge) string {
 		}
 	}
 	return ""
+}
+
+// scanKnowledgeFacts reads the newest GraphScanRows typed facts of pool.
+func (mr *Retriever) scanKnowledgeFacts(ctx context.Context, pool db.SearchPool) []graphFactRow {
+	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
+	poolSQL, poolArgs := db.PoolFilterClause("", "", pool)
+	rows, err := mr.store.QueryContext(ctx,
+		`SELECT id, subject, relation, object, confidence,
+		        julianday('now') - julianday(updated_at) AS age_days, `+db.KnowledgeFactOutsideSQL("knowledge_facts")+`
+		 FROM knowledge_facts
+		 WHERE 1=1`+poolSQL+scopeSQL+`
+		 ORDER BY updated_at DESC, confidence DESC LIMIT ?`, withLimit(append(poolArgs, scopeArgs...), mr.config.Settings.GraphScanRows)...)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	var facts []graphFactRow
+	for rows.Next() {
+		var fact graphFactRow
+		if rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays, &fact.Outside) != nil {
+			continue
+		}
+		facts = append(facts, fact)
+	}
+	return facts
+}
+
+// outsideScaled is score, times w for a fact from outside text.
+func outsideScaled(f graphFactRow, score, w float64) float64 {
+	if f.Outside != "" {
+		return score * w
+	}
+	return score
 }

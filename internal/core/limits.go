@@ -59,6 +59,10 @@ const (
 	DefaultMemoryCandidateLimit = 20
 	// DefaultMemoryRRFK is the k of reciprocal rank fusion: higher flattens the weight of rank.
 	DefaultMemoryRRFK = 60.0
+	// DefaultMemoryOutsideRankWeight scales the rank of a row from outside text against a row of the
+	// principal's in the same tier (memory.outside_rank_weight). Set by the 2026-12-16 sweep on a
+	// store copy (docs/design/dreaming-f6-sources.md).
+	DefaultMemoryOutsideRankWeight = 0.7
 	// DefaultMemoryEvidenceTokens is the expected size of one evidence item; the budget divided by it
 	// caps how many items the reranker keeps, and never fewer than DefaultMemoryEvidenceMinItems.
 	DefaultMemoryEvidenceTokens   = 50
@@ -233,4 +237,54 @@ func (c *Config) validateTurnEnvelopes() error {
 		}
 	}
 	return nil
+}
+
+// MemoryRetrievalSettings is the memory retrieval part of MemoryConfig with every 0 = auto key
+// resolved to its default. Read the settings through MemoryConfig.RetrievalSettings so the defaults
+// live in one place.
+type MemoryRetrievalSettings struct {
+	TurnBudgetTokens             int
+	ComplexBudgetFactor          float64
+	LongConversationBudgetFactor float64
+	LongConversationTurns        int
+	CandidateLimit               int
+	RRFK                         float64
+	OutsideRankWeight            float64
+	EvidenceTokens               int
+	EvidenceMinItems             int
+	WorkingScanRows              int
+	GraphScanRows                int
+	AmbientHours                 int
+	AmbientRows                  int
+	ProceduralStatRows           int
+	ProceduralItemRows           int
+	SkillMinSuccesses            int
+	CharsPerToken                int
+	FilteredSearchRows           int
+	EntityContextFacts           int
+}
+
+// RetrievalSettings resolves the memory retrieval keys: a key of 0 takes its default.
+func (m MemoryConfig) RetrievalSettings() MemoryRetrievalSettings {
+	return MemoryRetrievalSettings{
+		TurnBudgetTokens:             orDefault(m.TurnBudgetTokens, DefaultMemoryTurnBudgetTokens),
+		ComplexBudgetFactor:          orDefault(m.ComplexBudgetFactor, DefaultMemoryComplexBudgetFactor),
+		LongConversationBudgetFactor: orDefault(m.LongConversationBudgetFactor, DefaultMemoryLongConversationBudgetFactor),
+		LongConversationTurns:        orDefault(m.LongConversationTurns, DefaultMemoryLongConversationTurns),
+		CandidateLimit:               orDefault(m.CandidateLimit, DefaultMemoryCandidateLimit),
+		RRFK:                         orDefault(m.RRFK, DefaultMemoryRRFK),
+		OutsideRankWeight:            orDefault(m.OutsideRankWeight, DefaultMemoryOutsideRankWeight),
+		EvidenceTokens:               orDefault(m.EvidenceTokens, DefaultMemoryEvidenceTokens),
+		EvidenceMinItems:             orDefault(m.EvidenceMinItems, DefaultMemoryEvidenceMinItems),
+		WorkingScanRows:              orDefault(m.WorkingScanRows, DefaultMemoryWorkingScanRows),
+		GraphScanRows:                orDefault(m.GraphScanRows, DefaultMemoryGraphScanRows),
+		AmbientHours:                 orDefault(m.AmbientHours, DefaultMemoryAmbientHours),
+		AmbientRows:                  orDefault(m.AmbientRows, DefaultMemoryAmbientRows),
+		ProceduralStatRows:           orDefault(m.ProceduralStatRows, DefaultMemoryProceduralStatRows),
+		ProceduralItemRows:           orDefault(m.ProceduralItemRows, DefaultMemoryProceduralItemRows),
+		SkillMinSuccesses:            orDefault(m.SkillMinSuccesses, DefaultMemorySkillMinSuccesses),
+		CharsPerToken:                orDefault(m.CharsPerToken, DefaultMemoryCharsPerToken),
+		FilteredSearchRows:           orDefault(m.FilteredSearchRows, DefaultMemoryFilteredSearchRows),
+		EntityContextFacts:           orDefault(m.EntityContextFacts, DefaultMemoryEntityContextFacts),
+	}
 }
