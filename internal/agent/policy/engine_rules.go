@@ -216,7 +216,10 @@ type rateLimitRule struct {
 }
 
 func (r *rateLimitRule) Name() string  { return "rate_limit" }
-func (r *rateLimitRule) Priority() int { return 5 }
+// rateLimitRulePriority puts the rate limit after every other built-in rule (see NewEngine).
+const rateLimitRulePriority = 100
+
+func (r *rateLimitRule) Priority() int { return rateLimitRulePriority }
 
 func (r *rateLimitRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
 	r.mu.Lock()
@@ -225,7 +228,13 @@ func (r *rateLimitRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decisi
 	now := time.Now()
 	cutoff := now.Add(-time.Minute)
 
-	// Prune old entries.
+	// Prune old entries, and drop every tool with none left, so the map holds only the tools
+	// called in the last minute. A model can ask for any tool name.
+	for name, times := range r.calls {
+		if len(times) == 0 || !times[len(times)-1].After(cutoff) {
+			delete(r.calls, name)
+		}
+	}
 	times := r.calls[req.ToolName]
 	fresh := times[:0]
 	for _, t := range times {

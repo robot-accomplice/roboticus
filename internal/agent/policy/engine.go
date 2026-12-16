@@ -61,10 +61,6 @@ func NewEngine(cfg Config) *Engine {
 		&authorityRule{},
 		&financialRule{maxAmountCents: cfg.MaxTransferCents},
 		&pathProtectionRule{workspaceOnly: cfg.WorkspaceOnly, allowedPaths: workspaceOnlyRoots(cfg)},
-		&rateLimitRule{
-			maxPerMinute: cfg.RateLimitPerMinute,
-			calls:        make(map[string][]time.Time),
-		},
 		&validationRule{maxParamBytes: cfg.MaxParamBytes, bashConfined: cfg.BashConfined},
 		&configProtectionRule{},
 	}
@@ -74,6 +70,12 @@ func NewEngine(cfg Config) *Engine {
 	if cfg.RoleToolPolicyLoader != nil {
 		rules = append(rules, &roleToolPolicyRule{load: cfg.RoleToolPolicyLoader})
 	}
+	// The rate limit records each call it allows, so it runs last: a call that a later rule
+	// denies must not use the budget.
+	rules = append(rules, &rateLimitRule{
+		maxPerMinute: cfg.RateLimitPerMinute,
+		calls:        make(map[string][]time.Time),
+	})
 	return &Engine{rules: rules}
 }
 
