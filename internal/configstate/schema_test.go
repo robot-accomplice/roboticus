@@ -72,3 +72,29 @@ func TestKnownEnums_AuthorityOffersOperatorNotCreatorAlias(t *testing.T) {
 		}
 	}
 }
+
+// The settings UI hides every field that is not essential behind a per-section Advanced
+// expander. A path in essentialFields that names no real field (a typo, or a field that was
+// renamed) would silently push the setting it meant into Advanced, so each one must mark a
+// schema field, and only those fields carry the flag.
+func TestBuildSchema_MarksEssentialFields(t *testing.T) {
+	cfg := core.DefaultConfig()
+	fields, ok := BuildSchema(&cfg)["fields"].([]SchemaField)
+	if !ok {
+		t.Fatal("schema fields are not []SchemaField")
+	}
+	marked := map[string]bool{}
+	for _, f := range fields {
+		if f.Essential {
+			if !essentialFields[f.Name] {
+				t.Errorf("%s is marked essential but is not in essentialFields", f.Name)
+			}
+			marked[f.Name] = true
+		}
+	}
+	for path := range essentialFields {
+		if !marked[path] {
+			t.Errorf("essentialFields names %s, but no schema field with that path is marked", path)
+		}
+	}
+}

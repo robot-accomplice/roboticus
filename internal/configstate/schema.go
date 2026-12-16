@@ -21,6 +21,35 @@ type SchemaField struct {
 	Properties  map[string]SchemaField `json:"properties,omitempty"`
 	Immutable   bool                   `json:"immutable,omitempty"`
 	Critical    bool                   `json:"critical,omitempty"`
+	Essential   bool                   `json:"essential,omitempty"`
+}
+
+// essentialFields are the settings an operator sets up or changes in normal use. The
+// settings UI shows them in each section; every other field (tuning knobs, budgets, row
+// limits, worker parameters) sits in the section's Advanced expander. A critical field is
+// always shown, so it is not repeated here. Keep this list short: it is the approachable
+// face of each section, not a ranking of importance.
+var essentialFields = map[string]bool{
+	"agent.name":                             true,
+	"agent.workspace":                        true,
+	"agent.delegation_enabled":               true,
+	"models.primary":                         true,
+	"models.fallbacks":                       true,
+	"models.routing.mode":                    true,
+	"models.stream_by_default":               true,
+	"server.port":                            true,
+	"server.bind":                            true,
+	"server.api_key":                         true,
+	"security.trusted_sender_ids":            true,
+	"security.operator_sender_ids":           true,
+	"security.filesystem.workspace_only":     true,
+	"security.filesystem.tool_allowed_paths": true,
+	"session.scope_mode":                     true,
+	"session.ttl_seconds":                    true,
+	"cache.prompt_compression":               true,
+	"treasury.daily_cap":                     true,
+	"treasury.per_payment_cap":               true,
+	"treasury.daily_inference_budget":        true,
 }
 
 // criticalFields marks config fields whose correct value is foundational to the
@@ -334,6 +363,9 @@ func walkStruct(defaultVal, currentVal reflect.Value, prefix, section string) []
 		}
 		if criticalFields[dottedPath] {
 			sf.Critical = true
+		}
+		if essentialFields[dottedPath] {
+			sf.Essential = true
 		}
 
 		fields = append(fields, sf)

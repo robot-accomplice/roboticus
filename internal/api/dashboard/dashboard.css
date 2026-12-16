@@ -710,6 +710,9 @@
     .settings-toggle-wrap { display: flex; align-items: center; gap: 0.5rem; }
     .settings-toggle-label { font-size: 0.75rem; color: var(--muted); }
     .settings-nested { margin-left: 0.75rem; padding-left: 0.75rem; border-left: 2px solid var(--border-ghost); }
+    .settings-advanced { margin-top: 0.75rem; border-top: 1px solid var(--border-ghost); padding-top: 0.5rem; }
+    .settings-advanced > summary { cursor: pointer; color: var(--muted); font-family: var(--font-headline); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.25rem 0; }
+    .settings-advanced[open] > summary { margin-bottom: 0.5rem; }
     .channel-subsection { margin-top: 0.75rem; padding: 0.875rem 1rem; background: var(--bg); border: 1px solid var(--border-ghost); border-radius: 4px; }
     .channel-subsection + .channel-subsection { margin-top: 0.5rem; }
     .channel-subsection-title { font-size: 0.8125rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); margin-bottom: 0.75rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-ghost); display: flex; align-items: center; gap: 0.5rem; }

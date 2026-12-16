@@ -2041,6 +2041,12 @@
       { text: 'Connect Telegram, Slack, Discord or WhatsApp', done: channelReady, optional: true, nav: 'integrations', navLabel: 'Open Integrations' }
     ];
   }
+  // Label cell for a config field on any page (Settings, Wallet, Integrations): the plain
+  // name, then the (?) help trigger and badges. The raw config key is in the tooltip, for the
+  // operator who edits kopos.toml or reads logs; it is not printed under every label.
+  function settingsLabelCell(label, configPath, tooltipHtml, badges) {
+    return '<div class="settings-label" title="' + esc('Config key: ' + configPath) + '">' + esc(label) + (tooltipHtml || '') + (badges || '') + '</div>';
+  }
   var HINTS_ENABLED_KEY = 'ic_hints_enabled';
   var HINTS_PROMPTED_KEY = 'ic_hints_prompted';
   var HINTS_DISMISSED_KEY = 'ic_hints_dismissed';
@@ -6664,9 +6670,8 @@
         if (!k) return k;
         return k.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
       };
-      var fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
-        return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
-          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+      var fieldLabelCell = function(displayKey, configPath, tooltipHtml, badges) {
+        return settingsLabelCell(prettyLabel(displayKey), configPath, tooltipHtml, badges);
       };
       // String-returning twin of the renderSettings closure field renderer. Drives
       // the same data-settings-path inputs → shared draft. Treasury money leaves run
@@ -6680,7 +6685,7 @@
         if (sf && sf.critical) {
           immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
         }
-        var labelCell = fieldLabelCell(key, key, tooltipHtml, immutableHint);
+        var labelCell = fieldLabelCell(key, path, tooltipHtml, immutableHint);
         var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
         if (typeof val === 'boolean') {
           return '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
@@ -6975,9 +6980,9 @@
         + '<div class="settings-section-title" style="margin-bottom:0.35rem">Behavioral Correction — Embedding</div>' + badge + '</div>'
         + '<div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div>'
         + warn
-        + '<div class="settings-row"><div class="settings-label">Embedding provider ' + criticalBadge + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_provider</div></div>'
+        + '<div class="settings-row">' + settingsLabelCell('Embedding provider', 'memory.embedding_provider', '', ' ' + criticalBadge)
         + '<select class="settings-input" data-settings-path="memory.embedding_provider" style="min-width:200px">' + opts + '</select></div>'
-        + '<div class="settings-row"><div class="settings-label">Embedding model<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_model</div></div>'
+        + '<div class="settings-row">' + settingsLabelCell('Embedding model', 'memory.embedding_model', '', '')
         + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
         + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
         + '<button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem">Provision &amp; activate local model</button>'
@@ -7017,8 +7022,7 @@
         if (sf && sf.critical) {
           immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
         }
-        var labelCell = '<div class="settings-label">' + esc(prettyLabel(key)) + (tooltipHtml || '') + immutableHint
-          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(key) + '</div></div>';
+        var labelCell = settingsLabelCell(prettyLabel(key), path, tooltipHtml, immutableHint);
         var placeholder = 'none';
         if (sf && sf['default'] != null && sf['default'] !== '') placeholder = String(sf['default']);
         var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
@@ -7127,9 +7131,8 @@
         if (!k) return k;
         return k.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
       };
-      var fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
-        return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
-          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+      var fieldLabelCell = function(displayKey, configPath, tooltipHtml, badges) {
+        return settingsLabelCell(prettyLabel(displayKey), configPath, tooltipHtml, badges);
       };
       // String-returning twin of the renderSettings closure field renderer (used for
       // the generic non-channel keys tail). Drives the same data-settings-path
@@ -7143,7 +7146,7 @@
         if (sf && sf.critical) {
           immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
         }
-        var labelCell = fieldLabelCell(key, key, tooltipHtml, immutableHint);
+        var labelCell = fieldLabelCell(key, path, tooltipHtml, immutableHint);
         var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
         if (typeof val === 'boolean') {
           return '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
@@ -7244,7 +7247,7 @@
       var startupChecks = startupKnown.map(function(ch) {
         return '<label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.2rem 0.5rem 0.2rem 0"><input type="checkbox" class="startup-ann-check" data-startup-channel="' + esc(ch) + '"' + (startupSet[ch] ? ' checked' : '') + '> <span style="font-size:0.75rem">' + esc(ch) + '</span></label>';
       }).join('');
-      html += '<div class="settings-row"><div class="settings-label">Startup Announcements<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.startup_announcements</div></div><div>'
+      html += '<div class="settings-row">' + settingsLabelCell('Startup Announcements', 'channels.startup_announcements', '', '') + '<div>'
         + '<div style="display:flex;flex-wrap:wrap">' + startupChecks + '</div>'
         + '<div style="font-size:0.7rem;color:var(--muted);margin-top:0.35rem">Select channels to announce on startup. Leave all unchecked to disable announcements.</div>'
         + '</div></div>';
@@ -7264,7 +7267,7 @@
       var trustedBadges = trustedList.map(function(v) {
         return chipHtml(v, 'class="trusted-sender-remove" data-trusted-sender="' + esc(v) + '"');
       }).join('');
-      html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">security.trusted_sender_ids</div></div><div>'
+      html += '<div class="settings-row">' + settingsLabelCell('Trusted Sender IDs', 'security.trusted_sender_ids', '', '') + '<div>'
         + '<div class="model-order-add" style="margin-bottom:0.35rem">'
         + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
         + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
@@ -7336,7 +7339,7 @@
             if (meta.listField && subKey === meta.listField) return;
             var subVal = chData[subKey]; var subPath = 'channels.' + ch + '.' + subKey;
             var type = typeof subVal === 'number' ? 'number' : 'text';
-            var chLabelCell = fieldLabelCell(subKey, subKey, self._settingsTooltipSpan(subKey, subPath), '');
+            var chLabelCell = fieldLabelCell(subKey, subPath, self._settingsTooltipSpan(subKey, subPath), '');
             if (typeof subVal === 'boolean') {
               html += '<div class="settings-row">' + chLabelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(subPath) + '"' + (subVal ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (subVal ? 'On' : 'Off') + '</span></div></div>';
             } else if (subVal !== null && typeof subVal !== 'object') {
@@ -9710,12 +9713,36 @@
 
         // Schema-driven field renderer — defined before sectionGroups loop so immutable sections can use it.
         var _schemaIdx = self._schemaIndex || {};
-        // Field label cell: human Title-Case primary + mono raw-key sublabel (§3).
-        // The raw key/path stays visible (mono, --outline) for the power user, and
-        // the (?) help trigger and restart/critical badges sit beside the label.
-        var _fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
-          return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
-            + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+        // Field label cell: the plain name, with the (?) help trigger and restart/critical
+        // badges beside it. The raw config key is in the label's tooltip, for the operator
+        // who edits kopos.toml or reads logs.
+        var _fieldLabelCell = function(displayKey, configPath, tooltipHtml, badges) {
+          return settingsLabelCell(prettyLabel(displayKey), configPath, tooltipHtml, badges);
+        };
+        // Per-section Advanced expander. While a section renders, _advSink collects the rows
+        // of fields the schema does not mark essential (or critical); the section loop puts
+        // them in a closed "Advanced settings" <details> at the end of the section. null means
+        // no split: every row goes to the page (the Themes/Update group is already collapsed).
+        var _advSink = null;
+        var _isEssentialPath = function(path) {
+          var sf = _schemaIdx[path];
+          return !!(sf && (sf.essential || sf.critical));
+        };
+        var _emitRow = function(path, row) {
+          if (_advSink !== null && !_isEssentialPath(path)) _advSink += row;
+          else html += row;
+        };
+        // A nested group (e.g. Filesystem) splits the same way: its heading goes with each part
+        // that has rows, so an advanced row never loses the group it belongs to.
+        var _emitNested = function(label, renderChildren) {
+          var outerHtml = html, outerAdv = _advSink;
+          html = ''; if (_advSink !== null) _advSink = '';
+          renderChildren();
+          var basicRows = html, advRows = _advSink;
+          html = outerHtml; _advSink = outerAdv;
+          var head = '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(label) + '</div>';
+          if (basicRows) html += head + basicRows + '</div>';
+          if (advRows) _advSink += head + advRows + '</div>';
         };
         var _renderSettingsField = function(key, val, path, tooltipHtml) {
           var displayKey = _fieldDisplayNames[path] || key;
@@ -9731,7 +9758,7 @@
           if (sf && sf.critical) {
             immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
           }
-          var labelCell = _fieldLabelCell(displayKey, key, tooltipHtml, immutableHint);
+          var labelCell = _fieldLabelCell(displayKey, path, tooltipHtml, immutableHint);
           // Placeholder from schema default.
           var placeholder = 'none';
           if (sf && sf['default'] != null && sf['default'] !== '') {
@@ -9741,30 +9768,30 @@
           var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
 
           if (typeof val === 'boolean') {
-            html += '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
+            _emitRow(path, '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>');
           } else if (enumValues) {
             var selHtml = '<select class="settings-input" data-settings-path="' + esc(path) + '" style="min-width:160px">';
             enumValues.forEach(function(o) { selHtml += '<option value="' + esc(o) + '"' + (String(val) === o ? ' selected' : '') + '>' + esc(o) + '</option>'; });
             selHtml += '</select>';
-            html += '<div class="settings-row">' + labelCell + selHtml + '</div>';
+            _emitRow(path, '<div class="settings-row">' + labelCell + selHtml + '</div>');
           } else if (Array.isArray(val)) {
             var joined = val.join('\n');
-            html += '<div class="settings-row">' + labelCell
+            _emitRow(path, '<div class="settings-row">' + labelCell
               + '<textarea class="settings-input" data-settings-path="' + esc(path) + '" data-settings-array="1" '
-              + 'rows="' + Math.max(2, Math.min(6, val.length + 1)) + '" placeholder="One entry per line" style="font-family:var(--font-mono);font-size:0.75rem">' + esc(joined) + '</textarea></div>';
+              + 'rows="' + Math.max(2, Math.min(6, val.length + 1)) + '" placeholder="One entry per line" style="font-family:var(--font-mono);font-size:0.75rem">' + esc(joined) + '</textarea></div>');
           } else if (typeof val === 'object' && val !== null) {
-            html += '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(prettyLabel(key)) + '</div>';
-            Object.keys(val).forEach(function(subKey) {
-              var subVal = val[subKey]; var subPath = path + '.' + subKey;
-              var subTooltipHtml = tooltipSpan(subKey, subPath);
-              _renderSettingsField(subKey, subVal, subPath, subTooltipHtml);
+            _emitNested(prettyLabel(key), function() {
+              Object.keys(val).forEach(function(subKey) {
+                var subVal = val[subKey]; var subPath = path + '.' + subKey;
+                var subTooltipHtml = tooltipSpan(subKey, subPath);
+                _renderSettingsField(subKey, subVal, subPath, subTooltipHtml);
+              });
             });
-            html += '</div>';
           } else {
             var type = (sf && (sf.type === 'integer' || sf.type === 'float')) ? 'number' : (typeof val === 'number' ? 'number' : 'text');
             var sv = (val == null || val === '') ? '' : esc(String(val));
             var step = (sf && sf.type === 'float') ? ' step="any"' : '';
-            html += '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="' + esc(placeholder) + '"' + step + '></div>';
+            _emitRow(path, '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="' + esc(placeholder) + '"' + step + '></div>');
           }
         };
 
@@ -9831,6 +9858,8 @@
         }
 
         groupSections.forEach(function(section) {
+          _advSink = '';
+          (function() {
           var sectionData = draft[section];
           if (typeof sectionData !== 'object' || sectionData === null) return;
           var isImmutableSection = !!immutableSet[section];
@@ -9854,7 +9883,7 @@
             html += '<div class="settings-section"><div class="settings-section-title">Models</div>';
             html += self._renderProviderDiscoveryAlerts();
             var routingMode = (sectionData.routing && sectionData.routing.mode) || 'auto';
-            html += '<div class="settings-row"><div class="settings-label">Routing' + tooltipSpan('mode', 'models.routing.mode') + '</div><select class="settings-input" data-settings-path="models.routing.mode" style="max-width:200px">'
+            html += '<div class="settings-row"><div class="settings-label" title="Config key: models.routing.mode">Routing' + tooltipSpan('mode', 'models.routing.mode') + '</div><select class="settings-input" data-settings-path="models.routing.mode" style="max-width:200px">'
               + '<option value="primary"' + (routingMode === 'primary' ? ' selected' : '') + '>Primary Only</option>'
               + '<option value="fallback"' + (routingMode === 'fallback' ? ' selected' : '') + '>Fallback</option>'
               + '<option value="auto"' + (routingMode === 'auto' || routingMode === 'metascore' || routingMode === 'routed' ? ' selected' : '') + '>Auto / Routed</option>'
@@ -9864,7 +9893,7 @@
               config: draft,
               includeControlModes: false
             });
-            html += '<div class="settings-row"><div class="settings-label">Primary' + tooltipSpan('primary', 'models.primary') + '</div><div style="position:relative;width:100%"><input class="settings-input" list="model-list" type="text" data-settings-path="models.primary" value="' + esc(primaryVal) + '" placeholder="Select or type a model"><datalist id="model-list">' + modelOpts + '</datalist></div></div>';
+            html += '<div class="settings-row"><div class="settings-label" title="Config key: models.primary">Primary' + tooltipSpan('primary', 'models.primary') + '</div><div style="position:relative;width:100%"><input class="settings-input" list="model-list" type="text" data-settings-path="models.primary" value="' + esc(primaryVal) + '" placeholder="Select or type a model"><datalist id="model-list">' + modelOpts + '</datalist></div></div>';
             Object.keys(sectionData).forEach(function(key) {
               if (key === 'mode' || key === 'routing' || key === 'primary') return;
               var val = sectionData[key]; var path = 'models.' + key;
@@ -10116,7 +10145,7 @@
             // Filesystem subsection
             if (secData.filesystem && typeof secData.filesystem === 'object') {
               secRendered.filesystem = true;
-              html += '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">Filesystem</div>';
+              _emitNested('Filesystem', function() {
               var fsFields = ['workspace_only', 'deny_on_empty_allowlist', 'script_fs_confinement', 'protected_paths', 'extra_protected_paths', 'script_allowed_paths', 'tool_allowed_paths'];
               var fsRendered = {};
               var fsData = secData.filesystem;
@@ -10130,7 +10159,7 @@
                 if (fsRendered[key]) return;
                 _renderSettingsField(key, fsData[key], 'security.filesystem.' + key, tooltipSpan(key, 'security.filesystem.' + key));
               });
-              html += '</div>';
+              });
             }
             // Remaining security keys not hand-crafted
             Object.keys(secData).forEach(function(key) {
@@ -10153,6 +10182,13 @@
             _renderSettingsField(key, val, path, tooltipHtml);
           });
           html += '</div>';
+        })();
+          var advRows = _advSink; _advSink = null;
+          if (!advRows) return;
+          // Every field-rendering branch ends by closing its settings-section div; the expander
+          // goes just inside it, after the essential rows.
+          var close = html.lastIndexOf('</div>');
+          html = html.slice(0, close) + '<details class="settings-advanced" data-settings-advanced="' + esc(section) + '"><summary>Advanced settings</summary>' + advRows + '</details>' + html.slice(close);
         });
         }); // end sectionGroups.forEach
         html += '</div></div></div>' + actions;
