@@ -115,7 +115,7 @@
                 + (isConfigured ? '<span class="badge success" style="font-size:0.55rem">configured</span>' : '')
                 + '</div>'
                 + '<div style="font-size:0.72rem;color:var(--muted);line-height:1.35;flex:1">' + esc(s.description) + '</div>'
-                + (needsKey ? '<div style="font-size:0.62rem;color:var(--accent)">Requires: ' + envKeys.join(', ') + '</div>' : '')
+                + (needsKey ? '<div style="font-size:0.62rem;color:var(--accent)">Requires: ' + esc(envKeys.join(', ')) + '</div>' : '')
                 + '<div style="margin-top:auto;padding-top:0.3rem">'
                 + (isConfigured
                   ? '<span style="font-size:0.72rem;color:var(--muted)">Already added</span>'
