@@ -31,23 +31,23 @@ var seedCheckCmd = &cobra.Command{
 			return err
 		}
 		out := cmd.OutOrStdout()
-		fmt.Fprintf(out, "Seed pack %s v%s (author: %s, trust: %s)\n", pack.ID, pack.Version, pack.Author, pack.Trust)
+		_, _ = fmt.Fprintf(out, "Seed pack %s v%s (author: %s, trust: %s)\n", pack.ID, pack.Version, pack.Author, pack.Trust)
 		if pack.Description != "" {
-			fmt.Fprintf(out, "Description: %s\n", pack.Description)
+			_, _ = fmt.Fprintf(out, "Description: %s\n", pack.Description)
 		}
-		fmt.Fprintf(out, "Entries: %d facts, %d lessons, %d procedures, %d questions\n\n",
+		_, _ = fmt.Fprintf(out, "Entries: %d facts, %d lessons, %d procedures, %d questions\n\n",
 			len(pack.Facts), len(pack.Lessons), len(pack.Procedures), len(pack.Questions))
 		for _, f := range pack.Facts {
-			fmt.Fprintf(out, "  [fact -> semantic_memory] %s/%s: %s\n", f.Category, f.Key, truncateReviewValue(f.Value))
+			_, _ = fmt.Fprintf(out, "  [fact -> semantic_memory] %s/%s: %s\n", f.Category, f.Key, truncateReviewValue(f.Value))
 		}
 		for _, l := range pack.Lessons {
-			fmt.Fprintf(out, "  [lesson -> lesson_memory] %s: %s -> %s\n", l.Key, truncateReviewValue(l.Situation), truncateReviewValue(l.Lesson))
+			_, _ = fmt.Fprintf(out, "  [lesson -> lesson_memory] %s: %s -> %s\n", l.Key, truncateReviewValue(l.Situation), truncateReviewValue(l.Lesson))
 		}
 		for _, p := range pack.Procedures {
-			fmt.Fprintf(out, "  [procedure -> procedural_memory] %s\n", p.Name)
+			_, _ = fmt.Fprintf(out, "  [procedure -> procedural_memory] %s\n", p.Name)
 		}
 		for i, q := range pack.Questions {
-			fmt.Fprintf(out, "  [question #%d] %s (expected: %s)\n", i+1, truncateReviewValue(q.Question), truncateReviewValue(q.Expected))
+			_, _ = fmt.Fprintf(out, "  [question #%d] %s (expected: %s)\n", i+1, truncateReviewValue(q.Question), truncateReviewValue(q.Expected))
 		}
 		return nil
 	},
@@ -79,14 +79,14 @@ var seedLendCmd = &cobra.Command{
 			return err
 		}
 		out := cmd.OutOrStdout()
-		fmt.Fprintf(out, "Preview for seed pack %s v%s (author: %s, trust: %s)\n", prev.PackID, prev.Version, prev.Author, prev.Trust)
-		fmt.Fprintf(out, "Plan: +%d add, ~%d update, %d skip (local wins), %d verification questions\n\n",
+		_, _ = fmt.Fprintf(out, "Preview for seed pack %s v%s (author: %s, trust: %s)\n", prev.PackID, prev.Version, prev.Author, prev.Trust)
+		_, _ = fmt.Fprintf(out, "Plan: +%d add, ~%d update, %d skip (local wins), %d verification questions\n\n",
 			prev.Added, prev.Updated, prev.Skipped, prev.Questions)
 		for _, it := range prev.Items {
-			fmt.Fprintf(out, "  [%s] %s (%s -> %s): %s\n", it.Action, it.Key, it.Kind, it.TargetTable, it.Detail)
+			_, _ = fmt.Fprintf(out, "  [%s] %s (%s -> %s): %s\n", it.Action, it.Key, it.Kind, it.TargetTable, it.Detail)
 		}
 		if dryRun {
-			fmt.Fprintln(out, "\nDry run: nothing was written.")
+			_, _ = fmt.Fprintln(out, "\nDry run: nothing was written.")
 			return nil
 		}
 		if !yes {
@@ -95,14 +95,14 @@ var seedLendCmd = &cobra.Command{
 				return err
 			}
 			if !ok {
-				fmt.Fprintln(out, "Cancelled: nothing was written.")
+				_, _ = fmt.Fprintln(out, "Cancelled: nothing was written.")
 				return nil
 			}
 		}
 		if _, err := memorycore.LendSeedPack(ctx, store, pack); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Lent seed pack %s v%s (+%d added, ~%d updated, %d skipped).\n",
+		_, _ = fmt.Fprintf(out, "Lent seed pack %s v%s (+%d added, ~%d updated, %d skipped).\n",
 			prev.PackID, prev.Version, prev.Added, prev.Updated, prev.Skipped)
 		return nil
 	},
@@ -122,7 +122,7 @@ var seedWithdrawCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Withdrew seed pack %s (%d pack entries retired, %d locally superseded entries preserved). Audit record kept.\n",
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Withdrew seed pack %s (%d pack entries retired, %d locally superseded entries preserved). Audit record kept.\n",
 			res.PackID, res.Withdrawn, res.Preserved)
 		return nil
 	},
@@ -159,7 +159,7 @@ func loadSeedPackFile(path string) (*memorycore.SeedPack, error) {
 }
 
 func confirmSeedPrompt(in io.Reader, out io.Writer, prompt string) (bool, error) {
-	fmt.Fprint(out, prompt)
+	_, _ = fmt.Fprint(out, prompt)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !strings.EqualFold(strings.TrimSpace(line), "y") && !strings.EqualFold(strings.TrimSpace(line), "yes") {
 		if err == io.EOF {

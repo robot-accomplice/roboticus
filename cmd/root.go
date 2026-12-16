@@ -181,6 +181,7 @@ func configureRootCommandGroups() {
 		"plugins":    cliGroupIntelligence,
 		"mcp":        cliGroupIntelligence,
 		"ingest":     cliGroupIntelligence,
+		"seed":       cliGroupIntelligence,
 		"pack":       cliGroupIntelligence,
 		"schedule":   cliGroupAutomation,
 		"cron":       cliGroupAutomation,
