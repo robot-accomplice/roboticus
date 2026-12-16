@@ -1,0 +1,250 @@
+//go:build browser
+
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+)
+
+// Browser tests run the assembled dashboard in headless Chrome, so they see what the string
+// tests cannot: CSP violations and other console errors, layout overflow, and the live page.
+// They need a Chrome binary; run them with `just browser-test`
+// (docs/decisions/2026-12-16-dashboard-browser-tests.md).
+
+var updateFingerprint = flag.Bool("update-app-fingerprint", false, "rewrite testdata/dashboard_app_fingerprint.txt")
+
+// dashboardPages are the sidebar pages (data-page values).
+var dashboardPages = []string{
+	"overview", "sessions", "memory", "skills", "agents", "scheduler",
+	"tasks", "integrations", "metrics", "models", "wallet", "settings",
+}
+
+// browserViewports are the desktop and phone sizes the UI audit names.
+var browserViewports = []struct {
+	name string
+	w, h int64
+}{
+	{"desktop", 1440, 900},
+	{"phone", 390, 844},
+}
+
+// pageSettle is how long a page gets for its websocket snapshots to arrive and repaint.
+const pageSettle = 1500 * time.Millisecond
+
+func newBrowser(t *testing.T) context.Context {
+	t.Helper()
+	opts := chromedp.DefaultExecAllocatorOptions[:]
+	if p := os.Getenv("KOPOS_CHROME"); p != "" {
+		opts = append(opts, chromedp.ExecPath(p))
+	}
+	actx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
+	ctx, cancelCtx := chromedp.NewContext(actx)
+	ctx, cancelTimeout := context.WithTimeout(ctx, 3*time.Minute)
+	t.Cleanup(func() { cancelTimeout(); cancelCtx(); cancelAlloc() })
+	// Start the browser so the console subscription exists before the first page loads.
+	if err := chromedp.Do(ctx, chromedp.EmulateViewport(1440, 900)); err != nil {
+		t.Fatalf("start Chrome (set KOPOS_CHROME to its binary): %v", err)
+	}
+	return ctx
+}
+
+// consoleErrors collects console errors, uncaught exceptions and browser-log errors (CSP
+// violations arrive there) until the context ends.
+func consoleErrors(ctx context.Context) func() []string {
+	ch := make(chan string, 256)
+	go func() {
+		for m, err := range chromedp.Console(ctx) {
+			if err != nil {
+				return
+			}
+			if m.Type == chromedp.ConsoleError || m.Type == chromedp.ConsoleException {
+				ch <- m.Text
+			}
+		}
+	}()
+	return func() []string {
+		var out []string
+		for {
+			select {
+			case s := <-ch:
+				out = append(out, s)
+			default:
+				return out
+			}
+		}
+	}
+}
+
+// Every page loads at desktop and phone size with no console error and no horizontal overflow.
+// The audit found CSP-blocked handlers and phone overflow that no string test could see.
+func TestBrowser_PagesLoadCleanAtDesktopAndPhone(t *testing.T) {
+	ts, cleanup := newTestServer(t)
+	defer cleanup()
+	ctx := newBrowser(t)
+	drain := consoleErrors(ctx)
+	for _, vp := range browserViewports {
+		if err := chromedp.Do(ctx, chromedp.EmulateViewport(vp.w, vp.h)); err != nil {
+			t.Fatalf("viewport %s: %v", vp.name, err)
+		}
+		for _, page := range dashboardPages {
+			// A fresh load per page, so one page's error is not charged to the next.
+			err := chromedp.Do(ctx,
+				chromedp.Navigate(ts.URL+"/#"+page),
+				chromedp.WaitVisible(chromedp.CSS("#content")),
+				chromedp.Sleep(pageSettle),
+			)
+			if err != nil {
+				t.Errorf("%s %s: load: %v", vp.name, page, err)
+				continue
+			}
+			overflow, err := chromedp.Run(ctx, chromedp.Evaluate[int](`document.documentElement.scrollWidth - window.innerWidth`))
+			if err != nil {
+				t.Errorf("%s %s: overflow read: %v", vp.name, page, err)
+			} else if overflow > 0 {
+				t.Errorf("%s %s: page is %dpx wider than the viewport", vp.name, page, overflow)
+			}
+			for _, e := range drain() {
+				t.Errorf("%s %s: console error: %s", vp.name, page, e)
+			}
+		}
+	}
+}
+
+// The harness must see a CSP violation; a check that cannot fail proves nothing.
+func TestBrowser_HarnessSeesCSPViolation(t *testing.T) {
+	ts, cleanup := newTestServer(t)
+	defer cleanup()
+	ctx := newBrowser(t)
+	drain := consoleErrors(ctx)
+	if err := chromedp.Do(ctx, chromedp.Navigate(ts.URL+"/#overview"), chromedp.WaitVisible(chromedp.CSS("#content"))); err != nil {
+		t.Fatal(err)
+	}
+	drain()
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[int](`(function(){var s=document.createElement('script');s.textContent='1';document.body.appendChild(s);return 1})()`)); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, e := range drain() {
+			if strings.Contains(e, "Content Security Policy") {
+				return
+			}
+		}
+		if err := chromedp.Do(ctx, chromedp.Sleep(50*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatal("an inline script without the nonce ran or went unreported; the console check cannot fail")
+}
+
+// appFingerprint reads the dashboard's App object through DevTools (it is private to the page
+// closure, so page script cannot reach it) and returns "name sha256(source)" per method, sorted.
+// The source split (docs/decisions/2026-12-16-dashboard-source-split.md) moves methods between
+// files; this fingerprint must not change when it does.
+func appFingerprint(ctx context.Context) ([]string, error) {
+	proto, err := chromedp.Call(ctx, runtime.Evaluate, runtime.EvaluateParams{Expression: "Object.prototype"})
+	if err != nil {
+		return nil, err
+	}
+	objs, err := chromedp.Call(ctx, runtime.QueryObjects, runtime.QueryObjectsParams{PrototypeObjectID: proto.Result.ObjectID})
+	if err != nil {
+		return nil, err
+	}
+	byValue := true
+	res, err := chromedp.Call(ctx, runtime.CallFunctionOn, runtime.CallFunctionOnParams{
+		ObjectID: objs.Objects.ObjectID,
+		FunctionDeclaration: `function() {
+			var apps = this.filter(function(o) {
+				try { return typeof o.renderOverview === 'function' && typeof o.navigate === 'function'; } catch (e) { return false; }
+			});
+			if (apps.length !== 1) return { count: apps.length };
+			var app = apps[0];
+			return { count: 1, methods: Object.keys(app).filter(function(k) { return typeof app[k] === 'function'; })
+				.map(function(k) { return [k, app[k].toString()]; }) };
+		}`,
+		ReturnByValue: &byValue,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if res.ExceptionDetails != nil {
+		return nil, fmt.Errorf("fingerprint script: %s", res.ExceptionDetails.Text)
+	}
+	var got struct {
+		Count   int         `json:"count"`
+		Methods [][2]string `json:"methods"`
+	}
+	if err := json.Unmarshal(res.Result.Value, &got); err != nil {
+		return nil, err
+	}
+	if got.Count != 1 {
+		return nil, fmt.Errorf("found %d App objects, want 1", got.Count)
+	}
+	lines := make([]string, 0, len(got.Methods))
+	for _, m := range got.Methods {
+		sum := sha256.Sum256([]byte(m[1]))
+		lines = append(lines, m[0]+" "+hex.EncodeToString(sum[:]))
+	}
+	sort.Strings(lines)
+	return lines, nil
+}
+
+func TestBrowser_AppFingerprintUnchanged(t *testing.T) {
+	ts, cleanup := newTestServer(t)
+	defer cleanup()
+	ctx := newBrowser(t)
+	if err := chromedp.Do(ctx, chromedp.Navigate(ts.URL+"/#overview"), chromedp.WaitVisible(chromedp.CSS("#content"))); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := appFingerprint(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := filepath.Join("testdata", "dashboard_app_fingerprint.txt")
+	text := strings.Join(lines, "\n") + "\n"
+	if *updateFingerprint {
+		if err := os.WriteFile(golden, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("wrote %d methods to %s", len(lines), golden)
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("read %s (create it with -update-app-fingerprint): %v", golden, err)
+	}
+	if string(want) == text {
+		return
+	}
+	wantSet := map[string]bool{}
+	for _, l := range strings.Split(strings.TrimSpace(string(want)), "\n") {
+		wantSet[l] = true
+	}
+	gotSet := map[string]bool{}
+	for _, l := range lines {
+		gotSet[l] = true
+		if !wantSet[l] {
+			t.Errorf("new or changed method: %s", l)
+		}
+	}
+	for l := range wantSet {
+		if !gotSet[l] {
+			t.Errorf("missing or changed method: %s", l)
+		}
+	}
+	t.Log("an intended App change rewrites the golden file with -update-app-fingerprint; a source move must not change it")
+}

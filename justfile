@@ -76,6 +76,11 @@ lint:
 local-ci:
     bash scripts/local-ci.sh
 
+# Dashboard browser tests in headless Chrome (set KOPOS_CHROME if Chrome is not found).
+# Add -update-app-fingerprint after an intended App change.
+browser-test *args:
+    go test -tags browser -run '^TestBrowser_' -count=1 -timeout 10m ./internal/api/ {{args}}
+
 # Run this before a batch, not `local-ci` after every commit. A stale generated artifact
 # otherwise fails inside `go test -race ./...`, half an hour into a local-ci run.
 # The three generators plus the cheap guards, in about 40 seconds.
