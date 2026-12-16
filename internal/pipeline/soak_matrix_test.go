@@ -219,7 +219,7 @@ func TestSoakMatrix_DedupRejects(t *testing.T) {
 		_ = err
 	}
 
-	<-errCh // Wait for first call.
+	t.Logf("first call returned %v", <-errCh) // wait for it; its result is not what this test checks
 }
 
 // TestSoakMatrix_TopicTagDerived verifies messages are stored with topic tags.

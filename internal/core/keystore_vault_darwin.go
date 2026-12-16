@@ -29,10 +29,17 @@ type keychainVault struct{}
 
 func platformMasterKeyVault() masterKeyVault { return keychainVault{} }
 
-func (keychainVault) run(args ...string) (string, int, error) {
+func (v keychainVault) run(args ...string) (string, int, error) {
+	return v.runInput("", args...)
+}
+
+// runInput runs security with input on its stdin.
+func (keychainVault) runInput(input string, args ...string) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), keychainTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, securityBinary, args...).Output()
+	cmd := exec.CommandContext(ctx, securityBinary, args...)
+	cmd.Stdin = strings.NewReader(input)
+	out, err := cmd.Output()
 	if err == nil {
 		return string(out), 0, nil
 	}
@@ -59,9 +66,31 @@ func (v keychainVault) Load(account string) (string, bool, error) {
 	return key, true, nil
 }
 
-// Store writes the key. The key is on the command line for the length of one `security` call:
-// the CLI offers no stdin path that works without a terminal.
+// Store writes the key, then reads it back. Three things shape it:
+//   - The key goes on stdin to `security -i`, never on the command line, where any local process
+//     can read it while the call runs.
+//   - A user with no default Keychain (a daemon run with a throwaway HOME) gets an error at once.
+//     Otherwise `security` opens a "Keychain Not Found" dialog that nobody may answer, and the
+//     dialog outlives the daemon if the daemon stops first.
+//   - `security -i` exit codes do not show a failed command, and a keychain it cannot use can
+//     send the item to the default keychain. Only the read-back proves the key is stored.
 func (v keychainVault) Store(account, key string) error {
-	_, _, err := v.run("add-generic-password", "-U", "-s", keychainService, "-a", account, "-w", key)
-	return err
+	if _, _, err := v.run("default-keychain", "-d", "user"); err != nil {
+		return fmt.Errorf("no default Keychain for this user (%v); set KOPOS_MASTER_KEY to run without one", err)
+	}
+	if strings.ContainsAny(account, "\"\\\n") {
+		return fmt.Errorf("keychain account %q has a quote, a backslash or a line break", account)
+	}
+	cmd := fmt.Sprintf("add-generic-password -U -s %s -a \"%s\" -w %s\n", keychainService, account, key)
+	if _, _, err := v.runInput(cmd, "-i"); err != nil {
+		return err
+	}
+	got, found, err := v.Load(account)
+	if err != nil {
+		return fmt.Errorf("read back the stored key: %w", err)
+	}
+	if !found || got != key {
+		return fmt.Errorf("keychain item %q did not keep the key: the write failed", keychainService)
+	}
+	return nil
 }

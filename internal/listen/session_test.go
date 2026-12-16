@@ -201,7 +201,9 @@ func TestSession_WakeHitDispatchesOneInputThroughPrepare(t *testing.T) {
 		t.Fatalf("dispatched input must carry the session platform: got %q", got.Platform)
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 	if rec.count() != 1 {
 		t.Fatalf("exactly one input must be dispatched for one wake utterance: got %d", rec.count())
 	}
@@ -228,7 +230,9 @@ func TestSession_DispatchedTurnNamesTranscriptionEngine(t *testing.T) {
 	go func() { done <- sess.Run(ctx) }()
 	waitFor(t, "one dispatch", func() bool { return rec.count() == 1 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 
 	var enginePart *llm.ContentPart
 	for i, part := range rec.first().ContentParts {
@@ -263,7 +267,9 @@ func TestSession_NoWakePhraseDispatchesNothing(t *testing.T) {
 	// The segment is transcribed but carries no wake phrase: fail-closed, no dispatch.
 	waitFor(t, "the segment to be transcribed", func() bool { return trans.calls.Load() >= 1 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 	if rec.count() != 0 {
 		t.Fatalf("a segment without the wake phrase must dispatch nothing: got %d", rec.count())
 	}
@@ -295,7 +301,9 @@ func TestSession_MidUtteranceSegmentFlushedOnCaptureDeath(t *testing.T) {
 		t.Fatalf("flushed segment must carry the wake-stripped remainder: got %q", got)
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 }
 
 // A hung transcriber (or a stalled downstream pipeline) must not block the capture
@@ -351,7 +359,9 @@ func TestSession_CaptureStartupFailureRetriesStayingIdle(t *testing.T) {
 	// A start-up failure must not stop the session: it retries with backoff.
 	waitFor(t, "the capture provider to be retried", func() bool { return prov.calls.Load() >= 2 })
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("Run must return nil on cancel: %v", err)
+	}
 	if rec.count() != 0 {
 		t.Fatalf("a failed capture must never fabricate a dispatch: got %d", rec.count())
 	}

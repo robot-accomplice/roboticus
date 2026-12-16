@@ -99,7 +99,8 @@ func TestRunInTurn_RegistersTheChildWithTheTurn(t *testing.T) {
 	// on a reaped group, which kills it on the spot. If RunInTurn never registered at all, the
 	// helper blocks forever and this waits out the deadline.
 	select {
-	case <-done:
+	case err := <-done:
+		t.Logf("RunInTurn returned after the reap: %v", err) // the killed child is expected to fail it
 	case <-time.After(exitDeadline):
 		t.Fatal("RunInTurn did not return after the turn reaped; its child was never registered with the turn")
 	}
