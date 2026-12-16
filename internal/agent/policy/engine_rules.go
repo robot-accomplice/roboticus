@@ -215,7 +215,8 @@ type rateLimitRule struct {
 	calls        map[string][]time.Time
 }
 
-func (r *rateLimitRule) Name() string  { return "rate_limit" }
+func (r *rateLimitRule) Name() string { return "rate_limit" }
+
 // rateLimitRulePriority puts the rate limit after every other built-in rule (see NewEngine).
 const rateLimitRulePriority = 100
 
