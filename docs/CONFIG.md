@@ -250,7 +250,9 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `source_extraction.max_chunks` | int | `0` | n/a | How many chunks of one tool result are sent; the record of a longer result says how many chunks it had. 0 = DefaultSourceExtractionMaxChunks. | `memory_retention.go:271` |
 | `source_extraction.request_runes` | int | `0` | n/a | Cuts the principal's message that goes with each chunk. 0 = DefaultFactExtractionContextRunes. | `memory_retention.go:274` |
 | `source_extraction.max_attempts` | int | `0` | n/a | How often a chunk whose request failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `memory_retention.go:277` |
-| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_retention.go:323` |
+| `source_extraction.source_name_runes` | int | `0` | n/a | Cuts the source name the model gives for a fact (a sender and a date, or a site). 0 = DefaultSourceExtractionSourceNameRunes. | `memory_retention.go:280` |
+| `source_extraction.match_word_runes` | int | `0` | n/a | Shortest word of a fact that counts when curation checks whether the fact came from the text or from the principal's request. 0 = DefaultSourceExtractionMatchWordRunes. | `memory_retention.go:283` |
+| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_retention.go:338` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:398`)
 

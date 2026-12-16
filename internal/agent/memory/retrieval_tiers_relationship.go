@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"kopos/internal/db"
 	"strings"
 )
 
@@ -142,7 +141,7 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, mo
 	if weight <= 0 {
 		weight = AdaptiveHybridWeight(mr.estimateCorpusSize(ctx))
 	}
-	results := mr.hybridSearch(ctx, query, db.SearchPool{Layer: "relationship_memory"}, mr.config.Settings.FilteredSearchRows, weight)
+	results := mr.searchTier(ctx, query, "relationship_memory", mr.config.Settings.FilteredSearchRows, weight)
 	hybridEmitted := 0
 	var hybridFTS int
 	for _, hr := range results {

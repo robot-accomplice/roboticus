@@ -139,9 +139,15 @@ messages.
 ## Configuration
 
 `memory.source_extraction`: `disabled`, `units_per_run`, `max_tokens`, `chunk_runes`,
-`max_chunks`, `max_attempts`. Every key is 0 = the default. `memory.review.expiry_hours`.
+`max_chunks`, `max_attempts`, `source_name_runes`, `match_word_runes`. Every key is 0 = the default. `memory.review.expiry_hours`.
 `memory.outside_rank_weight` (default 0.7): the rank of an outside row against a row of the
 principal's in the same tier (see Results).
+
+The tables that can hold outside text are listed once, in `internal/db/memory_outside.go`, each
+with its test for an outside row. Search pools (`db.PoolsOf`), the provenance that the recall tools
+show (`db.ProvenanceSQL`), recall by id (`RowIsOutside`) and the typed-fact scan all read that list.
+A table added there is split, marked and tainted everywhere. The tools whose stored output counts as
+outside text are listed once, in `tools.StoredOutputMayBeOutside`.
 
 ## Measurement
 

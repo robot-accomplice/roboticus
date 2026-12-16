@@ -120,3 +120,21 @@ var operatorReviewTools = map[string]bool{
 func StaysWithOperator(name string) bool {
 	return operatorReviewTools[strings.TrimSpace(strings.ToLower(name))]
 }
+
+// sometimesOutsideTools carry outside text on some calls only, and set Result.OutsideAuthor at run
+// time: scratchpad and mcp_status (see ownTextTools), recall_memory and query_knowledge_graph (a
+// recalled outside fact). tool_calls does not keep that mark.
+var sometimesOutsideTools = map[string]bool{
+	"scratchpad":            true,
+	"mcp_status":            true,
+	"recall_memory":         true,
+	"query_knowledge_graph": true,
+}
+
+// StoredOutputMayBeOutside reports whether a stored output of the tool, read back later, must be
+// taken as outside text: always for a tool that TaintsTurn, and for a tool that marks only some
+// calls, because the mark of the stored call cannot be read back (fail closed).
+func StoredOutputMayBeOutside(name string) bool {
+	lower := strings.TrimSpace(strings.ToLower(name))
+	return TaintsTurn(lower) || sometimesOutsideTools[lower]
+}

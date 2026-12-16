@@ -130,11 +130,8 @@ func appendFTSMemoryMatches(ctx context.Context, store *db.Store, query string, 
 func backfillProvenance(ctx context.Context, store *db.Store, results []memResult) {
 	byTable := map[string][]string{}
 	for _, r := range results {
-		switch r.SourceTable {
-		case "semantic_memory", "procedural_memory", "knowledge_facts":
-			if r.Provenance == "" {
-				byTable[r.SourceTable] = append(byTable[r.SourceTable], r.SourceID)
-			}
+		if db.HasProvenance(r.SourceTable) && r.Provenance == "" {
+			byTable[r.SourceTable] = append(byTable[r.SourceTable], r.SourceID)
 		}
 	}
 	for table, ids := range byTable {
@@ -143,10 +140,10 @@ func backfillProvenance(ctx context.Context, store *db.Store, results []memResul
 		for i, id := range ids {
 			args[i] = id
 		}
-		// The table name is not user input: it comes from the closed switch above, so this
+		// The table name is not user input: db.HasProvenance accepts only its closed list, so this
 		// interpolation cannot carry a caller's string into SQL.
 		rows, err := store.QueryContext(ctx,
-			`SELECT id, `+provenanceSelect(table)+` FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
+			`SELECT id, `+db.ProvenanceSQL(table)+` FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
 		if err != nil {
 			// A failed lookup must not silently downgrade a distilled row to "asserted" by
 			// omission. Say so, and leave the value empty rather than inventing one. The row
@@ -206,7 +203,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	rows, err := store.QueryContext(ctx,
 		`SELECT 'knowledge_facts', id,
 		   subject || ' ' || relation || ' ' || object,
-		   'graph', CASE WHEN `+db.KnowledgeFactOutsideSQL("knowledge_facts")+` <> '' THEN '`+string(memory.ProvenanceOutside)+`' ELSE '' END
+		   'graph', `+db.ProvenanceSQL("knowledge_facts")+`
 		 FROM knowledge_facts
 		 WHERE (subject LIKE ? OR relation LIKE ? OR object LIKE ?)`+kfScope+`
 		 LIMIT ?`,
@@ -358,13 +355,4 @@ func anyOutsideRow(results []memResult) bool {
 		}
 	}
 	return false
-}
-
-// provenanceSelect is the provenance column of a memory table. knowledge_facts has none: its
-// provenance is outside when db.KnowledgeFactOutsideSQL names a source.
-func provenanceSelect(table string) string {
-	if table == "knowledge_facts" {
-		return "CASE WHEN " + db.KnowledgeFactOutsideSQL(table) + " <> '' THEN '" + string(memory.ProvenanceOutside) + "' ELSE '' END"
-	}
-	return "COALESCE(provenance, '')"
 }

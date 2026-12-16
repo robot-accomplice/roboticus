@@ -285,3 +285,18 @@ func scaleSimilarity(results []db.VectorSearchResult, w float64) []db.VectorSear
 	}
 	return results
 }
+
+// searchTier searches every pool of a memory table (db.PoolsOf) and merges them by score, a row of
+// outside text at memory.outside_rank_weight. Every tier reads its candidates through it, so no
+// class of rows can take every place of another (2026-12-16 store copy).
+func (mr *Retriever) searchTier(ctx context.Context, query, layer string, limit int, weight float64) []db.VectorSearchResult {
+	var pools [][]db.VectorSearchResult
+	for _, pool := range db.PoolsOf(layer) {
+		r := mr.hybridSearch(ctx, query, pool, limit, weight)
+		if pool.Source == db.PoolOutside {
+			r = scaleSimilarity(r, mr.config.Settings.OutsideRankWeight)
+		}
+		pools = append(pools, r)
+	}
+	return mergePoolsByScore(pools...)
+}

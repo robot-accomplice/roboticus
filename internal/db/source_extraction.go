@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -187,32 +186,4 @@ func (r *FactRepository) OutsideFactShare(ctx context.Context) (facts, durable i
 		    AND EXISTS (SELECT 1 FROM knowledge_facts k WHERE k.semantic_id = s.id AND k.source_table = ?)`,
 		SourceTableToolCalls).Scan(&facts, &durable)
 	return facts, durable, err
-}
-
-// OutsideSpeakerPrefix starts the speaker of a knowledge_facts row (and the source label of its
-// semantic row) that source extraction took from a tool result: outside:<tool>.
-const OutsideSpeakerPrefix = "outside:"
-
-// KnowledgeFactOutsideSQL is the SQL expression that names the outside source of the
-// knowledge_facts row aliased a: the tool that read it, or ” for a fact of the principal's own
-// message. Every reader that shows a typed fact to the model selects it, so the KOP-311 turn
-// taint follows a fact from a mail into the band, the graph and the recall tools.
-//
-// It fails closed: a row whose source is not a principal message is outside, named by its source
-// table. Only a row that records session_messages as its source and no outside speaker is the
-// principal's.
-func KnowledgeFactOutsideSQL(a string) string {
-	return "(CASE WHEN COALESCE(" + a + ".speaker, '') LIKE '" + OutsideSpeakerPrefix + "%'" +
-		" THEN substr(" + a + ".speaker, " + strconv.Itoa(len(OutsideSpeakerPrefix)+1) + ")" +
-		" WHEN COALESCE(" + a + ".source_table, '') = '" + SourceTableSessionMessages + "' THEN ''" +
-		" ELSE COALESCE(NULLIF(" + a + ".source_table, ''), 'unknown') END)"
-}
-
-// KnowledgeFactOutside returns the outside source of one knowledge_facts row
-// (KnowledgeFactOutsideSQL): the tool that read it, or "" for a fact of a principal message.
-func (r *FactRepository) KnowledgeFactOutside(ctx context.Context, id string) (string, error) {
-	var source string
-	err := r.store.QueryRowContext(ctx,
-		`SELECT `+KnowledgeFactOutsideSQL("knowledge_facts")+` FROM knowledge_facts WHERE id = ?`, id).Scan(&source)
-	return source, err
 }
