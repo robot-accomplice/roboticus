@@ -143,11 +143,18 @@ const RecallReinforcement = 0.05
 // is reset here and it never ages out. Set-based single UPDATE (brief writer lock, contention
 // discipline); a no-op on empty ids. table is a fixed internal value guarded to the known memory
 // tables, and ids are parameterized.
+// contactTables are the memory tables with a last_contacted_at column: recall resets their
+// cold-demotion clock (MarkContacted).
+var contactTables = map[string]bool{"episodic_memory": true, "semantic_memory": true}
+
+// TracksContact reports whether recall records contact on rows of table.
+func TracksContact(table string) bool { return contactTables[table] }
+
 func (r *MemoryRepository) MarkContacted(ctx context.Context, table string, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if table != "episodic_memory" && table != "semantic_memory" {
+	if !TracksContact(table) {
 		return fmt.Errorf("MarkContacted: unsupported memory table %q", table)
 	}
 	ph := make([]byte, 0, len(ids)*2)

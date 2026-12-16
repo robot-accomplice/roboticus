@@ -234,6 +234,9 @@ type ConsolidationPipeline struct {
 	// ReviewNotice sends one notice to the operator. nil leaves new candidates unannounced, with a
 	// recorded reason, until a run that has it.
 	ReviewNotice func(ctx context.Context, text string) error
+	// SyncVectorIndex proactively copies newly backfilled embeddings into the vector index in the
+	// background so the next interactive turn does not pay the copy cost synchronously.
+	SyncVectorIndex func(ctx context.Context)
 }
 
 // defaultEmbeddingBackfillBatch is the per-tier embedding backfill cap when the

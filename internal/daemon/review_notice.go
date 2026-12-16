@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/channel"
+	"kopos/internal/pipeline"
 )
 
 // reviewNotice tells every reachable operator, once, that memory candidates wait for review. Idle
@@ -42,4 +43,26 @@ func (d *Daemon) reviewNotice(ctx context.Context, text string) error {
 		return errors.Join(errs...)
 	}
 	return nil
+}
+
+// consolidationOpts wires all daemon-owned memory curation dependencies and settings into one
+// ConsolidationOpts struct for the consolidation heartbeat.
+func (d *Daemon) consolidationOpts(ctx context.Context) pipeline.ConsolidationOpts {
+	return pipeline.ConsolidationOpts{
+		EmbedClient:            d.embedClient,
+		LLMService:             d.llm,
+		EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
+		SyncVectorIndex:        d.vectorIndexSync(),
+		Retention:              &d.cfg.Memory.Retention,
+		FactExtraction:         d.cfg.Memory.FactExtraction,
+		EpisodeSummary:         d.cfg.Memory.EpisodeSummary,
+		PrincipalNames:         d.cfg.Memory.PrincipalNames,
+		FactDurability:         d.cfg.Memory.FactDurability,
+		CorrectionCapture:      d.cfg.Memory.CorrectionCapture,
+		PrincipalScope:         func(scope string) bool { return d.scopeIsOperator(ctx, scope) },
+		SourceExtraction:       d.cfg.Memory.SourceExtraction,
+		Inspiration:            d.cfg.Memory.Inspiration,
+		Review:                 d.cfg.Memory.Review,
+		ReviewNotice:           d.reviewNotice,
+	}
 }

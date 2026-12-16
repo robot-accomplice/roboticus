@@ -55,6 +55,8 @@ type ReviewCandidate struct {
 	Status          string
 	DecidedBy       string
 	DecisionReason  string
+	DecidedAt       int64 // epoch ms; 0 when undecided
+	CreatedAt       int64 // epoch ms
 }
 
 // ErrReviewNotPending is returned when a decision names a candidate that is not waiting.
@@ -119,6 +121,7 @@ func reviewCandidateFromRow(row db.MemoryReviewRow) (ReviewCandidate, error) {
 		ID: row.ID, Layer: row.Layer, Origin: row.Origin, Category: row.Category, Key: row.Key, Value: row.Value,
 		Provenance: Provenance(row.Provenance), UntrustedSource: row.UntrustedSource, Status: row.Status,
 		DecidedBy: row.DecidedBy, DecisionReason: row.DecisionReason,
+		DecidedAt: row.DecidedAt, CreatedAt: row.CreatedAt,
 	}
 	if row.ScopesJSON != "" {
 		if err := json.Unmarshal([]byte(row.ScopesJSON), &c.Scopes); err != nil {

@@ -1256,6 +1256,20 @@
         "dashboard-spa-state"
       ],
       "relatedFlows": []
+    },
+    {
+      "id": "seed-pack-format-yaml",
+      "status": "accepted",
+      "title": "Use structured YAML for human-authored seed packs (Decision E)",
+      "context": "Dreaming Plan Phase 2.5 (Scenario S3) requires a plain-text format that a human expert can write, review in git diff, validate with actionable errors, lend with preview, and withdraw without disturbing locally learned memory. Bake-off of five candidates (Markdown+front matter, structured YAML, TOML, JSON, guided interview): docs/decisions/2026-12-16-seed-pack-format.md.",
+      "decision": "Use structured YAML (.yaml) parsed with gopkg.in/yaml.v3 (already in go.mod), carrying pack provenance (id, version, author, trust) and typed facts, lessons, procedures, and recall questions.",
+      "consequences": [
+        "Zero new Go dependencies; kopos seed check validates required fields, trust level, and unique keys with actionable errors.",
+        "kopos seed lend previews additions, pack-version updates, and locally superseded skips before writing.",
+        "kopos seed withdraw retires pack-owned rows tracked in seed_pack_entries while preserving locally learned overrides and keeping the audit trail in seed_pack_loans."
+      ],
+      "relatedNodes": [],
+      "relatedFlows": []
     }
   ]
 }

@@ -168,6 +168,9 @@ type MemoryConfig struct {
 	// EntityContextFacts is how many of the latest facts that name a person, an organization or a place
 	// recall shows with it. 0 = auto (DefaultMemoryEntityContextFacts).
 	EntityContextFacts int `json:"entity_context_facts" toml:"entity_context_facts" mapstructure:"entity_context_facts"`
+	// ContactWriteSeconds bounds one background write of recall contact (last_contacted_at), which
+	// runs after the turn's read. 0 = auto (DefaultMemoryContactWriteSeconds).
+	ContactWriteSeconds int `json:"contact_write_seconds" toml:"contact_write_seconds" mapstructure:"contact_write_seconds"`
 	// PrincipalNames are the names of the principal. A fact that names one of them is about the
 	// principal: the name is never stored as a contact (dreaming plan F5).
 	PrincipalNames []string `json:"principal_names,omitempty" toml:"principal_names" mapstructure:"principal_names"`
@@ -225,6 +228,7 @@ func (c *Config) validateMemoryRetrieval() error {
 		{"procedural_stat_rows", float64(m.ProceduralStatRows)},
 		{"procedural_item_rows", float64(m.ProceduralItemRows)},
 		{"skill_min_successes", float64(m.SkillMinSuccesses)},
+		{"contact_write_seconds", float64(m.ContactWriteSeconds)},
 		{"chars_per_token", float64(m.CharsPerToken)},
 		{"filtered_search_rows", float64(m.FilteredSearchRows)},
 		{"entity_context_facts", float64(m.EntityContextFacts)},

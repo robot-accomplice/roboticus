@@ -61,12 +61,31 @@ type Retriever struct {
 	completer     llm.Completer
 	charsPerToken int
 	vectorIndex   *vecstore.Index // fast path of the vector leg; nil reads the row store
+
+	// Async coalesced queue for recall-contact updates so interactive Retrieve calls never
+	// block on the single SQLite writer lock (SetMaxOpenConns(1)) just to bump last_contacted_at.
+	contactMu      sync.Mutex
+	contactPending map[string]map[string]struct{}
+	contactRunning bool
+	contactDone    chan struct{}
 }
 
 // SetVectorIndex attaches the vector index the vector leg searches first (internal/db/vecstore).
 // Without one, or when it fails, the leg reads the row store, which returns the same rows.
 func (mr *Retriever) SetVectorIndex(ix *vecstore.Index) {
 	mr.vectorIndex = ix
+}
+
+// SyncVectorIndex proactively copies newly stored embeddings into the attached DuckDB vector
+// index in the background (e.g. after consolidation backfill) so the next interactive search
+// does not pay the copy cost synchronously. No-op when no vector index is attached.
+func (mr *Retriever) SyncVectorIndex(ctx context.Context) {
+	if mr == nil || mr.vectorIndex == nil {
+		return
+	}
+	if _, err := mr.vectorIndex.Sync(ctx); err != nil {
+		log.Debug().Err(err).Msg("memory: background vector index sync failed (will retry on search)")
+	}
 }
 
 // NewRetriever creates a retriever.
@@ -184,37 +203,6 @@ func (mr *Retriever) RetrieveActiveContext(ctx context.Context, sessionID string
 		return ""
 	}
 	return assembled.Format()
-}
-
-// markContacted bumps last_contacted_at for the episodic/semantic memories actually surfaced by
-// retrieval, so a recall resets their cold-demotion clock — this is how memory earns its place by
-// CONTACT (recall) rather than creation age (repairColdMemory). Only episodic_memory and
-// semantic_memory carry the column; other tiers are skipped. Best-effort and logged, never fatal:
-// a contact-bump failure must not fail the recall the caller is waiting on.
-func (mr *Retriever) markContacted(ctx context.Context, evidence []Evidence) {
-	if mr.store == nil || len(evidence) == 0 {
-		return
-	}
-	byTable := map[string][]string{}
-	for _, ev := range evidence {
-		if ev.SourceID == "" {
-			continue
-		}
-		switch ev.SourceTable {
-		case "episodic_memory", "semantic_memory":
-			byTable[ev.SourceTable] = append(byTable[ev.SourceTable], ev.SourceID)
-		}
-	}
-	if len(byTable) == 0 {
-		return
-	}
-	repo := db.NewMemoryRepository(mr.store)
-	for table, ids := range byTable {
-		if err := repo.MarkContacted(ctx, table, ids); err != nil {
-			log.Warn().Err(err).Str("table", table).Int("count", len(ids)).
-				Msg("memory: failed to record recall contact; cold-demotion clock not reset this turn")
-		}
-	}
 }
 
 // RetrieveWithMetrics fetches memories and returns both the injected text

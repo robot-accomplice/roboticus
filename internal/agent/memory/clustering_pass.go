@@ -13,8 +13,18 @@ import (
 
 // phaseClustering rebuilds the knowledge-graph clusters over the freshly-backfilled embeddings as
 // part of memory curation, so cluster-aware recall + the dashboard view see current groupings
-// without a manual `memory cluster` run. Best-effort: a clustering failure never fails curation.
+// without a manual `memory cluster` run. Skips the full-corpus load/rewrite when no embeddings
+// were added or removed since the last clustering pass or when an interactive turn is in flight.
+// Best-effort: a clustering failure never fails curation.
 func (p *ConsolidationPipeline) phaseClustering(ctx context.Context, store *db.Store) int {
+	if p.turnBusy() {
+		notePhase(ctx, "clustering", 0, "skipped: turn in flight")
+		return 0
+	}
+	if store != nil && !store.ClusteringNeedsRebuild(ctx) {
+		notePhase(ctx, "clustering", 0, "no embedding changes since last clustering")
+		return 0
+	}
 	n, err := ClusterMemories(ctx, store, DefaultClusterThreshold)
 	if err != nil {
 		log.Warn().Err(err).Msg("memory curation: clustering pass failed (non-fatal)")

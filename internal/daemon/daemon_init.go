@@ -361,6 +361,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		errBus:             b.errBus,
 		embedClient:        b.embedClient,
 		memMgr:             b.memMgr,
+		retriever:          b.retriever,
 		skillInv:           b.skillInv,
 		agencySvc:          b.agencySvc,
 		vaultScan:          b.vaultScan,
@@ -372,4 +373,12 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		pidFilePath:        PIDFilePath(b.cfg),
 	}
 	return b.daemonRef, nil
+}
+
+// vectorIndexSync is the retriever's vector index sync for curation, or nil without a retriever.
+func (d *Daemon) vectorIndexSync() func(context.Context) {
+	if d.retriever == nil {
+		return nil
+	}
+	return d.retriever.SyncVectorIndex
 }

@@ -69,22 +69,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				log.Debug().Msg("memory curation: deferred (user turn in flight)")
 				return "deferred: user turn in flight"
 			}
-			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, pipeline.ConsolidationOpts{
-				EmbedClient:            d.embedClient,
-				LLMService:             d.llm,
-				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
-				Retention:              &d.cfg.Memory.Retention,
-				FactExtraction:         d.cfg.Memory.FactExtraction,
-				EpisodeSummary:         d.cfg.Memory.EpisodeSummary,
-				PrincipalNames:         d.cfg.Memory.PrincipalNames,
-				FactDurability:         d.cfg.Memory.FactDurability,
-				CorrectionCapture:      d.cfg.Memory.CorrectionCapture,
-				PrincipalScope:         func(scope string) bool { return d.scopeIsOperator(ctx, scope) },
-				SourceExtraction:       d.cfg.Memory.SourceExtraction,
-				Inspiration:            d.cfg.Memory.Inspiration,
-				Review:                 d.cfg.Memory.Review,
-				ReviewNotice:           d.reviewNotice,
-			})
+			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, d.consolidationOpts(ctx))
 			return logCurationReport(report)
 		},
 	}
