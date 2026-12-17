@@ -111,3 +111,11 @@ func TestPhaseInspirationReflection_IdeasPerRunBoundsPromptAndStore(t *testing.T
 		t.Fatalf("the prompt does not ask for at most 2 ideas:\n%s", extractor.system)
 	}
 }
+
+func TestInspirationDedupHash_IgnoresNextStepRewording(t *testing.T) {
+	h1 := inspirationDedupHash("Confirm Dietary Constraints", "Ask the user about dietary restrictions.")
+	h2 := inspirationDedupHash("  confirm   dietary constraints ", "Ask the user to specify their dietary restrictions for future recommendations.")
+	if h1 != h2 {
+		t.Fatalf("reworded next_step for the same title produced different hashes: %q vs %q", h1, h2)
+	}
+}

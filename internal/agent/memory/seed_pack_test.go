@@ -166,3 +166,25 @@ facts:
 		t.Fatalf("outside pack fact must be framed as observed outside text: prov=%q val=%q", prov, val)
 	}
 }
+
+func TestSeedPack_ProcedureStepsAreRetrievable(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	pack, err := ParseSeedPack([]byte(sampleOperatorPackYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LendSeedPack(ctx, store, pack); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRetriever(RetrievalConfig{}, DefaultTierBudget(), store)
+	band := r.Retrieve(ctx, "s3-proc", "What are the steps for vat_quarter_close?", 2048)
+	if !strings.Contains(band, "Export quarterly ledger") {
+		t.Fatalf("expected seeded procedure steps in memory band, got %q", band)
+	}
+	unrelated := r.Retrieve(ctx, "s3-proc", "What is the weather in Lisbon?", 2048)
+	if strings.Contains(unrelated, "Export quarterly ledger") {
+		t.Fatalf("unrelated question must not receive seeded procedure (F7), got %q", unrelated)
+	}
+}
