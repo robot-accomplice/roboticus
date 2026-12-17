@@ -20,6 +20,7 @@ var idPrefixTables = map[string]bool{
 	"inspiration_ideas":     true,
 	"agency_decisions":      true,
 	"agency_grant_requests": true,
+	"agency_rule_proposals": true,
 }
 
 // resolveIDPrefix returns the id of the row whose id is prefix, or else of the one row whose

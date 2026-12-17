@@ -323,6 +323,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	expired, announced := p.phaseReviewQueue(ctx, store)
 	report.ReviewsExpired, report.ReviewsAnnounced = step(phaseReviewQueueName, expired), announced
 	report.IdeasGenerated = step(phaseInspirationName, p.phaseInspirationReflection(ctx, store))
+	_ = step(phaseAgencyRulesName, p.phaseAgencyRuleExtraction(ctx, store))
 
 	// Record the run.
 	p.recordRun(ctx, store, report)

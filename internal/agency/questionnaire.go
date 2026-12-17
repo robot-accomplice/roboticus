@@ -21,6 +21,10 @@ const (
 // BoundSourceEarned marks a granted bound that the principal accepted from a widening request.
 const BoundSourceEarned = "earned"
 
+// BoundSourceConversation marks an agency bound stated in conversation and explicitly confirmed
+// by the principal (Dreaming Plan Phase 3 item 5).
+const BoundSourceConversation = "conversation"
+
 // GrantedScenarioID is the bound key of the grant for one action class.
 func GrantedScenarioID(actionClass string) string { return "granted_" + actionClass }
 

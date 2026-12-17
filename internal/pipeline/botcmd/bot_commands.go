@@ -43,8 +43,8 @@ type BotCommandHandler struct {
 	toolNames func() []string
 	// ideaDecider records /accept and /reject on proposed ideas. nil = the commands say so.
 	ideaDecider IdeaDecider
-	// decisionAnswerer and grantAnswerer back /confirm, /decline, /grant and /deny.
-	decisionAnswerer, grantAnswerer AgencyAnswerer
+	// decisionAnswerer, grantAnswerer and ruleAnswerer back /confirm, /decline, /grant, /deny, /confirm-rule and /decline-rule.
+	decisionAnswerer, grantAnswerer, ruleAnswerer AgencyAnswerer
 }
 
 // NewBotCommandHandler creates a handler with built-in commands registered.
