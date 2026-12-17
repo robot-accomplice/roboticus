@@ -1,6 +1,6 @@
 # Memory search: keep, rebuild vector search, or add a new mechanism
 
-- Status: closed 2026-12-17. Decided 2026-12-09 (C4 with its vector leg on C10) and built: the keyword and vector legs merged by reciprocal rank fusion (`memory.rrf_k`), and the DuckDB vector index `internal/db/vecstore`. Architext decision `memory-search-hybrid-duckdb-vectors` records it. One consequence stays open, see "Consequences": release binaries are built with cgo off, so they use the row-store vector leg. Unparked 2026-12-09: the principal accepted the live evidence (findings F10 to F12 in the dreaming plan) as proof that search is a dependency of the dreaming plan. A stored fact cannot be recalled by a question unless every word of the question is in its row, so better storage alone cannot move the recall curve.
+- Status: closed 2026-12-17. Decided 2026-12-09 (C4 with its vector leg on C10) and built: the keyword and vector legs merged by reciprocal rank fusion (`memory.rrf_k`), and the DuckDB vector index `internal/db/vecstore`. Architext decision `memory-search-hybrid-duckdb-vectors` records it. `.github/workflows/release.yml` builds all five release targets with `CGO_ENABLED=1` so released binaries ship with the DuckDB vector index enabled. Unparked 2026-12-09: the principal accepted the live evidence (findings F10 to F12 in the dreaming plan) as proof that search is a dependency of the dreaming plan. A stored fact cannot be recalled by a question unless every word of the question is in its row, so better storage alone cannot move the recall curve.
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
 - Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decisions `memory-retrieval-fts-only` (superseded) and `memory-search-hybrid-duckdb-vectors`
@@ -298,10 +298,11 @@ This supersedes architext decision `memory-retrieval-fts-only` (operator decisio
 ## Consequences
 
 - The engine imports DuckDB through cgo. A build without cgo compiles and runs the row-store
-  vector leg: the same rows, slower. Release builds use cgo off today, so released binaries take
-  the row-store path. At today's corpus the two paths take the same time (17 to 20 ms). The row-store path
-  grows with the corpus: C4 takes 40 ms at 3,500 rows and 259 ms at 31,700. The release pipeline change to cgo builds is open; the
-  principal does not count release pipeline work against the choice (2026-12-09).
+  vector leg: the same rows, slower. `.github/workflows/release.yml` builds all five release
+  targets (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`) with
+  `CGO_ENABLED=1` (native compilers on `ubuntu-latest`/`macos-latest`, and `aarch64-linux-gnu` /
+  `mingw-w64` cross-compilers on `ubuntu-latest`) so released binaries run the DuckDB vector leg;
+  `CGO_ENABLED=0` stays supported as a pure-Go fallback for fast cross-compile checks.
 - One process holds the DuckDB file. A recall evaluation run next to a live daemon uses the
   row-store path, and its output says which backend answered each case (`vector_backend`).
 - The tiers of one retrieval share one vector search per turn.
