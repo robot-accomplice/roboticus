@@ -2,7 +2,7 @@
 package db
 
 // schemaDDLInspiration is the baseline DDL for Dreaming Phase 3 reflection ideas and curation log.
-// Mirrors migrations/214_inspiration_ideas.sql.
+// Mirrors migrations/214_inspiration_ideas.sql and 216_inspiration_decisions.sql.
 const schemaDDLInspiration = `
 CREATE TABLE IF NOT EXISTS inspiration_ideas (
     id TEXT PRIMARY KEY,
@@ -13,10 +13,12 @@ CREATE TABLE IF NOT EXISTS inspiration_ideas (
     dedup_hash TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'pending',
     model TEXT NOT NULL DEFAULT '',
+    decision_reason TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER)),
     updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER))
 );
 CREATE INDEX IF NOT EXISTS idx_inspiration_ideas_status ON inspiration_ideas(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_inspiration_ideas_decided ON inspiration_ideas(status, updated_at);
 
 CREATE TABLE IF NOT EXISTS inspiration_log (
     id TEXT PRIMARY KEY,

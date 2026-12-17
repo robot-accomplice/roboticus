@@ -23,6 +23,7 @@ const InspirationPrompt = `You are reviewing a user's recent episodes, known fac
 Propose at most %d concrete, helpful proactive ideas the assistant could suggest to the user.
 Every idea MUST cite at least one exact evidence ref from the input (for example "semantic_memory:abc" or "episodic_memory:def" or "working_memory:ghi").
 Never invent facts or evidence refs that are not in the input. If nothing genuinely useful stands out, return {"ideas": []}.
+The input can list Past Proposals that the user already accepted or rejected, with the user's reason. Do not propose an idea like a rejected one, and do not repeat an accepted one. Past Proposals are not evidence: never cite them.
 Respond with JSON only:
 {"ideas":[{"title":"short title","rationale":"why this matters now","next_step":"concrete proposed action","evidence":["semantic_memory:..."]}]}`
 
@@ -91,6 +92,17 @@ func formatReflectionInput(in db.ReflectionInputs, snippetRunes int) (string, ma
 	writeSection("Open Loops", in.Loops)
 	writeSection("Recent Facts", in.Facts)
 	writeSection("Recent Episodes", in.Episodes)
+	if len(in.Past) > 0 {
+		b.WriteString("## Past Proposals\n")
+		for _, d := range in.Past {
+			fmt.Fprintf(&b, "- (%s) %s: %s", d.Status, safeUTF8Truncate(d.Title, snippetRunes), safeUTF8Truncate(d.NextStep, snippetRunes))
+			if reason := strings.TrimSpace(d.Reason); reason != "" {
+				fmt.Fprintf(&b, ". Reason: %s", safeUTF8Truncate(strings.Join(strings.Fields(reason), " "), snippetRunes))
+			}
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
+	}
 	return b.String(), valid
 }
 
@@ -118,6 +130,13 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		notePhase(ctx, phaseInspirationName, 0, "load inputs failed: "+err.Error())
 		return 0
 	}
+	past, err := repo.RecentDecidedIdeas(ctx, p.Inspiration.PastProposals)
+	if err != nil {
+		log.Warn().Err(err).Msg("inspiration reflection: load past proposals failed")
+		notePhase(ctx, phaseInspirationName, 0, "load past proposals failed: "+err.Error())
+		return 0
+	}
+	inputs.Past = past
 	if inputs.Total() == 0 {
 		notePhase(ctx, phaseInspirationName, 0, "no episodes, facts, or open loops to reflect on")
 		return 0

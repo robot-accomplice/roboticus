@@ -5829,7 +5829,8 @@
     if (ideaDecideBtn) {
       var ideaId = ideaDecideBtn.getAttribute('data-agency-idea-id');
       var decision = ideaDecideBtn.getAttribute('data-agency-idea-decide');
-      App._wsControlRequest('agency.idea.decide', { id: ideaId, decision: decision }, 15000).then(function() {
+      var reasonInput = document.querySelector('[data-agency-idea-reason="' + CSS.escape(ideaId) + '"]');
+      App._wsControlRequest('agency.idea.decide', { id: ideaId, decision: decision, reason: reasonInput ? reasonInput.value : '' }, 15000).then(function() {
         toast('Proposal ' + decision, 'success');
         App._agencyBoundsSnap = null;
         App.navigate('agents');
