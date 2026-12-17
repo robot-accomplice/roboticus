@@ -65,6 +65,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// (user-directed) via the canonical validated config path.
 	tools.Register(agenttools.NewRecommendLocalModelTool())
 	tools.Register(agenttools.NewSetLocalModelTool(store))
+	tools.Register(agenttools.NewConfigGetTool(cfg, nil))
 	tools.Register(agenttools.NewConfigSetTool(store))
 
 	// Memory tools.
