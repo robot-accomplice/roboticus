@@ -85,6 +85,7 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		return path, fmt.Errorf("failed to load config: %w", err)
 	}
 	before := merged
+	beforeSurface := authoritySurface(merged)
 
 	// Apply the patch: marshal the current config to JSON, overlay the patch
 	// keys, then unmarshal back into the Config struct. This ensures only
@@ -133,8 +134,8 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		msg := fmt.Sprintf("validation failed: %v", err)
 		return path, &ConfigValidationError{Message: msg, Err: err}
 	}
-	if warnings := authorityWarningsFromConfigChange(before.Agency, merged.Agency); len(warnings) > 0 && !opts.AllowAuthorityMutation {
-		return path, &AuthorityConfigChangeError{Warnings: warnings}
+	if err := authorityCheck(before, merged, beforeSurface, opts); err != nil {
+		return path, err
 	}
 	if warnings := unsafeFilesystemWarningsFromPatch(patch); len(warnings) > 0 && !opts.ConfirmUnsafe {
 		return path, &UnsafeConfigChangeError{Warnings: warnings}
@@ -343,11 +344,6 @@ func ReadConfigRawFromPath(path string) ([]byte, error) {
 	return os.ReadFile(selectedConfigPath(path))
 }
 
-// WriteConfigRaw writes raw TOML content directly to the config file.
-func WriteConfigRaw(content []byte) (string, error) {
-	return WriteConfigRawWithOptions(content, ConfigPatchOptions{})
-}
-
 // WriteConfigRawWithOptions writes raw TOML content to the config file after
 // applying the same unsafe-save confirmation contract as structured patches.
 func WriteConfigRawWithOptions(content []byte, opts ConfigPatchOptions) (string, error) {
@@ -372,8 +368,8 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 		return path, &ConfigValidationError{Message: fmt.Sprintf("validation failed: %v", err), Err: err}
 	}
 
-	if warnings := authorityWarningsFromRawAtPath(path, content); len(warnings) > 0 && !opts.AllowAuthorityMutation {
-		return path, &AuthorityConfigChangeError{Warnings: warnings}
+	if err := authorityCheckRawAtPath(path, content, opts); err != nil {
+		return path, err
 	}
 	if warnings := unsafeFilesystemWarningsFromRaw(content); len(warnings) > 0 && !opts.ConfirmUnsafe {
 		return path, &UnsafeConfigChangeError{Warnings: warnings}
@@ -393,18 +389,6 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 		return path, fmt.Errorf("write config: %w", err)
 	}
 	return path, nil
-}
-
-func authorityWarningsFromRawAtPath(path string, content []byte) []string {
-	before, err := LoadConfigFromFile(path)
-	if err != nil {
-		before = DefaultConfig()
-	}
-	after := before
-	if err := tomlUnmarshal(content, &after); err != nil {
-		return nil
-	}
-	return authorityWarningsFromConfigChange(before.Agency, after.Agency)
 }
 
 func unsafeFilesystemWarningsFromRaw(content []byte) []string {

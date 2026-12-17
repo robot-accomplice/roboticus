@@ -119,6 +119,18 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	currentTopicMsgs, topicAnchors, topicSummaries := cb.selectTopicContext(messages, st)
 
 	historyMessages := cb.selectHistory(session, currentTopicMsgs, st)
+	if session != nil {
+		depth := 0
+		for _, m := range historyMessages {
+			if m.Role == "user" || m.Role == "assistant" {
+				depth++
+			}
+		}
+		session.SetAssembledContext(AssembledContext{
+			Budget: st.budget, SystemTokens: st.sysTokCount + st.overlayTokCount, MemoryTokens: st.memTokCount,
+			ToolTokens: st.toolTokCount, HistoryTokens: cb.sumMessageTokens(historyMessages), HistoryDepth: depth,
+		})
+	}
 
 	req := cb.assembleRequest(session, st, topicAnchors, topicSummaries, historyMessages)
 	return cb.applyPromptLedger(session, history, st, req)

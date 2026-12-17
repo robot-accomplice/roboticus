@@ -27,11 +27,11 @@ example Ollama), kopos shows a one-time, plain-language notice on start
 inviting you to switch. To switch, run:
 
 ```sh
-kopos config set memory.embedding_engine bundled
+kopos config set memory.embedding_engine bundled-llama.cpp
 ```
 
 then restart kopos. To keep your current external setup, do nothing. The
-configuration field is `memory.embedding_engine` (`bundled`, or an external
+configuration field is `memory.embedding_engine` (`bundled-llama.cpp`, or an external
 provider such as `ollama` / `custom`); see
 [configuration.md](../configuration.md). Keep one engine consistently so recall
 comparisons stay in the same vector space.

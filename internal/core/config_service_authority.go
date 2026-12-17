@@ -4,8 +4,11 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"reflect"
+	"sort"
 	"strings"
 )
 
@@ -105,4 +108,118 @@ func hasNewString(after []string, before []string) bool {
 		}
 	}
 	return false
+}
+
+// authoritySurface is the config outside agency whose change alters what may act without the
+// operator: security (who holds authority, filesystem and network limits), approvals (which calls
+// wait for a person), wallet (what may spend) and the API key (who may reach the API). Only an
+// operator surface may change it (ConfigPatchOptions.AllowAuthorityMutation); set_config never can.
+//
+// Each section is held as its JSON, so a snapshot taken before a merge shares no map with the
+// merged config.
+func authoritySurface(c Config) map[string]string {
+	sections := map[string]any{
+		"security":       c.Security,
+		"approvals":      c.Approvals,
+		"wallet":         c.Wallet,
+		"server.api_key": c.Server.APIKey,
+	}
+	out := make(map[string]string, len(sections))
+	for name, v := range sections {
+		out[name] = canonicalSection(v)
+	}
+	return out
+}
+
+// canonicalSection is v as JSON with every null, empty list and empty table removed: a nil and an
+// empty list configure the same thing, and a TOML round trip turns one into the other. Every
+// scalar stays, so a changed value always shows. An unreadable value differs from any other.
+func canonicalSection(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	var tree any
+	if err := json.Unmarshal(b, &tree); err != nil {
+		return "unreadable: " + err.Error()
+	}
+	b, err = json.Marshal(dropEmpty(tree))
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	return string(b)
+}
+
+func dropEmpty(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, e := range t {
+			if e = dropEmpty(e); e != nil {
+				out[k] = e
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	case []any:
+		var out []any
+		for _, e := range t {
+			out = append(out, dropEmpty(e))
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// authoritySurfaceWarnings names each authority section that differs between two snapshots.
+func authoritySurfaceWarnings(before, after map[string]string) []string {
+	var warnings []string
+	for name, v := range after {
+		if before[name] != v {
+			warnings = append(warnings, name+" changes and requires an authority-control surface")
+		}
+	}
+	sort.Strings(warnings)
+	return warnings
+}
+
+// authorityCheck returns the authority error of a change, or nil when opts allow it. An agency
+// change needs AllowAuthorityMutation. A change of the authority surface alone needs
+// AllowAuthorityMutation or AllowAuthoritySurface, and its error is Confirmable.
+func authorityCheck(before, after Config, beforeSurface map[string]string, opts ConfigPatchOptions) error {
+	agency := authorityWarningsFromConfigChange(before.Agency, after.Agency)
+	surface := authoritySurfaceWarnings(beforeSurface, authoritySurface(after))
+	if opts.AllowAuthorityMutation || (len(agency) == 0 && (len(surface) == 0 || opts.AllowAuthoritySurface)) {
+		return nil
+	}
+	return &AuthorityConfigChangeError{Warnings: append(agency, surface...), Confirmable: len(agency) == 0}
+}
+
+// authorityCheckRawAtPath compares the file at path with the raw content that replaces it.
+// Both are read the same way, from DefaultConfig: a key removed from the file takes its default,
+// which is the value the daemon will run on. A missing file is the defaults.
+func authorityCheckRawAtPath(path string, content []byte, opts ConfigPatchOptions) error {
+	after, err := safeUnmarshalConfig(content)
+	if err != nil {
+		return &AuthorityConfigChangeError{Warnings: []string{"the new config cannot be read, so its authority change is unknown"}}
+	}
+	before := DefaultConfig()
+	if old, readErr := os.ReadFile(path); readErr == nil {
+		if before, err = safeUnmarshalConfig(old); err != nil {
+			return &AuthorityConfigChangeError{Warnings: []string{"the current config cannot be read, so the authority change is unknown"}}
+		}
+	}
+	// The loader heals aliases and expands "~" in paths (security.allowed_paths, wallet.path). A
+	// config written back from a loaded one carries those forms, so both sides get them first.
+	for _, c := range []*Config{&before, &after} {
+		c.HealAliases()
+		c.NormalizePaths()
+	}
+	return authorityCheck(before, after, authoritySurface(before), opts)
 }

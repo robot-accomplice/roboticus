@@ -323,6 +323,9 @@ func New(deps PipelineDeps) *Pipeline {
 	// Give /status the embedder so it can report the active tier (semantic vs
 	// n-gram fallback) instead of hiding a silently-degraded embedder.
 	botCmds.SetEmbeddings(deps.Embeddings)
+	if inv, ok := deps.Pruner.(ToolInventory); ok {
+		botCmds.SetToolNames(inv.ToolNames)
+	}
 	return &Pipeline{
 		store:        deps.Store,
 		llmSvc:       deps.LLM,

@@ -62,6 +62,11 @@ type MCPServerEntry struct {
 	// ToolAllowlist restricts which of the server's tools are exposed to the agent. Empty
 	// exposes all of them.
 	ToolAllowlist []string `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	// ConnectTimeoutSeconds bounds how long an sse server may take to accept the connection, finish
+	// TLS and send the response headers, for the event stream and for each post.
+	// 0 = DefaultMCPConnectTimeoutSeconds.
+	// The event stream itself stays open without a limit.
+	ConnectTimeoutSeconds int `json:"connect_timeout_seconds,omitempty" toml:"connect_timeout_seconds" mapstructure:"connect_timeout_seconds"`
 	// ParallelToolCalls lets the agent run this server's tools concurrently within one model response.
 	// Off by default; set it only for a server that tolerates concurrent calls.
 	ParallelToolCalls bool `json:"parallel_tool_calls,omitempty" toml:"parallel_tool_calls" mapstructure:"parallel_tool_calls"`

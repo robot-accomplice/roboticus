@@ -22,11 +22,21 @@ var allowedColumnTypes = map[string]bool{
 const maxAgentTables = 50
 const maxColumns = 64
 
-// agentTableName builds the fully-qualified agent table name.
-func agentTableName(agentID, name string) string {
-	return fmt.Sprintf("agent_%s_%s", agentID, name)
+// agentTableName builds the fully-qualified agent table name. The agent id is part of an SQL
+// identifier, so it must pass validIdentifier like the table name: an id is configured, not
+// typed by the model, but one with a quote or a space would otherwise reach the statement.
+// Every statement still quotes the name (quoteIdentifier).
+func agentTableName(agentID, name string) (string, error) {
+	if !validIdentifier.MatchString(agentID) {
+		return "", fmt.Errorf("agent id %q cannot name a table: alphanumeric and underscores only", agentID)
+	}
+	if !validIdentifier.MatchString(name) {
+		return "", fmt.Errorf("table name must be alphanumeric and underscores only")
+	}
+	return fmt.Sprintf("agent_%s_%s", agentID, name), nil
 }
 
+// quoteIdentifier quotes an SQL identifier. A valid name can still be a keyword ("order").
 func quoteIdentifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
@@ -114,15 +124,18 @@ func (t *CreateTableTool) Execute(ctx context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("agent table limit reached (%d/%d)", count, maxAgentTables)
 	}
 
-	tableName := agentTableName(tctx.AgentID, args.Name)
+	tableName, err := agentTableName(tctx.AgentID, args.Name)
+	if err != nil {
+		return nil, err
+	}
 
 	// Build CREATE TABLE statement.
 	var colDefs []string
 	for _, col := range args.Columns {
-		colDefs = append(colDefs, fmt.Sprintf("%s %s", col.Name, strings.ToUpper(col.Type)))
+		colDefs = append(colDefs, fmt.Sprintf("%s %s", quoteIdentifier(col.Name), strings.ToUpper(col.Type)))
 	}
 	createSQL := fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (id TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')), %s)",
-		tableName, strings.Join(colDefs, ", "))
+		quoteIdentifier(tableName), strings.Join(colDefs, ", "))
 
 	if _, err := tctx.Store.ExecContext(ctx, createSQL); err != nil {
 		return nil, fmt.Errorf("create table: %w", err)
@@ -185,11 +198,14 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		args.Limit = 50
 	}
 
-	tableName := agentTableName(tctx.AgentID, args.Table)
+	tableName, err := agentTableName(tctx.AgentID, args.Table)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate table exists in hippocampus registry.
 	var exists int
-	err := tctx.Store.QueryRowContext(ctx,
+	err = tctx.Store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM hippocampus WHERE table_name = ? AND agent_owned = 1`,
 		tableName).Scan(&exists)
 	if err != nil {
@@ -221,7 +237,7 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		validCols[col.Name] = true
 	}
 
-	querySQL := fmt.Sprintf("SELECT * FROM %s", tableName)
+	querySQL := fmt.Sprintf("SELECT * FROM %s", quoteIdentifier(tableName))
 	var queryArgs []any
 	if strings.TrimSpace(args.Query) != "" {
 		whereSQL, whereArgs, err := buildAgentWhereClause(args.Query, validCols)

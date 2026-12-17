@@ -21,8 +21,8 @@ func TestBotCommandHandler_Match(t *testing.T) {
 	}{
 		{"help command", "/help", true, "commands"},
 		{"status command", "/status", true, "online"},
-		{"tools command", "/tools", true, "tools"},
-		{"skills command", "/skills", true, "skills"},
+		{"tools command", "/tools", true, "not available"},
+		{"skills command", "/skills", true, "not available"},
 		{"model command", "/model", true, ""},     // llmSvc nil — just check it matches
 		{"models command", "/models", true, ""},   // llmSvc nil — just check it matches
 		{"breaker command", "/breaker", true, ""}, // llmSvc nil — just check it matches
@@ -156,20 +156,22 @@ func TestBotCommand_ModelSetRequiresOperator(t *testing.T) {
 	}
 }
 
-func TestBotCommand_ModelSetAllowedForOperator(t *testing.T) {
+// No session model override exists. An operator who asks for one must be told that, and how
+// to change the model; a reply that confirmed the override was false.
+func TestBotCommand_ModelSetTellsTheOperatorItCannot(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
 	sess := session.New("s1", "agent1", "TestBot")
 	sess.Authority = core.AuthorityOperator
 
-	result, matched := handler.TryHandle(context.Background(), "/model openai/gpt-4o", sess)
-	if !matched {
-		t.Fatal("/model should match")
-	}
-	if strings.Contains(result.Content, "authority") {
-		t.Errorf("Operator should be allowed, got: %s", result.Content)
-	}
-	if !strings.Contains(result.Content, "openai/gpt-4o") {
-		t.Errorf("should confirm override, got: %s", result.Content)
+	for _, in := range []string{"/model openai/gpt-4o", "/model reset"} {
+		result, matched := handler.TryHandle(context.Background(), in, sess)
+		if !matched {
+			t.Fatalf("%s should match", in)
+		}
+		if strings.Contains(result.Content, "authority") || !strings.Contains(result.Content, "cannot be changed") ||
+			strings.Contains(strings.ToLower(result.Content), "override set") || strings.Contains(strings.ToLower(result.Content), "cleared") {
+			t.Errorf("%s: got %q", in, result.Content)
+		}
 	}
 }
 

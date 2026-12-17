@@ -4,9 +4,11 @@ package botcmd
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/session"
 	"kopos/internal/textutil"
 )
@@ -92,20 +94,45 @@ func (h *BotCommandHandler) cmdRetry(_ context.Context, _ string, s *session.Ses
 
 // ── /tools ────────────────────────────────────────────────────────────────────
 
-func cmdTools(_ context.Context, _ string, s *session.Session) (*Reply, error) {
-	return &Reply{
-		SessionID: s.ID,
-		Content:   "Available tools: Use /help for general information. Tool list depends on configured plugins and MCP servers.",
-	}, nil
+func (h *BotCommandHandler) cmdTools(_ context.Context, _ string, s *session.Session) (*Reply, error) {
+	if h.toolNames == nil {
+		return &Reply{SessionID: s.ID, Content: "The tool list is not available on this channel."}, nil
+	}
+	names := h.toolNames()
+	sort.Strings(names)
+	if len(names) == 0 {
+		return &Reply{SessionID: s.ID, Content: "No tools are available."}, nil
+	}
+	return &Reply{SessionID: s.ID, Content: fmt.Sprintf("Tools (%d):\n%s", len(names), strings.Join(names, "\n"))}, nil
 }
 
 // ── /skills ───────────────────────────────────────────────────────────────────
 
-func cmdSkills(_ context.Context, _ string, s *session.Session) (*Reply, error) {
-	return &Reply{
-		SessionID: s.ID,
-		Content:   "Skills: Use /help for general information. Skill list depends on configured skill directory.",
-	}, nil
+func (h *BotCommandHandler) cmdSkills(ctx context.Context, _ string, s *session.Session) (*Reply, error) {
+	if h.store == nil {
+		return &Reply{SessionID: s.ID, Content: "The skill list is not available: no store."}, nil
+	}
+	skills, err := db.NewSkillsRepository(h.store).List(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("skills: %w", err)
+	}
+	sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
+	var on, off []string
+	for _, sk := range skills {
+		if sk.Enabled {
+			on = append(on, sk.Name)
+		} else {
+			off = append(off, sk.Name)
+		}
+	}
+	if len(on)+len(off) == 0 {
+		return &Reply{SessionID: s.ID, Content: "No skills are installed."}, nil
+	}
+	b := fmt.Sprintf("Skills enabled (%d):\n%s", len(on), strings.Join(on, "\n"))
+	if len(off) > 0 {
+		b += fmt.Sprintf("\n\nDisabled (%d):\n%s", len(off), strings.Join(off, "\n"))
+	}
+	return &Reply{SessionID: s.ID, Content: b}, nil
 }
 
 // ── /whoami ───────────────────────────────────────────────────────────────────

@@ -19,6 +19,10 @@ type DBExecer interface {
 type ConfigPatchOptions struct {
 	ConfirmUnsafe          bool
 	AllowAuthorityMutation bool
+	// AllowAuthoritySurface allows a change of security, approvals, wallet or server.api_key, and
+	// no agency change: the dashboard settings confirm it with one click, while an agency change
+	// keeps its typed confirmation (authoritySurface).
+	AllowAuthoritySurface bool
 
 	// BackupExisting snapshots the current config before it is replaced.
 	//
@@ -55,6 +59,9 @@ func IsUnsafeConfigChangeError(err error) (*UnsafeConfigChangeError, bool) {
 // runtime authority envelope and is not allowed on the current mutation surface.
 type AuthorityConfigChangeError struct {
 	Warnings []string
+	// Confirmable is true when the change touches only the authority surface, so a caller with
+	// AllowAuthoritySurface may confirm it.
+	Confirmable bool
 }
 
 func (e *AuthorityConfigChangeError) Error() string {

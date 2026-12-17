@@ -32,7 +32,7 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		"function requestDashboardConfirmation(message, options)",
 		"function requestDashboardInput(message, options)",
 		"requestDashboardConfirmation('Remove ' + provName + ' API key from keystore?'",
-		"requestUnsafeConfigConfirmation(err).then(function(confirmed)",
+		"saveConfigWithConfirmations(function(flags)",
 	} {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard confirmation contract missing %q", needle)

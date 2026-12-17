@@ -99,30 +99,6 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// PresetChannel. Set every turn, like the flag above, so a preset's answer never leaks across.
 	pc.session.SetSkillsDispatchable(pc.cfg.SkillFirstEnabled)
 
-	// Annotate context budget allocation so the dashboard shows where tokens go.
-	{
-		budget := pc.policy.ContextBudget
-		if budget <= 0 {
-			budget = pc.cfg.ResolveBudget()
-		}
-		var sysToks, memToks, histToks, histDepth int
-		for _, m := range pc.session.Messages() {
-			msgTokens := llm.EstimateTokens(m.Content)
-			switch m.Role {
-			case "system":
-				sysToks += msgTokens
-			case "user", "assistant":
-				histToks += msgTokens
-				histDepth++
-			}
-		}
-		if pc.memoryBlock != "" {
-			memToks = llm.EstimateTokens(pc.memoryBlock)
-		}
-		trace.AnnotateContextBudgetTrace(pc.tr, budget, sysToks, 0, memToks, histToks)
-		p.recordContextSnapshot(ctx, pc, budget, sysToks, memToks, histToks, histDepth)
-	}
-
 	// Annotate stable routing config. The actual routing winner/candidates
 	// are emitted later at the real selection site inside llm.Service
 	// using the final llm.Request, not a synthetic user-only request.
@@ -171,7 +147,12 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 // snapshots with memory_tokens>0 over a recent window and there were none. It is a single short
 // INSERT tagged as a diagnostics writer so it yields to critical writers under the DB-access
 // fairness gate and never holds the serialized writer. Best-effort: a failure is logged, not fatal.
-func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContext, budget, sysToks, memToks, histToks, histDepth int) {
+func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContext) {
+	a, ok := pc.session.AssembledContext()
+	if !ok {
+		return // no request was assembled, so there is no breakdown to record
+	}
+	trace.AnnotateContextBudgetTrace(pc.tr, a.Budget, a.SystemTokens, a.ToolTokens, a.MemoryTokens, a.HistoryTokens)
 	if p.store == nil || strings.TrimSpace(pc.turnID) == "" {
 		return
 	}
@@ -192,7 +173,7 @@ func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContex
 		`INSERT INTO context_snapshots
 		   (turn_id, complexity_level, token_budget, system_prompt_tokens, memory_tokens, history_tokens, history_depth, model)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		pc.turnID, levels[tier], budget, sysToks, memToks, histToks, histDepth, model,
+		pc.turnID, levels[tier], a.Budget, a.SystemTokens, a.MemoryTokens, a.HistoryTokens, a.HistoryDepth, model,
 	); err != nil {
 		p.errBus.ReportIfErr(err, "pipeline", "record_context_snapshot", errbus.SevWarning)
 	}
@@ -215,6 +196,7 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 	)
 	var outcome *Outcome
 	var err error
+	pc.session.ResetAssembledContext()
 	switch pc.cfg.InferenceMode {
 	case InferenceStandard:
 		outcome, err = p.runStandardInferenceWithTrace(ctx, pc.cfg, pc.session, pc.msgID, pc.turnID, pc.tr)
@@ -224,6 +206,9 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		pc.tr.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "unknown inference mode")
 	}
+	// After the build, from the builder's own counts, so the snapshot shows the request that
+	// shipped. A failed turn still records the request it assembled.
+	p.recordContextSnapshot(ctx, pc)
 	if err != nil {
 		pc.tr.EndSpan("error")
 		pc.dr.SetSummaryField("session_id", pc.session.ID)
