@@ -50,6 +50,10 @@ var (
 	// ErrSendNotAccepted means the server refused the message before any body byte was written, so
 	// no copy went out and the claim was released. It is the only send error a caller may retry.
 	ErrSendNotAccepted = errors.New("mail not accepted by the server")
+	// ErrSendRefused comes with ErrSendNotAccepted when a retry cannot succeed: the server gave a
+	// permanent (5xx) answer, or the mail settings are wrong (a certificate, the TLS mode, a
+	// login the client will not send). Only a change of settings or recipient can fix it.
+	ErrSendRefused = errors.New("mail refused for a reason a retry cannot change")
 	// ErrUnsafeHeader means a header value held a CR or LF. Written raw, it would end the header and
 	// let the value add headers of its own, such as a Bcc.
 	ErrUnsafeHeader = errors.New("mail header value contains a line break")

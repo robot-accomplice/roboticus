@@ -47,6 +47,17 @@ func TestSendEmailRetriesOnlyWhenTheServerProvablyRefused(t *testing.T) {
 	}
 }
 
+// A failure that a retry cannot change (here the client refusing to send a password, as in the
+// port 465 incident) is reported at once. Three attempts only delayed the answer by six seconds.
+func TestSendEmailDoesNotRetryARefusal(t *testing.T) {
+	refused := fmt.Errorf("email smtp send: %w: %w: auth: unencrypted connection", mail.ErrSendNotAccepted, mail.ErrSendRefused)
+	sender := &scriptedSender{errs: []error{refused, refused, refused}}
+	tool := &SendEmailTool{Sender: sender, wait: noWait}
+	if _, err := tool.Execute(context.Background(), sendArgs, &Context{SessionID: "s1"}); err == nil || len(sender.calls) != 1 {
+		t.Fatalf("err = %v, calls = %d; want one attempt and the error", err, len(sender.calls))
+	}
+}
+
 // The bound is what stops a server that always refuses from holding the turn.
 func TestSendEmailStopsAfterTheAttemptBound(t *testing.T) {
 	notAccepted := fmt.Errorf("rcpt to: 450: %w", mail.ErrSendNotAccepted)
