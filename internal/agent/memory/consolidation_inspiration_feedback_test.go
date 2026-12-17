@@ -84,3 +84,22 @@ func TestDecideIdea_OnlyAPendingIdeaCanBeDecided(t *testing.T) {
 		t.Fatalf("decided ideas = %+v err=%v, want the first decision kept", past, err)
 	}
 }
+
+// The proposal message shows a short id; it must resolve to one idea, and a prefix that
+// matches two must be refused rather than decide the wrong one.
+func TestResolveIdeaID_ShortIDResolvesOrRefuses(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	seedIdea(t, store, "aaaa1111bbbb", "One", "s1")
+	seedIdea(t, store, "aaaa2222cccc", "Two", "s2")
+	repo := db.NewInspirationRepository(store)
+	if id, err := repo.ResolveIdeaID(ctx, "aaaa1"); err != nil || id != "aaaa1111bbbb" {
+		t.Fatalf("resolve = %q, %v", id, err)
+	}
+	if _, err := repo.ResolveIdeaID(ctx, "aaaa"); !errors.Is(err, db.ErrIdeaAmbiguous) {
+		t.Fatalf("ambiguous prefix err = %v", err)
+	}
+	if _, err := repo.ResolveIdeaID(ctx, "a%"); !errors.Is(err, db.ErrIdeaNotFound) {
+		t.Fatalf("non-hex prefix err = %v", err)
+	}
+}

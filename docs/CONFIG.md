@@ -534,8 +534,12 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `attempt_window_hours` | int | `24` | n/a | Attempt-counting window. | `agency_config.go:113` |
 | `park_retry_after_hours` | int | `168` | n/a | Parking horizon before reconsidering. | `agency_config.go:115` |
 | `quiet_hours_end` | string | `unset` | n/a | Quiet-hours end. (with start) | `agency_config.go:117` |
-| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:119` |
-| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:126` |
+| `outreach.enabled` | bool | `false` | n/a | Lets the agent send its own proposals to the operator unasked. Off by default. | `agency_outreach.go:14` |
+| `outreach.max_per_day` | int | `3` | n/a | Most unasked messages in one local calendar day. | `agency_outreach.go:16` |
+| `outreach.min_interval_minutes` | int | `120` | n/a | Shortest time between two unasked messages. | `agency_outreach.go:18` |
+| `outreach.platforms` | []string | `[]` | n/a | Limits the channels used (for example telegram). Empty = every operator route. | `agency_outreach.go:20` |
+| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:121` |
+| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:128` |
 
 ## `[mcp]`: MCPConfig (`config_types.go:39`)
 

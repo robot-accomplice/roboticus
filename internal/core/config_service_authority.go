@@ -23,6 +23,21 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 	if before.Paused && !after.Paused {
 		warnings = append(warnings, "agency.paused=false resumes unasked agency actions and requires an authority-control surface")
 	}
+	if !before.Outreach.Enabled && after.Outreach.Enabled {
+		warnings = append(warnings, "agency.outreach.enabled=true lets the agent message the operator unasked and requires an authority-control surface")
+	}
+	if hasNewString(after.Outreach.Platforms, before.Outreach.Platforms) || (len(before.Outreach.Platforms) > 0 && len(after.Outreach.Platforms) == 0) {
+		warnings = append(warnings, "agency.outreach.platforms adds channels for unasked messages and requires an authority-control surface")
+	}
+	if strings.TrimSpace(before.QuietHoursStart) != "" && strings.TrimSpace(after.QuietHoursStart) == "" {
+		warnings = append(warnings, "removing agency.quiet_hours lets unasked messages arrive at any hour and requires an authority-control surface")
+	}
+	if after.Outreach.MaxPerDay > before.Outreach.MaxPerDay {
+		warnings = append(warnings, fmt.Sprintf("agency.outreach.max_per_day increases from %d to %d and requires an authority-control surface", before.Outreach.MaxPerDay, after.Outreach.MaxPerDay))
+	}
+	if after.Outreach.MinIntervalMinutes < before.Outreach.MinIntervalMinutes {
+		warnings = append(warnings, fmt.Sprintf("agency.outreach.min_interval_minutes decreases from %d to %d and requires an authority-control surface", before.Outreach.MinIntervalMinutes, after.Outreach.MinIntervalMinutes))
+	}
 	if levelRank(after.AgencyLevel, agencyLevelRanks()) > levelRank(before.AgencyLevel, agencyLevelRanks()) {
 		warnings = append(warnings, fmt.Sprintf("agency.agency_level increases from %s to %s and requires an authority-control surface", before.AgencyLevel, after.AgencyLevel))
 	}

@@ -344,6 +344,9 @@ func (b *daemonBuilder) phasePipeline() error {
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
 		DelegationDisabled: !b.cfg.Agent.DelegationEnabled,
+		IdeaDecider: func(ctx context.Context, id, decision, reason string) error {
+			return pipeline.DecideInspirationIdea(ctx, b.store, b.cfg.Agency, id, decision, reason)
+		},
 	})
 
 	bootStep(10, bootSteps, "Pipeline assembled")

@@ -288,6 +288,10 @@ func defaultAgencyConfig() AgencyConfig {
 		AllowedScopes:        []string{"scheduler", "tasks", "memory"},
 		AllowedActionClasses: []string{"observe", "summarize", "diagnose"},
 		NotificationPolicy:   AgencyNotificationSummaryOnly,
+		Outreach: AgencyOutreachConfig{
+			MaxPerDay:          DefaultAgencyOutreachMaxPerDay,
+			MinIntervalMinutes: DefaultAgencyOutreachMinIntervalMinutes,
+		},
 		// Park unresolvable candidates instead of re-investigating forever
 		// (recorded 2026-06-11: a junk item burned one cloud call per
 		// minute for days and accreted 23k audit rows).

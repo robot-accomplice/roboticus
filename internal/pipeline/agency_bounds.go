@@ -77,6 +77,11 @@ func DecideInspirationIdea(ctx context.Context, store *db.Store, cfg core.Agency
 	if decision != "accepted" && decision != "rejected" {
 		return fmt.Errorf("agency idea decision must be 'accepted' or 'rejected', got %q", decision)
 	}
+	fullID, err := db.NewInspirationRepository(store).ResolveIdeaID(ctx, ideaID)
+	if err != nil {
+		return fmt.Errorf("inspiration idea %q: %w", ideaID, err)
+	}
+	ideaID = fullID
 	boundsRepo := db.NewAgencyBoundsRepository(store)
 	idea, err := boundsRepo.GetIdea(ctx, ideaID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -100,7 +105,7 @@ func DecideInspirationIdea(ctx context.Context, store *db.Store, cfg core.Agency
 		auditReason = "operator " + decision + " proposal in dashboard"
 	}
 	if _, err := db.NewAgencyRepository(store).RecordDecision(ctx, core.AgencyDecision{
-		CandidateID:  "inspiration-idea-" + idea.ID,
+		CandidateID:  agency.InspirationCandidatePrefix + idea.ID,
 		Summary:      fmt.Sprintf("Idea: %s (%s)", idea.Title, idea.NextStep),
 		Scope:        "memory",
 		ActionClass:  agency.ActionClassProposeIdea,

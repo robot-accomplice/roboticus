@@ -115,6 +115,8 @@ type AgencyConfig struct {
 	ParkRetryAfterHours int `json:"park_retry_after_hours" toml:"park_retry_after_hours" mapstructure:"park_retry_after_hours"`
 	// QuietHoursEnd is quiet-hours end. (with start)
 	QuietHoursEnd string `json:"quiet_hours_end" toml:"quiet_hours_end" mapstructure:"quiet_hours_end"`
+	// Outreach sets when the agent may message the operator unasked with its own proposals.
+	Outreach AgencyOutreachConfig `json:"outreach" toml:"outreach" mapstructure:"outreach"`
 	// NotificationPolicy is notification policy.
 	NotificationPolicy string `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
 	// PreferLocalModel routes agency-delegated (autonomous) turns to a local model
