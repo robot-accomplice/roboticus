@@ -173,9 +173,21 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, tctx *Contex
 	operatorConfirmed := tctx != nil && tctx.Authority >= core.AuthorityOperator && !tainted && tctx.ConsentConfirmed
 
 	if agentMapTypedSections[section] {
-		return &Result{Output: fmt.Sprintf(
-			"Refused: %q is a keyed section (e.g. per-provider entries); setting a single field through this tool would replace the whole section and drop the others. Ask the operator to edit it via `kopos config` or the dashboard, which send the full object.",
-			section), Source: "builtin"}, nil
+		if !operatorConfirmed {
+			if tainted {
+				return &Result{Output: fmt.Sprintf(
+					"Refused: this turn read outside text (%s), so keyed section %q cannot be changed in this turn.",
+					tctx.UntrustedSource, section), Source: "builtin"}, nil
+			}
+			return &Result{Output: fmt.Sprintf(
+				"Refused: %q is a keyed section (e.g. per-provider entries); changing a single field requires explicit per-call operator approval (approvals.enabled = true) so it merges safely instead of replacing the whole section.",
+				section), Source: "builtin"}, nil
+		}
+		if len(parts) < 3 || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
+			return &Result{Output: fmt.Sprintf(
+				"Refused: %q requires a full dotted path like %s.<name>.<field>.",
+				key, section), Source: "builtin"}, nil
+		}
 	}
 	if agentRefusedConfigKeys[key] {
 		return &Result{Output: fmt.Sprintf(
@@ -217,6 +229,7 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, tctx *Contex
 			AllowAuthorityMutation: true,
 			AllowAuthoritySurface:  true,
 			ConfirmUnsafe:          true,
+			MergeMapSections:       agentMapTypedSections[section],
 		}
 	}
 	writtenPath, err := core.ApplyConfigPatchWithOptions(ctx, t.store, patch, patchOpts)
