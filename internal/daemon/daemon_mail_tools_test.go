@@ -2,10 +2,13 @@ package daemon
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/mailsim"
 )
@@ -38,7 +41,7 @@ func TestRegisterMailToolsRoutesEachAccountToItsOwnServer(t *testing.T) {
 		},
 	}
 	reg := agent.NewToolRegistry()
-	registerMailTools(reg, emailCfg, nil, nil)
+	registerMailTools(reg, emailCfg, nil, nil, nil)
 
 	search := reg.Get("search_mail")
 	if search == nil {
@@ -66,8 +69,40 @@ func TestRegisterMailToolsRegistersSendForAnAccountOnlySender(t *testing.T) {
 		Accounts: map[string]core.EmailAccountConfig{"work": {SMTPHost: "127.0.0.1"}},
 	}
 	reg := agent.NewToolRegistry()
-	registerMailTools(reg, emailCfg, nil, nil)
+	registerMailTools(reg, emailCfg, nil, nil, nil)
 	if reg.Get("send_email") == nil {
 		t.Fatalf("send_email is not registered; tools = %v", reg.Names())
+	}
+}
+
+// send_email learns the operator's own addresses from the operator profile.
+func TestOperatorEmailsReadsTheOperatorProfile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "OPERATOR.toml"), []byte("[identity]\nname = \"Op\"\n\n[[identity.emails]]\naddress = \"me@example.com\"\nlabel = \"personal\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := operatorEmails(dir); len(got) != 1 || got[0].Address != "me@example.com" || got[0].Label != "personal" {
+		t.Fatalf("operatorEmails = %v, want [me@example.com]", got)
+	}
+	if got := operatorEmails(t.TempDir()); len(got) != 0 {
+		t.Fatalf("no profile gave %v, want none", got)
+	}
+}
+
+// The registered send_email carries the operator's addresses: without them a send marked for the
+// operator is refused, so a lost wiring would stop every "send me" email.
+func TestRegisterMailToolsGivesSendEmailTheOperatorsAddresses(t *testing.T) {
+	emailCfg := &core.EmailConfig{
+		Enabled: true, SMTPHost: "127.0.0.1", SMTPPort: 2525, SMTPSecurity: core.MailSecurityPlain,
+		FromAddress: "assistant@example.com",
+	}
+	reg := agent.NewToolRegistry()
+	registerMailTools(reg, emailCfg, nil, nil, []core.OperatorEmail{{Address: "me@example.com", Label: "personal"}})
+	send, ok := reg.Get("send_email").(*agenttools.SendEmailTool)
+	if !ok {
+		t.Fatalf("send_email is not registered; tools = %v", reg.Names())
+	}
+	if len(send.OperatorEmails) != 1 || send.OperatorEmails[0].Address != "me@example.com" {
+		t.Fatalf("OperatorEmails = %v, want [me@example.com]", send.OperatorEmails)
 	}
 }
