@@ -41,6 +41,8 @@ type BotCommandHandler struct {
 	// toolNames lists the tools the agent can use, for /tools. nil when the pipeline has no tool
 	// inventory; /tools then says so.
 	toolNames func() []string
+	// ideaDecider records /accept and /reject on proposed ideas. nil = the commands say so.
+	ideaDecider IdeaDecider
 }
 
 // NewBotCommandHandler creates a handler with built-in commands registered.
@@ -63,6 +65,8 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 	h.Register("memory", h.cmdMemory)
 	h.Register("whoami", cmdWhoami)
 	h.Register("clear", h.cmdClear)
+	h.Register("accept", h.cmdAccept)
+	h.Register("reject", h.cmdReject)
 	return h
 }
 
@@ -161,6 +165,8 @@ func (h *BotCommandHandler) cmdHelp(_ context.Context, _ string, s *session.Sess
 			"  /tools    : available tools\n"+
 			"  /skills   : available skills\n"+
 			"  /whoami   : your identity\n"+
+			"  /accept   : accept a proposed idea (operator)\n"+
+			"  /reject   : reject a proposed idea, with a reason (operator)\n"+
 			"  /clear    : clear context", s.AgentName),
 	}, nil
 }

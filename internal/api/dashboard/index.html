@@ -7185,6 +7185,27 @@
     var spiderHost = document.getElementById('routing-profile-spider-host');
     if (spiderHost) spiderHost.innerHTML = renderRoutingSpiderSvg(App._routingProfileDraft);
   });
+  // Agency draft fields by dotted path (quiet hours, agency.outreach). Saved with the
+  // authority-control save, like the sliders and toggles.
+  if (content) content.addEventListener('change', function(e) {
+    var fieldEl = e.target.closest('[data-agency-field]');
+    if (!fieldEl) return;
+    if (!App._agencyDraft) App._agencyDraft = deepClone((_cachedConfig && _cachedConfig.agency) || {});
+    var path = fieldEl.getAttribute('data-agency-field').split('.');
+    var kind = fieldEl.getAttribute('data-agency-field-type') || 'text';
+    var value = fieldEl.value;
+    if (kind === 'bool') value = !!fieldEl.checked;
+    else if (kind === 'number') value = Number(value || 0);
+    else if (kind === 'list') value = String(value || '').split(',').map(function(v) { return v.trim(); }).filter(Boolean);
+    else value = String(value || '').trim();
+    var target = App._agencyDraft;
+    for (var pi = 0; pi < path.length - 1; pi++) {
+      if (!target[path[pi]] || typeof target[path[pi]] !== 'object') target[path[pi]] = {};
+      target = target[path[pi]];
+    }
+    target[path[path.length - 1]] = value;
+    App._agencyDirty = true;
+  });
   if (content) content.addEventListener('input', function(e) {
     var agencySlider = e.target.closest('[data-agency-slider]');
     if (!agencySlider) return;

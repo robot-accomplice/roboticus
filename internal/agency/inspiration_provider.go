@@ -12,6 +12,8 @@ const (
 	// reflection ideas. Because HasExecutor("propose_idea") is false, Policy.Classify always
 	// degrades it to DispositionProposeOnly so ideas are proposed to the principal, never run alone.
 	ActionClassProposeIdea = "propose_idea"
+	// InspirationCandidatePrefix starts the candidate id of an inspiration idea.
+	InspirationCandidatePrefix = "inspiration-idea-"
 )
 
 // inspirationSource is the narrow consumer-declared port InspirationProvider depends on.
@@ -52,7 +54,7 @@ func (p *InspirationProvider) Candidates(ctx context.Context, cfg core.AgencyCon
 		refs := append([]string(nil), idea.EvidenceRefs...)
 		refs = append(refs, "inspiration_ideas:"+idea.ID)
 		candidates = append(candidates, CandidateAction{
-			ID:                 "inspiration-idea-" + idea.ID,
+			ID:                 InspirationCandidatePrefix + idea.ID,
 			Summary:            fmt.Sprintf("Idea: %s: %s (Proposed next step: %s)", idea.Title, idea.Rationale, idea.NextStep),
 			Scope:              "memory",
 			ActionClass:        ActionClassProposeIdea,

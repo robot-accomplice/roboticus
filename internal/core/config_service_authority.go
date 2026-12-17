@@ -23,6 +23,21 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 	if before.Paused && !after.Paused {
 		warnings = append(warnings, "agency.paused=false resumes unasked agency actions and requires an authority-control surface")
 	}
+	if !before.Outreach.Enabled && after.Outreach.Enabled {
+		warnings = append(warnings, "agency.outreach.enabled=true lets the agent message the operator unasked and requires an authority-control surface")
+	}
+	if hasNewString(after.Outreach.Platforms, before.Outreach.Platforms) || (len(before.Outreach.Platforms) > 0 && len(after.Outreach.Platforms) == 0) {
+		warnings = append(warnings, "agency.outreach.platforms adds channels for unasked messages and requires an authority-control surface")
+	}
+	if quietHoursShrink(before, after) {
+		warnings = append(warnings, "agency.quiet_hours change opens minutes that were quiet, so unasked messages can arrive then; it requires an authority-control surface")
+	}
+	if after.Outreach.MaxPerDay > before.Outreach.MaxPerDay {
+		warnings = append(warnings, fmt.Sprintf("agency.outreach.max_per_day increases from %d to %d and requires an authority-control surface", before.Outreach.MaxPerDay, after.Outreach.MaxPerDay))
+	}
+	if after.Outreach.MinIntervalMinutes < before.Outreach.MinIntervalMinutes {
+		warnings = append(warnings, fmt.Sprintf("agency.outreach.min_interval_minutes decreases from %d to %d and requires an authority-control surface", before.Outreach.MinIntervalMinutes, after.Outreach.MinIntervalMinutes))
+	}
 	if levelRank(after.AgencyLevel, agencyLevelRanks()) > levelRank(before.AgencyLevel, agencyLevelRanks()) {
 		warnings = append(warnings, fmt.Sprintf("agency.agency_level increases from %s to %s and requires an authority-control surface", before.AgencyLevel, after.AgencyLevel))
 	}
@@ -55,6 +70,22 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 		warnings = append(warnings, fmt.Sprintf("agency.notification_policy changes from %s to %s and reduces operator visibility", before.NotificationPolicy, after.NotificationPolicy))
 	}
 	return warnings
+}
+
+// quietHoursShrink reports whether any minute that was quiet before is not quiet after. An
+// unparsable side counts as no window, so a broken edit cannot open hours silently.
+func quietHoursShrink(before, after AgencyConfig) bool {
+	b, _ := ParseQuietHours(before.QuietHoursStart, before.QuietHoursEnd)
+	a, _ := ParseQuietHours(after.QuietHoursStart, after.QuietHoursEnd)
+	if !b.Set {
+		return false
+	}
+	for m := 0; m < minutesPerDay; m++ {
+		if b.containsMinute(m) && !a.containsMinute(m) {
+			return true
+		}
+	}
+	return false
 }
 
 func agencyLevelRanks() map[string]int {

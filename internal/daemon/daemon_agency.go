@@ -168,6 +168,7 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 		}
 	}
 	d.surfaceStandingBlocks(results)
+	d.sendAgencyOutreach(ctx, results)
 	log.Info().
 		Int("candidates", len(results)).
 		Int("execute_allowed", counts["execute_allowed"]).
