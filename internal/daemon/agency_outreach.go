@@ -58,32 +58,37 @@ type outreachSender struct {
 }
 
 func (o outreachSender) send(ctx context.Context, cfg core.AgencyConfig, ideaID string, now time.Time) error {
-	outreach, ideas := o.outreach, o.ideas
-	sentToday, lastSent, err := outreach.SentSince(ctx, agency.StartOfLocalDay(now))
-	if err != nil {
-		return err
-	}
-	already, err := outreach.WasSent(ctx, ideaID)
-	if err != nil {
-		return err
-	}
-	if already {
-		return nil // sent on an earlier cycle; nothing new to record
-	}
-	ok, why := agency.OutreachDecision(cfg, now, agency.OutreachState{SentToday: sentToday, LastSent: lastSent})
-	if !ok {
-		return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: ideaID, Status: db.OutreachHeld, Reason: why})
-	}
-	idea, err := ideas.GetIdea(ctx, ideaID)
+	idea, err := o.ideas.GetIdea(ctx, ideaID)
 	if err != nil {
 		return err
 	}
 	if idea.Status != "pending" {
 		return nil
 	}
-	text := agency.OutreachMessage(idea)
+	return o.sendText(ctx, cfg, ideaID, agency.OutreachMessage(idea), now)
+}
+
+// sendText sends one unasked message, keyed by what it is about (an idea id, or "grant:" and a
+// request id), inside the outreach bounds. A key is sent once; each attempt is recorded.
+func (o outreachSender) sendText(ctx context.Context, cfg core.AgencyConfig, key, text string, now time.Time) error {
+	outreach := o.outreach
+	already, err := outreach.WasSent(ctx, key)
+	if err != nil {
+		return err
+	}
+	if already {
+		return nil // sent on an earlier cycle; nothing new to record
+	}
+	sentToday, lastSent, err := outreach.SentSince(ctx, agency.StartOfLocalDay(now))
+	if err != nil {
+		return err
+	}
+	ok, why := agency.OutreachDecision(cfg, now, agency.OutreachState{SentToday: sentToday, LastSent: lastSent})
+	if !ok {
+		return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachHeld, Reason: why})
+	}
 	platforms, sendErr := o.sendToOperatorPlatforms(ctx, cfg.Outreach.Platforms, text)
-	row := db.AgencyOutreachRow{IdeaID: ideaID, Status: db.OutreachSent, Platforms: strings.Join(platforms, ","), Message: text}
+	row := db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachSent, Platforms: strings.Join(platforms, ","), Message: text}
 	if sendErr != nil && len(platforms) == 0 {
 		row.Status, row.Reason = db.OutreachFailed, sendErr.Error()
 	} else if sendErr != nil {

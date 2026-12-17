@@ -13,7 +13,16 @@ const (
 	BoundPostureConfirm     = "confirm"
 	BoundPostureProposeOnly = "propose_only"
 	BoundPostureNever       = "never"
+	// BoundPostureGranted is never a questionnaire answer. It is written only when the
+	// principal accepts the agent's request to act alone in one action class (item 6).
+	BoundPostureGranted = "granted"
 )
+
+// BoundSourceEarned marks a granted bound that the principal accepted from a widening request.
+const BoundSourceEarned = "earned"
+
+// GrantedScenarioID is the bound key of the grant for one action class.
+func GrantedScenarioID(actionClass string) string { return "granted_" + actionClass }
 
 // BoundClassSafetyFloor is the bound class of the safety-floor scenario. It matches
 // every candidate that touches money, credentials or destroys data, whatever its

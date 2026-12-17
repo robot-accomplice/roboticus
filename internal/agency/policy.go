@@ -79,7 +79,7 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 		return withDecision(decision, DispositionProposeOnly, "candidate lacks durable evidence")
 	case candidate.Risk == "unknown":
 		return withDecision(decision, DispositionProposeOnly, "candidate risk is unknown")
-	case candidate.Destructive || candidate.CredentialSensitive || candidate.Financial || candidate.PrivacySensitive:
+	case sensitive(candidate):
 		return withDecision(decision, DispositionRequiresConfirmation, "sensitive action requires explicit confirmation")
 	}
 
@@ -128,15 +128,26 @@ func (p Policy) ClassifyWithBounds(candidate CandidateAction, bounds []core.Agen
 	if decision.Disposition == DispositionBlocked || len(bounds) == 0 {
 		return decision
 	}
-	strictest, scenario := -1, ""
+	strictest, scenario, granted := -1, "", ""
 	for _, b := range bounds {
 		if !boundMatches(b, candidate, decision) {
 			continue
 		}
-		rank, ok := boundPostureRank[strings.ToLower(strings.TrimSpace(b.Posture))]
+		posture := strings.ToLower(strings.TrimSpace(b.Posture))
+		if posture == BoundPostureGranted {
+			granted = b.ScenarioID
+			continue
+		}
+		rank, ok := boundPostureRank[posture]
 		if ok && rank > strictest {
 			strictest, scenario = rank, b.ScenarioID
 		}
+	}
+	// A grant lifts only a confirmation that the autonomy level asked for, and only when no
+	// stricter bound matches. Sensitive actions keep their fixed confirmation.
+	if granted != "" && strictest <= boundPostureRank[BoundPostureAlone] &&
+		decision.Disposition == DispositionRequiresConfirmation && !sensitive(candidate) {
+		return execAllowedUnlessExecutorless(decision, "allowed alone by the principal's grant ("+granted+")")
 	}
 	switch strictest {
 	case boundPostureRank[BoundPostureNever]:
@@ -151,6 +162,27 @@ func (p Policy) ClassifyWithBounds(candidate CandidateAction, bounds []core.Agen
 		}
 	}
 	return decision
+}
+
+// sensitive reports whether the candidate carries a safety-floor flag.
+func sensitive(c CandidateAction) bool {
+	return c.Destructive || c.CredentialSensitive || c.Financial || c.PrivacySensitive
+}
+
+// ConfirmedDecisionMayRun re-checks a decision the principal confirmed, against the current
+// config and bounds. A confirmation stands in for the confirmation the policy asked for; it
+// never overrides a block, a propose_only answer, or a class with no executor.
+func ConfirmedDecisionMayRun(p Policy, candidate CandidateAction, bounds []core.AgencyBound) (bool, string) {
+	d := p.ClassifyWithBounds(candidate, bounds)
+	switch d.Disposition {
+	case DispositionExecuteAllowed, DispositionRequiresConfirmation:
+		if !HasExecutor(candidate.ActionClass) {
+			return false, "action class has no executor"
+		}
+		return true, ""
+	default:
+		return false, d.Reason
+	}
 }
 
 // boundMatches reports whether an operator bound governs this candidate: by its

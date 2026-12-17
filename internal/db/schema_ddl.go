@@ -968,9 +968,12 @@ CREATE TABLE IF NOT EXISTS agency_decisions (
     config_json TEXT NOT NULL DEFAULT '{}',
     basis_json TEXT NOT NULL DEFAULT '{}',
     outcome TEXT NOT NULL DEFAULT 'pending',
+    confirmation TEXT NOT NULL DEFAULT '',
+    confirmation_reason TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_agency_decisions_created ON agency_decisions(created_at);
+CREATE INDEX IF NOT EXISTS idx_agency_decisions_confirmation ON agency_decisions(action_class, confirmation, created_at);
 CREATE INDEX IF NOT EXISTS idx_agency_decisions_disposition ON agency_decisions(disposition);
 CREATE INDEX IF NOT EXISTS idx_agency_decisions_scope ON agency_decisions(scope);
 -- #23: the agency-churn hygiene counts agency_decisions per candidate_id (a correlated

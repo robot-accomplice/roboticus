@@ -274,6 +274,9 @@ type PipelineDeps struct {
 	// IdeaDecider records the operator's /accept and /reject on proposed ideas. nil = the
 	// commands tell the operator that proposals cannot be answered from chat.
 	IdeaDecider botcmd.IdeaDecider
+	// DecisionAnswerer and GrantAnswerer back /confirm, /decline, /grant and /deny. nil = the
+	// commands say they cannot be answered from chat.
+	DecisionAnswerer, GrantAnswerer botcmd.AgencyAnswerer
 
 	// MemoryRetrieval carries the memory retrieval settings (core.MemoryConfig.RetrievalSettings). The
 	// zero value means the defaults, so ad-hoc callers and tests get the standard turn budget.
@@ -333,6 +336,7 @@ func New(deps PipelineDeps) *Pipeline {
 	if deps.IdeaDecider != nil {
 		botCmds.SetIdeaDecider(deps.IdeaDecider)
 	}
+	botCmds.SetAgencyAnswerers(deps.DecisionAnswerer, deps.GrantAnswerer)
 	return &Pipeline{
 		store:        deps.Store,
 		llmSvc:       deps.LLM,

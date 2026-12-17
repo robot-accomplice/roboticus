@@ -347,6 +347,15 @@ func (b *daemonBuilder) phasePipeline() error {
 		IdeaDecider: func(ctx context.Context, id, decision, reason string) error {
 			return pipeline.DecideInspirationIdea(ctx, b.store, b.cfg.Agency, id, decision, reason)
 		},
+		DecisionAnswerer: func(ctx context.Context, id string, confirm bool, reason string) (string, error) {
+			if b.daemonRef == nil {
+				return "", errors.New("daemon runtime unavailable")
+			}
+			return b.daemonRef.answerAgencyDecision(ctx, id, confirm, reason)
+		},
+		GrantAnswerer: func(ctx context.Context, id string, grant bool, reason string) (string, error) {
+			return pipeline.AnswerGrantRequest(ctx, b.store, id, grant, reason)
+		},
 	})
 
 	bootStep(10, bootSteps, "Pipeline assembled")
@@ -431,6 +440,12 @@ func (b *daemonBuilder) phaseSupport() error {
 				return nil, errors.New("daemon runtime unavailable")
 			}
 			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
+		},
+		AnswerAgencyDecision: func(ctx context.Context, id string, confirm bool, reason string) (string, error) {
+			if b.daemonRef == nil {
+				return "", errors.New("daemon runtime unavailable")
+			}
+			return b.daemonRef.answerAgencyDecision(ctx, id, confirm, reason)
 		},
 		LocalRuntimeStatus: func() *localruntimeview.SidecarStatus {
 			if b.daemonRef == nil {

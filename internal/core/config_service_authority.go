@@ -23,6 +23,14 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 	if before.Paused && !after.Paused {
 		warnings = append(warnings, "agency.paused=false resumes unasked agency actions and requires an authority-control surface")
 	}
+	if !before.EarnedAutonomy.Enabled && after.EarnedAutonomy.Enabled {
+		warnings = append(warnings, "agency.earned_autonomy.enabled=true lets the agent ask to act alone in classes you often confirm and requires an authority-control surface")
+	}
+	if after.EarnedAutonomy.MinDecisions < before.EarnedAutonomy.MinDecisions ||
+		after.EarnedAutonomy.MinAcceptanceRate < before.EarnedAutonomy.MinAcceptanceRate ||
+		after.EarnedAutonomy.WindowDays < before.EarnedAutonomy.WindowDays {
+		warnings = append(warnings, "agency.earned_autonomy thresholds lowered: the agent can ask for grants sooner; requires an authority-control surface")
+	}
 	if !before.Outreach.Enabled && after.Outreach.Enabled {
 		warnings = append(warnings, "agency.outreach.enabled=true lets the agent message the operator unasked and requires an authority-control surface")
 	}

@@ -203,6 +203,9 @@ func (c *Config) validateAgency() error {
 	if _, err := ParseQuietHours(c.Agency.QuietHoursStart, c.Agency.QuietHoursEnd); err != nil {
 		return fmt.Errorf("%w: %v", ErrConfig, err)
 	}
+	if ea := c.Agency.EarnedAutonomy; ea.MinDecisions < 1 || ea.WindowDays < 1 || ea.MinAcceptanceRate <= 0 || ea.MinAcceptanceRate > 1 {
+		return fmt.Errorf("%w: agency.earned_autonomy needs min_decisions > 0, window_days > 0 and 0 < min_acceptance_rate <= 1", ErrConfig)
+	}
 	if c.Agency.Outreach.MaxPerDay < 1 {
 		return fmt.Errorf("%w: agency.outreach.max_per_day must be > 0, got %d", ErrConfig, c.Agency.Outreach.MaxPerDay)
 	}
