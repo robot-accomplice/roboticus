@@ -121,6 +121,9 @@ func effectiveGatedTools(cfg *core.Config) []string {
 		}
 		warnUngatedCamera(cfg, name)
 	}
+	if cfg != nil && cfg.Approvals.Enabled && !slices.Contains(gated, "set_config") {
+		gated = append(gated, "set_config")
+	}
 	return appendChannelSendGatedTools(cfg, appendSlackGatedTools(cfg, appendCalendarGatedTools(cfg, gated)))
 }
 

@@ -99,11 +99,22 @@ var agentRefusedConfigKeys = map[string]bool{
 // the fund/secret/authority sections outright. RiskDangerous, so the policy engine gates
 // invocation to >= SelfGenerated authority.
 type ConfigSetTool struct {
-	store *db.Store
+	store       *db.Store
+	cfgHolder   *core.ConfigHolder
+	agencyApply func(context.Context, core.AgencyConfig) error
 }
 
 // NewConfigSetTool builds the tool. The store receives the config-patch audit record.
 func NewConfigSetTool(store *db.Store) *ConfigSetTool { return &ConfigSetTool{store: store} }
+
+// SetConfigHolder attaches the live atomic ConfigHolder so config updates publish immediately.
+func (t *ConfigSetTool) SetConfigHolder(h *core.ConfigHolder) { t.cfgHolder = h }
+
+// SetAgencyApply attaches the live agency runtime re-applier so operator-confirmed agency
+// config updates take effect immediately without requiring a daemon restart.
+func (t *ConfigSetTool) SetAgencyApply(fn func(context.Context, core.AgencyConfig) error) {
+	t.agencyApply = fn
+}
 
 func (t *ConfigSetTool) Name() string { return "set_config" }
 
@@ -138,7 +149,7 @@ func (t *ConfigSetTool) ParameterSchema() json.RawMessage {
 	}`)
 }
 
-func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
+func (t *ConfigSetTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	args := struct {
 		Key   string `json:"key"`
 		Value string `json:"value"`
@@ -154,11 +165,13 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 	}
 	parts := strings.Split(key, ".")
 	section := parts[0]
-	if agentProtectedConfigSections[section] {
-		return &Result{Output: fmt.Sprintf(
-			"Refused: the %q section stays operator-CLI-only (fund, secret, authority, or a containment/capability boundary). Ask the operator to run `kopos config set %s %s`.",
-			section, key, args.Value), Source: "builtin"}, nil
-	}
+
+	// Operator-confirmed protected writes require ALL three: verified operator authority,
+	// an untainted turn (no outside-author text entered this turn), and explicit per-call
+	// human confirmation from an enabled approval gate (ConsentConfirmed).
+	tainted := tctx != nil && tctx.UntrustedSource != ""
+	operatorConfirmed := tctx != nil && tctx.Authority >= core.AuthorityOperator && !tainted && tctx.ConsentConfirmed
+
 	if agentMapTypedSections[section] {
 		return &Result{Output: fmt.Sprintf(
 			"Refused: %q is a keyed section (e.g. per-provider entries); setting a single field through this tool would replace the whole section and drop the others. Ask the operator to edit it via `kopos config` or the dashboard, which send the full object.",
@@ -167,6 +180,21 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 	if agentRefusedConfigKeys[key] {
 		return &Result{Output: fmt.Sprintf(
 			"Refused: %q is a fail-open security toggle (an active downgrade, not a normal setting); it stays operator-CLI-only.", key), Source: "builtin"}, nil
+	}
+	if agentProtectedConfigSections[section] && !operatorConfirmed {
+		if tainted {
+			return &Result{Output: fmt.Sprintf(
+				"Refused: this turn read outside text (%s), so protected configuration (%q) cannot be changed in this turn.",
+				tctx.UntrustedSource, section), Source: "builtin"}, nil
+		}
+		if tctx != nil && tctx.Authority >= core.AuthorityOperator {
+			return &Result{Output: fmt.Sprintf(
+				"Refused: changing %q requires explicit per-call operator approval through the channel approval gate (approvals.enabled = true), or `kopos config set %s %s`.",
+				section, key, args.Value), Source: "builtin"}, nil
+		}
+		return &Result{Output: fmt.Sprintf(
+			"Refused: the %q section stays operator-CLI-only (fund, secret, authority, or a containment/capability boundary). Ask the operator to run `kopos config set %s %s`.",
+			section, key, args.Value), Source: "builtin"}, nil
 	}
 
 	// Reject an unknown top-level section rather than report a misleading success:
@@ -183,22 +211,46 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 	// json-merge preserves the section's other fields (partial struct patch).
 	patch := map[string]any{section: buildNested(parts[1:], coerceConfigValue(args.Value))}
 
-	// Both gates hardwired false: the agent can never authorize an authority/agency
-	// mutation or an unsafe filesystem change — those are refused here and reported.
-	if _, err := core.ApplyConfigPatchWithOptions(ctx, t.store, patch, core.ConfigPatchOptions{}); err != nil {
+	patchOpts := core.ConfigPatchOptions{}
+	if operatorConfirmed {
+		patchOpts = core.ConfigPatchOptions{
+			AllowAuthorityMutation: true,
+			AllowAuthoritySurface:  true,
+			ConfirmUnsafe:          true,
+		}
+	}
+	writtenPath, err := core.ApplyConfigPatchWithOptions(ctx, t.store, patch, patchOpts)
+	if err != nil {
 		var authErr *core.AuthorityConfigChangeError
 		var unsafeErr *core.UnsafeConfigChangeError
 		var valErr *core.ConfigValidationError
 		switch {
 		case errors.As(err, &authErr):
-			return &Result{Output: "Refused: that changes the authority/agency model, which stays operator-CLI-only (`kopos config set ... --confirm-authority`).", Source: "builtin"}, nil
+			if tainted {
+				return &Result{Output: fmt.Sprintf("Refused: this turn read outside text (%s), so authority/agency configuration cannot be changed.", tctx.UntrustedSource), Source: "builtin"}, nil
+			}
+			return &Result{Output: "Refused: that changes the authority/agency model, which requires explicit operator approval (approvals.enabled = true) or `kopos config set ... --confirm-authority`.", Source: "builtin"}, nil
 		case errors.As(err, &unsafeErr):
-			return &Result{Output: "Refused: that is an unsafe filesystem change; the operator must apply it via the CLI.", Source: "builtin"}, nil
+			return &Result{Output: "Refused: that is an unsafe filesystem change; it requires explicit operator approval or the CLI.", Source: "builtin"}, nil
 		case errors.As(err, &valErr):
 			return &Result{Output: "Rejected (config left unchanged): " + valErr.Message, Source: "builtin"}, nil
 		default:
 			return nil, fmt.Errorf("set config %s: %w", key, err)
 		}
+	}
+	liveApplied := false
+	if loaded, loadErr := core.LoadConfigFromFile(writtenPath); loadErr == nil {
+		if t.cfgHolder != nil {
+			t.cfgHolder.Store(&loaded)
+		}
+		if section == "agency" && t.agencyApply != nil {
+			if err := t.agencyApply(ctx, loaded.Agency); err == nil {
+				liveApplied = true
+			}
+		}
+	}
+	if liveApplied {
+		return &Result{Output: fmt.Sprintf("Set %s = %s (validated, audited, and applied live).", key, args.Value), Source: "builtin"}, nil
 	}
 	return &Result{Output: fmt.Sprintf("Set %s = %s (validated; audit recorded). Some keys take effect after kopos restarts.", key, args.Value), Source: "builtin"}, nil
 }

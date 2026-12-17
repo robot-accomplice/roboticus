@@ -297,6 +297,19 @@ func (b *daemonBuilder) phaseTools() {
 	b.injection = agent.NewInjectionDetector()
 	b.tools = agent.NewToolRegistry()
 	registerBuiltinTools(b.tools, b.cfg, b.store, b.ks, func() *channel.Router { return b.router })
+	if getCfg, ok := b.tools.Get("get_config").(*agenttools.ConfigGetTool); ok {
+		getCfg.SetConfigHolder(b.cfgHolder)
+	}
+	if setCfg, ok := b.tools.Get("set_config").(*agenttools.ConfigSetTool); ok {
+		setCfg.SetConfigHolder(b.cfgHolder)
+		setCfg.SetAgencyApply(func(ctx context.Context, agencyCfg core.AgencyConfig) error {
+			if b.daemonRef == nil {
+				return nil
+			}
+			_, err := b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
+			return err
+		})
+	}
 }
 
 // ── Phase 6: Policy + Memory ────────────────────────────────────────────────
