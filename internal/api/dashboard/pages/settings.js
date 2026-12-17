@@ -1672,7 +1672,7 @@
       var saveDisabled = this._agencyDirty ? '' : ' disabled style="opacity:0.4;pointer-events:none"';
       // Live phrase-match status mirroring the hero ("✓ phrase matches").
       var confirmPhrase = 'CONFIRM AGENCY AUTHORITY CHANGE';
-      var html = '<div class="settings-form agency-authority-readonly" style="max-width:1080px">'
+      var html = '<div class="settings-form agency-authority-readonly" style="max-width:none">'
         + '<div class="settings-section" style="border-color:rgba(234,179,8,0.4);background:linear-gradient(100deg,rgba(234,179,8,0.08),transparent)">'
         + '<div class="settings-section-title" style="color:var(--warning)" title="Agency authority">Proactive behavior and safety</div>'
         + '<div style="font-size:0.78rem;line-height:1.55;color:var(--text);margin-bottom:0.65rem">'

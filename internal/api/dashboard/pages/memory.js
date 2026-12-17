@@ -304,9 +304,9 @@
             + memPager()
             + '</div>';
           if (semanticNavHtml) {
-            return snapshotErrorHtml + healthStripHtml + tabButtons + '<div style="display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:1rem;align-items:start">' + semanticNavHtml + contentHtml + '</div>';
+            return snapshotErrorHtml + tabButtons + healthStripHtml + '<div style="display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:1rem;align-items:start">' + semanticNavHtml + contentHtml + '</div>';
           }
-          return snapshotErrorHtml + healthStripHtml + tabButtons + filterHtml + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
+          return snapshotErrorHtml + tabButtons + healthStripHtml + filterHtml + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
         }
 
         if (mode === 'working') {
@@ -337,12 +337,12 @@
               + (ts ? ' <span style="font-size:0.7rem;color:var(--muted)">' + esc(ts) + '</span>' : '')
               + '</div></div>';
           }).join('') || '<p style="color:var(--muted)">No working memory entries. Open a session and send a message to populate this view.</p>';
-          return snapshotErrorHtml + healthStripHtml + tabButtons + filterHtml + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
+          return snapshotErrorHtml + tabButtons + healthStripHtml + filterHtml + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
         }
 
         if (mode === 'search') {
           var searchHtml = '<div style="margin-bottom:1rem"><input type="text" id="memory-search-q" placeholder="Search across all memory\u2026" style="padding:0.5rem 1rem;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);width:100%;max-width:400px;font-family:var(--font)"><button class="btn secondary" style="margin-left:8px" id="memory-search-btn">' + uiBtnLabel('search', 'Search') + '</button></div>';
-          return snapshotErrorHtml + healthStripHtml + tabButtons + searchHtml + '<div id="memory-search-results"><p style="color:var(--muted)">Enter a query and click Search (example: <code>token budget</code>).</p></div>';
+          return snapshotErrorHtml + tabButtons + healthStripHtml + searchHtml + '<div id="memory-search-results"><p style="color:var(--muted)">Enter a query and click Search (example: <code>token budget</code>).</p></div>';
         }
 
         var list = memPaged.map(function(e) {
@@ -367,7 +367,7 @@
           var ts = e.created_at ? e.created_at.substring(0, 16).replace('T', ' ') : (e.updated_at ? e.updated_at.substring(0, 16).replace('T', ' ') : '');
           return '<div class="card" style="margin-bottom:0.5rem"><div>' + contentHtml + '</div><div style="margin-top:6px"><span class="badge muted">' + esc(type) + '</span> ' + statusBadgeHTML('neutral', 'imp ' + memNumOrDash(imp)) + (ts ? ' <span style="font-size:0.7rem;color:var(--muted)">' + esc(ts) + '</span>' : '') + '</div></div>';
         }).join('') || '<p style="color:var(--muted)">No entries found for this memory view yet.</p>';
-        return snapshotErrorHtml + healthStripHtml + tabButtons + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
+        return snapshotErrorHtml + tabButtons + healthStripHtml + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
       });
     },
 
