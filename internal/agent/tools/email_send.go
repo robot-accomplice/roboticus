@@ -42,7 +42,7 @@ type SendEmailTool struct {
 	Accounts map[string]MailSender // other accounts by name
 	// OperatorEmails are the operator's own addresses (OPERATOR.toml [identity] emails). A send
 	// marked to_operator goes only to one of them.
-	OperatorEmails []string
+	OperatorEmails []core.OperatorEmail
 	// wait sleeps between attempts. Nil uses a timer that stops on ctx.
 	wait func(ctx context.Context, d time.Duration) error
 }
@@ -238,10 +238,12 @@ func (t *SendEmailTool) checkOperatorRecipient(to string) error {
 	if len(t.OperatorEmails) == 0 {
 		return fmt.Errorf("nothing was sent: the operator's own email address is not set (OPERATOR.toml [identity] emails); ask the operator for it")
 	}
-	for _, own := range t.OperatorEmails {
-		if strings.EqualFold(strings.TrimSpace(own), to) {
+	own := make([]string, 0, len(t.OperatorEmails))
+	for _, e := range t.OperatorEmails {
+		if strings.EqualFold(strings.TrimSpace(e.Address), to) {
 			return nil
 		}
+		own = append(own, e.String())
 	}
-	return fmt.Errorf("nothing was sent: %s is not the operator's own address; the operator's address is %s", to, strings.Join(t.OperatorEmails, ", "))
+	return fmt.Errorf("nothing was sent: %s is not the operator's own address; the operator's addresses are %s", to, strings.Join(own, ", "))
 }

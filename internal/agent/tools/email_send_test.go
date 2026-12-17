@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"kopos/internal/core"
 	"kopos/internal/mail"
 	"kopos/internal/mailsim"
 )
@@ -282,14 +283,14 @@ func TestSendEmailKeyBindsCc(t *testing.T) {
 func TestSendEmailToOperatorGoesOnlyToTheOperatorsAddress(t *testing.T) {
 	cases := []struct {
 		name     string
-		own      []string
+		own      []core.OperatorEmail
 		args     string
 		wantSent bool
 	}{
-		{"another person's address", []string{"me@example.com"}, `{"to": "family@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, false},
-		{"own address, other case", []string{"Me@Example.com"}, `{"to": "me@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, true},
+		{"another person's address", []core.OperatorEmail{{Address: "me@example.com", Label: "personal"}}, `{"to": "family@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, false},
+		{"own address, other case", []core.OperatorEmail{{Address: "Me@Example.com", Label: "personal"}}, `{"to": "me@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, true},
 		{"own address not set", nil, `{"to": "me@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, false},
-		{"not for the operator", []string{"me@example.com"}, `{"to": "family@example.com", "subject": "Hello", "body": "Hi"}`, true},
+		{"not for the operator", []core.OperatorEmail{{Address: "me@example.com", Label: "personal"}}, `{"to": "family@example.com", "subject": "Hello", "body": "Hi"}`, true},
 	}
 	for _, c := range cases {
 		sender := &scriptedSender{}

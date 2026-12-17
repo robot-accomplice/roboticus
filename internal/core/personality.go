@@ -68,11 +68,21 @@ type OperatorIdentity struct {
 	Name     string `json:"name" toml:"name" mapstructure:"name"`
 	Role     string `json:"role" toml:"role" mapstructure:"role"`
 	Timezone string `json:"timezone" toml:"timezone" mapstructure:"timezone"`
-	// Emails are the operator's own email addresses. Without them the agent has no record of
-	// where "me" is, and it once sent the operator's email to another person whose address it
-	// recalled from memory.
-	Emails []string `json:"emails" toml:"emails" mapstructure:"emails"`
+	// Emails are the operator's own email addresses, each with a label (for example "personal"
+	// or "work"). Without them the agent has no record of where "me" is, and it once sent the
+	// operator's email to another person whose address it recalled from memory.
+	Emails []OperatorEmail `json:"emails" toml:"emails" mapstructure:"emails"`
 }
+
+// OperatorEmail is one of the operator's own addresses. The label tells the agent which one to
+// use ("send it to my work address"). Both fields are required.
+type OperatorEmail struct {
+	Address string `json:"address" toml:"address" mapstructure:"address"`
+	Label   string `json:"label" toml:"label" mapstructure:"label"`
+}
+
+// String renders the address with its label, as the prompt and the tool refusals show it.
+func (e OperatorEmail) String() string { return e.Address + " (" + e.Label + ")" }
 
 // OperatorPreferences holds operator preferences.
 type OperatorPreferences struct {

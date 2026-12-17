@@ -78,10 +78,10 @@ func TestRegisterMailToolsRegistersSendForAnAccountOnlySender(t *testing.T) {
 // send_email learns the operator's own addresses from the operator profile.
 func TestOperatorEmailsReadsTheOperatorProfile(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "OPERATOR.toml"), []byte("[identity]\nname = \"Op\"\nemails = [\"me@example.com\"]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "OPERATOR.toml"), []byte("[identity]\nname = \"Op\"\n\n[[identity.emails]]\naddress = \"me@example.com\"\nlabel = \"personal\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := operatorEmails(dir); len(got) != 1 || got[0] != "me@example.com" {
+	if got := operatorEmails(dir); len(got) != 1 || got[0].Address != "me@example.com" || got[0].Label != "personal" {
 		t.Fatalf("operatorEmails = %v, want [me@example.com]", got)
 	}
 	if got := operatorEmails(t.TempDir()); len(got) != 0 {
@@ -97,12 +97,12 @@ func TestRegisterMailToolsGivesSendEmailTheOperatorsAddresses(t *testing.T) {
 		FromAddress: "assistant@example.com",
 	}
 	reg := agent.NewToolRegistry()
-	registerMailTools(reg, emailCfg, nil, nil, []string{"me@example.com"})
+	registerMailTools(reg, emailCfg, nil, nil, []core.OperatorEmail{{Address: "me@example.com", Label: "personal"}})
 	send, ok := reg.Get("send_email").(*agenttools.SendEmailTool)
 	if !ok {
 		t.Fatalf("send_email is not registered; tools = %v", reg.Names())
 	}
-	if len(send.OperatorEmails) != 1 || send.OperatorEmails[0] != "me@example.com" {
+	if len(send.OperatorEmails) != 1 || send.OperatorEmails[0].Address != "me@example.com" {
 		t.Fatalf("OperatorEmails = %v, want [me@example.com]", send.OperatorEmails)
 	}
 }
