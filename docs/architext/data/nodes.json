@@ -2321,11 +2321,13 @@
       "id": "agency-policy-engine",
       "type": "module",
       "name": "Agency/autonomy policy engine",
-      "summary": "Applies finite agency and autonomy levels, token budgets, scopes, quiet hours, action classes, confirmation rules, and safety blocks.",
+      "summary": "Applies finite agency and autonomy levels, token budgets, scopes, action classes, operator bounds, the pause switch, confirmation rules, and safety blocks. Quiet hours are configured but not yet enforced.",
       "responsibilities": [
         "Evaluate proposed work against agency level.",
         "Evaluate confirmation requirements against autonomy level.",
         "Enforce cloud token budgets.",
+        "Apply operator bounds from the agency questionnaire (agency_bounds): never, confirm or propose_only per action class, and the safety-floor scenario by risk flags. Bounds only tighten; the service reads them each cycle and the daemon re-reads them at the execute boundary.",
+        "Stop every unasked action while agency.paused is set; resuming needs the authority confirmation.",
         "Produce auditable dispositions."
       ],
       "owner": "internal/agency",

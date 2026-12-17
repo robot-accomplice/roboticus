@@ -75,6 +75,8 @@ const (
 type AgencyConfig struct {
 	// Enabled enables proactive-work discovery + autonomous exec.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Paused halts all unasked agency actions without erasing configured level or bounds.
+	Paused bool `json:"paused" toml:"paused" mapstructure:"paused"`
 	// AgencyLevel is proactivity level.
 	AgencyLevel string `json:"agency_level" toml:"agency_level" mapstructure:"agency_level"`
 	// AutonomyLevel is autonomy/approval posture.

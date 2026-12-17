@@ -323,6 +323,9 @@ const (
 	controlMemoryReviewList      = "memory.review.list"
 	controlMemoryReviewApprove   = "memory.review.approve"
 	controlMemoryReviewReject    = "memory.review.reject"
+	controlAgencyBoundsSnapshot  = "agency.bounds.snapshot"
+	controlAgencyBoundsSave      = "agency.bounds.save"
+	controlAgencyIdeaDecide      = "agency.idea.decide"
 	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )

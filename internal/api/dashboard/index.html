@@ -5804,7 +5804,40 @@
     if (sessionsTab) { App._activeSession = null; setActiveTab('sessions', sessionsTab.getAttribute('data-sessions-tab') || 'list'); return; }
 
     var agentsTab = e.target.closest('[data-agents-tab]');
-    if (agentsTab) { setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster'); return; }
+    if (agentsTab) {
+      App._activeSession = null;
+      if (agentsTab.getAttribute('data-agents-tab') === 'agency') App._agencyBoundsSnap = null;
+      setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster');
+      return;
+    }
+    if (e.target.closest('[data-agency-bounds-refresh]')) { App._agencyBoundsSnap = null; App.navigate('agents'); return; }
+    if (e.target.closest('[data-agency-bounds-save]')) {
+      var answers = {};
+      document.querySelectorAll('[data-agency-scenario]').forEach(function(sel) {
+        answers[sel.getAttribute('data-agency-scenario')] = sel.value;
+      });
+      App._wsControlRequest('agency.bounds.save', { answers: answers, source: 'questionnaire' }, 15000).then(function() {
+        toast('Agency scenario bounds saved', 'success');
+        App._agencyBoundsSnap = null;
+        App.navigate('agents');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Could not save agency bounds', 'error');
+      });
+      return;
+    }
+    var ideaDecideBtn = e.target.closest('[data-agency-idea-decide]');
+    if (ideaDecideBtn) {
+      var ideaId = ideaDecideBtn.getAttribute('data-agency-idea-id');
+      var decision = ideaDecideBtn.getAttribute('data-agency-idea-decide');
+      App._wsControlRequest('agency.idea.decide', { id: ideaId, decision: decision }, 15000).then(function() {
+        toast('Proposal ' + decision, 'success');
+        App._agencyBoundsSnap = null;
+        App.navigate('agents');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Could not record proposal decision', 'error');
+      });
+      return;
+    }
 
     if (e.target.closest('[data-rbac-grant]')) {
       var gChannel = (document.getElementById('rbac-grant-channel') || {}).value || '';
