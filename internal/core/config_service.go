@@ -100,8 +100,12 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		return path, fmt.Errorf("failed to parse config: %w", err)
 	}
 
-	for k, v := range patch {
-		baseMap[k] = v
+	if opts.MergeMapSections {
+		mergePatchMaps(baseMap, patch)
+	} else {
+		for k, v := range patch {
+			baseMap[k] = v
+		}
 	}
 	normalizeLegacySecurityPatch(baseMap)
 
@@ -121,7 +125,7 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	// resurrected from the pre-loaded map, which is exactly why "Remove provider" never
 	// stuck. For such replace-semantics maps, clear the field before the merge so the
 	// patch's set wins verbatim (deletions honored); struct fields still merge-preserve.
-	if _, ok := patch["providers"]; ok {
+	if _, ok := patch["providers"]; ok && !opts.MergeMapSections {
 		merged.Providers = nil
 	}
 	if err := json.Unmarshal(patchedJSON, &merged); err != nil {
@@ -405,4 +409,18 @@ func unsafeFilesystemWarningsFromRaw(content []byte) []string {
 		return failOpenFilesystemWarnings()
 	}
 	return nil
+}
+
+// mergePatchMaps recursively overlays src onto dst so partial map-typed patches
+// (such as providers.<name>.<field>) preserve sibling map keys and sibling fields.
+func mergePatchMaps(dst, src map[string]any) {
+	for k, v := range src {
+		srcMap, srcIsMap := v.(map[string]any)
+		dstMap, dstIsMap := dst[k].(map[string]any)
+		if srcIsMap && dstIsMap {
+			mergePatchMaps(dstMap, srcMap)
+			continue
+		}
+		dst[k] = v
+	}
 }

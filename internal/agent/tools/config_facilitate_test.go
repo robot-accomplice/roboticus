@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -97,5 +98,68 @@ func TestConfigSetTool_OperatorConfirmedProtectedChangeAndTaintRefusal(t *testin
 	}
 	if cur := holder.Current(); cur == nil || cur.Agency.Outreach.MaxPerDay != 50 {
 		t.Fatalf("ConfigHolder not updated after set_config: %+v", cur)
+	}
+}
+
+func TestConfigSetTool_OperatorConfirmedMapSectionMergesSafely(t *testing.T) {
+	home := t.TempDir()
+	testutil.SetHome(t, home)
+	cfgPath := filepath.Join(t.TempDir(), "kopos.toml")
+	core.SetConfigFilePathOverride(cfgPath)
+	defer core.SetConfigFilePathOverride("")
+
+	cfg := core.DefaultConfig()
+	cfg.Providers = map[string]core.ProviderConfig{
+		"deepseek": {URL: "https://api.deepseek.com/v1", Format: "openai", Tier: "standard"},
+		"openai":   {URL: "https://api.openai.com/v1", Format: "openai", Tier: "premium"},
+	}
+	raw, err := core.MarshalTOML(&cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewConfigSetTool(testutil.TempStore(t))
+
+	// 1. Tainted operator call on providers.* is refused.
+	res, err := tool.Execute(context.Background(), `{"key":"providers.deepseek.tier","value":"fast"}`, &Context{
+		Authority:        core.AuthorityOperator,
+		UntrustedSource:  "read_inbox",
+		ConsentConfirmed: true,
+	})
+	if err != nil || !strings.Contains(res.Output, "Refused") {
+		t.Fatalf("tainted providers.* change must be refused, got res=%+v err=%v", res, err)
+	}
+
+	// 2. Incomplete dotted path (providers.deepseek) is refused even when operator-confirmed.
+	res, err = tool.Execute(context.Background(), `{"key":"providers.deepseek","value":"fast"}`, &Context{
+		Authority:        core.AuthorityOperator,
+		ConsentConfirmed: true,
+	})
+	if err != nil || !strings.Contains(res.Output, "Refused") {
+		t.Fatalf("incomplete providers path must be refused, got res=%+v err=%v", res, err)
+	}
+
+	// 3. Operator-confirmed providers.deepseek.tier merges without wiping sibling provider or sibling fields.
+	res, err = tool.Execute(context.Background(), `{"key":"providers.deepseek.tier","value":"fast"}`, &Context{
+		Authority:        core.AuthorityOperator,
+		ConsentConfirmed: true,
+	})
+	if err != nil || !strings.Contains(res.Output, "Set providers.deepseek.tier = fast") {
+		t.Fatalf("operator-confirmed provider update failed: res=%+v err=%v", res, err)
+	}
+	loaded, err := core.LoadConfigFromFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, ok := loaded.Providers["deepseek"]
+	if !ok || ds.Tier != "fast" || ds.URL != "https://api.deepseek.com/v1" || ds.Format != "openai" {
+		t.Fatalf("deepseek provider not merged cleanly: %+v", ds)
+	}
+	oa, ok := loaded.Providers["openai"]
+	if !ok || oa.URL != "https://api.openai.com/v1" || oa.Tier != "premium" {
+		t.Fatalf("sibling openai provider was clobbered: %+v", oa)
 	}
 }

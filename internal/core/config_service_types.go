@@ -31,6 +31,11 @@ type ConfigPatchOptions struct {
 	// so the operator's hand-tuned config is gone with nothing to restore from. Patch callers leave
 	// this false -- a .bak per `config set` would be pure churn.
 	BackupExisting bool
+
+	// MergeMapSections deep-merges map-typed sections (such as providers) instead of replacing
+	// the whole map. Dotted single-field callers (such as set_config) set this so updating
+	// providers.<name>.<field> preserves sibling providers and sibling fields on <name>.
+	MergeMapSections bool
 }
 
 // UnsafeConfigChangeError reports a valid but unsafe config mutation that
