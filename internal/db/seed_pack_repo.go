@@ -411,3 +411,41 @@ func (r *SeedPackRepository) WithdrawPack(ctx context.Context, packID string) (S
 	})
 	return res, err
 }
+
+// NamedProcedureSteps is one active procedural_memory row with explicit steps.
+type NamedProcedureSteps struct {
+	Name  string
+	Steps string
+}
+
+// FindNamedProcedureSteps returns active procedural_memory rows whose name or steps match
+// the supplied SQL LIKE predicate (with optional scope filter).
+func (r *SeedPackRepository) FindNamedProcedureSteps(ctx context.Context, matchSQL string, matchArgs []any, scopeSQL string, scopeArgs []any, limit int) ([]NamedProcedureSteps, error) {
+	if r.store == nil || matchSQL == "" || limit <= 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(matchArgs)+len(scopeArgs)+1)
+	args = append(args, matchArgs...)
+	args = append(args, scopeArgs...)
+	args = append(args, limit)
+	rows, err := r.store.QueryContext(ctx,
+		`SELECT name, steps FROM procedural_memory
+		  WHERE memory_state = 'active'
+		    AND TRIM(COALESCE(steps, '')) != ''
+		    AND (category IS NULL OR category != 'workflow')
+		    AND `+matchSQL+scopeSQL+`
+		  ORDER BY updated_at DESC LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []NamedProcedureSteps
+	for rows.Next() {
+		var p NamedProcedureSteps
+		if rows.Scan(&p.Name, &p.Steps) != nil {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

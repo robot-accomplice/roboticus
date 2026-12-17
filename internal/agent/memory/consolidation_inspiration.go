@@ -106,8 +106,8 @@ func formatReflectionInput(in db.ReflectionInputs, snippetRunes int) (string, ma
 	return b.String(), valid
 }
 
-func inspirationDedupHash(title, nextStep string) string {
-	norm := strings.ToLower(strings.Join(strings.Fields(title+"\n"+nextStep), " "))
+func inspirationDedupHash(title, _ string) string {
+	norm := strings.ToLower(strings.Join(strings.Fields(title), " "))
 	sum := sha256.Sum256([]byte(norm))
 	return hex.EncodeToString(sum[:])
 }

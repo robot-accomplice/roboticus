@@ -33,6 +33,7 @@ func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string,
 	}
 
 	mr.writeProceduralToolStats(ctx, &b, query, mode, weight, filtered, isHybridMode, isSearch)
+	mr.writeProceduralNamedSteps(ctx, &b, query, filtered)
 	mr.writeProceduralLearnedSkills(ctx, &b, query, filtered)
 	mr.writeProceduralOutcomePatterns(ctx, &b, query, filtered)
 
@@ -132,6 +133,27 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 		default:
 			annotateRetrievalPath(ctx, RetrievalTierProcedural, RetrievalPathEmpty)
 		}
+	}
+}
+
+// writeProceduralNamedSteps emits active procedural_memory rows that hold explicit steps
+// (such as seed pack procedures) matching a content word of the question. There is no browse
+// fallback: unrelated questions receive no procedure rows (F7).
+func (mr *Retriever) writeProceduralNamedSteps(ctx context.Context, b *strings.Builder, query string, filtered bool) {
+	if !filtered {
+		return
+	}
+	match, matchArgs := likeAnyTerm(db.ContentTerms(query), "name", "steps")
+	if match == "" {
+		return
+	}
+	scopeSQL, scopeArgs := scopeClause(ctx, "procedural_memory", "procedural_memory")
+	procs, err := db.NewSeedPackRepository(mr.store).FindNamedProcedureSteps(ctx, match, matchArgs, scopeSQL, scopeArgs, mr.config.Settings.ProceduralItemRows)
+	if err != nil {
+		return
+	}
+	for _, p := range procs {
+		fmt.Fprintf(b, "- [procedure] %s: %s\n", p.Name, strings.Join(strings.Fields(p.Steps), " "))
 	}
 }
 
