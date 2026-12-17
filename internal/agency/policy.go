@@ -67,6 +67,8 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 	switch {
 	case !p.cfg.Enabled || p.cfg.AgencyLevel == core.AgencyLevelDisabled:
 		return withDecision(decision, DispositionBlocked, "agency is disabled")
+	case p.cfg.Paused:
+		return withDecision(decision, DispositionBlocked, "agency is paused by operator")
 	case decision.Summary == "":
 		return withDecision(decision, DispositionBlocked, "candidate summary is required")
 	case decision.Scope == "" || !contains(p.cfg.AllowedScopes, decision.Scope):
@@ -107,6 +109,44 @@ func execAllowedUnlessExecutorless(decision Decision, reason string) Decision {
 			"action class has no targeted executor; surfaced for the operator instead of auto-executing")
 	}
 	return withDecision(decision, DispositionExecuteAllowed, reason)
+}
+
+// ClassifyWithBounds evaluates candidate under base policy and safety floors, then applies any
+// operator-defined bound matching candidate.ActionClass. Operator bounds can tighten or block
+// actions, while safety floors (sensitive/destructive/financial/executor-less) remain fixed.
+func (p Policy) ClassifyWithBounds(candidate CandidateAction, bounds []core.AgencyBound) Decision {
+	decision := p.Classify(candidate)
+	if decision.Disposition == DispositionBlocked || len(bounds) == 0 {
+		return decision
+	}
+	for _, b := range bounds {
+		if !boundMatches(b, candidate, decision) {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(b.Posture)) {
+		case BoundPostureNever:
+			return withDecision(decision, DispositionBlocked, "blocked by operator agency bound ("+b.ScenarioID+")")
+		case BoundPostureProposeOnly:
+			if decision.Disposition == DispositionExecuteAllowed || decision.Disposition == DispositionRequiresConfirmation {
+				return withDecision(decision, DispositionProposeOnly, "restricted to propose_only by operator agency bound ("+b.ScenarioID+")")
+			}
+		case BoundPostureConfirm:
+			if decision.Disposition == DispositionExecuteAllowed {
+				return withDecision(decision, DispositionRequiresConfirmation, "confirmation required by operator agency bound ("+b.ScenarioID+")")
+			}
+		}
+	}
+	return decision
+}
+
+// boundMatches reports whether an operator bound governs this candidate: by its
+// action class, or by the safety-floor flags for the safety-floor scenario.
+func boundMatches(b core.AgencyBound, candidate CandidateAction, decision Decision) bool {
+	class := strings.TrimSpace(b.ActionClass)
+	if strings.EqualFold(class, BoundClassSafetyFloor) {
+		return candidate.Financial || candidate.CredentialSensitive || candidate.Destructive
+	}
+	return strings.EqualFold(class, decision.ActionClass)
 }
 
 func withDecision(d Decision, disposition, reason string) Decision {

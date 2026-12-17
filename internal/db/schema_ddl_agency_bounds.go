@@ -1,0 +1,15 @@
+// Code organization: part of package db, split from schema_ddl.go (~500-line cap).
+package db
+
+// schemaDDLAgencyBounds is the baseline DDL for Dreaming Phase 3 user-defined agency bounds.
+// Mirrors migrations/215_agency_bounds.sql.
+const schemaDDLAgencyBounds = `
+CREATE TABLE IF NOT EXISTS agency_bounds (
+    scenario_id TEXT PRIMARY KEY,
+    action_class TEXT NOT NULL,
+    posture TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'questionnaire',
+    updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER))
+);
+CREATE INDEX IF NOT EXISTS idx_agency_bounds_action_class ON agency_bounds(action_class);
+`

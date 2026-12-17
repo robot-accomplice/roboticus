@@ -17,6 +17,9 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 	if !before.Enabled && after.Enabled {
 		warnings = append(warnings, "agency.enabled=true turns on proactive runtime agency and requires an authority-control surface")
 	}
+	if before.Paused && !after.Paused {
+		warnings = append(warnings, "agency.paused=false resumes unasked agency actions and requires an authority-control surface")
+	}
 	if levelRank(after.AgencyLevel, agencyLevelRanks()) > levelRank(before.AgencyLevel, agencyLevelRanks()) {
 		warnings = append(warnings, fmt.Sprintf("agency.agency_level increases from %s to %s and requires an authority-control surface", before.AgencyLevel, after.AgencyLevel))
 	}

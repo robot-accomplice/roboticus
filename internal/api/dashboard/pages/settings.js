@@ -1688,6 +1688,7 @@
         + '<div class="settings-section-title">Current Policy Summary</div>'
         + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:0.75rem">'
         + '<div><div class="settings-label">Runtime agency</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-agency-toggle="enabled"' + (enabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (enabled ? 'On' : 'Off') + '</span> ' + statusBadge + '</div></div>'
+        + '<div><div class="settings-label">Pause unasked actions</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-agency-toggle="paused"' + (agency.paused ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (agency.paused ? 'Paused' : 'Running') + '</span></div></div>'
         + '<div><div class="settings-label">Cadence</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.cadence_minutes || 0)) + ' minutes</div></div>'
         + '<div><div class="settings-label">Max concurrent autonomous tasks</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.max_concurrent_tasks || 0)) + '</div></div>'
         + '<div><div class="settings-label">Cloud token daily limit</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.cloud_token_daily_limit || 0)) + ' tokens</div></div>'

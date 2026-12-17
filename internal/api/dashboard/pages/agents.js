@@ -71,7 +71,10 @@
           render = Promise.resolve(renderTopicLoadingCard('config', 'agency authority'));
         } else {
           var agencyDraft = (self._getSettingsDraft && self._getSettingsDraft()) || {};
-          render = Promise.resolve(self._renderAgencyAuthorityPanel((agencyDraft && agencyDraft.agency) || {}));
+          render = Promise.resolve(
+            self._renderAgencyAuthorityPanel((agencyDraft && agencyDraft.agency) || {})
+            + self._renderAgencyDreamingPanels()
+          );
         }
       } else {
         render = tab === 'workspace' ? self.renderWorkspace() : (tab === 'list' ? self._renderListTab() : self._renderRosterTab());
@@ -80,6 +83,76 @@
         var bodyClass = tab === 'workspace' ? 'agents-workspace-tab' : 'agents-tab-body';
         return tabs + '<div class="' + bodyClass + '">' + body + '</div>';
       });
+    },
+    _renderAgencyDreamingPanels: function() {
+      var self = this;
+      if (!self._agencyBoundsSnap && !self._agencyBoundsLoading) {
+        self._agencyBoundsLoading = true;
+        App._wsControlRequest('agency.bounds.snapshot', {}, 15000).then(function(r) {
+          self._agencyBoundsSnap = r || { scenarios: [], bounds: [], proposals: [], stats: {} };
+          self._agencyBoundsLoading = false;
+          App.navigate('agents');
+        }).catch(function(err) {
+          self._agencyBoundsSnap = { error: (err && err.message) || String(err), scenarios: [], bounds: [], proposals: [], stats: {} };
+          self._agencyBoundsLoading = false;
+          App.navigate('agents');
+        });
+      }
+      if (!self._agencyBoundsSnap) {
+        return '<div class="card" style="margin-top:1rem;color:var(--muted)">Loading agency bounds and proactive proposals...</div>';
+      }
+      var snap = self._agencyBoundsSnap;
+      var errHtml = snap.error ? '<div class="card" style="margin-top:1rem;color:var(--error)">' + errorDetailsHtml(snap.error, 'Could not load agency bounds: ') + '</div>' : '';
+
+      var stats = snap.stats || {};
+      var decided = (stats.accepted || 0) + (stats.rejected || 0);
+      var rateLabel = decided > 0 ? Math.round((stats.acceptance_rate || 0) * 100) + '% accepted (' + (stats.accepted || 0) + '/' + decided + ')' : 'No decisions yet';
+      var proposals = snap.proposals || [];
+      var propList = proposals.length
+        ? proposals.map(function(p) {
+            var refs = (p.EvidenceRefs || p.evidence_refs || []).map(function(ref) {
+              return '<span class="badge muted" style="font-size:0.7rem">' + esc(ref) + '</span>';
+            }).join(' ');
+            var pid = p.ID || p.id || '';
+            return '<div class="card" style="margin-top:0.6rem;background:var(--surface-2)">'
+              + '<div style="font-weight:600;font-size:0.86rem">' + esc(p.Title || p.title || '') + '</div>'
+              + '<div style="font-size:0.8rem;color:var(--muted);margin-top:0.25rem">' + esc(p.Rationale || p.rationale || '') + '</div>'
+              + '<div style="font-size:0.8rem;margin-top:0.35rem"><strong>Proposed next step:</strong> ' + esc(p.NextStep || p.next_step || '') + '</div>'
+              + (refs ? '<div style="display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.45rem">' + refs + '</div>' : '')
+              + '<div style="display:flex;gap:0.5rem;margin-top:0.6rem">'
+              + '<button class="btn" data-agency-idea-decide="accepted" data-agency-idea-id="' + esc(pid) + '" style="font-size:0.76rem;padding:0.25rem 0.75rem">Accept</button>'
+              + '<button class="btn secondary" data-agency-idea-decide="rejected" data-agency-idea-id="' + esc(pid) + '" style="font-size:0.76rem;padding:0.25rem 0.75rem">Reject</button>'
+              + '</div></div>';
+          }).join('')
+        : '<div style="font-size:0.8rem;color:var(--muted);margin-top:0.4rem">No pending proactive proposals. Ideas from idle reflection appear here with their cited evidence.</div>';
+      var proposalsCard = '<div class="card" style="margin-top:1rem">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap">'
+        + '<div class="card-title" style="margin:0">Proactive proposals</div>'
+        + '<div style="display:flex;align-items:center;gap:0.5rem"><span class="badge muted">' + esc(rateLabel) + '</span><button class="btn secondary" data-agency-bounds-refresh="1" style="font-size:0.72rem;padding:0.2rem 0.6rem">Refresh</button></div>'
+        + '</div>'
+        + propList + '</div>';
+
+      var savedByScenario = {};
+      (snap.bounds || []).forEach(function(b) { savedByScenario[b.scenario_id] = b.posture; });
+      var scenarioRows = (snap.scenarios || []).map(function(sc) {
+        var current = savedByScenario[sc.id] || sc.default_posture || 'propose_only';
+        var opts = (sc.options || []).map(function(o) {
+          return '<option value="' + esc(o.posture) + '"' + (current === o.posture ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+        }).join('');
+        return '<div style="padding:0.65rem 0;border-bottom:1px solid var(--border-ghost)">'
+          + '<div style="font-weight:600;font-size:0.84rem">' + esc(sc.title) + (sc.safety_floor ? ' <span class="badge warn" style="font-size:0.65rem">safety floor</span>' : '') + '</div>'
+          + '<div style="font-size:0.78rem;color:var(--muted);margin:0.2rem 0 0.45rem">' + esc(sc.prompt) + '</div>'
+          + '<select data-agency-scenario="' + esc(sc.id) + '" style="width:100%;max-width:460px;padding:0.35rem 0.55rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);font-size:0.8rem">' + opts + '</select>'
+          + '</div>';
+      }).join('');
+      var wizardCard = '<div class="card" style="margin-top:1rem">'
+        + '<div class="card-title" style="margin-bottom:0.25rem">Agency scenario questionnaire</div>'
+        + '<div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.5rem">Choose how Kopos should respond in each situation. Saved answers become enforced policy bounds; safety floors always stay fixed.</div>'
+        + scenarioRows
+        + '<div style="margin-top:0.8rem"><button class="btn" data-agency-bounds-save="1">Save scenario bounds</button></div>'
+        + '</div>';
+
+      return errHtml + proposalsCard + wizardCard;
     },
     _renderAccessTab: function() {
       var self = this;

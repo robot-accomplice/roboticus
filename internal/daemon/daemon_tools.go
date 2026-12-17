@@ -53,7 +53,9 @@ func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.Embedd
 			providers = append(providers, vaultProvider)
 		}
 	}
-	return agency.NewService(cfg.Agency, db.NewAgencyRepository(store), providers...)
+	svc := agency.NewService(cfg.Agency, db.NewAgencyRepository(store), providers...)
+	svc.SetBounds(db.NewAgencyBoundsRepository(store))
+	return svc
 }
 
 // vaultScanCache memoizes the scanned Obsidian vault for the current vault path so that

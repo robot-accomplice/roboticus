@@ -519,21 +519,22 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
 | `enabled` | bool | `false` | n/a | Enables proactive-work discovery + autonomous exec. | `agency_config.go:77` |
-| `agency_level` | string | `"disabled"` | disabled \| conservative \| balanced \| proactive \| aggressive | Proactivity level. | `agency_config.go:79` |
-| `autonomy_level` | string | `"always_ask"` | always_ask \| ask_for_writes \| ask_for_sensitive_actions \| ask_only_on_policy_escalation \| never_ask_not_recommended | Autonomy/approval posture. | `agency_config.go:81` |
-| `cadence_minutes` | int | `360` | n/a | Agency loop cadence. | `agency_config.go:83` |
-| `max_concurrent_tasks` | int | `1` | n/a | Max concurrent agency tasks. | `agency_config.go:85` |
-| `cloud_token_daily_limit` | int | `0` | n/a | Daily cloud-token budget for agency. | `agency_config.go:87` |
-| `allowed_scopes` | []string | `["scheduler", "tasks", "memory"]` | n/a | Enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated) | `agency_config.go:89` |
-| `allowed_action_classes` | []string | `["observe", "summarize", "diagnose"]` | n/a | Emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated) | `agency_config.go:91` |
-| `quiet_hours_start` | string | `unset` | n/a | Quiet-hours start. (with end) | `agency_config.go:93` |
-| `decision_cooldown_minutes` | int | `30` | n/a | Suppresses re-deciding the same candidate within this window, bounding audit bloat. | `agency_config.go:107` |
-| `max_candidate_attempts` | int | `5` | n/a | Park a candidate after N failed investigations. | `agency_config.go:109` |
-| `attempt_window_hours` | int | `24` | n/a | Attempt-counting window. | `agency_config.go:111` |
-| `park_retry_after_hours` | int | `168` | n/a | Parking horizon before reconsidering. | `agency_config.go:113` |
-| `quiet_hours_end` | string | `unset` | n/a | Quiet-hours end. (with start) | `agency_config.go:115` |
-| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:117` |
-| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:124` |
+| `paused` | bool | `false` | n/a | Halts all unasked agency actions without erasing configured level or bounds. | `agency_config.go:79` |
+| `agency_level` | string | `"disabled"` | disabled \| conservative \| balanced \| proactive \| aggressive | Proactivity level. | `agency_config.go:81` |
+| `autonomy_level` | string | `"always_ask"` | always_ask \| ask_for_writes \| ask_for_sensitive_actions \| ask_only_on_policy_escalation \| never_ask_not_recommended | Autonomy/approval posture. | `agency_config.go:83` |
+| `cadence_minutes` | int | `360` | n/a | Agency loop cadence. | `agency_config.go:85` |
+| `max_concurrent_tasks` | int | `1` | n/a | Max concurrent agency tasks. | `agency_config.go:87` |
+| `cloud_token_daily_limit` | int | `0` | n/a | Daily cloud-token budget for agency. | `agency_config.go:89` |
+| `allowed_scopes` | []string | `["scheduler", "tasks", "memory"]` | n/a | Enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated) | `agency_config.go:91` |
+| `allowed_action_classes` | []string | `["observe", "summarize", "diagnose"]` | n/a | Emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated) | `agency_config.go:93` |
+| `quiet_hours_start` | string | `unset` | n/a | Quiet-hours start. (with end) | `agency_config.go:95` |
+| `decision_cooldown_minutes` | int | `30` | n/a | Suppresses re-deciding the same candidate within this window, bounding audit bloat. | `agency_config.go:109` |
+| `max_candidate_attempts` | int | `5` | n/a | Park a candidate after N failed investigations. | `agency_config.go:111` |
+| `attempt_window_hours` | int | `24` | n/a | Attempt-counting window. | `agency_config.go:113` |
+| `park_retry_after_hours` | int | `168` | n/a | Parking horizon before reconsidering. | `agency_config.go:115` |
+| `quiet_hours_end` | string | `unset` | n/a | Quiet-hours end. (with start) | `agency_config.go:117` |
+| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:119` |
+| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:126` |
 
 ## `[mcp]`: MCPConfig (`config_types.go:39`)
 

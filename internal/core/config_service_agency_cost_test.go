@@ -29,3 +29,18 @@ func TestAuthorityWarnings_EnablingCloudSpendIsCostEducational(t *testing.T) {
 		}
 	}
 }
+
+// Resuming from a pause restores unasked actions, so it is an authority widening
+// and needs the confirmation surface. Pausing is a tightening and does not.
+func TestAuthorityWarnings_UnpauseNeedsConfirmation(t *testing.T) {
+	paused := DefaultConfig().Agency
+	paused.Paused = true
+	running := paused
+	running.Paused = false
+	if w := authorityWarningsFromConfigChange(paused, running); len(w) != 1 {
+		t.Fatalf("unpause warnings = %v, want exactly one", w)
+	}
+	if w := authorityWarningsFromConfigChange(running, paused); len(w) != 0 {
+		t.Fatalf("pause warnings = %v, want none", w)
+	}
+}

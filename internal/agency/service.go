@@ -66,13 +66,29 @@ type ProviderEvaluation = core.AgencyProviderEvaluation
 
 type EvaluationRecord = core.AgencyEvaluationRecord
 
+// BoundsStore supplies the operator-defined agency bounds (Dreaming Phase 3 item 4).
+// The service reads them on every evaluation, so a saved questionnaire answer
+// applies at the next cycle without a restart.
+type BoundsStore interface {
+	ListBounds(ctx context.Context) ([]core.AgencyBound, error)
+}
+
 type Service struct {
 	cfg       core.AgencyConfig
 	providers []CandidateProvider
 	audit     AuditStore
+	bounds    BoundsStore
 	policy    Policy
 	now       func() time.Time
 }
+
+// SetBounds attaches the store of operator-defined bounds. Without it, only the
+// base policy and the safety floors apply.
+func (s *Service) SetBounds(bounds BoundsStore) { s.bounds = bounds }
+
+// OutcomePaused marks an evaluation that the operator pause switch stopped
+// before any provider ran.
+const OutcomePaused = "paused"
 
 func NewService(cfg core.AgencyConfig, audit AuditStore, providers ...CandidateProvider) *Service {
 	return &Service{
@@ -100,6 +116,21 @@ func (s *Service) EvaluateDetailed(ctx context.Context) (EvaluationSummary, erro
 		return EvaluationSummary{}, errors.New("agency service is nil")
 	}
 	var summary EvaluationSummary
+	if s.cfg.Paused {
+		summary.Record.Outcome = OutcomePaused
+		return summary, s.recordEvaluation(ctx, &summary)
+	}
+	var bounds []core.AgencyBound
+	if s.bounds != nil {
+		loaded, err := s.bounds.ListBounds(ctx)
+		if err != nil {
+			summary.Record.Error = err.Error()
+			summary.Record.Outcome = "bounds_error"
+			_ = s.recordEvaluation(ctx, &summary)
+			return summary, fmt.Errorf("agency bounds: %w", err)
+		}
+		bounds = loaded
+	}
 
 	// Phase 1: collect agency-level-passing candidates across all providers,
 	// preserving provider + intra-provider rank order. Per-provider discovery and
@@ -158,7 +189,7 @@ func (s *Service) EvaluateDetailed(ctx context.Context) (EvaluationSummary, erro
 		case gateError:
 			return summary, errors.New("agency decision history lookup failed")
 		}
-		decision := s.policy.Classify(rc.candidate)
+		decision := s.policy.ClassifyWithBounds(rc.candidate, bounds)
 		outcome := outcomeForDisposition(decision.Disposition)
 		auditID := ""
 		if s.audit != nil {
