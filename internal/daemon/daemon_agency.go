@@ -66,15 +66,39 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 	}()
 }
 
+func (d *Daemon) currentConfig() *core.Config {
+	if d == nil {
+		return nil
+	}
+	if d.cfgHolder != nil {
+		return d.cfgHolder.Current()
+	}
+	if cur := d.fallbackCfg.Current(); cur != nil {
+		return cur
+	}
+	return d.cfg
+}
+
 func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyConfig) (map[string]any, error) {
-	if d == nil || d.cfg == nil || d.store == nil {
+	cur := d.currentConfig()
+	if d == nil || cur == nil || d.store == nil {
 		return nil, errors.New("daemon agency runtime is unavailable")
 	}
 	d.agencyLoopMu.Lock()
 	defer d.agencyLoopMu.Unlock()
 
-	d.cfg.Agency = cfg
-	d.agencySvc = newAgencyService(d.cfg, d.store, d.embedClient, d.vaultScan)
+	cur = d.currentConfig()
+	if cur == nil {
+		return nil, errors.New("daemon agency runtime is unavailable")
+	}
+	next := *cur
+	next.Agency = cfg
+	if d.cfgHolder != nil {
+		d.cfgHolder.Store(&next)
+	} else {
+		d.fallbackCfg.Store(&next)
+	}
+	d.agencySvc = newAgencyService(&next, d.store, d.embedClient, d.vaultScan)
 	if d.agencyLoopCancel != nil {
 		d.agencyLoopCancel()
 		d.agencyLoopCancel = nil
@@ -112,21 +136,24 @@ func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyCo
 }
 
 func (d *Daemon) agencyEvaluationEnabled() bool {
-	return d != nil && d.cfg != nil && d.cfg.Agency.Enabled && d.agencySvc != nil
+	cfg := d.currentConfig()
+	return d != nil && cfg != nil && cfg.Agency.Enabled && d.agencySvc != nil
 }
 
 func (d *Daemon) agencyCadenceInterval() time.Duration {
-	if d == nil || d.cfg == nil || d.cfg.Agency.CadenceMinutes <= 0 {
+	cfg := d.currentConfig()
+	if d == nil || cfg == nil || cfg.Agency.CadenceMinutes <= 0 {
 		return time.Hour
 	}
-	return time.Duration(d.cfg.Agency.CadenceMinutes) * time.Minute
+	return time.Duration(cfg.Agency.CadenceMinutes) * time.Minute
 }
 
 func (d *Daemon) agencyExecutionLimit() int {
-	if d == nil || d.cfg == nil || d.cfg.Agency.MaxConcurrentTasks < 1 {
+	cfg := d.currentConfig()
+	if d == nil || cfg == nil || cfg.Agency.MaxConcurrentTasks < 1 {
 		return 1
 	}
-	return d.cfg.Agency.MaxConcurrentTasks
+	return cfg.Agency.MaxConcurrentTasks
 }
 
 func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
@@ -224,7 +251,7 @@ func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.Evalua
 		}
 		bounds = loaded
 	}
-	if d != nil && d.cfg != nil && !agencyDecisionStillAdmitsExecution(d.cfg.Agency, bounds, result.Decision) {
+	if cur := d.currentConfig(); cur != nil && !agencyDecisionStillAdmitsExecution(cur.Agency, bounds, result.Decision) {
 		log.Warn().
 			Str("candidate_id", result.Decision.CandidateID).
 			Str("scope", result.Decision.Scope).
@@ -252,11 +279,15 @@ func (d *Daemon) runAgencyDecision(ctx context.Context, result agency.Evaluation
 		return
 	}
 
+	var agencyCfg core.AgencyConfig
+	if cur := d.currentConfig(); cur != nil {
+		agencyCfg = cur.Agency
+	}
 	executor := agencyexec.PipelineExecutor{
 		Runner:          runner,
 		AgentID:         "agency",
 		AgentName:       d.agencyAgentName(),
-		AgencyConfig:    d.cfg.Agency,
+		AgencyConfig:    agencyCfg,
 		CloudModelRoute: d.agencyPrimaryRouteUsesCloud(),
 	}
 	_, err := executor.Execute(ctx, agencyCandidateFromDecision(result.Decision), result.Decision)
@@ -326,7 +357,8 @@ func (d *Daemon) surfaceStandingBlocks(results []agency.EvaluationResult) {
 }
 
 func (d *Daemon) publishAgencyOutcome(result agency.EvaluationResult, outcome, detail string) {
-	if d == nil || d.cfg == nil || d.eventBus == nil || d.cfg.Agency.NotificationPolicy == core.AgencyNotificationSilentAudit {
+	cfg := d.currentConfig()
+	if d == nil || cfg == nil || d.eventBus == nil || cfg.Agency.NotificationPolicy == core.AgencyNotificationSilentAudit {
 		return
 	}
 	payload := map[string]any{
@@ -338,7 +370,7 @@ func (d *Daemon) publishAgencyOutcome(result agency.EvaluationResult, outcome, d
 		"disposition":   result.Decision.Disposition,
 		"outcome":       outcome,
 		"detail":        detail,
-		"policy":        d.cfg.Agency.NotificationPolicy,
+		"policy":        cfg.Agency.NotificationPolicy,
 		"origin":        "runtime",
 		"operator_text": agencyOutcomeOperatorText(result.Decision, outcome, detail),
 	}
@@ -395,21 +427,23 @@ func (d *Daemon) agencyExecutionRunner() pipeline.Runner {
 }
 
 func (d *Daemon) agencyAgentName() string {
-	if d == nil || d.cfg == nil || strings.TrimSpace(d.cfg.Agent.Name) == "" {
+	cfg := d.currentConfig()
+	if cfg == nil || strings.TrimSpace(cfg.Agent.Name) == "" {
 		return "Kopos"
 	}
-	return strings.TrimSpace(d.cfg.Agent.Name)
+	return strings.TrimSpace(cfg.Agent.Name)
 }
 
 func (d *Daemon) agencyPrimaryRouteUsesCloud() bool {
-	if d == nil || d.cfg == nil {
+	cfg := d.currentConfig()
+	if cfg == nil {
 		return false
 	}
-	providerName, _, ok := strings.Cut(strings.TrimSpace(d.cfg.Models.Primary), "/")
+	providerName, _, ok := strings.Cut(strings.TrimSpace(cfg.Models.Primary), "/")
 	if !ok {
 		return false
 	}
-	provider, ok := d.cfg.Providers[providerName]
+	provider, ok := cfg.Providers[providerName]
 	return ok && !provider.IsLocal
 }
 

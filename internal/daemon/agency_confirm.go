@@ -25,7 +25,11 @@ const agencyConfirmRefusedOutcome = "confirm_refused_regate"
 func (b *daemonBuilder) agencyChatHooks() botcmd.AgencyChat {
 	return botcmd.AgencyChat{
 		IdeaDecider: func(ctx context.Context, id, decision, reason string) error {
-			return pipeline.DecideInspirationIdea(ctx, b.store, b.cfg.Agency, id, decision, reason)
+			agencyCfg := b.cfg.Agency
+			if cur := b.cfgHolder.Current(); cur != nil {
+				agencyCfg = cur.Agency
+			}
+			return pipeline.DecideInspirationIdea(ctx, b.store, agencyCfg, id, decision, reason)
 		},
 		DecisionAnswerer: b.answerAgencyDecisionHook,
 		GrantAnswerer: func(ctx context.Context, id string, grant bool, reason string) (string, error) {
@@ -46,7 +50,8 @@ func (b *daemonBuilder) answerAgencyDecisionHook(ctx context.Context, id string,
 // config and bounds; the re-check still refuses a block, a propose_only answer and a class with
 // no executor. It returns a sentence for the operator.
 func (d *Daemon) answerAgencyDecision(ctx context.Context, idOrPrefix string, confirm bool, reason string) (string, error) {
-	if d == nil || d.store == nil || d.cfg == nil {
+	cur := d.currentConfig()
+	if d == nil || d.store == nil || cur == nil {
 		return "", errors.New("agency runtime is unavailable")
 	}
 	repo := db.NewAgencyRepository(d.store)
@@ -75,7 +80,7 @@ func (d *Daemon) answerAgencyDecision(ctx context.Context, idOrPrefix string, co
 		d.updateAgencyDecisionOutcome(ctx, id, agencyConfirmRefusedOutcome)
 		return "", fmt.Errorf("confirmed, but not run: agency bounds could not be read: %w", err)
 	}
-	ok, why := agency.ConfirmedDecisionMayRun(agency.NewPolicy(d.cfg.Agency), agencyCandidateFromDecision(result.Decision), bounds)
+	ok, why := agency.ConfirmedDecisionMayRun(agency.NewPolicy(cur.Agency), agencyCandidateFromDecision(result.Decision), bounds)
 	if !ok {
 		d.updateAgencyDecisionOutcome(ctx, id, agencyConfirmRefusedOutcome)
 		d.publishAgencyOutcome(result, agencyConfirmRefusedOutcome, why)
@@ -113,10 +118,11 @@ func decisionFromRecord(rec db.AgencyDecisionRecord) agency.Decision {
 // the agency.earned_autonomy thresholds. The agent only asks: nothing widens until the principal
 // grants it. Each request is recorded, and sent through the outreach bounds when outreach is on.
 func (d *Daemon) requestAgencyGrants(ctx context.Context, now time.Time) {
-	if d == nil || d.cfg == nil || d.store == nil {
+	cur := d.currentConfig()
+	if d == nil || cur == nil || d.store == nil {
 		return
 	}
-	cfg := d.cfg.Agency
+	cfg := cur.Agency
 	if !cfg.Enabled || cfg.Paused || !cfg.EarnedAutonomy.Enabled {
 		return
 	}
@@ -165,8 +171,12 @@ func (d *Daemon) sendGrantRequest(ctx context.Context, cfg core.AgencyConfig, id
 	if !cfg.Outreach.Enabled || d.router == nil {
 		return // the request waits on the dashboard
 	}
+	var operatorIDs []string
+	if cur := d.currentConfig(); cur != nil {
+		operatorIDs = cur.Security.OperatorSenderIDs
+	}
 	o := outreachSender{
-		router: d.router, operatorIDs: d.cfg.Security.OperatorSenderIDs,
+		router: d.router, operatorIDs: operatorIDs,
 		outreach: db.NewAgencyOutreachRepository(d.store), ideas: db.NewAgencyBoundsRepository(d.store),
 	}
 	if err := o.sendText(ctx, cfg, "grant:"+id, agency.GrantRequestMessage(id, a), now); err != nil {

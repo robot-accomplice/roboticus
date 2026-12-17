@@ -55,8 +55,9 @@ type whatsAppWebhookProcessor interface {
 // and lets the AppState closures capture the builder so they can reach the
 // daemonRef and appState that are only finalized at the end of boot.
 type daemonBuilder struct {
-	cfg  *core.Config
-	opts BootOptions
+	cfg       *core.Config
+	cfgHolder *core.ConfigHolder
+	opts      BootOptions
 
 	startupStart time.Time
 	ready        bool
@@ -120,7 +121,12 @@ type daemonBuilder struct {
 // phase logging for each major subsystem. The work is decomposed onto
 // daemonBuilder phase methods; New() is the ordered orchestrator.
 func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
-	b := &daemonBuilder{cfg: cfg, opts: opts, startupStart: time.Now()}
+	b := &daemonBuilder{
+		cfg:          cfg,
+		cfgHolder:    core.NewConfigHolder(cfg),
+		opts:         opts,
+		startupStart: time.Now(),
+	}
 
 	// Install the SIGUSR1 goroutine-dump handler BEFORE any boot phase, so even a
 	// startup hang (the boot phases below can wedge before the service signal handling
@@ -344,6 +350,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 	b.ready = true
 	b.daemonRef = &Daemon{
 		cfg:                b.cfg,
+		cfgHolder:          b.cfgHolder,
 		configPath:         b.opts.ConfigPath,
 		store:              b.store,
 		ks:                 b.ks,

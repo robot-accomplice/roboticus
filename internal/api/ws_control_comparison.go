@@ -69,7 +69,7 @@ func handleComparisonRunExerciseControl(deps WSHandlerDeps, cmd ControlCommand) 
 		}()
 		// On failure, keep a failed entry (with reason) so the UI surfaces it rather
 		// than the spinner silently clearing (no-silent-failures); on success, clear.
-		if _, err := routes.RunModelExercise(context.Background(), deps.Pipeline, pipeline.PresetBenchmarkControlSurface(), deps.Store, deps.Config, deps.AgentName, model, deps.Bus, onProgress); err != nil {
+		if _, err := routes.RunModelExercise(context.Background(), deps.Pipeline, pipeline.PresetBenchmarkControlSurface(), deps.Store, deps.CurrentConfig(), deps.AgentName, model, deps.Bus, onProgress); err != nil {
 			exerciseRuns.fail(model, err.Error())
 			log.Warn().Err(err).Str("model", model).Msg("run-exercise: background exercise failed")
 		} else {

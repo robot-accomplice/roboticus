@@ -12,8 +12,8 @@ import (
 )
 
 func agencyConfigFromDeps(deps WSHandlerDeps) core.AgencyConfig {
-	if deps.Config != nil {
-		return deps.Config.Agency
+	if cfg := deps.CurrentConfig(); cfg != nil {
+		return cfg.Agency
 	}
 	return core.DefaultConfig().Agency
 }

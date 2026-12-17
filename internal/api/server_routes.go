@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/api/routes"
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -174,9 +175,13 @@ func registerStatsModelRoutes(r chi.Router, state *AppState, agentName string, a
 // registerChannelConfigRoutes registers channel and config routes.
 func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	// Channels.
-	r.Get("/api/channels/status", routes.GetChannelsStatus(state.Config, state.Keystore))
+	r.Get("/api/channels/status", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.GetChannelsStatus(cfg, state.Keystore)
+	}))
 	r.Get("/api/channels/dead-letter", routes.GetDeadLetters(state.Store))
-	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config, state.ChannelTester))
+	r.Post("/api/channels/{name}/test", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.TestChannel(cfg, state.ChannelTester)
+	}))
 	r.Post("/api/channels/dead-letter/{id}/replay", routes.ReplayDeadLetter(state.Store))
 
 	// Outbound write queue. It is a separate queue from delivery: delivery sends messages to a
@@ -188,11 +193,15 @@ func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/outbound/prune", routes.PruneOutboundSucceeded(state.Store, state.EventBus))
 
 	// Config.
-	r.Get("/api/config", routes.GetConfig(state.Config, state.Keystore))
-	r.Put("/api/config", routes.UpdateConfig(state.Config, state.Store, state.ConfigPath))
+	r.Get("/api/config", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.GetConfig(cfg, state.Keystore)
+	}))
+	r.Put("/api/config", routes.UpdateConfig(state.CurrentConfig(), state.Store, state.ConfigPath))
 	r.Get("/api/config/capabilities", routes.GetCapabilities())
 	r.Get("/api/config/status", routes.GetConfigStatus())
-	r.Get("/api/config/schema", routes.GetConfigSchema(state.Config))
+	r.Get("/api/config/schema", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.GetConfigSchema(cfg)
+	}))
 	r.Get("/api/config/raw", routes.GetConfigRaw(state.ConfigPath))
 	r.Put("/api/config/raw", routes.UpdateConfigRaw(state.ConfigPath))
 }
@@ -405,6 +414,10 @@ func registerDashboardRoutes(r chi.Router, cfg ServerConfig, wsTickets *TicketSt
 // registerWebSocketRoute registers /ws outside APIKeyAuth. HandleWebSocket makes the access
 // decision itself, because a browser presents a ticket, not the key.
 func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig, state *AppState, mcpToolSurface *mcpToolSurface, wsTickets *TicketStore) {
+	wsAgentName := ""
+	if curCfg := state.CurrentConfig(); curCfg != nil {
+		wsAgentName = curCfg.Agent.Name
+	}
 	r.Get("/ws", HandleWebSocket(WSHandlerDeps{
 		BackgroundCtx:            ctx,
 		Bus:                      state.EventBus,
@@ -412,11 +425,12 @@ func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig,
 		Tickets:                  wsTickets,
 		Store:                    state.Store,
 		Config:                   state.Config,
+		ConfigHolder:             state.ConfigHolder,
 		ConfigPath:               state.ConfigPath,
 		Keystore:                 state.Keystore,
 		LLM:                      state.LLM,
 		Pipeline:                 state.Pipeline,
-		AgentName:                state.Config.Agent.Name,
+		AgentName:                wsAgentName,
 		Plugins:                  state.Plugins,
 		Tools:                    state.Tools,
 		Embeddings:               state.Embeddings,

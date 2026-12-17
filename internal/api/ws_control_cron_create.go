@@ -33,8 +33,8 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		ActiveHours:       stringFromPatch(cmd.Patch, "active_hours"),
 		CreatorAuthority:  controlSurfaceAuthority(),
 	}
-	if deps.Config != nil {
-		input.ConfiguredAgentID = deps.Config.Agent.ID
+	if curCfg := deps.CurrentConfig(); curCfg != nil {
+		input.ConfiguredAgentID = curCfg.Agent.ID
 	}
 	if value, ok := int64FromPatch(cmd.Patch, "schedule_every_ms"); ok {
 		input.ScheduleEveryMs = &value
@@ -45,7 +45,7 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 	if silent := optionalBoolFromPatch(cmd.Patch, "silent"); silent != nil {
 		input.Silent = *silent
 	}
-	if err := routes.CheckCronFeatureDeclared(ctx, cronFeatureGate(deps.Store, deps.Config), input.RequiresFeature); err != nil {
+	if err := routes.CheckCronFeatureDeclared(ctx, cronFeatureGate(deps.Store, deps.CurrentConfig()), input.RequiresFeature); err != nil {
 		return cronControlError("cron.create.error", err, requestID)
 	}
 	id, err := cronstate.CreateJobRecord(ctx, deps.Store, input)

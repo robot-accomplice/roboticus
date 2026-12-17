@@ -24,8 +24,8 @@ func handleAppInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		return controlErrorWithRequest("app.install.error", "invalid_request", "app name is required", nil, requestID)
 	}
 	source := ""
-	if deps.Config != nil {
-		source = deps.Config.Apps.Source
+	if cfg := deps.CurrentConfig(); cfg != nil {
+		source = cfg.Apps.Source
 	}
 	res, err := appstate.InstallByName(ctx, appstate.InstallByNameOptions{
 		Name:         name,
@@ -80,7 +80,7 @@ func handlePluginInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 		err    error
 	)
 	if strings.TrimSpace(sourcePath) != "" || strings.TrimSpace(sourceURL) != "" || strings.TrimSpace(content) != "" {
-		result, err = pluginstate.InstallPlugin(ctx, deps.Config, deps.Plugins, deps.Tools, deps.Embeddings, pluginstate.InstallRequest{
+		result, err = pluginstate.InstallPlugin(ctx, deps.CurrentConfig(), deps.Plugins, deps.Tools, deps.Embeddings, pluginstate.InstallRequest{
 			Name:         name,
 			Content:      content,
 			SourcePath:   sourcePath,
@@ -88,7 +88,7 @@ func handlePluginInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 			SourceSubdir: sourceSubdir,
 		})
 	} else {
-		result, err = pluginstate.InstallCatalogPlugin(ctx, deps.Config, deps.Plugins, deps.Tools, deps.Embeddings, name)
+		result, err = pluginstate.InstallCatalogPlugin(ctx, deps.CurrentConfig(), deps.Plugins, deps.Tools, deps.Embeddings, name)
 	}
 	if err != nil {
 		return controlErrorWithRequest("plugin.install.error", "install_failed", err.Error(), nil, requestID)
@@ -143,9 +143,9 @@ func handleAgencyConfigControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		"status":           "not_applied",
 		"restart_required": true,
 	}
-	if deps.Config != nil {
+	if deps.ConfigHolder != nil || deps.Config != nil {
 		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
-			*deps.Config = loaded
+			deps.StoreConfig(&loaded)
 			if deps.ApplyAgencyRuntimeConfig != nil {
 				runtimeStatus, err = deps.ApplyAgencyRuntimeConfig(ctx, loaded.Agency)
 				if err != nil {
@@ -193,9 +193,9 @@ func handleConfigPatchControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 		}
 		return controlErrorWithRequest("config.patch.error", "apply_failed", err.Error(), nil, requestID)
 	}
-	if deps.Config != nil {
+	if deps.ConfigHolder != nil {
 		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
-			*deps.Config = loaded
+			deps.StoreConfig(&loaded)
 		}
 	}
 	if deps.Bus != nil {
@@ -235,9 +235,9 @@ func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) Server
 		}
 		return controlErrorWithRequest("config.raw.error", "apply_failed", err.Error(), nil, requestID)
 	}
-	if deps.Config != nil {
+	if deps.ConfigHolder != nil {
 		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
-			*deps.Config = loaded
+			deps.StoreConfig(&loaded)
 		}
 	}
 	if deps.Bus != nil {
@@ -312,13 +312,14 @@ func handleWalletKeyImportControl(deps WSHandlerDeps, cmd ControlCommand) Server
 	if key == "" {
 		return controlErrorWithRequest("wallet.key.error", "invalid_request", "private key is required", nil, requestID)
 	}
-	if deps.Config == nil || strings.TrimSpace(deps.Config.Wallet.Path) == "" {
+	cfg := deps.CurrentConfig()
+	if cfg == nil || strings.TrimSpace(cfg.Wallet.Path) == "" {
 		return controlErrorWithRequest("wallet.key.error", "no_wallet_path", "no wallet.path configured", nil, requestID)
 	}
 	w, err := corewallet.ImportSelfCustodyKey(deps.Keystore, corewallet.WalletConfig{
-		Path:    deps.Config.Wallet.Path,
-		ChainID: int64(deps.Config.Wallet.ChainID),
-		RPCURL:  deps.Config.Wallet.RPCURL,
+		Path:    cfg.Wallet.Path,
+		ChainID: int64(cfg.Wallet.ChainID),
+		RPCURL:  cfg.Wallet.RPCURL,
 	}, key)
 	if err != nil {
 		return controlErrorWithRequest("wallet.key.error", "import_failed", err.Error(), nil, requestID)

@@ -86,7 +86,7 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 	if agentName == "" {
 		agentName = "Kopos"
 	}
-	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, cronFeatureGate(deps.Store, deps.Config), id, agentName, "dashboard-control")
+	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, cronFeatureGate(deps.Store, deps.CurrentConfig()), id, agentName, "dashboard-control")
 	if err != nil {
 		return cronControlError("cron.run.error", err, requestID)
 	}
@@ -157,8 +157,8 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		agentName = "Kopos"
 	}
 	cfg := core.DefaultConfig()
-	if deps.Config != nil {
-		cfg = *deps.Config
+	if curCfg := deps.CurrentConfig(); curCfg != nil {
+		cfg = *curCfg
 	}
 	prepared, err := mediaingress.Prepare(ctx, cfg, content, media)
 	if err != nil {
@@ -406,7 +406,7 @@ func handleServiceTaskTransitionControl(ctx context.Context, deps WSHandlerDeps,
 	requestID, _ := cmd.Patch["request_id"].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	status := stringFromPatch(cmd.Patch, "status")
-	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, walletstate.PaymentVerifierFor(deps.Config, status), id, status, serviceTransitionFromPatch(cmd.Patch))
+	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, walletstate.PaymentVerifierFor(deps.CurrentConfig(), status), id, status, serviceTransitionFromPatch(cmd.Patch))
 	if errors.Is(err, db.ErrNoRowsAffected) {
 		return controlErrorWithRequest("service_task.transition.error", "not_found", "service task not found", nil, requestID)
 	}
@@ -430,7 +430,7 @@ func handleRosterModelControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	agent, _ := cmd.Patch["agent"].(string)
 	model, _ := cmd.Patch["model"].(string)
 	fallbacks := stringSliceFromAny(cmd.Patch["fallbacks"])
-	result, err := agentstate.PatchRosterModel(ctx, deps.Store, deps.Config, agentstate.ModelPatchRequest{
+	result, err := agentstate.PatchRosterModel(ctx, deps.Store, deps.CurrentConfig(), agentstate.ModelPatchRequest{
 		Agent:      agent,
 		Model:      model,
 		Fallbacks:  fallbacks,

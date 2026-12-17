@@ -160,6 +160,9 @@ func newAnalysisLimiter() func(http.Handler) http.Handler {
 // NewServer creates the HTTP server with all routes and middleware.
 // The context controls the lifetime of background goroutines (rate limit cleanup, ticket cleanup).
 func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Server {
+	if state != nil && state.ConfigHolder == nil && state.Config != nil {
+		state.ConfigHolder = core.NewConfigHolder(state.Config)
+	}
 	r := chi.NewRouter()
 	mcpToolSurface := newMCPToolSurface(state.Tools, state.Embeddings)
 
@@ -183,8 +186,8 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Use(APIKeyAuth(cfg.APIKey))
 
 		agentName := "Kopos"
-		if state.Config != nil && state.Config.Agent.Name != "" {
-			agentName = state.Config.Agent.Name
+		if curCfg := state.CurrentConfig(); curCfg != nil && curCfg.Agent.Name != "" {
+			agentName = curCfg.Agent.Name
 		}
 
 		registerAgentSessionTurnRoutes(r, state, agentName, analysisLimit)

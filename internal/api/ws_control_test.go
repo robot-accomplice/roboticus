@@ -62,6 +62,7 @@ func TestWebSocketControl_AgencyConfigPatchRequiresAuthorityConfirmation(t *test
 func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T) {
 	writeDefaultConfigForWSControlTest(t)
 	cfg := core.DefaultConfig()
+	holder := core.NewConfigHolder(&cfg)
 	applied := false
 	patch := map[string]any{
 		"agency": map[string]any{
@@ -87,7 +88,8 @@ func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T
 	}
 
 	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{
-		Config: &cfg,
+		Config:       &cfg,
+		ConfigHolder: holder,
 		ApplyAgencyRuntimeConfig: func(ctx context.Context, agencyCfg core.AgencyConfig) (map[string]any, error) {
 			applied = true
 			if !agencyCfg.Enabled || agencyCfg.AgencyLevel != core.AgencyLevelBalanced {
@@ -106,8 +108,12 @@ func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T
 	if !applied {
 		t.Fatal("agency config patch persisted config but did not invoke live runtime apply")
 	}
-	if !cfg.Agency.Enabled || cfg.Agency.AgencyLevel != core.AgencyLevelBalanced {
-		t.Fatalf("in-memory config not refreshed: %#v", cfg.Agency)
+	cur := holder.Current()
+	if cur == nil || !cur.Agency.Enabled || cur.Agency.AgencyLevel != core.AgencyLevelBalanced {
+		t.Fatalf("in-memory config snapshot not refreshed: %#v", cur)
+	}
+	if cfg.Agency.Enabled {
+		t.Fatal("boot-time config struct was mutated in place instead of publishing a new snapshot")
 	}
 	data := msg.Data.(map[string]any)
 	runtimeStatus, ok := data["runtime"].(map[string]any)
@@ -276,12 +282,17 @@ func TestWebSocketControl_ConfigPatchUsesCentralConfigService(t *testing.T) {
 		t.Fatalf("marshal control command: %v", err)
 	}
 
-	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg}, payload)
+	holder := core.NewConfigHolder(&cfg)
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, ConfigHolder: holder}, payload)
 	if msg.Type != "config.patch.updated" {
 		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
 	}
-	if cfg.Models.Primary != "deepseek/deepseek-chat" {
-		t.Fatalf("primary model = %q", cfg.Models.Primary)
+	cur := holder.Current()
+	if cur == nil || cur.Models.Primary != "deepseek/deepseek-chat" {
+		t.Fatalf("primary model = %q", cur.Models.Primary)
+	}
+	if cfg.Models.Primary == "deepseek/deepseek-chat" {
+		t.Fatal("boot-time config struct was mutated in place instead of publishing a new snapshot")
 	}
 	data := msg.Data.(map[string]any)
 	if data["request_id"] != "r-config-patch" {

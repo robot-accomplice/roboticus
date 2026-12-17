@@ -27,13 +27,13 @@ func handleDBMaintenanceControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	// daemon-routed `mechanic --repair` performs ALL repair work here and never
 	// writes to the live database from a second process.
 	var policy db.RetentionPolicy
-	if deps.Config != nil {
-		policy.Memory = &deps.Config.Memory.Retention
-		policy.QuarantineDays = deps.Config.Mechanic.QuarantineRetentionDays
-		policy.SessionDays = deps.Config.Sessions.RetentionDays
-		policy.FinancialDays = deps.Config.Retention.FinancialDays
-		policy.AuditDays = deps.Config.Retention.AuditDays
-		policy.SecurityDays = deps.Config.Retention.SecurityDays
+	if cfg := deps.CurrentConfig(); cfg != nil {
+		policy.Memory = &cfg.Memory.Retention
+		policy.QuarantineDays = cfg.Mechanic.QuarantineRetentionDays
+		policy.SessionDays = cfg.Sessions.RetentionDays
+		policy.FinancialDays = cfg.Retention.FinancialDays
+		policy.AuditDays = cfg.Retention.AuditDays
+		policy.SecurityDays = cfg.Retention.SecurityDays
 	}
 	hygiene, herr := deps.Store.RunHygiene(ctx, policy, time.Now())
 	if herr != nil {
