@@ -405,3 +405,12 @@ func balanceProbeFor(svc *llm.Service) func(context.Context, string) *bool {
 	}
 	return svc.ProviderBalanceExhausted
 }
+
+// SetAgencyChat wires the operator's agency chat commands (/accept, /reject). It is set after
+// New so PipelineDeps stays narrow (capability boundary Rule 5.2). Without it the commands say
+// they cannot be answered from chat.
+func (p *Pipeline) SetAgencyChat(c botcmd.AgencyChat) {
+	if p.botCmds != nil {
+		p.botCmds.SetAgencyChat(c)
+	}
+}

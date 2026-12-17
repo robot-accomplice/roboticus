@@ -2,7 +2,10 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"strings"
 	"time"
 
 	"kopos/internal/core"
@@ -16,11 +19,22 @@ type ReflectionSnippet struct {
 	Content string
 }
 
+// DecidedIdea is one idea the principal accepted or rejected, with the reason given.
+// The reflection pass reads these so a rejected pattern is not proposed again.
+type DecidedIdea struct {
+	Title    string
+	NextStep string
+	Status   string // "accepted" or "rejected"
+	Reason   string
+}
+
 // ReflectionInputs holds the bounded recent context fed into one idle reflection pass.
+// Past is context, not evidence: an idea cannot cite it, and it does not count in Total.
 type ReflectionInputs struct {
 	Episodes []ReflectionSnippet
 	Facts    []ReflectionSnippet
 	Loops    []ReflectionSnippet
+	Past     []DecidedIdea
 }
 
 // Total returns how many input snippets are present across all three sources.
@@ -185,6 +199,103 @@ func (r *InspirationRepository) PendingInspirationIdeas(ctx context.Context, lim
 		}
 		_ = json.Unmarshal([]byte(evJSON), &row.EvidenceRefs)
 		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// ErrIdeaNotFound is returned when no idea id starts with the given prefix, and
+// ErrIdeaAmbiguous when more than one does.
+var (
+	ErrIdeaNotFound  = errors.New("no idea has this id")
+	ErrIdeaAmbiguous = errors.New("more than one idea starts with this id; give more characters")
+)
+
+// ResolveIdeaID returns the idea whose id is prefix, or else the one idea whose id starts with
+// the hex prefix.
+func (r *InspirationRepository) ResolveIdeaID(ctx context.Context, prefix string) (string, error) {
+	prefix = strings.TrimSpace(prefix)
+	var exact string
+	switch err := r.store.QueryRowContext(ctx, `SELECT id FROM inspiration_ideas WHERE id = ?`, prefix).Scan(&exact); {
+	case err == nil:
+		return exact, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return "", err
+	}
+	prefix = strings.ToLower(prefix)
+	if prefix == "" || strings.Trim(prefix, "0123456789abcdef") != "" {
+		return "", ErrIdeaNotFound
+	}
+	rows, err := r.store.QueryContext(ctx,
+		`SELECT id FROM inspiration_ideas WHERE substr(id, 1, ?) = ? LIMIT 2`, len(prefix), prefix)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return "", err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	switch len(ids) {
+	case 0:
+		return "", ErrIdeaNotFound
+	case 1:
+		return ids[0], nil
+	default:
+		return "", ErrIdeaAmbiguous
+	}
+}
+
+// ErrIdeaNotPending is returned when an idea was already decided or does not exist.
+var ErrIdeaNotPending = errors.New("inspiration idea is not pending")
+
+// DecideIdea records the principal's decision and reason on a pending idea. The update
+// matches only a pending row, so two concurrent decisions cannot both succeed.
+func (r *InspirationRepository) DecideIdea(ctx context.Context, id, status, reason string) error {
+	res, err := r.store.ExecContext(ctx,
+		`UPDATE inspiration_ideas SET status = ?, decision_reason = ?, updated_at = ? WHERE id = ? AND status = 'pending'`,
+		status, reason, time.Now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrIdeaNotPending
+	}
+	return nil
+}
+
+// RecentDecidedIdeas returns up to limit ideas the principal accepted or rejected, newest
+// decision first.
+func (r *InspirationRepository) RecentDecidedIdeas(ctx context.Context, limit int) ([]DecidedIdea, error) {
+	if r.store == nil || limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.store.QueryContext(ctx, `
+		SELECT title, next_step, status, decision_reason
+		  FROM inspiration_ideas
+		 WHERE status IN ('accepted', 'rejected')
+		 ORDER BY updated_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []DecidedIdea
+	for rows.Next() {
+		var d DecidedIdea
+		if err := rows.Scan(&d.Title, &d.NextStep, &d.Status, &d.Reason); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
 	}
 	return out, rows.Err()
 }

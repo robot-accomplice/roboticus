@@ -14,11 +14,13 @@ type stubInspirationExtractor struct {
 	reply  string
 	calls  int
 	system string
+	user   string
 }
 
 func (s *stubInspirationExtractor) ExtractFacts(_ context.Context, req FactRequest) (FactCall, error) {
 	s.calls++
 	s.system = req.System
+	s.user = req.User
 	return FactCall{Model: "test-model", Response: s.reply}, nil
 }
 

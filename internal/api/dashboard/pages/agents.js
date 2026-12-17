@@ -119,6 +119,7 @@
               + '<div style="font-size:0.8rem;color:var(--muted);margin-top:0.25rem">' + esc(p.Rationale || p.rationale || '') + '</div>'
               + '<div style="font-size:0.8rem;margin-top:0.35rem"><strong>Proposed next step:</strong> ' + esc(p.NextStep || p.next_step || '') + '</div>'
               + (refs ? '<div style="display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.45rem">' + refs + '</div>' : '')
+              + '<input type="text" data-agency-idea-reason="' + esc(pid) + '" placeholder="Reason (optional): the next ideas take it into account" style="width:100%;max-width:460px;margin-top:0.6rem;padding:0.3rem 0.5rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);font-size:0.78rem">'
               + '<div style="display:flex;gap:0.5rem;margin-top:0.6rem">'
               + '<button class="btn" data-agency-idea-decide="accepted" data-agency-idea-id="' + esc(pid) + '" style="font-size:0.76rem;padding:0.25rem 0.75rem">Accept</button>'
               + '<button class="btn secondary" data-agency-idea-decide="rejected" data-agency-idea-id="' + esc(pid) + '" style="font-size:0.76rem;padding:0.25rem 0.75rem">Reject</button>'
