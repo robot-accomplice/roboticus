@@ -22,6 +22,7 @@ import (
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turnsettings"
 )
@@ -344,6 +345,8 @@ func (b *daemonBuilder) phasePipeline() error {
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
 		DelegationDisabled: !b.cfg.Agent.DelegationEnabled,
+	})
+	b.pipe.SetAgencyChat(botcmd.AgencyChat{
 		IdeaDecider: func(ctx context.Context, id, decision, reason string) error {
 			return pipeline.DecideInspirationIdea(ctx, b.store, b.cfg.Agency, id, decision, reason)
 		},

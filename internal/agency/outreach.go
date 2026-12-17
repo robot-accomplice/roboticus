@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // OutreachState is what the store knows about past unasked messages.
@@ -66,8 +67,5 @@ func OutreachMessage(idea core.AgencyInspirationRow) string {
 
 // ShortIdeaID is the leading part of an idea id that messages show.
 func ShortIdeaID(id string) string {
-	if len(id) <= OutreachIDLength {
-		return id
-	}
-	return id[:OutreachIDLength]
+	return textutil.TruncateBytes(id, OutreachIDLength)
 }

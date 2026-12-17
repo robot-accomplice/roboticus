@@ -271,10 +271,6 @@ type PipelineDeps struct {
 	// caller leaves it unset, so ad-hoc callers and tests keep today's behavior.
 	SecurityClaimCfg core.ClaimSecurityConfig
 
-	// IdeaDecider records the operator's /accept and /reject on proposed ideas. nil = the
-	// commands tell the operator that proposals cannot be answered from chat.
-	IdeaDecider botcmd.IdeaDecider
-
 	// MemoryRetrieval carries the memory retrieval settings (core.MemoryConfig.RetrievalSettings). The
 	// zero value means the defaults, so ad-hoc callers and tests get the standard turn budget.
 	MemoryRetrieval core.MemoryRetrievalSettings
@@ -329,9 +325,6 @@ func New(deps PipelineDeps) *Pipeline {
 	botCmds.SetEmbeddings(deps.Embeddings)
 	if inv, ok := deps.Pruner.(ToolInventory); ok {
 		botCmds.SetToolNames(inv.ToolNames)
-	}
-	if deps.IdeaDecider != nil {
-		botCmds.SetIdeaDecider(deps.IdeaDecider)
 	}
 	return &Pipeline{
 		store:        deps.Store,
@@ -411,4 +404,13 @@ func balanceProbeFor(svc *llm.Service) func(context.Context, string) *bool {
 		return nil
 	}
 	return svc.ProviderBalanceExhausted
+}
+
+// SetAgencyChat wires the operator's agency chat commands (/accept, /reject). It is set after
+// New so PipelineDeps stays narrow (capability boundary Rule 5.2). Without it the commands say
+// they cannot be answered from chat.
+func (p *Pipeline) SetAgencyChat(c botcmd.AgencyChat) {
+	if p.botCmds != nil {
+		p.botCmds.SetAgencyChat(c)
+	}
 }

@@ -14,9 +14,16 @@ import (
 // form that the proposal message shows.
 type IdeaDecider func(ctx context.Context, id, decision, reason string) error
 
-// SetIdeaDecider enables /accept and /reject.
-func (h *BotCommandHandler) SetIdeaDecider(f IdeaDecider) {
-	h.ideaDecider = f
+// AgencyChat groups the hooks behind the operator's agency chat commands. A nil hook makes its
+// commands tell the operator that the request cannot be answered from chat.
+type AgencyChat struct {
+	// IdeaDecider backs /accept and /reject on proposed ideas.
+	IdeaDecider IdeaDecider
+}
+
+// SetAgencyChat enables the agency chat commands whose hooks are set.
+func (h *BotCommandHandler) SetAgencyChat(c AgencyChat) {
+	h.ideaDecider = c.IdeaDecider
 }
 
 func (h *BotCommandHandler) cmdAccept(ctx context.Context, args string, s *session.Session) (*Reply, error) {
