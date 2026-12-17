@@ -139,7 +139,7 @@ messages.
 ## Configuration
 
 `memory.source_extraction`: `disabled`, `units_per_run`, `max_tokens`, `chunk_runes`,
-`max_chunks`, `max_attempts`, `source_name_runes`, `match_word_runes`. Every key is 0 = the default. `memory.review.expiry_hours`.
+`max_chunks`, `max_attempts`, `source_name_runes`, `match_word_runes`, `echo_min_words`. Every key is 0 = the default. `memory.review.expiry_hours`.
 `memory.outside_rank_weight` (default 0.7): the rank of an outside row against a row of the
 principal's in the same tier (see Results).
 
@@ -231,9 +231,26 @@ typed facts. A hand label of 30 of the rest:
 | Still from the request | 7 |
 
 The 7 pass because the page repeats the principal's words: a search page shows its own query
-("madeira+levada+dragon"). Next fix: the prompt must say that the request is context and never a
-source. It needs a new extraction run on a store copy (2 h, with the live instance stopped) to
-measure, so it is not in this change.
+("madeira+levada+dragon").
+
+Fix (2026-12-17), in two parts:
+
+1. The prompt now says that the request is context and never a source, that the model must not
+   list what the principal asked, searched for, wants, plans or did, and that the search words a
+   page repeats are the request.
+2. Code removes the page's echo of the request before `factsOfTheText` runs
+   (`withoutRequestEcho`): a run of at least `memory.source_extraction.echo_min_words` (default 2)
+   request words in the request's order, as a search box, an address or "results for ..." shows
+   them. A fact made only of the echoed words then fails `factsOfTheText`.
+
+Limit of part 2: `factsOfTheText` keeps a fact when any one of its words is in the text. If the
+page also names a query word in its own text (a result titled "Levada do Rei"), the query fact
+still passes the code check, and only the prompt stops it. A test records this limit
+(`TestFactsOfTheText_KeepsAnEchoedQueryWhenThePageAlsoNamesItsWords`).
+
+Not measured yet. The effect on the 7 of 30 needs a new extraction run on a store copy: about
+2 h of model time, with the live instance stopped so that no chat inference runs at the same
+time. That run waits for the principal's approval to stop the live instance.
 
 ## Not in this change
 

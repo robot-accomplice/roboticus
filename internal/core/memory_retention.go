@@ -281,6 +281,10 @@ type MemorySourceExtractionConfig struct {
 	// MatchWordRunes is the shortest word of a fact that counts when curation checks whether the
 	// fact came from the text or from the principal's request. 0 = DefaultSourceExtractionMatchWordRunes.
 	MatchWordRunes int `json:"match_word_runes" toml:"match_word_runes" mapstructure:"match_word_runes"`
+	// EchoMinWords is the shortest run of the principal's request words, in the request's order,
+	// that counts as the text repeating the request (a search page shows its own query). Curation
+	// reads such a run as the request, not as the text. 0 = DefaultSourceExtractionEchoMinWords.
+	EchoMinWords int `json:"echo_min_words" toml:"echo_min_words" mapstructure:"echo_min_words"`
 }
 
 // Defaults of memory.source_extraction.
@@ -296,6 +300,9 @@ const (
 	DefaultSourceExtractionSourceNameRunes = 120
 	// DefaultSourceExtractionMatchWordRunes skips short words ("the", "on"), which match any text.
 	DefaultSourceExtractionMatchWordRunes = 4
+	// DefaultSourceExtractionEchoMinWords is two request words in a row, in the request's order.
+	// One word alone is not an echo: a page about Madeira names Madeira.
+	DefaultSourceExtractionEchoMinWords = 2
 )
 
 // SourceExtractionSettings is MemorySourceExtractionConfig with every 0 = default key resolved.
@@ -307,9 +314,10 @@ type SourceExtractionSettings struct {
 	MaxChunks    int
 	RequestRunes int
 	MaxAttempts  int
-	// SourceNameRunes and MatchWordRunes: see MemorySourceExtractionConfig.
+	// SourceNameRunes, MatchWordRunes and EchoMinWords: see MemorySourceExtractionConfig.
 	SourceNameRunes int
 	MatchWordRunes  int
+	EchoMinWords    int
 }
 
 // Settings resolves the defaults, so they live in one place.
@@ -324,6 +332,7 @@ func (c MemorySourceExtractionConfig) Settings() SourceExtractionSettings {
 		MaxAttempts:     orDefault(c.MaxAttempts, DefaultFactExtractionMaxAttempts),
 		SourceNameRunes: orDefault(c.SourceNameRunes, DefaultSourceExtractionSourceNameRunes),
 		MatchWordRunes:  orDefault(c.MatchWordRunes, DefaultSourceExtractionMatchWordRunes),
+		EchoMinWords:    orDefault(c.EchoMinWords, DefaultSourceExtractionEchoMinWords),
 	}
 }
 

@@ -45,6 +45,9 @@ principal.
 List each fact in the text that the principal may need to recall later: about people,
 organizations, places, bookings, travel, dates, times, amounts, references and numbers, orders,
 deliveries, decisions and commitments. Use the principal's request to see what matters to them.
+The request is context, never a source. Do not list what the principal asked, searched for, wants,
+plans or did. A search page or a link repeats the principal's search words (in the search box, the
+address or "results for ..."): those words are the request, not a fact of the page.
 Do not list advertising, newsletter content, generic web content, navigation, error messages, or a
 list of search results that shows only titles.
 For each fact, name its source as the text names it: the sender and date of a mail, or the site of
@@ -298,7 +301,7 @@ func (p *ConsolidationPipeline) extractSourceChunk(ctx context.Context, repo *db
 			break
 		}
 		res.status = factStatusOK
-		res.facts, res.fromRequest = factsOfTheText(facts, c.text, request, cfg.MatchWordRunes)
+		res.facts, res.fromRequest = factsOfTheText(facts, withoutRequestEcho(c.text, request, cfg.EchoMinWords), request, cfg.MatchWordRunes)
 	}
 	if res.fromRequest > 0 {
 		// The request and the reply are in the log, so factsOfTheText can be run again on them.
@@ -355,6 +358,9 @@ func (p *ConsolidationPipeline) RunSourceExtraction(ctx context.Context, store *
 // WHY (2026-12-16 store copy): 63 of 404 facts were of this kind ("Principal completed activity
 // whale watching" from a search for a hiking trail). A fact whose words are absent from both is
 // kept: a mail in French or a page of JSON states facts in other words.
+//
+// The caller passes the text without its echo of the request (withoutRequestEcho): a search page
+// repeats its query, and that copy is the request, not the text.
 func factsOfTheText(facts []ExtractedFact, text, request string, minRunes int) (kept []ExtractedFact, dropped int) {
 	text, request = strings.ToLower(text), strings.ToLower(request)
 	for _, f := range facts {

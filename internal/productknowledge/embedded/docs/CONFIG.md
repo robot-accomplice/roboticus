@@ -253,16 +253,17 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `source_extraction.max_attempts` | int | `0` | n/a | How often a chunk whose request failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `memory_retention.go:277` |
 | `source_extraction.source_name_runes` | int | `0` | n/a | Cuts the source name the model gives for a fact (a sender and a date, or a site). 0 = DefaultSourceExtractionSourceNameRunes. | `memory_retention.go:280` |
 | `source_extraction.match_word_runes` | int | `0` | n/a | Shortest word of a fact that counts when curation checks whether the fact came from the text or from the principal's request. 0 = DefaultSourceExtractionMatchWordRunes. | `memory_retention.go:283` |
-| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_retention.go:338` |
-| `inspiration.episodes` | int | `0` | n/a | How many of the newest episodes the pass reads. | `memory_retention.go:353` |
-| `inspiration.facts` | int | `0` | n/a | How many of the newest facts the pass reads. | `memory_retention.go:355` |
-| `inspiration.open_loops` | int | `0` | n/a | How many of the newest open loops the pass reads. | `memory_retention.go:357` |
-| `inspiration.ideas_per_run` | int | `0` | n/a | Most ideas one pass keeps. The prompt states the same number. | `memory_retention.go:359` |
-| `inspiration.max_tokens` | int | `0` | n/a | Caps the reply of the pass. | `memory_retention.go:361` |
-| `inspiration.snippet_runes` | int | `0` | n/a | Cuts each episode, fact or loop in the request. | `memory_retention.go:363` |
-| `inspiration.candidates` | int | `0` | n/a | How many pending ideas agency reads on one tick. | `memory_retention.go:365` |
-| `inspiration.past_proposals` | int | `0` | n/a | How many of the newest accepted or rejected ideas the pass reads, so a rejected idea is not proposed again. | `memory_retention.go:367` |
-| `inspiration.open_loop_max_age_days` | int | `0` | n/a | Drops working_memory open loops older than this many days from reflection inputs. | `memory_retention.go:369` |
+| `source_extraction.echo_min_words` | int | `0` | n/a | Shortest run of the principal's request words, in the request's order, that counts as the text repeating the request (a search page shows its own query). Curation reads such a run as the request, not as the text. 0 = DefaultSourceExtractionEchoMinWords. | `memory_retention.go:287` |
+| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_retention.go:347` |
+| `inspiration.episodes` | int | `0` | n/a | How many of the newest episodes the pass reads. | `memory_retention.go:362` |
+| `inspiration.facts` | int | `0` | n/a | How many of the newest facts the pass reads. | `memory_retention.go:364` |
+| `inspiration.open_loops` | int | `0` | n/a | How many of the newest open loops the pass reads. | `memory_retention.go:366` |
+| `inspiration.ideas_per_run` | int | `0` | n/a | Most ideas one pass keeps. The prompt states the same number. | `memory_retention.go:368` |
+| `inspiration.max_tokens` | int | `0` | n/a | Caps the reply of the pass. | `memory_retention.go:370` |
+| `inspiration.snippet_runes` | int | `0` | n/a | Cuts each episode, fact or loop in the request. | `memory_retention.go:372` |
+| `inspiration.candidates` | int | `0` | n/a | How many pending ideas agency reads on one tick. | `memory_retention.go:374` |
+| `inspiration.past_proposals` | int | `0` | n/a | How many of the newest accepted or rejected ideas the pass reads, so a rejected idea is not proposed again. | `memory_retention.go:376` |
+| `inspiration.open_loop_max_age_days` | int | `0` | n/a | Drops working_memory open loops older than this many days from reflection inputs. | `memory_retention.go:378` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:403`)
 
