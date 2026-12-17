@@ -386,3 +386,29 @@ func piperReleaseSources(t *testing.T) string {
 	}
 	return all.String()
 }
+
+// Decision D (docs/decisions/2026-12-09-memory-search.md) chose DuckDB (C10) for the vector leg,
+// which requires CGO_ENABLED=1. Pin the release workflow so released binaries do not silently
+// fall back to the slower CGO_ENABLED=0 row-store vector scan.
+func TestReleaseWorkflowBuildsWithCGOForDuckDB(t *testing.T) {
+	raw, err := os.ReadFile("../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatalf("read release.yml: %v", err)
+	}
+	yml := string(raw)
+	for _, needle := range []string{
+		`runs-on: ${{ matrix.runner }}`,
+		`CGO_ENABLED: "1"`,
+		`aarch64-linux-gnu-gcc`,
+		`x86_64-w64-mingw32-gcc`,
+		`runner: macos-latest`,
+		`shasum -a 256`,
+	} {
+		if !strings.Contains(yml, needle) {
+			t.Errorf("release.yml missing required CGO DuckDB release build contract %q", needle)
+		}
+	}
+	if strings.Contains(yml, `CGO_ENABLED: "0"`) {
+		t.Error("release.yml must not disable CGO in release builds (Decision D requires DuckDB vector store)")
+	}
+}
