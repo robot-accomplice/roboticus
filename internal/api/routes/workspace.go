@@ -113,7 +113,7 @@ func authorityConfigRejectedPayload(warnings []string) map[string]any {
 		"status":   "authority_change_rejected",
 		"rejected": true,
 		"warnings": warnings,
-		"detail":   "Authority-bearing agency/autonomy configuration cannot be changed through this API surface",
+		"detail":   "Authority-bearing configuration (agency, security, approvals, wallet or the API key) cannot be changed through this API surface",
 	}
 }
 

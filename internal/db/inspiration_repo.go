@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"kopos/internal/core"
@@ -16,11 +17,22 @@ type ReflectionSnippet struct {
 	Content string
 }
 
+// DecidedIdea is one idea the principal accepted or rejected, with the reason given.
+// The reflection pass reads these so a rejected pattern is not proposed again.
+type DecidedIdea struct {
+	Title    string
+	NextStep string
+	Status   string // "accepted" or "rejected"
+	Reason   string
+}
+
 // ReflectionInputs holds the bounded recent context fed into one idle reflection pass.
+// Past is context, not evidence: an idea cannot cite it, and it does not count in Total.
 type ReflectionInputs struct {
 	Episodes []ReflectionSnippet
 	Facts    []ReflectionSnippet
 	Loops    []ReflectionSnippet
+	Past     []DecidedIdea
 }
 
 // Total returns how many input snippets are present across all three sources.
@@ -185,6 +197,66 @@ func (r *InspirationRepository) PendingInspirationIdeas(ctx context.Context, lim
 		}
 		_ = json.Unmarshal([]byte(evJSON), &row.EvidenceRefs)
 		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// ErrIdeaNotFound and ErrIdeaAmbiguous are the short-id errors of ResolveIdeaID.
+var (
+	ErrIdeaNotFound  = ErrIDNotFound
+	ErrIdeaAmbiguous = ErrIDAmbiguous
+)
+
+// ResolveIdeaID returns the idea whose id is prefix, or else the one idea whose id starts with
+// the hex prefix.
+func (r *InspirationRepository) ResolveIdeaID(ctx context.Context, prefix string) (string, error) {
+	return resolveIDPrefix(ctx, r.store, "inspiration_ideas", prefix)
+}
+
+// ErrIdeaNotPending is returned when an idea was already decided or does not exist.
+var ErrIdeaNotPending = errors.New("inspiration idea is not pending")
+
+// DecideIdea records the principal's decision and reason on a pending idea. The update
+// matches only a pending row, so two concurrent decisions cannot both succeed.
+func (r *InspirationRepository) DecideIdea(ctx context.Context, id, status, reason string) error {
+	res, err := r.store.ExecContext(ctx,
+		`UPDATE inspiration_ideas SET status = ?, decision_reason = ?, updated_at = ? WHERE id = ? AND status = 'pending'`,
+		status, reason, time.Now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrIdeaNotPending
+	}
+	return nil
+}
+
+// RecentDecidedIdeas returns up to limit ideas the principal accepted or rejected, newest
+// decision first.
+func (r *InspirationRepository) RecentDecidedIdeas(ctx context.Context, limit int) ([]DecidedIdea, error) {
+	if r.store == nil || limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.store.QueryContext(ctx, `
+		SELECT title, next_step, status, decision_reason
+		  FROM inspiration_ideas
+		 WHERE status IN ('accepted', 'rejected')
+		 ORDER BY updated_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []DecidedIdea
+	for rows.Next() {
+		var d DecidedIdea
+		if err := rows.Scan(&d.Title, &d.NextStep, &d.Status, &d.Reason); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
 	}
 	return out, rows.Err()
 }

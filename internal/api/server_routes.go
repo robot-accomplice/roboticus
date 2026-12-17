@@ -428,6 +428,7 @@ func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig,
 		MCPSurface:               mcpToolSurface,
 		ReloadSkills:             state.ReloadSkills,
 		ApplyAgencyRuntimeConfig: state.ApplyAgencyRuntimeConfig,
+		AnswerAgencyDecision:     state.AnswerAgencyDecision,
 		ChannelTester:            state.ChannelTester,
 		Snapshots:                BuildTopicSnapshots(state),
 	}))

@@ -151,10 +151,10 @@ func Open(dbPath string) (*Store, error) {
 		_ = s.Close()
 		return nil, err
 	}
-	if _, err := s.maybeRepairDerivedCorruption(context.Background(), fmt.Errorf("database disk image is malformed")); err != nil {
-		_ = s.Close()
-		return nil, err
-	}
+	// No integrity scan here: PRAGMA quick_check reads the whole file (0.7 s cold on a 114 MB
+	// store, growing with it) and every CLI command opens the store. A step above that hits a
+	// malformed error repairs it (runStartupStepWithDerivedRepair), and the daemon's integrity
+	// task runs on its first tick, then every backups.integrity_check_interval_minutes.
 
 	// Tighten permissions on the DB file and (best-effort) the parent
 	// directory. Done AFTER schema init so we know SQLite has actually

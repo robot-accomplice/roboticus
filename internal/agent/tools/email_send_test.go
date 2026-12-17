@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"kopos/internal/core"
 	"kopos/internal/mail"
 	"kopos/internal/mailsim"
 )
@@ -44,6 +45,17 @@ func TestSendEmailRetriesOnlyWhenTheServerProvablyRefused(t *testing.T) {
 	}
 	if len(sender.calls) != 3 || !strings.HasPrefix(res.Output, "Sent to zack@kustum.ae") {
 		t.Fatalf("calls = %d, output %q; want the third attempt to send", len(sender.calls), res.Output)
+	}
+}
+
+// A failure that a retry cannot change (here the client refusing to send a password, as in the
+// port 465 incident) is reported at once. Three attempts only delayed the answer by six seconds.
+func TestSendEmailDoesNotRetryARefusal(t *testing.T) {
+	refused := fmt.Errorf("email smtp send: %w: %w: auth: unencrypted connection", mail.ErrSendNotAccepted, mail.ErrSendRefused)
+	sender := &scriptedSender{errs: []error{refused, refused, refused}}
+	tool := &SendEmailTool{Sender: sender, wait: noWait}
+	if _, err := tool.Execute(context.Background(), sendArgs, &Context{SessionID: "s1"}); err == nil || len(sender.calls) != 1 {
+		t.Fatalf("err = %v, calls = %d; want one attempt and the error", err, len(sender.calls))
 	}
 }
 
@@ -263,5 +275,35 @@ func TestSendEmailKeyBindsCc(t *testing.T) {
 	}
 	if sender.calls[0].IdempotencyKey == sender.calls[1].IdempotencyKey {
 		t.Fatal("the key is the same with and without a cc; the cc send would be refused as a duplicate")
+	}
+}
+
+// A send for the operator goes only to the operator's own address. In the incident the model took
+// a family member's address from memory as the operator's, and the operator's email reached her.
+func TestSendEmailToOperatorGoesOnlyToTheOperatorsAddress(t *testing.T) {
+	cases := []struct {
+		name     string
+		own      []core.OperatorEmail
+		args     string
+		wantSent bool
+	}{
+		{"another person's address", []core.OperatorEmail{{Address: "me@example.com", Label: "personal"}}, `{"to": "family@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, false},
+		{"own address, other case", []core.OperatorEmail{{Address: "Me@Example.com", Label: "personal"}}, `{"to": "me@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, true},
+		{"own address not set", nil, `{"to": "me@example.com", "to_operator": true, "subject": "Hello", "body": "Hi"}`, false},
+		{"not for the operator", []core.OperatorEmail{{Address: "me@example.com", Label: "personal"}}, `{"to": "family@example.com", "subject": "Hello", "body": "Hi"}`, true},
+	}
+	for _, c := range cases {
+		sender := &scriptedSender{}
+		tool := &SendEmailTool{Sender: sender, OperatorEmails: c.own, wait: noWait}
+		_, err := tool.Execute(context.Background(), c.args, &Context{SessionID: "s1"})
+		if sent := len(sender.calls) == 1; sent != c.wantSent || (err == nil) != c.wantSent {
+			t.Errorf("%s: sent = %v, err = %v; want sent = %v", c.name, sent, err, c.wantSent)
+		}
+		if !c.wantSent && (err == nil || !strings.Contains(err.Error(), "nothing was sent")) {
+			t.Errorf("%s: err = %v, want a refusal that says nothing was sent", c.name, err)
+		}
+		if c.own == nil && (err == nil || !strings.Contains(err.Error(), "not set")) {
+			t.Errorf("%s: err = %v, want it to say the address is not set", c.name, err)
+		}
 	}
 }

@@ -68,7 +68,8 @@
             if (item.embedProvision) action = ' <button class="btn secondary" data-embed-provision="1" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">Download &amp; enable</button>';
             else if (item.nav) action = ' <button class="btn secondary" data-page-nav="' + esc(item.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(item.navLabel || 'Open') + '</button>';
             else if (item.note) action = ' <span style="color:var(--muted)">' + esc(item.note) + '</span>';
-            return '<li style="margin-bottom:0.25rem">' + esc(item.text) + action + '</li>';
+            var detailHtml = item.detail ? '<details class="err-details"><summary>Technical details</summary><code>' + esc(item.detail) + '</code></details>' : '';
+            return '<li style="margin-bottom:0.25rem">' + esc(item.text) + action + detailHtml + '</li>';
           }).join('');
           // §12/§13/§14: priority alert, not a plain card — ⚠ glyph + warning fill/border
           // + spaced-uppercase eyebrow (§03).
@@ -403,7 +404,7 @@
         if (cronErrors > 0) attention.push({ text: 'Cron has ' + cronErrors + ' consecutive error(s)', nav: 'scheduler', navLabel: 'Open Scheduler' });
         if (breakerClass !== 'success') attention.push({ text: 'Circuit breaker is ' + (breaker.note || 'not closed'), nav: 'metrics', navLabel: 'View Observability' });
         if (healthClass === 'error' || healthClass === 'warning') attention.push({ text: 'System health reports "' + (health.status || 'unknown') + '"', nav: 'metrics', navLabel: 'View Observability' });
-        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', embedProvision: true });
+        if (embedMode && !embedSemantic) attention.push({ text: 'Memory uses basic keyword matching. Download the local embedding model to find memories by meaning.', detail: embedDetail || '', embedProvision: true });
 
         return {
           cost: cardCost,

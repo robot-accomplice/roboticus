@@ -40,6 +40,24 @@ type AgencyInspirationRow struct {
 	CreatedAt    int64
 }
 
+// AgencyBound is one operator-defined action boundary set via the Decision C scenario
+// questionnaire or confirmed in conversation (Dreaming Phase 3 items 4-5).
+type AgencyBound struct {
+	ScenarioID  string `json:"scenario_id"`
+	ActionClass string `json:"action_class"`
+	Posture     string `json:"posture"` // "alone" | "confirm" | "propose_only" | "never"
+	Source      string `json:"source"`  // "questionnaire" | "conversation_confirmed" | "dashboard"
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// AgencyProposalStats tracks the Phase 3 acceptance rate curve over inspiration proposals.
+type AgencyProposalStats struct {
+	Pending        int     `json:"pending"`
+	Accepted       int     `json:"accepted"`
+	Rejected       int     `json:"rejected"`
+	AcceptanceRate float64 `json:"acceptance_rate"`
+}
+
 // AgencyDormantContactRow is a relationship_memory entry the agency may surface
 // as a "consider reaching out" observation: a contact interacted with often but
 // not recently. DormancyDays is the computed age of last_interaction in days,

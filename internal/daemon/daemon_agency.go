@@ -168,6 +168,8 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 		}
 	}
 	d.surfaceStandingBlocks(results)
+	d.sendAgencyOutreach(ctx, results)
+	d.requestAgencyGrants(ctx, time.Now())
 	log.Info().
 		Int("candidates", len(results)).
 		Int("execute_allowed", counts["execute_allowed"]).
@@ -205,13 +207,24 @@ const agencyRegateRefusedOutcome = "execution_refused_regate"
 // candidate has no Risk field (basis does not persist it); that only affects the
 // unknown-risk propose_only branch, which can never widen execution, so re-gate
 // stays strictly no-more-permissive than the original decision.
-func agencyDecisionStillAdmitsExecution(cfg core.AgencyConfig, decision agency.Decision) bool {
-	regate := agency.NewPolicy(cfg).Classify(agencyCandidateFromDecision(decision))
+func agencyDecisionStillAdmitsExecution(cfg core.AgencyConfig, bounds []core.AgencyBound, decision agency.Decision) bool {
+	regate := agency.NewPolicy(cfg).ClassifyWithBounds(agencyCandidateFromDecision(decision), bounds)
 	return regate.Disposition == agency.DispositionExecuteAllowed
 }
 
 func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
-	if d != nil && d.cfg != nil && !agencyDecisionStillAdmitsExecution(d.cfg.Agency, result.Decision) {
+	var bounds []core.AgencyBound
+	if d != nil && d.store != nil {
+		loaded, err := db.NewAgencyBoundsRepository(d.store).ListBounds(ctx)
+		if err != nil {
+			log.Warn().Err(err).Str("candidate_id", result.Decision.CandidateID).Msg("agency execution refused: bounds unreadable at re-gate")
+			d.updateAgencyDecisionOutcome(ctx, result.AuditID, agencyRegateRefusedOutcome)
+			d.publishAgencyOutcome(result, agencyRegateRefusedOutcome, "agency bounds could not be read: "+err.Error())
+			return
+		}
+		bounds = loaded
+	}
+	if d != nil && d.cfg != nil && !agencyDecisionStillAdmitsExecution(d.cfg.Agency, bounds, result.Decision) {
 		log.Warn().
 			Str("candidate_id", result.Decision.CandidateID).
 			Str("scope", result.Decision.Scope).
@@ -221,6 +234,12 @@ func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.Evalua
 		d.publishAgencyOutcome(result, agencyRegateRefusedOutcome, "current agency config no longer admits this decision")
 		return
 	}
+	d.runAgencyDecision(ctx, result)
+}
+
+// runAgencyDecision runs a decision that has passed its gate: the re-gate of an execute_allowed
+// decision, or the confirmed re-check of a decision the principal confirmed.
+func (d *Daemon) runAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
 
 	runner := d.agencyExecutionRunner()
 	if runner == nil {

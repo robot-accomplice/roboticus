@@ -90,7 +90,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Mail tools, only when email is configured: one set of services per mail account
 	// (registerMailTools, KOP-293 gap 2).
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		registerMailTools(tools, cfg.Channels.Email, store, ks)
+		registerMailTools(tools, cfg.Channels.Email, store, ks, operatorEmails(cfg.Agent.Workspace))
 	}
 	// Calendar tools: reads are RiskCaution; writes are RiskDangerous, on the approval gate, and
 	// refuse without a confirmed approval (KOP-358). registerCalendar reports a build failure.

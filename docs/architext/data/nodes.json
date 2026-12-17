@@ -2321,11 +2321,16 @@
       "id": "agency-policy-engine",
       "type": "module",
       "name": "Agency/autonomy policy engine",
-      "summary": "Applies finite agency and autonomy levels, token budgets, scopes, quiet hours, action classes, confirmation rules, and safety blocks.",
+      "summary": "Applies finite agency and autonomy levels, token budgets, scopes, action classes, operator bounds, the pause switch, confirmation rules, and safety blocks. Quiet hours hold back unasked messages.",
       "responsibilities": [
         "Evaluate proposed work against agency level.",
         "Evaluate confirmation requirements against autonomy level.",
         "Enforce cloud token budgets.",
+        "Apply operator bounds from the agency questionnaire (agency_bounds): never, confirm or propose_only per action class, and the safety-floor scenario by risk flags. Bounds only tighten; the service reads them each cycle and the daemon re-reads them at the execute boundary.",
+        "Stop every unasked action while agency.paused is set; resuming needs the authority confirmation.",
+        "Run a requires_confirmation decision once when the principal confirms it (/confirm, Agency tab), after a re-check against the current config and bounds.",
+        "Ask the principal to let the agent act alone in an action class it often confirms (agency.earned_autonomy, agency_grant_requests); only the principal's grant writes a granted bound, which lifts only autonomy-level confirmation.",
+        "Send each newly proposed idea to the operator routes inside agency.outreach (enabled, max_per_day, min_interval_minutes, platforms) and outside the quiet hours; record every send, hold and failure in agency_outreach. The operator answers with /accept or /reject and a reason.",
         "Produce auditable dispositions."
       ],
       "owner": "internal/agency",

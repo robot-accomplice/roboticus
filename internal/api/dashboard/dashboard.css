@@ -99,9 +99,9 @@
     .sidebar.collapsed .sidebar-footer { text-align: center; padding: 0.5rem 0.25rem; font-size: 0.625rem; }
     .main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; --app-chrome-width: 252px; }
     .sidebar.collapsed ~ .main-wrap { --app-chrome-width: 56px; }
-    .header-bar { height: 56px; padding: 0 1.5rem; background: var(--surface); border-bottom: 1px solid var(--border-ghost); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; backdrop-filter: blur(8px); position: relative; z-index: 100; }
-    .breadcrumb { font-family: var(--font-headline); font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.15em; }
-    .connection-status { display: flex; align-items: center; gap: 0.5rem; font-family: var(--font-headline); font-size: 0.625rem; color: var(--outline); letter-spacing: 0.1em; text-transform: uppercase; }
+    .header-bar { height: 56px; padding: 0 1.5rem; background: var(--surface); border-bottom: 1px solid var(--border-ghost); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-shrink: 0; backdrop-filter: blur(8px); position: relative; z-index: 100; }
+    .breadcrumb { font-family: var(--font-headline); font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.15em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .connection-status { display: flex; align-items: center; gap: 0.5rem; font-family: var(--font-headline); font-size: 0.625rem; color: var(--outline); letter-spacing: 0.1em; text-transform: uppercase; flex-shrink: 0; white-space: nowrap; }
     .connection-status .ws-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tertiary); flex-shrink: 0; box-shadow: 0 0 8px color-mix(in srgb, var(--tertiary) 50%, transparent); animation: statusPulse 2s ease-in-out infinite; }
     .connection-status .ws-dot.off { background: var(--error); box-shadow: 0 0 8px color-mix(in srgb, var(--error) 50%, transparent); animation: none; }
     .content { flex: 1; overflow: auto; padding: 1.5rem; --content-inline-padding: 3rem; }
@@ -978,6 +978,7 @@
       .content { padding: 1rem; }
       .header-bar { height: 48px; padding: 0 0.75rem; gap: 0.5rem; }
       .header-help-btn { display: inline-flex; }
+      .log-entry, .error-row { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; }
     }
     /* Stitch headline font for key elements */
     .card-value, .cc-value, .cc-label, .cc-stat-label, .metrics-stat-label, .metrics-stat-value,

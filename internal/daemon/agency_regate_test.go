@@ -45,7 +45,7 @@ func TestAgencyRegate_RefusesWhenConfigTightened(t *testing.T) {
 	current.AutonomyLevel = core.AutonomyLevelAskForSensitive
 	current.AllowedScopes = []string{"tasks", "memory"} // dropped "scheduler"
 
-	if agencyDecisionStillAdmitsExecution(current, decision) {
+	if agencyDecisionStillAdmitsExecution(current, nil, decision) {
 		t.Fatal("re-gate admitted execution after the scope was removed from current config")
 	}
 }
@@ -73,7 +73,7 @@ func TestAgencyRegate_RefusesWhenAutonomyLowered(t *testing.T) {
 
 	current := cfg
 	current.AutonomyLevel = core.AutonomyLevelAskForWrites
-	if agencyDecisionStillAdmitsExecution(current, decision) {
+	if agencyDecisionStillAdmitsExecution(current, nil, decision) {
 		t.Fatal("re-gate admitted a write action after autonomy was lowered to ask_for_writes")
 	}
 }
@@ -87,7 +87,37 @@ func TestAgencyRegate_AdmitsStillValidDecision(t *testing.T) {
 	current.AgencyLevel = core.AgencyLevelAggressive
 	current.AutonomyLevel = core.AutonomyLevelAskForSensitive
 
-	if !agencyDecisionStillAdmitsExecution(current, decision) {
+	if !agencyDecisionStillAdmitsExecution(current, nil, decision) {
 		t.Fatal("re-gate refused a decision that current config still admits")
+	}
+}
+
+// A bound saved after the decision was made must refuse execution at the
+// execute boundary, the same as a tightened config.
+func TestAgencyRegate_RefusesWhenOperatorBoundForbids(t *testing.T) {
+	decision := decisionAdmittingExecution(t)
+	current := core.DefaultConfig().Agency
+	current.Enabled = true
+	current.AgencyLevel = core.AgencyLevelAggressive
+	current.AutonomyLevel = core.AutonomyLevelAskForSensitive
+	bounds := []core.AgencyBound{{ScenarioID: "background_diagnosis", ActionClass: "diagnose", Posture: agency.BoundPostureConfirm}}
+	if agencyDecisionStillAdmitsExecution(current, bounds, decision) {
+		t.Fatal("re-gate admitted execution that an operator bound now requires confirmation for")
+	}
+	if !agencyDecisionStillAdmitsExecution(current, nil, decision) {
+		t.Fatal("setup: decision should still execute without the bound")
+	}
+}
+
+// Pausing after the decision was made must refuse execution at the boundary.
+func TestAgencyRegate_RefusesWhenPaused(t *testing.T) {
+	decision := decisionAdmittingExecution(t)
+	current := core.DefaultConfig().Agency
+	current.Enabled = true
+	current.AgencyLevel = core.AgencyLevelAggressive
+	current.AutonomyLevel = core.AutonomyLevelAskForSensitive
+	current.Paused = true
+	if agencyDecisionStillAdmitsExecution(current, nil, decision) {
+		t.Fatal("re-gate admitted execution while agency is paused")
 	}
 }

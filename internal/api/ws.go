@@ -105,8 +105,11 @@ type WSHandlerDeps struct {
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
-	ChannelTester            workspacestate.ChannelTestSender // live channel "Test" round-trip sender; nil outside the daemon
-	Snapshots                map[string]TopicSnapshotFunc     // topic → snapshot generator
+	// AnswerAgencyDecision records the principal's confirm or decline on a decision that asked
+	// for confirmation; a confirmed one runs after a re-check. nil = the control says so.
+	AnswerAgencyDecision func(ctx context.Context, id string, confirm bool, reason string) (string, error)
+	ChannelTester        workspacestate.ChannelTestSender // live channel "Test" round-trip sender; nil outside the daemon
+	Snapshots            map[string]TopicSnapshotFunc     // topic → snapshot generator
 }
 
 func effectiveWSConfigPath(deps WSHandlerDeps) string {
@@ -323,6 +326,12 @@ const (
 	controlMemoryReviewList      = "memory.review.list"
 	controlMemoryReviewApprove   = "memory.review.approve"
 	controlMemoryReviewReject    = "memory.review.reject"
+	controlAgencyBoundsSnapshot  = "agency.bounds.snapshot"
+	controlAgencyBoundsSave      = "agency.bounds.save"
+	controlAgencyIdeaDecide      = "agency.idea.decide"
+	controlAgencyDecisionAnswer  = "agency.decision.answer"
+	controlAgencyGrantAnswer     = "agency.grant.answer"
+	controlAgencyGrantRevoke     = "agency.grant.revoke"
 	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )

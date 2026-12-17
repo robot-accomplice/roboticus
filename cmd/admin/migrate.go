@@ -380,7 +380,7 @@ func importConfigFile(source string, overwrite bool) error {
 		return fmt.Errorf("read %s: %w", source, err)
 	}
 	if _, err := core.WriteConfigRawToPathWithOptions(target, data,
-		core.ConfigPatchOptions{BackupExisting: true}); err != nil {
+		core.ConfigPatchOptions{BackupExisting: true, AllowAuthoritySurface: true}); err != nil {
 		return fmt.Errorf("import config from %s: %w", source, err)
 	}
 	return nil

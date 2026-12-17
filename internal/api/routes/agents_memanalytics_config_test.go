@@ -240,30 +240,23 @@ func TestUpdateConfigRaw_Success(t *testing.T) {
 	}
 }
 
-func TestUpdateConfigRaw_FailOpenRequiresConfirmation(t *testing.T) {
+// The external API may not change security: a fail-open filesystem setting is refused even with
+// the unsafe confirmation header. Only an operator surface may change it (config authority).
+func TestUpdateConfigRaw_SecurityChangeIsRefusedOnTheExternalAPI(t *testing.T) {
 	tmp := t.TempDir()
 	testutil.SetHome(t, tmp)
 
 	newContent := "[security.filesystem]\ndeny_on_empty_allowlist = false\n"
-	handler := UpdateConfigRaw()
-	req := httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader(newContent))
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
-	}
-	body := jsonBody(t, rec)
-	if body["confirmation_required"] != true {
-		t.Fatalf("confirmation_required = %v, want true", body["confirmation_required"])
-	}
-
-	req = httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader(newContent))
-	req.Header.Set("X-Kopos-Confirm-Unsafe", "true")
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("confirmed status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	for _, confirm := range []string{"", "true"} {
+		req := httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader(newContent))
+		if confirm != "" {
+			req.Header.Set("X-Kopos-Confirm-Unsafe", confirm)
+		}
+		rec := httptest.NewRecorder()
+		UpdateConfigRaw().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("confirm=%q: status = %d, want 403, body = %s", confirm, rec.Code, rec.Body.String())
+		}
 	}
 }
 

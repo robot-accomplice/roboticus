@@ -209,7 +209,17 @@ func LoadOperatorConfig(workspaceDir, filename string) (OperatorConfig, error) {
 	if filename == "" {
 		filename = "OPERATOR.toml"
 	}
-	return loadTOMLConfig(workspaceDir, filename, "operator", DefaultOperatorConfig())
+	op, err := loadTOMLConfig(workspaceDir, filename, "operator", DefaultOperatorConfig())
+	if err != nil {
+		return op, err
+	}
+	for i, e := range op.Identity.Emails {
+		if strings.TrimSpace(e.Address) == "" || strings.TrimSpace(e.Label) == "" {
+			return OperatorConfig{}, fmt.Errorf("operator config %s: [[identity.emails]] entry %d needs both address and label",
+				filepath.Join(workspaceDir, filename), i+1)
+		}
+	}
+	return op, nil
 }
 
 // LoadDirectivesConfig reads and parses a directives file (DIRECTIVES.toml).
@@ -232,6 +242,13 @@ func FormatOperatorContext(op OperatorConfig) string {
 	}
 	if op.Identity.Timezone != "" {
 		parts = append(parts, "Timezone: "+op.Identity.Timezone)
+	}
+	if len(op.Identity.Emails) > 0 {
+		own := make([]string, 0, len(op.Identity.Emails))
+		for _, e := range op.Identity.Emails {
+			own = append(own, e.String())
+		}
+		parts = append(parts, "Operator's own email: "+strings.Join(own, ", "))
 	}
 	if op.Context != "" {
 		parts = append(parts, op.Context)

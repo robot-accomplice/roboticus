@@ -178,13 +178,14 @@ func handleConfigPatchControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	path, err := core.ApplyConfigPatchAtPathWithOptions(ctx, store, effectiveWSConfigPath(deps), cmd.Patch, core.ConfigPatchOptions{
 		ConfirmUnsafe:          cmd.ConfirmUnsafe,
 		AllowAuthorityMutation: false,
+		AllowAuthoritySurface:  cmd.ConfirmAuthority,
 	})
 	if err != nil {
 		if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
 			return controlErrorWithRequest("config.patch.confirmation_required", "unsafe_confirmation_required", "unsafe configuration change requires explicit confirmation", unsafeErr.Warnings, requestID)
 		}
 		if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
-			return controlErrorWithRequest("config.patch.error", "authority_surface_required", authorityErr.Error(), authorityErr.Warnings, requestID)
+			return authorityControlError("config.patch", authorityErr, requestID)
 		}
 		var validationErr *core.ConfigValidationError
 		if errors.As(err, &validationErr) {
@@ -220,6 +221,7 @@ func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) Server
 		p, e := core.WriteConfigRawToPathWithOptions(effectiveWSConfigPath(deps), []byte(raw), core.ConfigPatchOptions{
 			ConfirmUnsafe:          cmd.ConfirmUnsafe,
 			AllowAuthorityMutation: false,
+			AllowAuthoritySurface:  cmd.ConfirmAuthority,
 		})
 		path = p
 		return e
@@ -229,7 +231,7 @@ func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) Server
 			return controlErrorWithRequest("config.raw.confirmation_required", "unsafe_confirmation_required", "unsafe configuration change requires explicit confirmation", unsafeErr.Warnings, requestID)
 		}
 		if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
-			return controlErrorWithRequest("config.raw.error", "authority_surface_required", authorityErr.Error(), authorityErr.Warnings, requestID)
+			return authorityControlError("config.raw", authorityErr, requestID)
 		}
 		return controlErrorWithRequest("config.raw.error", "apply_failed", err.Error(), nil, requestID)
 	}
@@ -442,4 +444,15 @@ func controlErrorWithRequest(messageType, code, detail string, warnings []string
 		Data:      data,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+// authorityControlError answers a refused authority change of the dashboard settings. A change of
+// security, approvals, wallet or server.api_key alone may be confirmed and sent again with
+// confirm_authority. An agency change may not: it goes through the agency panel's typed confirmation.
+func authorityControlError(prefix string, err *core.AuthorityConfigChangeError, requestID string) ServerMessage {
+	if err.Confirmable {
+		return controlErrorWithRequest(prefix+".confirmation_required", "authority_confirmation_required",
+			"this change alters what may act without the operator and requires explicit confirmation", err.Warnings, requestID)
+	}
+	return controlErrorWithRequest(prefix+".error", "authority_surface_required", err.Error(), err.Warnings, requestID)
 }

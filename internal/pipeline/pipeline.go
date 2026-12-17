@@ -323,6 +323,9 @@ func New(deps PipelineDeps) *Pipeline {
 	// Give /status the embedder so it can report the active tier (semantic vs
 	// n-gram fallback) instead of hiding a silently-degraded embedder.
 	botCmds.SetEmbeddings(deps.Embeddings)
+	if inv, ok := deps.Pruner.(ToolInventory); ok {
+		botCmds.SetToolNames(inv.ToolNames)
+	}
 	return &Pipeline{
 		store:        deps.Store,
 		llmSvc:       deps.LLM,
@@ -401,4 +404,13 @@ func balanceProbeFor(svc *llm.Service) func(context.Context, string) *bool {
 		return nil
 	}
 	return svc.ProviderBalanceExhausted
+}
+
+// SetAgencyChat wires the operator's agency chat commands (/accept, /reject). It is set after
+// New so PipelineDeps stays narrow (capability boundary Rule 5.2). Without it the commands say
+// they cannot be answered from chat.
+func (p *Pipeline) SetAgencyChat(c botcmd.AgencyChat) {
+	if p.botCmds != nil {
+		p.botCmds.SetAgencyChat(c)
+	}
 }

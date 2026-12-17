@@ -345,6 +345,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		},
 		DelegationDisabled: !b.cfg.Agent.DelegationEnabled,
 	})
+	b.pipe.SetAgencyChat(b.agencyChatHooks())
 
 	bootStep(10, bootSteps, "Pipeline assembled")
 	log.Info().Msg("[startup 10/12] pipeline assembled")
@@ -429,6 +430,7 @@ func (b *daemonBuilder) phaseSupport() error {
 			}
 			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
 		},
+		AnswerAgencyDecision: b.answerAgencyDecisionHook,
 		LocalRuntimeStatus: func() *localruntimeview.SidecarStatus {
 			if b.daemonRef == nil {
 				return nil

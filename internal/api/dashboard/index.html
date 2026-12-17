@@ -140,7 +140,8 @@
     [/(status|code|HTTP)\D{0,8}403\b|\b403 Forbidden/i, 'The service refused the request. The account may not have access to it.'],
     [/(status|code|HTTP)\D{0,8}429\b|\b429 Too Many Requests|rate.?limit/i, 'The service received too many requests and asked Kopos to slow down.'],
     [/(status|code|HTTP)\D{0,8}5\d\d\b|\b50[0-4] (Internal|Not Implemented|Bad Gateway|Service Unavailable|Gateway Timeout)/i, 'The service had an internal problem. Try again later.'],
-    [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.']
+    [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.'],
+    [/n-gram fallback|provision-embedder|embedder failed to initialize/i, 'Memory uses basic keyword matching. Download the local embedding model to find memories by meaning.']
   ];
   function plainError(raw) {
     var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
@@ -2459,6 +2460,35 @@
     return requestDashboardConfirmation(unsafeConfigWarningText(err.data), { confirmLabel: 'Save Anyway' });
   }
 
+  // saveConfigWithConfirmations sends a config save, and when the server asks for a confirmation
+  // (an unsafe change, or a change of security, approvals, wallet or the API key) shows the
+  // warnings and sends it again with that confirmation. send(flags) returns the request promise.
+  function saveConfigWithConfirmations(send) {
+    var flags = { confirm_unsafe: false, confirm_authority: false };
+    var attempt = function() {
+      return send(flags).catch(function(err) {
+        var code = err && err.data && err.data.code;
+        if (code === 'unsafe_confirmation_required' && !flags.confirm_unsafe) {
+          return requestUnsafeConfigConfirmation(err).then(function(ok) {
+            if (!ok) throw err;
+            flags.confirm_unsafe = true;
+            return attempt();
+          });
+        }
+        if (code === 'authority_confirmation_required' && !flags.confirm_authority) {
+          var warnings = (err.data.warnings || []).join('\n\n');
+          return requestDashboardConfirmation(warnings + '\n\nThis changes what may act without you. Save it?', { confirmLabel: 'Save' }).then(function(ok) {
+            if (!ok) throw err;
+            flags.confirm_authority = true;
+            return attempt();
+          });
+        }
+        throw err;
+      });
+    };
+    return attempt();
+  }
+
   // Three-way prompt shown when a model download is requested while one is already
   // underway. Resolves 'replace' | 'queue' | 'cancel'. Mirrors requestDashboardConfirmation's
   // overlay so it feels native, but offers three actions instead of a binary confirm.
@@ -2874,7 +2904,11 @@
     var sid = s.id || s.session_id || '';
     var latest = s.last_activity_at || s.updated_at || s.created_at || '';
     var when = latest ? formatTimestampLabel(latest) : '';
-    var subject = s.nickname || s.topic || s.title || s.agent_id || s.channel || '';
+    var agentLabel = s.agent_id || '';
+    if ((!agentLabel || agentLabel === 'default' || agentLabel === 'kopos-default') && typeof App !== 'undefined' && App._agentStatus && App._agentStatus.agent_name) {
+      agentLabel = App._agentStatus.agent_name;
+    }
+    var subject = s.nickname || s.topic || s.title || agentLabel || s.channel || '';
     if (!subject) subject = sid ? 'Session ' + truncate(sid, 8) : 'Session';
     var counts = [];
     if (s.turn_count) counts.push(s.turn_count + ' turns');
@@ -4049,7 +4083,21 @@
         App._activeSession = { id: sid, agent_id: s.agent_id || 'default', nickname: s.nickname || null, non_interactive: !!s.non_interactive, status: s.status || 'active' };
         cmdkGo('sessions');
       } }); });
-      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents/list', 'agent:' + n); } }); });
+      var seenAgents = {};
+      ((App._rosterSnapshot && App._rosterSnapshot.roster) || []).forEach(function(a) {
+        var n = a.display_name || a.name || a.id;
+        if (n && !seenAgents[n]) {
+          seenAgents[n] = true;
+          out.push({ type: 'Agent', label: n, hint: a.state || a.role || '', run: function() { cmdkGo('agents/roster', 'agent:' + (a.name || n)); } });
+        }
+      });
+      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) {
+        var n = a.name || a.id || a.agent_id;
+        if (n && !seenAgents[n]) {
+          seenAgents[n] = true;
+          out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { cmdkGo('agents/list', 'agent:' + n); } });
+        }
+      });
       ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { cmdkGo('skills/installed', 'skill:' + n); } }); });
       if (q) out = out.filter(function(it) { return (it.label + ' ' + it.type + ' ' + (it.hint || '')).toLowerCase().indexOf(q) !== -1; });
       return out.slice(0, 60);
@@ -5756,7 +5804,59 @@
     if (sessionsTab) { App._activeSession = null; setActiveTab('sessions', sessionsTab.getAttribute('data-sessions-tab') || 'list'); return; }
 
     var agentsTab = e.target.closest('[data-agents-tab]');
-    if (agentsTab) { setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster'); return; }
+    if (agentsTab) {
+      App._activeSession = null;
+      if (agentsTab.getAttribute('data-agents-tab') === 'agency') App._agencyBoundsSnap = null;
+      setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster');
+      return;
+    }
+    if (e.target.closest('[data-agency-bounds-refresh]')) { App._agencyBoundsSnap = null; App.navigate('agents'); return; }
+    if (e.target.closest('[data-agency-bounds-save]')) {
+      var answers = {};
+      document.querySelectorAll('[data-agency-scenario]').forEach(function(sel) {
+        answers[sel.getAttribute('data-agency-scenario')] = sel.value;
+      });
+      App._wsControlRequest('agency.bounds.save', { answers: answers, source: 'questionnaire' }, 15000).then(function() {
+        toast('Agency scenario bounds saved', 'success');
+        App._agencyBoundsSnap = null;
+        App.navigate('agents');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Could not save agency bounds', 'error');
+      });
+      return;
+    }
+    var agencyAnswerBtn = e.target.closest('[data-agency-answer]');
+    var agencyGrantBtn = e.target.closest('[data-agency-grant]');
+    var agencyRevokeBtn = e.target.closest('[data-agency-revoke]');
+    if (agencyAnswerBtn || agencyGrantBtn || agencyRevokeBtn) {
+      var agencyReq = agencyAnswerBtn
+        ? ['agency.decision.answer', { id: agencyAnswerBtn.getAttribute('data-agency-answer-id'), answer: agencyAnswerBtn.getAttribute('data-agency-answer') }]
+        : agencyGrantBtn
+          ? ['agency.grant.answer', { id: agencyGrantBtn.getAttribute('data-agency-grant-id'), answer: agencyGrantBtn.getAttribute('data-agency-grant') }]
+          : ['agency.grant.revoke', { action_class: agencyRevokeBtn.getAttribute('data-agency-revoke') }];
+      App._wsControlRequest(agencyReq[0], agencyReq[1], 15000).then(function(r) {
+        toast((r && r.message) || 'Recorded', 'success');
+        App._agencyBoundsSnap = null;
+        App.navigate('agents');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Not recorded', 'error');
+      });
+      return;
+    }
+    var ideaDecideBtn = e.target.closest('[data-agency-idea-decide]');
+    if (ideaDecideBtn) {
+      var ideaId = ideaDecideBtn.getAttribute('data-agency-idea-id');
+      var decision = ideaDecideBtn.getAttribute('data-agency-idea-decide');
+      var reasonInput = document.querySelector('[data-agency-idea-reason="' + CSS.escape(ideaId) + '"]');
+      App._wsControlRequest('agency.idea.decide', { id: ideaId, decision: decision, reason: reasonInput ? reasonInput.value : '' }, 15000).then(function() {
+        toast('Proposal ' + decision, 'success');
+        App._agencyBoundsSnap = null;
+        App.navigate('agents');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Could not record proposal decision', 'error');
+      });
+      return;
+    }
 
     if (e.target.closest('[data-rbac-grant]')) {
       var gChannel = (document.getElementById('rbac-grant-channel') || {}).value || '';
@@ -6521,14 +6621,8 @@
       var isApply = !!e.target.closest('#settings-apply');
       if (App._settingsMode === 'raw') {
         var rawBody = App._settingsRawText || '';
-        var saveRaw = function(confirmUnsafe) {
-          return App._wsControlRequest('config.raw.update', { raw: rawBody }, 30000, { confirm_unsafe: !!confirmUnsafe });
-        };
-        saveRaw(false).catch(function(err) {
-          return requestUnsafeConfigConfirmation(err).then(function(confirmed) {
-            if (confirmed) return saveRaw(true);
-            throw err;
-          });
+        saveConfigWithConfirmations(function(flags) {
+          return App._wsControlRequest('config.raw.update', { raw: rawBody }, 30000, flags);
         }).then(function() {
           App._settingsDraft = null;
           App._settingsDirty = false;
@@ -6541,14 +6635,8 @@
       var draft = App._getSettingsDraft();
       var patch = App._buildMutableConfigPatch(draft);
       var statusEl = document.getElementById('settings-status');
-      var savePatch = function(confirmUnsafe) {
-        return App._wsControlRequest('config.patch', patch, 30000, { confirm_unsafe: !!confirmUnsafe });
-      };
-      savePatch(false).catch(function(err) {
-        return requestUnsafeConfigConfirmation(err).then(function(confirmed) {
-          if (confirmed) return savePatch(true);
-          throw err;
-        });
+      saveConfigWithConfirmations(function(flags) {
+        return App._wsControlRequest('config.patch', patch, 30000, flags);
       }).then(function() {
         var merged = JSON.parse(JSON.stringify(_cachedConfig || {}));
         Object.keys(patch || {}).forEach(function(k) { merged[k] = patch[k]; });
@@ -7114,6 +7202,27 @@
     }
     var spiderHost = document.getElementById('routing-profile-spider-host');
     if (spiderHost) spiderHost.innerHTML = renderRoutingSpiderSvg(App._routingProfileDraft);
+  });
+  // Agency draft fields by dotted path (quiet hours, agency.outreach). Saved with the
+  // authority-control save, like the sliders and toggles.
+  if (content) content.addEventListener('change', function(e) {
+    var fieldEl = e.target.closest('[data-agency-field]');
+    if (!fieldEl) return;
+    if (!App._agencyDraft) App._agencyDraft = deepClone((_cachedConfig && _cachedConfig.agency) || {});
+    var path = fieldEl.getAttribute('data-agency-field').split('.');
+    var kind = fieldEl.getAttribute('data-agency-field-type') || 'text';
+    var value = fieldEl.value;
+    if (kind === 'bool') value = !!fieldEl.checked;
+    else if (kind === 'number') value = Number(value || 0);
+    else if (kind === 'list') value = String(value || '').split(',').map(function(v) { return v.trim(); }).filter(Boolean);
+    else value = String(value || '').trim();
+    var target = App._agencyDraft;
+    for (var pi = 0; pi < path.length - 1; pi++) {
+      if (!target[path[pi]] || typeof target[path[pi]] !== 'object') target[path[pi]] = {};
+      target = target[path[pi]];
+    }
+    target[path[path.length - 1]] = value;
+    App._agencyDirty = true;
   });
   if (content) content.addEventListener('input', function(e) {
     var agencySlider = e.target.closest('[data-agency-slider]');

@@ -818,13 +818,13 @@
             'auth_token_env': 'Env var holding the authentication token for the MCP server.',
             'tool_allowlist': 'Only expose these tools from the MCP server (empty = all).',
             // --- Treasury ---
-            'daily_cap': 'Maximum total spend per day across all operations.',
-            'per_payment_cap': 'Maximum amount for a single payment transaction.',
-            'transfer_limit': 'Maximum amount for a single transfer.',
-            'minimum_reserve': 'Minimum wallet balance to maintain as reserve.',
-            'hourly_transfer_limit': 'Maximum total transfers per hour.',
-            'daily_transfer_limit': 'Maximum total transfers per day.',
-            'daily_inference_budget': 'Maximum daily spend on LLM inference.',
+            'daily_cap': 'Maximum total spend per day across all operations (USDC / $).',
+            'per_payment_cap': 'Maximum amount for a single payment transaction (USDC / $).',
+            'transfer_limit': 'Maximum amount for a single transfer (USDC / $).',
+            'minimum_reserve': 'Minimum wallet balance to maintain as reserve (USDC / $).',
+            'hourly_transfer_limit': 'Maximum total transfer amount per hour (USDC / $).',
+            'daily_transfer_limit': 'Maximum total transfer amount per day (USDC / $).',
+            'daily_inference_budget': 'Maximum daily spend on LLM inference (USD / $).',
             // --- Wallet ---
             'chain_id': 'Blockchain chain ID (e.g. 8453 = Base, 1 = Ethereum, 137 = Polygon).',
             'rpc_url': 'JSON-RPC endpoint URL for blockchain interactions.',
@@ -901,13 +901,13 @@
             'devices.pairing_enabled': 'Enable device pairing for cross-device session sync.',
             'circuit_breaker.enabled': 'Enable circuit breakers for provider failure isolation.',
             // --- Treasury fields ---
-            'treasury.daily_cap': 'Maximum total spend per day across all operations.',
-            'treasury.per_payment_cap': 'Maximum amount for a single payment transaction.',
-            'treasury.transfer_limit': 'Maximum amount for a single transfer.',
-            'treasury.minimum_reserve': 'Minimum wallet balance to maintain as reserve.',
-            'treasury.hourly_transfer_limit': 'Maximum total transfers per hour.',
-            'treasury.daily_transfer_limit': 'Maximum total transfers per day.',
-            'treasury.daily_inference_budget': 'Maximum daily spend on LLM inference.',
+            'treasury.daily_cap': 'Maximum total spend per day across all operations (USDC / $).',
+            'treasury.per_payment_cap': 'Maximum amount for a single payment transaction (USDC / $).',
+            'treasury.transfer_limit': 'Maximum amount for a single transfer (USDC / $).',
+            'treasury.minimum_reserve': 'Minimum wallet balance to maintain as reserve (USDC / $).',
+            'treasury.hourly_transfer_limit': 'Maximum total transfer amount per hour (USDC / $).',
+            'treasury.daily_transfer_limit': 'Maximum total transfer amount per day (USDC / $).',
+            'treasury.daily_inference_budget': 'Maximum daily spend on LLM inference (USD / $).',
             // --- Revenue Swap ---
             'treasury.revenue_swap.enabled': 'Enable automatic revenue token swaps.',
             'treasury.revenue_swap.target_symbol': 'Target token symbol for swaps (e.g. USDC).',
@@ -1688,11 +1688,18 @@
         + '<div class="settings-section-title">Current Policy Summary</div>'
         + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:0.75rem">'
         + '<div><div class="settings-label">Runtime agency</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-agency-toggle="enabled"' + (enabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (enabled ? 'On' : 'Off') + '</span> ' + statusBadge + '</div></div>'
+        + '<div><div class="settings-label">Pause unasked actions</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-agency-toggle="paused"' + (agency.paused ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (agency.paused ? 'Paused' : 'Running') + '</span></div></div>'
         + '<div><div class="settings-label">Cadence</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.cadence_minutes || 0)) + ' minutes</div></div>'
         + '<div><div class="settings-label">Max concurrent autonomous tasks</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.max_concurrent_tasks || 0)) + '</div></div>'
         + '<div><div class="settings-label">Cloud token daily limit</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.cloud_token_daily_limit || 0)) + ' tokens</div></div>'
         + '<div><div class="settings-label">Notification policy</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(agency.notification_policy || 'summary_only') + '</div></div>'
-        + '<div><div class="settings-label">Quiet hours</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc((agency.quiet_hours_start || 'unset') + ' - ' + (agency.quiet_hours_end || 'unset')) + '</div></div>'
+        + '<div><div class="settings-label">Quiet hours (HH:MM, local)</div><div style="display:flex;gap:0.4rem;align-items:center">'
+        +   '<input type="text" data-agency-field="quiet_hours_start" value="' + esc(agency.quiet_hours_start || '') + '" placeholder="22:00" style="width:4.5rem">'
+        +   '<span>to</span><input type="text" data-agency-field="quiet_hours_end" value="' + esc(agency.quiet_hours_end || '') + '" placeholder="07:00" style="width:4.5rem"></div></div>'
+        + '<div><div class="settings-label">Message me with its own ideas</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-agency-field="outreach.enabled" data-agency-field-type="bool"' + ((agency.outreach || {}).enabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + ((agency.outreach || {}).enabled ? 'On' : 'Off') + '</span></div></div>'
+        + '<div><div class="settings-label">Most unasked messages a day</div><input type="number" min="1" data-agency-field="outreach.max_per_day" data-agency-field-type="number" value="' + esc(String((agency.outreach || {}).max_per_day || '')) + '" style="width:5rem"></div>'
+        + '<div><div class="settings-label">Minutes between unasked messages</div><input type="number" min="0" data-agency-field="outreach.min_interval_minutes" data-agency-field-type="number" value="' + esc(String((agency.outreach || {}).min_interval_minutes || 0)) + '" style="width:5rem"></div>'
+        + '<div><div class="settings-label">Channels for unasked messages</div><input type="text" data-agency-field="outreach.platforms" data-agency-field-type="list" value="' + esc(((agency.outreach || {}).platforms || []).join(', ')) + '" placeholder="all operator channels" style="width:12rem"></div>'
         + '</div>'
         + '<div style="margin-top:0.85rem"><div class="settings-label">Allowed scopes</div>' + listValue(agency.allowed_scopes || []) + '</div>'
         + '<div style="margin-top:0.65rem"><div class="settings-label">Allowed action classes</div>' + listValue(agency.allowed_action_classes || []) + '</div>'
