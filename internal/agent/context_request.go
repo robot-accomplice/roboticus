@@ -86,7 +86,10 @@ func dropSupersededBrowserReads(messages []llm.Message) []llm.Message {
 	return out
 }
 
-func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []llm.Message, trailingSystemOverlay []string) *llm.Request {
+// buildRequestOnce builds one request. With forceDigest false, a compaction digest waits while the
+// prompt ledger can extend the previous request (buildRequestFromMessages); the result says whether
+// it waited and whether the ledger kept the previous request.
+func (cb *ContextBuilder) buildRequestOnce(session *Session, messages []llm.Message, trailingSystemOverlay []string, forceDigest bool) (req *llm.Request, digestDeferred, kept bool) {
 	// Purge superseded page reads: once a later browser_read_page exists, an earlier read's element
 	// refs are stale and its (large) page content is dead weight, so collapse it to a stub. The
 	// action trail (browser_click/type tool calls) already records what was done. This is the
@@ -104,7 +107,9 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// fact-preservation guarantee instead of the lossy SmartCompress fallback.
 	if cb.digestProvider != nil && session != nil {
 		if dg, srcCount, boundaryFP, ok := cb.digestProvider(session.ID); ok {
-			if spliced, used := consumeDigest(messages, dg, srcCount, boundaryFP); used {
+			if !forceDigest && cb.ledgerCanExtend(session, history, st) {
+				digestDeferred = true
+			} else if spliced, used := consumeDigest(messages, dg, srcCount, boundaryFP); used {
 				messages = spliced
 				st.digestConsumed = true
 			}
@@ -132,8 +137,9 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		})
 	}
 
-	req := cb.assembleRequest(session, st, topicAnchors, topicSummaries, historyMessages)
-	return cb.applyPromptLedger(session, history, st, req)
+	fresh := cb.assembleRequest(session, st, topicAnchors, topicSummaries, historyMessages)
+	req, kept = cb.applyPromptLedger(session, history, st, fresh, digestDeferred)
+	return req, digestDeferred, kept
 }
 
 // injectPreamble builds the system-message preamble (system prompt, memory,

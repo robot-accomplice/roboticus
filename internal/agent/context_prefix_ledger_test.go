@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"kopos/internal/compaction"
 	"kopos/internal/llm"
 )
 
@@ -201,5 +202,88 @@ func TestPromptLedger_NewTurnKeepsTheTurnNotesTheStoreDropped(t *testing.T) {
 	mem, user := indexOfContent(req2.Messages, "NEW-RECALL"), indexOfContent(req2.Messages, "Which tools")
 	if mem < indexOfContent(req2.Messages, "It is 9:31.") || mem > user {
 		t.Fatalf("this turn's memory must go where the turn starts, not in front of the kept request: memory=%d user=%d", mem, user)
+	}
+}
+
+// RECORDED 2026-12-17 (F8 replay of a live store copy, 194 turns): 90 turns rebuilt with "the
+// history the previous request holds was edited: message 0 differs". The session reload holds the
+// last 50 stored messages, so from the 51st message on, each turn's history loses its oldest
+// message, and the whole request was read again. The server still holds the previous request, old
+// message included, so keeping it is safe; the budget check bounds how long it grows.
+func TestPromptLedger_NewTurnKeepsThePreviousRequestWhenTheReloadWindowSlides(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-window-slide")
+	turn1 := []llm.Message{
+		{Role: "user", Content: "OLDEST question"},
+		{Role: "assistant", Content: "Oldest answer."},
+		{Role: "user", Content: "Second question"},
+	}
+	req1 := ledgerBuilder("[Active Memory] A", "g").buildRequestFromMessages(sess, turn1, nil)
+
+	// The reload window dropped the oldest message and added the answer and the new question.
+	turn2 := []llm.Message{turn1[1], turn1[2], {Role: "assistant", Content: "Second answer."}, {Role: "user", Content: "Third question"}}
+	req2 := ledgerBuilder("[Active Memory] B", "g").buildRequestFromMessages(sess, turn2, nil)
+
+	assertExtends(t, req1, req2)
+	if indexOfContent(req2.Messages, "Second answer.") < 0 || indexOfContent(req2.Messages, "Third question") < 0 {
+		t.Fatalf("the new answer and question must follow the kept request: %v", wireForm(t, req2.Messages))
+	}
+}
+
+// A window that holds none of the previous request's messages is a new conversation: rebuild.
+func TestPromptLedger_RebuildsWhenTheWindowHoldsNoneOfThePreviousMessages(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-window-disjoint")
+	ledgerBuilder("[Active Memory] A", "g").buildRequestFromMessages(sess, []llm.Message{{Role: "user", Content: "OLD-ONLY"}}, nil)
+	req2 := ledgerBuilder("[Active Memory] B", "g").buildRequestFromMessages(sess, []llm.Message{{Role: "user", Content: "Fresh start"}}, nil)
+	if indexOfContent(req2.Messages, "OLD-ONLY") >= 0 {
+		t.Fatalf("a request was kept although the history holds none of its messages: %v", wireForm(t, req2.Messages))
+	}
+}
+
+// RECORDED 2026-12-17 (F8 replay, with a retrieval band that changes each turn): the producer writes
+// a new compaction digest after every turn, every consumed digest rebuilt the request, and the
+// rebuilt request put the new memory ahead of the history. Prefix reuse fell from 51% without the
+// digest to 1% with it. While the previous request can be kept, the new digest waits: the server
+// already holds the older messages. The digest is used when the request is built fresh.
+func TestPromptLedger_NewTurnKeepsThePreviousRequestWhenANewDigestArrives(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-digest-deferred")
+	turn1 := []llm.Message{
+		{Role: "user", Content: "First question"},
+		{Role: "assistant", Content: "First answer."},
+		{Role: "user", Content: "Second question"},
+	}
+	req1 := ledgerBuilder("[Active Memory] A", "g").buildRequestFromMessages(sess, turn1, nil)
+
+	turn2 := append(append([]llm.Message{}, turn1...), llm.Message{Role: "assistant", Content: "Second answer."}, llm.Message{Role: "user", Content: "Third question"})
+	cb := ledgerBuilder("[Active Memory] B", "g")
+	cb.SetDigestProvider(digestOver(turn2, 2, "DIGEST-OF-OLDER-TURNS"))
+	req2 := cb.buildRequestFromMessages(sess, turn2, nil)
+
+	assertExtends(t, req1, req2)
+	if indexOfContent(req2.Messages, "DIGEST-OF-OLDER-TURNS") >= 0 {
+		t.Fatalf("a digest replaced history the server already holds: %v", wireForm(t, req2.Messages))
+	}
+}
+
+// With no previous request to keep, the digest is used as before.
+func TestPromptLedger_FreshBuildUsesTheDigest(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-digest-fresh")
+	msgs := []llm.Message{
+		{Role: "user", Content: "First question"},
+		{Role: "assistant", Content: "First answer."},
+		{Role: "user", Content: "Second question"},
+	}
+	cb := ledgerBuilder("[Active Memory] A", "g")
+	cb.SetDigestProvider(digestOver(msgs, 2, "DIGEST-OF-OLDER-TURNS"))
+	req := cb.buildRequestFromMessages(sess, msgs, nil)
+	if indexOfContent(req.Messages, "DIGEST-OF-OLDER-TURNS") < 0 || indexOfContent(req.Messages, "First answer.") >= 0 {
+		t.Fatalf("a fresh build must consume the digest: %v", wireForm(t, req.Messages))
+	}
+}
+
+// digestOver returns a digest provider whose digest covers the first n messages of msgs.
+func digestOver(msgs []llm.Message, n int, text string) func(string) ([]llm.Message, int, string, bool) {
+	fp := compaction.MessageFingerprint(msgs[n-1])
+	return func(string) ([]llm.Message, int, string, bool) {
+		return []llm.Message{{Role: "system", Content: text}}, n, fp, true
 	}
 }

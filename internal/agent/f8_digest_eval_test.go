@@ -5,6 +5,7 @@
 // request costs and how much of it a prefix cache can reuse from the previous turn's request.
 //
 //	KOPOS_F8_STORE=<store copy> KOPOS_F8_OUT=<file.jsonl> [KOPOS_F8_BUDGET=24576] \
+//	  [KOPOS_F8_MEMORY=1] [KOPOS_F8_LOG=<ledger.log>] [KOPOS_F8_SHARED_LEDGER=1] \
 //	  go test -tags f8eval -run TestF8DigestReplay -count=1 ./internal/agent/
 //
 // It reproduces the daemon's order: the turn reloads the last 50 persisted messages, then adds the
@@ -20,10 +21,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	_ "modernc.org/sqlite"
 
 	"kopos/internal/compaction"
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -34,7 +39,10 @@ const (
 	f8DefaultInputBudge = 24576
 )
 
-type f8Row struct{ role, content, topic string }
+type f8Row struct {
+	role, content, topic string
+	atMs                 int64
+}
 
 type f8Turn struct {
 	Session        string `json:"session"`
@@ -57,6 +65,19 @@ func TestF8DigestReplay(t *testing.T) {
 	budget := f8DefaultInputBudge
 	if v, err := strconv.Atoi(os.Getenv("KOPOS_F8_BUDGET")); err == nil && v > 0 {
 		budget = v
+	}
+	withMemory := os.Getenv("KOPOS_F8_MEMORY") == "1"
+	sharedLedger := os.Getenv("KOPOS_F8_SHARED_LEDGER") == "1"
+	if lp := os.Getenv("KOPOS_F8_LOG"); lp != "" {
+		// The prompt ledger logs each keep-or-rebuild decision with its reason.
+		lf, err := os.Create(lp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = lf.Close() }()
+		prevLogger := log.Logger
+		log.Logger = zerolog.New(lf).Level(zerolog.DebugLevel)
+		defer func() { log.Logger = prevLogger }()
 	}
 	conn, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
 	if err != nil {
@@ -92,7 +113,19 @@ func TestF8DigestReplay(t *testing.T) {
 				if arm == "on" {
 					cb.SetDigestProvider(func(string) ([]llm.Message, int, string, bool) { return digest, src, fp, ok })
 				}
-				sess := NewSession(sid, "agent", "Agent")
+				// One ledger entry per arm. The prompt ledger keys on the session ID, so two arms that
+				// share it overwrite each other's previous request and every turn rebuilds (the
+				// 2026-12-17 F8 numbers had this fault).
+				key := sid + "/" + arm
+				if sharedLedger {
+					key = sid // reproduces the old fault, for comparison
+				}
+				sess := NewSession(key, "agent", "Agent")
+				if withMemory {
+					// Retrieval returns a different band each turn. The daemon sets it from the turn's
+					// question, so a band derived from the question changes as often as the real one.
+					cb.SetMemory("[Retrieved memory]\n" + f8Head(r.content, f8MemoryRunes))
+				}
 				for _, b := range base {
 					switch b.role {
 					case "user":
@@ -104,6 +137,7 @@ func TestF8DigestReplay(t *testing.T) {
 					}
 				}
 				sess.AddUserMessageWithParts(r.content, nil, r.topic)
+				sess.MarkEarlierSitting(f8EarlierSittingCount(base))
 				req := cb.BuildRequest(sess)
 				text := f8Render(req.Messages)
 				reused := f8CommonPrefix(prev[arm], text)
@@ -215,7 +249,7 @@ func f8Sessions(t *testing.T, conn *sql.DB) []string {
 }
 
 func f8Messages(t *testing.T, conn *sql.DB, sid string) []f8Row {
-	rows, err := conn.Query(`SELECT role, content, COALESCE(topic_tag, '') FROM session_messages
+	rows, err := conn.Query(`SELECT role, content, COALESCE(topic_tag, ''), CASE WHEN typeof(created_at) = 'integer' THEN created_at ELSE 0 END FROM session_messages
 		WHERE session_id = ? AND role IN ('user', 'assistant', 'system') ORDER BY created_at ASC, rowid ASC`, sid)
 	if err != nil {
 		t.Fatal(err)
@@ -224,10 +258,32 @@ func f8Messages(t *testing.T, conn *sql.DB, sid string) []f8Row {
 	var out []f8Row
 	for rows.Next() {
 		var r f8Row
-		if err := rows.Scan(&r.role, &r.content, &r.topic); err != nil {
+		if err := rows.Scan(&r.role, &r.content, &r.topic, &r.atMs); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+// f8MemoryRunes is the size of the simulated retrieval band (KOPOS_F8_MEMORY=1).
+const f8MemoryRunes = 600
+
+func f8Head(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// f8EarlierSittingCount is the daemon's rule (pipeline earlierSittingCount): the rows before the
+// last pause longer than core.SittingGap belong to an earlier sitting.
+func f8EarlierSittingCount(rows []f8Row) int {
+	for i := len(rows) - 1; i > 0; i-- {
+		prev, cur := rows[i-1].atMs, rows[i].atMs
+		if prev > 0 && cur > 0 && time.Duration(cur-prev)*time.Millisecond > core.SittingGap {
+			return i
+		}
+	}
+	return 0
 }
