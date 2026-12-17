@@ -68,6 +68,10 @@ type OperatorIdentity struct {
 	Name     string `json:"name" toml:"name" mapstructure:"name"`
 	Role     string `json:"role" toml:"role" mapstructure:"role"`
 	Timezone string `json:"timezone" toml:"timezone" mapstructure:"timezone"`
+	// Emails are the operator's own email addresses. Without them the agent has no record of
+	// where "me" is, and it once sent the operator's email to another person whose address it
+	// recalled from memory.
+	Emails []string `json:"emails" toml:"emails" mapstructure:"emails"`
 }
 
 // OperatorPreferences holds operator preferences.

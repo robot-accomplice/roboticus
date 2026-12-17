@@ -233,6 +233,9 @@ func FormatOperatorContext(op OperatorConfig) string {
 	if op.Identity.Timezone != "" {
 		parts = append(parts, "Timezone: "+op.Identity.Timezone)
 	}
+	if len(op.Identity.Emails) > 0 {
+		parts = append(parts, "Operator's own email: "+strings.Join(op.Identity.Emails, ", "))
+	}
 	if op.Context != "" {
 		parts = append(parts, op.Context)
 	}
