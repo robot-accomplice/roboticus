@@ -40,7 +40,7 @@ func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd 
 
 func handleMCPCatalogListControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
-	result := mcpstate.ReadCatalog(ctx, deps.Config)
+	result := mcpstate.ReadCatalog(ctx, deps.CurrentConfig())
 	return ServerMessage{
 		Type:      "mcp.catalog.list.response",
 		Data:      controlResponseData(requestID, result),
@@ -50,7 +50,7 @@ func handleMCPCatalogListControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 
 func handleMCPServerTestControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := mcpstate.TestServer(ctx, deps.Config, stringFromPatch(cmd.Patch, "name"))
+	result, err := mcpstate.TestServer(ctx, deps.CurrentConfig(), stringFromPatch(cmd.Patch, "name"))
 	if errors.Is(err, mcpstate.ErrServerNotFound) {
 		return controlErrorWithRequest("mcp.server.test.error", "not_found", "MCP server not found", nil, requestID)
 	}
@@ -124,7 +124,7 @@ func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd 
 	if deps.Store == nil {
 		return controlErrorWithRequest("local_runtime.set_model.error", "store_unavailable", "state store unavailable", nil, requestID)
 	}
-	if deps.Config == nil {
+	if deps.CurrentConfig() == nil {
 		return controlErrorWithRequest("local_runtime.set_model.error", "config_unavailable", "configuration unavailable", nil, requestID)
 	}
 	// Download with a progress bar, pin after SHA-verify, and activate live (no daemon
@@ -230,7 +230,7 @@ func handleSkillsReloadControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 
 func handleSkillInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := skillstate.InstallFromCatalog(ctx, deps.Store, deps.Config, skillstate.InstallRequest{
+	result, err := skillstate.InstallFromCatalog(ctx, deps.Store, deps.CurrentConfig(), skillstate.InstallRequest{
 		Name:    stringFromPatch(cmd.Patch, "name"),
 		Content: stringFromPatch(cmd.Patch, "content"),
 	})
@@ -279,7 +279,7 @@ func handleSkillUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 
 func handleSkillSourceReadControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := skillstate.ReadSource(ctx, deps.Store, deps.Config, stringFromPatch(cmd.Patch, "id"))
+	result, err := skillstate.ReadSource(ctx, deps.Store, deps.CurrentConfig(), stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return skillMutationError("skill.source.read.error", err, requestID)
 	}
@@ -292,7 +292,7 @@ func handleSkillSourceReadControl(ctx context.Context, deps WSHandlerDeps, cmd C
 
 func handleSkillSourceUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := skillstate.UpdateSource(ctx, deps.Store, deps.Config, skillstate.SourceUpdateRequest{
+	result, err := skillstate.UpdateSource(ctx, deps.Store, deps.CurrentConfig(), skillstate.SourceUpdateRequest{
 		ID:      stringFromPatch(cmd.Patch, "id"),
 		Content: stringFromPatch(cmd.Patch, "content"),
 	})
@@ -337,7 +337,7 @@ func handleSkillDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 
 func handleThemeInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
-	theme, err := themestate.InstallCatalogTheme(ctx, deps.Store, deps.Config, stringFromPatch(cmd.Patch, "id"))
+	theme, err := themestate.InstallCatalogTheme(ctx, deps.Store, deps.CurrentConfig(), stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return themeMutationError("theme.install.error", err, requestID)
 	}

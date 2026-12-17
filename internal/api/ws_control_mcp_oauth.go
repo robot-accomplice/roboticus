@@ -36,12 +36,13 @@ func handleMCPOAuthStartControl(_ context.Context, deps WSHandlerDeps, cmd Contr
 	if name == "" {
 		return controlErrorWithRequest("mcp.oauth.start.error", "bad_request", "a server name is required", nil, requestID)
 	}
-	if deps.Config == nil {
+	cfg := deps.CurrentConfig()
+	if cfg == nil {
 		return controlErrorWithRequest("mcp.oauth.start.error", "unavailable", "config is not available", nil, requestID)
 	}
 	var server core.MCPServerEntry
 	found := false
-	for _, s := range deps.Config.MCP.Servers {
+	for _, s := range cfg.MCP.Servers {
 		if s.Name == name {
 			server, found = s, true
 			break

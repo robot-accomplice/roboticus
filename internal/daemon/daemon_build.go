@@ -397,6 +397,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		LLM:             b.llmSvc,
 		Embeddings:      b.embedClient,
 		Config:          b.cfg,
+		ConfigHolder:    b.cfgHolder,
 		ConfigPath:      b.opts.ConfigPath,
 		Keystore:        b.ks,
 		EventBus:        b.eventBus,

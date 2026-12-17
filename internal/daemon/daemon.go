@@ -28,8 +28,10 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg        *core.Config
-	configPath string
+	cfg         *core.Config
+	cfgHolder   *core.ConfigHolder
+	fallbackCfg core.ConfigHolder
+	configPath  string
 	store      *db.Store
 	// ks is the operator's keystore. Held so the maintenance heartbeat's capability domain can read
 	// the OAuth grants it checks for expiry -- an expired grant is otherwise invisible until the

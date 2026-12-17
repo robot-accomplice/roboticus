@@ -21,10 +21,11 @@ import (
 // agency.outreach bounds. Every attempt is recorded in agency_outreach with its outcome and
 // reason; a held idea stays pending and can go on a later cycle.
 func (d *Daemon) sendAgencyOutreach(ctx context.Context, results []agency.EvaluationResult) {
-	if d == nil || d.cfg == nil || d.store == nil {
+	cur := d.currentConfig()
+	if d == nil || cur == nil || d.store == nil {
 		return
 	}
-	cfg := d.cfg.Agency
+	cfg := cur.Agency
 	if !cfg.Enabled || !cfg.Outreach.Enabled {
 		return
 	}
@@ -34,7 +35,7 @@ func (d *Daemon) sendAgencyOutreach(ctx context.Context, results []agency.Evalua
 	}
 	o := outreachSender{
 		router:      d.router,
-		operatorIDs: d.cfg.Security.OperatorSenderIDs,
+		operatorIDs: cur.Security.OperatorSenderIDs,
 		outreach:    db.NewAgencyOutreachRepository(d.store),
 		ideas:       db.NewAgencyBoundsRepository(d.store),
 	}

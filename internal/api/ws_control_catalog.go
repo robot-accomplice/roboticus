@@ -121,7 +121,7 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	if deps.Store == nil {
 		return controlErrorWithRequest("models.catalog.install.error", "store_unavailable", "state store unavailable", nil, requestID)
 	}
-	if deps.Config == nil {
+	if deps.CurrentConfig() == nil {
 		return controlErrorWithRequest("models.catalog.install.error", "config_unavailable", "configuration unavailable", nil, requestID)
 	}
 	file := strings.TrimSpace(stringFromPatch(cmd.Patch, "file"))
@@ -274,14 +274,14 @@ func runDownloadStallWatchdog(dlCtx context.Context, cancel context.CancelFunc, 
 // activates it at runtime by restarting the chat sidecar — so the model goes live with no
 // daemon restart. Shared by the catalog (BYO-GGUF) install and the curated Local-runtime
 // Enable so both get the bar + live activation. Returns false if a download is already in
-// progress (the caller rejects the duplicate). Requires deps.Config + deps.Store.
+// progress (the caller rejects the duplicate). Requires deps.CurrentConfig() + deps.Store.
 func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFSpecConfig) bool {
 	// One install at a time: a second concurrent download is rejected so two fetches
 	// can't race the same chat-host GGUF path or interleave the pin.
 	if !chatDownloads.start(spec.Repo, spec.File) {
 		return false
 	}
-	cfg, store, bus, restart := deps.Config, deps.Store, deps.Bus, deps.RestartChatSidecar
+	cfg, store, bus, restart := deps.CurrentConfig(), deps.Store, deps.Bus, deps.RestartChatSidecar
 	notify := func() {
 		if bus != nil {
 			bus.NotifyTopicChanged(TopicLocalRuntime)

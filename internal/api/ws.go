@@ -85,6 +85,7 @@ type WSHandlerDeps struct {
 	Tickets             *TicketStore
 	Store               *db.Store
 	Config              *core.Config
+	ConfigHolder        *core.ConfigHolder
 	ConfigPath          string
 	Keystore            *core.Keystore
 	LLM                 *llm.Service
@@ -110,6 +111,19 @@ type WSHandlerDeps struct {
 	AnswerAgencyDecision func(ctx context.Context, id string, confirm bool, reason string) (string, error)
 	ChannelTester        workspacestate.ChannelTestSender // live channel "Test" round-trip sender; nil outside the daemon
 	Snapshots            map[string]TopicSnapshotFunc     // topic → snapshot generator
+}
+
+func (d WSHandlerDeps) CurrentConfig() *core.Config {
+	if d.ConfigHolder != nil {
+		return d.ConfigHolder.Current()
+	}
+	return d.Config
+}
+
+func (d WSHandlerDeps) StoreConfig(cfg *core.Config) {
+	if d.ConfigHolder != nil {
+		d.ConfigHolder.Store(cfg)
+	}
 }
 
 func effectiveWSConfigPath(deps WSHandlerDeps) string {
@@ -169,7 +183,7 @@ func HandleWebSocket(deps WSHandlerDeps) http.HandlerFunc {
 			log.Warn().Err(err).Msg("websocket upgrade failed")
 			return
 		}
-		conn.SetReadLimit(websocketReadLimitBytes(deps.Config))
+		conn.SetReadLimit(websocketReadLimitBytes(deps.CurrentConfig()))
 		defer func() { _ = conn.CloseNow() }()
 
 		ctx := r.Context()

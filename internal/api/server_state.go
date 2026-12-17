@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"sync/atomic"
 
 	"kopos/internal/agent/tools"
@@ -31,6 +32,7 @@ type AppState struct {
 	QuiesceRuntimeForUpgrade func(context.Context) []string
 	ResumeRuntimeForUpgrade  func()
 	Config                   *core.Config
+	ConfigHolder             *core.ConfigHolder
 	ConfigPath               string
 	Keystore                 *core.Keystore
 	EventBus                 *EventBus
@@ -62,6 +64,24 @@ type AppState struct {
 // SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.
 // Safe to call at runtime (e.g. after reprovisioning) concurrently with reads.
 func (s *AppState) SetEmbeddingTier(t llm.EmbeddingTier) { s.embeddingTier.Store(&t) }
+
+// CurrentConfig returns the latest published *core.Config snapshot, falling back to
+// the boot-time Config pointer when no ConfigHolder is attached (for example in unit tests).
+func (s *AppState) CurrentConfig() *core.Config {
+	if s == nil {
+		return nil
+	}
+	if s.ConfigHolder != nil {
+		return s.ConfigHolder.Current()
+	}
+	return s.Config
+}
+
+func withCurrentConfig(state *AppState, build func(*core.Config) http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		build(state.CurrentConfig())(w, r)
+	}
+}
 
 // CurrentEmbeddingTier returns the live embedding tier, or a zero (fallback)
 // value before one has been set. Callers must read it per-request, not capture
@@ -109,10 +129,11 @@ type routesWhatsAppWebhook interface {
 // normalize cron-job agent_id at creation time. Empty when config is absent
 // (the normalization then leaves the supplied agent_id untouched).
 func configuredAgentID(state *AppState) string {
-	if state == nil || state.Config == nil {
+	cfg := state.CurrentConfig()
+	if cfg == nil {
 		return ""
 	}
-	return state.Config.Agent.ID
+	return cfg.Agent.ID
 }
 
 // apiAuthority is the authority an HTTP API turn resolves to (security.api_authority). REST
@@ -120,10 +141,7 @@ func configuredAgentID(state *AppState) string {
 // API runs with no more authority than an API turn has. Without config it uses the shipped
 // default (Peer), not core.DefaultClaimSecurityConfig's Operator, so missing config cannot raise it.
 func apiAuthority(state *AppState) core.AuthorityLevel {
-	var cfg *core.Config
-	if state != nil {
-		cfg = state.Config
-	}
+	cfg := state.CurrentConfig()
 	if cfg == nil {
 		defaults := core.DefaultConfig()
 		cfg = &defaults
