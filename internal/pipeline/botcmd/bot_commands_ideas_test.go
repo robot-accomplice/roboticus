@@ -13,10 +13,10 @@ import (
 func TestIdeaCommands_NeedOperatorAndPassIDAndReason(t *testing.T) {
 	h := NewBotCommandHandler(nil, nil)
 	var got [3]string
-	h.SetIdeaDecider(func(_ context.Context, id, decision, reason string) error {
+	h.SetAgencyChat(AgencyChat{IdeaDecider: func(_ context.Context, id, decision, reason string) error {
 		got = [3]string{id, decision, reason}
 		return nil
-	})
+	}})
 	peer := session.New("s1", "agent-1", "peer")
 	peer.Authority = core.AuthorityPeer
 	if reply, _ := h.TryHandle(context.Background(), "/accept 1a2b3c4d", peer); got[0] != "" || !strings.Contains(reply.Content, "requires") {
@@ -36,7 +36,7 @@ func TestAgencyCommands_NeedOperator(t *testing.T) {
 	h := NewBotCommandHandler(nil, nil)
 	called := false
 	fn := func(context.Context, string, bool, string) (string, error) { called = true; return "ok", nil }
-	h.SetAgencyAnswerers(fn, fn)
+	h.SetAgencyChat(AgencyChat{DecisionAnswerer: fn, GrantAnswerer: fn})
 	peer := session.New("s1", "agent-1", "peer")
 	peer.Authority = core.AuthorityPeer
 	for _, c := range []string{"/confirm 1a2b", "/decline 1a2b", "/grant 1a2b", "/deny 1a2b"} {

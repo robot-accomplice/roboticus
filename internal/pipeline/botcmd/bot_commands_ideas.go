@@ -14,9 +14,21 @@ import (
 // form that the proposal message shows.
 type IdeaDecider func(ctx context.Context, id, decision, reason string) error
 
-// SetIdeaDecider enables /accept and /reject.
-func (h *BotCommandHandler) SetIdeaDecider(f IdeaDecider) {
-	h.ideaDecider = f
+// AgencyChat groups the hooks behind the operator's agency chat commands. A nil hook makes its
+// commands tell the operator that the request cannot be answered from chat.
+type AgencyChat struct {
+	// IdeaDecider backs /accept and /reject on proposed ideas.
+	IdeaDecider IdeaDecider
+	// DecisionAnswerer backs /confirm and /decline on decisions that asked for confirmation.
+	DecisionAnswerer AgencyAnswerer
+	// GrantAnswerer backs /grant and /deny on the agent's requests to act alone.
+	GrantAnswerer AgencyAnswerer
+}
+
+// SetAgencyChat enables the agency chat commands whose hooks are set.
+func (h *BotCommandHandler) SetAgencyChat(c AgencyChat) {
+	h.ideaDecider = c.IdeaDecider
+	h.decisionAnswerer, h.grantAnswerer = c.DecisionAnswerer, c.GrantAnswerer
 }
 
 func (h *BotCommandHandler) cmdAccept(ctx context.Context, args string, s *session.Session) (*Reply, error) {
@@ -49,12 +61,6 @@ func (h *BotCommandHandler) decideIdea(ctx context.Context, args string, s *sess
 // AgencyAnswerer records a yes or no on a decision or a grant request and returns a sentence for
 // the operator. The id may be the short form a message shows.
 type AgencyAnswerer func(ctx context.Context, id string, yes bool, reason string) (string, error)
-
-// SetAgencyAnswerers enables /confirm and /decline (decisions) and /grant and /deny (requests
-// to act alone).
-func (h *BotCommandHandler) SetAgencyAnswerers(decisions, grants AgencyAnswerer) {
-	h.decisionAnswerer, h.grantAnswerer = decisions, grants
-}
 
 func (h *BotCommandHandler) cmdConfirm(ctx context.Context, args string, s *session.Session) (*Reply, error) {
 	return h.answerAgency(ctx, args, s, h.decisionAnswerer, true, "confirm")
