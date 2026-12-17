@@ -365,35 +365,39 @@ type MemoryInspirationConfig struct {
 	Candidates int `json:"candidates" toml:"candidates" mapstructure:"candidates"`
 	// PastProposals is how many of the newest accepted or rejected ideas the pass reads, so a rejected idea is not proposed again.
 	PastProposals int `json:"past_proposals" toml:"past_proposals" mapstructure:"past_proposals"`
+	// OpenLoopMaxAgeDays drops working_memory open loops older than this many days from reflection inputs.
+	OpenLoopMaxAgeDays int `json:"open_loop_max_age_days" toml:"open_loop_max_age_days" mapstructure:"open_loop_max_age_days"`
 }
 
 // Defaults of memory.inspiration.
 const (
-	DefaultInspirationEpisodes      = 12
-	DefaultInspirationFacts         = 20
-	DefaultInspirationOpenLoops     = 10
-	DefaultInspirationIdeasPerRun   = 3
-	DefaultInspirationMaxTokens     = 700
-	DefaultInspirationSnippetRunes  = 240
-	DefaultInspirationCandidates    = 5
-	DefaultInspirationPastProposals = 10
+	DefaultInspirationEpisodes           = 12
+	DefaultInspirationFacts              = 20
+	DefaultInspirationOpenLoops          = 10
+	DefaultInspirationIdeasPerRun        = 3
+	DefaultInspirationMaxTokens          = 700
+	DefaultInspirationSnippetRunes       = 240
+	DefaultInspirationCandidates         = 5
+	DefaultInspirationPastProposals      = 10
+	DefaultInspirationOpenLoopMaxAgeDays = 3
 )
 
 // InspirationSettings is MemoryInspirationConfig with every 0 = default key resolved.
 type InspirationSettings struct {
-	Episodes, Facts, OpenLoops, IdeasPerRun, MaxTokens, SnippetRunes, Candidates, PastProposals int
+	Episodes, Facts, OpenLoops, IdeasPerRun, MaxTokens, SnippetRunes, Candidates, PastProposals, OpenLoopMaxAgeDays int
 }
 
 // Settings resolves the defaults, so they live in one place.
 func (c MemoryInspirationConfig) Settings() InspirationSettings {
 	return InspirationSettings{
-		Episodes:      orDefault(c.Episodes, DefaultInspirationEpisodes),
-		Facts:         orDefault(c.Facts, DefaultInspirationFacts),
-		OpenLoops:     orDefault(c.OpenLoops, DefaultInspirationOpenLoops),
-		IdeasPerRun:   orDefault(c.IdeasPerRun, DefaultInspirationIdeasPerRun),
-		MaxTokens:     orDefault(c.MaxTokens, DefaultInspirationMaxTokens),
-		SnippetRunes:  orDefault(c.SnippetRunes, DefaultInspirationSnippetRunes),
-		Candidates:    orDefault(c.Candidates, DefaultInspirationCandidates),
-		PastProposals: orDefault(c.PastProposals, DefaultInspirationPastProposals),
+		Episodes:           orDefault(c.Episodes, DefaultInspirationEpisodes),
+		Facts:              orDefault(c.Facts, DefaultInspirationFacts),
+		OpenLoops:          orDefault(c.OpenLoops, DefaultInspirationOpenLoops),
+		IdeasPerRun:        orDefault(c.IdeasPerRun, DefaultInspirationIdeasPerRun),
+		MaxTokens:          orDefault(c.MaxTokens, DefaultInspirationMaxTokens),
+		SnippetRunes:       orDefault(c.SnippetRunes, DefaultInspirationSnippetRunes),
+		Candidates:         orDefault(c.Candidates, DefaultInspirationCandidates),
+		PastProposals:      orDefault(c.PastProposals, DefaultInspirationPastProposals),
+		OpenLoopMaxAgeDays: orDefault(c.OpenLoopMaxAgeDays, DefaultInspirationOpenLoopMaxAgeDays),
 	}
 }

@@ -61,7 +61,7 @@ func OutreachMessage(idea core.AgencyInspirationRow) string {
 	fmt.Fprintf(&b, "Why: %s\n", strings.TrimSpace(idea.Rationale))
 	fmt.Fprintf(&b, "Next step: %s\n", strings.TrimSpace(idea.NextStep))
 	fmt.Fprintf(&b, "Based on %d item(s) from memory.\n", len(idea.EvidenceRefs))
-	fmt.Fprintf(&b, "Reply /accept %s or /reject %s <reason>.", short, short)
+	fmt.Fprintf(&b, "Reply in plain English (yes/accept or no/reject, reason optional) or /accept %s / /reject %s.", short, short)
 	return b.String()
 }
 

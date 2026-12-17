@@ -124,7 +124,7 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		return 0
 	}
 	repo := db.NewInspirationRepository(store)
-	inputs, err := repo.LoadReflectionInputs(ctx, p.Inspiration.Episodes, p.Inspiration.Facts, p.Inspiration.OpenLoops)
+	inputs, err := repo.LoadReflectionInputs(ctx, p.Inspiration.Episodes, p.Inspiration.Facts, p.Inspiration.OpenLoops, p.Inspiration.OpenLoopMaxAgeDays)
 	if err != nil {
 		log.Warn().Err(err).Msg("inspiration reflection: load inputs failed")
 		notePhase(ctx, phaseInspirationName, 0, "load inputs failed: "+err.Error())

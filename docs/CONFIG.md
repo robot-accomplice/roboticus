@@ -262,6 +262,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `inspiration.snippet_runes` | int | `0` | n/a | Cuts each episode, fact or loop in the request. | `memory_retention.go:363` |
 | `inspiration.candidates` | int | `0` | n/a | How many pending ideas agency reads on one tick. | `memory_retention.go:365` |
 | `inspiration.past_proposals` | int | `0` | n/a | How many of the newest accepted or rejected ideas the pass reads, so a rejected idea is not proposed again. | `memory_retention.go:367` |
+| `inspiration.open_loop_max_age_days` | int | `0` | n/a | Drops working_memory open loops older than this many days from reflection inputs. | `memory_retention.go:369` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:403`)
 

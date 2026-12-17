@@ -61,14 +61,25 @@ func (h *BotCommandHandler) decideIdea(ctx context.Context, args string, s *sess
 		return &Reply{SessionID: s.ID, Content: "Proposals cannot be answered from chat here: no idea store."}, nil
 	}
 	fields := strings.Fields(args)
-	if len(fields) == 0 {
-		return &Reply{SessionID: s.ID, Content: "Give the idea id from the proposal, for example /" + strings.TrimSuffix(decision, "ed") + " 1a2b3c4d."}, nil
+	var id, reason string
+	if len(fields) > 0 {
+		id = fields[0]
+		reason = strings.TrimSpace(strings.Join(fields[1:], " "))
 	}
-	reason := strings.TrimSpace(strings.Join(fields[1:], " "))
-	if err := h.ideaDecider(ctx, fields[0], decision, reason); err != nil {
+	if err := h.ideaDecider(ctx, id, decision, reason); err != nil {
+		// If the user wrote "/reject already handled" without an ID, retry with empty ID and full text as reason.
+		if id != "" && strings.Contains(err.Error(), "no row has this id") {
+			if retryErr := h.ideaDecider(ctx, "", decision, strings.TrimSpace(args)); retryErr == nil {
+				return &Reply{SessionID: s.ID, Content: "Latest pending proposal " + decision + ". Later ideas take this into account."}, nil
+			}
+		}
 		return &Reply{SessionID: s.ID, Content: "The decision was not recorded: " + err.Error()}, nil
 	}
-	return &Reply{SessionID: s.ID, Content: "Idea " + fields[0] + " " + decision + ". Later ideas take this into account."}, nil
+	label := "Latest pending proposal"
+	if id != "" {
+		label = "Idea " + id
+	}
+	return &Reply{SessionID: s.ID, Content: label + " " + decision + ". Later ideas take this into account."}, nil
 }
 
 // AgencyAnswerer records a yes or no on a decision or a grant request and returns a sentence for
