@@ -2,6 +2,7 @@ package mechanic
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,5 +264,31 @@ func TestWorkspaceJudge_ErrorEndsThePass(t *testing.T) {
 	}
 	if len(judge.asked) != 1 {
 		t.Errorf("the judge was asked %d times after its first error (%v), want 1", len(judge.asked), judge.asked)
+	}
+}
+
+// Large vaults can contain hundreds of stale unlinked notes; judgeDetritus must cap the
+// number of judge calls per pass so `kopos mechanic check` never blows the domain deadline.
+func TestWorkspaceJudge_CapsCandidatesPerPass(t *testing.T) {
+	root := t.TempDir()
+	vault := t.TempDir()
+	old := time.Now().Add(-60 * 24 * time.Hour)
+	for i := 0; i < 20; i++ {
+		p := filepath.Join(vault, fmt.Sprintf("orphan-%02d.md", i))
+		if err := os.WriteFile(p, []byte("old unlinked note"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	judge := &stubWorkspaceJudge{verdicts: map[string]FileVerdict{}}
+	dom := workspaceDomain{root: root, vaultRoot: vault, judge: judge}
+	if got := len(dom.gatherAmbiguousCandidates()); got != 20 {
+		t.Fatalf("gathered %d candidates, want 20", got)
+	}
+	_ = dom.judgeDetritus(context.Background())
+	if len(judge.asked) != defaultWorkspaceJudgeMaxCandidates {
+		t.Fatalf("judge was asked %d times, want cap of %d", len(judge.asked), defaultWorkspaceJudgeMaxCandidates)
 	}
 }
