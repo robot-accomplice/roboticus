@@ -107,9 +107,30 @@ func (p *Pipeline) findLocalModel() string {
 	if p.llmSvc == nil {
 		return ""
 	}
-	// Check provider status for local providers.
+	healthyLocal := make(map[string]bool)
 	for _, ps := range p.llmSvc.Status() {
 		if ps.IsLocal && ps.State == 0 { // 0 = closed (healthy)
+			healthyLocal[ps.Name] = true
+		}
+	}
+	if len(healthyLocal) == 0 {
+		return ""
+	}
+	// Prefer the operator's configured primary or fallback route when it is a healthy local
+	// provider, rather than picking an arbitrary unconfigured local default (e.g. sglang).
+	candidates := append([]string{p.llmSvc.Primary()}, p.llmSvc.Fallbacks()...)
+	for _, spec := range candidates {
+		spec = strings.TrimSpace(spec)
+		if spec == "" || !p.llmSvc.RouteIsLocal(spec) {
+			continue
+		}
+		prov, _, _ := strings.Cut(spec, "/")
+		if healthyLocal[prov] {
+			return spec
+		}
+	}
+	for _, ps := range p.llmSvc.Status() {
+		if ps.IsLocal && ps.State == 0 {
 			return ps.Name
 		}
 	}
