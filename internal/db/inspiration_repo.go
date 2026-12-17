@@ -78,7 +78,7 @@ func NewInspirationRepository(store *Store) *InspirationRepository {
 
 // LoadReflectionInputs gathers recent active episodes, active semantic facts, and open working
 // memory loops (unresolved questions, goals, assumptions) so reflection ideas can cite real IDs.
-func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpisodes, maxFacts, maxLoops int) (ReflectionInputs, error) {
+func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpisodes, maxFacts, maxLoops int, openLoopMaxAgeDays ...int) (ReflectionInputs, error) {
 	var out ReflectionInputs
 	if r.store == nil {
 		return out, nil
@@ -122,11 +122,16 @@ func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpi
 		_ = rows.Close()
 	}
 	if maxLoops > 0 {
+		maxAgeDays := core.DefaultInspirationOpenLoopMaxAgeDays
+		if len(openLoopMaxAgeDays) > 0 && openLoopMaxAgeDays[0] > 0 {
+			maxAgeDays = openLoopMaxAgeDays[0]
+		}
 		rows, err := r.store.QueryContext(ctx, `
 			SELECT id, entry_type, content
 			  FROM working_memory
 			 WHERE entry_type IN ('unresolved_question', 'goal', 'assumption')
-			 ORDER BY importance DESC, created_at DESC LIMIT ?`, maxLoops)
+			   AND created_at >= datetime('now', '-' || ? || ' days')
+			 ORDER BY importance DESC, created_at DESC LIMIT ?`, maxAgeDays, maxLoops)
 		if err != nil {
 			return out, err
 		}

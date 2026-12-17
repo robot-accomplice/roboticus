@@ -27,6 +27,7 @@ var slackReadTools = map[string]bool{
 var ownTextTools = map[string]bool{
 	"scoped_cli":      true,
 	"set_config":      true,
+	"decide_proposal": true,
 	"mechanic_repair": true,
 	"mcp_status":      true,
 	"scratchpad":      true,

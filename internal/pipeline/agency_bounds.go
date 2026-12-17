@@ -150,11 +150,23 @@ func DecideInspirationIdea(ctx context.Context, store *db.Store, cfg core.Agency
 	if decision != "accepted" && decision != "rejected" {
 		return fmt.Errorf("agency idea decision must be 'accepted' or 'rejected', got %q", decision)
 	}
-	fullID, err := db.NewInspirationRepository(store).ResolveIdeaID(ctx, ideaID)
-	if err != nil {
-		return fmt.Errorf("inspiration idea %q: %w", ideaID, err)
+	inspRepo := db.NewInspirationRepository(store)
+	if ideaID == "" {
+		pending, perr := inspRepo.PendingInspirationIdeas(ctx, 1)
+		if perr != nil {
+			return perr
+		}
+		if len(pending) == 0 {
+			return errors.New("no pending proposals to decide")
+		}
+		ideaID = pending[0].ID
+	} else {
+		fullID, err := inspRepo.ResolveIdeaID(ctx, ideaID)
+		if err != nil {
+			return fmt.Errorf("inspiration idea %q: %w", ideaID, err)
+		}
+		ideaID = fullID
 	}
-	ideaID = fullID
 	boundsRepo := db.NewAgencyBoundsRepository(store)
 	idea, err := boundsRepo.GetIdea(ctx, ideaID)
 	if errors.Is(err, sql.ErrNoRows) {
