@@ -68,10 +68,50 @@ func stampSessionSeq(messages []llm.Message) []llm.Message {
 	return out
 }
 
-// applyPromptLedger returns the request to send: fresh, or the previous request extended.
-func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Message, st *buildState, fresh *llm.Request) *llm.Request {
+// buildRequestFromMessages builds the request for session from messages.
+//
+// The compaction digest and the ledger both bound what a request re-sends, and they conflict: the
+// producer writes a new digest after every turn, and a consumed digest replaces the older history,
+// so the request is rebuilt and the server reads all of it again. RECORDED 2026-12-17 (F8 replay of
+// a live store copy, 194 turns, a retrieval band that changes each turn): prefix reuse was 51%
+// without the digest and 1% with it. So while the ledger can extend the previous request, the digest
+// waits: the server already holds the older messages. When the request must be built fresh anyway
+// (budget, a changed head, an edited history), the build is repeated with the digest, and that
+// smaller request starts the next run of kept requests.
+func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []llm.Message, trailingSystemOverlay []string) *llm.Request {
+	req, deferred, kept := cb.buildRequestOnce(session, messages, trailingSystemOverlay, false)
+	if deferred && !kept {
+		req, _, _ = cb.buildRequestOnce(session, messages, trailingSystemOverlay, true)
+	}
+	return req
+}
+
+// ledgerCanExtend reports whether the ledger holds a previous request for session that this build
+// can extend, judged before the history is assembled: the same fixed head and tool set, and a
+// history that still holds the previous one. The budget is checked later, in extendPrevious.
+func (cb *ContextBuilder) ledgerCanExtend(session *Session, history []llm.Message, st *buildState) bool {
+	if session == nil || session.ID == "" {
+		return false
+	}
+	promptLedgerMu.Lock()
+	prev := promptLedger[session.ID]
+	promptLedgerMu.Unlock()
+	if prev == nil {
+		return false
+	}
+	head, _, _ := splitPreamble(st.result)
+	if head != prev.head || digestOf(cb.toolDefs) != prev.tools {
+		return false
+	}
+	_, reason := coveredHistory(prev.history, history)
+	return reason == ""
+}
+
+// applyPromptLedger returns the request to send, fresh or the previous request extended, and
+// whether it is the previous request extended. digestDeferred is recorded with the decision.
+func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Message, st *buildState, fresh *llm.Request, digestDeferred bool) (*llm.Request, bool) {
 	if session == nil || session.ID == "" || fresh == nil {
-		return fresh
+		return fresh, false
 	}
 	head, retrieved, firstSession := splitPreamble(fresh.Messages)
 	tools := digestOf(fresh.Tools)
@@ -101,9 +141,10 @@ func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Mess
 		ev = log.Info()
 	}
 	ev.Str("session", session.ID).Bool("kept_previous", reason == "").Str("rebuild_reason", reason).
+		Bool("digest_deferred", digestDeferred).
 		Int("messages", len(out.Messages)).Int("session_messages", len(kept.history)).
 		Msg("prompt ledger: request extends the previous one, or was rebuilt for the reason given")
-	return out
+	return out, reason == ""
 }
 
 // extendPrevious builds the extended request, or returns the reason it cannot.
@@ -181,17 +222,32 @@ func coveredHistory(prev []ledgerHistoryMessage, history []llm.Message) (int, st
 		}
 		return ""
 	}
-	kept := prev
-	if mismatch(kept) != "" {
-		kept = nil
-		for _, p := range prev {
-			if p.stored {
-				kept = append(kept, p)
+	var stored []ledgerHistoryMessage
+	for _, p := range prev {
+		if p.stored {
+			stored = append(stored, p)
+		}
+	}
+	kept, ok := prev, mismatch(prev) == ""
+	if !ok && mismatch(stored) == "" {
+		kept, ok = stored, true
+	}
+	// The session reload holds the last stored messages only, so a turn's history can start later
+	// than the previous one: the oldest held messages aged out of the window. The request still
+	// holds them and the server still has their bytes, so they stay.
+	//
+	// A slide keeps the window full, so the history is never shorter than the stored messages the
+	// request held. A shorter history is a cleared or new conversation, which can begin with the
+	// same words as the end of the old one ("Hi"): that is not a slide.
+	for _, candidate := range [][]ledgerHistoryMessage{prev, stored} {
+		for slid := 1; !ok && len(history) >= len(stored) && slid < len(candidate); slid++ {
+			if mismatch(candidate[slid:]) == "" {
+				kept, ok = candidate[slid:], true
 			}
 		}
-		if diff := mismatch(kept); diff != "" {
-			return 0, "the history the previous request holds was edited: " + diff
-		}
+	}
+	if !ok {
+		return 0, "the history the previous request holds was edited: " + mismatch(stored)
 	}
 	for i, p := range kept {
 		if history[i].EarlierSitting != p.earlier {
