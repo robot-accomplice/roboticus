@@ -24,6 +24,19 @@ type AgencyBoundsSnapshot struct {
 	Confirmations []PendingConfirmation `json:"confirmations"`
 	// GrantRequests are the agent's open requests to act alone in one class.
 	GrantRequests []GrantRequestView `json:"grant_requests"`
+	// RuleProposals are standing agency rules extracted from conversation awaiting confirmation.
+	RuleProposals []RuleProposalView `json:"rule_proposals"`
+}
+
+// RuleProposalView is one conversational agency-rule proposal awaiting principal confirmation.
+type RuleProposalView struct {
+	ID          string `json:"id"`
+	Quote       string `json:"quote"`
+	ScenarioID  string `json:"scenario_id"`
+	ActionClass string `json:"action_class"`
+	Posture     string `json:"posture"`
+	Rationale   string `json:"rationale"`
+	CreatedAt   int64  `json:"created_at"`
 }
 
 // PendingConfirmation is one decision waiting for confirmation, for the dashboard.
@@ -82,6 +95,22 @@ func GetAgencyBoundsSnapshot(ctx context.Context, store *db.Store, cfg core.Agen
 	for _, g := range requests {
 		grants = append(grants, GrantRequestView{ID: g.ID, ActionClass: g.ActionClass, Confirmed: g.Confirmed, Declined: g.Declined})
 	}
+	ruleRows, err := db.NewAgencyRuleProposalsRepository(store).PendingProposals(ctx, agencySnapshotListLimit)
+	if err != nil {
+		return nil, err
+	}
+	ruleProposals := make([]RuleProposalView, 0, len(ruleRows))
+	for _, rp := range ruleRows {
+		ruleProposals = append(ruleProposals, RuleProposalView{
+			ID:          rp.ID,
+			Quote:       rp.Quote,
+			ScenarioID:  rp.ScenarioID,
+			ActionClass: rp.ActionClass,
+			Posture:     rp.Posture,
+			Rationale:   rp.Rationale,
+			CreatedAt:   rp.CreatedAt,
+		})
+	}
 	return &AgencyBoundsSnapshot{
 		Paused:        cfg.Paused,
 		Scenarios:     agency.DefaultQuestionnaireScenarios(),
@@ -90,6 +119,7 @@ func GetAgencyBoundsSnapshot(ctx context.Context, store *db.Store, cfg core.Agen
 		Stats:         stats,
 		Confirmations: confirmations,
 		GrantRequests: grants,
+		RuleProposals: ruleProposals,
 	}, nil
 }
 
@@ -199,4 +229,42 @@ func RevokeGrant(ctx context.Context, store *db.Store, actionClass, reason strin
 		return fmt.Errorf("no grant exists for %q", actionClass)
 	}
 	return nil
+}
+
+// AnswerRuleProposal records the principal's confirm or decline on a conversational agency-rule
+// proposal. Confirming validates the rule against Decision C safety floors and writes it to
+// agency_bounds with source "conversation"; declining leaves agency_bounds unchanged.
+func AnswerRuleProposal(ctx context.Context, store *db.Store, idOrPrefix string, confirm bool, reason string) (string, error) {
+	if store == nil {
+		return "", core.NewError(core.ErrDatabase, "store is not available")
+	}
+	repo := db.NewAgencyRuleProposalsRepository(store)
+	id, err := repo.ResolveProposalID(ctx, idOrPrefix)
+	if err != nil {
+		return "", fmt.Errorf("rule proposal %q: %w", idOrPrefix, err)
+	}
+	prop, err := repo.ProposalByID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if prop.Status != db.RuleProposalPending {
+		return "", fmt.Errorf("rule proposal %q is already %s", idOrPrefix, prop.Status)
+	}
+	if !confirm {
+		if err := repo.DecideProposal(ctx, id, db.RuleProposalDeclined, strings.TrimSpace(reason)); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Declined rule proposal for %q. Agency bounds were not changed.", prop.ScenarioID), nil
+	}
+	bounds, err := agency.BoundsFromAnswers(map[string]string{prop.ScenarioID: prop.Posture}, agency.BoundSourceConversation)
+	if err != nil {
+		return "", fmt.Errorf("rule proposal %q violates agency policy: %w", idOrPrefix, err)
+	}
+	if err := db.NewAgencyBoundsRepository(store).UpsertBounds(ctx, bounds); err != nil {
+		return "", err
+	}
+	if err := repo.DecideProposal(ctx, id, db.RuleProposalConfirmed, strings.TrimSpace(reason)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Confirmed rule: %q (%s) is now set to %q.", prop.ScenarioID, prop.ActionClass, prop.Posture), nil
 }

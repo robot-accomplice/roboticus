@@ -146,3 +146,24 @@ func handleAgencyGrantRevokeControl(ctx context.Context, deps WSHandlerDeps, cmd
 	}
 	return ServerMessage{Type: "agency.grant.revoke.response", Data: map[string]any{"request_id": requestID, "action_class": class}, Timestamp: time.Now().UTC().Format(time.RFC3339)}
 }
+
+// handleAgencyRuleAnswerControl confirms or declines a conversational agency-rule proposal.
+func handleAgencyRuleAnswerControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID := stringFromPatch(cmd.Patch, "request_id")
+	if deps.Store == nil {
+		return controlErrorWithRequest("agency.rule.answer.error", "store_unavailable", "store is not available", nil, requestID)
+	}
+	id := strings.TrimSpace(stringFromPatch(cmd.Patch, "id"))
+	answer := strings.TrimSpace(stringFromPatch(cmd.Patch, "answer"))
+	if id == "" || (answer != "confirm" && answer != "decline") {
+		return controlErrorWithRequest("agency.rule.answer.error", "invalid_request", "id and answer (confirm or decline) are required", nil, requestID)
+	}
+	text, err := pipeline.AnswerRuleProposal(ctx, deps.Store, id, answer == "confirm", stringFromPatch(cmd.Patch, "reason"))
+	if err != nil {
+		return controlErrorWithRequest("agency.rule.answer.error", "answer_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicAgency)
+	}
+	return ServerMessage{Type: "agency.rule.answer.response", Data: map[string]any{"request_id": requestID, "id": id, "message": text}, Timestamp: time.Now().UTC().Format(time.RFC3339)}
+}

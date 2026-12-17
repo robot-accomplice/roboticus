@@ -162,7 +162,7 @@ var userDecidedClasses = []userDecidedClass{
 		// outbound_write_attempts is here because it records what an app did outside the engine.
 		tables: []string{
 			"rbac_audit_events", "policy_decisions", "agency_decisions",
-			"skill_cli_grant_events", "approval_decision_refusals", "memory_review_queue", "inspiration_ideas", "agency_outreach", "agency_grant_requests", "memory_repairs", "fact_supersession_log",
+			"skill_cli_grant_events", "approval_decision_refusals", "memory_review_queue", "inspiration_ideas", "agency_outreach", "agency_grant_requests", "agency_rule_proposals", "memory_repairs", "fact_supersession_log",
 			"setting_audit", "subagent_retirements",
 			"approval_requests", "consent_requests",
 			"app_action_autonomy_history", "app_action_outcomes", "app_action_shadow_log",

@@ -23,12 +23,14 @@ type AgencyChat struct {
 	DecisionAnswerer AgencyAnswerer
 	// GrantAnswerer backs /grant and /deny on the agent's requests to act alone.
 	GrantAnswerer AgencyAnswerer
+	// RuleAnswerer backs /confirm-rule and /decline-rule on conversational agency-rule proposals.
+	RuleAnswerer AgencyAnswerer
 }
 
 // SetAgencyChat enables the agency chat commands whose hooks are set.
 func (h *BotCommandHandler) SetAgencyChat(c AgencyChat) {
 	h.ideaDecider = c.IdeaDecider
-	h.decisionAnswerer, h.grantAnswerer = c.DecisionAnswerer, c.GrantAnswerer
+	h.decisionAnswerer, h.grantAnswerer, h.ruleAnswerer = c.DecisionAnswerer, c.GrantAnswerer, c.RuleAnswerer
 }
 
 func (h *BotCommandHandler) registerAgencyCommands() {
@@ -38,6 +40,8 @@ func (h *BotCommandHandler) registerAgencyCommands() {
 	h.Register("decline", h.cmdDecline)
 	h.Register("grant", h.cmdGrant)
 	h.Register("deny", h.cmdDeny)
+	h.Register("confirm-rule", h.cmdConfirmRule)
+	h.Register("decline-rule", h.cmdDeclineRule)
 }
 
 func (h *BotCommandHandler) cmdAccept(ctx context.Context, args string, s *session.Session) (*Reply, error) {
@@ -85,6 +89,14 @@ func (h *BotCommandHandler) cmdGrant(ctx context.Context, args string, s *sessio
 
 func (h *BotCommandHandler) cmdDeny(ctx context.Context, args string, s *session.Session) (*Reply, error) {
 	return h.answerAgency(ctx, args, s, h.grantAnswerer, false, "deny")
+}
+
+func (h *BotCommandHandler) cmdConfirmRule(ctx context.Context, args string, s *session.Session) (*Reply, error) {
+	return h.answerAgency(ctx, args, s, h.ruleAnswerer, true, "confirm-rule")
+}
+
+func (h *BotCommandHandler) cmdDeclineRule(ctx context.Context, args string, s *session.Session) (*Reply, error) {
+	return h.answerAgency(ctx, args, s, h.ruleAnswerer, false, "decline-rule")
 }
 
 // answerAgency needs operator authority: only the operator answers the agent's requests.

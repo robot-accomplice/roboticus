@@ -345,6 +345,7 @@ const (
 	controlAgencyIdeaDecide      = "agency.idea.decide"
 	controlAgencyDecisionAnswer  = "agency.decision.answer"
 	controlAgencyGrantAnswer     = "agency.grant.answer"
+	controlAgencyRuleAnswer      = "agency.rule.answer"
 	controlAgencyGrantRevoke     = "agency.grant.revoke"
 	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"

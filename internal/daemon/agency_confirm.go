@@ -35,6 +35,9 @@ func (b *daemonBuilder) agencyChatHooks() botcmd.AgencyChat {
 		GrantAnswerer: func(ctx context.Context, id string, grant bool, reason string) (string, error) {
 			return pipeline.AnswerGrantRequest(ctx, b.store, id, grant, reason)
 		},
+		RuleAnswerer: func(ctx context.Context, id string, confirm bool, reason string) (string, error) {
+			return pipeline.AnswerRuleProposal(ctx, b.store, id, confirm, reason)
+		},
 	}
 }
 
