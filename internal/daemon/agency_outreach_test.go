@@ -87,3 +87,43 @@ func TestOutreachSender_OnlyAllowedPlatforms(t *testing.T) {
 		t.Fatalf("sent to a platform outside agency.outreach.platforms: %+v", r.sent)
 	}
 }
+
+// Pending conversational agency-rule proposals must be delivered through the same outreach
+// bounds and deduplicated so each pending proposal is sent to the operator once.
+func TestOutreachSender_RuleProposalsSentOnceAndRespectBounds(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	ruleRepo := db.NewAgencyRuleProposalsRepository(store)
+	id := "ruleprop12345678"
+	if _, err := ruleRepo.InsertProposal(ctx, db.AgencyRuleProposal{
+		ID:          id,
+		MessageID:   "msg-1",
+		SessionID:   "s1",
+		Quote:       "Always ask before sending external emails",
+		ScenarioID:  "booking_cancelled",
+		ActionClass: "external_email",
+		Posture:     "confirm",
+		Rationale:   "Explicit standing instruction from operator.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := newFakeRouter("telegram")
+	o := outreachSender{
+		router:      r,
+		operatorIDs: []string{"telegram:42"},
+		outreach:    db.NewAgencyOutreachRepository(store),
+		ideas:       db.NewAgencyBoundsRepository(store),
+		rules:       ruleRepo,
+	}
+	now := time.Now()
+	cfg := outreachOn()
+	o.sendPendingRuleProposals(ctx, cfg, now)
+	o.sendPendingRuleProposals(ctx, cfg, now.Add(24*time.Hour))
+	if len(r.sent) != 1 || r.sent[0].RecipientID != "42" {
+		t.Fatalf("sent = %+v, want exactly one delivery", r.sent)
+	}
+	body := rawNoticeText(t, r.sent[0])
+	if !strings.Contains(body, "/confirm-rule ruleprop") || !strings.Contains(body, "external_email -> confirm") {
+		t.Fatalf("unexpected rule proposal outreach body: %s", body)
+	}
+}

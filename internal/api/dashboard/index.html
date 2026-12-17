@@ -5843,6 +5843,20 @@
       });
       return;
     }
+    var agencyRuleBtn = e.target.closest('[data-agency-rule-answer]');
+    if (agencyRuleBtn) {
+      var ruleId = agencyRuleBtn.getAttribute('data-agency-rule-id');
+      var ruleAnswer = agencyRuleBtn.getAttribute('data-agency-rule-answer');
+      var ruleReasonInput = document.querySelector('[data-agency-rule-reason="' + CSS.escape(ruleId) + '"]');
+      App._wsControlRequest('agency.rule.answer', { id: ruleId, answer: ruleAnswer, reason: ruleReasonInput ? ruleReasonInput.value : '' }, 15000).then(function(r) {
+        toast((r && r.message) || 'Recorded', 'success');
+        App._agencyBoundsSnap = null;
+        App.navigate('agents');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Could not record rule decision', 'error');
+      });
+      return;
+    }
     var ideaDecideBtn = e.target.closest('[data-agency-idea-decide]');
     if (ideaDecideBtn) {
       var ideaId = ideaDecideBtn.getAttribute('data-agency-idea-id');

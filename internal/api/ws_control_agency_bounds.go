@@ -40,6 +40,7 @@ func handleAgencyBoundsSnapshotControl(ctx context.Context, deps WSHandlerDeps, 
 			"stats":          snap.Stats,
 			"confirmations":  snap.Confirmations,
 			"grant_requests": snap.GrantRequests,
+			"rule_proposals": snap.RuleProposals,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

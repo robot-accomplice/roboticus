@@ -185,7 +185,23 @@
           }).join('') : (requests.length ? '' : '<div style="font-size:0.8rem;color:var(--muted);margin-top:0.4rem">No grants. When you often confirm one kind of task, the agent can ask to do it alone (agency.earned_autonomy).</div>'))
         + '</div>';
 
-      return errHtml + confirmCard + grantCard + proposalsCard + wizardCard;
+      var ruleProposals = snap.rule_proposals || [];
+      var ruleCard = '<div class="card" style="margin-top:1rem"><div class="card-title" style="margin:0">Proposed standing rules</div>'
+        + (ruleProposals.length ? ruleProposals.map(function(rp) {
+            var rpid = rp.id || '';
+            return '<div class="card" style="margin-top:0.6rem;background:var(--surface-2)">'
+              + '<div style="font-weight:600;font-size:0.86rem">' + esc(rp.action_class || '') + ' &rarr; ' + esc(rp.posture || '') + '</div>'
+              + (rp.quote ? '<div style="font-size:0.8rem;margin-top:0.25rem;font-style:italic">"' + esc(rp.quote) + '"</div>' : '')
+              + (rp.rationale ? '<div style="font-size:0.78rem;color:var(--muted);margin-top:0.25rem">' + esc(rp.rationale) + '</div>' : '')
+              + '<input type="text" data-agency-rule-reason="' + esc(rpid) + '" placeholder="Reason (optional)" style="width:100%;max-width:460px;margin-top:0.55rem;padding:0.3rem 0.5rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);font-size:0.78rem">'
+              + '<div style="display:flex;gap:0.5rem;margin-top:0.6rem">'
+              + '<button class="btn" data-agency-rule-answer="confirm" data-agency-rule-id="' + esc(rpid) + '" style="' + btnStyle + '">Confirm rule</button>'
+              + '<button class="btn secondary" data-agency-rule-answer="decline" data-agency-rule-id="' + esc(rpid) + '" style="' + btnStyle + '">Decline</button>'
+              + '</div></div>';
+          }).join('') : '<div style="font-size:0.8rem;color:var(--muted);margin-top:0.4rem">No proposed standing rules. When you state a rule in chat, it appears here for confirmation before taking effect.</div>')
+        + '</div>';
+
+      return errHtml + confirmCard + ruleCard + grantCard + proposalsCard + wizardCard;
     },
     _renderAccessTab: function() {
       var self = this;

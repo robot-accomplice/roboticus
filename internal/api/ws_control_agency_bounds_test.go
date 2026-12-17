@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"kopos/internal/core"
@@ -81,5 +82,32 @@ func TestWebSocketControl_AgencyBoundsAndIdeaDecision(t *testing.T) {
 	stats := data["stats"].(core.AgencyProposalStats)
 	if stats.Accepted != 1 || stats.Pending != 0 || stats.AcceptanceRate != 1.0 {
 		t.Fatalf("unexpected stats: %+v", stats)
+	}
+
+	// 5. Pending conversational rule proposals appear in the snapshot and can be confirmed via WS.
+	if _, err := db.NewAgencyRuleProposalsRepository(store).InsertProposal(ctx, db.AgencyRuleProposal{
+		ID:          "rule-ws-12345678",
+		MessageID:   "msg-1",
+		SessionID:   "s1",
+		Quote:       "Ask me before changing bookings",
+		ScenarioID:  "booking_cancelled",
+		ActionClass: "booking_change",
+		Posture:     "confirm",
+		Rationale:   "Operator preference",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapMsg2 := handleWebSocketControl(ctx, deps, snapPayload)
+	data2 := snapMsg2.Data.(map[string]any)
+	rawRules, _ := json.Marshal(data2["rule_proposals"])
+	if !strings.Contains(string(rawRules), "rule-ws-12345678") {
+		t.Fatalf("expected rule_proposals in snapshot, got %s", string(rawRules))
+	}
+	ansPayload, _ := json.Marshal(ControlCommand{
+		Command: controlAgencyRuleAnswer,
+		Patch:   map[string]any{"request_id": "r-ans", "id": "rule-ws-12345678", "answer": "confirm"},
+	})
+	if ansMsg := handleWebSocketControl(ctx, deps, ansPayload); ansMsg.Type != "agency.rule.answer.response" {
+		t.Fatalf("rule answer type = %q, data = %#v", ansMsg.Type, ansMsg.Data)
 	}
 }

@@ -38,24 +38,50 @@ func (d *Daemon) sendAgencyOutreach(ctx context.Context, results []agency.Evalua
 		operatorIDs: cur.Security.OperatorSenderIDs,
 		outreach:    db.NewAgencyOutreachRepository(d.store),
 		ideas:       db.NewAgencyBoundsRepository(d.store),
+		rules:       db.NewAgencyRuleProposalsRepository(d.store),
 	}
+	now := time.Now()
 	for _, r := range results {
 		if r.Decision.ActionClass != agency.ActionClassProposeIdea || r.Decision.Disposition != agency.DispositionProposeOnly {
 			continue
 		}
 		ideaID := strings.TrimPrefix(r.Decision.CandidateID, agency.InspirationCandidatePrefix)
-		if err := o.send(ctx, cfg, ideaID, time.Now()); err != nil {
+		if err := o.send(ctx, cfg, ideaID, now); err != nil {
 			log.Warn().Err(err).Str("idea_id", ideaID).Msg("agency outreach failed")
 		}
 	}
+	o.sendPendingRuleProposals(ctx, cfg, now)
 }
 
-// outreachSender sends one idea to the operator routes and records the attempt.
+// outreachSender sends one idea or rule proposal to the operator routes and records the attempt.
 type outreachSender struct {
 	router      noticeRouter
 	operatorIDs []string
 	outreach    *db.AgencyOutreachRepository
 	ideas       *db.AgencyBoundsRepository
+	rules       *db.AgencyRuleProposalsRepository
+}
+
+// ruleProposalOutreachLimit bounds pending conversational rule proposals inspected per cycle.
+const ruleProposalOutreachLimit = 20
+
+// sendPendingRuleProposals sends any pending conversational agency-rule proposals that have not
+// been delivered yet, subject to the same agency.outreach bounds and deduplication log.
+func (o outreachSender) sendPendingRuleProposals(ctx context.Context, cfg core.AgencyConfig, now time.Time) {
+	if o.rules == nil {
+		return
+	}
+	pending, err := o.rules.PendingProposals(ctx, ruleProposalOutreachLimit)
+	if err != nil {
+		log.Warn().Err(err).Msg("agency rule proposal outreach: pending proposals unreadable")
+		return
+	}
+	for _, p := range pending {
+		text := agency.RuleProposalMessage(p.ID, p.Quote, p.ActionClass, p.Posture, p.Rationale)
+		if err := o.sendText(ctx, cfg, "rule:"+p.ID, text, now); err != nil {
+			log.Warn().Err(err).Str("rule_proposal_id", p.ID).Msg("agency rule proposal outreach failed")
+		}
+	}
 }
 
 func (o outreachSender) send(ctx context.Context, cfg core.AgencyConfig, ideaID string, now time.Time) error {
