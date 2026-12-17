@@ -1,9 +1,9 @@
 # Memory search: keep, rebuild vector search, or add a new mechanism
 
-- Status: decided 2026-12-09 (C4 with its vector leg on C10). Unparked 2026-12-09: the principal accepted the live evidence (findings F10 to F12 in the dreaming plan) as proof that search is a dependency of the dreaming plan. A stored fact cannot be recalled by a question unless every word of the question is in its row, so better storage alone cannot move the recall curve.
+- Status: closed 2026-12-17. Decided 2026-12-09 (C4 with its vector leg on C10) and built: the keyword and vector legs merged by reciprocal rank fusion (`memory.rrf_k`), and the DuckDB vector index `internal/db/vecstore`. Architext decision `memory-search-hybrid-duckdb-vectors` records it. One consequence stays open, see "Consequences": release binaries are built with cgo off, so they use the row-store vector leg. Unparked 2026-12-09: the principal accepted the live evidence (findings F10 to F12 in the dreaming plan) as proof that search is a dependency of the dreaming plan. A stored fact cannot be recalled by a question unless every word of the question is in its row, so better storage alone cannot move the recall curve.
 - Date: 2026-12-09
 - Decided by: principal (Jonathan Machen, CTO)
-- Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decision `memory-retrieval-fts-only`
+- Related: `docs/design/dreaming-plan.md` (finding F10, decision D), architext decisions `memory-retrieval-fts-only` (superseded) and `memory-search-hybrid-duckdb-vectors`
 
 ## Question
 
