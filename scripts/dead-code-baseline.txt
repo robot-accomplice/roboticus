@@ -252,7 +252,6 @@ test-only internal/core/config.go SetHomeDirOverride
 test-only internal/core/config_change_events.go NewConfigChangeStore
 test-only internal/core/config_service.go ApplyConfigSection
 test-only internal/core/config_service.go ApplyConfigSectionAtPath
-test-only internal/core/config_service.go WriteConfigRaw
 test-only internal/core/config_service.go isMutableConfigSection
 test-only internal/core/config_service_types.go InvalidConfigSectionError.Error
 test-only internal/core/config_service_types.go IsInvalidConfigSectionError

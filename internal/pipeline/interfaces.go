@@ -133,6 +133,12 @@ type ToolPruner interface {
 	PruneTools(ctx context.Context, session *session.Session) (defs []llm.ToolDef, stats agenttools.ToolSearchStats, err error)
 }
 
+// ToolInventory is an optional companion interface for a ToolPruner. It lists the tools the agent
+// can use: the persona's tool surface when one is frozen, else every registered tool (/tools).
+type ToolInventory interface {
+	ToolNames() []string
+}
+
 // ToolCapabilityLexiconProvider is an optional companion interface for a
 // ToolPruner. It exposes the runtime tool capability vocabulary used by task
 // synthesis before pruning has selected the turn-local tool surface.

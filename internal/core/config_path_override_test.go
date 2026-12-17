@@ -38,7 +38,7 @@ func TestApplyConfigPatch_HonorsConfigFilePathOverride(t *testing.T) {
 			"balance_poll_seconds": 30,
 		},
 	}
-	written, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	written, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	if err != nil {
 		t.Fatalf("apply patch: %v", err)
 	}

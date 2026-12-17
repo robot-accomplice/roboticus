@@ -90,7 +90,7 @@ func TestSetupWrite_ForceReplacesButBacksUpFirst(t *testing.T) {
 	}
 	replacement := "[agent]\nname = \"fresh\"\n"
 	if _, err := core.WriteConfigRawToPathWithOptions(path, []byte(replacement),
-		core.ConfigPatchOptions{BackupExisting: true}); err != nil {
+		core.ConfigPatchOptions{BackupExisting: true, AllowAuthoritySurface: true}); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
