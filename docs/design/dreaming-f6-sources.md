@@ -248,9 +248,43 @@ page also names a query word in its own text (a result titled "Levada do Rei"), 
 still passes the code check, and only the prompt stops it. A test records this limit
 (`TestFactsOfTheText_KeepsAnEchoedQueryWhenThePageAlsoNamesItsWords`).
 
-Not measured yet. The effect on the 7 of 30 needs a new extraction run on a store copy: about
-2 h of model time, with the live instance stopped so that no chat inference runs at the same
-time. That run waits for the principal's approval to stop the live instance.
+### Measurement of the fix (2026-12-17, store copy)
+
+Run: all source facts and the extraction log removed from a copy of the live store, then source
+extraction run again with the fix (`scripts/factproto -mode sources`), with the live instance
+stopped. 512 chunks in 3 h 45 min (model time 2 h 3 min). Chunks: 301 ok, 147 duplicate, 64
+unparsed. Facts: 470 written, 460 embedded.
+
+Measure: a fact is request-only when every word of its object (4 runes or more) is in the
+principal's request of the turn. This is the leak class of the hand label, counted with no model.
+
+| Facts | Before (live store) | After (fix) |
+|---|---|---|
+| Source facts | 236 | 467 |
+| Request-only | 19 (8.1%) | 7 (1.5%) |
+| Subject is the principal | 49 | 25 |
+
+The fix removes most of the leak. The two sets differ in size, because the live store has not
+extracted every chunk yet; the share is the fair comparison.
+
+Left: 7 facts, in three kinds:
+
+1. 3 facts come from search pages (`http_fetch`) that name the hike or the hotel in their own
+   text. This is the limit that the test above records.
+2. 3 facts come from `ghola` results that do not contain the object. One word of the object is
+   in the text, and `factsOfTheText` keeps a fact when any one word matches. The echo removal does
+   not help, because the result does not repeat the request. The next fix for this kind is a
+   stricter match in `factsOfTheText`: most object words, not one.
+3. 1 fact is a note on a sign-in check. Its object is one common word of the request. It is not a
+   source leak.
+
+New finding: 64 of 512 chunks (12.5%) are unparsed. Every unparsed reply stops in the middle of
+the JSON. Their length is 2,356 to 4,102 characters (mean 3,204), against a mean of 680 for a
+parsed reply. The reply hits `memory.fact_extraction.max_tokens` (default 1,024): a chunk with
+many facts needs a longer reply, and the facts of the cut reply are lost. The 2026-12-16 run had
+28 unparsed of 461 (6.1%). This run alone does not show whether the new prompt makes longer
+replies. Fix: keep the complete facts of a cut reply, or give source extraction its own reply
+cap.
 
 ## Not in this change
 
