@@ -69,3 +69,20 @@ func OutreachMessage(idea core.AgencyInspirationRow) string {
 func ShortIdeaID(id string) string {
 	return textutil.TruncateBytes(id, OutreachIDLength)
 }
+
+// RuleProposalMessage formats a conversational agency-rule proposal for operator outreach,
+// showing the operator's quote, proposed rule, rationale, and the commands to confirm or decline.
+func RuleProposalMessage(id, quote, actionClass, posture, rationale string) string {
+	short := ShortIdeaID(id)
+	var b strings.Builder
+	b.WriteString("Standing rule proposal from your conversation:\n")
+	if q := strings.TrimSpace(quote); q != "" {
+		fmt.Fprintf(&b, "You said: %q\n", q)
+	}
+	fmt.Fprintf(&b, "Proposed rule: %s -> %s\n", strings.TrimSpace(actionClass), strings.TrimSpace(posture))
+	if r := strings.TrimSpace(rationale); r != "" {
+		fmt.Fprintf(&b, "Why: %s\n", r)
+	}
+	fmt.Fprintf(&b, "Reply /confirm-rule %s to save this rule, or /decline-rule %s [reason] to skip it.", short, short)
+	return b.String()
+}

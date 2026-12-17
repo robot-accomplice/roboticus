@@ -63,3 +63,24 @@ func TestOutreachMessage_CarriesProposalEvidenceAndAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestRuleProposalMessage_CarriesQuoteRuleAndCommands(t *testing.T) {
+	msg := RuleProposalMessage(
+		"abcdef1234567890",
+		"Always check with me before rescheduling bookings",
+		"booking_change",
+		"confirm",
+		"Operator asked to confirm booking changes first.",
+	)
+	for _, want := range []string{
+		"Always check with me before rescheduling bookings",
+		"booking_change -> confirm",
+		"Operator asked to confirm booking changes first.",
+		"/confirm-rule abcdef12",
+		"/decline-rule abcdef12",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("rule proposal message lacks %q:\n%s", want, msg)
+		}
+	}
+}
