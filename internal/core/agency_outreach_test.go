@@ -36,11 +36,18 @@ func TestAuthorityWarnings_OutreachWideningNeedsConfirmation(t *testing.T) {
 		"lower interval": func(c *AgencyConfig) { c.Outreach.MinIntervalMinutes-- },
 		"add platform":   func(c *AgencyConfig) { c.Outreach.Platforms = []string{"telegram"} },
 		"drop quiet":     func(c *AgencyConfig) { c.QuietHoursStart, c.QuietHoursEnd = "", "" },
+		"shrink quiet":   func(c *AgencyConfig) { c.QuietHoursStart, c.QuietHoursEnd = "23:00", "06:00" },
+		"empty window":   func(c *AgencyConfig) { c.QuietHoursEnd = "22:00" },
 	} {
 		after := before
 		mut(&after)
 		if len(authorityWarningsFromConfigChange(before, after)) == 0 {
 			t.Errorf("%s: no authority warning", name)
 		}
+	}
+	wider := before
+	wider.QuietHoursStart, wider.QuietHoursEnd = "21:00", "08:00"
+	if w := authorityWarningsFromConfigChange(before, wider); len(w) != 0 {
+		t.Errorf("a wider quiet window tightens and must not warn: %v", w)
 	}
 }

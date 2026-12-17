@@ -61,12 +61,17 @@ func parseClock(v string) (int, error) {
 	return t.Hour()*60 + t.Minute(), nil
 }
 
+const minutesPerDay = 24 * 60
+
 // Contains reports whether the local time of now falls inside the quiet window.
 func (q QuietHours) Contains(now time.Time) bool {
+	return q.containsMinute(now.Hour()*60 + now.Minute())
+}
+
+func (q QuietHours) containsMinute(m int) bool {
 	if !q.Set {
 		return false
 	}
-	m := now.Hour()*60 + now.Minute()
 	if q.Start < q.End {
 		return m >= q.Start && m < q.End
 	}
