@@ -31,6 +31,15 @@ func (h *BotCommandHandler) SetAgencyChat(c AgencyChat) {
 	h.decisionAnswerer, h.grantAnswerer = c.DecisionAnswerer, c.GrantAnswerer
 }
 
+func (h *BotCommandHandler) registerAgencyCommands() {
+	h.Register("accept", h.cmdAccept)
+	h.Register("reject", h.cmdReject)
+	h.Register("confirm", h.cmdConfirm)
+	h.Register("decline", h.cmdDecline)
+	h.Register("grant", h.cmdGrant)
+	h.Register("deny", h.cmdDeny)
+}
+
 func (h *BotCommandHandler) cmdAccept(ctx context.Context, args string, s *session.Session) (*Reply, error) {
 	return h.decideIdea(ctx, args, s, "accepted")
 }

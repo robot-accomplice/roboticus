@@ -22,7 +22,6 @@ import (
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
-	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turnsettings"
 )
@@ -346,20 +345,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		},
 		DelegationDisabled: !b.cfg.Agent.DelegationEnabled,
 	})
-	b.pipe.SetAgencyChat(botcmd.AgencyChat{
-		IdeaDecider: func(ctx context.Context, id, decision, reason string) error {
-			return pipeline.DecideInspirationIdea(ctx, b.store, b.cfg.Agency, id, decision, reason)
-		},
-		DecisionAnswerer: func(ctx context.Context, id string, confirm bool, reason string) (string, error) {
-			if b.daemonRef == nil {
-				return "", errors.New("daemon runtime unavailable")
-			}
-			return b.daemonRef.answerAgencyDecision(ctx, id, confirm, reason)
-		},
-		GrantAnswerer: func(ctx context.Context, id string, grant bool, reason string) (string, error) {
-			return pipeline.AnswerGrantRequest(ctx, b.store, id, grant, reason)
-		},
-	})
+	b.pipe.SetAgencyChat(b.agencyChatHooks())
 
 	bootStep(10, bootSteps, "Pipeline assembled")
 	log.Info().Msg("[startup 10/12] pipeline assembled")
@@ -444,12 +430,7 @@ func (b *daemonBuilder) phaseSupport() error {
 			}
 			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
 		},
-		AnswerAgencyDecision: func(ctx context.Context, id string, confirm bool, reason string) (string, error) {
-			if b.daemonRef == nil {
-				return "", errors.New("daemon runtime unavailable")
-			}
-			return b.daemonRef.answerAgencyDecision(ctx, id, confirm, reason)
-		},
+		AnswerAgencyDecision: b.answerAgencyDecisionHook,
 		LocalRuntimeStatus: func() *localruntimeview.SidecarStatus {
 			if b.daemonRef == nil {
 				return nil

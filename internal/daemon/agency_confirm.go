@@ -15,10 +15,31 @@ import (
 	"kopos/internal/agency"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/botcmd"
 )
 
 // agencyConfirmRefusedOutcome marks a confirmed decision that the current policy no longer runs.
 const agencyConfirmRefusedOutcome = "confirm_refused_regate"
+
+func (b *daemonBuilder) agencyChatHooks() botcmd.AgencyChat {
+	return botcmd.AgencyChat{
+		IdeaDecider: func(ctx context.Context, id, decision, reason string) error {
+			return pipeline.DecideInspirationIdea(ctx, b.store, b.cfg.Agency, id, decision, reason)
+		},
+		DecisionAnswerer: b.answerAgencyDecisionHook,
+		GrantAnswerer: func(ctx context.Context, id string, grant bool, reason string) (string, error) {
+			return pipeline.AnswerGrantRequest(ctx, b.store, id, grant, reason)
+		},
+	}
+}
+
+func (b *daemonBuilder) answerAgencyDecisionHook(ctx context.Context, id string, confirm bool, reason string) (string, error) {
+	if b.daemonRef == nil {
+		return "", errors.New("daemon runtime unavailable")
+	}
+	return b.daemonRef.answerAgencyDecision(ctx, id, confirm, reason)
+}
 
 // answerAgencyDecision records the principal's confirm or decline on a decision that waits for
 // one. A confirmed decision runs once, in the background, after a re-check against the current

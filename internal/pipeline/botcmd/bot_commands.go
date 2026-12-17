@@ -67,12 +67,7 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 	h.Register("memory", h.cmdMemory)
 	h.Register("whoami", cmdWhoami)
 	h.Register("clear", h.cmdClear)
-	h.Register("accept", h.cmdAccept)
-	h.Register("reject", h.cmdReject)
-	h.Register("confirm", h.cmdConfirm)
-	h.Register("decline", h.cmdDecline)
-	h.Register("grant", h.cmdGrant)
-	h.Register("deny", h.cmdDeny)
+	h.registerAgencyCommands()
 	return h
 }
 
