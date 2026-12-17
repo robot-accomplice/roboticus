@@ -538,8 +538,12 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `outreach.max_per_day` | int | `3` | n/a | Most unasked messages in one local calendar day. | `agency_outreach.go:16` |
 | `outreach.min_interval_minutes` | int | `120` | n/a | Shortest time between two unasked messages. | `agency_outreach.go:18` |
 | `outreach.platforms` | []string | `[]` | n/a | Limits the channels used (for example telegram). Empty = every operator route. | `agency_outreach.go:20` |
-| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:121` |
-| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:128` |
+| `earned_autonomy.enabled` | bool | `false` | n/a | Lets the agent ask for a grant. Off by default. | `agency_outreach.go:85` |
+| `earned_autonomy.min_decisions` | int | `10` | n/a | How many confirm or decline answers in one class the agent needs before it asks. | `agency_outreach.go:87` |
+| `earned_autonomy.min_acceptance_rate` | float64 | `0.9` | n/a | Share of those answers that must be confirmations (0-1). | `agency_outreach.go:89` |
+| `earned_autonomy.window_days` | int | `30` | n/a | How far back the answers count, and how long a refused request blocks a new one. | `agency_outreach.go:91` |
+| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:123` |
+| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:130` |
 
 ## `[mcp]`: MCPConfig (`config_types.go:39`)
 
