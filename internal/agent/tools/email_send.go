@@ -135,7 +135,9 @@ func ccClause(cc []string) string {
 
 // sendWithRetry retries ONLY mail.ErrSendNotAccepted: the server refused the
 // message before any body byte, so no copy exists and the ledger claim was
-// released. Every other error stops at once. ErrSendOutcomeUnknown most of all:
+// released. It does not retry mail.ErrSendRefused, a failure that a retry
+// cannot change (a 5xx reply, a certificate, a login the client will not send):
+// the retries only delayed the answer. Every other error stops at once. ErrSendOutcomeUnknown most of all:
 // the message may be out, and a retry could send a second copy.
 func (t *SendEmailTool) sendWithRetry(ctx context.Context, sender MailSender, msg mail.OutboundMessage) (mail.SendResult, int, error) {
 	wait := t.wait
@@ -145,7 +147,7 @@ func (t *SendEmailTool) sendWithRetry(ctx context.Context, sender MailSender, ms
 	delay := sendEmailBackoff
 	for attempt := 1; ; attempt++ {
 		result, err := sender.SendWithResult(ctx, msg)
-		if err == nil || !errors.Is(err, mail.ErrSendNotAccepted) || attempt == sendEmailMaxAttempts {
+		if err == nil || !errors.Is(err, mail.ErrSendNotAccepted) || errors.Is(err, mail.ErrSendRefused) || attempt == sendEmailMaxAttempts {
 			return result, attempt, err
 		}
 		log.Warn().Err(err).Str("to", msg.To).Str("key", msg.IdempotencyKey).Int("attempt", attempt).
