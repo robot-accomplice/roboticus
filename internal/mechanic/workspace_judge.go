@@ -183,7 +183,7 @@ func (d workspaceDomain) gatherFixtureCandidates() []ambiguousCandidate {
 		}
 		full := filepath.Join(root, name)
 		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() {
+		if err != nil || !info.Mode().IsRegular() || isCloudPlaceholder(info) {
 			continue
 		}
 		if !isStale(info.ModTime()) {
@@ -282,6 +282,9 @@ func scanVaultNotes(vault string) ([]vaultNote, error) {
 			return nil
 		}
 		if !strings.EqualFold(filepath.Ext(fi.Name()), ".md") {
+			return nil
+		}
+		if isCloudPlaceholder(fi) {
 			return nil
 		}
 		content := readHead(path, fixtureScanBytes)
