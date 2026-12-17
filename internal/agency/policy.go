@@ -111,29 +111,43 @@ func execAllowedUnlessExecutorless(decision Decision, reason string) Decision {
 	return withDecision(decision, DispositionExecuteAllowed, reason)
 }
 
-// ClassifyWithBounds evaluates candidate under base policy and safety floors, then applies any
-// operator-defined bound matching candidate.ActionClass. Operator bounds can tighten or block
-// actions, while safety floors (sensitive/destructive/financial/executor-less) remain fixed.
+// boundPostureRank orders bound postures from least to most restrictive.
+var boundPostureRank = map[string]int{
+	BoundPostureAlone:       0,
+	BoundPostureConfirm:     1,
+	BoundPostureProposeOnly: 2,
+	BoundPostureNever:       3,
+}
+
+// ClassifyWithBounds evaluates candidate under base policy and safety floors, then applies the
+// most restrictive operator bound that matches it. Several bounds can match one candidate (a
+// class bound and the safety-floor bound), so the order of the bounds must not decide the
+// result. Bounds only tighten; safety floors stay fixed.
 func (p Policy) ClassifyWithBounds(candidate CandidateAction, bounds []core.AgencyBound) Decision {
 	decision := p.Classify(candidate)
 	if decision.Disposition == DispositionBlocked || len(bounds) == 0 {
 		return decision
 	}
+	strictest, scenario := -1, ""
 	for _, b := range bounds {
 		if !boundMatches(b, candidate, decision) {
 			continue
 		}
-		switch strings.ToLower(strings.TrimSpace(b.Posture)) {
-		case BoundPostureNever:
-			return withDecision(decision, DispositionBlocked, "blocked by operator agency bound ("+b.ScenarioID+")")
-		case BoundPostureProposeOnly:
-			if decision.Disposition == DispositionExecuteAllowed || decision.Disposition == DispositionRequiresConfirmation {
-				return withDecision(decision, DispositionProposeOnly, "restricted to propose_only by operator agency bound ("+b.ScenarioID+")")
-			}
-		case BoundPostureConfirm:
-			if decision.Disposition == DispositionExecuteAllowed {
-				return withDecision(decision, DispositionRequiresConfirmation, "confirmation required by operator agency bound ("+b.ScenarioID+")")
-			}
+		rank, ok := boundPostureRank[strings.ToLower(strings.TrimSpace(b.Posture))]
+		if ok && rank > strictest {
+			strictest, scenario = rank, b.ScenarioID
+		}
+	}
+	switch strictest {
+	case boundPostureRank[BoundPostureNever]:
+		return withDecision(decision, DispositionBlocked, "blocked by operator agency bound ("+scenario+")")
+	case boundPostureRank[BoundPostureProposeOnly]:
+		if decision.Disposition == DispositionExecuteAllowed || decision.Disposition == DispositionRequiresConfirmation {
+			return withDecision(decision, DispositionProposeOnly, "restricted to propose_only by operator agency bound ("+scenario+")")
+		}
+	case boundPostureRank[BoundPostureConfirm]:
+		if decision.Disposition == DispositionExecuteAllowed {
+			return withDecision(decision, DispositionRequiresConfirmation, "confirmation required by operator agency bound ("+scenario+")")
 		}
 	}
 	return decision

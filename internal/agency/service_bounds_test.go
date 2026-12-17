@@ -120,3 +120,19 @@ func TestPolicy_SafetyFloorBoundNeverBlocksFlaggedCandidates(t *testing.T) {
 		t.Fatalf("unflagged candidate under safety-floor bound = %q, want execute_allowed", d.Disposition)
 	}
 }
+
+// A candidate can match a class bound and the safety-floor bound at once. The strictest
+// posture must win whatever the order of the bounds; the first draft returned at the
+// first propose_only match and let a financial candidate skip the safety floor's never.
+func TestPolicy_StrictestMatchingBoundWinsInAnyOrder(t *testing.T) {
+	pol := NewPolicy(boundsTestConfig())
+	flagged := readOnlyDiagnosis
+	flagged.Financial = true
+	classBound := core.AgencyBound{ScenarioID: "background_diagnosis", ActionClass: "diagnose", Posture: BoundPostureProposeOnly}
+	floorBound := core.AgencyBound{ScenarioID: "financial_or_sensitive", ActionClass: BoundClassSafetyFloor, Posture: BoundPostureNever}
+	for _, order := range [][]core.AgencyBound{{classBound, floorBound}, {floorBound, classBound}} {
+		if d := pol.ClassifyWithBounds(flagged, order); d.Disposition != DispositionBlocked {
+			t.Fatalf("order %s first: disposition = %q, want blocked", order[0].ScenarioID, d.Disposition)
+		}
+	}
+}
