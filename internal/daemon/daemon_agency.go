@@ -169,6 +169,7 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 	}
 	d.surfaceStandingBlocks(results)
 	d.sendAgencyOutreach(ctx, results)
+	d.requestAgencyGrants(ctx, time.Now())
 	log.Info().
 		Int("candidates", len(results)).
 		Int("execute_allowed", counts["execute_allowed"]).
@@ -233,6 +234,12 @@ func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.Evalua
 		d.publishAgencyOutcome(result, agencyRegateRefusedOutcome, "current agency config no longer admits this decision")
 		return
 	}
+	d.runAgencyDecision(ctx, result)
+}
+
+// runAgencyDecision runs a decision that has passed its gate: the re-gate of an execute_allowed
+// decision, or the confirmed re-check of a decision the principal confirmed.
+func (d *Daemon) runAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
 
 	runner := d.agencyExecutionRunner()
 	if runner == nil {

@@ -5825,6 +5825,24 @@
       });
       return;
     }
+    var agencyAnswerBtn = e.target.closest('[data-agency-answer]');
+    var agencyGrantBtn = e.target.closest('[data-agency-grant]');
+    var agencyRevokeBtn = e.target.closest('[data-agency-revoke]');
+    if (agencyAnswerBtn || agencyGrantBtn || agencyRevokeBtn) {
+      var agencyReq = agencyAnswerBtn
+        ? ['agency.decision.answer', { id: agencyAnswerBtn.getAttribute('data-agency-answer-id'), answer: agencyAnswerBtn.getAttribute('data-agency-answer') }]
+        : agencyGrantBtn
+          ? ['agency.grant.answer', { id: agencyGrantBtn.getAttribute('data-agency-grant-id'), answer: agencyGrantBtn.getAttribute('data-agency-grant') }]
+          : ['agency.grant.revoke', { action_class: agencyRevokeBtn.getAttribute('data-agency-revoke') }];
+      App._wsControlRequest(agencyReq[0], agencyReq[1], 15000).then(function(r) {
+        toast((r && r.message) || 'Recorded', 'success');
+        App._agencyBoundsSnap = null;
+        App.navigate('agents');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Not recorded', 'error');
+      });
+      return;
+    }
     var ideaDecideBtn = e.target.closest('[data-agency-idea-decide]');
     if (ideaDecideBtn) {
       var ideaId = ideaDecideBtn.getAttribute('data-agency-idea-id');

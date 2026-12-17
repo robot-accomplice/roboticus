@@ -153,7 +153,39 @@
         + '<div style="margin-top:0.8rem"><button class="btn" data-agency-bounds-save="1">Save scenario bounds</button></div>'
         + '</div>';
 
-      return errHtml + proposalsCard + wizardCard;
+      var btnStyle = 'font-size:0.76rem;padding:0.25rem 0.75rem';
+      var confirmations = snap.confirmations || [];
+      var confirmCard = '<div class="card" style="margin-top:1rem"><div class="card-title" style="margin:0">Waiting for your confirmation</div>'
+        + (confirmations.length ? confirmations.map(function(c) {
+            return '<div class="card" style="margin-top:0.6rem;background:var(--surface-2)">'
+              + '<div style="font-weight:600;font-size:0.86rem">' + esc(c.summary) + ' <span class="badge muted" style="font-size:0.65rem">' + esc(c.action_class) + '</span></div>'
+              + '<div style="font-size:0.78rem;color:var(--muted);margin-top:0.25rem">' + esc(c.reason) + '</div>'
+              + '<div style="display:flex;gap:0.5rem;margin-top:0.6rem">'
+              + '<button class="btn" data-agency-answer="confirm" data-agency-answer-id="' + esc(c.id) + '" style="' + btnStyle + '">Confirm and run</button>'
+              + '<button class="btn secondary" data-agency-answer="decline" data-agency-answer-id="' + esc(c.id) + '" style="' + btnStyle + '">Decline</button>'
+              + '</div></div>';
+          }).join('') : '<div style="font-size:0.8rem;color:var(--muted);margin-top:0.4rem">Nothing waits for confirmation.</div>')
+        + '</div>';
+      var requests = snap.grant_requests || [];
+      var granted = (snap.bounds || []).filter(function(b) { return b.posture === 'granted'; });
+      var grantCard = '<div class="card" style="margin-top:1rem"><div class="card-title" style="margin:0">Tasks the agent does alone</div>'
+        + requests.map(function(g) {
+            var total = (g.confirmed || 0) + (g.declined || 0);
+            return '<div class="card" style="margin-top:0.6rem;background:var(--surface-2)">'
+              + '<div style="font-size:0.84rem">You confirmed ' + esc(String(g.confirmed || 0)) + ' of the last ' + esc(String(total)) + ' <strong>' + esc(g.action_class) + '</strong> tasks. May the agent do these alone? Sensitive ones still ask.</div>'
+              + '<div style="display:flex;gap:0.5rem;margin-top:0.6rem">'
+              + '<button class="btn" data-agency-grant="grant" data-agency-grant-id="' + esc(g.id) + '" style="' + btnStyle + '">Grant</button>'
+              + '<button class="btn secondary" data-agency-grant="deny" data-agency-grant-id="' + esc(g.id) + '" style="' + btnStyle + '">Deny</button>'
+              + '</div></div>';
+          }).join('')
+        + (granted.length ? granted.map(function(b) {
+            return '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:0.6rem;font-size:0.82rem">'
+              + '<span><strong>' + esc(b.action_class) + '</strong>: done alone</span>'
+              + '<button class="btn secondary" data-agency-revoke="' + esc(b.action_class) + '" style="' + btnStyle + '">Revoke</button></div>';
+          }).join('') : (requests.length ? '' : '<div style="font-size:0.8rem;color:var(--muted);margin-top:0.4rem">No grants. When you often confirm one kind of task, the agent can ask to do it alone (agency.earned_autonomy).</div>'))
+        + '</div>';
+
+      return errHtml + confirmCard + grantCard + proposalsCard + wizardCard;
     },
     _renderAccessTab: function() {
       var self = this;

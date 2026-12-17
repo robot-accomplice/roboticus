@@ -534,12 +534,16 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `attempt_window_hours` | int | `24` | n/a | Attempt-counting window. | `agency_config.go:117` |
 | `park_retry_after_hours` | int | `168` | n/a | Parking horizon before reconsidering. | `agency_config.go:119` |
 | `quiet_hours_end` | string | `unset` | n/a | Quiet-hours end. (with start) | `agency_config.go:121` |
-| `outreach.enabled` | bool | `false` | n/a | Lets the agent send its own proposals to the operator unasked. Off by default. | `agency_config.go:168` |
-| `outreach.max_per_day` | int | `3` | n/a | Most unasked messages in one local calendar day. | `agency_config.go:170` |
-| `outreach.min_interval_minutes` | int | `120` | n/a | Shortest time between two unasked messages. | `agency_config.go:172` |
-| `outreach.platforms` | []string | `[]` | n/a | Limits the channels used (for example telegram). Empty = every operator route. | `agency_config.go:174` |
-| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:125` |
-| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:132` |
+| `outreach.enabled` | bool | `false` | n/a | Lets the agent send its own proposals to the operator unasked. Off by default. | `agency_config.go:170` |
+| `outreach.max_per_day` | int | `3` | n/a | Most unasked messages in one local calendar day. | `agency_config.go:172` |
+| `outreach.min_interval_minutes` | int | `120` | n/a | Shortest time between two unasked messages. | `agency_config.go:174` |
+| `outreach.platforms` | []string | `[]` | n/a | Limits the channels used (for example telegram). Empty = every operator route. | `agency_config.go:176` |
+| `earned_autonomy.enabled` | bool | `false` | n/a | Lets the agent ask for a grant. Off by default. | `agency_config.go:241` |
+| `earned_autonomy.min_decisions` | int | `10` | n/a | How many confirm or decline answers in one class the agent needs before it asks. | `agency_config.go:243` |
+| `earned_autonomy.min_acceptance_rate` | float64 | `0.9` | n/a | Share of those answers that must be confirmations (0-1). | `agency_config.go:245` |
+| `earned_autonomy.window_days` | int | `30` | n/a | How far back the answers count, and how long a refused request blocks a new one. | `agency_config.go:247` |
+| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:127` |
+| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:134` |
 
 ## `[mcp]`: MCPConfig (`config_types.go:39`)
 

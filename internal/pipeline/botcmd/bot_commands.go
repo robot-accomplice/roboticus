@@ -43,6 +43,8 @@ type BotCommandHandler struct {
 	toolNames func() []string
 	// ideaDecider records /accept and /reject on proposed ideas. nil = the commands say so.
 	ideaDecider IdeaDecider
+	// decisionAnswerer and grantAnswerer back /confirm, /decline, /grant and /deny.
+	decisionAnswerer, grantAnswerer AgencyAnswerer
 }
 
 // NewBotCommandHandler creates a handler with built-in commands registered.
@@ -65,8 +67,7 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 	h.Register("memory", h.cmdMemory)
 	h.Register("whoami", cmdWhoami)
 	h.Register("clear", h.cmdClear)
-	h.Register("accept", h.cmdAccept)
-	h.Register("reject", h.cmdReject)
+	h.registerAgencyCommands()
 	return h
 }
 
@@ -167,6 +168,10 @@ func (h *BotCommandHandler) cmdHelp(_ context.Context, _ string, s *session.Sess
 			"  /whoami   : your identity\n"+
 			"  /accept   : accept a proposed idea (operator)\n"+
 			"  /reject   : reject a proposed idea, with a reason (operator)\n"+
+			"  /confirm  : run an agency task that asked for confirmation (operator)\n"+
+			"  /decline  : decline an agency task that asked for confirmation (operator)\n"+
+			"  /grant    : let the agent do one kind of task alone (operator)\n"+
+			"  /deny     : keep one kind of task asking for confirmation (operator)\n"+
 			"  /clear    : clear context", s.AgentName),
 	}, nil
 }

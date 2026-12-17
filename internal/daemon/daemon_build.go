@@ -22,7 +22,6 @@ import (
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
-	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turnsettings"
 )
@@ -346,11 +345,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		},
 		DelegationDisabled: !b.cfg.Agent.DelegationEnabled,
 	})
-	b.pipe.SetAgencyChat(botcmd.AgencyChat{
-		IdeaDecider: func(ctx context.Context, id, decision, reason string) error {
-			return pipeline.DecideInspirationIdea(ctx, b.store, b.cfg.Agency, id, decision, reason)
-		},
-	})
+	b.pipe.SetAgencyChat(b.agencyChatHooks())
 
 	bootStep(10, bootSteps, "Pipeline assembled")
 	log.Info().Msg("[startup 10/12] pipeline assembled")
@@ -435,6 +430,7 @@ func (b *daemonBuilder) phaseSupport() error {
 			}
 			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
 		},
+		AnswerAgencyDecision: b.answerAgencyDecisionHook,
 		LocalRuntimeStatus: func() *localruntimeview.SidecarStatus {
 			if b.daemonRef == nil {
 				return nil

@@ -121,6 +121,8 @@ type AgencyConfig struct {
 	QuietHoursEnd string `json:"quiet_hours_end" toml:"quiet_hours_end" mapstructure:"quiet_hours_end"`
 	// Outreach sets when the agent may message the operator unasked with its own proposals.
 	Outreach AgencyOutreachConfig `json:"outreach" toml:"outreach" mapstructure:"outreach"`
+	// EarnedAutonomy sets when the agent may ask to act alone in an action class you often confirm.
+	EarnedAutonomy AgencyEarnedAutonomyConfig `json:"earned_autonomy" toml:"earned_autonomy" mapstructure:"earned_autonomy"`
 	// NotificationPolicy is notification policy.
 	NotificationPolicy string `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
 	// PreferLocalModel routes agency-delegated (autonomous) turns to a local model
@@ -231,3 +233,23 @@ func (q QuietHours) containsMinute(m int) bool {
 	}
 	return m >= q.Start || m < q.End
 }
+
+// AgencyEarnedAutonomyConfig sets when the agent may ask to act alone in one action class
+// (dreaming plan phase 3 item 6). The agent only asks; the principal's accept writes the grant.
+type AgencyEarnedAutonomyConfig struct {
+	// Enabled lets the agent ask for a grant. Off by default.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// MinDecisions is how many confirm or decline answers in one class the agent needs before it asks.
+	MinDecisions int `json:"min_decisions" toml:"min_decisions" mapstructure:"min_decisions"`
+	// MinAcceptanceRate is the share of those answers that must be confirmations (0-1).
+	MinAcceptanceRate float64 `json:"min_acceptance_rate" toml:"min_acceptance_rate" mapstructure:"min_acceptance_rate"`
+	// WindowDays is how far back the answers count, and how long a refused request blocks a new one.
+	WindowDays int `json:"window_days" toml:"window_days" mapstructure:"window_days"`
+}
+
+// Defaults of agency.earned_autonomy.
+const (
+	DefaultEarnedAutonomyMinDecisions      = 10
+	DefaultEarnedAutonomyMinAcceptanceRate = 0.9
+	DefaultEarnedAutonomyWindowDays        = 30
+)

@@ -51,9 +51,12 @@ type AppState struct {
 	ClaimFacts               routes.ClaimFactsFor
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
-	ChannelTester            workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon
-	LocalRuntimeStatus       func() *localruntimeview.SidecarStatus // live bundled-sidecar supervisor state; nil outside the daemon
-	LogBuf                   *LogRingBuffer                         // in-process structured-log ring buffer for the Observability log tail; nil outside the daemon
+	// AnswerAgencyDecision records the principal's confirm or decline on a decision that asked
+	// for confirmation; a confirmed one runs after a re-check. nil = the control says so.
+	AnswerAgencyDecision func(ctx context.Context, id string, confirm bool, reason string) (string, error)
+	ChannelTester        workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon
+	LocalRuntimeStatus   func() *localruntimeview.SidecarStatus // live bundled-sidecar supervisor state; nil outside the daemon
+	LogBuf               *LogRingBuffer                         // in-process structured-log ring buffer for the Observability log tail; nil outside the daemon
 }
 
 // SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.

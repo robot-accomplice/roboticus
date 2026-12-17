@@ -51,3 +51,18 @@ func TestAuthorityWarnings_OutreachWideningNeedsConfirmation(t *testing.T) {
 		t.Errorf("a wider quiet window tightens and must not warn: %v", w)
 	}
 }
+
+func TestAuthorityWarnings_EarnedAutonomyNeedsConfirmation(t *testing.T) {
+	before := DefaultConfig().Agency
+	for name, mut := range map[string]func(*AgencyConfig){
+		"enable":        func(c *AgencyConfig) { c.EarnedAutonomy.Enabled = true },
+		"fewer answers": func(c *AgencyConfig) { c.EarnedAutonomy.MinDecisions-- },
+		"lower rate":    func(c *AgencyConfig) { c.EarnedAutonomy.MinAcceptanceRate -= 0.1 },
+	} {
+		after := before
+		mut(&after)
+		if len(authorityWarningsFromConfigChange(before, after)) == 0 {
+			t.Errorf("%s: no authority warning", name)
+		}
+	}
+}

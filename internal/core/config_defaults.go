@@ -292,6 +292,11 @@ func defaultAgencyConfig() AgencyConfig {
 			MaxPerDay:          DefaultAgencyOutreachMaxPerDay,
 			MinIntervalMinutes: DefaultAgencyOutreachMinIntervalMinutes,
 		},
+		EarnedAutonomy: AgencyEarnedAutonomyConfig{
+			MinDecisions:      DefaultEarnedAutonomyMinDecisions,
+			MinAcceptanceRate: DefaultEarnedAutonomyMinAcceptanceRate,
+			WindowDays:        DefaultEarnedAutonomyWindowDays,
+		},
 		// Park unresolvable candidates instead of re-investigating forever
 		// (recorded 2026-06-11: a junk item burned one cloud call per
 		// minute for days and accreted 23k audit rows).

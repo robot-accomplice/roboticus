@@ -32,12 +32,14 @@ func handleAgencyBoundsSnapshotControl(ctx context.Context, deps WSHandlerDeps, 
 	return ServerMessage{
 		Type: "agency.bounds.snapshot.response",
 		Data: map[string]any{
-			"request_id": requestID,
-			"paused":     snap.Paused,
-			"scenarios":  snap.Scenarios,
-			"bounds":     snap.Bounds,
-			"proposals":  snap.Proposals,
-			"stats":      snap.Stats,
+			"request_id":     requestID,
+			"paused":         snap.Paused,
+			"scenarios":      snap.Scenarios,
+			"bounds":         snap.Bounds,
+			"proposals":      snap.Proposals,
+			"stats":          snap.Stats,
+			"confirmations":  snap.Confirmations,
+			"grant_requests": snap.GrantRequests,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
@@ -91,4 +93,56 @@ func handleAgencyIdeaDecideControl(ctx context.Context, deps WSHandlerDeps, cmd 
 		Data:      map[string]any{"request_id": requestID, "id": id, "status": decision},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+// handleAgencyDecisionAnswerControl confirms or declines a decision that asked for confirmation.
+func handleAgencyDecisionAnswerControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID := stringFromPatch(cmd.Patch, "request_id")
+	if deps.AnswerAgencyDecision == nil {
+		return controlErrorWithRequest("agency.decision.answer.error", "unavailable", "the agency runtime cannot answer decisions here", nil, requestID)
+	}
+	id := strings.TrimSpace(stringFromPatch(cmd.Patch, "id"))
+	answer := strings.TrimSpace(stringFromPatch(cmd.Patch, "answer"))
+	if id == "" || (answer != "confirm" && answer != "decline") {
+		return controlErrorWithRequest("agency.decision.answer.error", "invalid_request", "id and answer (confirm or decline) are required", nil, requestID)
+	}
+	text, err := deps.AnswerAgencyDecision(ctx, id, answer == "confirm", strings.TrimSpace(stringFromPatch(cmd.Patch, "reason")))
+	if err != nil {
+		return controlErrorWithRequest("agency.decision.answer.error", "answer_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{Type: "agency.decision.answer.response", Data: map[string]any{"request_id": requestID, "id": id, "message": text}, Timestamp: time.Now().UTC().Format(time.RFC3339)}
+}
+
+// handleAgencyGrantAnswerControl grants or denies the agent's request to act alone in one class.
+func handleAgencyGrantAnswerControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID := stringFromPatch(cmd.Patch, "request_id")
+	if deps.Store == nil {
+		return controlErrorWithRequest("agency.grant.answer.error", "store_unavailable", "store is not available", nil, requestID)
+	}
+	id := strings.TrimSpace(stringFromPatch(cmd.Patch, "id"))
+	answer := strings.TrimSpace(stringFromPatch(cmd.Patch, "answer"))
+	if id == "" || (answer != "grant" && answer != "deny") {
+		return controlErrorWithRequest("agency.grant.answer.error", "invalid_request", "id and answer (grant or deny) are required", nil, requestID)
+	}
+	text, err := pipeline.AnswerGrantRequest(ctx, deps.Store, id, answer == "grant", stringFromPatch(cmd.Patch, "reason"))
+	if err != nil {
+		return controlErrorWithRequest("agency.grant.answer.error", "answer_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{Type: "agency.grant.answer.response", Data: map[string]any{"request_id": requestID, "id": id, "message": text}, Timestamp: time.Now().UTC().Format(time.RFC3339)}
+}
+
+// handleAgencyGrantRevokeControl takes back the grant of one class.
+func handleAgencyGrantRevokeControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID := stringFromPatch(cmd.Patch, "request_id")
+	if deps.Store == nil {
+		return controlErrorWithRequest("agency.grant.revoke.error", "store_unavailable", "store is not available", nil, requestID)
+	}
+	class := strings.TrimSpace(stringFromPatch(cmd.Patch, "action_class"))
+	if class == "" {
+		return controlErrorWithRequest("agency.grant.revoke.error", "invalid_request", "action_class is required", nil, requestID)
+	}
+	if err := pipeline.RevokeGrant(ctx, deps.Store, class, "revoked in dashboard"); err != nil {
+		return controlErrorWithRequest("agency.grant.revoke.error", "revoke_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{Type: "agency.grant.revoke.response", Data: map[string]any{"request_id": requestID, "action_class": class}, Timestamp: time.Now().UTC().Format(time.RFC3339)}
 }
