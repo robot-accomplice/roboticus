@@ -88,10 +88,14 @@ func DecideInspirationIdea(ctx context.Context, store *db.Store, cfg core.Agency
 	if idea.Status != "pending" {
 		return fmt.Errorf("inspiration idea %q is already %s", ideaID, idea.Status)
 	}
-	if err := db.NewInspirationRepository(store).MarkIdeaStatus(ctx, ideaID, decision); err != nil {
+	principalReason := strings.TrimSpace(reason)
+	if err := db.NewInspirationRepository(store).DecideIdea(ctx, ideaID, decision, principalReason); err != nil {
+		if errors.Is(err, db.ErrIdeaNotPending) {
+			return fmt.Errorf("inspiration idea %q was decided by another request", ideaID)
+		}
 		return err
 	}
-	auditReason := strings.TrimSpace(reason)
+	auditReason := principalReason
 	if auditReason == "" {
 		auditReason = "operator " + decision + " proposal in dashboard"
 	}
