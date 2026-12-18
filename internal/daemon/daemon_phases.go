@@ -66,7 +66,9 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		Fallbacks:   fallbacks,
 		// Every service in the process spends against the SAME daily total, so each one carries
 		// the ceiling. Auxiliary services have no operator channel, so they refuse rather than ask.
-		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
+		DailyInferenceBudget:  cfg.Treasury.DailyInferenceBudget,
+		BackgroundBudgetShare: cfg.Budget.BackgroundShare,
+		BudgetWarnAt:          cfg.Budget.WarnAt,
 		// The MEASURED window of every route served by the bundled chat host. It is what the
 		// dispatch guard refuses an oversized request against (KOP-201).
 		BundledChatCtxSize: resolveChatTuning(cfg).CtxSize,

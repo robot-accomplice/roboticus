@@ -61,18 +61,25 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 		modelName = providerName + "/" + modelName
 	}
 
+	source, jobID := CostSourceFromContext(ctx)
+	var jobIDArg any
+	if jobID != "" {
+		jobIDArg = jobID
+	}
+
 	// Keep the ceiling's memo current: a burst inside one TTL window must not all see the
 	// same pre-burst total and each pass a budget the first call already exhausted.
 	s.noteSpend(cost)
+	s.noteBackgroundSpend(source, cost)
 
 	_, err := s.store.ExecContext(ctx,
 		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost,
-		 tier, latency_ms, quality_score, escalation, turn_id, cached, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+		 tier, latency_ms, quality_score, escalation, turn_id, cached, source, job_id, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
 		fmt.Sprintf("%s-%s-%d", resp.ID, modelName, resp.Usage.OutputTokens),
 		modelName, providerName,
 		resp.Usage.InputTokens, resp.Usage.OutputTokens, cost,
-		tier, meta.Latency, meta.Quality, escalated, meta.TurnID, cached,
+		tier, meta.Latency, meta.Quality, escalated, meta.TurnID, cached, source, jobIDArg,
 	)
 	if err != nil {
 		s.errBus.ReportEvent(errbus.ErrorEvent{

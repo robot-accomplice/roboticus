@@ -29,31 +29,49 @@ func ReadCosts(ctx context.Context, store *db.Store, limit int) (map[string]any,
 	defer func() { _ = rows.Close() }()
 
 	costs := make([]map[string]any, 0)
+	bySource := make(map[string]float64)
+	byJob := make(map[string]float64)
 	for rows.Next() {
-		var id, model, provider, createdAt string
+		var id, model, provider, createdAt, source, jobID string
 		var cost float64
 		var tokensIn, tokensOut, cached, latencyMs int64
-		if err := rows.Scan(&id, &model, &provider, &cost, &tokensIn, &tokensOut, &createdAt, &cached, &latencyMs); err != nil {
+		if err := rows.Scan(&id, &model, &provider, &cost, &tokensIn, &tokensOut, &createdAt, &cached, &latencyMs, &source, &jobID); err != nil {
 			return nil, err
 		}
-		costs = append(costs, map[string]any{
+		if source == "" {
+			source = "interactive"
+		}
+		bySource[source] += cost
+		if jobID != "" {
+			byJob[jobID] += cost
+		}
+		row := map[string]any{
 			"id":          id,
 			"model":       model,
 			"provider":    provider,
 			"cost":        cost,
 			"cost_source": InferCostSource(cost, tokensIn, tokensOut, cached == 1),
+			"source":      source,
 			"tokens_in":   tokensIn,
 			"tokens_out":  tokensOut,
 			"created_at":  createdAt,
 			"cached":      cached == 1,
 			"latency_ms":  latencyMs,
 			"error":       nil,
-		})
+		}
+		if jobID != "" {
+			row["job_id"] = jobID
+		}
+		costs = append(costs, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return map[string]any{"costs": costs}, nil
+	return map[string]any{
+		"costs":     costs,
+		"by_source": bySource,
+		"by_job":    byJob,
+	}, nil
 }
 
 func ReadCacheStats(ctx context.Context, store *db.Store) (map[string]any, error) {

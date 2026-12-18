@@ -149,7 +149,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
 		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
 		        COALESCE(run_occurrence_id, ''), creator_authority, COALESCE(requires_feature, ''),
-		        COALESCE(late_window_ms, 0), COALESCE(active_hours, ''), COALESCE(silent, 0)
+		        COALESCE(late_window_ms, 0), COALESCE(active_hours, ''), COALESCE(silent, 0),
+		        COALESCE(model, ''), COALESCE(allow_fallback, 1)
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -161,15 +162,19 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		var job CronJob
 		var creatorAuthority *string
 		var intervalMs, lastRun, nextRun *int64
+		var allowFallback int
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
 			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient,
 			&job.RunOccurrenceID, &creatorAuthority, &job.RequiresFeature,
-			&job.LateWindowMs, &job.ActiveHours, &job.Silent); err != nil {
+			&job.LateWindowMs, &job.ActiveHours, &job.Silent,
+			&job.Model, &allowFallback); err != nil {
 			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
 		}
+		allow := allowFallback != 0
+		job.AllowFallback = &allow
 		job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)
 		if intervalMs != nil {
 			job.IntervalMs = *intervalMs
