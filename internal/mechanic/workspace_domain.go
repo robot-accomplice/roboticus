@@ -233,7 +233,7 @@ func (d workspaceDomain) quarantineJudge(cands []ambiguousCandidate) ([]Action, 
 	var applied []Action
 	for _, c := range cands {
 		dst := filepath.Join(quarantineDir, filepath.Base(c.absPath))
-		if !core.IsPathAllowed(dst, d.root, nil) {
+		if !core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: dst, WorkspaceRoot: d.root}).Allowed {
 			continue
 		}
 		if err := os.Rename(c.absPath, dst); err != nil {
@@ -280,7 +280,7 @@ func (d workspaceDomain) scan() ([]string, error) {
 		}
 		// Containment belt-and-suspenders: the path must resolve inside the root.
 		full := filepath.Join(root, name)
-		if !core.IsPathAllowed(full, root, nil) {
+		if !core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: full, WorkspaceRoot: root}).Allowed {
 			continue
 		}
 		out = append(out, name)
@@ -348,7 +348,8 @@ func (d workspaceDomain) quarantine(names []string) ([]Action, []string, error) 
 		src := filepath.Join(d.root, name)
 		dst := filepath.Join(quarantineDir, name)
 		// Containment: both ends must stay inside the workspace root.
-		if !core.IsPathAllowed(src, d.root, nil) || !core.IsPathAllowed(dst, d.root, nil) {
+		if !core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: src, WorkspaceRoot: d.root}).Allowed ||
+			!core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: dst, WorkspaceRoot: d.root}).Allowed {
 			continue
 		}
 		if err := os.Rename(src, dst); err != nil {

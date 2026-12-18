@@ -411,41 +411,7 @@ func (c *Config) NormalizePaths() {
 		}
 	}
 
-	for i, p := range c.Security.AllowedPaths {
-		c.Security.AllowedPaths[i] = expandTilde(p)
-	}
-	for i, p := range c.Security.ScriptAllowedPaths {
-		c.Security.ScriptAllowedPaths[i] = expandTilde(p)
-	}
-
-	// Rust-aligned: auto-populate allowed_paths from Obsidian vault_path.
-	if c.Obsidian.VaultPath != "" {
-		vaultPath := expandTilde(c.Obsidian.VaultPath)
-		found := false
-		for _, ap := range c.Security.AllowedPaths {
-			if ap == vaultPath {
-				found = true
-				break
-			}
-		}
-		if !found {
-			c.Security.AllowedPaths = append(c.Security.AllowedPaths, vaultPath)
-		}
-	}
-
-	// Merge script_allowed_paths into allowed_paths.
-	for _, sp := range c.Security.ScriptAllowedPaths {
-		found := false
-		for _, ap := range c.Security.AllowedPaths {
-			if ap == sp {
-				found = true
-				break
-			}
-		}
-		if !found {
-			c.Security.AllowedPaths = append(c.Security.AllowedPaths, sp)
-		}
-	}
+	normalizeSecurityAllowedPaths(c)
 }
 
 func detectWorkspaceObsidianVault(workspace string, extraCandidates []string) string {
