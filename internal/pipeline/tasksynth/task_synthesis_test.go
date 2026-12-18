@@ -305,3 +305,37 @@ func TestSynthesizeTaskState_MemoryRecallQuestionStillRetrieves(t *testing.T) {
 		})
 	}
 }
+
+// Regression for GitHub #36 (dreaming F11): on turn 1 of a new session, asking
+// about a stored fact from a prior session must retrieve memory regardless of
+// phrasing or whether the intent classifier abstained/leaned task.
+func TestSynthesizeTaskState_FirstTurnQuestionRetrievesAcrossPhrasings(t *testing.T) {
+	budget := RetrievalBudget{Tokens: 2048, ComplexFactor: 1.5, LongConversationFactor: 0.5, LongConversationTurns: 4}
+	actionLeaning := classify.TurnClassification{Classified: true, IntentActionMargin: classify.TurnIntentActionThreshold + 0.01}
+	classifications := []struct {
+		name string
+		cl   classify.TurnClassification
+	}{
+		{"unclassified", classify.TurnClassification{}},
+		{"action_leaning", actionLeaning},
+		{"question_leaning", questionLeaningTurn},
+	}
+	phrasings := []string{
+		"What time is our return flight to Geneva?",
+		"Remind me, when does our flight depart back to Geneva?",
+	}
+	for _, phrasing := range phrasings {
+		for _, tc := range classifications {
+			t.Run(tc.name+"/"+phrasing, func(t *testing.T) {
+				syn := SynthesizeTaskStateClassified(phrasing, 1, nil, tc.cl)
+				if !syn.RetrievalNeeded {
+					t.Fatalf("RetrievalNeeded = false on turn 1 for %q (%s), want true; intent=%q reason=%q", phrasing, tc.name, syn.Intent, syn.RetrievalReason)
+				}
+				strat := DecideRetrievalStrategy(syn, 1, budget)
+				if strat.Strategy == "none" || strat.Budget <= 0 {
+					t.Fatalf("DecideRetrievalStrategy = %+v, want non-none strategy with positive budget", strat)
+				}
+			})
+		}
+	}
+}

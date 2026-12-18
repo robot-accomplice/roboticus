@@ -123,13 +123,14 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		return false, "none", false
 	}
 
-	if intent == "question" {
+	if intent == "question" || (intent != "conversational" && strings.HasSuffix(strings.TrimSpace(content), "?")) {
 		// Pure general-knowledge questions are answerable from the model's own
 		// world knowledge. Routing them into memory recall makes an empty store
 		// deflect with a false capability denial ("I don't have any stored
 		// information ..."), the v1.4.1 fidelity regression. Genuine recall
 		// questions (referencing what the user stored or told the agent) still
-		// fall through to retrieval.
+		// fall through to retrieval, including on turn 1 of a new session even
+		// when the intent head abstains or leans "task" (GitHub #36 / F11).
 		if turntext.LooksLikeGeneralKnowledgeQuestion(content) {
 			return false, "none", false
 		}
