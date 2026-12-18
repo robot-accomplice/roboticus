@@ -15,6 +15,7 @@ import (
 // signature drifts, a type assertion would fail quietly and refusals would stop reaching the log;
 // this line makes that drift a build failure instead.
 var _ policy.ApprovalRefusalRecorder = approvalPersister{}
+var _ policy.ApprovalPageBindingPersister = approvalPersister{}
 
 // approvalPersister adapts the db approvals repository to policy.ApprovalPersister so
 // the in-memory ApprovalManager mirrors its request/decision lifecycle to state.db for
@@ -66,6 +67,14 @@ func (p approvalPersister) ClaimConsumed(id string) {
 	if !won {
 		log.Error().Str("approval_id", id).
 			Msg("in-process approval was already claimed or not approved; the tool may run twice")
+	}
+}
+
+// SetPageBinding persists the sanitized browser page binding for KOP-170.
+func (p approvalPersister) SetPageBinding(id, pageBinding string) {
+	if err := p.repo.SetPageBinding(context.Background(), id, pageBinding); err != nil {
+		log.Warn().Err(err).Str("approval_id", id).
+			Msg("failed to persist approval page binding (audit only)")
 	}
 }
 
