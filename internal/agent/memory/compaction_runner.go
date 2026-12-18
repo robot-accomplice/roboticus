@@ -90,7 +90,24 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		return
 	}
 
-	digest, err := compactionEngine.Compact(ctx, window, compactionBudgetTokens)
+	engine := compactionEngine
+	modelName := "none"
+	if mm.compactionSummaryEnabled && mm.compactionCompleter != nil {
+		engine = compaction.NewEngine(&llmChaffSummarizer{
+			completer: mm.compactionCompleter,
+			model:     mm.compactionModel,
+		})
+		modelName = mm.compactionModel
+		if modelName == "" {
+			modelName = "primary"
+		}
+	}
+
+	opts := compaction.CompactOptions{
+		Structured: mm.buildCompactionStructuredContext(ctx, sessionID),
+		ModelName:  modelName,
+	}
+	digest, err := engine.Compact(ctx, window, compactionBudgetTokens, opts)
 	if err != nil {
 		if mm.errBus != nil {
 			mm.errBus.ReportIfErr(err, "memory", "compaction_digest", errbus.SevWarning)
@@ -108,7 +125,8 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 
 	// Rule 14: record the fact-preservation proof outcome alongside the digest so
 	// a failed live consumption can be root-caused from stored state.
-	proofSummary := fmt.Sprintf("load_bearing=%d preserved=%d missing=%d repairs=%d all_preserved=%t",
+	proofSummary := fmt.Sprintf("model=%s load_bearing=%d preserved=%d missing=%d repairs=%d all_preserved=%t",
+		digest.Model,
 		len(digest.Proof.LoadBearing),
 		len(digest.Proof.Preserved),
 		len(digest.Proof.Missing),
@@ -136,10 +154,13 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		return
 	}
 
-	log.Debug().
+	log.Info().
+		Str("event", "compaction_digest").
 		Str("session", sessionID).
+		Str("model", digest.Model).
 		Int("source_tokens", digest.SourceTokens).
 		Int("digest_tokens", digest.DigestTokens).
+		Int("repairs", len(digest.Proof.Repairs)).
 		Bool("all_preserved", digest.Proof.AllPreserved).
 		Msg("stored runtime compaction digest")
 }

@@ -58,10 +58,13 @@ const (
 
 // Manager handles memory ingestion and retrieval across the layered stores.
 type Manager struct {
-	config      Config
-	store       *db.Store
-	errBus      *errbus.ErrorBus
-	embedClient *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
+	config                   Config
+	store                    *db.Store
+	errBus                   *errbus.ErrorBus
+	embedClient              *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
+	compactionCompleter      llm.Completer
+	compactionModel          string
+	compactionSummaryEnabled bool
 }
 
 // NewManager creates a memory manager with the given config.
@@ -78,6 +81,14 @@ func (mm *Manager) SetErrBus(eb *errbus.ErrorBus) { mm.errBus = eb }
 // hybrid retrieval via cosine similarity. The client self-rebinds on reprovision,
 // so the semantic tier activates here without re-calling this setter.
 func (mm *Manager) SetEmbeddingClient(ec *llm.EmbeddingClient) { mm.embedClient = ec }
+
+// SetCompactionSummarizer configures the optional KOP-298 compaction summary model
+// pass. When enabled is false or completer is nil, compaction runs deterministically.
+func (mm *Manager) SetCompactionSummarizer(completer llm.Completer, model string, enabled bool) {
+	mm.compactionCompleter = completer
+	mm.compactionModel = strings.TrimSpace(model)
+	mm.compactionSummaryEnabled = enabled
+}
 
 // embedAndStore generates an embedding for content and persists it to the
 // embeddings table.

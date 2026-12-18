@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"kopos/internal/core"
@@ -38,6 +39,19 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	l.recordPromptPrefix(ctx, req)
 
 	resp, err := l.llm.Complete(ctx, req)
+	if err != nil && errors.Is(err, core.ErrContextCapacity) {
+		if compacted, beforeTok, afterTok := compactRequestOnOverflow(req.Messages); compacted != nil {
+			log.Warn().
+				Str("event", "context_overflow_compacted_retry").
+				Str("session", session.ID).
+				Int("turn", turn).
+				Int("before_tokens", beforeTok).
+				Int("after_tokens", afterTok).
+				Msg("context window overflow; retrying once with compacted history")
+			req.Messages = compacted
+			resp, err = l.llm.Complete(ctx, req)
+		}
+	}
 	if err != nil {
 		return ActionFinish, core.WrapError(core.ErrLLM, "thinking failed", err)
 	}
@@ -156,6 +170,74 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// token never reaches user-visible chat (R-AGENT-198).
 	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
 	return ActionFinish, nil
+}
+
+// compactRequestOnOverflow aggressively compacts history messages in a copy of msgs
+// when the provider rejects a turn with core.ErrContextCapacity (KOP-298).
+// Always preserves system messages and the latest user turn. Returns nil when
+// nothing could be reduced.
+func compactRequestOnOverflow(msgs []llm.Message) ([]llm.Message, int, int) {
+	if len(msgs) <= 2 {
+		return nil, 0, 0
+	}
+	estimateAll := func(ms []llm.Message) int {
+		total := 0
+		for _, m := range ms {
+			total += 4 + llm.EstimateTokens(m.Content)
+		}
+		return total
+	}
+	before := estimateAll(msgs)
+	out := make([]llm.Message, len(msgs))
+	copy(out, msgs)
+
+	// Pass 1: compress older assistant history prose aggressively.
+	CompressContextMessages(out, 0.35)
+	after := estimateAll(out)
+	if after < before {
+		return out, before, after
+	}
+
+	// Pass 2: if assistant compression did not shrink (e.g. long older user/tool turns),
+	// drop the oldest half of non-system messages before the latest user message.
+	lastUser := -1
+	for i := len(out) - 1; i >= 0; i-- {
+		if out[i].Role == "user" {
+			lastUser = i
+			break
+		}
+	}
+	if lastUser <= 1 {
+		return nil, before, before
+	}
+	var nonSysIdx []int
+	for i := 0; i < lastUser; i++ {
+		if out[i].Role != "system" {
+			nonSysIdx = append(nonSysIdx, i)
+		}
+	}
+	dropCount := len(nonSysIdx) / 2
+	if dropCount == 0 && len(nonSysIdx) > 0 {
+		dropCount = 1
+	}
+	if dropCount == 0 {
+		return nil, before, before
+	}
+	dropSet := make(map[int]bool, dropCount)
+	for _, idx := range nonSysIdx[:dropCount] {
+		dropSet[idx] = true
+	}
+	trimmed := make([]llm.Message, 0, len(out)-dropCount)
+	for i, m := range out {
+		if !dropSet[i] {
+			trimmed = append(trimmed, m)
+		}
+	}
+	after = estimateAll(trimmed)
+	if after >= before {
+		return nil, before, after
+	}
+	return trimmed, before, after
 }
 
 // buildThinkRequest constructs the think-phase LLM request, layering a
