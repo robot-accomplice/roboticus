@@ -190,11 +190,12 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 
 	var wg sync.WaitGroup
 	for domain, tasks := range domains {
-		interval := intervals.intervalForDomain(domain)
+		baseInterval := intervals.intervalForDomain(domain)
 		wg.Add(1)
-		go func(domain string, tasks []HeartbeatTask, interval time.Duration) {
+		go func(domain string, tasks []HeartbeatTask, base time.Duration) {
 			defer wg.Done()
-			ticker := time.NewTicker(interval)
+			currentInterval := base
+			ticker := time.NewTicker(currentInterval)
 			defer ticker.Stop()
 
 			for {
@@ -214,12 +215,26 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 								Msg("heartbeat distributed task failed")
 						}
 					}
+					// Per-domain survival-tier backoff (KOP-196): compute the adjusted
+					// interval locally for this goroutine and reset its own ticker so
+					// concurrent domains never race on shared daemon state.
+					if tctx != nil {
+						if next := adjustedIntervalForTier(base, tctx.SurvivalTier); next != currentInterval {
+							currentInterval = next
+							ticker.Reset(currentInterval)
+							log.Info().
+								Str("domain", domain).
+								Str("tier", tctx.SurvivalTier.String()).
+								Dur("interval", currentInterval).
+								Msg("heartbeat domain interval adjusted for survival tier")
+						}
+					}
 					// Single-flight: a pass that overran its interval resumes at the
 					// next interval boundary, not back-to-back. See drainPendingTick.
 					drainPendingTick(ticker.C)
 				}
 			}
-		}(domain, tasks, interval)
+		}(domain, tasks, baseInterval)
 	}
 
 	wg.Wait()
@@ -229,7 +244,12 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 // LowCompute/Critical: 2x slower. Dead: 10x slower.
 // Clamps to [10s, 5min] (or [10s, 1h] for Dead).
 func (d *HeartbeatDaemon) adjustInterval(tier core.SurvivalTier) {
-	base := d.originalInterval
+	d.interval = adjustedIntervalForTier(d.originalInterval, tier)
+}
+
+// adjustedIntervalForTier computes the survival-tier-adjusted tick interval without
+// mutating shared daemon state, safe for per-domain goroutines in RunDistributed.
+func adjustedIntervalForTier(base time.Duration, tier core.SurvivalTier) time.Duration {
 	var adjusted time.Duration
 
 	switch tier {
@@ -258,5 +278,5 @@ func (d *HeartbeatDaemon) adjustInterval(tier core.SurvivalTier) {
 		adjusted = maxInterval
 	}
 
-	d.interval = adjusted
+	return adjusted
 }

@@ -279,3 +279,33 @@ func TestTickContext_Fields(t *testing.T) {
 		t.Fatal("SurvivalTier mismatch")
 	}
 }
+
+func TestRunDistributed_SurvivalTierBackoffIsPerDomainAndRaceFree(t *testing.T) {
+	financialTask := &mockTask{kind: TaskUSDCMonitor, result: TaskResult{Success: true}}
+	memoryTask := &mockTask{kind: TaskCacheEvict, result: TaskResult{Success: true}}
+	d := NewHeartbeatDaemon(20*time.Millisecond, []HeartbeatTask{financialTask, memoryTask})
+
+	intervals := DomainIntervals{
+		Financial:  20 * time.Millisecond,
+		Memory:     20 * time.Millisecond,
+		Monitoring: 20 * time.Millisecond,
+		Default:    20 * time.Millisecond,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+
+	// Dead tier triggers backoff (clamped to >=10s) after the first tick on each domain,
+	// so neither domain should tick repeatedly inside 150ms, and running concurrently
+	// across 2 domains must be race-free under -race.
+	d.RunDistributed(ctx, intervals, func() *TickContext {
+		return &TickContext{SurvivalTier: core.SurvivalTierDead, Timestamp: time.Now()}
+	})
+
+	if got := financialTask.callCount.Load(); got != 1 {
+		t.Fatalf("financial task ticks under Dead backoff = %d, want 1", got)
+	}
+	if got := memoryTask.callCount.Load(); got != 1 {
+		t.Fatalf("memory task ticks under Dead backoff = %d, want 1", got)
+	}
+}
