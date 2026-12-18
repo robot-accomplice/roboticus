@@ -132,11 +132,12 @@ func applyToolPolicy(ctx context.Context, p turnpolicy.TurnEnvelopePolicy, sessi
 	persona := personaSurfaceDefs(pruner)
 	lightweightOnly := p.LightweightToolSurface && (p.MaxTools == 0 || pruner == nil)
 	if len(persona) == 0 && lightweightOnly {
-		// Even a lightweight (no-tools) surface keeps the mandatory floor — the
-		// operator invariant overrides the lightweight intent.
-		session.SetSelectedToolDefs(ensureFloorPresent(nil, floor))
+		// Keep an already-warm session surface intact so a conversational turn does not
+		// collapse the tool preamble and clear the KV prefix cache twice (GitHub #41).
+		base := session.SelectedToolDefs()
+		session.SetSelectedToolDefs(ensureFloorPresent(base, floor))
 		return agenttools.ToolSearchStats{
-			CandidatesSelected: len(floor),
+			CandidatesSelected: len(session.SelectedToolDefs()),
 			EmbeddingStatus:    "policy_lightweight",
 		}, nil
 	}
@@ -186,15 +187,8 @@ func applyToolPolicy(ctx context.Context, p turnpolicy.TurnEnvelopePolicy, sessi
 			stats.CandidatesSelected = len(defs)
 		}
 	}
-	// Final guarantee: the mandatory floor (request_tools, recall_memory) is
-	// present regardless of how filtering, truncation, or read-only confinement
-	// shaped the surface. It overrides the MaxTools cap and read-only filter, the
-	// same way operator pins do.
+	defs = stabilizeSessionToolDefs(session.SelectedToolDefs(), defs, p, pinSet, session.ReadOnlyToolSurface())
 	defs = ensureFloorPresent(defs, floor)
-	// Capability cohesion: a framework-supplied capability that is only coherent as a set (the native
-	// browser working set) travels whole, past the MaxTools cap and the focused-web-read filter, so the
-	// model is never handed a fragment (navigate without read_page) it must reassemble via request_tools.
-	// Same append-if-missing, override-the-cap semantics as the mandatory floor.
 	defs = ensureFloorPresent(defs, cohesionDefs(pruner, defs))
 	stats.CandidatesSelected = len(defs)
 	session.SetSelectedToolDefs(defs)
