@@ -40,11 +40,18 @@ func NewEngine(s ChaffSummarizer) *Engine {
 // budget is advisory for chaff compression aggressiveness; the load-bearing
 // guarantee is never traded for the budget (a digest may exceed budget if wheat
 // alone does, exactly as the single-source SmartCompress hard-keep contract).
-func (e *Engine) Compact(ctx context.Context, window []llm.Message, budget int) (Digest, error) {
+func (e *Engine) Compact(ctx context.Context, window []llm.Message, budget int, opts ...CompactOptions) (Digest, error) {
+	var opt CompactOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	source := append([]llm.Message(nil), window...)
 	loadBearing := loadBearingTokens(source)
 
 	digestMsgs := e.assemble(ctx, source, budget)
+	if hdr, ok := e.buildStructuredSummaryMessage(ctx, opt.Structured); ok {
+		digestMsgs = append([]llm.Message{hdr}, digestMsgs...)
+	}
 
 	preserved, missing := prove(loadBearing, digestMsgs)
 	var repairs []string
@@ -60,10 +67,16 @@ func (e *Engine) Compact(ctx context.Context, window []llm.Message, budget int) 
 		preserved, missing = prove(loadBearing, digestMsgs)
 	}
 
+	modelName := strings.TrimSpace(opt.ModelName)
+	if modelName == "" {
+		modelName = "none"
+	}
+
 	return Digest{
 		Messages:     digestMsgs,
 		SourceTokens: estimateTokens(source),
 		DigestTokens: estimateTokens(digestMsgs),
+		Model:        modelName,
 		Proof: Proof{
 			LoadBearing:  loadBearing,
 			Preserved:    preserved,

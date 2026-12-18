@@ -155,6 +155,10 @@ type DigestConfig struct {
 type CompactionConfig struct {
 	// UseDigest compacts history into a rolling digest instead of dropping oldest turns.
 	UseDigest bool `json:"use_digest" toml:"use_digest" mapstructure:"use_digest"`
+	// SummaryEnabled enables the optional cheap-model chaff and structured summary pass during compaction (default off).
+	SummaryEnabled bool `json:"summary_enabled" toml:"summary_enabled" mapstructure:"summary_enabled"`
+	// SummaryModel overrides the model used for compaction summaries when summary_enabled is true; empty falls back to the main route.
+	SummaryModel string `json:"summary_model" toml:"summary_model" mapstructure:"summary_model"`
 }
 
 // HeartbeatConfig holds heartbeat timing settings.
