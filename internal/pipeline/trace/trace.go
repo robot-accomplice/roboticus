@@ -40,6 +40,7 @@ type TraceSpan struct {
 	Name       string         `json:"name"`
 	DurationMs int64          `json:"duration_ms"`
 	Outcome    string         `json:"outcome"` // "ok", "skipped", "error"
+	Output     string         `json:"output,omitempty"`
 	Metadata   map[string]any `json:"metadata,omitempty"`
 }
 
@@ -116,7 +117,7 @@ func (r *TraceRecorder) BeginSpan(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.current != nil {
-		r.endCurrentSpanLocked("ok")
+		r.endCurrentSpanLocked("ok", "")
 	}
 	r.current = &spanState{name: name, start: time.Now()}
 }
@@ -162,20 +163,27 @@ func (r *TraceRecorder) MetadataValue(key string) any {
 
 // EndSpan finishes the current span with the given outcome.
 func (r *TraceRecorder) EndSpan(outcome string) {
+	r.EndSpanWithOutput(outcome, "")
+}
+
+// EndSpanWithOutput finishes the current span with the given outcome and a concise
+// stage detail string (surfaced directly by Observability -> Errors & Logs, KOP-55).
+func (r *TraceRecorder) EndSpanWithOutput(outcome, output string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.current != nil {
-		r.endCurrentSpanLocked(outcome)
+		r.endCurrentSpanLocked(outcome, output)
 	}
 }
 
 // endCurrentSpanLocked must be called with r.mu held.
-func (r *TraceRecorder) endCurrentSpanLocked(outcome string) {
+func (r *TraceRecorder) endCurrentSpanLocked(outcome, output string) {
 	dur := time.Since(r.current.start).Milliseconds()
 	r.spans = append(r.spans, TraceSpan{
 		Name:       r.current.name,
 		DurationMs: dur,
 		Outcome:    outcome,
+		Output:     output,
 		Metadata:   r.current.meta,
 	})
 	r.current = nil
@@ -186,7 +194,7 @@ func (r *TraceRecorder) Finish(turnID, channel string) *PipelineTrace {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.current != nil {
-		r.endCurrentSpanLocked("ok")
+		r.endCurrentSpanLocked("ok", "")
 	}
 	return &PipelineTrace{
 		TurnID:  turnID,

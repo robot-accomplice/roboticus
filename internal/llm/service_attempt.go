@@ -240,6 +240,10 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		if isDeadlineTimeoutError(err) {
 			details["timeout_stage"] = inferenceTimeoutStage(rawResponse)
 			details["elapsed_ms"] = time.Since(start).Milliseconds()
+			if dl, ok := ctx.Deadline(); ok {
+				details["deadline_at"] = dl.UTC().Format(time.RFC3339)
+				details["deadline_overrun_ms"] = time.Since(dl).Milliseconds()
+			}
 		}
 		addTraceEnvelope(details, "provider_response", rawResponse)
 		// Attach the EXACT request bytes that failed so the failure record is
