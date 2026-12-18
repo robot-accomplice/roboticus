@@ -171,7 +171,14 @@ func retryWithGuardsDetailed(
 				if run.FinalGuardResult.Blocked {
 					return run, core.NewError(core.ErrPolicy, run.FinalGuardResult.BlockReason)
 				}
-				return run, nil
+				// KOP-414: if no guard blocked or requested a retry and the response is still
+			// empty, fail deterministically with ErrEmptyResponse (zero extra model round
+			// trips) so diagnostics record empty_model_response rather than shipping an
+			// empty answer or misattributing it to a turn ceiling.
+			if strings.TrimSpace(run.Content) == "" {
+				return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
+			}
+			return run, nil
 			}
 			return run, err
 		}
@@ -202,6 +209,13 @@ func retryWithGuardsDetailed(
 				run.GuardRetried = true
 				continue
 			}
+			// KOP-414: if no guard blocked or requested a retry and the response is still
+			// empty, fail deterministically with ErrEmptyResponse (zero extra model round
+			// trips) so diagnostics record empty_model_response rather than shipping an
+			// empty answer or misattributing it to a turn ceiling.
+			if strings.TrimSpace(run.Content) == "" {
+				return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
+			}
 			return run, nil
 		}
 		if decideRetry != nil {
@@ -209,7 +223,14 @@ func retryWithGuardsDetailed(
 			if !disposition.Allow {
 				run.RetrySuppressed = true
 				run.RetrySuppressReason = disposition.Reason
-				return run, nil
+				// KOP-414: if no guard blocked or requested a retry and the response is still
+			// empty, fail deterministically with ErrEmptyResponse (zero extra model round
+			// trips) so diagnostics record empty_model_response rather than shipping an
+			// empty answer or misattributing it to a turn ceiling.
+			if strings.TrimSpace(run.Content) == "" {
+				return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
+			}
+			return run, nil
 			}
 		}
 

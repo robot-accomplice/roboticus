@@ -16,6 +16,11 @@ import (
 	"kopos/internal/llm"
 )
 
+// ErrEmptyResponse marks a turn where the model produced no deliverable content
+// so pipeline diagnostics attribute the failure to empty_model_response rather
+// than a turn ceiling or generic provider failure (KOP-414).
+var ErrEmptyResponse = errors.New("empty model response")
+
 // finalizeOnDeadline terminates the loop on the wall-clock deadline and returns
 // the terminal result. An empty finalization is reported as a failure rather
 // than returned as an empty turn that the empty_response guard would silently
@@ -27,7 +32,7 @@ func (l *Loop) finalizeOnDeadline(ctx context.Context, session *Session, loopDur
 	content := l.finalizeContent(ctx, session)
 	l.recordTerminalSelection(ctx, session, content, "deadline.finalizeContent")
 	if strings.TrimSpace(content) == "" {
-		return "", core.NewError(core.ErrLLM, "empty response")
+		return "", core.WrapError(core.ErrLLM, "empty response", ErrEmptyResponse)
 	}
 	return content, nil
 }
