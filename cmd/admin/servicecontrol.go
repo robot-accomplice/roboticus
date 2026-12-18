@@ -92,6 +92,7 @@ func serviceControlSubcommands() []*cobra.Command {
 		newServiceStopCmd(),
 		newServiceRestartCmd(),
 		newServiceStatusCmd(),
+		newServiceInFlightCmd(),
 		newServiceUninstallCmd(),
 	}
 }

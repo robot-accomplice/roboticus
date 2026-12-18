@@ -52,6 +52,7 @@ type AppState struct {
 	// per-role tool policy inert on that path. A nil ClaimFacts fails CLOSED (anonymous/External).
 	ClaimFacts               routes.ClaimFactsFor
 	ReloadSkills             func(context.Context) error
+	InFlightTurns            func() []map[string]any
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
 	// AnswerAgencyDecision records the principal's confirm or decline on a decision that asked
 	// for confirmation; a confirmed one runs after a re-check. nil = the control says so.

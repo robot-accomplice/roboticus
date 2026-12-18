@@ -220,20 +220,39 @@ func (p *Pipeline) recordInterruption(pc *pipelineContext, sessionID, stage stri
 	completed, inFlight, sideEffects := p.readToolLedger(pc.turnID)
 	persistCtx, cancel := p.persistenceContext()
 	defer cancel()
+	channelName, recipient, inputSnippet := interruptedTurnRecoveryFields(pc)
 	if _, execErr := p.store.ExecContext(persistCtx,
 		`INSERT INTO turn_interruptions
 		   (id, turn_id, session_id, reason, stage, elapsed_ms,
 		    tools_completed, tools_in_flight, side_effects_committed,
-		    processes_reaped, reap_ok, quiesced, quiesce_ms)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		    processes_reaped, reap_ok, quiesced, quiesce_ms,
+		    channel, reply_recipient, input_content)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		db.NewID(), pc.turnID, sessionID, cause.Error(), stage,
 		time.Since(pc.start).Milliseconds(),
 		completed, inFlight, sideEffects,
 		reaped, turndiag.BoolToInt(reapOK), turndiag.BoolToInt(quiesced), quiesceMs,
+		channelName, recipient, inputSnippet,
 	); execErr != nil {
 		log.Warn().Err(execErr).Str("turn", pc.turnID).
 			Msg("pipeline: could not record the turn interruption")
 	}
+}
+
+func interruptedTurnRecoveryFields(pc *pipelineContext) (channelName, recipient, inputSnippet string) {
+	if pc == nil || pc.input.Autonomous {
+		return "", "", ""
+	}
+	channelName = strings.TrimSpace(pc.input.Platform)
+	recipient = strings.TrimSpace(pc.input.ChatID)
+	if recipient == "" {
+		recipient = strings.TrimSpace(pc.input.SenderID)
+	}
+	inputSnippet = strings.TrimSpace(pc.input.Content)
+	if runes := []rune(inputSnippet); len(runes) > 500 {
+		inputSnippet = string(runes[:500])
+	}
+	return channelName, recipient, inputSnippet
 }
 
 // verifyTurnQuiesce confirms a cancelled turn actually settled: the process group reaped cleanly AND
