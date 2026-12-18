@@ -130,13 +130,9 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	}
 
 	// Replace the running binary atomically.
-	execPath, err := os.Executable()
+	execPath, err := updateExecPathFunc()
 	if err != nil {
 		return fmt.Errorf("failed to determine executable path: %w", err)
-	}
-	execPath, err = filepath.EvalSymlinks(execPath)
-	if err != nil {
-		return fmt.Errorf("failed to resolve executable path: %w", err)
 	}
 
 	// Move the downloaded binary into the same directory as the current binary,

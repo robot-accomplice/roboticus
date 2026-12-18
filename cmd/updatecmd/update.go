@@ -187,16 +187,29 @@ func productKnowledgeLocalRoot() string {
 	return filepath.Join(koposHome(), "product-knowledge")
 }
 
-func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes, refreshConfig bool) error {
+func runUpdateAllWithOptions(ctx context.Context, opts updateAllOptions) error {
+	currentVersion := opts.CurrentVersion
+	pinnedVersion := opts.PinnedVersion
+	refreshConfig := opts.RefreshConfig
+
 	cmdutil.PrintSection("Kopos Upgrade")
 	cmdutil.PrintStep("kopos %s (%s/%s)", currentVersion, runtime.GOOS, runtime.GOARCH)
 
 	rel, upToDate, err := resolveTargetRelease(ctx, currentVersion, pinnedVersion)
 	if err != nil {
+		logUpdateStep("resolve_release", "error", currentVersion, pinnedVersion, err.Error())
 		return fmt.Errorf("failed to resolve target release: %w", err)
 	}
+	targetVersion := normalizeVersion(rel.TagName)
+	logUpdateStep("resolve_release", "ok", currentVersion, targetVersion, "")
 
 	configPath := cmdutil.EffectiveConfigPath()
+	if opts.DryRun {
+		printDryRunPlan(os.Stdout, opts, rel, upToDate, configPath)
+		logUpdateStep("dry_run", "ok", currentVersion, targetVersion, "")
+		return nil
+	}
+
 	registryURL := ResolveRegistryURL(configPath)
 	preflight, err := RunInstallCleanup(ctx, configPath, currentVersion)
 	if err != nil {
@@ -206,7 +219,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	printRepairActions(os.Stdout, preflight.Actions, printedRepairs, true)
 	binaryChanged := false
 	if !upToDate || isDevBuild(currentVersion) {
-		if err := updateBinaryFunc(ctx, rel, yes); err != nil {
+		if err := runSafeBinarySwap(ctx, opts, rel, configPath, targetVersion); err != nil {
 			return err
 		}
 		binaryChanged = true
@@ -401,7 +414,16 @@ install.sh --version flag.`,
 		yes, _ := cmd.Flags().GetBool("yes")
 		refreshConfig, _ := cmd.Flags().GetBool("refresh-config")
 		pinnedVersion, _ := cmd.Flags().GetString("version")
-		return runUpdateAll(cmd.Context(), cmdutil.Version, pinnedVersion, yes, refreshConfig)
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
+		forceDrain, _ := cmd.Flags().GetBool("force-drain")
+		return runUpdateAllWithOptions(cmd.Context(), updateAllOptions{
+			CurrentVersion: cmdutil.Version,
+			PinnedVersion:  pinnedVersion,
+			Yes:            yes,
+			RefreshConfig:  refreshConfig,
+			DryRun:         dryRun,
+			ForceDrain:     forceDrain,
+		})
 	},
 }
 
@@ -433,64 +455,17 @@ var versionCmd = &cobra.Command{
 	},
 }
 
-// updateProvidersCmd exposes the provider pack update as a standalone
-// command. Invoking this command directly is itself the explicit refresh
-// signal (the user is going out of their way to ask for the pack), so
-// applyProvidersUpdate is called with refreshConfig=true. The standalone
-// path is the documented escape hatch for users who want to overwrite
-// their local providers.toml without re-running a binary upgrade.
-var updateProvidersCmd = &cobra.Command{
-	Use:   "providers",
-	Short: "Refresh provider pack from registry (overwrites local providers.toml)",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		configPath := cmdutil.EffectiveConfigPath()
-		registryURL := ResolveRegistryURL(configPath)
-		changed, err := applyProvidersUpdate(cmd.Context(), registryURL, configPath, true)
-		if err != nil {
-			return err
-		}
-		if !changed {
-			fmt.Println("Provider pack already up to date.")
-		} else {
-			fmt.Println("Provider pack updated successfully.")
-		}
-		return nil
-	},
-}
-
-// updateSkillsCmd exposes the skills update as a standalone command.
-// Same explicit-refresh semantics as updateProvidersCmd.
-var updateSkillsCmd = &cobra.Command{
-	Use:   "skills",
-	Short: "Refresh skills from registry (overwrites local skill files)",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		configPath := cmdutil.EffectiveConfigPath()
-		registryURL := ResolveRegistryURL(configPath)
-		changed, err := applySkillsUpdate(cmd.Context(), registryURL, configPath, true)
-		if err != nil {
-			return err
-		}
-		if !changed {
-			fmt.Println("Skills already up to date.")
-		} else {
-			fmt.Println("Skills updated successfully.")
-		}
-		return nil
-	},
-}
-
 func init() {
-	updateAllCmd.Flags().Bool("yes", false, "Skip confirmation prompt")
-	updateAllCmd.Flags().Bool("refresh-config", false,
-		"Also overwrite providers.toml and skills/*.md with the registry-published versions (clobbers local edits)")
-	updateAllCmd.Flags().String("version", "",
-		"Install a specific release version (e.g. v1.1.2) instead of the latest; reinstalls or downgrades as needed")
-	upgradeAllCmd.Flags().Bool("yes", false, "Skip confirmation prompt")
-	upgradeAllCmd.Flags().Bool("refresh-config", false,
-		"Also overwrite providers.toml and skills/*.md with the registry-published versions (clobbers local edits)")
-	upgradeAllCmd.Flags().String("version", "",
-		"Install a specific release version (e.g. v1.1.2) instead of the latest; reinstalls or downgrades as needed")
+	for _, c := range []*cobra.Command{updateAllCmd, updateBinaryCmd, upgradeAllCmd} {
+		c.Flags().Bool("yes", false, "Skip confirmation prompt")
+		c.Flags().Bool("refresh-config", false,
+			"Also overwrite providers.toml and skills/*.md with the registry-published versions (clobbers local edits)")
+		c.Flags().String("version", "",
+			"Install a specific release version (e.g. v1.1.2) instead of the latest; reinstalls or downgrades as needed")
+		c.Flags().Bool("dry-run", false, "Print each planned update step without modifying files, database, or service")
+		c.Flags().Bool("force-drain", false, "Proceed with binary swap even if turns are still in flight")
+	}
 
-	updateCmd.AddCommand(updateCheckCmd, updateAllCmd, updateBinaryCmd, updateProvidersCmd, updateSkillsCmd)
+	updateCmd.AddCommand(updateCheckCmd, updateAllCmd, updateBinaryCmd, updateRollbackCmd, updateProvidersCmd, updateSkillsCmd)
 	upgradeCmd.AddCommand(upgradeAllCmd)
 }

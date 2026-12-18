@@ -29,6 +29,7 @@ import (
 	"kopos/cmd/usercmd"
 	"kopos/cmd/wallet"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/security"
 )
 
@@ -219,6 +220,8 @@ func initConfig() {
 	// Clear any instance root recorded by an earlier initConfig in this process, so a
 	// second call cannot inherit a stale value. Only the --profile branch records one.
 	core.SetInstanceConfigDir("")
+	allowNewer, _ := rootCmd.PersistentFlags().GetBool("allow-newer-schema")
+	db.SetAllowNewerSchema(allowNewer)
 	switch {
 	case cfgFile != "":
 		viper.SetConfigFile(cfgFile)
