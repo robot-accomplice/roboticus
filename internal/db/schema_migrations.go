@@ -2,16 +2,72 @@ package db
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
 )
+
+// ErrNewerDatabaseSchema is returned when an older binary opens a database whose
+// highest recorded schema_version exceeds the binary's highest embedded migration.
+var ErrNewerDatabaseSchema = errors.New("database schema is newer than this binary")
+
+var allowNewerSchemaOverride atomic.Bool
+
+// SetAllowNewerSchema controls the process-wide --allow-newer-schema override.
+func SetAllowNewerSchema(allow bool) {
+	allowNewerSchemaOverride.Store(allow)
+}
+
+func allowNewerSchema() bool {
+	if allowNewerSchemaOverride.Load() {
+		return true
+	}
+	v := strings.TrimSpace(strings.ToLower(os.Getenv("KOPOS_ALLOW_NEWER_SCHEMA")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// MaxEmbeddedSchemaVersion returns the highest migration version known to this binary.
+func MaxEmbeddedSchemaVersion() int {
+	files, err := migrationSet(migrationsFS)
+	if err != nil {
+		return embeddedSchemaVersion
+	}
+	return maxMigrationVersion(files)
+}
+
+func maxMigrationVersion(files []migrationFile) int {
+	maxVer := embeddedSchemaVersion
+	for _, f := range files {
+		if f.ver > maxVer {
+			maxVer = f.ver
+		}
+	}
+	return maxVer
+}
+
+// CurrentSchemaVersion returns the highest version recorded in schema_version.
+func (s *Store) CurrentSchemaVersion() (int, error) {
+	applied, _, err := s.appliedMigrations()
+	if err != nil {
+		return 0, err
+	}
+	maxVer := 0
+	for ver := range applied {
+		if ver > maxVer {
+			maxVer = ver
+		}
+	}
+	return maxVer, nil
+}
 
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
@@ -40,6 +96,26 @@ func (s *Store) runMigrationsFrom(fsys fs.FS) error {
 	applied, baseline, err := s.appliedMigrations()
 	if err != nil {
 		return err
+	}
+
+	maxEmbedded := maxMigrationVersion(files)
+	maxApplied := 0
+	for ver := range applied {
+		if ver > maxApplied {
+			maxApplied = ver
+		}
+	}
+	if maxApplied > maxEmbedded && !allowNewerSchema() {
+		return fmt.Errorf(
+			"%w: database schema version %d is newer than this binary's highest migration %d (pass --allow-newer-schema or KOPOS_ALLOW_NEWER_SCHEMA=1 to override)",
+			ErrNewerDatabaseSchema, maxApplied, maxEmbedded,
+		)
+	}
+	if maxApplied > maxEmbedded {
+		log.Warn().
+			Int("database_schema_version", maxApplied).
+			Int("binary_schema_version", maxEmbedded).
+			Msg("opening newer database schema because --allow-newer-schema override is set")
 	}
 
 	for _, f := range files {

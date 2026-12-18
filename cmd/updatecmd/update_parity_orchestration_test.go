@@ -112,7 +112,7 @@ func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {
 		updateMaintenance = origMaintenance
 	}()
 
-	if err := runUpdateAll(context.Background(), "2026.04.05", "", true, false); err != nil {
+	if err := runUpdateAllWithOptions(context.Background(), updateAllOptions{CurrentVersion: "2026.04.05", Yes: true}); err != nil {
 		t.Fatalf("runUpdateAll: %v", err)
 	}
 	if !calledBinary {
@@ -222,7 +222,7 @@ func TestRunUpdateAll_DefaultModeDoesNotFailOnProviderPackMismatch(t *testing.T)
 		updateMaintenance = origMaintenance
 	}()
 
-	if err := runUpdateAll(context.Background(), "2026.04.05", "", true, false); err != nil {
+	if err := runUpdateAllWithOptions(context.Background(), updateAllOptions{CurrentVersion: "2026.04.05", Yes: true}); err != nil {
 		t.Fatalf("runUpdateAll should preserve binary success when provider refresh is stale: %v", err)
 	}
 
@@ -299,7 +299,7 @@ func TestRunUpdateAll_RefreshConfigStillFailsOnProviderPackMismatch(t *testing.T
 		updateMaintenance = origMaintenance
 	}()
 
-	err := runUpdateAll(context.Background(), "2026.04.05", "", true, true)
+	err := runUpdateAllWithOptions(context.Background(), updateAllOptions{CurrentVersion: "2026.04.05", Yes: true, RefreshConfig: true})
 	if err == nil {
 		t.Fatal("expected refresh-config mode to fail on provider pack checksum mismatch")
 	}
