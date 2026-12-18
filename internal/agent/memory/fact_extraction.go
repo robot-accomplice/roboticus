@@ -103,6 +103,48 @@ func ParseFactReply(content string) (facts []ExtractedFact, strict, parsed bool)
 	return nil, false, false
 }
 
+// readFactReply reads the reply of one extraction request into the status, facts and note of its
+// log row. A reply that does not parse whole keeps the facts it completed before it broke off.
+//
+// WHY (2026-12-17 store copy): 64 of 512 source extraction replies stopped at the reply cap in the
+// middle of the JSON, and every fact of each was lost. The complete facts before the cut are
+// facts like any other. The note records the cut, so the log row shows it.
+func readFactReply(response string) (facts []ExtractedFact, strict bool, status, note string) {
+	if facts, strict, parsed := ParseFactReply(response); parsed {
+		return facts, strict, factStatusOK, ""
+	}
+	if facts, ok := cutFactReply(response); ok {
+		return facts, false, factStatusOK, fmt.Sprintf("reply did not parse whole: kept the %d complete facts before it broke off", len(facts))
+	}
+	return nil, false, factStatusUnparsed, ""
+}
+
+// cutFactReply decodes the "facts" array of a reply one fact at a time, and stops at the first
+// fact that does not decode: the fact the reply cap cut. ok is false when the reply has no
+// "facts" array.
+func cutFactReply(content string) (facts []ExtractedFact, ok bool) {
+	i := strings.Index(content, `"facts"`)
+	if i < 0 {
+		return nil, false
+	}
+	j := strings.IndexByte(content[i:], '[')
+	if j < 0 {
+		return nil, false
+	}
+	dec := json.NewDecoder(strings.NewReader(content[i+j:]))
+	if _, err := dec.Token(); err != nil {
+		return nil, false
+	}
+	for dec.More() {
+		var f ExtractedFact
+		if dec.Decode(&f) != nil {
+			break
+		}
+		facts = append(facts, f)
+	}
+	return withSentence(facts), true
+}
+
 func withSentence(in []ExtractedFact) []ExtractedFact {
 	var out []ExtractedFact
 	for _, f := range in {

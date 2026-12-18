@@ -246,7 +246,8 @@ Fix (2026-12-17), in two parts:
 Limit of part 2: `factsOfTheText` keeps a fact when any one of its words is in the text. If the
 page also names a query word in its own text (a result titled "Levada do Rei"), the query fact
 still passes the code check, and only the prompt stops it. A test records this limit
-(`TestFactsOfTheText_KeepsAnEchoedQueryWhenThePageAlsoNamesItsWords`).
+(`TestFactsOfTheText_KeepsAnEchoedQueryWhenThePageAlsoNamesItsWords`). The fix of 2026-12-17
+below narrows this limit.
 
 ### Measurement of the fix (2026-12-17, store copy)
 
@@ -273,18 +274,49 @@ Left: 7 facts, in three kinds:
    text. This is the limit that the test above records.
 2. 3 facts come from `ghola` results that do not contain the object. One word of the object is
    in the text, and `factsOfTheText` keeps a fact when any one word matches. The echo removal does
-   not help, because the result does not repeat the request. The next fix for this kind is a
-   stricter match in `factsOfTheText`: most object words, not one.
+   not help, because the result does not repeat the request. The fix below drops these.
 3. 1 fact is a note on a sign-in check. Its object is one common word of the request. It is not a
    source leak.
 
-New finding: 64 of 512 chunks (12.5%) are unparsed. Every unparsed reply stops in the middle of
-the JSON. Their length is 2,356 to 4,102 characters (mean 3,204), against a mean of 680 for a
-parsed reply. The reply hits `memory.fact_extraction.max_tokens` (default 1,024): a chunk with
-many facts needs a longer reply, and the facts of the cut reply are lost. The 2026-12-16 run had
-28 unparsed of 461 (6.1%). This run alone does not show whether the new prompt makes longer
-replies. Fix: keep the complete facts of a cut reply, or give source extraction its own reply
-cap.
+New finding: 64 of 512 chunks (12.5%) were unparsed. Every unparsed reply stopped in the middle
+of the JSON. Their length was 2,356 to 4,102 characters (mean 3,204), against a mean of 680 for
+a parsed reply. The reply hit `memory.source_extraction.max_tokens`, which then defaulted to the
+principal cap of 1,024: a chunk with many facts needs a longer reply, and the facts of the cut
+reply were lost. The 2026-12-16 run had 28 unparsed of 461 (6.1%). This run alone does not show
+whether the new prompt makes longer replies.
+
+### Fix of the cut replies and the one-word match (2026-12-17)
+
+1. A reply that does not parse whole keeps the complete facts before the point where it broke
+   off (`readFactReply`, `cutFactReply`). The log row has status `ok`, `strict_parse` 0, and an
+   error note with the count kept. Principal fact extraction uses the same reader: it had 1 cut
+   reply of 227 on the same copy.
+2. `memory.source_extraction.max_tokens` has its own default, 2,048. A source chunk is four times
+   a principal unit.
+3. `factsOfTheText` counts the object words. It drops a fact when more words come only from the
+   request than from the text. One matching word no longer keeps a fact. A word in neither counts
+   for neither side, so a fact stated in other words is still kept.
+
+Replay of the 512 stored replies with no model (`TestF6Replay`, build tag `f6replay`). The old
+rules keep 470 facts, the count the run wrote, so the replay reads each chunk as the run did.
+
+| Facts | Old rules | New rules |
+|---|---|---|
+| Kept | 470 | 964 |
+| From cut replies | 0 | 498 (64 replies) |
+| Dropped only by the new match | | 4 |
+
+The 4 facts the new match drops are 4 of the 7 request-only facts above: the hike plan and the
+hotel, from `ghola` results and a search page. No other fact changed. The facts of the cut
+replies are of the same kinds as the others: mail, weather, news and listings. Their worth is not
+labelled; the durability pass decides what stays.
+
+Not measured: the 2,048 cap. The replay reads replies cut at 1,024 tokens. The next store-copy
+run shows how many chunks still reach the new cap, and the model time it adds.
+
+New limit, kept visible (`TestFactsOfTheText_KeepsAnEchoedQueryWhenThePageNamesMostOfItsWords`):
+when the page names most words of the query in its own text, the query fact passes the code
+check, and only the prompt stops it.
 
 ## Not in this change
 

@@ -294,13 +294,11 @@ func (p *ConsolidationPipeline) extractSourceChunk(ctx context.Context, repo *db
 	case err != nil:
 		res.status, res.err = factStatusError, err.Error()
 	default:
-		facts, strict, parsed := ParseFactReply(call.Response)
-		res.strict = strict
-		if !parsed {
-			res.status = factStatusUnparsed
+		var facts []ExtractedFact
+		facts, res.strict, res.status, res.err = readFactReply(call.Response)
+		if res.status != factStatusOK {
 			break
 		}
-		res.status = factStatusOK
 		res.facts, res.fromRequest = factsOfTheText(facts, withoutRequestEcho(c.text, request, cfg.EchoMinWords), request, cfg.MatchWordRunes)
 	}
 	if res.fromRequest > 0 {
@@ -350,22 +348,35 @@ func (p *ConsolidationPipeline) RunSourceExtraction(ctx context.Context, store *
 	return facts, p.phaseEmbeddingBackfill(ctx, store)
 }
 
-// factsOfTheText keeps the facts the text states. It drops a fact whose object has no word in the
-// text but has a word in the principal's request: the model took it from the request, which the
-// prompt shows only so it can see what matters. Stored as outside text, such a fact names the
-// wrong source and repeats what the principal said.
+// factsOfTheText keeps the facts the text states. It drops a fact when more words of its object
+// come only from the principal's request than from the text: the model took the fact from the
+// request, which the prompt shows only so it can see what matters. Stored as outside text, such a
+// fact names the wrong source and repeats what the principal said.
 //
 // WHY (2026-12-16 store copy): 63 of 404 facts were of this kind ("Principal completed activity
-// whale watching" from a search for a hiking trail). A fact whose words are absent from both is
-// kept: a mail in French or a page of JSON states facts in other words.
+// whale watching" from a search for a hiking trail). A word absent from both counts for neither
+// side, so a fact whose words are absent from both is kept: a mail in French or a page of JSON
+// states facts in other words.
+//
+// WHY the count, not one word (2026-12-17 store copy): 3 facts ("Principal is considering the
+// Tail of the Dragon hike") passed because one object word was somewhere in a long result. The
+// other words came from the request only.
 //
 // The caller passes the text without its echo of the request (withoutRequestEcho): a search page
 // repeats its query, and that copy is the request, not the text.
 func factsOfTheText(facts []ExtractedFact, text, request string, minRunes int) (kept []ExtractedFact, dropped int) {
 	text, request = strings.ToLower(text), strings.ToLower(request)
 	for _, f := range facts {
-		words := factWords(f.Object, minRunes)
-		if len(words) > 0 && !containsAny(text, words...) && containsAny(request, words...) {
+		inText, requestOnly := 0, 0
+		for _, w := range factWords(f.Object, minRunes) {
+			switch {
+			case strings.Contains(text, w):
+				inText++
+			case strings.Contains(request, w):
+				requestOnly++
+			}
+		}
+		if requestOnly > inText {
 			dropped++
 			continue
 		}
