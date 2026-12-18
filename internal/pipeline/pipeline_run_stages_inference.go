@@ -3,7 +3,9 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"time"
 
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -210,7 +212,12 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 	// shipped. A failed turn still records the request it assembled.
 	p.recordContextSnapshot(ctx, pc)
 	if err != nil {
-		pc.tr.EndSpan("error")
+		stageDetail := formatInferenceFailureDetail(ctx, err, pc.dr)
+		pc.tr.Annotate("error", err.Error())
+		if dl, ok := ctx.Deadline(); ok {
+			pc.tr.Annotate("deadline_at", dl.UTC().Format(time.RFC3339))
+		}
+		pc.tr.EndSpanWithOutput("error", stageDetail)
 		pc.dr.SetSummaryField("session_id", pc.session.ID)
 		pc.dr.SetSummaryField("turn_id", pc.turnID)
 		pc.dr.SetSummaryField("status", turndiag.StatusDegraded)
@@ -272,4 +279,34 @@ func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, 
 
 	// Mark task completed. Idempotent with the deferred finalizeTurn, which also ends the task.
 	p.endTurnTask(pc, nil)
+}
+
+// formatInferenceFailureDetail builds a concise, self-diagnosable stage output string
+// for failed inference spans (KOP-55) so Observability -> Errors & Logs displays
+// provider/model/attempt, deadline, and error instead of "no stage detail recorded".
+func formatInferenceFailureDetail(ctx context.Context, err error, dr *turndiag.TurnDiagnosticsRecorder) string {
+	var parts []string
+	if dr != nil {
+		snap := dr.SummarySnapshot()
+		if snap.FinalProvider != "" {
+			if snap.FinalModel != "" {
+				parts = append(parts, fmt.Sprintf("route=%s/%s", snap.FinalProvider, snap.FinalModel))
+			} else {
+				parts = append(parts, fmt.Sprintf("provider=%s", snap.FinalProvider))
+			}
+		}
+		if snap.InferenceAttempts > 0 {
+			parts = append(parts, fmt.Sprintf("attempts=%d", snap.InferenceAttempts))
+		}
+		if snap.PrimaryDiagnosis != "" {
+			parts = append(parts, fmt.Sprintf("diagnosis=%s", snap.PrimaryDiagnosis))
+		}
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		parts = append(parts, fmt.Sprintf("deadline=%s", dl.UTC().Format(time.RFC3339)))
+	}
+	if err != nil {
+		parts = append(parts, "error="+strings.TrimSpace(err.Error()))
+	}
+	return strings.Join(parts, " | ")
 }
