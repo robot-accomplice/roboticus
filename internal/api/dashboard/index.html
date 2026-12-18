@@ -1167,7 +1167,11 @@
     if (fallbackCount > 0) {
       return 'The initial route was not enough, so the system widened to fallback' + (attemptCount > 1 ? (' after ' + attemptCount + ' attempts') : '') + '. Final route: ' + finalRoute + '.' + evidenceClause + learningClause;
     }
-    if (attemptCount > 1 && firstAttempt && firstAttempt.status === 'ok' && !guardRetryEv && fallbackCount <= 0) {
+    var primaryDiag = String(summary && summary.primary_diagnosis || '').toLowerCase();
+    if (primaryDiag === 'context_budget_exhausted') {
+      return 'The turn finished ' + status + ' on ' + finalRoute + ' because the fixed prompt and tool schemas exceeded the tier context budget (memory bands could not cover the conversation floor; raise [context_budget] for this tier).' + evidenceClause + learningClause;
+    }
+    if (status === 'ok' && attemptCount > 1 && firstAttempt && firstAttempt.status === 'ok' && !guardRetryEv && fallbackCount <= 0) {
       return 'The turn used an ordinary second inference pass on ' + finalRoute + ' after tool output changed the request state. This is follow-up execution, not retry churn.' + evidenceClause + learningClause;
     }
     if (status === 'ok' && attemptCount <= 1) {
