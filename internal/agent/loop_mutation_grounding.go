@@ -47,8 +47,14 @@ func normalizeMemoryRecallArgsFromSession(toolName, args string, session *Sessio
 	if strings.TrimSpace(cronJSONFieldString(fields, "memory_id")) != "" {
 		return args, false // a precise id needs no topic backfill
 	}
-	query := lastUserContent(session)
-	if strings.TrimSpace(query) == "" {
+	query := strings.TrimSpace(lastUserContent(session))
+	if query == "" {
+		return args, false
+	}
+	// Never backfill recall_memory with synthetic agency/subagent delegation wrappers
+	// (e.g. "[Delegated to agency] Autonomous agency action approved by runtime policy..."):
+	// searching memory for that boilerplate returns identical noise and feeds recall loops.
+	if strings.HasPrefix(query, "[Delegated to ") {
 		return args, false
 	}
 	encoded, err := json.Marshal(query)

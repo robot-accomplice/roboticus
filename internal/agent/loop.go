@@ -191,6 +191,7 @@ type Loop struct {
 	lastNoProgress            recentInferenceOutcome
 	avoidedRoutes             map[string]bool // per-turn: "provider/model" routes excluded after a no-progress churn so the next inference advances to a fallback (F-A5)
 	readOnlyExplorationStreak int
+	unchangedReadOnlyStreak   int
 	readOnlyExplorationStops  int               // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
 	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
@@ -475,13 +476,11 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 // (same-route churn, idle filler suppression) legitimately finalize empty and
 // are handled downstream.
 
-// injectInstructionReminder adds a compact directive summary to prevent
-// system prompt instruction fade in long conversations (Rust: build_instruction_reminder).
-func (l *Loop) injectInstructionReminder(session *Session) {
-	reminder := "[Instruction reminder: Stay focused on the user's request. " +
-		"Use tools when needed. Be concise and direct. " +
-		"If a task is complete, say so clearly.]"
-	session.AddSystemMessage(reminder)
-}
+// instructionReminderText is layered as a trailing system overlay on long turns
+// (turnCount >= 8, every 4 iterations) to prevent system prompt instruction fade
+// without mutating session.Messages or invalidating the KV-cache prefix.
+const instructionReminderText = "[Instruction reminder: Stay focused on the user's request. " +
+	"Use tools when needed. Be concise and direct. " +
+	"If a task is complete, say so clearly.]"
 
 // think calls the LLM and interprets the response.

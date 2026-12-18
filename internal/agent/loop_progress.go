@@ -145,19 +145,24 @@ func (l *Loop) recordSameRouteStreakRecovered(ctx context.Context, route string,
 }
 
 func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, tc llm.ToolCall) bool {
-	if !isDirectExecutionTurn(session) {
+	if !agenttools.IsReadOnlyExploration(tc.Function.Name) || recallsGatheredEvidence(session, tc) {
 		return false
 	}
-	if !agenttools.IsReadOnlyExploration(tc.Function.Name) || recallsGatheredEvidence(session, tc) {
+	l.mu.Lock()
+	unchangedStreak := l.unchangedReadOnlyStreak
+	explorationStreak := l.readOnlyExplorationStreak
+	l.mu.Unlock()
+	if unchangedStreak >= unchangedReadOnlyChurnLimit {
+		return true
+	}
+	if !isDirectExecutionTurn(session) {
 		return false
 	}
 	threshold := l.config.MaxReadOnlyExploration
 	if threshold <= 0 {
 		return false
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.readOnlyExplorationStreak >= threshold
+	return explorationStreak >= threshold
 }
 
 func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName string, result *agenttools.Result) {
@@ -246,6 +251,7 @@ func (l *Loop) resetReadOnlyExploration() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.readOnlyExplorationStreak = 0
+	l.unchangedReadOnlyStreak = 0
 }
 
 func (l *Loop) currentReadOnlyExplorationStreak() int {

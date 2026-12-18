@@ -330,3 +330,21 @@ func TestStoreTurnDiagnostics_DerivesRejectedMalformedToolCallNarrative(t *testi
 		t.Fatalf("operator_narrative = %q, want normalization disposition", operatorNarrative)
 	}
 }
+
+func TestDeriveInterpretiveDiagnosticsSummary_ClassifiesMemoryYieldError(t *testing.T) {
+	summary := TurnDiagnosticSummary{
+		Status:            StatusDegraded,
+		UserNarrative:     "Already populated user narrative.",
+		OperatorNarrative: "status=degraded; attempts=5; route=llama-cpp/qwen3-30b-a3b",
+	}
+	events := []TurnDiagnosticEvent{
+		{Type: "context_memory_yielded", Status: StatusError},
+	}
+	got := DeriveInterpretiveDiagnosticsSummary(summary, events)
+	if got.PrimaryDiagnosis != "context_budget_exhausted" {
+		t.Fatalf("PrimaryDiagnosis = %q, want context_budget_exhausted", got.PrimaryDiagnosis)
+	}
+	if got.DiagnosisConfidence < 0.8 {
+		t.Fatalf("DiagnosisConfidence = %.2f, want >= 0.8", got.DiagnosisConfidence)
+	}
+}
