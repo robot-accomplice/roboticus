@@ -83,12 +83,24 @@ func TestSourceExtractionPromptSaysTheRequestIsNotASource(t *testing.T) {
 	}
 }
 
-// The limit of the code check, kept visible: when the page also names a query word in its own
-// text, factsOfTheText keeps the query fact, because one word of the object is in the text. The
-// prompt (TestSourceExtractionPromptSaysTheRequestIsNotASource) is the defence for that case.
-// If this test starts failing, the code check got stronger: update the F6 record.
-func TestFactsOfTheText_KeepsAnEchoedQueryWhenThePageAlsoNamesItsWords(t *testing.T) {
+// A page that names one query word in its own text no longer passes the query fact: the other
+// words come only from the request, and they outweigh the one word (2026-12-17). Before, one
+// matching word kept the fact, and only the prompt stopped it.
+func TestFactsOfTheText_DropsAnEchoedQueryWhenThePageNamesOneOfItsWords(t *testing.T) {
 	page := "Results for madeira levada dragon\nLevada do Rei: 6 km, easy."
+	facts := []ExtractedFact{{Subject: "Principal", Predicate: "searched for", Object: "Madeira levada dragon"}}
+	text := withoutRequestEcho(page, echoRequest, core.DefaultSourceExtractionEchoMinWords)
+	if kept, _ := factsOfTheText(facts, text, echoRequest, core.DefaultSourceExtractionMatchWordRunes); len(kept) != 0 {
+		t.Fatalf("kept %d; the query fact must be dropped", len(kept))
+	}
+}
+
+// The limit of the code check, kept visible: when the page names most words of the query in its
+// own text, the query fact passes, because the text states those words too. The prompt
+// (TestSourceExtractionPromptSaysTheRequestIsNotASource) is the defence for that case. If this
+// test starts failing, the code check got stronger: update the F6 record.
+func TestFactsOfTheText_KeepsAnEchoedQueryWhenThePageNamesMostOfItsWords(t *testing.T) {
+	page := "Results for madeira levada dragon\nLevada do Rei, Madeira: 6 km, easy."
 	facts := []ExtractedFact{{Subject: "Principal", Predicate: "searched for", Object: "Madeira levada dragon"}}
 	text := withoutRequestEcho(page, echoRequest, core.DefaultSourceExtractionEchoMinWords)
 	if kept, _ := factsOfTheText(facts, text, echoRequest, core.DefaultSourceExtractionMatchWordRunes); len(kept) != 1 {

@@ -262,7 +262,7 @@ type MemorySourceExtractionConfig struct {
 	Disabled bool `json:"disabled,omitempty" toml:"disabled" mapstructure:"disabled"`
 	// UnitsPerRun is how many chunks one curation run sends. 0 = DefaultSourceExtractionUnitsPerRun.
 	UnitsPerRun int `json:"units_per_run" toml:"units_per_run" mapstructure:"units_per_run"`
-	// MaxTokens caps the reply of one request. 0 = DefaultFactExtractionMaxTokens.
+	// MaxTokens caps the reply of one request. 0 = DefaultSourceExtractionMaxTokens.
 	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
 	// ChunkRunes is the length of one chunk of a tool result. 0 = DefaultSourceExtractionChunkRunes.
 	ChunkRunes int `json:"chunk_runes" toml:"chunk_runes" mapstructure:"chunk_runes"`
@@ -290,6 +290,11 @@ type MemorySourceExtractionConfig struct {
 // Defaults of memory.source_extraction.
 const (
 	DefaultSourceExtractionUnitsPerRun = 50
+	// DefaultSourceExtractionMaxTokens is twice the principal cap (DefaultFactExtractionMaxTokens).
+	// A source chunk is four times a principal unit and states more facts: on the 2026-12-17 store
+	// copy, 64 of 512 replies stopped at 1,024 tokens. A parsed reply averaged about 170 tokens, so
+	// the cap costs time only on the chunks that need it.
+	DefaultSourceExtractionMaxTokens = 2048
 	// DefaultSourceExtractionChunkRunes is about 1,500 tokens: four times the principal unit, still a
 	// small request next to a chat prompt.
 	DefaultSourceExtractionChunkRunes = 6000
@@ -325,7 +330,7 @@ func (c MemorySourceExtractionConfig) Settings() SourceExtractionSettings {
 	return SourceExtractionSettings{
 		Enabled:         !c.Disabled,
 		UnitsPerRun:     orDefault(c.UnitsPerRun, DefaultSourceExtractionUnitsPerRun),
-		MaxTokens:       orDefault(c.MaxTokens, DefaultFactExtractionMaxTokens),
+		MaxTokens:       orDefault(c.MaxTokens, DefaultSourceExtractionMaxTokens),
 		ChunkRunes:      orDefault(c.ChunkRunes, DefaultSourceExtractionChunkRunes),
 		MaxChunks:       orDefault(c.MaxChunks, DefaultSourceExtractionMaxChunks),
 		RequestRunes:    orDefault(c.RequestRunes, DefaultFactExtractionContextRunes),

@@ -117,13 +117,7 @@ func (p *ConsolidationPipeline) extractUnit(ctx context.Context, store *db.Store
 	case err != nil:
 		rec.status, rec.err = factStatusError, err.Error()
 	default:
-		facts, strict, parsed := ParseFactReply(call.Response)
-		rec.strict = strict
-		if !parsed {
-			rec.status = factStatusUnparsed
-			break
-		}
-		rec.status, rec.facts = factStatusOK, facts
+		rec.facts, rec.strict, rec.status, rec.err = readFactReply(call.Response)
 	}
 	written, err = commitFactExtraction(ctx, store, rec)
 	switch {
