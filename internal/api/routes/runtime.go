@@ -20,6 +20,23 @@ func deviceKeystoreOrNil(ks *core.Keystore) db.DeviceKeystore {
 	return ks
 }
 
+// GetRuntimeInFlight returns active in-flight turns so operators and `kopos daemon inflight`
+// can inspect running work before triggering a restart (KOP-397).
+func GetRuntimeInFlight(listFn func() []map[string]any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		turns := []map[string]any{}
+		if listFn != nil {
+			if active := listFn(); active != nil {
+				turns = active
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"count": len(turns),
+			"turns": turns,
+		})
+	}
+}
+
 // GetRuntimeSurfaces returns the registered runtime surfaces (agent capabilities).
 func GetRuntimeSurfaces() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

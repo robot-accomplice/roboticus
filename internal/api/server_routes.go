@@ -271,6 +271,7 @@ func registerRuntimeRoutes(r chi.Router, state *AppState, mcpToolSurface *mcpToo
 	r.Post("/api/runtime/discovery", routes.RegisterDiscoveredAgent(state.Store))
 	r.Post("/api/runtime/discovery/{id}/verify", routes.VerifyDiscoveredAgent(state.Store))
 	r.Get("/api/runtime/devices", routes.GetRuntimeDevices(state.Store, state.Keystore))
+	r.Get("/api/runtime/inflight", routes.GetRuntimeInFlight(state.InFlightTurns))
 	r.Post("/api/runtime/devices/pair", routes.PairRuntimeDevice(state.Store, state.Keystore))
 	r.Post("/api/runtime/devices/{id}/verify", routes.VerifyPairedDevice(state.Store))
 	r.Delete("/api/runtime/devices/{id}", routes.UnpairDevice(state.Store))

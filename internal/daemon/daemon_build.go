@@ -424,6 +424,9 @@ func (b *daemonBuilder) phaseSupport() error {
 			return b.daemonRef.claimFacts(ctx, platform, senderID, chatID)
 		},
 		ChannelTester: &channelTestSender{router: b.router, cfg: b.cfg},
+		InFlightTurns: func() []map[string]any {
+			return b.daemonRef.inFlightTurnSummaries()
+		},
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := b.skillInv.Reload(ctx)
 			return err

@@ -139,6 +139,7 @@ func (d *Daemon) Stop(s service.Service) error {
 		cancel()
 	}
 
+	d.logInFlightTurnsOnShutdown()
 	d.stopBackgroundWork()
 
 	// Startup registers subsystem goroutines asynchronously. Wait until that

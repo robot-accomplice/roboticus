@@ -106,6 +106,13 @@ func (d *Daemon) run(ctx context.Context) {
 	// channels. Enqueued (the delivery worker above drains it once adapters are ready).
 	d.announceStartup()
 
+	// Notify users whose in-flight channel turns were interrupted by a prior restart (KOP-397).
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.notifyInterruptedTurns(ctx)
+	}()
+
 	// Cron worker.
 	d.wg.Add(1)
 	go func() {
