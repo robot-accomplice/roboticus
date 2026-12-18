@@ -4,6 +4,8 @@ package agent
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
@@ -107,6 +109,41 @@ func (l *Loop) yieldForFlaggedApproval(ctx context.Context, session *Session, tc
 	approvalID := resolveAsyncApprovalID(ctx, tc, session.ID, execToolName, execArgs)
 	switch l.approvals.Status(approvalID) {
 	case policy.ApprovalApproved:
+		if expected := l.approvals.PageBinding(approvalID); expected != "" {
+			actual := ""
+			if l.browser != nil {
+				actual = sanitizedPageBinding(l.browser.CurrentURL())
+			}
+			if actual == "" || actual != expected {
+				l.resetReadOnlyExploration()
+				output := fmt.Sprintf(
+					"Tool %s was approved for page %s, but the browser is now on %s. "+
+						"Refusing to run the approved action on a different page. "+
+						"Navigate back to the intended page, read it again, and request a fresh approval if you still need to act.",
+					execToolName, expected, displayPageBinding(actual),
+				)
+				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, ledgervocab.ToolCallStatusBlocked, true, 0)
+				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+					obs.RecordEvent("tool_call_approval_stale_page", "error",
+						"approved browser action refused because active page changed",
+						"The parked approval was bound to a different page than the browser's current page, so the framework refused to execute it.",
+						map[string]any{
+							"approval_id":   approvalID,
+							"tool_name":     execToolName,
+							"approved_page": expected,
+							"current_page":  displayPageBinding(actual),
+						},
+					)
+				}
+				log.Warn().
+					Str("approval_id", approvalID).
+					Str("tool", execToolName).
+					Str("approved_page", expected).
+					Str("current_page", displayPageBinding(actual)).
+					Msg("refused approved browser tool call after active page changed")
+				return true
+			}
+		}
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("tool_call_approved", "ok",
 				"gated tool call approved (resumed)",
@@ -130,6 +167,11 @@ func (l *Loop) yieldForFlaggedApproval(ctx context.Context, session *Session, tc
 	default: // pending (already open, re-entered) or unknown (first sight)
 		if l.approvals.Status(approvalID) == policy.ApprovalStatus("") {
 			l.approvals.RequestFlaggedApproval(approvalID, execToolName, execArgs, session.ID, core.TurnIDFromCtx(ctx), approvalRequester(session), flag)
+			if isPageBoundBrowserTool(execToolName) && l.browser != nil {
+				if binding := sanitizedPageBinding(l.browser.CurrentURL()); binding != "" {
+					l.approvals.SetPageBinding(approvalID, binding)
+				}
+			}
 		}
 		l.suspended = &suspendInfo{approvalID: approvalID, toolName: execToolName, toolCallID: tc.ID}
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
@@ -174,4 +216,44 @@ func (l *Loop) registeredTool(name string) tools.Tool {
 		return nil
 	}
 	return l.tools.Get(name)
+}
+
+// isPageBoundBrowserTool reports whether a tool acts on the currently loaded browser document
+// (element refs, form inputs, or page JS), so a parked approval must be bound to the page it was
+// requested against (KOP-170).
+func isPageBoundBrowserTool(name string) bool {
+	switch name {
+	case "browser_click", "browser_type", "browser_set_file_input", "browser_evaluate":
+		return true
+	default:
+		return false
+	}
+}
+
+// sanitizedPageBinding normalizes a URL to scheme://host/path for approval page binding,
+// stripping credentials, query parameters, and fragments so tokens or session IDs never leak
+// into approval records or event logs.
+func sanitizedPageBinding(rawURL string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Host)
+	path := parsed.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return scheme + "://" + host + path
+}
+
+func displayPageBinding(binding string) string {
+	if binding == "" {
+		return "(no active page)"
+	}
+	return binding
 }

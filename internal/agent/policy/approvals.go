@@ -63,6 +63,9 @@ type ApprovalRequest struct {
 	// sees where the value came from. It is held in memory only, like RequesterChatID, because
 	// the notice is sent once, when the request is made.
 	Untrusted UntrustedArgument `json:"untrusted"`
+	// PageBinding is the sanitized browser page (scheme://host/path) observed when a
+	// page-bound browser actuation approval was parked (KOP-170).
+	PageBinding string `json:"page_binding,omitempty"`
 	// done is closed exactly once, when the request leaves Pending (approved, denied,
 	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
 	// decides, without polling. Unexported: never serialized.
