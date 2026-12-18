@@ -74,7 +74,18 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 		st, known := live[s.Name]
 		switch {
 		case known && st.Connected:
-			fmt.Fprintf(&b, "- %s: connected (%d tools)\n", s.Name, st.ToolCount)
+			fmt.Fprintf(&b, "- %s: connected (%d tools", s.Name, st.ToolCount)
+			if st.ProtocolVersion != "" {
+				fmt.Fprintf(&b, ", protocol %s", st.ProtocolVersion)
+			}
+			if st.ReconnectCount > 0 {
+				fmt.Fprintf(&b, ", reconnects=%d", st.ReconnectCount)
+			}
+			if st.LastError != "" {
+				fmt.Fprintf(&b, ", last_error=%s", st.LastError)
+				quotesServerError = true
+			}
+			b.WriteString(")\n")
 		case !s.Enabled:
 			fmt.Fprintf(&b, "- %s: disabled in config\n", s.Name)
 		case s.OAuth:

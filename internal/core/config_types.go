@@ -44,8 +44,8 @@ type MCPConfig struct {
 type MCPServerEntry struct {
 	// Name is the unique identifier for this MCP server; it keys the server's keystore entries.
 	Name string `json:"name" toml:"name" mapstructure:"name"`
-	// Transport is how the server is reached: "stdio" (launch a local process) or "sse"
-	// (connect to a URL).
+	// Transport is how the server is reached: "stdio" (launch a local process),
+	// "streamable-http" (MCP 2025-11-25 HTTP transport), or "sse" (legacy HTTP SSE fallback).
 	Transport string `json:"transport" toml:"transport" mapstructure:"transport"`
 	// Command is the executable launched for a stdio server (with transport="stdio").
 	Command string `json:"command" toml:"command" mapstructure:"command"`
@@ -70,6 +70,9 @@ type MCPServerEntry struct {
 	// ParallelToolCalls lets the agent run this server's tools concurrently within one model response.
 	// Off by default; set it only for a server that tolerates concurrent calls.
 	ParallelToolCalls bool `json:"parallel_tool_calls,omitempty" toml:"parallel_tool_calls" mapstructure:"parallel_tool_calls"`
+	// Trusted opts this server into honoring MCP tool annotations (readOnlyHint / destructiveHint)
+	// when assigning default tool risk. Off by default: untrusted servers stay at RiskCaution.
+	Trusted bool `json:"trusted,omitempty" toml:"trusted" mapstructure:"trusted"`
 	// OAuth marks a server authorized via the turnkey OAuth flow (`mcp auth <name>`):
 	// the access/refresh token lives in the keystore (key "mcp_oauth_<name>"), and the
 	// runtime applies + auto-refreshes it on connect. OAuthClientID/OAuthTokenURL are
