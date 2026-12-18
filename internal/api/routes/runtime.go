@@ -2,20 +2,22 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 )
 
-// getOrCreateDeviceIdentity delegates to RuntimeRepository for identity management.
-// The crypto and persistence logic lives in db/runtime_repo.go (architecture_rules.md §4.1).
-func getOrCreateDeviceIdentity(r *http.Request, store *db.Store) (deviceID, publicKeyHex, fingerprint string, err error) {
-	repo := db.NewRuntimeRepository(store)
-	return repo.GetOrCreateDeviceIdentity(r.Context())
+func deviceKeystoreOrNil(ks *core.Keystore) db.DeviceKeystore {
+	if ks == nil {
+		return nil
+	}
+	return ks
 }
 
 // GetRuntimeSurfaces returns the registered runtime surfaces (agent capabilities).
@@ -125,8 +127,9 @@ func VerifyDiscoveredAgent(store *db.Store) http.HandlerFunc {
 	}
 }
 
-// GetRuntimeDevices lists paired devices.
-func GetRuntimeDevices(store *db.Store) http.HandlerFunc {
+// GetRuntimeDevices lists paired devices and returns the daemon's existing
+// public device identity without creating new key material as a side effect of GET.
+func GetRuntimeDevices(store *db.Store, ks *core.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.NewRouteQueries(store).ListPairedDevicesFull(r.Context())
 		if err != nil {
@@ -159,11 +162,12 @@ func GetRuntimeDevices(store *db.Store) http.HandlerFunc {
 		if devices == nil {
 			devices = []map[string]any{}
 		}
-		identity := map[string]any{"device_id": "unknown"}
-		devID, pubKey, fp, idErr := getOrCreateDeviceIdentity(r, store)
+		identity := map[string]any{"device_id": "uninitialized"}
+		repo := db.NewRuntimeRepository(store)
+		devID, pubKey, fp, ok, idErr := repo.ReadDeviceIdentity(r.Context(), deviceKeystoreOrNil(ks))
 		if idErr != nil {
-			log.Warn().Err(idErr).Msg("runtime: failed to resolve device identity")
-		} else {
+			log.Warn().Err(idErr).Msg("runtime: failed to read device identity")
+		} else if ok {
 			identity["device_id"] = devID
 			identity["public_key_hex"] = pubKey
 			identity["fingerprint"] = fp
@@ -176,8 +180,10 @@ func GetRuntimeDevices(store *db.Store) http.HandlerFunc {
 	}
 }
 
-// PairRuntimeDevice registers a device in pending state.
-func PairRuntimeDevice(store *db.Store) http.HandlerFunc {
+// PairRuntimeDevice validates the client's Ed25519 public key, registers the
+// device in pending state, and returns a single-use cryptographic challenge
+// that must be signed to complete verification (KOP-182).
+func PairRuntimeDevice(store *db.Store, ks *core.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			DeviceID     string `json:"device_id"`
@@ -196,26 +202,61 @@ func PairRuntimeDevice(store *db.Store) http.HandlerFunc {
 			return
 		}
 		rtRepo := db.NewRuntimeRepository(store)
-		if err := rtRepo.PairDevice(r.Context(), body.DeviceID, body.PublicKeyHex, body.DeviceName); err != nil {
+		// Ensure the daemon's own keystore-backed device identity exists when
+		// the keystore is unlocked (explicit write path, never on GET).
+		if ks != nil && ks.IsUnlocked() {
+			if _, _, _, err := rtRepo.GetOrCreateDeviceIdentity(r.Context(), ks); err != nil {
+				log.Warn().Err(err).Msg("runtime: failed to initialize keystore-backed device identity")
+			}
+		}
+		challenge, expiresAt, err := rtRepo.PairDevice(r.Context(), body.DeviceID, body.PublicKeyHex, body.DeviceName)
+		if err != nil {
+			if errors.Is(err, db.ErrInvalidDevicePublicKey) {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			writeError(w, http.StatusInternalServerError, "failed to pair device")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "device_id": body.DeviceID})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":                   true,
+			"device_id":            body.DeviceID,
+			"challenge":            challenge,
+			"challenge_expires_at": expiresAt,
+		})
 	}
 }
 
-// VerifyPairedDevice marks a device as verified.
+// VerifyPairedDevice verifies an Ed25519 signature over the device's active
+// pairing challenge before transitioning it to verified state (KOP-182).
 func VerifyPairedDevice(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		rtRepo := db.NewRuntimeRepository(store)
-		affected, err := rtRepo.VerifyPairedDevice(r.Context(), id)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to verify paired device")
+		var body struct {
+			SignatureHex string `json:"signature_hex"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "signature_hex JSON body is required")
 			return
 		}
-		if affected == 0 {
-			writeError(w, http.StatusBadRequest, "paired device not found")
+		body.SignatureHex = strings.TrimSpace(body.SignatureHex)
+		if body.SignatureHex == "" {
+			writeError(w, http.StatusBadRequest, "signature_hex is required")
+			return
+		}
+		rtRepo := db.NewRuntimeRepository(store)
+		err := rtRepo.VerifyPairedDevice(r.Context(), id, body.SignatureHex)
+		if err != nil {
+			switch {
+			case errors.Is(err, db.ErrPairedDeviceNotFound):
+				writeError(w, http.StatusNotFound, "paired device not found")
+			case errors.Is(err, db.ErrDeviceChallengeMissingOrExpired):
+				writeError(w, http.StatusBadRequest, err.Error())
+			case errors.Is(err, db.ErrDeviceSignatureInvalid):
+				writeError(w, http.StatusForbidden, err.Error())
+			default:
+				writeError(w, http.StatusInternalServerError, "failed to verify paired device")
+			}
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "device_id": id})

@@ -52,7 +52,7 @@ func TestNewServer_RuntimeDeviceEndpoints(t *testing.T) {
 		body   string
 	}{
 		{http.MethodPost, "/api/runtime/discovery/test-agent/verify", ""},
-		{http.MethodPost, "/api/runtime/devices/pair", `{"device_id":"dev-1","public_key_hex":"abcd1234","device_name":"Phone"}`},
+		{http.MethodPost, "/api/runtime/devices/pair", `{"device_id":"dev-1","public_key_hex":"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20","device_name":"Phone"}`},
 		{http.MethodPost, "/api/runtime/devices/dev-1/verify", ""},
 		{http.MethodDelete, "/api/runtime/devices/dev-1", ""},
 	}
