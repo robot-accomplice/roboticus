@@ -18,6 +18,7 @@ type diagnosticDerivation struct {
 	replaySuppressed        *TurnDiagnosticEvent
 	callNormalized          *TurnDiagnosticEvent
 	callNormalizationFailed *TurnDiagnosticEvent
+	memoryYieldError        *TurnDiagnosticEvent
 	appliedLearning         *TurnDiagnosticEvent
 	learningCaptured        *TurnDiagnosticEvent
 	knowledgePromoted       *TurnDiagnosticEvent
@@ -35,6 +36,10 @@ func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnos
 	if pressure := strings.TrimSpace(summary.ResourcePressure); pressure != "" && pressure != "unknown" {
 		hostClause = fmt.Sprintf(" Host pressure: %s.", pressure)
 	}
+	memoryYieldError := latestDiagnosticEvent(events, "context_memory_yielded")
+	if memoryYieldError != nil && memoryYieldError.Status != StatusError {
+		memoryYieldError = nil
+	}
 	return diagnosticDerivation{
 		attempts:                attempts,
 		firstAttemptSucceeded:   len(attempts) > 0 && attempts[0].Status == StatusOK,
@@ -44,6 +49,7 @@ func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnos
 		replaySuppressed:        latestDiagnosticEvent(events, "tool_call_replay_suppressed"),
 		callNormalized:          latestDiagnosticEvent(events, "tool_call_normalized"),
 		callNormalizationFailed: latestDiagnosticEvent(events, "tool_call_normalization_failed"),
+		memoryYieldError:        memoryYieldError,
 		appliedLearning:         latestDiagnosticEvent(events, "applied_learning_retrieval_planned"),
 		learningCaptured:        latestDiagnosticEvent(events, "procedural_learning_captured"),
 		knowledgePromoted:       latestDiagnosticEvent(events, "procedural_knowledge_promoted"),
@@ -55,7 +61,9 @@ func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnos
 }
 
 func DeriveInterpretiveDiagnosticsSummary(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) TurnDiagnosticSummary {
-	if !NeedsDerivedNarrative(summary.UserNarrative) && !NeedsDerivedNarrative(summary.OperatorNarrative) {
+	if !NeedsDerivedNarrative(summary.UserNarrative) &&
+		!NeedsDerivedNarrative(summary.OperatorNarrative) &&
+		strings.TrimSpace(summary.PrimaryDiagnosis) != "" {
 		return summary
 	}
 	d := deriveDiagnosticSignals(summary, events)
@@ -304,6 +312,9 @@ func applyPrimaryDiagnosis(summary TurnDiagnosticSummary, d diagnosticDerivation
 		case callNormalizationFailed != nil:
 			summary.PrimaryDiagnosis = "tool_call_normalization_failed"
 			summary.DiagnosisConfidence = maxDiagnosticFloat64(summary.DiagnosisConfidence, 0.86)
+		case d.memoryYieldError != nil:
+			summary.PrimaryDiagnosis = "context_budget_exhausted"
+			summary.DiagnosisConfidence = maxDiagnosticFloat64(summary.DiagnosisConfidence, 0.85)
 		case callNormalized != nil:
 			summary.PrimaryDiagnosis = "tool_call_normalized"
 			summary.DiagnosisConfidence = maxDiagnosticFloat64(summary.DiagnosisConfidence, 0.74)

@@ -42,11 +42,6 @@ func (l *Loop) finalizeOnDeadline(ctx context.Context, session *Session, loopDur
 // returns terminal=true (with content/err) when the loop must return; otherwise
 // it transitions state and returns terminal=false.
 func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, error, bool) {
-	// Instruction anti-fade: inject compact reminder after 8+ turns
-	// to prevent system prompt instruction drift (Rust parity).
-	if l.turnCount >= 8 && l.turnCount%4 == 0 {
-		l.injectInstructionReminder(session)
-	}
 	action, err := l.think(ctx, session)
 	if err != nil {
 		// Hard max turn enforcement: return partial content + error.

@@ -171,3 +171,21 @@ func TestChannelSend_IsAWriteAndNotThirdPartyText(t *testing.T) {
 		t.Errorf("%s is marked as returning third-party text; it has no read path", ToolChannelSend)
 	}
 }
+
+func TestChannelSend_AcceptsCommonArgumentAliases(t *testing.T) {
+	f := &fakeChannelSender{registered: []string{"telegram", "whatsapp"}}
+	tool := &ChannelSendTool{f}
+
+	res, err := tool.Execute(context.Background(), `{"channel":"whatsapp","recipient":"+14153099567","content":"Hello there"}`, approved)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Outcome != OutcomeSuccess || f.calls != 1 || f.gotPlatform != "whatsapp" || f.gotRecipient != "+14153099567" || f.gotContent != "Hello there" {
+		t.Fatalf("alias execute mismatch: outcome=%v calls=%d platform=%q recipient=%q content=%q", res.Outcome, f.calls, f.gotPlatform, f.gotRecipient, f.gotContent)
+	}
+
+	q := tool.ApprovalQuestion(`{"platform":"telegram","recipient_id":"123","message":"Late checkout confirmed"}`, "telegram:999")
+	if !strings.Contains(q, "Late checkout confirmed") || !strings.Contains(q, "Telegram") {
+		t.Fatalf("ApprovalQuestion with message alias = %q", q)
+	}
+}
