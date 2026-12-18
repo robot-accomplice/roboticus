@@ -1,14 +1,21 @@
 package routes
 
 import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/testutil"
 )
 
@@ -40,7 +47,7 @@ func TestGetRuntimeSurfaces(t *testing.T) {
 
 func TestGetRuntimeDevices(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := GetRuntimeDevices(store)
+	handler := GetRuntimeDevices(store, nil)
 	req := httptest.NewRequest("GET", "/api/runtime/devices", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -55,6 +62,14 @@ func TestGetRuntimeDevices(t *testing.T) {
 	}
 	if len(devices) != 0 {
 		t.Errorf("expected empty devices, got %d", len(devices))
+	}
+	// GET must never create a cleartext device_private_key at rest (KOP-182).
+	var privCount int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM identity WHERE key = 'device_private_key'`).Scan(&privCount); err != nil {
+		t.Fatalf("query identity: %v", err)
+	}
+	if privCount != 0 {
+		t.Fatalf("GET /api/runtime/devices wrote %d cleartext device_private_key rows", privCount)
 	}
 }
 
@@ -217,18 +232,57 @@ func TestRegisterDiscoveredAgent_InvalidJSON(t *testing.T) {
 
 func TestRuntimeDeviceLifecycle(t *testing.T) {
 	store := testutil.TempStore(t)
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(t.TempDir(), "ks.enc"),
+		Passphrase: "test-passphrase-kop182",
+	})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
 	router := chi.NewRouter()
-	router.Get("/api/runtime/devices", GetRuntimeDevices(store))
-	router.Post("/api/runtime/devices/pair", PairRuntimeDevice(store))
+	router.Get("/api/runtime/devices", GetRuntimeDevices(store, ks))
+	router.Post("/api/runtime/devices/pair", PairRuntimeDevice(store, ks))
 	router.Post("/api/runtime/devices/{id}/verify", VerifyPairedDevice(store))
 	router.Delete("/api/runtime/devices/{id}", UnpairDevice(store))
 
+	// Invalid public_key_hex must be rejected with 400.
+	badPairRec := httptest.NewRecorder()
+	router.ServeHTTP(badPairRec, httptest.NewRequest(http.MethodPost, "/api/runtime/devices/pair",
+		strings.NewReader(`{"device_id":"device-bad","public_key_hex":"abcd1234","device_name":"Phone"}`)))
+	if badPairRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid pubkey pair status = %d, want 400", badPairRec.Code)
+	}
+
+	// Valid Ed25519 keypair.
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	pubHex := hex.EncodeToString(pub)
+
 	pairReq := httptest.NewRequest(http.MethodPost, "/api/runtime/devices/pair",
-		strings.NewReader(`{"device_id":"device-1","public_key_hex":"abcd1234","device_name":"Phone"}`))
+		strings.NewReader(fmt.Sprintf(`{"device_id":"device-1","public_key_hex":"%s","device_name":"Phone"}`, pubHex)))
 	pairRec := httptest.NewRecorder()
 	router.ServeHTTP(pairRec, pairReq)
 	if pairRec.Code != http.StatusOK {
-		t.Fatalf("pair status = %d, want 200", pairRec.Code)
+		t.Fatalf("pair status = %d, want 200 (body=%s)", pairRec.Code, pairRec.Body.String())
+	}
+	pairBody := jsonBody(t, pairRec)
+	challenge, _ := pairBody["challenge"].(string)
+	if len(challenge) != 64 {
+		t.Fatalf("expected 64-hex challenge nonce, got %q", challenge)
+	}
+
+	// Daemon private key must live in the encrypted keystore, NEVER in SQLite identity.
+	if storedPriv, err := ks.Get(db.DeviceIdentityPrivateKeySecret); err != nil || storedPriv == "" {
+		t.Fatalf("expected daemon private key in keystore, got (%q, %v)", storedPriv, err)
+	}
+	var cleartextCount int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM identity WHERE key = 'device_private_key'`).Scan(&cleartextCount); err != nil {
+		t.Fatalf("query identity: %v", err)
+	}
+	if cleartextCount != 0 {
+		t.Fatalf("found %d cleartext device_private_key rows in SQLite identity table", cleartextCount)
 	}
 
 	listRec := httptest.NewRecorder()
@@ -245,10 +299,38 @@ func TestRuntimeDeviceLifecycle(t *testing.T) {
 		t.Fatalf("initial state = %v, want pending", devices[0].(map[string]any)["state"])
 	}
 
+	// Verify without signature must fail (400).
+	noSigRec := httptest.NewRecorder()
+	router.ServeHTTP(noSigRec, httptest.NewRequest(http.MethodPost, "/api/runtime/devices/device-1/verify", nil))
+	if noSigRec.Code != http.StatusBadRequest {
+		t.Fatalf("verify without signature status = %d, want 400", noSigRec.Code)
+	}
+
+	// Verify with wrong key signature must fail (403).
+	_, otherPriv, _ := ed25519.GenerateKey(rand.Reader)
+	badSigHex := hex.EncodeToString(ed25519.Sign(otherPriv, []byte(challenge)))
+	badSigRec := httptest.NewRecorder()
+	router.ServeHTTP(badSigRec, httptest.NewRequest(http.MethodPost, "/api/runtime/devices/device-1/verify",
+		strings.NewReader(fmt.Sprintf(`{"signature_hex":"%s"}`, badSigHex))))
+	if badSigRec.Code != http.StatusForbidden {
+		t.Fatalf("verify with forged signature status = %d, want 403", badSigRec.Code)
+	}
+
+	// Verify with valid Ed25519 signature over the issued challenge must succeed (200).
+	sigHex := hex.EncodeToString(ed25519.Sign(priv, []byte(challenge)))
 	verifyRec := httptest.NewRecorder()
-	router.ServeHTTP(verifyRec, httptest.NewRequest(http.MethodPost, "/api/runtime/devices/device-1/verify", nil))
+	router.ServeHTTP(verifyRec, httptest.NewRequest(http.MethodPost, "/api/runtime/devices/device-1/verify",
+		strings.NewReader(fmt.Sprintf(`{"signature_hex":"%s"}`, sigHex))))
 	if verifyRec.Code != http.StatusOK {
-		t.Fatalf("verify status = %d, want 200", verifyRec.Code)
+		t.Fatalf("verify status = %d, want 200 (body=%s)", verifyRec.Code, verifyRec.Body.String())
+	}
+
+	// Replaying the same signature after verification must fail (single-use nonce cleared).
+	replayRec := httptest.NewRecorder()
+	router.ServeHTTP(replayRec, httptest.NewRequest(http.MethodPost, "/api/runtime/devices/device-1/verify",
+		strings.NewReader(fmt.Sprintf(`{"signature_hex":"%s"}`, sigHex))))
+	if replayRec.Code != http.StatusBadRequest {
+		t.Fatalf("replay verify status = %d, want 400", replayRec.Code)
 	}
 
 	listRec = httptest.NewRecorder()
@@ -263,6 +345,38 @@ func TestRuntimeDeviceLifecycle(t *testing.T) {
 	router.ServeHTTP(deleteRec, httptest.NewRequest(http.MethodDelete, "/api/runtime/devices/device-1", nil))
 	if deleteRec.Code != http.StatusOK {
 		t.Fatalf("delete status = %d, want 200", deleteRec.Code)
+	}
+}
+
+func TestRuntimeDeviceIdentity_MigratesLegacyCleartextPrivateKey(t *testing.T) {
+	store := testutil.TempStore(t)
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(t.TempDir(), "ks-mig.enc"),
+		Passphrase: "test-passphrase-mig",
+	})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	repo := db.NewRuntimeRepository(store)
+	_ = repo.SetIdentity(context.Background(), "device_id", "dev-legacy")
+	_ = repo.SetIdentity(context.Background(), "device_public_key", hex.EncodeToString(pub))
+	_ = repo.SetIdentity(context.Background(), "device_private_key", hex.EncodeToString(priv))
+
+	devID, _, _, ok, err := repo.ReadDeviceIdentity(context.Background(), ks)
+	if err != nil || !ok || devID != "dev-legacy" {
+		t.Fatalf("ReadDeviceIdentity = (%q, %v, %v), want (dev-legacy, true, nil)", devID, ok, err)
+	}
+	migrated, err := ks.Get(db.DeviceIdentityPrivateKeySecret)
+	if err != nil || migrated != hex.EncodeToString(priv) {
+		t.Fatalf("migrated keystore secret mismatch: err=%v len=%d", err, len(migrated))
+	}
+	var remaining int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM identity WHERE key = 'device_private_key'`).Scan(&remaining); err != nil {
+		t.Fatalf("query identity: %v", err)
+	}
+	if remaining != 0 {
+		t.Fatalf("legacy cleartext device_private_key still present (%d rows)", remaining)
 	}
 }
 
