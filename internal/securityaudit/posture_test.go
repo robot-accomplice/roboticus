@@ -52,6 +52,23 @@ func TestAuditPosture_SandboxAndRateLimit(t *testing.T) {
 	}
 }
 
+func TestAuditPosture_EnabledChannelWithoutOperatorWarns(t *testing.T) {
+	cfg := core.Config{}
+	cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true}
+	cfg.Security.OperatorSenderIDs = nil
+
+	f := findCheck(AuditPosture(cfg, "", testKeystore(t)), "Operator identity")
+	if f.Level != LevelWarn || !strings.Contains(f.Detail, "telegram") {
+		t.Fatalf("expected LevelWarn naming telegram, got %+v", f)
+	}
+
+	cfg.Security.OperatorSenderIDs = []string{"telegram:8086033392"}
+	f = findCheck(AuditPosture(cfg, "", testKeystore(t)), "Operator identity")
+	if f.Level != LevelOK {
+		t.Fatalf("expected LevelOK once operator_sender_ids is set, got %+v", f)
+	}
+}
+
 // TestAuditPosture_ProviderKeyMustResolve pins KOP-343: a key REF is not a key. The audit
 // once reported "present" for any api_key_ref, so a provider whose secret was never stored
 // passed the audit and then failed every request at runtime.

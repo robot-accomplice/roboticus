@@ -213,7 +213,7 @@ MatrixAccessTokenEnv = "MATRIX_ACCESS_TOKEN"
 			}
 			return fmt.Errorf("no guide for platform %q (available: %s)", platform, strings.Join(available, ", "))
 		}
-		fmt.Printf("Configuration guide for %s:\n\n%s\n", platform, guide)
+		fmt.Printf("Configuration guide for %s:\n\n%s\n\n# Operator identity (required so your own messages receive Operator authority, not Peer):\n#   Set security.operator_sender_ids = [\"%s:<your-sender-id>\"] in kopos.toml\n#   or run: kopos operator claim\n", platform, guide, platform)
 		return nil
 	},
 }
