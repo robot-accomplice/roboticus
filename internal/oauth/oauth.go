@@ -29,9 +29,13 @@ var tokenHTTPClient = httpx.GuardedHTTPClient(20 * time.Second)
 type OAuthPKCEConfig struct {
 	AuthURL      string // Authorization endpoint
 	TokenURL     string // Token endpoint
-	ClientID     string // OAuth client ID (public, no secret)
+	ClientID     string // OAuth client ID
+	ClientSecret string // Optional client secret (required by Google installed-app OAuth clients)
 	RedirectPort int    // Local port for redirect callback (default 18788)
 	Scopes       []string
+	// ExtraAuthParams are additional query parameters sent to AuthURL (e.g.
+	// access_type=offline and prompt=consent so Google issues a refresh_token).
+	ExtraAuthParams map[string]string
 	// OnAuthURL, when set, receives the authorization URL the user must visit. A CLI
 	// caller leaves it nil and the URL is printed to stdout; a non-CLI caller (the
 	// dashboard "Connect" button) sets it to surface the URL to the browser while the
@@ -112,6 +116,11 @@ func RunOAuthPKCEFlow(ctx context.Context, cfg OAuthPKCEConfig) (*OAuthToken, er
 	if len(cfg.Scopes) > 0 {
 		params.Set("scope", strings.Join(cfg.Scopes, " "))
 	}
+	for k, v := range cfg.ExtraAuthParams {
+		if k != "" && v != "" {
+			params.Set(k, v)
+		}
+	}
 	// Generate state parameter for CSRF protection.
 	stateBytes := make([]byte, 16)
 	if _, err := rand.Read(stateBytes); err != nil {
@@ -172,13 +181,13 @@ func RunOAuthPKCEFlow(ctx context.Context, cfg OAuthPKCEConfig) (*OAuthToken, er
 	if cfg.OnAuthURL != nil {
 		cfg.OnAuthURL(authorizationURL)
 	} else {
-		fmt.Printf("\nOpen this URL in your browser to authorize:\n\n  %s\n\nWaiting for callback...\n", authorizationURL)
+		fmt.Printf("\nOpen this URL in your browser to authorize:\n\n  %s\n\nOn a headless host, forward the callback port first:\n  ssh -L %d:localhost:%d <user>@<host>\n\nWaiting for callback on http://localhost:%d/callback ...\n", authorizationURL, port, port, port)
 	}
 
 	// Wait for callback or timeout.
 	select {
 	case code := <-codeCh:
-		return exchangeCodeForToken(ctx, cfg.TokenURL, cfg.ClientID, code, redirectURI, pkce.Verifier)
+		return exchangeCodeForTokenWithSecret(ctx, cfg.TokenURL, cfg.ClientID, cfg.ClientSecret, code, redirectURI, pkce.Verifier)
 	case err := <-errCh:
 		return nil, err
 	case <-ctx.Done():
@@ -188,14 +197,18 @@ func RunOAuthPKCEFlow(ctx context.Context, cfg OAuthPKCEConfig) (*OAuthToken, er
 	}
 }
 
-// exchangeCodeForToken exchanges an authorization code for access/refresh tokens.
-func exchangeCodeForToken(ctx context.Context, tokenURL, clientID, code, redirectURI, codeVerifier string) (*OAuthToken, error) {
+// exchangeCodeForTokenWithSecret exchanges an authorization code for access/refresh tokens,
+// including client_secret when non-empty (required by Google installed-app OAuth clients).
+func exchangeCodeForTokenWithSecret(ctx context.Context, tokenURL, clientID, clientSecret, code, redirectURI, codeVerifier string) (*OAuthToken, error) {
 	data := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {clientID},
 		"code":          {code},
 		"redirect_uri":  {redirectURI},
 		"code_verifier": {codeVerifier},
+	}
+	if clientSecret != "" {
+		data.Set("client_secret", clientSecret)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", tokenURL, strings.NewReader(data.Encode()))

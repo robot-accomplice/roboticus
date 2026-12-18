@@ -445,7 +445,6 @@ test-only internal/llm/circuit.go DefaultCircuitBreakerConfig
 test-only internal/llm/circuit.go WithBreaker
 test-only internal/llm/circuit.go breakerCompleter.Complete
 test-only internal/llm/circuit.go breakerCompleter.Stream
-test-only internal/llm/client.go NewClientWithHTTP
 test-only internal/llm/client_formats.go Client.marshalAnthropic
 test-only internal/llm/client_formats.go Client.marshalRequest
 test-only internal/llm/client_url.go Client.chatURL
@@ -458,7 +457,6 @@ test-only internal/llm/exercise_baselines.go LookupIntentBaselines
 test-only internal/llm/exercise_scoring.go ScoreExerciseResponse
 test-only internal/llm/exercise_scoring.go ScoreExerciseResponseWithArtifact
 test-only internal/llm/exercise_scoring.go ScoreExerciseResponseWithEvidence
-test-only internal/llm/key_resolver.go WithKeyResolverFor
 test-only internal/llm/ml_router.go DefaultLogisticRouter
 test-only internal/llm/ml_router.go LoadLogisticRouter
 test-only internal/llm/ml_router.go LogisticRouter.Route

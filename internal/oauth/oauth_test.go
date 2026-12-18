@@ -59,7 +59,7 @@ func TestExchangeCodeForTokenPostsPKCEFormAndComputesExpiry(t *testing.T) {
 	defer srv.Close()
 
 	before := time.Now()
-	token, err := exchangeCodeForToken(context.Background(), srv.URL, "client-id", "auth-code", "http://localhost/callback", "verifier")
+	token, err := exchangeCodeForTokenWithSecret(context.Background(), srv.URL, "client-id", "", "auth-code", "http://localhost/callback", "verifier")
 	if err != nil {
 		t.Fatalf("exchangeCodeForToken: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestExchangeCodeForTokenHonorsContextCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := exchangeCodeForToken(ctx, srv.URL, "client-id", "auth-code", "http://localhost/callback", "verifier"); err == nil {
+	if _, err := exchangeCodeForTokenWithSecret(ctx, srv.URL, "client-id", "", "auth-code", "http://localhost/callback", "verifier"); err == nil {
 		t.Fatalf("expected canceled exchange to fail")
 	}
 }
