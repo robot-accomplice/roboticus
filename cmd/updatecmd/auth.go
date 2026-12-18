@@ -69,17 +69,27 @@ var authLoginCmd = &cobra.Command{
               for authorization and stores the resulting tokens.
 
 Examples:
-  kopos auth login openai          # API key prompt
-  kopos auth login anthropic --oauth  # OAuth PKCE flow`,
+  kopos auth login openai                      # API key prompt
+  kopos auth login anthropic --oauth           # Provider OAuth PKCE flow
+  kopos auth login google-mail --client-id ... # Mint Gmail refresh token
+  kopos auth login google-calendar             # Mint Google Calendar refresh token
+  kopos auth login google                      # Combined Gmail + Calendar OAuth
+  kopos auth login microsoft-mail              # Microsoft 365 IMAP/SMTP OAuth`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider := args[0]
+		readSecret := func() (string, error) { return cmdutil.ReadSecretLine(cmd.InOrStdin(), nil) }
+		if preset, ok := lookupServiceOAuthPreset(provider); ok {
+			clientID, _ := cmd.Flags().GetString("client-id")
+			port, _ := cmd.Flags().GetInt("port")
+			account, _ := cmd.Flags().GetString("account")
+			return runServiceOAuthLogin(cmd.Context(), preset, clientID, port, account, readSecret, cmd.OutOrStdout(), nil)
+		}
 		useOAuth, _ := cmd.Flags().GetBool("oauth")
-
 		if useOAuth {
 			return runOAuthLogin(provider)
 		}
-		return runAPIKeyLogin(provider, func() (string, error) { return cmdutil.ReadSecretLine(cmd.InOrStdin(), nil) }, cmd.OutOrStdout())
+		return runAPIKeyLogin(provider, readSecret, cmd.OutOrStdout())
 	},
 }
 
@@ -187,6 +197,9 @@ func storeProviderKey(provider, key string) error {
 
 func init() {
 	authLoginCmd.Flags().Bool("oauth", false, "Use OAuth PKCE flow instead of API key")
+	authLoginCmd.Flags().String("client-id", "", "OAuth client ID (overrides kopos.toml oauth2_client_id for mail/calendar)")
+	authLoginCmd.Flags().Int("port", 18788, "Local callback port for OAuth PKCE redirect")
+	authLoginCmd.Flags().String("account", "", "Named email account (stores email_<account>_oauth2_* secrets)")
 	authCmd.AddCommand(authStatusCmd)
 	authCmd.AddCommand(authLoginCmd)
 	authCmd.AddCommand(authLogoutCmd)
