@@ -53,8 +53,11 @@ type Service struct {
 	servedWindows servedWindowCache
 	// Daily inference spend ceiling. 0 = unset/auto, i.e. no ceiling. spend memoizes
 	// today's total; spendAuth is nil on an unattended run, which enforces immediately.
-	dailyInferenceBudget float64
-	spend                spendMemo
+	dailyInferenceBudget  float64
+	backgroundBudgetShare float64
+	budgetWarnAt          float64
+	onBudgetWarning       func(spent, budget float64)
+	spend                 spendMemo
 	spendAuth            SpendAuthorizer
 	visionMemo           *visionEvidenceMemo
 	fundingMu            sync.Mutex                         // serializes durable funding-state read-modify-write
@@ -85,6 +88,14 @@ type ServiceConfig struct {
 	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings
 	// DailyInferenceBudget is the daily LLM spend ceiling in USD (0 = unset, no ceiling).
 	DailyInferenceBudget float64
+	// BackgroundBudgetShare is the fraction (0..1) of DailyInferenceBudget allowed for
+	// background sources (cron, subagent). 0 disables the background split (KOP-320).
+	BackgroundBudgetShare float64
+	// BudgetWarnAt is the fraction (0..1) of DailyInferenceBudget at which one operator
+	// warning fires per calendar day. 0 disables warnings (KOP-320).
+	BudgetWarnAt float64
+	// OnBudgetWarning is invoked once per calendar day when spend crosses BudgetWarnAt.
+	OnBudgetWarning func(spent, budget float64)
 	// BundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar (0 = unknown).
 	// With 0 the dispatch guard falls back to the static model table.
 	BundledChatCtxSize int
@@ -180,7 +191,10 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 		primary:              cfg.Primary,
 		fallbacks:            cfg.Fallbacks,
 		store:                store,
-		dailyInferenceBudget: cfg.DailyInferenceBudget,
+		dailyInferenceBudget:  cfg.DailyInferenceBudget,
+		backgroundBudgetShare: cfg.BackgroundBudgetShare,
+		budgetWarnAt:          cfg.BudgetWarnAt,
+		onBudgetWarning:       cfg.OnBudgetWarning,
 		bundledChatCtxSize:   cfg.BundledChatCtxSize,
 		spendAuth:            cfg.SpendAuthorizer,
 		bgWorker:             bgw,

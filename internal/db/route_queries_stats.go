@@ -14,8 +14,21 @@ import (
 // ListCostRows returns recent inference cost rows for the dashboard.
 func (rq *RouteQueries) ListCostRows(ctx context.Context, limit int) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, model, provider, cost, tokens_in, tokens_out, created_at, cached, COALESCE(latency_ms, 0)
+		`SELECT id, model, provider, cost, tokens_in, tokens_out, created_at, cached, COALESCE(latency_ms, 0),
+		        COALESCE(source, 'interactive'), COALESCE(job_id, '')
 		 FROM inference_costs ORDER BY created_at DESC LIMIT ?`, limit)
+}
+
+// DailyBackgroundInferenceSpend returns today's total inference spend in USD attributed
+// to background sources (cron and subagent) (KOP-320).
+func (rq *RouteQueries) DailyBackgroundInferenceSpend(ctx context.Context) (float64, error) {
+	var total float64
+	err := rq.q.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(cost), 0) FROM inference_costs
+		 WHERE date(created_at) = date('now')
+		   AND COALESCE(source, 'interactive') IN ('cron', 'subagent')`,
+	).Scan(&total)
+	return total, err
 }
 
 // ListFinancialTransactions returns recent financial transactions.

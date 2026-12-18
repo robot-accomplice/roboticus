@@ -72,11 +72,16 @@ const dailySpendTTL = 30 * time.Second
 
 // spendMemo caches the daily total behind its TTL.
 type spendMemo struct {
-	mu      sync.Mutex
-	total   float64
-	at      time.Time
-	day     string
-	loadErr error
+	mu        sync.Mutex
+	total     float64
+	at        time.Time
+	day       string
+	loadErr   error
+	bgTotal   float64
+	bgAt      time.Time
+	bgDay     string
+	bgLoadErr error
+	warnedDay string
 }
 
 // dailySpend returns today's total inference cost in USD.
@@ -186,6 +191,10 @@ func (s *Service) checkInferenceBudget(ctx context.Context, budget float64) erro
 	}
 	spent, err := s.dailySpend(ctx)
 	if err != nil {
+		return err
+	}
+	s.maybeWarnBudgetThreshold(spent, budget)
+	if err := s.checkBackgroundShare(ctx, budget); err != nil {
 		return err
 	}
 	if spent < budget {

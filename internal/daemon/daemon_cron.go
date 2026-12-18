@@ -7,6 +7,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/schedule"
 	"strings"
@@ -21,6 +22,8 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 	creator := job.CreatorAuthority
 	log.Info().Str("job", job.Name).Str("job_id", job.ID).Str("agent", job.AgentID).
 		Str("creator_authority", core.AuthorityName(creator)).Msg("cron job executing")
+	// Attribute inference costs to cron + job_id for background budget enforcement (KOP-320).
+	ctx = llm.WithCostSource(ctx, llm.CostSourceCron, job.ID)
 	input := pipeline.Input{
 		// Cap the run at the authority of whoever created or last changed the job, so a job a
 		// Peer wrote cannot run with the SelfGenerated authority PresetCron otherwise grants.
@@ -32,6 +35,9 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 		// home location is configured.
 		Content: schedule.BindLocationPlaceholders(job.PayloadJSON, d.cfg.Agent.HomeLocation),
 		AgentID: job.AgentID,
+		// Optional per-job model pin and fallback control (KOP-320).
+		ModelOverride: strings.TrimSpace(job.Model),
+		NoEscalate:    !job.FallbackAllowed(),
 		// Autonomous turn: an honest capability denial (a cron task
 		// asking for more than the agent can do) must complete the job
 		// with an honest result, not be retried into guard exhaustion.

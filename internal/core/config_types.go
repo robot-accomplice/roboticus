@@ -274,6 +274,17 @@ type TreasuryConfig struct {
 	RevenueSwap          RevenueSwapConfig `json:"revenue_swap" toml:"revenue_swap" mapstructure:"revenue_swap"`
 }
 
+// BudgetConfig controls how the daily LLM inference budget is partitioned across
+// interactive vs background (cron/subagent) work and when an operator warning fires (KOP-320).
+type BudgetConfig struct {
+	// BackgroundShare is the fraction (0..1) of daily_inference_budget that cron and
+	// subagent background work may consume. 0 disables the background split (uses full ceiling).
+	BackgroundShare float64 `json:"background_share,omitempty" toml:"background_share" mapstructure:"background_share"`
+	// WarnAt is the fraction (0..1) of daily_inference_budget at which one operator warning
+	// is emitted per calendar day. 0 disables the warning threshold.
+	WarnAt float64 `json:"warn_at,omitempty" toml:"warn_at" mapstructure:"warn_at"`
+}
+
 // WalletConfig holds crypto wallet settings.
 type WalletConfig struct {
 	// Path is encrypted wallet file (tilde-expanded).
