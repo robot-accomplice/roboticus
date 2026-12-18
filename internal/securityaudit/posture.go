@@ -155,6 +155,15 @@ func AuditPosture(cfg core.Config, configPath string, ks *core.Keystore) []Findi
 		add(LevelWarn, "Rate limiting", "disabled")
 	}
 
+	// Operator identity when external channels are enabled (KOP-393).
+	if enabledChannels := EnabledMessagingChannels(cfg.Channels); len(enabledChannels) > 0 {
+		if len(cfg.Security.OperatorSenderIDs) == 0 {
+			add(LevelWarn, "Operator identity", fmt.Sprintf("channels enabled (%s) but security.operator_sender_ids is empty; operator messages will get Peer authority", strings.Join(enabledChannels, ", ")))
+		} else {
+			add(LevelOK, "Operator identity", fmt.Sprintf("%d operator id(s) configured for enabled channels (%s)", len(cfg.Security.OperatorSenderIDs), strings.Join(enabledChannels, ", ")))
+		}
+	}
+
 	// Sandbox configuration detail.
 	if cfg.Sandbox.Enabled {
 		detail := ""
@@ -231,4 +240,28 @@ func providerKeyFinding(providers map[string]core.ProviderConfig, ks *core.Keyst
 		return LevelWarn, check, "keystore unavailable; cannot verify key for provider(s): " + strings.Join(missing, ", ")
 	}
 	return LevelWarn, check, "no stored key for provider(s): " + strings.Join(missing, ", ")
+}
+
+// EnabledMessagingChannels returns the sorted names of enabled inbound messaging channels.
+func EnabledMessagingChannels(ch core.ChannelsConfig) []string {
+	var names []string
+	if ch.Discord != nil && ch.Discord.Enabled {
+		names = append(names, "discord")
+	}
+	if ch.Email != nil && ch.Email.Enabled {
+		names = append(names, "email")
+	}
+	if ch.Signal != nil && ch.Signal.Enabled {
+		names = append(names, "signal")
+	}
+	if ch.Slack != nil && ch.Slack.Enabled {
+		names = append(names, "slack")
+	}
+	if ch.Telegram != nil && ch.Telegram.Enabled {
+		names = append(names, "telegram")
+	}
+	if ch.WhatsApp != nil && ch.WhatsApp.Enabled {
+		names = append(names, "whatsapp")
+	}
+	return names
 }

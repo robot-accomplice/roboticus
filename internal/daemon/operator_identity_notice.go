@@ -2,26 +2,32 @@ package daemon
 
 import (
 	"context"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/operator"
+	"kopos/internal/securityaudit"
 )
 
-// maybeNoticeOperatorIdentity emits a one-time startup nudge for EXISTING
-// instances that have channel history but have not yet claimed an operator
-// identity (security.operator_sender_ids empty). v1.3.0 added operator-identity
-// recognition: a claimed operator's own channel gets top authority, while an
-// unclaimed operator is treated as an ordinary peer. New installs (no channel
-// history) and already-claimed instances say nothing.
-//
-// Best-effort and non-fatal: this is a nudge, not a gate. A detection error is
-// swallowed silently — failing to print a reminder must never affect startup.
+// maybeNoticeOperatorIdentity emits a startup warning when external messaging channels
+// are enabled with no security.operator_sender_ids configured (KOP-393), or a one-time
+// nudge when session history shows unclaimed channel identities.
 func (d *Daemon) maybeNoticeOperatorIdentity(ctx context.Context) {
-	if d == nil || d.store == nil || d.cfg == nil {
+	if d == nil || d.cfg == nil {
 		return
 	}
 	if len(d.cfg.Security.OperatorSenderIDs) != 0 {
+		return
+	}
+	if enabled := securityaudit.EnabledMessagingChannels(d.cfg.Channels); len(enabled) > 0 {
+		log.Warn().
+			Str("event", "missing_operator_identity").
+			Strs("channels", enabled).
+			Msgf("messaging channel(s) enabled (%s) with no security.operator_sender_ids configured; your own messages will receive Peer authority. Run `kopos operator claim` or set security.operator_sender_ids.", strings.Join(enabled, ", "))
+		return
+	}
+	if d.store == nil {
 		return
 	}
 	candidates, err := operator.DetectCandidates(ctx, d.store, d.cfg.Agent.ID)

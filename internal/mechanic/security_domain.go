@@ -303,6 +303,8 @@ func postureRemediation(check string) string {
 		return "turn on operator approval for gated tools: `kopos config set approvals.enabled true`; until then a gated tool runs with only a logged warning"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
+	case "Operator identity":
+		return "claim your channel identity as operator: `kopos operator claim` (or set security.operator_sender_ids in kopos.toml)"
 	case "Inbound sender authentication":
 		// The mechanic must NOT auto-enable this. The check needs TWO settings, and one
 		// of them (channels.email.authserv_id) is the identity of the operator's own mail
