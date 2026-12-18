@@ -249,6 +249,17 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 		)
 		p.storeTurnDiagnostics(ctx, dr)
 	}
+	if errors.Is(guardErr, agent.ErrEmptyResponse) {
+		if dr != nil {
+			dr.SetSummaryField("primary_diagnosis", "empty_model_response")
+			dr.RecordEvent("empty_model_response", "error",
+				"model returned an empty response",
+				"The model completed without producing deliverable text, so the turn failed deterministically without extra retry round trips.",
+				map[string]any{"reason": guardErr.Error(), "turns": guardRun.Turns})
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		return "", guardRun.Turns, false, guards.ApplyResult{}, core.WrapError(core.ErrLLM, "model returned an empty response", guardErr), true
+	}
 	// A turn-ceiling stop that finalized NOTHING is still not a provider failure. Classify it as a
 	// turn-budget exhaustion so RCA and the operator can tell "the run ran out of allotted turns"
 	// apart from "the model or provider broke", which the blanket ErrLLM wrap conflated.
