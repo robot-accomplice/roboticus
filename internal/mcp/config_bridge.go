@@ -40,6 +40,7 @@ func ConfigFromCoreEntry(entry core.MCPServerEntry) McpServerConfig {
 		ToolAllowlist:         append([]string(nil), entry.ToolAllowlist...),
 		ParallelToolCalls:     entry.ParallelToolCalls,
 		ConnectTimeoutSeconds: entry.ConnectTimeoutSeconds,
+		Trusted:               entry.Trusted,
 	}
 }
 

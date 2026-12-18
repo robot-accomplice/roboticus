@@ -24,24 +24,29 @@ type Transport interface {
 
 // Connection represents an active MCP server connection.
 type Connection struct {
-	Name          string
-	Tools         []ToolDescriptor
-	ServerName    string
-	ServerVersion string
+	Name            string
+	Tools           []ToolDescriptor
+	ServerName      string
+	ServerVersion   string
+	ProtocolVersion string
 	// ParallelToolCalls mirrors the server config; bridges read it to opt in to concurrent calls.
 	ParallelToolCalls bool
+	// Trusted mirrors the server config; bridges honor readOnlyHint/destructiveHint only when true.
+	Trusted bool
 	// allowlist is the server's tool_allowlist. When set, Tools holds only these tools and
 	// CallTool refuses any other name. Empty means every tool the server lists.
-	allowlist    []string
-	transport    Transport
-	recvCtx      context.Context
-	recvCancel   context.CancelFunc
-	receiverOnce sync.Once
-	closeOnce    sync.Once
-	pendingMu    sync.Mutex
-	pending      map[int64]chan callResult
-	recvErrMu    sync.RWMutex
-	recvErr      error
+	allowlist      []string
+	transport      Transport
+	onToolsChanged func()
+	onDisconnect   func(error)
+	recvCtx        context.Context
+	recvCancel     context.CancelFunc
+	receiverOnce   sync.Once
+	closeOnce      sync.Once
+	pendingMu      sync.Mutex
+	pending        map[int64]chan callResult
+	recvErrMu      sync.RWMutex
+	recvErr        error
 }
 
 type callResult struct {
@@ -253,7 +258,7 @@ func (c *Connection) call(ctx context.Context, method string, params any) (json.
 
 func (c *Connection) initialize(ctx context.Context) error {
 	result, err := c.call(ctx, "initialize", map[string]any{
-		"protocolVersion": "2024-11-05",
+		"protocolVersion": DefaultMCPProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo": map[string]string{
 			"name":    "kopos",
@@ -265,7 +270,8 @@ func (c *Connection) initialize(ctx context.Context) error {
 	}
 
 	var info struct {
-		ServerInfo struct {
+		ProtocolVersion string `json:"protocolVersion"`
+		ServerInfo      struct {
 			Name    string `json:"name"`
 			Version string `json:"version"`
 		} `json:"serverInfo"`
@@ -273,6 +279,13 @@ func (c *Connection) initialize(ctx context.Context) error {
 	if json.Unmarshal(result, &info) == nil {
 		c.ServerName = info.ServerInfo.Name
 		c.ServerVersion = info.ServerInfo.Version
+		c.ProtocolVersion = info.ProtocolVersion
+		if c.ProtocolVersion == "" {
+			c.ProtocolVersion = DefaultMCPProtocolVersion
+		}
+		if setter, ok := c.transport.(protocolVersionSetter); ok {
+			setter.setProtocolVersion(c.ProtocolVersion)
+		}
 	}
 
 	// Send initialized notification (no id — MCP spec requirement).
@@ -294,21 +307,30 @@ func (c *Connection) listTools(ctx context.Context) error {
 			Name        string          `json:"name"`
 			Description string          `json:"description"`
 			InputSchema json.RawMessage `json:"inputSchema"`
+			Annotations *struct {
+				ReadOnlyHint    *bool `json:"readOnlyHint,omitempty"`
+				DestructiveHint *bool `json:"destructiveHint,omitempty"`
+			} `json:"annotations,omitempty"`
 		} `json:"tools"`
 	}
 	if err := json.Unmarshal(result, &resp); err != nil {
 		return err
 	}
 
-	c.Tools = make([]ToolDescriptor, len(resp.Tools))
+	tools := make([]ToolDescriptor, len(resp.Tools))
 	for i, t := range resp.Tools {
-		c.Tools[i] = ToolDescriptor{
+		td := ToolDescriptor{
 			Name:        t.Name,
 			Description: t.Description,
 			InputSchema: t.InputSchema,
 		}
+		if t.Annotations != nil {
+			td.ReadOnlyHint = t.Annotations.ReadOnlyHint
+			td.DestructiveHint = t.Annotations.DestructiveHint
+		}
+		tools[i] = td
 	}
-	c.Tools = FilterByAllowlist(c.Tools, c.allowlist)
+	c.Tools = FilterByAllowlist(tools, c.allowlist)
 	return nil
 }
 
@@ -340,24 +362,7 @@ func (c *Connection) CallTool(ctx context.Context, name string, input json.RawMe
 		return nil, err
 	}
 
-	var resp struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		IsError bool `json:"isError"`
-	}
-	if err := json.Unmarshal(result, &resp); err != nil {
-		return &ToolCallResult{Content: string(result)}, nil
-	}
-
-	var text string
-	for _, c := range resp.Content {
-		if c.Type == "text" {
-			text += c.Text
-		}
-	}
-	return &ToolCallResult{Content: text, IsError: resp.IsError}, nil
+	return parseToolCallResult(result), nil
 }
 
 // Close terminates the connection.
@@ -447,10 +452,14 @@ func (c *Connection) receiveLoop() {
 			}
 			c.setReceiverErr(err)
 			c.failAllPending(err)
+			if c.onDisconnect != nil {
+				go c.onDisconnect(err)
+			}
 			return
 		}
 
 		if !responseHasID(respData) {
+			c.handleNotification(respData)
 			continue
 		}
 

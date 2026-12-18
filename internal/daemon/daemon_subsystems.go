@@ -312,10 +312,17 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		log.Info().Int("connected", connected).Int("configured", len(d.cfg.MCP.Servers)).Msg("MCP server connections established")
 
 		// Register MCP-discovered tools in the agent's ToolRegistry so they
-		// appear alongside builtins during inference.
-		if d.appState.Tools != nil && connected > 0 {
-			mcpTools := agenttools.RegisterMCPTools(d.appState.Tools, d.appState.MCP)
-			log.Info().Int("mcp_tools", mcpTools).Msg("MCP tools registered in agent tool registry")
+		// appear alongside builtins during inference, and keep them synced when
+		// servers emit notifications/tools/list_changed or reconnect (KOP-315).
+		if d.appState.Tools != nil {
+			d.appState.MCP.OnToolsChanged(func(serverName string) {
+				n := agenttools.SyncMCPTools(d.appState.Tools, d.appState.MCP)
+				log.Info().Str("server", serverName).Int("mcp_tools", n).Msg("synced MCP tools after live refresh")
+			})
+			if connected > 0 {
+				mcpTools := agenttools.RegisterMCPTools(d.appState.Tools, d.appState.MCP)
+				log.Info().Int("mcp_tools", mcpTools).Msg("MCP tools registered in agent tool registry")
+			}
 		}
 
 		// Register the read-only mcp_status tool regardless of how many servers connected:

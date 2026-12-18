@@ -228,8 +228,10 @@ func TestConnection_CallTool_MultipleContentBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
-	if result.Content != "part1part2" {
-		t.Errorf("content = %q, want 'part1part2'", result.Content)
+	// KOP-315: image blocks are kept as a reference note rather than silently dropped.
+	want := "part1\n[image content: mime=application/octet-stream bytes=0]\npart2"
+	if result.Content != want {
+		t.Errorf("content = %q, want %q", result.Content, want)
 	}
 }
 
