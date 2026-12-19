@@ -15,6 +15,7 @@ import (
 	"kopos/cmd/agent"
 	"kopos/cmd/channels"
 	"kopos/cmd/configcmd"
+	"kopos/cmd/evalcmd"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/cmd/media"
 	"kopos/cmd/models"
@@ -121,6 +122,7 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(models.Commands()...)
 	rootCmd.AddCommand(channels.Commands()...)
 	rootCmd.AddCommand(configcmd.Commands()...)
+	rootCmd.AddCommand(evalcmd.Commands()...)
 	rootCmd.AddCommand(media.Commands()...)
 	rootCmd.AddCommand(schedule.Commands()...)
 	rootCmd.AddCommand(wallet.Commands()...)
@@ -184,6 +186,7 @@ func configureRootCommandGroups() {
 		"ingest":     cliGroupIntelligence,
 		"seed":       cliGroupIntelligence,
 		"pack":       cliGroupIntelligence,
+		"eval":       cliGroupIntelligence,
 		"schedule":   cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"channels":   cliGroupAutomation,
