@@ -1148,6 +1148,7 @@ Blocking commands for feature-complete releases:
 | R-151-4 | **A source/dev build upgrades to a release.** A non-numeric `dev-<sha>` version base sorts older than any real release instead of lexically above it. | `cmd/updatecmd/update_test.go` (source-build-upgrades-to-release) | L1 |
 | R-151-5 | **The maintenance heartbeat is single-flight.** An over-running pass drains the buffered ticker tick and resumes at the next interval; a no-op on the happy path. | `internal/schedule/heartbeat_test.go`; `internal/schedule` `-race` | L1 |
 | R-151-6 | **Disk-reclaim telemetry reflects work actually done.** `DiskReclaimResult.Candidates/Bytes` count only entries actually proposed/freed, not the pre-summed removal set (Rule 14). | `internal/mechanic/disk_domain_test.go` (count invariant) | L1 |
+| R-EVAL-1 | **Offline behavioural scenario pack gates PM/EA safety rules (KOP-321).** Runs 6 offline scenarios against a scripted mock provider with zero API keys (pending send approval, denied approval no-retry, tool secret redaction, unbacked work claim guard, quiet-hours outreach hold, untrusted-text taint block) plus mutation checks proving disabled safety rules fail. Invocable via `kopos eval run [--pack pm-ea-safety]`. | `internal/evalpack/runner_test.go`, `kopos eval run --pack pm-ea-safety` | L2 |
 
 ## Governance Rules
 

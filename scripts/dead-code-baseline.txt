@@ -194,7 +194,6 @@ test-only internal/agent/tools/output_filter.go FilterToolOutput
 test-only internal/agent/tools/registry.go MemoryRecallFloor
 test-only internal/agent/tools/sandbox.go ValidatePath
 test-only internal/agent/tools/secret_redact.go RedactCookieValues
-test-only internal/agent/tools/secret_redact.go RegisterSecretValues
 test-only internal/agent/workspace.go NewWorkspace
 test-only internal/agent/workspace.go Workspace.GetAgent
 test-only internal/agent/workspace.go Workspace.ID
