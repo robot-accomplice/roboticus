@@ -1,5 +1,10 @@
 package core
 
+import (
+	"fmt"
+	"strings"
+)
+
 // ModelsConfig holds LLM provider and model settings.
 type ModelsConfig struct {
 	// Primary is primary model. Required. A `provider/model` spec whose provider is unknown is flagged as a dead ref (`config_dead_refs.go`).
@@ -234,6 +239,15 @@ func (mc ModelsConfig) ResolveModelTimeout(model string) int {
 	return 0 // 0 means "use caller default"
 }
 
+// ResolveModelProvider returns the pinned provider for model from [models.model_overrides],
+// or "" when no override is configured.
+func (mc ModelsConfig) ResolveModelProvider(model string) string {
+	if mc.ModelOverrides == nil {
+		return ""
+	}
+	return strings.TrimSpace(mc.ModelOverrides[model].Provider)
+}
+
 // RoutingConfig holds model routing parameters.
 type RoutingConfig struct {
 	// Mode selects the routing strategy. Empty resolves to the default strategy; a non-empty
@@ -389,16 +403,42 @@ func (b ProviderBehavior) RejectsRequiredToolChoice() bool {
 	return b.RejectRequiredToolChoice != nil && *b.RejectRequiredToolChoice
 }
 
-// ModelOverride holds per-model override settings.
+// ModelOverride holds per-model provider pinning. Sampling parameters (temperature,
+// top_p, max_tokens) are resolved in code at the request-shaping chokepoint and
+// per-model timeouts live exclusively in [models.timeouts] (KOP-409).
 type ModelOverride struct {
-	// MaxTokens overrides the completion-token ceiling for this model. Zero keeps the default.
-	MaxTokens int `json:"max_tokens,omitempty" toml:"max_tokens" mapstructure:"max_tokens"`
-	// Temperature overrides the sampling temperature for this model. Zero keeps the default.
-	Temperature float64 `json:"temperature,omitempty" toml:"temperature" mapstructure:"temperature"`
-	// TopP overrides nucleus-sampling top-p for this model. Zero keeps the default.
-	TopP float64 `json:"top_p,omitempty" toml:"top_p" mapstructure:"top_p"`
 	// Provider pins which provider serves this model, overriding normal provider resolution.
 	Provider string `json:"provider,omitempty" toml:"provider" mapstructure:"provider"`
-	// TimeoutSecs overrides the per-request timeout for this model. Zero keeps the default.
-	TimeoutSecs int `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+}
+
+var removedModelOverrideSuffixes = []string{
+	".max_tokens",
+	".temperature",
+	".top_p",
+	".timeout_seconds",
+}
+
+// rejectRemovedModelOverrideKeys fails config load loudly when a config sets any of
+// the dead [models.model_overrides] tuning keys removed in KOP-409.
+func rejectRemovedModelOverrideKeys(data []byte) error {
+	unknown, err := UnsupportedConfigKeys(data)
+	if err != nil || len(unknown) == 0 {
+		return nil
+	}
+	var bad []string
+	for _, key := range unknown {
+		if !strings.HasPrefix(key, "models.model_overrides.") {
+			continue
+		}
+		for _, suffix := range removedModelOverrideSuffixes {
+			if strings.HasSuffix(key, suffix) {
+				bad = append(bad, key)
+				break
+			}
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return fmt.Errorf("removed [models.model_overrides] key(s): %s (sampling is resolved in code; use [models.timeouts] for per-model timeouts)", strings.Join(bad, ", "))
 }

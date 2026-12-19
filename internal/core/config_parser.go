@@ -192,6 +192,11 @@ func (p *ConfigParser) ParseBytes(data []byte, source string) *ParseResult {
 		return result
 	}
 
+	if err := rejectRemovedModelOverrideKeys(data); err != nil {
+		result.Err = WrapError(ErrConfig, fmt.Sprintf("parse config %s", source), err)
+		return result
+	}
+
 	applyDeprecatedToolResultBytes(data, unmarshal, &cfg, source)
 
 	// Resolve aliases and self-heal. ONE call: see HealAliases.
