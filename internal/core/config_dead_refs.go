@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -123,4 +124,109 @@ func knownProviderNames(cfg Config) map[string]struct{} {
 		known[strings.TrimSuffix(currentBundledChatProvider, "/")] = struct{}{}
 	}
 	return known
+}
+
+// ProviderDriftFinding records a user-configured [providers.<name>] field that has
+// drifted from its shipped default in bundled_providers.toml (KOP-188). Drift is
+// reported rather than auto-reverted because operators may intentionally override
+// a provider's URL or tier, while a drifted metered provider with cost=0 or a
+// stale 404 endpoint is a silent routing/accounting defect.
+type ProviderDriftFinding struct {
+	Provider string `json:"provider"`
+	Field    string `json:"field"`
+	Current  string `json:"current"`
+	Bundled  string `json:"bundled"`
+	Reason   string `json:"reason"`
+}
+
+// ProviderConfigDrift compares persisted [providers.<name>] entries at path against
+// bundled_providers.toml and reports drifted URLs, tiers, and zeroed token costs on
+// metered providers (KOP-188).
+func ProviderConfigDrift(path string) ([]ProviderDriftFinding, error) {
+	cfg, ok, err := rawPersistedConfig(path)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	return providerConfigDriftFor(cfg), nil
+}
+
+func providerConfigDriftFor(cfg Config) []ProviderDriftFinding {
+	bundled := parseBundledProviders()
+	if len(cfg.Providers) == 0 || len(bundled) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(cfg.Providers))
+	for name := range cfg.Providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var findings []ProviderDriftFinding
+	for _, name := range names {
+		def, ok := bundled[name]
+		if !ok {
+			continue
+		}
+		cur := cfg.Providers[name]
+		curURL := strings.TrimRight(strings.TrimSpace(cur.URL), "/")
+		defURL := strings.TrimRight(strings.TrimSpace(def.URL), "/")
+		if curURL != "" && defURL != "" && curURL != defURL {
+			findings = append(findings, ProviderDriftFinding{
+				Provider: name,
+				Field:    "url",
+				Current:  cur.URL,
+				Bundled:  def.URL,
+				Reason:   "endpoint URL differs from bundled default; verify with `kopos models check --live` that it can serve your key",
+			})
+		}
+		if curChatPath := strings.TrimSpace(cur.ChatPath); curChatPath != "" && strings.TrimSpace(def.ChatPath) != "" && curChatPath != strings.TrimSpace(def.ChatPath) {
+			findings = append(findings, ProviderDriftFinding{
+				Provider: name,
+				Field:    "chat_path",
+				Current:  curChatPath,
+				Bundled:  strings.TrimSpace(def.ChatPath),
+				Reason:   "chat endpoint path differs from bundled default; verify with `kopos models check --live`",
+			})
+		}
+		if curFormat := strings.TrimSpace(cur.Format); curFormat != "" && strings.TrimSpace(def.Format) != "" && !strings.EqualFold(curFormat, strings.TrimSpace(def.Format)) {
+			findings = append(findings, ProviderDriftFinding{
+				Provider: name,
+				Field:    "format",
+				Current:  curFormat,
+				Bundled:  strings.TrimSpace(def.Format),
+				Reason:   "wire format differs from bundled default",
+			})
+		}
+		if curTier := strings.TrimSpace(cur.Tier); curTier != "" && strings.TrimSpace(def.Tier) != "" && !strings.EqualFold(curTier, strings.TrimSpace(def.Tier)) {
+			findings = append(findings, ProviderDriftFinding{
+				Provider: name,
+				Field:    "tier",
+				Current:  curTier,
+				Bundled:  strings.TrimSpace(def.Tier),
+				Reason:   "provider tier differs from bundled default",
+			})
+		}
+		if !def.IsLocal && cur.IsLocal {
+			findings = append(findings, ProviderDriftFinding{
+				Provider: name,
+				Field:    "is_local",
+				Current:  "true",
+				Bundled:  "false",
+				Reason:   "metered remote provider is marked is_local=true while bundled default is false; cost accounting and routing will treat billed calls as free local inference",
+			})
+		}
+		if !def.IsLocal && strings.TrimSpace(def.UnmeteredReason) == "" && strings.TrimSpace(cur.UnmeteredReason) != "" {
+			findings = append(findings, ProviderDriftFinding{
+				Provider: name,
+				Field:    "unmetered_reason",
+				Current:  strings.TrimSpace(cur.UnmeteredReason),
+				Bundled:  "",
+				Reason:   "metered provider has unmetered_reason set locally while bundled default is metered; verify spend accounting is not bypassed",
+			})
+		}
+	}
+	return findings
 }

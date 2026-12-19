@@ -126,6 +126,11 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 		report.Err = err
 		return report, err
 	}
+	providerDrift, err := core.ProviderConfigDrift(d.path)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
 
 	if !apply {
 		repairs, err := core.ProposedConfigRepairs(d.path)
@@ -138,9 +143,10 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 			report.Err = uerr
 			return report, uerr
 		}
-		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs, UnsupportedKeys: unsupported}
+		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs, UnsupportedKeys: unsupported, ProviderDrift: providerDrift}
 		report.Proposed = append(configActions(repairs, false), deadRefActions(deadRefs)...)
 		report.Proposed = append(report.Proposed, unsupportedKeyActions(unsupported)...)
+		report.Proposed = append(report.Proposed, providerDriftActions(providerDrift)...)
 		return report, nil
 	}
 
@@ -165,11 +171,11 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 	}
 
 	report.Detail = ConfigApplyResult{
-		Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs, UnsupportedKeys: commented,
+		Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs, UnsupportedKeys: commented, ProviderDrift: providerDrift,
 	}
 	report.Applied = configActions(applied, true, backupPath)
 	report.Applied = append(report.Applied, commentedKeyActions(commented)...)
-	report.Proposed = deadRefActions(deadRefs)
+	report.Proposed = append(deadRefActions(deadRefs), providerDriftActions(providerDrift)...)
 	return report, nil
 }
 
@@ -207,7 +213,22 @@ type ConfigProposeResult struct {
 	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
 	// UnsupportedKeys are set in the file but readable by no struct field (KOP-91 (#324)), each with
 	// what it actually does: most have no effect, a deprecated key may still be carried.
-	UnsupportedKeys []core.UnsupportedKey `json:"unsupported_keys,omitempty"`
+	UnsupportedKeys []core.UnsupportedKey       `json:"unsupported_keys,omitempty"`
+	ProviderDrift   []core.ProviderDriftFinding `json:"provider_drift,omitempty"`
+}
+
+func providerDriftActions(findings []core.ProviderDriftFinding) []Action {
+	out := make([]Action, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, Action{
+			Summary: fmt.Sprintf("providers.%s.%s drifted from bundled default (current=%s, bundled=%s): %s",
+				f.Provider, f.Field, quote(f.Current), quote(f.Bundled), f.Reason),
+			Reversal: "the mechanic reports provider config drift without auto-reverting user overrides",
+			Remediation: fmt.Sprintf("update [providers.%s].%s to %s (or remove the override to inherit the bundled default), then verify with `kopos models check --live`",
+				f.Provider, f.Field, f.Bundled),
+		})
+	}
+	return out
 }
 
 // deadRefActions renders dead model references as report-only Proposed actions,
@@ -248,7 +269,8 @@ type ConfigApplyResult struct {
 	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
 	// UnsupportedKeys are the keys this pass COMMENTED OUT, each with what it did before. A carried
 	// deprecated key had its value written to its replacement first.
-	UnsupportedKeys []core.UnsupportedKey `json:"unsupported_keys,omitempty"`
+	UnsupportedKeys []core.UnsupportedKey       `json:"unsupported_keys,omitempty"`
+	ProviderDrift   []core.ProviderDriftFinding `json:"provider_drift,omitempty"`
 }
 
 // configRepairsKey is the SINGLE Selection key shared by every config repair. The
