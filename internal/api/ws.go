@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent/tools"
+	"kopos/internal/api/routes"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
@@ -93,6 +94,7 @@ type WSHandlerDeps struct {
 	AgentName           string
 	Plugins             *plugin.Registry
 	Tools               *tools.Registry
+	Approvals           routes.ApprovalService
 	Embeddings          *llm.EmbeddingClient
 	ReprovisionEmbedder func(context.Context) (llm.EmbeddingTier, error)
 	RestartChatSidecar  func(context.Context) error
@@ -347,6 +349,7 @@ const (
 	controlAgencyGrantAnswer     = "agency.grant.answer"
 	controlAgencyRuleAnswer      = "agency.rule.answer"
 	controlAgencyGrantRevoke     = "agency.grant.revoke"
+	controlApprovalDecide        = "approvals.decide"
 	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
