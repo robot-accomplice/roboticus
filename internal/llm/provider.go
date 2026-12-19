@@ -56,6 +56,10 @@ type Provider struct {
 	// a standard keyed provider returns HTTP 402 to mean "out of credits", which must
 	// map to ErrCreditExhausted, never trigger an on-chain wallet payment.
 	X402Enabled bool `json:"x402_enabled,omitempty"`
+	// PromptCaching controls provider prompt caching (nil = default on for Anthropic).
+	PromptCaching *bool `json:"prompt_caching,omitempty"`
+	// PromptCacheTTL selects the Anthropic cache TTL ("5m", "1h", or "auto").
+	PromptCacheTTL string `json:"prompt_cache_ttl,omitempty"`
 }
 
 // ProviderBehavior describes provider-specific deviations from a shared wire
@@ -336,8 +340,10 @@ type Response struct {
 
 // Usage tracks token consumption for cost accounting.
 type Usage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens         int `json:"input_tokens"`
+	OutputTokens        int `json:"output_tokens"`
+	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
+	CacheReadTokens     int `json:"cache_read_tokens,omitempty"`
 }
 
 // Cost returns the estimated cost based on provider pricing.

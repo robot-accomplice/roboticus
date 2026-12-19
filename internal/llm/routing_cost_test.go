@@ -14,10 +14,10 @@ func TestCost_NonNegative(t *testing.T) {
 		usage Usage
 		rate  Provider
 	}{
-		{"zero_tokens", Usage{0, 0}, Provider{CostPerInputTok: 0.001, CostPerOutputTok: 0.002}},
-		{"normal", Usage{100, 50}, Provider{CostPerInputTok: 0.001, CostPerOutputTok: 0.002}},
-		{"zero_rates", Usage{1000, 500}, Provider{CostPerInputTok: 0, CostPerOutputTok: 0}},
-		{"large_tokens", Usage{1000000, 500000}, Provider{CostPerInputTok: 0.0001, CostPerOutputTok: 0.0002}},
+		{"zero_tokens", Usage{InputTokens: 0, OutputTokens: 0}, Provider{CostPerInputTok: 0.001, CostPerOutputTok: 0.002}},
+		{"normal", Usage{InputTokens: 100, OutputTokens: 50}, Provider{CostPerInputTok: 0.001, CostPerOutputTok: 0.002}},
+		{"zero_rates", Usage{InputTokens: 1000, OutputTokens: 500}, Provider{CostPerInputTok: 0, CostPerOutputTok: 0}},
+		{"large_tokens", Usage{InputTokens: 1000000, OutputTokens: 500000}, Provider{CostPerInputTok: 0.0001, CostPerOutputTok: 0.0002}},
 	}
 
 	for _, tc := range cases {
@@ -39,10 +39,10 @@ func TestCost_CorrectFormula(t *testing.T) {
 		usage    Usage
 		expected float64
 	}{
-		{"basic", Usage{100, 50}, 100*0.003 + 50*0.006},
-		{"input_only", Usage{200, 0}, 200 * 0.003},
-		{"output_only", Usage{0, 300}, 300 * 0.006},
-		{"both", Usage{1000, 2000}, 1000*0.003 + 2000*0.006},
+		{"basic", Usage{InputTokens: 100, OutputTokens: 50}, 100*0.003 + 50*0.006},
+		{"input_only", Usage{InputTokens: 200, OutputTokens: 0}, 200 * 0.003},
+		{"output_only", Usage{InputTokens: 0, OutputTokens: 300}, 300 * 0.006},
+		{"both", Usage{InputTokens: 1000, OutputTokens: 2000}, 1000*0.003 + 2000*0.006},
 	}
 
 	for _, tc := range cases {

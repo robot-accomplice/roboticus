@@ -134,9 +134,11 @@ func (c *Client) unmarshalAnthropicResponse(data []byte) (*Response, error) {
 			Input json.RawMessage `json:"input,omitempty"`
 		} `json:"content"`
 		StopReason string `json:"stop_reason"`
-		Usage      struct {
-			InputTokens  int `json:"input_tokens"`
-			OutputTokens int `json:"output_tokens"`
+		Usage struct {
+			InputTokens              int `json:"input_tokens"`
+			OutputTokens             int `json:"output_tokens"`
+			CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+			CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -167,7 +169,12 @@ func (c *Client) unmarshalAnthropicResponse(data []byte) (*Response, error) {
 		Content:      content,
 		ToolCalls:    toolCalls,
 		FinishReason: normalizeFinishReason(FormatAnthropic, raw.StopReason),
-		Usage:        Usage{InputTokens: raw.Usage.InputTokens, OutputTokens: raw.Usage.OutputTokens},
+		Usage: Usage{
+			InputTokens:         raw.Usage.InputTokens,
+			OutputTokens:        raw.Usage.OutputTokens,
+			CacheCreationTokens: raw.Usage.CacheCreationInputTokens,
+			CacheReadTokens:     raw.Usage.CacheReadInputTokens,
+		},
 	}, nil
 }
 

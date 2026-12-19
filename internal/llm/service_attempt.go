@@ -85,6 +85,12 @@ func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm pro
 		"finish_reason":  resp.FinishReason,
 		"host_resources": attemptEndResources,
 	}
+	if resp.Usage.CacheCreationTokens > 0 {
+		details["cache_creation_tokens"] = resp.Usage.CacheCreationTokens
+	}
+	if resp.Usage.CacheReadTokens > 0 {
+		details["cache_read_tokens"] = resp.Usage.CacheReadTokens
+	}
 	// Surface the runtime's own phase split as first-class fields so two questions are
 	// queryable per attempt: single-slot prefix-cache reuse (cache_n reused / prompt_n
 	// re-evaluated), and WHERE THE LATENCY WENT (prompt evaluation against generation).
