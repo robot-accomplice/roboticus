@@ -74,12 +74,14 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 
 	_, err := s.store.ExecContext(ctx,
 		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost,
-		 tier, latency_ms, quality_score, escalation, turn_id, cached, source, job_id, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+		 tier, latency_ms, quality_score, escalation, turn_id, cached, source, job_id,
+		 cache_creation_tokens, cache_read_tokens, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
 		fmt.Sprintf("%s-%s-%d", resp.ID, modelName, resp.Usage.OutputTokens),
 		modelName, providerName,
 		resp.Usage.InputTokens, resp.Usage.OutputTokens, cost,
 		tier, meta.Latency, meta.Quality, escalated, meta.TurnID, cached, source, jobIDArg,
+		resp.Usage.CacheCreationTokens, resp.Usage.CacheReadTokens,
 	)
 	if err != nil {
 		s.errBus.ReportEvent(errbus.ErrorEvent{

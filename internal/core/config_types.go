@@ -244,6 +244,15 @@ type CacheConfig struct {
 	PromptCompression bool `json:"prompt_compression" toml:"prompt_compression" mapstructure:"prompt_compression"`
 	// CompressionTargetRatio is target compression ratio. (with above)
 	CompressionTargetRatio float64 `json:"compression_target_ratio" toml:"compression_target_ratio" mapstructure:"compression_target_ratio"`
+	// PromptCaching enables provider prompt caching (e.g. Anthropic cache_control breakpoints). Default on.
+	PromptCaching *bool `json:"prompt_caching,omitempty" toml:"prompt_caching" mapstructure:"prompt_caching"`
+	// PromptCacheTTL selects the Anthropic prompt cache TTL: "5m", "1h", or "auto" (default: "auto").
+	PromptCacheTTL string `json:"prompt_cache_ttl,omitempty" toml:"prompt_cache_ttl" mapstructure:"prompt_cache_ttl"`
+}
+
+// PromptCachingEnabled reports whether provider prompt caching is enabled (default true).
+func (c CacheConfig) PromptCachingEnabled() bool {
+	return c.PromptCaching == nil || *c.PromptCaching
 }
 
 // TreasuryConfig holds financial policy limits.

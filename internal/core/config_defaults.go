@@ -98,7 +98,7 @@ func DefaultConfig() Config {
 		Providers:     make(map[string]ProviderConfig),
 		ProvidersFile: filepath.Join(dataDir, "providers.toml"),
 		Memory:        defaultMemoryConfig(),
-		Cache:         CacheConfig{CompressionTargetRatio: 0.5},
+		Cache:         CacheConfig{CompressionTargetRatio: 0.5, PromptCacheTTL: "auto"},
 		Treasury:      defaultTreasuryConfig(),
 		Session:       SessionConfig{ScopeMode: "peer", TTLSeconds: 86400},
 		Wallet:        defaultWalletConfig(dataDir),

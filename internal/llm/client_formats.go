@@ -221,17 +221,12 @@ func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 }
 
 func (c *Client) marshalAnthropicWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
-	var system string
-	var messages []map[string]any
-	for _, m := range msgs {
-		role, _ := m["role"].(string)
-		content, _ := m["content"].(string)
-		if role == "system" {
-			system = content
-			continue
-		}
-		messages = append(messages, map[string]any{"role": role, "content": content})
+	cachingEnabled := c.anthropicPromptCachingEnabled()
+	var cc map[string]any
+	if cachingEnabled {
+		cc = c.anthropicCacheControl(false)
 	}
+	systemVal, messages := c.buildAnthropicSystemAndMessages(msgs, cachingEnabled, cc)
 
 	payload := map[string]any{
 		"model":      req.Model,
@@ -239,8 +234,8 @@ func (c *Client) marshalAnthropicWithMessages(req *Request, msgs []map[string]an
 		"max_tokens": max(req.MaxTokens, 4096),
 		"stream":     req.Stream,
 	}
-	if system != "" {
-		payload["system"] = system
+	if systemVal != nil {
+		payload["system"] = systemVal
 	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature

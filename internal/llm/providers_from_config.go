@@ -62,6 +62,8 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 			EmbeddingModel:   pc.EmbeddingModel,
 			IsLocal:          pc.IsLocal,
 			X402Enabled:      pc.X402Enabled,
+			PromptCaching:    cfg.Cache.PromptCaching,
+			PromptCacheTTL:   cfg.Cache.PromptCacheTTL,
 			CostPerInputTok:  pricedInput(pricing, name),
 			CostPerOutputTok: pricedOutput(pricing, name),
 			UnmeteredReason:  pc.UnmeteredReason,
