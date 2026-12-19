@@ -117,6 +117,12 @@ func DefaultConfig() Config {
 		Context:        defaultContextConfig(),
 		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true, RequireObservedNavigation: true},
 		WebTools:       WebToolsConfig{WebSearchEnabled: false, WebSearchURL: DefaultWebSearchURL, HTTPFetchEnabled: false, GholaEnabled: false},
+		Subagents: SubagentsConfig{
+			MaxConcurrency: DefaultSubagentsMaxConcurrency,
+			MaxIterations:  DefaultSubagentsMaxIterations,
+			TimeoutSeconds: DefaultSubagentsTimeoutSeconds,
+			MaxDepth:       DefaultSubagentsMaxDepth,
+		},
 		Daemon:         DaemonConfig{AutoRestart: false},
 		Update:         UpdateConfig{Enabled: true, CheckIntervalHours: 24},
 		TierAdapt:      TierAdaptConfig{Enabled: false, T2DefaultPreamble: "Be concise and direct. Focus on accuracy.", T3T4Passthrough: true},

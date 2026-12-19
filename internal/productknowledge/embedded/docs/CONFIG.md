@@ -939,7 +939,16 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:291` |
 | `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:293` |
 
-## `disabled_bundled_providers` (`config.go:98`)
+## `[subagents]`: SubagentsConfig (`config.go:110`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `max_concurrency` | int | `3` | n/a | Caps concurrent child subagent loops in parallel workflows (default 3). | `config.go:112` |
+| `max_iterations` | int | `8` | n/a | Caps ReAct think turns per child subagent run before returning truncated (default 8). | `config.go:114` |
+| `timeout_seconds` | int | `120` | n/a | Bounds wall-clock duration for a single child subagent run (default 120). | `config.go:116` |
+| `max_depth` | int | `1` | n/a | Caps subagent delegation nesting depth (default 1, hard-capped at 1). | `config.go:118` |
+
+## `disabled_bundled_providers` (`config.go:99`)
 
 - Type: `[]string`; Default: `[]`. 
 

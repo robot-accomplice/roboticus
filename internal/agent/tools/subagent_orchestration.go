@@ -3,8 +3,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/rs/zerolog/log"
 
@@ -12,14 +14,13 @@ import (
 )
 
 // OrchestrateSubagentsTool creates a bounded, persisted subagent orchestration
-// workflow on the live runtime path. It records the workflow in the delegated
-// task lifecycle store so orchestrators can inspect, retry, and repackage the
-// results instead of narrating invisible orchestration.
+// workflow on the live runtime path and executes each assigned subagent in an
+// isolated child ReAct loop when a SubagentRunner is wired (KOP-314).
 type OrchestrateSubagentsTool struct{}
 
 func (t *OrchestrateSubagentsTool) Name() string { return "orchestrate-subagents" }
 func (t *OrchestrateSubagentsTool) Description() string {
-	return "Create a bounded multi-subagent workflow, assign enabled subagents, and persist orchestration evidence into the delegated task lifecycle."
+	return "Create a bounded multi-subagent workflow, execute assigned enabled subagents in isolated child loops, and return their summaries and diagnostics."
 }
 func (t *OrchestrateSubagentsTool) Risk() RiskLevel { return RiskDangerous }
 func (t *OrchestrateSubagentsTool) ParameterSchema() json.RawMessage {
@@ -50,6 +51,9 @@ func (t *OrchestrateSubagentsTool) ParameterSchema() json.RawMessage {
 func (t *OrchestrateSubagentsTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	if tctx.Store == nil {
 		return nil, fmt.Errorf("database store not available")
+	}
+	if tctx.DelegationDepth >= 1 {
+		return nil, fmt.Errorf("subagent delegation depth limit reached (max depth 1)")
 	}
 
 	isSubagent, err := db.IsSubagentName(ctx, tctx.Store, firstNonEmpty(tctx.AgentID, tctx.AgentName))
@@ -98,21 +102,174 @@ func (t *OrchestrateSubagentsTool) Execute(ctx context.Context, params string, t
 		return nil, err
 	}
 
-	// #20: there is NO executor wired to run the assignments — CreateWorkflow records a
-	// PLAN only. Leaving the delegation outcomes 'planned' forever silently lied that work
-	// was delegated (prod: 524 outcomes stuck 'planned' for 16 days, zero errors because
-	// nothing was ever attempted). Drive the plan to a terminal state with an honest
-	// reason (Rule-14: record WHY it didn't run) and tell the agent it must perform the
-	// subtasks itself rather than assume a subagent completed them.
-	const notExecuted = "subagent orchestration is plan-only on this build: no executor runs the assignments. Perform the subtasks yourself; do NOT assume a subagent completed them."
-	if mErr := repo.MarkFailed(ctx, workflow.WorkflowID, notExecuted); mErr != nil {
-		log.Warn().Err(mErr).Str("workflow", workflow.WorkflowID).Msg("orchestrate-subagents: could not mark plan-only workflow terminal")
+	if tctx.SubagentRunner == nil {
+		const notExecuted = "subagent orchestration is plan-only on this build: no executor runs the assignments. Perform the subtasks yourself; do NOT assume a subagent completed them."
+		if mErr := repo.MarkFailed(ctx, workflow.WorkflowID, notExecuted); mErr != nil {
+			log.Warn().Err(mErr).Str("workflow", workflow.WorkflowID).Msg("orchestrate-subagents: could not mark plan-only workflow terminal")
+		}
+		data, _ := json.Marshal(map[string]any{
+			"workflow": workflow,
+			"created":  true,
+			"executed": false,
+			"note":     notExecuted,
+		})
+		return &Result{Output: string(data)}, nil
 	}
+
+	if err := repo.MarkThreadedToInference(ctx, workflow.WorkflowID, "executing isolated child subagent loops"); err != nil {
+		log.Warn().Err(err).Str("workflow", workflow.WorkflowID).Msg("orchestrate-subagents: could not mark workflow in_progress")
+	}
+
+	results, suspendedErr := executeWorkflowAssignments(ctx, tctx, workflow, spec.Subtasks, repo)
+	if suspendedErr != nil {
+		return nil, suspendedErr
+	}
+
+	var failedCount int
+	summaryLines := make([]string, 0, len(results))
+	for i, res := range results {
+		if res == nil {
+			failedCount++
+			continue
+		}
+		if i < len(workflow.Assignments) {
+			workflow.Assignments[i].Status = res.Status
+		}
+		if res.Status == "failed" {
+			failedCount++
+		}
+		summaryLines = append(summaryLines, fmt.Sprintf("[%s (%s)]: %s", res.SubagentName, res.Status, strings.TrimSpace(res.Summary)))
+	}
+
+	workflowStatus := "completed"
+	if failedCount > 0 {
+		workflowStatus = "failed"
+	}
+	workflow.Status = workflowStatus
+	if err := repo.FinalizeWorkflowStatus(ctx, workflow.WorkflowID, workflowStatus, strings.Join(summaryLines, "\n")); err != nil {
+		log.Warn().Err(err).Str("workflow", workflow.WorkflowID).Msg("orchestrate-subagents: could not finalize workflow status")
+	}
+
 	data, _ := json.Marshal(map[string]any{
 		"workflow": workflow,
 		"created":  true,
-		"executed": false,
-		"note":     notExecuted,
+		"executed": true,
+		"results":  results,
 	})
 	return &Result{Output: string(data)}, nil
+}
+
+func executeWorkflowAssignments(
+	ctx context.Context,
+	tctx *Context,
+	workflow *db.OrchestrationWorkflow,
+	subtasks []db.OrchestrationSubtaskSpec,
+	repo *db.SubagentOrchestrationRepository,
+) ([]*SubagentRunResult, error) {
+	n := len(workflow.Assignments)
+	results := make([]*SubagentRunResult, n)
+
+	modelOverride := func(i int) string {
+		if i < len(subtasks) {
+			return strings.TrimSpace(subtasks[i].Model)
+		}
+		return ""
+	}
+
+	runOne := func(i int, priorSummary string) (*SubagentRunResult, error) {
+		assignment := workflow.Assignments[i]
+		taskPrompt := assignment.Description
+		if priorSummary != "" {
+			taskPrompt = fmt.Sprintf("%s\n\nContext from previous subtask:\n%s", taskPrompt, priorSummary)
+		}
+		res, err := tctx.SubagentRunner.RunSubagent(ctx, SubagentRunRequest{
+			SubagentName:     assignment.AssignedSubagent,
+			Task:             taskPrompt,
+			ModelOverride:    modelOverride(i),
+			ParentSessionID:  tctx.SessionID,
+			ParentToolCallID: tctx.ToolCallID,
+			ParentAuthority:  tctx.Authority,
+			Workspace:        tctx.Workspace,
+			AllowedPaths:     tctx.AllowedPaths,
+			Channel:          tctx.Channel,
+			RecipientID:      tctx.RecipientID,
+			Depth:            tctx.DelegationDepth,
+		})
+		if errors.Is(err, ErrSubagentSuspended) {
+			if res != nil {
+				_ = repo.RecordSubtaskOutcome(ctx, workflow.WorkflowID, assignment.OutcomeID, assignment.AssignedSubagent, "suspended", res.Summary, "", res.DurationMs, res.ChildSessionID, res.Model, res.TurnsUsed, res.ToolCalls)
+			}
+			return res, err
+		}
+		if res == nil {
+			errMsg := "subagent execution failed"
+			if err != nil {
+				errMsg = err.Error()
+			}
+			res = &SubagentRunResult{
+				SubagentName: assignment.AssignedSubagent,
+				Status:       "failed",
+				Error:        errMsg,
+			}
+		} else if err != nil && res.Error == "" {
+			res.Error = err.Error()
+			if res.Status == "" || res.Status == "completed" {
+				res.Status = "failed"
+			}
+		}
+		if rErr := repo.RecordSubtaskOutcome(
+			ctx, workflow.WorkflowID, assignment.OutcomeID, assignment.AssignedSubagent,
+			res.Status, res.Summary, res.Error, res.DurationMs,
+			res.ChildSessionID, res.Model, res.TurnsUsed, res.ToolCalls,
+		); rErr != nil {
+			log.Warn().Err(rErr).Str("workflow", workflow.WorkflowID).Str("outcome", assignment.OutcomeID).Msg("orchestrate-subagents: could not record subtask outcome")
+		}
+		return res, nil
+	}
+
+	isSequential := workflow.Pattern == db.OrchestrationPatternSequential || workflow.Pattern == db.OrchestrationPatternHandoff
+	if isSequential || n <= 1 {
+		var priorSummary string
+		for i := 0; i < n; i++ {
+			res, err := runOne(i, priorSummary)
+			results[i] = res
+			if errors.Is(err, ErrSubagentSuspended) {
+				return results, err
+			}
+			if res != nil && strings.TrimSpace(res.Summary) != "" {
+				priorSummary = res.Summary
+			}
+		}
+		return results, nil
+	}
+
+	limit := tctx.SubagentRunner.MaxConcurrency()
+	if limit <= 0 {
+		limit = 3
+	}
+	if limit > n {
+		limit = n
+	}
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var suspendedErr error
+
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			res, err := runOne(idx, "")
+			mu.Lock()
+			results[idx] = res
+			if errors.Is(err, ErrSubagentSuspended) && suspendedErr == nil {
+				suspendedErr = err
+			}
+			mu.Unlock()
+		}(i)
+	}
+	wg.Wait()
+	return results, suspendedErr
 }

@@ -162,7 +162,6 @@ test-only internal/agent/services.go ServiceManager.RegisterService
 test-only internal/agent/services.go ServiceManager.RequestsByStatus
 test-only internal/agent/services.go ServiceManager.StartFulfillment
 test-only internal/agent/services.go ServiceManager.TotalRevenue
-test-only internal/agent/session.go NewSession
 test-only internal/agent/skills/api.go LoadSkills
 test-only internal/agent/skills/api.go NewSkillLoader
 test-only internal/agent/skills/loader.go HashSkillContent
