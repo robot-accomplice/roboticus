@@ -95,7 +95,59 @@ type Config struct {
 	Budget                   BudgetConfig         `json:"budget" toml:"budget" mapstructure:"budget"`
 	ToolSearch               ToolSearchConfig     `json:"tool_search" toml:"tool_search" mapstructure:"tool_search"`
 	WebTools                 WebToolsConfig       `json:"web_tools" toml:"web_tools" mapstructure:"web_tools"`
+	Subagents                SubagentsConfig      `json:"subagents" toml:"subagents" mapstructure:"subagents"`
 	DisabledBundledProviders []string             `json:"disabled_bundled_providers" toml:"disabled_bundled_providers" mapstructure:"disabled_bundled_providers"`
+}
+
+const (
+	DefaultSubagentsMaxConcurrency = 3
+	DefaultSubagentsMaxIterations  = 8
+	DefaultSubagentsTimeoutSeconds = 120
+	DefaultSubagentsMaxDepth       = 1
+)
+
+// SubagentsConfig bounds isolated child subagent execution (KOP-314).
+type SubagentsConfig struct {
+	// MaxConcurrency caps concurrent child subagent loops in parallel workflows (default 3).
+	MaxConcurrency int `json:"max_concurrency" toml:"max_concurrency" mapstructure:"max_concurrency"`
+	// MaxIterations caps ReAct think turns per child subagent run before returning truncated (default 8).
+	MaxIterations int `json:"max_iterations" toml:"max_iterations" mapstructure:"max_iterations"`
+	// TimeoutSeconds bounds wall-clock duration for a single child subagent run (default 120).
+	TimeoutSeconds int `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// MaxDepth caps subagent delegation nesting depth (default 1, hard-capped at 1).
+	MaxDepth int `json:"max_depth" toml:"max_depth" mapstructure:"max_depth"`
+}
+
+// EffectiveMaxConcurrency returns the resolved concurrency bound (>= 1).
+func (c SubagentsConfig) EffectiveMaxConcurrency() int {
+	if c.MaxConcurrency <= 0 {
+		return DefaultSubagentsMaxConcurrency
+	}
+	return c.MaxConcurrency
+}
+
+// EffectiveMaxIterations returns the resolved per-child iteration ceiling (>= 1).
+func (c SubagentsConfig) EffectiveMaxIterations() int {
+	if c.MaxIterations <= 0 {
+		return DefaultSubagentsMaxIterations
+	}
+	return c.MaxIterations
+}
+
+// EffectiveTimeoutSeconds returns the resolved per-child wall-clock timeout in seconds (>= 1).
+func (c SubagentsConfig) EffectiveTimeoutSeconds() int {
+	if c.TimeoutSeconds <= 0 {
+		return DefaultSubagentsTimeoutSeconds
+	}
+	return c.TimeoutSeconds
+}
+
+// EffectiveMaxDepth returns the resolved delegation nesting depth, hard-capped at DefaultSubagentsMaxDepth (1).
+func (c SubagentsConfig) EffectiveMaxDepth() int {
+	if c.MaxDepth <= 0 || c.MaxDepth > DefaultSubagentsMaxDepth {
+		return DefaultSubagentsMaxDepth
+	}
+	return c.MaxDepth
 }
 
 // ConfigDir returns the kopos configuration directory.

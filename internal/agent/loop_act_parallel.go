@@ -151,6 +151,15 @@ func runParallelCall(ctx context.Context, c *parallelCall) {
 func (l *Loop) finishToolCall(ctx context.Context, session *Session, c *parallelCall) {
 	result, err := c.result, c.err
 	if err != nil {
+		if errors.Is(err, agenttools.ErrSubagentSuspended) {
+			l.mu.Lock()
+			l.suspended = &suspendInfo{
+				toolName:   c.toolName,
+				toolCallID: c.tc.ID,
+			}
+			l.mu.Unlock()
+			return
+		}
 		l.resetReadOnlyExploration()
 		// Record failure for error dedup.
 		l.recordFailedToolTrace(c.callKey, c.toolName, c.duration, err)

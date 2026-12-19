@@ -88,6 +88,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 
 		tctx := l.buildToolContext(session)
+		tctx.ToolCallID = tc.ID
 		tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
 		tctx.ListTools = buildListToolsHook(ctx, l.tools, l.embedder)
 		tctx.SearchCapabilities = buildSearchCapabilitiesHook(session, l.tools, l.embedder)
@@ -150,6 +151,9 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		batch.flush(ctx, session)
 		runParallelCall(ctx, call)
 		l.finishToolCall(ctx, session, call)
+		if l.suspended != nil {
+			return ActionObserve, nil
+		}
 	}
 
 	// A denial that judged the sender or the tool cannot pass on retry, so the model gets no tools

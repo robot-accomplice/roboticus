@@ -305,6 +305,7 @@ func (b *daemonBuilder) phasePipeline() error {
 			littleLamb:               buildConstrainedCaller(b.cfg),
 			browser:                  b.browser,
 			identity:                 identityResolverForConfig(b.cfg, b.ks),
+			subagentsCfg:             b.cfg.Subagents,
 		},
 		Ingestor: &ingestorAdapter{m: b.memMgr},
 		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},

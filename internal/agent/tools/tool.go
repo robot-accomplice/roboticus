@@ -158,6 +158,18 @@ type Context struct {
 	// the daemon (which owns MediaService); nil when not wired — fetch_asset degrades
 	// gracefully. The tool writes the returned bytes to the per-turn artifact dir.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*FetchedAsset, error)
+
+	// SubagentRunner executes roster subagents in isolated child loops (KOP-314).
+	// Nil when not wired (e.g. unit tests without an executor or inside a child loop).
+	SubagentRunner SubagentRunner
+
+	// DelegationDepth tracks nesting depth (0 = root/parent turn, 1 = child subagent).
+	// Child loops cap at 1 and cannot spawn further subagents.
+	DelegationDepth int
+
+	// ToolCallID identifies the current tool invocation so child sessions link back
+	// to the exact parent tool call that spawned them.
+	ToolCallID string
 }
 
 // FetchedAsset is the result of a FetchAsset download: raw bytes plus the server's

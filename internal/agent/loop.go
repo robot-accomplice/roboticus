@@ -240,6 +240,10 @@ type Loop struct {
 	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
 	// identity_ref injection. nil disables identity_ref gracefully.
 	identity agenttools.IdentityResolver
+	// subagentRunner executes roster subagents in isolated child loops (KOP-314).
+	subagentRunner agenttools.SubagentRunner
+	// delegationDepth tracks nesting depth (0 = root/parent, 1 = child subagent).
+	delegationDepth int
 	// suspended is set (async approval mode only) when a gated tool call yielded the turn
 	// awaiting operator approval. Non-nil makes Run terminate with ErrTurnSuspended; a
 	// reconciler later re-runs the turn, which resumes from the persisted session.
@@ -287,6 +291,10 @@ type LoopDeps struct {
 	// context budget. nil still bounds the result, but the notice says the remainder is
 	// unavailable rather than pointing at a retrieval path that does not exist.
 	OverflowParker OverflowParker
+	// SubagentRunner executes roster subagents in isolated child loops (KOP-314).
+	SubagentRunner agenttools.SubagentRunner
+	// DelegationDepth tracks nesting depth (0 = parent, 1 = child subagent).
+	DelegationDepth int
 }
 
 type ToolExecutionRecord struct {
@@ -327,6 +335,8 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		embedder:        deps.Embedder,
 		browser:         deps.Browser,
 		identity:        deps.Identity,
+		subagentRunner:  deps.SubagentRunner,
+		delegationDepth: deps.DelegationDepth,
 	}
 }
 

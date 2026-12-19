@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"kopos/internal/agent"
@@ -96,6 +97,11 @@ type executorAdapter struct {
 	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
 	// identity_ref injection. nil (no unlocked keystore) leaves identity_ref gracefully unavailable.
 	identity agenttools.IdentityResolver
+
+	// subagentsCfg bounds isolated child subagent execution (KOP-314).
+	subagentsCfg   core.SubagentsConfig
+	subagentOnce   sync.Once
+	subagentRunner *agent.SubagentRunnerImpl
 }
 
 // plannedModel is the model this turn will actually be routed to, and it is what the context
@@ -175,10 +181,36 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// loop correctly reads it as unattended (no typed-nil).
 	deps.Informer = informerForSession(a.router, sess)
 	deps.OverflowParker = a.overflowParker
+	deps.SubagentRunner = a.ensureSubagentRunner(loopCfg)
 	loop := agent.NewLoop(loopCfg, deps)
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err
+}
+
+func (a *executorAdapter) ensureSubagentRunner(baseLoopCfg agent.LoopConfig) *agent.SubagentRunnerImpl {
+	a.subagentOnce.Do(func() {
+		var browserActuator agenttools.BrowserActuator
+		if a.browser != nil {
+			browserActuator = a.browser
+		}
+		a.subagentRunner = agent.NewSubagentRunner(agent.SubagentRunnerDeps{
+			LLM:         a.llmSvc,
+			Tools:       a.tools,
+			Recorder:    a.toolRecorder,
+			Policy:      a.policy,
+			Approvals:   a.approvals,
+			Injection:   a.injection,
+			Store:       a.store,
+			Embedder:    a.embedClient,
+			Browser:     browserActuator,
+			Identity:    a.identity,
+			BaseLoopCfg: baseLoopCfg,
+			BasePrompt:  a.promptConfig,
+			Config:      a.subagentsCfg,
+		})
+	})
+	return a.subagentRunner
 }
 
 // buildConstrainedCaller constructs the LittleLamb constrained tool-caller, or

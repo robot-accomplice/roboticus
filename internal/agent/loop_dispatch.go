@@ -250,6 +250,8 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		BashEnvPassthrough:       l.config.BashEnvPassthrough,
 		ProtectedPaths:           l.config.ProtectedPaths,
 		Authority:                session.Authority,
+		SubagentRunner:           l.subagentRunner,
+		DelegationDepth:          l.delegationDepth,
 	}
 }
 
