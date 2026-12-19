@@ -37,6 +37,10 @@ var dashboardParts = []dashboardPart{
 	{"/*@pages/context.js*/\n", "dashboard/pages/context.js"},
 	{"/*@pages/settings.js*/\n", "dashboard/pages/settings.js"},
 	{"/*@pages/overview.js*/\n", "dashboard/pages/overview.js"},
+	{"/*@pages/chat.js*/\n", "dashboard/pages/chat.js"},
+	{"/*@pages/attention.js*/\n", "dashboard/pages/attention.js"},
+	{"/*@pages/work.js*/\n", "dashboard/pages/work.js"},
+	{"/*@pages/connections.js*/\n", "dashboard/pages/connections.js"},
 }
 
 // dashboardHTML is the assembled page. It is built once, at package init.

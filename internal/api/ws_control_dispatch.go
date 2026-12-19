@@ -103,6 +103,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleAgencyRuleAnswerControl(ctx, deps, cmd)
 	case controlAgencyGrantRevoke:
 		return handleAgencyGrantRevokeControl(ctx, deps, cmd)
+	case controlApprovalDecide:
+		return handleApprovalDecideControl(ctx, deps, cmd)
 	case controlMCPOAuthStart:
 		return handleMCPOAuthStartControl(ctx, deps, cmd)
 	case controlPluginInstall:

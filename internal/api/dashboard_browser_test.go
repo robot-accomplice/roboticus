@@ -29,6 +29,7 @@ var updateFingerprint = flag.Bool("update-app-fingerprint", false, "rewrite test
 
 // dashboardPages are the sidebar pages (data-page values).
 var dashboardPages = []string{
+	"chat", "attention", "work", "connections",
 	"overview", "sessions", "memory", "skills", "agents", "scheduler",
 	"tasks", "integrations", "metrics", "models", "wallet", "settings",
 }
