@@ -222,8 +222,10 @@ type Pipeline struct {
 	slowPath     *slowpath.Informer
 	grounding    grounding.Seams
 	roots        pathroots.Roots       // filesystem roots: workspace, current root, allowed paths, Obsidian vault
-	settings     turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
-	sessionLocks sessionlock.Locks
+	settings                   turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
+	sessionLocks               sessionlock.Locks
+	activeContextBudget        int
+	historyRehydrationMessages int
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
@@ -281,6 +283,10 @@ type PipelineDeps struct {
 
 	// TurnEnvelopes sizes each kind of turn envelope ([turn_envelopes]). The zero value means the defaults.
 	TurnEnvelopes core.TurnEnvelopesConfig
+
+	// HistoryRehydrationMessages bounds how many recent persisted session messages are
+	// reloaded on context rebuild. Zero means core.DefaultSessionHistoryRehydrationMessages.
+	HistoryRehydrationMessages int
 
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
@@ -370,6 +376,8 @@ func New(deps PipelineDeps) *Pipeline {
 			},
 			LessonRecall: deps.LessonRecall,
 		},
+		activeContextBudget:        memRetrieval.ActiveContextBudgetTokens,
+		historyRehydrationMessages: deps.HistoryRehydrationMessages,
 	}
 }
 

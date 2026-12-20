@@ -94,7 +94,11 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 
 	// Shared authoritative projection — the SAME rows the compaction digest producer
 	// builds its window from, so producer and consumer can never drift (Finding 1).
-	rows, err := p.store.LoadRecentContextMessages(ctx, input.SessionID)
+	historyLimit := p.historyRehydrationMessages
+	if historyLimit <= 0 {
+		historyLimit = core.DefaultSessionHistoryRehydrationMessages
+	}
+	rows, err := p.store.LoadRecentContextMessagesWithLimit(ctx, input.SessionID, historyLimit)
 	if err != nil {
 		// A turn without its history answers out of context and looks normal.
 		// Fail the turn so the operator sees the database fault (KOP-438).

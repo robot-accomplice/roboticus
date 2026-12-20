@@ -214,7 +214,11 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// retriever present); when retrieval succeeded its block already carries working+
 	// ambient state, so skipping the fallback loses nothing.
 	if pc.policy.AllowRetrieval && p.retriever != nil && strings.TrimSpace(pc.session.MemoryContext()) == "" {
-		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
+		activeBudget := p.activeContextBudget
+		if activeBudget <= 0 {
+			activeBudget = core.DefaultMemoryActiveContextBudgetTokens
+		}
+		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, activeBudget); activeContext != "" {
 			pc.session.SetMemoryContext(activeContext)
 			pc.tr.Annotate(trace.TraceNSRetrieval+".active_context", true)
 		}

@@ -117,6 +117,12 @@ type MemoryConfig struct {
 	// TurnBudgetTokens is the memory, in tokens, that one turn may retrieve. 0 = auto
 	// (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it.
 	TurnBudgetTokens int `json:"turn_budget_tokens" toml:"turn_budget_tokens" mapstructure:"turn_budget_tokens"`
+	// ActiveContextBudgetTokens is the token budget for the active working-memory fallback
+	// when full retrieval yields no context. 0 = auto (DefaultMemoryActiveContextBudgetTokens).
+	ActiveContextBudgetTokens int `json:"active_context_budget_tokens" toml:"active_context_budget_tokens" mapstructure:"active_context_budget_tokens"`
+	// ToolSummaryMaxChars bounds characters retained when summarizing tool outputs and
+	// compacting memory entries. 0 = auto (DefaultMemoryToolSummaryMaxChars).
+	ToolSummaryMaxChars int `json:"tool_summary_max_chars" toml:"tool_summary_max_chars" mapstructure:"tool_summary_max_chars"`
 	// ComplexBudgetFactor scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor).
 	ComplexBudgetFactor float64 `json:"complex_budget_factor" toml:"complex_budget_factor" mapstructure:"complex_budget_factor"`
 	// LongConversationBudgetFactor scales the turn budget in a session longer than
@@ -213,6 +219,8 @@ func (c *Config) validateMemoryRetrieval() error {
 		v    float64
 	}{
 		{"turn_budget_tokens", float64(m.TurnBudgetTokens)},
+		{"active_context_budget_tokens", float64(m.ActiveContextBudgetTokens)},
+		{"tool_summary_max_chars", float64(m.ToolSummaryMaxChars)},
 		{"complex_budget_factor", m.ComplexBudgetFactor},
 		{"long_conversation_budget_factor", m.LongConversationBudgetFactor},
 		{"long_conversation_turns", float64(m.LongConversationTurns)},

@@ -250,6 +250,7 @@ func (c *Config) validateTurnEnvelopes() error {
 // live in one place.
 type MemoryRetrievalSettings struct {
 	TurnBudgetTokens             int
+	ActiveContextBudgetTokens    int
 	ComplexBudgetFactor          float64
 	LongConversationBudgetFactor float64
 	LongConversationTurns        int
@@ -275,6 +276,7 @@ type MemoryRetrievalSettings struct {
 func (m MemoryConfig) RetrievalSettings() MemoryRetrievalSettings {
 	return MemoryRetrievalSettings{
 		TurnBudgetTokens:             orDefault(m.TurnBudgetTokens, DefaultMemoryTurnBudgetTokens),
+		ActiveContextBudgetTokens:    m.EffectiveActiveContextBudgetTokens(),
 		ComplexBudgetFactor:          orDefault(m.ComplexBudgetFactor, DefaultMemoryComplexBudgetFactor),
 		LongConversationBudgetFactor: orDefault(m.LongConversationBudgetFactor, DefaultMemoryLongConversationBudgetFactor),
 		LongConversationTurns:        orDefault(m.LongConversationTurns, DefaultMemoryLongConversationTurns),

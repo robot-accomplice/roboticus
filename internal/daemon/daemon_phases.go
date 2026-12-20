@@ -183,7 +183,8 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	}
 	policyEngine := policy.NewEngine(policyCfg)
 	memMgr := memory.NewManager(memory.Config{
-		Budgets: tierBudgetFrom(cfg),
+		Budgets:             tierBudgetFrom(cfg),
+		ToolSummaryMaxChars: cfg.Memory.EffectiveToolSummaryMaxChars(),
 	}, store)
 	retriever := memory.NewRetriever(retrievalConfigFrom(cfg), tierBudgetFrom(cfg), store)
 	// The daemon holds the vector index for its lifetime; DuckDB replays its own log at the next

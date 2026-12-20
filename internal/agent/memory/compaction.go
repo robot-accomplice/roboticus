@@ -51,6 +51,7 @@ import (
 	"sort"
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -295,7 +296,7 @@ func CompactText(text string, maxTokens int) string {
 			continue
 		}
 
-		compressed := compressEntry(line, 150)
+		compressed := compressEntry(line, core.DefaultMemoryToolSummaryMaxChars)
 		lineTokens := llm.EstimateTokens(compressed)
 		if used+lineTokens > maxTokens {
 			break
