@@ -77,6 +77,24 @@ func (d *Daemon) inFlightTurnSummaries() []map[string]any {
 	return out
 }
 
+// reconcileOrphanedRunningTurns marks any turns left 'running' by a previous
+// daemon process as 'interrupted' and records their tool-call evidence so
+// notifyInterruptedTurns can inform the operator once without replaying tools (KOP-296).
+func (d *Daemon) reconcileOrphanedRunningTurns(ctx context.Context) int {
+	if d == nil || d.store == nil {
+		return 0
+	}
+	reconciled, err := d.store.ReconcileOrphanedRunningTurns(ctx, db.CurrentProcessID())
+	if err != nil {
+		log.Warn().Err(err).Msg("startup: failed to reconcile orphaned running turns")
+		return 0
+	}
+	if len(reconciled) > 0 {
+		log.Warn().Int("count", len(reconciled)).Msg("startup: marked orphaned running turns from prior process as interrupted")
+	}
+	return len(reconciled)
+}
+
 // notifyInterruptedTurns checks for recent channel turns that were interrupted by
 // a prior shutdown/restart and delivers a one-time notice telling the user their
 // message did not finish and can be sent again (KOP-397).
@@ -122,7 +140,7 @@ func (d *Daemon) notifyInterruptedTurns(ctx context.Context) int {
 
 func formatInterruptedTurnNotice(row db.InterruptedTurnRow) string {
 	var b strings.Builder
-	b.WriteString("I restarted while working on your last message, so it did not finish. Please send it again if you still need it.")
+	b.WriteString("I restarted while working on your last message, so it did not finish. No completed tool actions were replayed. Reply to retry the turn, or ignore this message to close it.")
 	if snippet := strings.TrimSpace(row.InputContent); snippet != "" {
 		if runes := []rune(snippet); len(runes) > 120 {
 			snippet = string(runes[:120]) + "..."
@@ -130,7 +148,7 @@ func formatInterruptedTurnNotice(row db.InterruptedTurnRow) string {
 		fmt.Fprintf(&b, "\n\nInterrupted message: %q", snippet)
 	}
 	if se := strings.TrimSpace(row.SideEffectsCommitted); se != "" {
-		fmt.Fprintf(&b, "\nNote: some actions had already completed before the restart (%s).", se)
+		fmt.Fprintf(&b, "\nTools that already ran before the restart (not replayed): %s.", se)
 	}
 	return b.String()
 }

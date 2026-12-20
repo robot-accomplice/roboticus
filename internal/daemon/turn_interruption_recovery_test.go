@@ -68,7 +68,54 @@ func TestFormatInterruptedTurnNotice_MentionsCommittedSideEffects(t *testing.T) 
 		InputContent:         "send the invoice",
 		SideEffectsCommitted: "send_email",
 	})
-	if !strings.Contains(msg, "send_email") {
-		t.Fatalf("expected committed side effects in notice, got %q", msg)
+	if !strings.Contains(msg, "send_email") || !strings.Contains(msg, "not replayed") {
+		t.Fatalf("expected committed side effects + no-replay note in notice, got %q", msg)
+	}
+}
+
+// TestDaemon_ForcedKillReconcilesAndNotifiesOnceWithoutReplayingTools simulates
+// a SIGKILL mid-tool (turn left 'running' from a dead process, no prior
+// turn_interruptions row) and verifies startup reconciliation + single notice (KOP-296).
+func TestDaemon_ForcedKillReconcilesAndNotifiesOnceWithoutReplayingTools(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	repo := db.NewSessionRepository(store)
+	sid := db.NewID()
+	if err := repo.CreateSession(ctx, sid, "duncan", "telegram:chat-99"); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	turnID := db.NewID()
+	if err := repo.CreateTurn(ctx, turnID, sid); err != nil {
+		t.Fatalf("CreateTurn: %v", err)
+	}
+	if err := store.MarkTurnRunning(ctx, turnID, sid, "pid-killed-9999", "telegram", "chat-99", "Email the client the Q4 deck"); err != nil {
+		t.Fatalf("MarkTurnRunning: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status) VALUES (?, ?, 'send_email', '{}', 'sent ok', 'success')`,
+		db.NewID(), turnID); err != nil {
+		t.Fatalf("seed tool_call: %v", err)
+	}
+
+	router := channel.NewRouter(channel.NewDeliveryQueue(nil))
+	adapter := &terminalFailureAdapter{}
+	router.Register(adapter)
+
+	d := &Daemon{store: store, router: router}
+	if n := d.reconcileOrphanedRunningTurns(ctx); n != 1 {
+		t.Fatalf("reconcileOrphanedRunningTurns = %d, want 1", n)
+	}
+	if n := d.notifyInterruptedTurns(ctx); n != 1 {
+		t.Fatalf("notifyInterruptedTurns = %d, want 1", n)
+	}
+	if len(adapter.sent) != 1 {
+		t.Fatalf("sent notices = %d, want 1", len(adapter.sent))
+	}
+	notice := adapter.sent[0].Content
+	for _, want := range []string{"Email the client the Q4 deck", "send_email", "not replayed"} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("notice missing %q: %q", want, notice)
+		}
 	}
 }

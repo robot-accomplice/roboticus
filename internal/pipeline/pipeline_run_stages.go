@@ -240,6 +240,10 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 		pc.tr.EndSpan("error")
 		return core.WrapError(core.ErrDatabase, "failed to store user message and turn", err)
 	}
+	chName, recipient, snippet := interruptedTurnRecoveryFields(pc)
+	if err := p.store.MarkTurnRunning(ctx, pc.turnID, pc.session.ID, db.CurrentProcessID(), chName, recipient, snippet); err != nil {
+		log.Warn().Err(err).Str("turn", pc.turnID).Msg("failed to stamp turn running lifecycle")
+	}
 	pc.session.AddUserMessageWithParts(storedContent, pc.input.ContentParts, topicTag)
 	pc.tr.Annotate("msg_id", pc.msgID)
 	pc.tr.Annotate("topic_tag", topicTag)
