@@ -1245,7 +1245,23 @@
 
     .ent-composer {
       border-top: 1px solid var(--border) !important; background: var(--surface-3) !important;
-      padding: 0.6rem 0.85rem !important; border-radius: 0 !important;
+      padding: 0.55rem 0.85rem !important; border-radius: 0 !important;
+      display: flex; align-items: center; gap: 0.45rem;
+    }
+    .session-chat-input { align-items: center; gap: 0.45rem; }
+    .session-chat-input textarea {
+      min-height: 38px; height: 38px; line-height: 1.35; padding: 0.5rem 0.7rem;
+      resize: none; margin: 0;
+    }
+    .composer-icon-btn {
+      width: 38px; height: 38px; min-width: 38px; padding: 0 !important;
+      display: inline-flex !important; align-items: center; justify-content: center;
+      flex-shrink: 0; border-radius: var(--radius-sm);
+    }
+    .composer-icon-btn svg { width: 16px; height: 16px; display: block; flex-shrink: 0; }
+    .composer-icon-btn.recording {
+      border-color: var(--error) !important; color: var(--error) !important;
+      background: color-mix(in srgb, var(--error) 10%, var(--surface)) !important;
     }
 
     .ent-page { display: flex; flex-direction: column; height: 100%; width: 100%; background: var(--surface); border-top: 1px solid var(--border); }
