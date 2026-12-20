@@ -63,9 +63,10 @@
             turns.forEach(function(t) { turnsById[t.id] = t; });
             var msgs = self._sessionMessages.map(function(m, idx) {
               var side = m.role === 'user' ? 'user' : 'assistant';
+              var formatted = formatSessionMessageForDisplay(m);
               var roleLabel = side === 'assistant'
                 ? sessionAssistantLabel(self._activeSession, m.role || 'assistant')
-                : (m.role || 'user');
+                : (formatted.isScheduledTask ? 'Scheduled task' : (m.role || 'user'));
               var expandBtn = side === 'assistant' ? '<button class="ctx-expand-btn" data-msg-idx="' + idx + '" data-session-id="' + esc(self._activeSession.id) + '" title="Toggle inline context details">&gt; Context</button>' : '';
               var gradeHtml = '';
               if (side === 'assistant') {
@@ -96,7 +97,7 @@
                   : Math.floor(diffMin / 1440) + 'd ago';
                 timeHtml = '<div class="msg-time" title="' + esc(d.toISOString()) + '" style="font-size:0.625rem;color:var(--muted);text-align:right;margin-top:0.25rem">' + relative + '</div>';
               }
-              return '<div class="message ' + side + '" id="msg-' + idx + '"><div class="message-role">' + esc(roleLabel) + expandBtn + '</div><div>' + renderSafeMarkdown(m.content || '') + '</div>' + gradeHtml + timeHtml + '<div class="ctx-detail" id="ctx-detail-' + idx + '" style="display:none"></div></div>';
+              return '<div class="message ' + side + '" id="msg-' + idx + '"><div class="message-role">' + esc(roleLabel) + expandBtn + '</div><div>' + renderSafeMarkdown(formatted.content) + '</div>' + gradeHtml + timeHtml + '<div class="ctx-detail" id="ctx-detail-' + idx + '" style="display:none"></div></div>';
             }).join('') || '<p data-session-empty-prompt="1" style="color:var(--muted);padding:1rem">Send a message to begin the conversation.</p>';
             var chatLabel = self._activeSession.nickname || truncate(self._activeSession.id, 16);
             var sessionAgentId = (self._activeSession.agent_id || '').toLowerCase();
