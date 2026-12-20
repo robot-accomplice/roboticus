@@ -43,6 +43,7 @@
     },
 
     _formatSessionMessageForDisplay: formatSessionMessageForDisplay,
+    _formatSessionLabel: formatSessionLabel,
 
     _isWorkspaceSession: function(s, rootAgentId) {
       if (!s || s.status === 'archived' || s.non_interactive) return false;
@@ -160,22 +161,16 @@
         var convList = (data.sessions || []).filter(function(s) {
           if (!self._isWorkspaceSession(s, rootAgentId)) return false;
           if (!query) return true;
-          return ((s.nickname || '') + ' ' + (s.id || '') + ' ' + (s.scope || s.scope_key || '')).toLowerCase().indexOf(query) > -1;
+          return (formatSessionLabel(s) + ' ' + (s.nickname || '') + ' ' + (s.preview || '') + ' ' + (s.id || '') + ' ' + (s.scope || s.scope_key || '')).toLowerCase().indexOf(query) > -1;
         });
 
         var convRows = convList.slice(0, 40).map(function(s) {
           var isCur = active && active.id === s.id;
-          var title = s.nickname || '';
-          if (!title || title === 'Untitled') {
-            var sk = String(s.scope || s.scope_key || '');
-            if (sk.indexOf('telegram:') === 0) title = 'Telegram';
-            else if (sk.indexOf('email:') === 0) title = 'Email';
-            else title = truncate(s.id, 14);
-          }
-          var shortId = truncate(s.id || '', 8);
-          return '<button type="button" class="ent-conv-item' + (isCur ? ' active' : '') + '" data-chat-open-session="' + esc(s.id) + '">'
+          var title = formatSessionLabel(s);
+          var channelLabel = sessionChannelLabel(s);
+          return '<button type="button" class="ent-conv-item' + (isCur ? ' active' : '') + '" data-chat-open-session="' + esc(s.id) + '" data-session-context-id="' + esc(s.id) + '" title="Right-click to copy session ID">'
             + '<div class="ent-conv-title">' + esc(title) + '</div>'
-            + '<div class="ent-conv-meta ent-mono"><span>' + esc(shortId) + '</span><span>' + esc(formatRelative(s.updated_at || s.created_at)) + '</span></div>'
+            + '<div class="ent-conv-meta"><span>' + esc(channelLabel) + '</span><span>' + esc(formatRelative(s.updated_at || s.created_at)) + '</span></div>'
             + '</button>';
         }).join('') || '<div class="ent-conv-empty">No sessions yet.</div>';
 
@@ -240,8 +235,7 @@
             self._chatPendingPrompt = '';
             if (self._saveActiveSessionDraft) self._saveActiveSessionDraft(draftText);
           }
-          var chatTitle = (active && active.nickname) ? active.nickname : 'Active Session';
-          var shortSessId = (active && active.id) ? truncate(active.id, 10) : '';
+          var chatTitle = active ? formatSessionLabel(active) : 'New conversation';
           var sendDisabled = (String(draftText || '').trim() || (self._pendingSessionMedia || []).length) ? '' : ' disabled';
 
           return '<div class="ent-workspace' + (self._chatDrawerOpen ? ' rail-open' : '') + '">'
@@ -257,8 +251,7 @@
             + '  <div class="ent-subbar">'
             + '    <div class="ent-subbar-left">'
             + '      <button type="button" class="btn secondary ent-btn-xs" id="btn-chat-drawer-toggle" aria-expanded="' + (self._chatDrawerOpen ? 'true' : 'false') + '">Sessions</button>'
-            + '      <span class="ent-subbar-title">' + esc(chatTitle) + '</span>'
-            + (shortSessId ? '<span class="ent-mono ent-muted ent-hide-sm">' + esc(shortSessId) + '</span>' : '')
+            + '      <span class="ent-subbar-title"' + (active && active.id ? ' data-session-context-id="' + esc(active.id) + '" title="Right-click to copy session ID"' : '') + '>' + esc(chatTitle) + '</span>'
             + '    </div>'
             + '    <div class="ent-subbar-right">'
             + '      <button type="button" class="btn secondary ent-btn-xs' + (inspect ? ' ent-btn-active' : '') + '" id="btn-chat-inspect-toggle" aria-pressed="' + (inspect ? 'true' : 'false') + '">' + (inspect ? 'Inspect: ON' : 'Inspect') + '</button>'

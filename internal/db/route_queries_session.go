@@ -32,6 +32,14 @@ const lastActivityExpr = `MAX(
 		                      FROM pipeline_traces pt WHERE pt.session_id = s.id), s.created_at)
 		        ) AS last_activity_at`
 
+// firstUserMessageExpr returns a short preview of the first user message in the session so UI
+// surfaces can show a human-readable topic instead of a raw session UUID when nickname is empty.
+const firstUserMessageExpr = `COALESCE((SELECT substr(sm.content, 1, 160)
+		                      FROM session_messages sm
+		                     WHERE sm.session_id = s.id AND sm.role = 'user'
+		                     ORDER BY sm.created_at ASC, sm.rowid ASC
+		                     LIMIT 1), '') AS preview`
+
 // ListSessions returns sessions with basic metadata.
 func (rq *RouteQueries) ListSessions(ctx context.Context, limit int) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
@@ -46,7 +54,9 @@ func (rq *RouteQueries) ListSessions(ctx context.Context, limit int) (*sql.Rows,
 		        COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0) AS total_tokens,
 		        COALESCE(SUM(COALESCE(t.cost, 0)), 0) AS total_cost,
 `+
-			lastActivityExpr+`
+			lastActivityExpr+`,
+`+
+			firstUserMessageExpr+`
 		   FROM sessions s
 		   LEFT JOIN turns t ON t.session_id = s.id
 		  GROUP BY s.id, s.agent_id, s.scope_key, s.status, s.nickname, s.created_at, s.updated_at

@@ -370,7 +370,20 @@ func TestBrowser_WorkspaceControlsWorkEndToEnd(t *testing.T) {
 			var plain = app._formatSessionMessageForDisplay({ role: 'user', content: 'Hello Duncan' });
 			var fmtOK = sched.isScheduledTask === true && sched.content === 'Check reading list books.' &&
 				plain.isScheduledTask === false && plain.content === 'Hello Duncan';
-			return { ok: wsFilterOK && fmtOK, wsFilterOK: wsFilterOK, fmtOK: fmtOK, sched: sched };
+			var lblOK = typeof app._formatSessionLabel === 'function' &&
+				app._formatSessionLabel({ id: '8ed0750757ab9294640c53a1eb2ad651', scope: 'dashboard:8ed0' }) === 'New conversation' &&
+				app._formatSessionLabel({ id: '1f3a876f1fd620f8b19049c3a41ed085', scope: 'telegram:808', preview: 'Hello Duncan' }) === 'Hello Duncan' &&
+				app._formatSessionLabel({ id: '1f3a876f1fd620f8b19049c3a41ed085', scope: 'telegram:808' }) === 'Telegram conversation' &&
+				app._formatSessionLabel({ id: '1f3a876f1fd620f8b19049c3a41ed085', nickname: '8ed0750757ab9294640c53a1eb2ad651', scope: 'dashboard:x' }) === 'New conversation';
+			var ctxTarget = document.querySelector('[data-session-context-id]');
+			var ctxOK = false;
+			if (ctxTarget) {
+				ctxTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 120 }));
+				var menu = document.getElementById('session-context-menu');
+				ctxOK = !!(menu && menu.classList.contains('open') && menu.textContent.indexOf('Copy ID to clipboard') > -1 && menu.getAttribute('data-session-id') === ctxTarget.getAttribute('data-session-context-id'));
+				document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+			}
+			return { ok: wsFilterOK && fmtOK && lblOK && ctxOK, wsFilterOK: wsFilterOK, fmtOK: fmtOK, lblOK: lblOK, ctxOK: ctxOK };
 		}`,
 		ReturnByValue: &byValue,
 	})
