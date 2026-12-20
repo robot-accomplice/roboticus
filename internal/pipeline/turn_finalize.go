@@ -109,6 +109,17 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	if isInterruption(err) {
 		p.recordInterruption(pc, sessionID, stage, err, reaped, reapOK)
 	}
+	if p.store != nil {
+		status := db.TurnStatusCompleted
+		if isInterruption(err) {
+			status = db.TurnStatusInterrupted
+		} else if err != nil {
+			status = db.TurnStatusFailed
+		}
+		if lcErr := p.store.CompleteTurnLifecycle(context.WithoutCancel(ctx), pc.turnID, sessionID, status); lcErr != nil {
+			log.Warn().Err(lcErr).Str("turn", pc.turnID).Str("status", status).Msg("failed to complete turn lifecycle")
+		}
+	}
 	p.endTurnTask(pc, err)
 }
 

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"kopos/internal/core"
 )
 
 // Querier is the minimal interface for database read/write operations.
@@ -121,6 +123,11 @@ func insertTurn(ctx context.Context, q Querier, turnID, sessionID string) error 
 // results, and learns the mark from message_untrusted_source.
 func (r *SessionRepository) StoreAssistantReply(ctx context.Context, id, sessionID, content, topicTag, untrustedSource string) error {
 	return r.inTx(ctx, func(q Querier) error {
+		if turnID := core.TurnIDFromCtx(ctx); turnID != "" {
+			if err := verifySessionWriterQ(ctx, q, sessionID, turnID); err != nil {
+				return err
+			}
+		}
 		if _, err := q.ExecContext(ctx,
 			`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
 			 VALUES (?, ?, 'assistant', ?, ?)`,
