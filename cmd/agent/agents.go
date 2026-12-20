@@ -12,8 +12,9 @@ import (
 )
 
 var agentsCmd = &cobra.Command{
-	Use:   "agents",
-	Short: "Manage agents",
+	Use:     "agents",
+	Aliases: []string{"agent"},
+	Short:   "Manage agents",
 }
 
 var agentsListCmd = &cobra.Command{
@@ -65,7 +66,7 @@ var agentsStopCmd = &cobra.Command{
 }
 
 func init() {
-	agentsCmd.AddCommand(agentsListCmd, agentsStartCmd, agentsStopCmd)
+	agentsCmd.AddCommand(agentsListCmd, agentsStartCmd, agentsStopCmd, agentsRenameCmd)
 }
 
 func readLocalAgentRegistry(ctx context.Context) (map[string]any, error) {
