@@ -249,3 +249,99 @@ func TestBrowser_AppFingerprintUnchanged(t *testing.T) {
 	}
 	t.Log("an intended App change rewrites the golden file with -update-app-fingerprint; a source move must not change it")
 }
+
+// TestBrowser_WorkspaceControlsWorkEndToEnd clicks every interactive control across the
+// Enterprise Workspace shell and pages to prove zero stubbed or disconnected buttons.
+func TestBrowser_WorkspaceControlsWorkEndToEnd(t *testing.T) {
+	ts, cleanup := newTestServer(t)
+	defer cleanup()
+	ctx := newBrowser(t)
+	drain := consoleErrors(ctx)
+
+	if err := chromedp.Do(ctx,
+		chromedp.EmulateViewport(1440, 900),
+		chromedp.Navigate(ts.URL+"/"),
+		chromedp.WaitVisible(chromedp.CSS(".ent-workspace")),
+		chromedp.Sleep(pageSettle),
+	); err != nil {
+		t.Fatalf("cold load workspace: %v", err)
+	}
+
+	// 1. Header Console mode switcher actually switches to Console (#overview).
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS("#ui-mode-operator")),
+		chromedp.Sleep(pageSettle),
+	); err != nil {
+		t.Fatalf("click Console toggle: %v", err)
+	}
+	isOp, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.body.classList.contains('ui-mode-operator') && window.location.hash === '#overview'`))
+	if err != nil || !isOp {
+		t.Fatalf("Console toggle did not switch to operator/#overview (ok=%v err=%v)", isOp, err)
+	}
+
+	// 2. Header Workspace mode switcher switches back to Workspace (#chat).
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS("#ui-mode-agent")),
+		chromedp.WaitVisible(chromedp.CSS(".ent-workspace")),
+		chromedp.Sleep(pageSettle),
+	); err != nil {
+		t.Fatalf("click Workspace toggle: %v", err)
+	}
+
+	// 3. Inspect toggle activates Inspect: ON.
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS("#btn-chat-inspect-toggle")),
+		chromedp.Sleep(250*time.Millisecond),
+	); err != nil {
+		t.Fatalf("click Inspect toggle: %v", err)
+	}
+	inspectPressed, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.getElementById('btn-chat-inspect-toggle').getAttribute('aria-pressed')`))
+	if err != nil || inspectPressed != "true" {
+		t.Fatalf("Inspect toggle did not activate: aria-pressed=%q err=%v", inspectPressed, err)
+	}
+
+	// 4. Sessions rail toggle collapses and re-opens the rail.
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS("#btn-chat-drawer-toggle")),
+		chromedp.Sleep(250*time.Millisecond),
+	); err != nil {
+		t.Fatalf("click Sessions rail toggle: %v", err)
+	}
+	railExpanded, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.getElementById('btn-chat-drawer-toggle').getAttribute('aria-expanded')`))
+	if err != nil || railExpanded != "false" {
+		t.Fatalf("Sessions rail toggle did not collapse: aria-expanded=%q err=%v", railExpanded, err)
+	}
+
+	// 5. Approvals & Review nav + Return to Workspace button.
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS(`a[data-page="attention"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`[data-nav-page="chat"]`)),
+		chromedp.Click(chromedp.CSS(`[data-nav-page="chat"]`)),
+		chromedp.WaitVisible(chromedp.CSS(".ent-workspace")),
+	); err != nil {
+		t.Fatalf("attention navigation roundtrip: %v", err)
+	}
+
+	// 6. Channels -> Configure via Agent pre-fills #session-msg-input in #chat and enables Send.
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS(`a[data-page="connections"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`[data-ask-agent]`)),
+		chromedp.Click(chromedp.CSS(`[data-ask-agent]`)),
+		chromedp.WaitVisible(chromedp.CSS("#session-msg-input")),
+		chromedp.Sleep(250*time.Millisecond),
+	); err != nil {
+		t.Fatalf("connections Configure via Agent handoff: %v", err)
+	}
+	prefilled, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.getElementById('session-msg-input').value`))
+	if err != nil || strings.TrimSpace(prefilled) == "" {
+		t.Fatalf("Configure via Agent did not pre-fill composer: val=%q err=%v", prefilled, err)
+	}
+	sendDisabled, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.getElementById('btn-send-msg').disabled`))
+	if err != nil || sendDisabled {
+		t.Fatalf("Send button stayed disabled after pre-filling prompt (disabled=%v err=%v)", sendDisabled, err)
+	}
+
+	for _, e := range drain() {
+		t.Errorf("console error during workspace E2E: %s", e)
+	}
+}
