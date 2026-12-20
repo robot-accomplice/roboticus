@@ -360,9 +360,9 @@ func TestBrowser_WorkspaceControlsWorkEndToEnd(t *testing.T) {
 			});
 			if (!app) return { ok: false, reason: 'App not found' };
 			var wsFilterOK =
-				!app._isWorkspaceSession({ id: 'abc', agent_id: 'default', scope_key: ':abc', status: 'active' }, 'duncan') &&
-				app._isWorkspaceSession({ id: 'def', agent_id: 'duncan', scope_key: 'dashboard:def', status: 'active' }, 'duncan') &&
-				app._isWorkspaceSession({ id: 'ghi', agent_id: '', scope_key: 'telegram:123', status: 'active' }, 'duncan');
+				!app._isWorkspaceSession({ id: 'abc', agent_id: 'default', scope: ':abc', status: 'active' }, 'duncan') &&
+				app._isWorkspaceSession({ id: 'def', agent_id: 'duncan', scope: 'dashboard:def', status: 'active' }, 'duncan') &&
+				app._isWorkspaceSession({ id: 'ghi', agent_id: '', scope: 'telegram:123', status: 'active' }, 'duncan');
 			var sched = app._formatSessionMessageForDisplay({
 				role: 'user',
 				content: '{"task":"Check reading list books."}\n\nIf nothing needs the principal\'s attention, reply with exactly QUIET_RUN and nothing else.'

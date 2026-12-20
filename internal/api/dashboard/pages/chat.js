@@ -47,7 +47,7 @@
     _isWorkspaceSession: function(s, rootAgentId) {
       if (!s || s.status === 'archived' || s.non_interactive) return false;
       var sidAgent = String(s.agent_id || '').toLowerCase().trim();
-      var scope = String(s.scope_key || '').toLowerCase().trim();
+      var scope = String(s.scope || s.scope_key || '').toLowerCase().trim();
       if (sidAgent === 'agency' || sidAgent.indexOf(':') > -1) return false;
       // Sessions with a leading ":" scope_key (":<id>") are machine/scheduler sessions
       // (see db.machineScopePattern) and belong in Console -> Sessions, not Workspace chat.
@@ -160,14 +160,14 @@
         var convList = (data.sessions || []).filter(function(s) {
           if (!self._isWorkspaceSession(s, rootAgentId)) return false;
           if (!query) return true;
-          return ((s.nickname || '') + ' ' + (s.id || '') + ' ' + (s.scope_key || '')).toLowerCase().indexOf(query) > -1;
+          return ((s.nickname || '') + ' ' + (s.id || '') + ' ' + (s.scope || s.scope_key || '')).toLowerCase().indexOf(query) > -1;
         });
 
         var convRows = convList.slice(0, 40).map(function(s) {
           var isCur = active && active.id === s.id;
           var title = s.nickname || '';
           if (!title || title === 'Untitled') {
-            var sk = String(s.scope_key || '');
+            var sk = String(s.scope || s.scope_key || '');
             if (sk.indexOf('telegram:') === 0) title = 'Telegram';
             else if (sk.indexOf('email:') === 0) title = 'Email';
             else title = truncate(s.id, 14);
