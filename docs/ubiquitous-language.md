@@ -38,6 +38,8 @@ create compatibility churn. New prose should still use the terms below.
 | --- | --- | --- |
 | **Operator** | The human directing Kopos. | Do not call the operator a user in architecture docs when authority matters. |
 | **Orchestrator** | Operator-facing agent persona that interprets tasks, delegates bounded work, and packages results. | Do not use for execution-only workers. |
+| **App** | An installable Kopos package (`manifest.toml`, `kind = "app"` by default). Non-persona apps run only under the active persona's approval policy, budgets, channels, and memory scope, and never run on their own. | Do not give a non-persona app independent cron jobs, channels, or budgets. |
+| **Persona** | An exclusive kind of app (`kind = "persona"`) that defines the agent's sole operating role and work. At most one persona is active per agent; activating a second persona fails until the first is deactivated. | Do not run two personas concurrently in one agent or treat persona as a rename of app. |
 | **Subagent** | Non-operator-facing execution worker with bounded task scope and minimal/no personality. | Do not let subagents report directly to operators. |
 | **Taskable Agent** | Any agent that can receive work: orchestrator or subagent. | Do not use when only subagents are meant. |
 | **Agent Registry** | Single source of truth for agent roster/inventory across Workspace, Agents: Roster, Agents: List, routing, and delegation. | Do not let each UI/API surface invent its own roster. |
