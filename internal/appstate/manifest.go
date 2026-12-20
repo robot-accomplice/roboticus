@@ -26,16 +26,43 @@ type Manifest struct {
 	Settings     []configstate.AppSettingDecl `toml:"settings"`
 }
 
+// AppKind classifies an installable app package (KOP-299).
+// A persona defines an agent's exclusive operating role; an app runs under
+// the active persona's rules, budgets, channels, and memory scope.
+type AppKind string
+
+const (
+	AppKindApp     AppKind = "app"
+	AppKindPersona AppKind = "persona"
+)
+
 // Package holds the app identity/metadata.
 type Package struct {
-	Name        string `toml:"name"`
-	Version     string `toml:"version"`
-	Description string `toml:"description"`
-	Author      string `toml:"author"`
-	License     string `toml:"license"`
-	MinVersion  string `toml:"min_kopos_version"`
-	Homepage    string `toml:"homepage"`
-	Repository  string `toml:"repository"`
+	Name        string  `toml:"name"`
+	Kind        AppKind `toml:"kind"`
+	Version     string  `toml:"version"`
+	Description string  `toml:"description"`
+	Author      string  `toml:"author"`
+	License     string  `toml:"license"`
+	MinVersion  string  `toml:"min_kopos_version"`
+	Homepage    string  `toml:"homepage"`
+	Repository  string  `toml:"repository"`
+}
+
+// EffectiveKind returns the package kind, defaulting to AppKindApp when omitted.
+func (p Package) EffectiveKind() AppKind {
+	if strings.TrimSpace(string(p.Kind)) == "" {
+		return AppKindApp
+	}
+	return p.Kind
+}
+
+// EffectiveKind returns the manifest's normalized app kind.
+func (m *Manifest) EffectiveKind() AppKind {
+	if m == nil {
+		return AppKindApp
+	}
+	return m.Package.EffectiveKind()
 }
 
 // Profile holds the agent identity the app installs.
@@ -95,6 +122,12 @@ func ReadManifest(path string) (*Manifest, error) {
 	if err := validatePackageName(m.Package.Name); err != nil {
 		return nil, err
 	}
+	if err := validateAppKind(m.Package.Kind); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	if m.Package.Kind == "" {
+		m.Package.Kind = AppKindApp
+	}
 	if err := configstate.ValidateAppSettingDecls(m.Settings); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
@@ -116,6 +149,15 @@ func validatePackageName(name string) error {
 		return fmt.Errorf("package.name must be a single path segment without separators or a leading dot: %q", name)
 	}
 	return nil
+}
+
+func validateAppKind(kind AppKind) error {
+	switch kind {
+	case "", AppKindApp, AppKindPersona:
+		return nil
+	default:
+		return fmt.Errorf("invalid package.kind %q (expected %q or %q)", kind, AppKindApp, AppKindPersona)
+	}
 }
 
 // subagentFile is the parsed shape of a subagents/*.toml in an app package.
