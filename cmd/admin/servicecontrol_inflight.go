@@ -29,7 +29,7 @@ func newServiceInFlightCmd() *cobra.Command {
 			if port <= 0 {
 				port = 18789
 			}
-			endpoint := fmt.Sprintf("http://%s:%d/api/runtime/inflight", host, port)
+			endpoint := fmt.Sprintf("http://%s:%d/inflight", host, port)
 			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, endpoint, nil)
 			if err != nil {
 				return err

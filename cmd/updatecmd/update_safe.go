@@ -218,7 +218,7 @@ func backupCurrentBinary(execPath string) (string, error) {
 	return prevPath, nil
 }
 
-// drainRunningTurns polls GET /api/runtime/inflight until no turns remain or timeout elapses.
+// drainRunningTurns polls GET /inflight until no turns remain or timeout elapses.
 // Returns daemonRunning=false when no daemon is reachable at baseURL.
 func drainRunningTurns(ctx context.Context, baseURL, apiKey string, forceDrain bool, timeout, poll time.Duration) (bool, error) {
 	if strings.TrimSpace(baseURL) == "" {
@@ -253,7 +253,7 @@ func drainRunningTurns(ctx context.Context, baseURL, apiKey string, forceDrain b
 }
 
 func fetchInFlightTurns(ctx context.Context, baseURL, apiKey string) ([]inflightTurnSummary, bool, error) {
-	endpoint := strings.TrimRight(baseURL, "/") + "/api/runtime/inflight"
+	endpoint := strings.TrimRight(baseURL, "/") + "/inflight"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, false, err
@@ -266,6 +266,11 @@ func fetchInFlightTurns(ctx context.Context, baseURL, apiKey string) ([]inflight
 		return nil, false, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		// Older daemons predating the /inflight operational probe return 404;
+		// treat as probe-unavailable so upgrades from older releases proceed.
+		return nil, false, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return nil, true, fmt.Errorf("HTTP %d from %s: %s", resp.StatusCode, endpoint, strings.TrimSpace(string(body)))
