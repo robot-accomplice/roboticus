@@ -42,18 +42,29 @@
       }
     },
 
+    _isWorkspaceSession: function(s, rootAgentId) {
+      if (!s || s.status === 'archived' || s.non_interactive) return false;
+      var sidAgent = String(s.agent_id || '').toLowerCase().trim();
+      var scope = String(s.scope_key || '').toLowerCase().trim();
+      if (sidAgent === 'agency' || sidAgent.indexOf(':') > -1) return false;
+      if (scope.indexOf('agency:') === 0 || scope.indexOf('subagent:') === 0 || scope.indexOf('cron:') === 0 || scope.indexOf('heartbeat:') === 0) return false;
+      if (!sidAgent || sidAgent === 'default' || sidAgent === 'kopos-default') return true;
+      return !rootAgentId || sidAgent === rootAgentId;
+    },
+
     _ensureChatSession: function() {
       var self = this;
       if (self._activeSession && self._activeSession.id) {
         return Promise.resolve(self._activeSession);
       }
+      if (!self._sessionsSnapshot) {
+        return Promise.resolve(null);
+      }
       var data = self._sessionsSnapshot || { sessions: [] };
       var agentStatus = self._agentStatus || {};
       var rootAgentId = (agentStatus.agent_id || agentStatus.id || '').toLowerCase();
       var interactive = (data.sessions || []).filter(function(s) {
-        if (!s || s.status === 'archived' || s.non_interactive) return false;
-        var sidAgent = (s.agent_id || '').toLowerCase();
-        return !rootAgentId || sidAgent === rootAgentId;
+        return self._isWorkspaceSession(s, rootAgentId);
       });
       if (interactive.length > 0) {
         self._activeSession = interactive[0];
@@ -143,17 +154,20 @@
         var data = self._sessionsSnapshot || { sessions: [] };
         var query = (self._chatSearchQuery || '').toLowerCase().trim();
         var convList = (data.sessions || []).filter(function(s) {
-          if (!s || s.status === 'archived' || s.non_interactive) return false;
-          var sidAgent = (s.agent_id || '').toLowerCase();
-          if (rootAgentId && sidAgent !== rootAgentId) return false;
+          if (!self._isWorkspaceSession(s, rootAgentId)) return false;
           if (!query) return true;
-          return ((s.nickname || '') + ' ' + (s.id || '')).toLowerCase().indexOf(query) > -1;
+          return ((s.nickname || '') + ' ' + (s.id || '') + ' ' + (s.scope_key || '')).toLowerCase().indexOf(query) > -1;
         });
 
         var convRows = convList.slice(0, 40).map(function(s) {
           var isCur = active && active.id === s.id;
-          var title = s.nickname || truncate(s.id, 14);
-          if (title === 'Untitled') title = 'Session';
+          var title = s.nickname || '';
+          if (!title || title === 'Untitled') {
+            var sk = String(s.scope_key || '');
+            if (sk.indexOf('telegram:') === 0) title = 'Telegram';
+            else if (sk.indexOf('email:') === 0) title = 'Email';
+            else title = truncate(s.id, 14);
+          }
           var shortId = truncate(s.id || '', 8);
           return '<button type="button" class="ent-conv-item' + (isCur ? ' active' : '') + '" data-chat-open-session="' + esc(s.id) + '">'
             + '<div class="ent-conv-title">' + esc(title) + '</div>'
