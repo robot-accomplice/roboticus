@@ -209,7 +209,7 @@ func printDryRunPlan(out io.Writer, opts updateAllOptions, rel LatestRelease, up
 	_, _ = fmt.Fprintf(out, "Dry run: no files, database, or service state will be modified.\n")
 	_, _ = fmt.Fprintf(out, "  1. Resolve target release: %s -> %s (up_to_date=%v, binary_schema=v%d)\n", opts.CurrentVersion, target, upToDate, db.MaxEmbeddedSchemaVersion())
 	_, _ = fmt.Fprintf(out, "  2. Take verified database snapshot of %s\n", dbPath)
-	_, _ = fmt.Fprintf(out, "  3. Drain in-flight turns via %s/api/runtime/inflight (timeout %s)\n", baseURL, updateDrainWait)
+	_, _ = fmt.Fprintf(out, "  3. Drain in-flight turns via %s/inflight (timeout %s)\n", baseURL, updateDrainWait)
 	_, _ = fmt.Fprintf(out, "  4. Backup current binary %s to %s.prev and write %s\n", execPath, execPath, rollbackRecordPath())
 	_, _ = fmt.Fprintf(out, "  5. Download, verify SHA256SUMS.txt, and atomically replace %s\n", execPath)
 	_, _ = fmt.Fprintf(out, "  6. Restart running daemon and verify /health + Store.Ready + version %s (timeout %s); auto-rollback on failure\n", target, updateHealthWait)

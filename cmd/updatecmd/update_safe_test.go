@@ -68,7 +68,7 @@ func TestSafeUpdate_DrainTimeoutAbortsBeforeSwap(t *testing.T) {
 	_, execPath, configPath := setupSafeUpdateTestEnv(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/runtime/inflight" {
+		if r.URL.Path == "/inflight" {
 			_ = json.NewEncoder(w).Encode(inflightResponse{
 				Count: 1,
 				Turns: []inflightTurnSummary{{TurnID: "turn-abc", SessionID: "sess-1", State: "thinking", ElapsedMs: 4200}},
@@ -128,7 +128,7 @@ func TestSafeUpdate_FailedHealthGateRestoresPrevBinaryAndSnapshot(t *testing.T) 
 	var restartCount atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/runtime/inflight":
+		case "/inflight":
 			_ = json.NewEncoder(w).Encode(inflightResponse{Count: 0})
 		case "/health":
 			if restartCount.Load() == 1 {
@@ -217,5 +217,23 @@ func TestSafeUpdate_DryRunChangesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(rollbackRecordPath()); !os.IsNotExist(err) {
 		t.Fatalf("dry-run must not create rollback record")
+	}
+}
+
+func TestFetchInFlightTurns_NotFoundTreatedAsUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	turns, reachable, err := fetchInFlightTurns(context.Background(), srv.URL, "")
+	if err != nil {
+		t.Fatalf("expected nil error on 404 from older daemon, got: %v", err)
+	}
+	if reachable {
+		t.Fatalf("expected reachable=false on 404 from older daemon")
+	}
+	if len(turns) != 0 {
+		t.Fatalf("expected 0 turns, got %d", len(turns))
 	}
 }
