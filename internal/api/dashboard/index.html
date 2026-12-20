@@ -136,6 +136,15 @@
   var pages = ['chat','attention','work','connections','overview','sessions','context','memory','skills','agents','scheduler','tasks','integrations','metrics','efficiency','recommendations','wallet','models','settings','workspace'];
   var titles = { chat: 'Agent Workspace', attention: 'Approvals & Review', work: 'Schedules & Tasks', connections: 'Channels & Capabilities', overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', models: 'Models', settings: 'Settings', workspace: 'Workspace' };
 
+  function composerIconSvg(kind) {
+    if (kind === 'attach') return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 4.5l-5.3 5.3a1.5 1.5 0 102.1 2.1l5.7-5.7a3 3 0 00-4.2-4.2L4 7.7a4.5 4.5 0 006.4 6.4l4.6-4.6"/></svg>';
+    if (kind === 'camera') return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.2A1.2 1.2 0 013.2 4h1.7l1-1.5h4.2l1 1.5h1.7A1.2 1.2 0 0114 5.2v6.6a1.2 1.2 0 01-1.2 1.2H3.2A1.2 1.2 0 012 11.8V5.2z"/><circle cx="8" cy="8.4" r="2.3"/></svg>';
+    if (kind === 'mic') return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.75" width="5" height="7.75" rx="2.5"/><path d="M3.25 7.5a4.75 4.75 0 009.5 0M8 12.25V14.5M5.75 14.5h4.5"/></svg>';
+    if (kind === 'stop') return '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.2"/></svg>';
+    if (kind === 'send') return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.2 2.2L7.3 9.1M14.2 2.2L9.8 14.2 7.3 9.1 2.2 6.6 14.2 2.2z"/></svg>';
+    return '';
+  }
+
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
   // Plain-language error summaries. Raw runtime errors ("dial tcp [::1]:11434: connect:
   // connection refused") mean little to most users, so each display site shows a summary
@@ -5057,7 +5066,7 @@
     }
     if (e.target.closest('#btn-session-camera')) {
       var camBtn = document.getElementById('btn-session-camera');
-      if (camBtn) { camBtn.disabled = true; camBtn.textContent = 'Capturing...'; }
+      if (camBtn) { camBtn.disabled = true; camBtn.title = 'Capturing\u2026'; setHtml(camBtn, '<span class="mini-spin"></span>'); }
       captureSessionCameraFrame().then(function(media) {
         App._pendingSessionMedia.push(media);
         refreshSessionMediaChips();
@@ -5065,7 +5074,7 @@
       }).catch(function(err) {
         toast((err && err.message) || 'Camera capture failed', 'error');
       }).finally(function() {
-        if (camBtn) { camBtn.disabled = false; camBtn.textContent = 'Camera'; }
+        if (camBtn) { camBtn.disabled = false; camBtn.title = 'Camera'; setHtml(camBtn, composerIconSvg('camera')); }
       });
       return;
     }
@@ -5073,7 +5082,7 @@
       var micBtn = document.getElementById('btn-session-mic');
       if (App._sessionRecorder && App._sessionRecorder.state === 'recording') {
         App._sessionRecorder.stop();
-        if (micBtn) micBtn.textContent = 'Mic';
+        if (micBtn) { micBtn.classList.remove('recording'); micBtn.title = 'Mic'; micBtn.setAttribute('aria-label', 'Mic'); setHtml(micBtn, composerIconSvg('mic')); }
         return;
       }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -5096,7 +5105,7 @@
           App._sessionRecorder = null;
         };
         recorder.start();
-        if (micBtn) micBtn.textContent = 'Stop';
+        if (micBtn) { micBtn.classList.add('recording'); micBtn.title = 'Stop recording'; micBtn.setAttribute('aria-label', 'Stop recording'); setHtml(micBtn, composerIconSvg('stop')); }
         toast('Recording microphone; click Stop when done');
       }).catch(function(err) {
         toast((err && err.message) || 'Microphone access failed', 'error');
@@ -5127,7 +5136,7 @@
       input.value = '';
       input.disabled = true;
       var sendBtn = document.getElementById('btn-send-msg');
-      if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Thinking\u2026'; }
+      if (sendBtn) { sendBtn.disabled = true; sendBtn.title = 'Thinking\u2026'; setHtml(sendBtn, '<span class="mini-spin"></span>'); }
       var thread = document.querySelector('.message-thread');
       if (thread) {
         var emptyPrompt = thread.querySelector('[data-session-empty-prompt="1"]');
@@ -5148,7 +5157,7 @@
         var tb = document.getElementById('thinking-bubble');
         if (tb) tb.remove();
         if (input) { input.disabled = false; input.focus(); }
-        if (sendBtn) { sendBtn.textContent = 'Send'; }
+        if (sendBtn) { sendBtn.title = 'Send'; setHtml(sendBtn, composerIconSvg('send')); }
         syncSendEnabled();
       }
       (async function sendDashboardMessage() {
@@ -5175,7 +5184,7 @@
           thread.appendChild(asstBubble);
         }
         try {
-          if (sendBtn) sendBtn.textContent = 'Thinking\u2026';
+          if (sendBtn) { sendBtn.title = 'Thinking\u2026'; setHtml(sendBtn, '<span class="mini-spin"></span>'); }
           // Keep the animated thinking indicator (bouncing brain + three dots) visible during
           // the wait; the assistant answer bubble is created only when the response arrives,
           // so the animation isn't instantly replaced by a static badge.
