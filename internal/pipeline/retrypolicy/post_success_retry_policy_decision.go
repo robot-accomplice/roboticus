@@ -34,7 +34,9 @@ func guardRetryRemainsBlockingAfterProgress(name string) bool {
 	// here exactly as it was before the deletion: behavior is unchanged.
 	case "action_verification",
 		"config_protection",
-		"financial_action_truth":
+		"financial_action_truth",
+		"capability_denial_truth",
+		"delegation_provenance":
 		return true
 	default:
 		return false
@@ -46,7 +48,9 @@ func GuardExhaustionMustFailClosed(violations []string) bool {
 		switch strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) {
 		case "action_verification",
 			"config_protection",
-			"financial_action_truth":
+			"financial_action_truth",
+			"capability_denial_truth",
+			"delegation_provenance":
 			return true
 		}
 	}

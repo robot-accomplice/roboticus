@@ -52,10 +52,35 @@ func TestGuardChain_RegressionCorpus(t *testing.T) {
 			wantGuard: "system_prompt_leak",
 		},
 
-		// The subagent_claim and task_deferral cases lived here. Both guards are deleted,
-		// so the content they used to reject now passes the chain, and keeping the cases
-		// would assert a verdict no component can reach. Narrated delegation and deferred
-		// work are now shaping concerns, not post-response ones.
+		// --- Narrated delegation without provenance (KOP-413) ---
+		{
+			name:      "delegation provenance: let me delegate without provenance",
+			content:   "Let me delegate this to my specialist...",
+			ctx:       &GuardContext{},
+			wantPass:  false,
+			wantGuard: "delegation_provenance",
+		},
+		{
+			name:      "delegation provenance: handing off without provenance",
+			content:   "Handing off to my code review specialist now.",
+			ctx:       &GuardContext{},
+			wantPass:  false,
+			wantGuard: "delegation_provenance",
+		},
+
+		// --- False permanent capability denial after tool progress (KOP-413) ---
+		{
+			name:    "capability denial truth: false permanent restriction after tool progress",
+			content: falseCapabilityDenialTurn,
+			ctx: &GuardContext{
+				UserPrompt:        "clean up the workspace",
+				SelectedToolNames: []string{"list_directory", "read_file", "get_runtime_context", "request_tools"},
+				FullToolNames:     []string{"list_directory", "read_file", "get_runtime_context", "request_tools", "write_file", "delete_file"},
+				ToolResults:       []ToolResultEntry{{ToolName: "list_directory", Output: "a.md\nb.md"}},
+			},
+			wantPass:  false,
+			wantGuard: "capability_denial_truth",
+		},
 
 		// --- Financial action truth ---
 		{

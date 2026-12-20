@@ -18,8 +18,8 @@ func TestSource_For(t *testing.T) {
 
 	for _, preset := range []GuardSetPreset{GuardSetFull, GuardSetStream} {
 		got := NewSource(nil).For(preset)
-		if got == nil || got.Len() != 4 {
-			t.Fatalf("registry chain for %v = %v, want the 4 hard-safety guards", preset, got)
+		if got == nil || got.Len() != 6 {
+			t.Fatalf("registry chain for %v = %v, want the 6 hard-safety/truthfulness guards", preset, got)
 		}
 	}
 
