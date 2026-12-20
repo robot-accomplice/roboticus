@@ -145,6 +145,34 @@
     return '';
   }
 
+  // Normalize internal scheduled-task prompts (JSON {"task":"..."} and/or trailing QUIET_RUN
+  // directive) into human-readable prose so neither Workspace nor Console exposes raw protocol
+  // framing labeled as a user message.
+  function formatSessionMessageForDisplay(m) {
+    var raw = String((m && m.content) || '');
+    if (!m || m.role !== 'user') {
+      return { content: raw, isScheduledTask: false };
+    }
+    var isScheduled = false;
+    var text = raw;
+    var quietRe = /\n+If nothing needs the principal's attention, reply with exactly QUIET_RUN and nothing else\.?\s*$/;
+    if (quietRe.test(text)) {
+      text = text.replace(quietRe, '').trim();
+      isScheduled = true;
+    }
+    var trimmed = text.trim();
+    if (trimmed.charAt(0) === '{' && trimmed.charAt(trimmed.length - 1) === '}') {
+      try {
+        var parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.task === 'string' && parsed.task.trim()) {
+          text = parsed.task.trim();
+          isScheduled = true;
+        }
+      } catch (_) {}
+    }
+    return { content: text, isScheduledTask: isScheduled };
+  }
+
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
   // Plain-language error summaries. Raw runtime errors ("dial tcp [::1]:11434: connect:
   // connection refused") mean little to most users, so each display site shows a summary

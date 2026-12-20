@@ -341,6 +341,52 @@ func TestBrowser_WorkspaceControlsWorkEndToEnd(t *testing.T) {
 		t.Fatalf("Send button stayed disabled after pre-filling prompt (disabled=%v err=%v)", sendDisabled, err)
 	}
 
+	// 7. Machine-scope cron sessions (":<id>") are excluded from Workspace, and scheduled-task
+	// JSON/QUIET_RUN prompts are normalized to clean prose.
+	proto, err := chromedp.Call(ctx, runtime.Evaluate, runtime.EvaluateParams{Expression: "Object.prototype"})
+	if err != nil {
+		t.Fatalf("evaluate Object.prototype: %v", err)
+	}
+	objs, err := chromedp.Call(ctx, runtime.QueryObjects, runtime.QueryObjectsParams{PrototypeObjectID: proto.Result.ObjectID})
+	if err != nil {
+		t.Fatalf("query App objects: %v", err)
+	}
+	byValue := true
+	checkRes, err := chromedp.Call(ctx, runtime.CallFunctionOn, runtime.CallFunctionOnParams{
+		ObjectID: objs.Objects.ObjectID,
+		FunctionDeclaration: `function() {
+			var app = this.find(function(o) {
+				try { return typeof o._isWorkspaceSession === 'function' && typeof o._formatSessionMessageForDisplay === 'function'; } catch (e) { return false; }
+			});
+			if (!app) return { ok: false, reason: 'App not found' };
+			var wsFilterOK =
+				!app._isWorkspaceSession({ id: 'abc', agent_id: 'default', scope_key: ':abc', status: 'active' }, 'duncan') &&
+				app._isWorkspaceSession({ id: 'def', agent_id: 'duncan', scope_key: 'dashboard:def', status: 'active' }, 'duncan') &&
+				app._isWorkspaceSession({ id: 'ghi', agent_id: '', scope_key: 'telegram:123', status: 'active' }, 'duncan');
+			var sched = app._formatSessionMessageForDisplay({
+				role: 'user',
+				content: '{"task":"Check reading list books."}\n\nIf nothing needs the principal\'s attention, reply with exactly QUIET_RUN and nothing else.'
+			});
+			var plain = app._formatSessionMessageForDisplay({ role: 'user', content: 'Hello Duncan' });
+			var fmtOK = sched.isScheduledTask === true && sched.content === 'Check reading list books.' &&
+				plain.isScheduledTask === false && plain.content === 'Hello Duncan';
+			return { ok: wsFilterOK && fmtOK, wsFilterOK: wsFilterOK, fmtOK: fmtOK, sched: sched };
+		}`,
+		ReturnByValue: &byValue,
+	})
+	if err != nil {
+		t.Fatalf("call workspace/message check: %v", err)
+	}
+	var checkOut struct {
+		OK         bool   `json:"ok"`
+		Reason     string `json:"reason"`
+		WSFilterOK bool   `json:"wsFilterOK"`
+		FmtOK      bool   `json:"fmtOK"`
+	}
+	if err := json.Unmarshal(checkRes.Result.Value, &checkOut); err != nil || !checkOut.OK {
+		t.Fatalf("machine-session filter or scheduled prompt formatter failed: %+v err=%v", checkOut, err)
+	}
+
 	for _, e := range drain() {
 		t.Errorf("console error during workspace E2E: %s", e)
 	}

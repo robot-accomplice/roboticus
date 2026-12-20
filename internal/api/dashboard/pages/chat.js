@@ -42,12 +42,16 @@
       }
     },
 
+    _formatSessionMessageForDisplay: formatSessionMessageForDisplay,
+
     _isWorkspaceSession: function(s, rootAgentId) {
       if (!s || s.status === 'archived' || s.non_interactive) return false;
       var sidAgent = String(s.agent_id || '').toLowerCase().trim();
       var scope = String(s.scope_key || '').toLowerCase().trim();
       if (sidAgent === 'agency' || sidAgent.indexOf(':') > -1) return false;
-      if (scope.indexOf('agency:') === 0 || scope.indexOf('subagent:') === 0 || scope.indexOf('cron:') === 0 || scope.indexOf('heartbeat:') === 0) return false;
+      // Sessions with a leading ":" scope_key (":<id>") are machine/scheduler sessions
+      // (see db.machineScopePattern) and belong in Console -> Sessions, not Workspace chat.
+      if (scope.indexOf(':') === 0 || scope.indexOf('agency:') === 0 || scope.indexOf('subagent:') === 0 || scope.indexOf('cron:') === 0 || scope.indexOf('heartbeat:') === 0) return false;
       if (!sidAgent || sidAgent === 'default' || sidAgent === 'kopos-default') return true;
       return !rootAgentId || sidAgent === rootAgentId;
     },
@@ -190,7 +194,8 @@
 
           var msgsHtml = self._sessionMessages.map(function(m, idx) {
             var side = m.role === 'user' ? 'user' : 'assistant';
-            var roleLabel = side === 'assistant' ? agentName.toUpperCase() : 'YOU';
+            var formatted = formatSessionMessageForDisplay(m);
+            var roleLabel = side === 'assistant' ? agentName.toUpperCase() : (formatted.isScheduledTask ? 'SCHEDULED TASK' : 'YOU');
             var timeStr = '';
             if (m.created_at) {
               var d = new Date(m.created_at);
@@ -219,7 +224,7 @@
               + '  <span class="ent-msg-sender ' + side + '">' + esc(roleLabel) + '</span>'
               + '  <span class="ent-mono ent-muted">' + esc(timeStr) + '</span>'
               + '</div>'
-              + '<div class="ent-msg-body">' + renderSafeMarkdown(m.content || '') + '</div>'
+              + '<div class="ent-msg-body">' + renderSafeMarkdown(formatted.content) + '</div>'
               + inspectBar
               + '<div class="ctx-detail" id="ctx-detail-' + idx + '" style="display:none"></div>'
               + '</div>';
