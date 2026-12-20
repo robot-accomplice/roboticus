@@ -281,12 +281,17 @@ func gpuDescription(b hardware.GPUBackend) string {
 	}
 }
 
-// setupPersonalityCmd is the 5-question quick personality setup.
+var setupPersonalityCheck bool
+
+// setupPersonalityCmd is the 5-question quick personality setup, or `--check` validation (KOP-390).
 // Matches Rust's run_quick_personality_setup().
 var setupPersonalityCmd = &cobra.Command{
 	Use:   "personality",
-	Short: "Quick 5-question personality setup (generates OS.toml + FIRMWARE.toml)",
+	Short: "Quick 5-question personality setup (generates OS.toml + FIRMWARE.toml) or validate with --check",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if setupPersonalityCheck {
+			return runCheckPersonalityFiles(cmd)
+		}
 		scanner := bufio.NewScanner(os.Stdin)
 
 		cfgVal := core.DefaultConfig()
@@ -381,9 +386,40 @@ var setupPersonalityCmd = &cobra.Command{
 	},
 }
 
+func runCheckPersonalityFiles(cmd *cobra.Command) error {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		cfg = core.DefaultConfig()
+	}
+	workspaceDir := cfg.Agent.Workspace
+	if workspaceDir == "" {
+		workspaceDir = filepath.Join(core.ConfigDir(), "workspace")
+	}
+	findings, err := core.CheckPersonalityFiles(
+		workspaceDir,
+		cfg.Personality.OSPath,
+		cfg.Personality.FirmwarePath,
+		cfg.Personality.OperatorPath,
+		"DIRECTIVES.toml",
+	)
+	if err != nil {
+		return err
+	}
+	if len(findings) == 0 {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Personality files in %s: OK (no unknown or misplaced keys)\n", workspaceDir)
+		return nil
+	}
+	for _, f := range findings {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "unknown or misplaced key: %s\n", f.String())
+	}
+	return fmt.Errorf("found %d unknown or misplaced TOML key(s) in personality files", len(findings))
+}
+
 func init() {
 	setupCmd.Flags().BoolVar(&setupForce, "force", false,
 		"replace an existing config without prompting (a backup is saved first)")
+	setupPersonalityCmd.Flags().BoolVar(&setupPersonalityCheck, "check", false,
+		"validate OS.toml, FIRMWARE.toml, OPERATOR.toml, and DIRECTIVES.toml for unknown or misplaced keys")
 	setupCmd.AddCommand(setupPersonalityCmd)
 }
 

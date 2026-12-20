@@ -1,17 +1,85 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/rs/zerolog/log"
 )
+
+// PersonalityKeyFinding describes an unknown or misplaced TOML key in a personality file (KOP-390).
+type PersonalityKeyFinding struct {
+	File  string
+	Table string // dotted table path, or "<top-level>" when unnested
+	Key   string
+}
+
+// String renders the finding as "file: [table] key" (or "file: key" at top level).
+func (f PersonalityKeyFinding) String() string {
+	if f.Table == "" || f.Table == "<top-level>" {
+		return fmt.Sprintf("%s: %s (top-level)", f.File, f.Key)
+	}
+	return fmt.Sprintf("%s: [%s] %s", f.File, f.Table, f.Key)
+}
+
+// unknownTOMLKeys decodes data strictly against a zero T and returns every unknown or misplaced
+// key with its table path. Reuses go-toml's strict decoder so the allowed set is derived from
+// the struct tags themselves and cannot drift from the loader.
+func unknownTOMLKeys[T any](path string, data []byte) ([]PersonalityKeyFinding, error) {
+	var probe T
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+
+	err := dec.Decode(&probe)
+	if err == nil {
+		return nil, nil
+	}
+	var strict *toml.StrictMissingError
+	if !asStrictMissing(err, &strict) {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+
+	seen := make(map[string]struct{}, len(strict.Errors))
+	findings := make([]PersonalityKeyFinding, 0, len(strict.Errors))
+	for i := range strict.Errors {
+		parts := strict.Errors[i].Key()
+		if len(parts) == 0 {
+			continue
+		}
+		dotted := strings.Join(parts, ".")
+		if _, dup := seen[dotted]; dup {
+			continue
+		}
+		seen[dotted] = struct{}{}
+		key := parts[len(parts)-1]
+		table := "<top-level>"
+		if len(parts) > 1 {
+			table = strings.Join(parts[:len(parts)-1], ".")
+		}
+		findings = append(findings, PersonalityKeyFinding{
+			File:  path,
+			Table: table,
+			Key:   key,
+		})
+	}
+	sort.Slice(findings, func(i, j int) bool {
+		if findings[i].Table != findings[j].Table {
+			return findings[i].Table < findings[j].Table
+		}
+		return findings[i].Key < findings[j].Key
+	})
+	return findings, nil
+}
 
 // loadTOMLConfig reads and parses a TOML personality file. A missing file
 // yields the supplied fallback with no error; any other read or parse failure
 // returns the zero value of T and an error labeled with kind (e.g. "OS").
+// Unknown or misplaced keys are logged at WARN with file, table, and key (KOP-390).
 func loadTOMLConfig[T any](workspaceDir, filename, kind string, fallback T) (T, error) {
 	var zero T
 	path := filepath.Join(workspaceDir, filename)
@@ -26,6 +94,16 @@ func loadTOMLConfig[T any](workspaceDir, filename, kind string, fallback T) (T, 
 	var cfg T
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return zero, fmt.Errorf("parse %s config %s: %w", kind, path, err)
+	}
+	if findings, uerr := unknownTOMLKeys[T](path, data); uerr == nil {
+		for _, f := range findings {
+			log.Warn().
+				Str("kind", kind).
+				Str("file", f.File).
+				Str("table", f.Table).
+				Str("key", f.Key).
+				Msg("personality config has unknown or misplaced TOML key (ignored)")
+		}
 	}
 	return cfg, nil
 }
@@ -345,4 +423,49 @@ func FirmwareApprovalsAdvisory(workspaceDir, filename string) string {
 	}
 	return fmt.Sprintf("%s has an [approvals] table, which has no effect: set approvals.spend_threshold "+
 		"and approvals.require_confirmation in kopos.toml instead, or run kopos update to move them", filename)
+}
+
+func checkOnePersonalityFile[T any](workspaceDir, filename, defaultName string) ([]PersonalityKeyFinding, error) {
+	if filename == "" {
+		filename = defaultName
+	}
+	path := filename
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(workspaceDir, filename)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return unknownTOMLKeys[T](path, data)
+}
+
+// CheckPersonalityFiles inspects OS.toml, FIRMWARE.toml, OPERATOR.toml, and DIRECTIVES.toml
+// in workspaceDir for unknown or misplaced TOML keys (KOP-390). Missing files are skipped.
+func CheckPersonalityFiles(workspaceDir, osFile, fwFile, opFile, dirFile string) ([]PersonalityKeyFinding, error) {
+	var all []PersonalityKeyFinding
+	for _, fn := range []func() ([]PersonalityKeyFinding, error){
+		func() ([]PersonalityKeyFinding, error) {
+			return checkOnePersonalityFile[OsConfig](workspaceDir, osFile, "OS.toml")
+		},
+		func() ([]PersonalityKeyFinding, error) {
+			return checkOnePersonalityFile[FirmwareConfig](workspaceDir, fwFile, "FIRMWARE.toml")
+		},
+		func() ([]PersonalityKeyFinding, error) {
+			return checkOnePersonalityFile[OperatorConfig](workspaceDir, opFile, "OPERATOR.toml")
+		},
+		func() ([]PersonalityKeyFinding, error) {
+			return checkOnePersonalityFile[DirectivesConfig](workspaceDir, dirFile, "DIRECTIVES.toml")
+		},
+	} {
+		findings, err := fn()
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, findings...)
+	}
+	return all, nil
 }
