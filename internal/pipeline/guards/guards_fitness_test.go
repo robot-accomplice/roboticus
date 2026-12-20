@@ -21,6 +21,8 @@ func TestGuardChain_Ordering(t *testing.T) {
 		"system_prompt_leak",
 		"config_protection",
 		"financial_action_truth",
+		"capability_denial_truth",
+		"delegation_provenance",
 	}
 
 	if chain.Len() != len(expectedOrder) {
@@ -218,6 +220,21 @@ func TestContextualGuard_UsesContext(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:    "CapabilityDenialTruthGuard uses FullToolNames and SelectedToolNames",
+			guard:   &CapabilityDenialTruthGuard{},
+			content: "I'm blocked by tool surface restrictions and peer trust.",
+			ctx: &GuardContext{
+				SelectedToolNames: []string{"list_directory", "request_tools"},
+				FullToolNames:     []string{"list_directory", "request_tools", "delete_file"},
+			},
+		},
+		{
+			name:    "DelegationProvenanceGuard uses DelegationProvenance",
+			guard:   &DelegationProvenanceGuard{},
+			content: "Let me delegate this to my specialist...",
+			ctx:     &GuardContext{},
+		},
 	}
 
 	for _, tc := range tests {
@@ -244,6 +261,8 @@ func TestContextualGuard_NilContextSafe(t *testing.T) {
 		&ActionVerificationGuard{},
 		&FinancialActionTruthGuard{},
 		&ConfigProtectionGuard{},
+		&CapabilityDenialTruthGuard{},
+		&DelegationProvenanceGuard{},
 	}
 
 	for _, g := range guards {
