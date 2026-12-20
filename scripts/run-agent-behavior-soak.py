@@ -204,6 +204,71 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 # distinguish "slow" from "silent death" or raw provider cancellation.
 TIMEOUT = int(os.environ.get("SOAK_TIMEOUT_SECONDS", "1800"))       # 30 minutes
 MAX_LATENCY = float(os.environ.get("SOAK_MAX_LATENCY_SECONDS", "900"))  # 15 minutes
+SOAK_MODEL_CATEGORY = os.environ.get("SOAK_MODEL_CATEGORY", "").strip().lower()
+SOAK_REQUIRE_MODEL_CATEGORY = os.environ.get("SOAK_REQUIRE_MODEL_CATEGORY", "0") == "1"
+
+# Category-aware latency budgets (KOP-192): reasoning models spend substantial
+# wall-clock thinking before emitting the answer. Conflating thinking time with
+# slowness fails reasoning models on non-reasoning budgets.
+MODEL_CATEGORY_MULTIPLIERS: Dict[str, float] = {
+    "standard": 1.0,
+    "reasoning": 3.0,
+}
+
+# Exact-ID declarations for known soak/baseline models. Provider prefixes
+# (e.g. "moonshot/kimi-k3") are stripped before lookup.
+DECLARED_MODEL_CATEGORIES: Dict[str, str] = {
+    "deepseek-v4-flash": "standard",
+    "deepseek-chat": "standard",
+    "deepseek-reasoner": "reasoning",
+    "deepseek-r1": "reasoning",
+    "kimi-k2.7-code": "standard",
+    "kimi-k2.6": "standard",
+    "kimi-k3": "reasoning",
+    "ministral-3-8b": "standard",
+    "ministral-8b-instruct": "standard",
+    "o1": "reasoning",
+    "o1-mini": "reasoning",
+    "o3": "reasoning",
+    "o3-mini": "reasoning",
+    "o4-mini": "reasoning",
+    "qwq-32b": "reasoning",
+}
+
+
+def resolve_model_category(
+    model_id: str,
+    override: Optional[str] = None,
+    require_declared: Optional[bool] = None,
+) -> Tuple[str, float]:
+    """Return (category, latency_multiplier) for model_id.
+
+    Explicit override wins; otherwise look up exact model ID (stripping any
+    provider/ prefix). When require_declared is True, an undeclared model raises
+    ValueError instead of silently falling back to a 1.0 multiplier.
+    """
+    eff_override = (SOAK_MODEL_CATEGORY if override is None else override).strip().lower()
+    if eff_override:
+        if eff_override not in MODEL_CATEGORY_MULTIPLIERS:
+            raise ValueError(
+                f"invalid model category {eff_override!r}; expected one of "
+                f"{sorted(MODEL_CATEGORY_MULTIPLIERS)}"
+            )
+        return eff_override, MODEL_CATEGORY_MULTIPLIERS[eff_override]
+
+    raw = (model_id or "").strip().lower()
+    bare = raw.split("/", 1)[1] if "/" in raw else raw
+    if bare in DECLARED_MODEL_CATEGORIES:
+        cat = DECLARED_MODEL_CATEGORIES[bare]
+        return cat, MODEL_CATEGORY_MULTIPLIERS[cat]
+
+    must_declare = SOAK_REQUIRE_MODEL_CATEGORY if require_declared is None else require_declared
+    if must_declare:
+        raise ValueError(
+            f"undeclared model category for {model_id!r}; declare it in "
+            "DECLARED_MODEL_CATEGORIES or set SOAK_MODEL_CATEGORY=standard|reasoning"
+        )
+    return "undeclared", 1.0
 SCENARIO_PAUSE = float(os.environ.get("SOAK_SCENARIO_PAUSE_SECONDS", "1.5"))
 # Best-of-N gate robustness (v1.4.1): scenarios are judged against a NONDETERMINISTIC
 # model, so a single sampled miss must not red-gate a correct build. A scenario's probe
@@ -2736,6 +2801,8 @@ APPROVAL_DECISION_EVENTS = ("tool_call_approved", "tool_call_denied_by_approval"
 def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[object]) -> Dict[str, object]:
     model_attempts: List[Dict[str, object]] = []
     model_total = 0
+    reasoning_ms_total = 0
+    reasoning_tokens_total = 0
     tool_total = 0
     approval_wait_total = 0
     guard_retries = int(summary.get("guard_retry_count") or 0)
@@ -2749,9 +2816,15 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
             details = {}
         if event_type == "model_attempt_finished":
             latency = int(details.get("latency_ms") or duration or 0)
+            reasoning_ms = int(details.get("reasoning_ms") or details.get("thinking_ms") or 0)
+            reasoning_tokens = int(details.get("reasoning_tokens") or details.get("thinking_tokens") or 0)
             model_total += latency
+            reasoning_ms_total += reasoning_ms
+            reasoning_tokens_total += reasoning_tokens
             model_attempts.append({
                 "latency_ms": latency,
+                "reasoning_ms": reasoning_ms,
+                "reasoning_tokens": reasoning_tokens,
                 "model": details.get("model"),
                 "provider": details.get("provider"),
                 "status": event.get("status"),
@@ -2795,6 +2868,8 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
     return {
         "aggregate_latency_ms": total,
         "model_latency_ms": model_total,
+        "reasoning_latency_ms": reasoning_ms_total,
+        "reasoning_tokens": reasoning_tokens_total,
         "tool_latency_ms": tool_total,
         "approval_wait_ms": approval_wait_total,
         "framework_latency_ms": overhead,
@@ -3599,12 +3674,29 @@ FAILURE_CATEGORY_BY_CHECK = {
 # the scorecard keeps recording both.
 def _latency_verdict(resp: Dict[str, object], limit_s: float) -> Tuple[bool, str]:
     total_s = float(resp.get("_latency_s", 0.0))
+    model_id = str(resp.get("model") or resp.get("_model") or "")
+    category, multiplier = resolve_model_category(model_id)
+    breakdown = resp.get("_latency_breakdown") if isinstance(resp.get("_latency_breakdown"), dict) else {}
+    reasoning_ms = int(resp.get("_reasoning_latency_ms") or breakdown.get("reasoning_latency_ms") or 0)
+    reasoning_tokens = int(resp.get("_reasoning_tokens") or breakdown.get("reasoning_tokens") or 0)
+    reasoning_s = reasoning_ms / 1000.0
+    reasoning_note = ""
+    if reasoning_ms > 0 or reasoning_tokens > 0:
+        reasoning_note = f", reasoning_ms={reasoning_ms}, reasoning_tokens={reasoning_tokens}"
+
     fw_ms = resp.get("_framework_latency_ms")
     if not isinstance(fw_ms, (int, float)):
-        # No attribution recorded (a turn that never reached the model, or an older payload):
-        # fall back to total so the check cannot silently stop asserting anything.
-        ok = total_s <= limit_s
-        return ok, f"latency={total_s}s max={limit_s}s (no framework attribution; gated on total)"
+        # No framework attribution recorded: fall back to total latency adjusted
+        # for model category and excluding reported reasoning time so reasoning
+        # models are not failed for thinking against standard-model budgets.
+        effective_limit_s = round(limit_s * multiplier, 2)
+        answer_s = max(0.0, total_s - reasoning_s)
+        ok = answer_s <= effective_limit_s
+        return ok, (
+            f"latency={total_s}s answer_latency={round(answer_s, 2)}s "
+            f"max={effective_limit_s}s (base={limit_s}s, model_category={category}"
+            f"{reasoning_note}; no framework attribution; gated on total)"
+        )
     fw_s = float(fw_ms) / 1000.0
     ok = fw_s <= limit_s
     # Name what the measurement SAYS, not what it usually says. This suffix was the hardcoded
@@ -3616,7 +3708,7 @@ def _latency_verdict(resp: Dict[str, object], limit_s: float) -> Tuple[bool, str
     if not isinstance(contributor, str) or not contributor:
         contributor = "framework_overhead" if total_s > 0 and fw_s >= total_s / 2 else "model_attempts"
     return ok, (f"framework_latency={round(fw_s, 2)}s max={limit_s}s "
-                f"(total={total_s}s, {contributor})")
+                f"(total={total_s}s, {contributor}, model_category={category}{reasoning_note})")
 
 
 def check_latency(resp: Dict[str, object], _content: str) -> Tuple[bool, str]:
