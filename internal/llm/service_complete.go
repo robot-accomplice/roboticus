@@ -121,6 +121,13 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 
+		// KOP-50: autonomous agency paid-cloud circuit guard. Checked per candidate so local
+		// routes still run free while cloud fallback candidates are refused when over budget.
+		if err := s.checkAgencyCloudAllowed(ctx, client.provider, pm); err != nil {
+			lastErr = err
+			continue
+		}
+
 		cb := s.breakers.Get(pm.provider)
 		trackBreaker := !req.NoEscalate
 		// A sole local route has no failover to offer, so its breaker must not

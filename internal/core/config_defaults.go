@@ -123,11 +123,11 @@ func DefaultConfig() Config {
 			TimeoutSeconds: DefaultSubagentsTimeoutSeconds,
 			MaxDepth:       DefaultSubagentsMaxDepth,
 		},
-		Daemon:         DaemonConfig{AutoRestart: false},
-		Update:         UpdateConfig{Enabled: true, CheckIntervalHours: 24},
-		TierAdapt:      TierAdaptConfig{Enabled: false, T2DefaultPreamble: "Be concise and direct. Focus on accuracy.", T3T4Passthrough: true},
-		Digest:         DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
-		Compaction:     CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
+		Daemon:     DaemonConfig{AutoRestart: false},
+		Update:     UpdateConfig{Enabled: true, CheckIntervalHours: 24},
+		TierAdapt:  TierAdaptConfig{Enabled: false, T2DefaultPreamble: "Be concise and direct. Focus on accuracy.", T3T4Passthrough: true},
+		Digest:     DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
+		Compaction: CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
 
 		Learning:   defaultLearningConfig(),
 		Multimodal: defaultMultimodalConfig(),
@@ -285,15 +285,17 @@ func defaultSkillsConfig() SkillsConfig {
 // defaultAgencyConfig returns the default AgencyConfig sub-struct.
 func defaultAgencyConfig() AgencyConfig {
 	return AgencyConfig{
-		Enabled:              false,
-		AgencyLevel:          AgencyLevelDisabled,
-		AutonomyLevel:        AutonomyLevelAlwaysAsk,
-		CadenceMinutes:       360,
-		MaxConcurrentTasks:   1,
-		CloudTokenDailyLimit: 0,
-		AllowedScopes:        []string{"scheduler", "tasks", "memory"},
-		AllowedActionClasses: []string{"observe", "summarize", "diagnose"},
-		NotificationPolicy:   AgencyNotificationSummaryOnly,
+		Enabled:                false,
+		AgencyLevel:            AgencyLevelDisabled,
+		AutonomyLevel:          AutonomyLevelAlwaysAsk,
+		CadenceMinutes:         360,
+		MaxConcurrentTasks:     1,
+		CloudTokenDailyLimit:   0,
+		CloudCostDailyLimit:    0,
+		CloudBudgetWindowHours: DefaultAgencyCloudBudgetWindowHours,
+		AllowedScopes:          []string{"scheduler", "tasks", "memory"},
+		AllowedActionClasses:   []string{"observe", "summarize", "diagnose"},
+		NotificationPolicy:     AgencyNotificationSummaryOnly,
 		Outreach: AgencyOutreachConfig{
 			MaxPerDay:          DefaultAgencyOutreachMaxPerDay,
 			MinIntervalMinutes: DefaultAgencyOutreachMinIntervalMinutes,

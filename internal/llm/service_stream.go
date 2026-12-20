@@ -81,6 +81,10 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		if !ok {
 			continue
 		}
+		if err := s.checkAgencyCloudAllowed(ctx, client.provider, pm); err != nil {
+			lastErr = err
+			continue
+		}
 
 		cb := s.breakers.Get(pm.provider)
 		if !cb.Allow() {

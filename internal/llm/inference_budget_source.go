@@ -16,6 +16,7 @@ const (
 	CostSourceInteractive = "interactive"
 	CostSourceCron        = "cron"
 	CostSourceSubagent    = "subagent"
+	CostSourceAgency      = "agency"
 )
 
 type costSourceKey struct{}
@@ -54,13 +55,15 @@ func normalizeCostSource(source string) string {
 		return CostSourceCron
 	case CostSourceSubagent:
 		return CostSourceSubagent
+	case CostSourceAgency:
+		return CostSourceAgency
 	default:
 		return CostSourceInteractive
 	}
 }
 
 func isBackgroundCostSource(source string) bool {
-	return source == CostSourceCron || source == CostSourceSubagent
+	return source == CostSourceCron || source == CostSourceSubagent || source == CostSourceAgency
 }
 
 // dailyBackgroundSpend returns today's inference spend in USD attributed to

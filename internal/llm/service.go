@@ -58,12 +58,13 @@ type Service struct {
 	budgetWarnAt          float64
 	onBudgetWarning       func(spent, budget float64)
 	spend                 spendMemo
-	spendAuth            SpendAuthorizer
-	visionMemo           *visionEvidenceMemo
-	fundingMu            sync.Mutex                         // serializes durable funding-state read-modify-write
-	fundingObserver      func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
-	chatHostBackend      atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
-	declaredRoute        atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
+	agencyCloud           agencyCloudGuardState
+	spendAuth             SpendAuthorizer
+	visionMemo            *visionEvidenceMemo
+	fundingMu             sync.Mutex                         // serializes durable funding-state read-modify-write
+	fundingObserver       func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
+	chatHostBackend       atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
+	declaredRoute         atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
 }
 
 // ServiceConfig holds configuration for the LLM service.
@@ -96,6 +97,10 @@ type ServiceConfig struct {
 	BudgetWarnAt float64
 	// OnBudgetWarning is invoked once per calendar day when spend crosses BudgetWarnAt.
 	OnBudgetWarning func(spent, budget float64)
+	// AgencyCloudBudget caps autonomous agency paid-cloud spend per window (KOP-50).
+	AgencyCloudBudget AgencyCloudBudget
+	// OnAgencyCloudBudgetExceeded is invoked when an agency cloud cap is crossed.
+	OnAgencyCloudBudgetExceeded func(reason string)
 	// BundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar (0 = unknown).
 	// With 0 the dispatch guard falls back to the static model table.
 	BundledChatCtxSize int
@@ -183,32 +188,36 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	}
 
 	svc := &Service{
-		providers:            clients,
-		router:               NewRouter(targets, cfg.Router),
-		breakers:             NewBreakerRegistry(cfg.Breaker),
-		dedup:                NewDedup(),
-		transforms:           DefaultTransformPipeline(),
-		primary:              cfg.Primary,
-		fallbacks:            cfg.Fallbacks,
-		store:                store,
+		providers:             clients,
+		router:                NewRouter(targets, cfg.Router),
+		breakers:              NewBreakerRegistry(cfg.Breaker),
+		dedup:                 NewDedup(),
+		transforms:            DefaultTransformPipeline(),
+		primary:               cfg.Primary,
+		fallbacks:             cfg.Fallbacks,
+		store:                 store,
 		dailyInferenceBudget:  cfg.DailyInferenceBudget,
 		backgroundBudgetShare: cfg.BackgroundBudgetShare,
 		budgetWarnAt:          cfg.BudgetWarnAt,
 		onBudgetWarning:       cfg.OnBudgetWarning,
-		bundledChatCtxSize:   cfg.BundledChatCtxSize,
-		spendAuth:            cfg.SpendAuthorizer,
-		bgWorker:             bgw,
-		Confidence:           NewConfidenceEvaluator(floor),
-		Escalation:           NewEscalationTracker(),
-		SessionEscalation:    NewSessionEscalationTracker(cfg.Fallbacks),
-		quality:              NewQualityTracker(100),
-		intentQuality:        NewIntentQualityTracker(100),
-		latency:              NewLatencyTracker(100),
-		errBus:               cfg.ErrBus,
-		toolBlocklist:        cfg.ToolBlocklist,
-		toolAllowlist:        cfg.ToolAllowlist,
-		multimodal:           cfg.Multimodal,
-		visionMemo:           newVisionEvidenceMemo(),
+		agencyCloud: agencyCloudGuardState{
+			budget:     cfg.AgencyCloudBudget,
+			onExceeded: cfg.OnAgencyCloudBudgetExceeded,
+		},
+		bundledChatCtxSize: cfg.BundledChatCtxSize,
+		spendAuth:          cfg.SpendAuthorizer,
+		bgWorker:           bgw,
+		Confidence:         NewConfidenceEvaluator(floor),
+		Escalation:         NewEscalationTracker(),
+		SessionEscalation:  NewSessionEscalationTracker(cfg.Fallbacks),
+		quality:            NewQualityTracker(100),
+		intentQuality:      NewIntentQualityTracker(100),
+		latency:            NewLatencyTracker(100),
+		errBus:             cfg.ErrBus,
+		toolBlocklist:      cfg.ToolBlocklist,
+		toolAllowlist:      cfg.ToolAllowlist,
+		multimodal:         cfg.Multimodal,
+		visionMemo:         newVisionEvidenceMemo(),
 	}
 	svc.router.SetToolSupportPolicy(cfg.ToolAllowlist, cfg.ToolBlocklist)
 

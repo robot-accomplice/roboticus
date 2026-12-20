@@ -515,35 +515,37 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `requests_per_window` | int | `0` | n/a | Requests per window. (with `enabled`) | `config_types.go:105` |
 | `window_seconds` | int | `0` | n/a | Window length. (with `enabled`) | `config_types.go:107` |
 
-## `[agency]`: AgencyConfig (`agency_config.go:79`)
+## `[agency]`: AgencyConfig (`agency_config.go:84`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables proactive-work discovery + autonomous exec. | `agency_config.go:81` |
-| `paused` | bool | `false` | n/a | Halts all unasked agency actions without erasing configured level or bounds. | `agency_config.go:83` |
-| `agency_level` | string | `"disabled"` | disabled \| conservative \| balanced \| proactive \| aggressive | Proactivity level. | `agency_config.go:85` |
-| `autonomy_level` | string | `"always_ask"` | always_ask \| ask_for_writes \| ask_for_sensitive_actions \| ask_only_on_policy_escalation \| never_ask_not_recommended | Autonomy/approval posture. | `agency_config.go:87` |
-| `cadence_minutes` | int | `360` | n/a | Agency loop cadence. | `agency_config.go:89` |
-| `max_concurrent_tasks` | int | `1` | n/a | Max concurrent agency tasks. | `agency_config.go:91` |
-| `cloud_token_daily_limit` | int | `0` | n/a | Daily cloud-token budget for agency. | `agency_config.go:93` |
-| `allowed_scopes` | []string | `["scheduler", "tasks", "memory"]` | n/a | Enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated) | `agency_config.go:95` |
-| `allowed_action_classes` | []string | `["observe", "summarize", "diagnose"]` | n/a | Emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated) | `agency_config.go:97` |
-| `quiet_hours_start` | string | `unset` | n/a | Quiet-hours start. (with end) | `agency_config.go:99` |
-| `decision_cooldown_minutes` | int | `30` | n/a | Suppresses re-deciding the same candidate within this window, bounding audit bloat. | `agency_config.go:113` |
-| `max_candidate_attempts` | int | `5` | n/a | Park a candidate after N failed investigations. | `agency_config.go:115` |
-| `attempt_window_hours` | int | `24` | n/a | Attempt-counting window. | `agency_config.go:117` |
-| `park_retry_after_hours` | int | `168` | n/a | Parking horizon before reconsidering. | `agency_config.go:119` |
-| `quiet_hours_end` | string | `unset` | n/a | Quiet-hours end. (with start) | `agency_config.go:121` |
-| `outreach.enabled` | bool | `false` | n/a | Lets the agent send its own proposals to the operator unasked. Off by default. | `agency_config.go:170` |
-| `outreach.max_per_day` | int | `3` | n/a | Most unasked messages in one local calendar day. | `agency_config.go:172` |
-| `outreach.min_interval_minutes` | int | `120` | n/a | Shortest time between two unasked messages. | `agency_config.go:174` |
-| `outreach.platforms` | []string | `[]` | n/a | Limits the channels used (for example telegram). Empty = every operator route. | `agency_config.go:176` |
-| `earned_autonomy.enabled` | bool | `false` | n/a | Lets the agent ask for a grant. Off by default. | `agency_config.go:241` |
-| `earned_autonomy.min_decisions` | int | `10` | n/a | How many confirm or decline answers in one class the agent needs before it asks. | `agency_config.go:243` |
-| `earned_autonomy.min_acceptance_rate` | float64 | `0.9` | n/a | Share of those answers that must be confirmations (0-1). | `agency_config.go:245` |
-| `earned_autonomy.window_days` | int | `30` | n/a | How far back the answers count, and how long a refused request blocks a new one. | `agency_config.go:247` |
-| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:127` |
-| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:134` |
+| `enabled` | bool | `false` | n/a | Enables proactive-work discovery + autonomous exec. | `agency_config.go:86` |
+| `paused` | bool | `false` | n/a | Halts all unasked agency actions without erasing configured level or bounds. | `agency_config.go:88` |
+| `agency_level` | string | `"disabled"` | disabled \| conservative \| balanced \| proactive \| aggressive | Proactivity level. | `agency_config.go:90` |
+| `autonomy_level` | string | `"always_ask"` | always_ask \| ask_for_writes \| ask_for_sensitive_actions \| ask_only_on_policy_escalation \| never_ask_not_recommended | Autonomy/approval posture. | `agency_config.go:92` |
+| `cadence_minutes` | int | `360` | n/a | Agency loop cadence. | `agency_config.go:94` |
+| `max_concurrent_tasks` | int | `1` | n/a | Max concurrent agency tasks. | `agency_config.go:96` |
+| `cloud_token_daily_limit` | int | `0` | n/a | Per-window paid-cloud token cap for agency turns. When both cloud_token_daily_limit and cloud_cost_daily_limit are 0 (default), agency runs on local models only and refuses cloud fallback. | `agency_config.go:100` |
+| `cloud_cost_daily_limit` | float64 | `0` | n/a | Per-window paid-cloud spend cap in USD for agency turns. 0 imposes no separate USD ceiling (when both token and cost limits are 0, cloud fallback is refused). | `agency_config.go:103` |
+| `cloud_budget_window_hours` | int | `24` | n/a | Rolling window in hours for agency cloud token and cost caps. 0 defaults to 24 hours. | `agency_config.go:106` |
+| `allowed_scopes` | []string | `["scheduler", "tasks", "memory"]` | n/a | Enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated) | `agency_config.go:108` |
+| `allowed_action_classes` | []string | `["observe", "summarize", "diagnose"]` | n/a | Emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated) | `agency_config.go:110` |
+| `quiet_hours_start` | string | `unset` | n/a | Quiet-hours start. (with end) | `agency_config.go:112` |
+| `decision_cooldown_minutes` | int | `30` | n/a | Suppresses re-deciding the same candidate within this window, bounding audit bloat. | `agency_config.go:126` |
+| `max_candidate_attempts` | int | `5` | n/a | Park a candidate after N failed investigations. | `agency_config.go:128` |
+| `attempt_window_hours` | int | `24` | n/a | Attempt-counting window. | `agency_config.go:130` |
+| `park_retry_after_hours` | int | `168` | n/a | Parking horizon before reconsidering. | `agency_config.go:132` |
+| `quiet_hours_end` | string | `unset` | n/a | Quiet-hours end. (with start) | `agency_config.go:134` |
+| `outreach.enabled` | bool | `false` | n/a | Lets the agent send its own proposals to the operator unasked. Off by default. | `agency_config.go:183` |
+| `outreach.max_per_day` | int | `3` | n/a | Most unasked messages in one local calendar day. | `agency_config.go:185` |
+| `outreach.min_interval_minutes` | int | `120` | n/a | Shortest time between two unasked messages. | `agency_config.go:187` |
+| `outreach.platforms` | []string | `[]` | n/a | Limits the channels used (for example telegram). Empty = every operator route. | `agency_config.go:189` |
+| `earned_autonomy.enabled` | bool | `false` | n/a | Lets the agent ask for a grant. Off by default. | `agency_config.go:254` |
+| `earned_autonomy.min_decisions` | int | `10` | n/a | How many confirm or decline answers in one class the agent needs before it asks. | `agency_config.go:256` |
+| `earned_autonomy.min_acceptance_rate` | float64 | `0.9` | n/a | Share of those answers that must be confirmations (0-1). | `agency_config.go:258` |
+| `earned_autonomy.window_days` | int | `30` | n/a | How far back the answers count, and how long a refused request blocks a new one. | `agency_config.go:260` |
+| `notification_policy` | string | `"summary_only"` | summary_only \| every_action \| silent_audit | Notification policy. | `agency_config.go:140` |
+| `prefer_local_model` | bool | `true` | n/a | Routes agency-delegated (autonomous) turns to a local model (free) instead of a paid cloud provider, with cloud as fallback when no local model is available. Scoped to autonomous turns only — it never affects interactive user turns. Default true: the agency loop runs low-complexity observe/summarize/diagnose checks every cadence tick, so paying a cloud provider for them is the recurring autonomous-cost burn. | `agency_config.go:147` |
 
 ## `[mcp]`: MCPConfig (`config_types.go:39`)
 

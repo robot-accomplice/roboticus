@@ -69,6 +69,7 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		DailyInferenceBudget:  cfg.Treasury.DailyInferenceBudget,
 		BackgroundBudgetShare: cfg.Budget.BackgroundShare,
 		BudgetWarnAt:          cfg.Budget.WarnAt,
+		AgencyCloudBudget:     llm.AgencyCloudBudgetFromConfig(cfg.Agency),
 		// The MEASURED window of every route served by the bundled chat host. It is what the
 		// dispatch guard refuses an oversized request against (KOP-201).
 		BundledChatCtxSize: resolveChatTuning(cfg).CtxSize,

@@ -71,6 +71,7 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 	// same pre-burst total and each pass a budget the first call already exhausted.
 	s.noteSpend(cost)
 	s.noteBackgroundSpend(source, cost)
+	s.noteAgencyCloudSpend(source, client.provider.IsLocal, int64(resp.Usage.InputTokens+resp.Usage.OutputTokens), cost)
 
 	_, err := s.store.ExecContext(ctx,
 		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost,

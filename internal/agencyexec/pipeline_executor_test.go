@@ -7,17 +7,23 @@ import (
 
 	"kopos/internal/agency"
 	"kopos/internal/core"
+	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
 
 type fakePipelineRunner struct {
-	cfg   pipeline.Config
-	input pipeline.Input
+	cfg        pipeline.Config
+	input      pipeline.Input
+	costSource string
+	costJobID  string
+	localOnly  bool
 }
 
 func (r *fakePipelineRunner) Run(ctx context.Context, cfg pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
 	r.cfg = cfg
 	r.input = input
+	r.costSource, r.costJobID = llm.CostSourceFromContext(ctx)
+	r.localOnly = llm.LocalOnlyFromCtx(ctx)
 	return &pipeline.Outcome{Content: "done"}, nil
 }
 
@@ -147,5 +153,40 @@ func TestPipelineExecutor_DegradesToLocalWhenAgencyCloudBudgetIsZero(t *testing.
 	}
 	if !runner.input.PreferLocalModel {
 		t.Fatal("zero cloud budget must force PreferLocalModel (degrade to the free local route)")
+	}
+	if runner.costSource != llm.CostSourceAgency || runner.costJobID != "candidate-1" {
+		t.Fatalf("cost source = (%q, %q), want (%q, %q)", runner.costSource, runner.costJobID, llm.CostSourceAgency, "candidate-1")
+	}
+	if !runner.localOnly {
+		t.Fatal("zero cloud budget must attach llm.WithLocalOnly so local failures cannot fall back to paid cloud")
+	}
+}
+
+func TestPipelineExecutor_AllowsCloudWithinPositiveBudget(t *testing.T) {
+	runner := &fakePipelineRunner{}
+	executor := PipelineExecutor{
+		Runner:          runner,
+		AgencyConfig:    core.AgencyConfig{CloudTokenDailyLimit: 50000, PreferLocalModel: true},
+		CloudModelRoute: true,
+	}
+	_, err := executor.Execute(context.Background(), agency.CandidateAction{
+		ID:          "candidate-2",
+		Summary:     "Inspect task",
+		Scope:       "tasks",
+		ActionClass: "diagnose",
+	}, agency.Decision{
+		CandidateID: "candidate-2",
+		Disposition: agency.DispositionExecuteAllowed,
+		ActionClass: "diagnose",
+		Reason:      "allowed",
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if runner.costSource != llm.CostSourceAgency || runner.costJobID != "candidate-2" {
+		t.Fatalf("cost source = (%q, %q), want (%q, %q)", runner.costSource, runner.costJobID, llm.CostSourceAgency, "candidate-2")
+	}
+	if runner.localOnly {
+		t.Fatal("positive cloud budget must not set WithLocalOnly (llm.Service enforces the cap)")
 	}
 }

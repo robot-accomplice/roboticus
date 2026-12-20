@@ -61,13 +61,14 @@ func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm pro
 	// inference_costs row had an empty turn_id. Read the value now: the
 	// background worker runs with its own context.
 	pName := pm.provider
+	costSource, costJobID := CostSourceFromContext(ctx)
 	costMeta := CostMetadata{
 		TurnID:  core.TurnIDFromCtx(ctx),
 		Latency: latencyMs,
 		Quality: qScore,
 	}
-	s.bgWorker.Submit("recordCost", func(ctx context.Context) {
-		s.recordCostWithMeta(ctx, pName, resp, costMeta)
+	s.bgWorker.Submit("recordCost", func(bgCtx context.Context) {
+		s.recordCostWithMeta(WithCostSource(bgCtx, costSource, costJobID), pName, resp, costMeta)
 	})
 
 	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Str("status", status).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64("latency_ms", latencyMs).Msg("inference completed")

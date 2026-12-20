@@ -56,6 +56,11 @@ func containsAgencyFold(values []string, needle string) bool {
 }
 
 const (
+	DefaultAgencyCloudBudgetWindowHours = 24
+)
+
+// AgencyLevel constants.
+const (
 	AgencyLevelDisabled     = "disabled"
 	AgencyLevelConservative = "conservative"
 	AgencyLevelBalanced     = "balanced"
@@ -89,8 +94,16 @@ type AgencyConfig struct {
 	CadenceMinutes int `json:"cadence_minutes" toml:"cadence_minutes" mapstructure:"cadence_minutes"`
 	// MaxConcurrentTasks is max concurrent agency tasks.
 	MaxConcurrentTasks int `json:"max_concurrent_tasks" toml:"max_concurrent_tasks" mapstructure:"max_concurrent_tasks"`
-	// CloudTokenDailyLimit is daily cloud-token budget for agency.
+	// CloudTokenDailyLimit is the per-window paid-cloud token cap for agency turns.
+	// When both cloud_token_daily_limit and cloud_cost_daily_limit are 0 (default),
+	// agency runs on local models only and refuses cloud fallback.
 	CloudTokenDailyLimit int `json:"cloud_token_daily_limit" toml:"cloud_token_daily_limit" mapstructure:"cloud_token_daily_limit"`
+	// CloudCostDailyLimit is the per-window paid-cloud spend cap in USD for agency turns.
+	// 0 imposes no separate USD ceiling (when both token and cost limits are 0, cloud fallback is refused).
+	CloudCostDailyLimit float64 `json:"cloud_cost_daily_limit" toml:"cloud_cost_daily_limit" mapstructure:"cloud_cost_daily_limit"`
+	// CloudBudgetWindowHours is the rolling window in hours for agency cloud token and cost caps.
+	// 0 defaults to 24 hours.
+	CloudBudgetWindowHours int `json:"cloud_budget_window_hours" toml:"cloud_budget_window_hours" mapstructure:"cloud_budget_window_hours"`
 	// AllowedScopes is enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated)
 	AllowedScopes []string `json:"allowed_scopes" toml:"allowed_scopes" mapstructure:"allowed_scopes"`
 	// AllowedActionClasses is emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated)

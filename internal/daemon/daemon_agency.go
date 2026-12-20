@@ -14,6 +14,7 @@ import (
 	"kopos/internal/api"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
 
@@ -99,6 +100,9 @@ func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyCo
 		d.fallbackCfg.Store(&next)
 	}
 	d.agencySvc = newAgencyService(&next, d.store, d.embedClient, d.vaultScan)
+	if d.llm != nil {
+		d.llm.SetAgencyCloudBudget(llm.AgencyCloudBudgetFromConfig(cfg))
+	}
 	if d.agencyLoopCancel != nil {
 		d.agencyLoopCancel()
 		d.agencyLoopCancel = nil
@@ -137,7 +141,7 @@ func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyCo
 
 func (d *Daemon) agencyEvaluationEnabled() bool {
 	cfg := d.currentConfig()
-	return d != nil && cfg != nil && cfg.Agency.Enabled && d.agencySvc != nil
+	return d != nil && cfg != nil && cfg.Agency.Enabled && !cfg.Agency.Paused && d.agencySvc != nil
 }
 
 func (d *Daemon) agencyCadenceInterval() time.Duration {
@@ -292,6 +296,17 @@ func (d *Daemon) runAgencyDecision(ctx context.Context, result agency.Evaluation
 	}
 	_, err := executor.Execute(ctx, agencyCandidateFromDecision(result.Decision), result.Decision)
 	if err != nil {
+		if errors.Is(err, llm.ErrAgencyCloudBudgetExceeded) {
+			log.Warn().
+				Err(err).
+				Str("candidate_id", result.Decision.CandidateID).
+				Str("scope", result.Decision.Scope).
+				Str("action_class", result.Decision.ActionClass).
+				Msg("agency execution refused by paid-cloud spend guard")
+			d.updateAgencyDecisionOutcome(context.WithoutCancel(ctx), result.AuditID, agencyBudgetPausedOutcome)
+			d.publishAgencyOutcome(result, agencyBudgetPausedOutcome, err.Error())
+			return
+		}
 		log.Warn().
 			Err(err).
 			Str("candidate_id", result.Decision.CandidateID).
@@ -400,6 +415,11 @@ func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string)
 		return fmt.Sprintf("Agency action was not executed because the runtime pipeline runner is unavailable: %s", summary)
 	case agencyRegateRefusedOutcome:
 		return fmt.Sprintf("Agency action was refused because the current policy no longer admits it: %s", summary)
+	case agencyBudgetPausedOutcome:
+		if strings.TrimSpace(detail) != "" {
+			return fmt.Sprintf("Agency paused by cloud spend guard: %s (%s)", summary, strings.TrimSpace(detail))
+		}
+		return fmt.Sprintf("Agency paused by cloud spend guard: %s", summary)
 	case agencyStandingBlockOutcome:
 		if strings.TrimSpace(detail) != "" {
 			return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s (%s)", standingBlockThreshold, summary, strings.TrimSpace(detail))
