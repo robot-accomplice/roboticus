@@ -1239,9 +1239,12 @@
     }
     .ent-directive-row:last-child { border-bottom: 0; }
     .ent-directive-row:hover { background: var(--surface-3); }
+    .ent-directive-row.completed { cursor: default; color: var(--muted); }
+    .ent-directive-row.completed:hover { background: transparent; }
     .ent-directive-cat { width: 72px; flex-shrink: 0; font-size: 0.68rem; color: var(--muted); }
     .ent-directive-text { flex: 1; min-width: 0; }
     .ent-directive-cta { color: var(--accent); font-weight: 600; font-size: 0.75rem; flex-shrink: 0; }
+    .ent-directive-done { color: var(--success); font-weight: 600; font-size: 0.72rem; flex-shrink: 0; }
 
     .ent-composer {
       border-top: 1px solid var(--border) !important; background: var(--surface-3) !important;
