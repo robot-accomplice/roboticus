@@ -140,7 +140,9 @@ func (rq *RouteQueries) ListSessionsWithFlightRecords(ctx context.Context, limit
 		        COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0) AS total_tokens,
 		        COALESCE(SUM(COALESCE(t.cost, 0)), 0) AS total_cost,
 `+
-			lastActivityExpr+`
+			lastActivityExpr+`,
+`+
+			firstUserMessageExpr+`
 		 FROM sessions s
 		 LEFT JOIN turns t ON t.session_id = s.id
 		 WHERE EXISTS (

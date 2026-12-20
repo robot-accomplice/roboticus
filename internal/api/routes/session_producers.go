@@ -41,7 +41,7 @@ func BuildSessionsPayload(ctx context.Context, store *db.Store, opts SessionList
 
 	sessions := make([]map[string]any, 0)
 	for rows.Next() {
-		var id, agentID, scopeKey, status string
+		var id, agentID, scopeKey, status, preview string
 		var nickname *string
 		// sessions.created_at, sessions.updated_at and the derived last_activity_at are INTEGER
 		// epoch ms since migration 199. They are rendered as RFC3339 so a client reads a time,
@@ -64,6 +64,7 @@ func BuildSessionsPayload(ctx context.Context, store *db.Store, opts SessionList
 			&totalTokens,
 			&totalCost,
 			&lastActivityAt,
+			&preview,
 		); err != nil {
 			return nil, fmt.Errorf("failed to read session row: %w", err)
 		}
@@ -84,6 +85,9 @@ func BuildSessionsPayload(ctx context.Context, store *db.Store, opts SessionList
 		}
 		if nickname != nil {
 			session["nickname"] = *nickname
+		}
+		if preview != "" {
+			session["preview"] = preview
 		}
 		sessions = append(sessions, session)
 	}
