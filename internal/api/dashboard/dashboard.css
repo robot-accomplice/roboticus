@@ -1275,13 +1275,18 @@
     .ent-cap-list { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
     .ent-cap-item { font-size: 0.72rem; padding: 0.2rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text); }
 
+    .sidebar-mode-mobile { display: none; padding: 0.6rem 0.75rem; border-top: 1px solid var(--border-ghost); }
+    .sidebar-mode-mobile .ui-mode-switch { width: 100%; display: flex; }
+    .sidebar-mode-mobile .ui-mode-btn { flex: 1; text-align: center; }
+
     @media (max-width: 768px) {
       .ent-conv-rail { position: absolute; z-index: 40; top: 40px; bottom: 0; left: 0; box-shadow: 4px 0 18px rgba(0, 0, 0, 0.18); }
       .ent-workspace { position: relative; }
       .ent-kv-grid { grid-template-columns: 1fr; }
       .ent-kv-span2 { grid-column: span 1; }
       .ent-hide-sm { display: none !important; }
+      .header-bar .ui-mode-switch { display: none; }
+      .sidebar-mode-mobile { display: block; }
       .ent-msg-row { padding: 0.75rem 0.85rem; }
       .ent-page-body { padding: 0.75rem; }
-      .ui-mode-switch { display: none; }
     }

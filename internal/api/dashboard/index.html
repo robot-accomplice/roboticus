@@ -65,6 +65,12 @@
         <svg class="collapse-icon" viewBox="0 0 16 16"><path d="M10.3 2.3L4.6 8l5.7 5.7 1.1-1.1L6.8 8l4.6-4.6z" fill="currentColor"/></svg>
         <span class="collapse-label">Collapse</span>
       </button>
+      <div class="sidebar-mode-mobile">
+        <div class="ui-mode-switch" role="group" aria-label="Workspace mode (mobile)">
+          <button type="button" class="ui-mode-btn active" data-set-ui-mode="agent">Workspace</button>
+          <button type="button" class="ui-mode-btn" data-set-ui-mode="operator">Console</button>
+        </div>
+      </div>
       <div class="sidebar-footer">v<span id="version">&mdash;</span></div>
     </aside>
     <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
@@ -4303,10 +4309,9 @@
     try { window.localStorage.setItem('kopos.uiMode', mode); } catch (_) {}
     document.body.classList.toggle('ui-mode-agent', mode === 'agent');
     document.body.classList.toggle('ui-mode-operator', mode === 'operator');
-    var bAgent = document.getElementById('ui-mode-agent');
-    var bOp = document.getElementById('ui-mode-operator');
-    if (bAgent) bAgent.classList.toggle('active', mode === 'agent');
-    if (bOp) bOp.classList.toggle('active', mode === 'operator');
+    document.querySelectorAll('[data-set-ui-mode]').forEach(function(btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-set-ui-mode') === mode);
+    });
     var sub = document.querySelector('.sidebar-subtitle');
     if (sub) sub.textContent = mode === 'agent' ? 'AGENT WORKSPACE' : 'OPERATOR CONSOLE';
     if (navigateDefault) {
@@ -4316,6 +4321,14 @@
     }
   }
   applyUiMode(getUiMode(), false);
+  document.addEventListener('click', function(e) {
+    var modeBtn = e.target.closest('[data-set-ui-mode]');
+    if (modeBtn) {
+      e.preventDefault();
+      applyUiMode(modeBtn.getAttribute('data-set-ui-mode'), true);
+      if (typeof setSidebarOpen === 'function') setSidebarOpen(false);
+    }
+  });
 
   function onHash() {
     resetTraceRcaUiState();
@@ -4888,11 +4901,6 @@
       }
       return;
     }
-    var modeBtn = e.target.closest('[data-set-ui-mode]');
-    if (modeBtn) {
-      applyUiMode(modeBtn.getAttribute('data-set-ui-mode'), true);
-      return;
-    }
     var switchOp = e.target.closest('[data-switch-operator]');
     if (switchOp) {
       var opPage = switchOp.getAttribute('data-switch-operator') || 'overview';
@@ -4949,7 +4957,9 @@
         inp.value = promptVal;
         if (App._saveActiveSessionDraft) App._saveActiveSessionDraft(promptVal);
         syncSendEnabled();
-        inp.focus();
+        var sendBtnNow = document.getElementById('btn-send-msg');
+        if (sendBtnNow && !sendBtnNow.disabled) sendBtnNow.click();
+        else inp.focus();
       }
       return;
     }
@@ -4986,6 +4996,26 @@
         if (App.refreshAttentionBadge) App.refreshAttentionBadge();
         App.rerender();
       }).catch(function(err) { attRuleBtn.disabled = false; toast(err.message || 'Failed', 'error'); });
+      return;
+    }
+    var attDecisionBtn = e.target.closest('[data-attention-decision]');
+    if (attDecisionBtn) {
+      attDecisionBtn.disabled = true;
+      App._wsControlRequest('agency.decision.answer', { id: attDecisionBtn.getAttribute('data-decision-id'), answer: attDecisionBtn.getAttribute('data-attention-decision') }, 15000).then(function() {
+        toast('Decision saved');
+        if (App.refreshAttentionBadge) App.refreshAttentionBadge();
+        App.rerender();
+      }).catch(function(err) { attDecisionBtn.disabled = false; toast(err.message || 'Failed', 'error'); });
+      return;
+    }
+    var attGrantBtn = e.target.closest('[data-attention-grant]');
+    if (attGrantBtn) {
+      attGrantBtn.disabled = true;
+      App._wsControlRequest('agency.grant.answer', { id: attGrantBtn.getAttribute('data-grant-id'), answer: attGrantBtn.getAttribute('data-attention-grant') }, 15000).then(function() {
+        toast('Autonomy grant updated');
+        if (App.refreshAttentionBadge) App.refreshAttentionBadge();
+        App.rerender();
+      }).catch(function(err) { attGrantBtn.disabled = false; toast(err.message || 'Failed', 'error'); });
       return;
     }
     var attMemBtn = e.target.closest('[data-attention-mem]');
@@ -5079,7 +5109,18 @@
       if (App._sendingMessage) return;
       var input = document.getElementById('session-msg-input');
       var msg = input ? input.value.trim() : '';
-      if ((!msg && !(App._pendingSessionMedia || []).length) || !App._activeSession) return;
+      if (!msg && !(App._pendingSessionMedia || []).length) return;
+      if (!App._activeSession || !App._activeSession.id) {
+        try {
+          var aidNew = await App._resolveActiveAgentId();
+          var createdSess = await App._wsControlRequest('sessions.create', { agent_id: aidNew, scope: 'dashboard' });
+          App._activeSession = { id: createdSess.session_id || createdSess.id, agent_id: aidNew, nickname: 'New Session' };
+          App._wsSubscribe(['sessions']);
+        } catch (createErr) {
+          toast((createErr && createErr.message) || 'Could not start session', 'error');
+          return;
+        }
+      }
       App._sendingMessage = true;
       App._renderingSessionSend = true;
       App._saveActiveSessionDraft(msg);

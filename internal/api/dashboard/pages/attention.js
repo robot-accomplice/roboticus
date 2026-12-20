@@ -50,10 +50,12 @@
         var approvals = res[0] || [];
         var bounds = res[1] || {};
         var memRev = res[2] || {};
+        var pendingDecisions = bounds.pending_decisions || [];
+        var pendingGrants = (bounds.grant_requests || []).filter(function(g) { return (g.status || '') === 'pending'; });
         var ideas = (bounds.ideas || []).filter(function(i) { return (i.status || '') === 'proposed'; });
         var rules = (bounds.rule_proposals || []).filter(function(r) { return (r.status || '') === 'pending'; });
         var reviews = memRev.candidates || memRev.items || [];
-        var total = approvals.length + ideas.length + rules.length + reviews.length;
+        var total = approvals.length + pendingDecisions.length + pendingGrants.length + ideas.length + rules.length + reviews.length;
         self._updateAttentionBadges(total);
 
         var rows = [];
@@ -69,6 +71,34 @@
             + '  <button type="button" class="btn ent-btn-xs" data-inline-approval-action="approve" data-approval-id="' + esc(id) + '">Approve</button>'
             + '  <button type="button" class="btn secondary ent-btn-xs" data-inline-approval-action="deny" data-approval-id="' + esc(id) + '">Decline</button>'
             + '  <button type="button" class="btn secondary ent-btn-xs ent-hide-sm" data-ask-agent="' + esc('Explain this pending approval before I decide: ' + summary + ' (tool: ' + tool + ')') + '">Discuss</button>'
+            + '</td></tr>');
+        });
+
+        pendingDecisions.forEach(function(dec) {
+          var title = dec.title || dec.summary || dec.action_class || 'Agency action decision';
+          var detail = dec.rationale || dec.description || '';
+          rows.push('<tr>'
+            + '<td class="ent-mono ent-muted">DECISION</td>'
+            + '<td><div class="ent-cell-title">' + esc(title) + '</div><div class="ent-cell-sub">' + esc(detail) + '</div></td>'
+            + '<td class="ent-hide-sm"><span class="ent-status-tag ent-status-warn">PENDING</span></td>'
+            + '<td class="ent-cell-actions">'
+            + '  <button type="button" class="btn ent-btn-xs" data-attention-decision="approve" data-decision-id="' + esc(dec.id || '') + '">Approve</button>'
+            + '  <button type="button" class="btn secondary ent-btn-xs" data-attention-decision="deny" data-decision-id="' + esc(dec.id || '') + '">Decline</button>'
+            + '  <button type="button" class="btn secondary ent-btn-xs ent-hide-sm" data-ask-agent="' + esc('Explain this pending agency decision: ' + title) + '">Discuss</button>'
+            + '</td></tr>');
+        });
+
+        pendingGrants.forEach(function(gr) {
+          var ac = gr.action_class || gr.title || 'Autonomy grant';
+          var detail = gr.reason || gr.summary || 'Requesting standing approval for repeated action class';
+          rows.push('<tr>'
+            + '<td class="ent-mono ent-muted">AUTONOMY</td>'
+            + '<td><div class="ent-cell-title">' + esc(ac) + '</div><div class="ent-cell-sub">' + esc(detail) + '</div></td>'
+            + '<td class="ent-hide-sm"><span class="ent-status-tag ent-status-info">GRANT</span></td>'
+            + '<td class="ent-cell-actions">'
+            + '  <button type="button" class="btn ent-btn-xs" data-attention-grant="approve" data-grant-id="' + esc(gr.id || '') + '">Grant</button>'
+            + '  <button type="button" class="btn secondary ent-btn-xs" data-attention-grant="deny" data-grant-id="' + esc(gr.id || '') + '">Decline</button>'
+            + '  <button type="button" class="btn secondary ent-btn-xs ent-hide-sm" data-ask-agent="' + esc('Explain why you are requesting autonomy for: ' + ac) + '">Discuss</button>'
             + '</td></tr>');
         });
 
