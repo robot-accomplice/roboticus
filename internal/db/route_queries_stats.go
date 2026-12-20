@@ -20,15 +20,29 @@ func (rq *RouteQueries) ListCostRows(ctx context.Context, limit int) (*sql.Rows,
 }
 
 // DailyBackgroundInferenceSpend returns today's total inference spend in USD attributed
-// to background sources (cron and subagent) (KOP-320).
+// to background sources (cron, subagent, and agency) (KOP-320, KOP-50).
 func (rq *RouteQueries) DailyBackgroundInferenceSpend(ctx context.Context) (float64, error) {
 	var total float64
 	err := rq.q.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(cost), 0) FROM inference_costs
 		 WHERE date(created_at) = date('now')
-		   AND COALESCE(source, 'interactive') IN ('cron', 'subagent')`,
+		   AND COALESCE(source, 'interactive') IN ('cron', 'subagent', 'agency')`,
 	).Scan(&total)
 	return total, err
+}
+
+// AgencyCloudSpendSince returns total paid-cloud tokens and USD spend attributed
+// to autonomous agency turns within the last windowHours hours (KOP-50).
+func (rq *RouteQueries) AgencyCloudSpendSince(ctx context.Context, windowHours int) (tokens int64, costUSD float64, err error) {
+	err = rq.q.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(tokens_in + tokens_out), 0), COALESCE(SUM(cost), 0)
+		 FROM inference_costs
+		 WHERE created_at >= datetime('now', ? || ' hours')
+		   AND COALESCE(source, 'interactive') = 'agency'
+		   AND COALESCE(tier, '') != 'local'`,
+		-windowHours,
+	).Scan(&tokens, &costUSD)
+	return tokens, costUSD, err
 }
 
 // ListFinancialTransactions returns recent financial transactions.

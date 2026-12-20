@@ -202,6 +202,8 @@ var fieldDescriptions = map[string]string{
 	"agency.cadence_minutes":                      "Minutes between scheduled agency evaluations.",
 	"agency.max_concurrent_tasks":                 "Maximum concurrent autonomous tasks.",
 	"agency.cloud_token_daily_limit":              "Daily cloud-token ceiling for agency-initiated work. 0 blocks unattended cloud inference.",
+	"agency.cloud_cost_daily_limit":               "Per-window paid-cloud USD ceiling for agency-initiated work. 0 sets no separate USD ceiling.",
+	"agency.cloud_budget_window_hours":            "Rolling window in hours for agency paid-cloud token and cost caps. 0 defaults to 24.",
 	"agency.allowed_scopes":                       "Runtime state scopes the agency service may inspect.",
 	"agency.allowed_action_classes":               "Action classes the agency policy may consider.",
 	"agency.quiet_hours_start":                    "Optional local quiet-hours start time in HH:MM.",

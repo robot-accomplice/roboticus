@@ -392,6 +392,9 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		errBusCancel:       b.errBusCancel,
 		pidFilePath:        PIDFilePath(b.cfg),
 	}
+	if b.daemonRef.llm != nil {
+		b.daemonRef.llm.SetOnAgencyCloudBudgetExceeded(b.daemonRef.autoPauseAgencyForBudget)
+	}
 	return b.daemonRef, nil
 }
 

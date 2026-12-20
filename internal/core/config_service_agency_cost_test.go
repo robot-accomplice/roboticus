@@ -44,3 +44,33 @@ func TestAuthorityWarnings_UnpauseNeedsConfirmation(t *testing.T) {
 		t.Fatalf("pause warnings = %v, want none", w)
 	}
 }
+
+func TestAuthorityWarnings_CloudCostLimitAndWindowShrink(t *testing.T) {
+	before := DefaultConfig().Agency
+	if before.CloudCostDailyLimit != 0 || before.CloudBudgetWindowHours != DefaultAgencyCloudBudgetWindowHours {
+		t.Fatalf("unexpected defaults: cost=%v window=%d", before.CloudCostDailyLimit, before.CloudBudgetWindowHours)
+	}
+
+	afterCost := before
+	afterCost.CloudCostDailyLimit = 2.50
+	if w := authorityWarningsFromConfigChange(before, afterCost); len(w) != 1 || !strings.Contains(w[0], "cloud_cost_daily_limit") {
+		t.Fatalf("raising cloud_cost_daily_limit warnings = %v, want 1 warning", w)
+	}
+
+	afterShrink := before
+	afterShrink.CloudBudgetWindowHours = 1
+	if w := authorityWarningsFromConfigChange(before, afterShrink); len(w) != 1 || !strings.Contains(w[0], "cloud_budget_window_hours") {
+		t.Fatalf("shrinking cloud_budget_window_hours warnings = %v, want 1 warning", w)
+	}
+
+	cfg := DefaultConfig()
+	cfg.Agency.CloudCostDailyLimit = -0.1
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected negative cloud_cost_daily_limit to fail validation")
+	}
+	cfg = DefaultConfig()
+	cfg.Agency.CloudBudgetWindowHours = -1
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected negative cloud_budget_window_hours to fail validation")
+	}
+}

@@ -12,18 +12,21 @@ import (
 )
 
 type Snapshot struct {
-	Enabled              bool              `json:"enabled"`
-	AgencyLevel          string            `json:"agency_level"`
-	AutonomyLevel        string            `json:"autonomy_level"`
-	CadenceMinutes       int               `json:"cadence_minutes"`
-	MaxConcurrentTasks   int               `json:"max_concurrent_tasks"`
-	CloudTokenDailyLimit int               `json:"cloud_token_daily_limit"`
-	AllowedScopes        []string          `json:"allowed_scopes"`
-	AllowedActionClasses []string          `json:"allowed_action_classes"`
-	NotificationPolicy   string            `json:"notification_policy"`
-	RecentDecisions      []DecisionRecord  `json:"recent_decisions"`
-	DispositionCounts    map[string]int    `json:"disposition_counts"`
-	LastEvaluation       *EvaluationRecord `json:"last_evaluation,omitempty"`
+	Enabled                bool              `json:"enabled"`
+	Paused                 bool              `json:"paused"`
+	AgencyLevel            string            `json:"agency_level"`
+	AutonomyLevel          string            `json:"autonomy_level"`
+	CadenceMinutes         int               `json:"cadence_minutes"`
+	MaxConcurrentTasks     int               `json:"max_concurrent_tasks"`
+	CloudTokenDailyLimit   int               `json:"cloud_token_daily_limit"`
+	CloudCostDailyLimit    float64           `json:"cloud_cost_daily_limit"`
+	CloudBudgetWindowHours int               `json:"cloud_budget_window_hours"`
+	AllowedScopes          []string          `json:"allowed_scopes"`
+	AllowedActionClasses   []string          `json:"allowed_action_classes"`
+	NotificationPolicy     string            `json:"notification_policy"`
+	RecentDecisions        []DecisionRecord  `json:"recent_decisions"`
+	DispositionCounts      map[string]int    `json:"disposition_counts"`
+	LastEvaluation         *EvaluationRecord `json:"last_evaluation,omitempty"`
 }
 
 type DecisionRecord struct {
@@ -70,11 +73,14 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 	}
 	if cfg != nil {
 		snap.Enabled = cfg.Agency.Enabled
+		snap.Paused = cfg.Agency.Paused
 		snap.AgencyLevel = cfg.Agency.AgencyLevel
 		snap.AutonomyLevel = cfg.Agency.AutonomyLevel
 		snap.CadenceMinutes = cfg.Agency.CadenceMinutes
 		snap.MaxConcurrentTasks = cfg.Agency.MaxConcurrentTasks
 		snap.CloudTokenDailyLimit = cfg.Agency.CloudTokenDailyLimit
+		snap.CloudCostDailyLimit = cfg.Agency.CloudCostDailyLimit
+		snap.CloudBudgetWindowHours = cfg.Agency.CloudBudgetWindowHours
 		snap.AllowedScopes = append([]string(nil), cfg.Agency.AllowedScopes...)
 		snap.AllowedActionClasses = append([]string(nil), cfg.Agency.AllowedActionClasses...)
 		snap.NotificationPolicy = cfg.Agency.NotificationPolicy

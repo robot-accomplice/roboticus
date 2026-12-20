@@ -1332,14 +1332,16 @@
       "id": "agency-autonomous-spend-cost-guard",
       "title": "Cost/circuit guard caps autonomous (agency) paid spend",
       "kind": "feature",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Agency",
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "summary": "Hard data point 2026-06-25: the moment DeepSeek was funded, the prod agency loop self-resumed firing every minute against PAID DeepSeek on junk memory-diagnose candidates; operator emergency-disabled agency. AgencyConfig.CloudTokenDailyLimit exists but defaults 0 (off) and did not prevent the burst. Need a real autonomous-spend guard: cap/circuit-break agency paid-cloud spend (per-window token+cost cap that auto-pauses the loop when exceeded, and refuses cloud fallback for agency turns when over budget), independent of and complementary to the v1.3.6 localized prefer-local (which makes agency run FREE local by default; this guard is the backstop when it falls back to cloud). One of the 4 operator gating conditions to RE-ENABLE agency (others: harvester junk-filter [v1.3.6], close-the-loop path [v1.3.7], prefer-local [v1.3.6]).",
       "evidence": [
-        "internal/core/agency_config.go (CloudTokenDailyLimit)",
-        "internal/agencyexec/pipeline_executor.go (CloudModelRoute gate)"
+        "internal/core/agency_config.go (CloudTokenDailyLimit, CloudCostDailyLimit, CloudBudgetWindowHours)",
+        "internal/llm/agency_cloud_guard.go (checkAgencyCloudAllowed, noteAgencyCloudSpend, WithLocalOnly)",
+        "internal/agencyexec/pipeline_executor.go (CostSourceAgency, WithLocalOnly on zero budget)",
+        "internal/daemon/daemon_agency.go (autoPauseAgencyForBudget, execution_paused_budget)"
       ],
       "targetReleaseId": "v1-3-8"
     },

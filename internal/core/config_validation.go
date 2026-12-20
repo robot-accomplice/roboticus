@@ -197,6 +197,12 @@ func (c *Config) validateAgency() error {
 	if c.Agency.CloudTokenDailyLimit < 0 {
 		return fmt.Errorf("%w: agency.cloud_token_daily_limit must be >= 0, got %d", ErrConfig, c.Agency.CloudTokenDailyLimit)
 	}
+	if c.Agency.CloudCostDailyLimit < 0 {
+		return fmt.Errorf("%w: agency.cloud_cost_daily_limit must be >= 0, got %v", ErrConfig, c.Agency.CloudCostDailyLimit)
+	}
+	if c.Agency.CloudBudgetWindowHours < 0 {
+		return fmt.Errorf("%w: agency.cloud_budget_window_hours must be >= 0, got %d", ErrConfig, c.Agency.CloudBudgetWindowHours)
+	}
 	if !ValidAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
 		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
 	}

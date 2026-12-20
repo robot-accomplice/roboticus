@@ -65,6 +65,16 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 			warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit raises the autonomous cloud-spend cap from %d to %d tokens/day -- the agency may make MORE paid cloud calls on its own, increasing real-money spend per day.", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
 		}
 	}
+	if after.CloudCostDailyLimit > before.CloudCostDailyLimit {
+		if before.CloudCostDailyLimit == 0 {
+			warnings = append(warnings, fmt.Sprintf("agency.cloud_cost_daily_limit $%.2f -> $%.2f ENABLES AUTONOMOUS CLOUD SPEND: the agency may make PAID cloud API calls on its own up to $%.2f per window with no per-call confirmation. Confirm only if you accept recurring autonomous cloud charges.", before.CloudCostDailyLimit, after.CloudCostDailyLimit, after.CloudCostDailyLimit))
+		} else {
+			warnings = append(warnings, fmt.Sprintf("agency.cloud_cost_daily_limit raises the autonomous cloud-spend cap from $%.2f to $%.2f per window -- the agency may spend MORE real money on cloud calls on its own.", before.CloudCostDailyLimit, after.CloudCostDailyLimit))
+		}
+	}
+	if before.CloudBudgetWindowHours > 0 && after.CloudBudgetWindowHours > 0 && after.CloudBudgetWindowHours < before.CloudBudgetWindowHours {
+		warnings = append(warnings, fmt.Sprintf("agency.cloud_budget_window_hours decreases from %d to %d hours, resetting the autonomous cloud-spend window faster and requiring an authority-control surface", before.CloudBudgetWindowHours, after.CloudBudgetWindowHours))
+	}
 	if before.CadenceMinutes > 0 && after.CadenceMinutes > 0 && after.CadenceMinutes < before.CadenceMinutes {
 		warnings = append(warnings, fmt.Sprintf("agency.cadence_minutes decreases from %d to %d and requires an authority-control surface", before.CadenceMinutes, after.CadenceMinutes))
 	}
