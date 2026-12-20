@@ -27,6 +27,7 @@ import (
 
 	"kopos/internal/pipeline/slowpath"
 	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // fakeSlowPathNotifier records every Deliver call so the test can assert exactly
@@ -70,9 +71,9 @@ func TestSlowPathInform_FiresExactlyOnce(t *testing.T) {
 
 	// Simulate the watchdog firing on three successive probes of the same
 	// long-running stage.
-	p.slowPathInform(context.Background(), pc)
-	p.slowPathInform(context.Background(), pc)
-	p.slowPathInform(context.Background(), pc)
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{})
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{})
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{})
 
 	calls := notifier.calls()
 	if len(calls) != 1 {
@@ -94,7 +95,7 @@ func TestSlowPathInform_NilNotifierIsNoOp(t *testing.T) {
 	p := &Pipeline{slowPath: slowpath.NewInformer(nil)}
 	pc := newTestPC()
 
-	p.slowPathInform(context.Background(), pc) // must not panic
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{}) // must not panic
 
 	if pc.slowPathInformed {
 		// With no notifier there is nothing to fire; the once-guard should not be

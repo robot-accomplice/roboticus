@@ -11,12 +11,32 @@ package slowpath
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
 	"kopos/internal/llm"
 )
+
+// LivenessState classifies what a long-running turn is actually doing.
+type LivenessState string
+
+const (
+	LivenessLive    LivenessState = "live"
+	LivenessQueued  LivenessState = "queued"
+	LivenessStalled LivenessState = "stalled"
+)
+
+// LivenessSignal carries real runtime progress signal so the slow-path notice
+// narrates observed activity rather than a blind "still working" message.
+type LivenessSignal struct {
+	State      LivenessState
+	Activity   string
+	QueueAhead int
+	Provider   string
+}
 
 // Inform carries one proactive in-flight notice destined for the user's
 // channel. The pipeline produces it; a notifier wired by the daemon delivers it
@@ -30,6 +50,9 @@ type Inform struct {
 	// Message is the user-facing text. Cold-start aware and, when the deadline
 	// is near, carries the "want me to keep going / raise the limit?" affordance.
 	Message string
+	// Signal carries real observed liveness state (live / queued / stalled)
+	// and current activity when available.
+	Signal *LivenessSignal
 }
 
 // Notifier delivers a proactive in-flight "still working" notice to the
@@ -174,6 +197,41 @@ func (i *Informer) Notify(ctx context.Context, sessionID string, route Inform) {
 	if dl, ok := ctx.Deadline(); ok {
 		deadlineNear = time.Until(dl) <= DeadlineWindow
 	}
-	route.Message = slowPathInformMessage(llm.BundledChatSidecarLoading(), deadlineNear, rand.Intn(1<<20))
+	if route.Signal != nil && route.Signal.State != "" {
+		route.Message = slowPathSignalMessage(*route.Signal, llm.BundledChatSidecarLoading(), deadlineNear)
+	} else {
+		route.Message = slowPathInformMessage(llm.BundledChatSidecarLoading(), deadlineNear, rand.Intn(1<<20))
+	}
 	i.notifier.Deliver(ctx, route)
+}
+
+func slowPathSignalMessage(sig LivenessSignal, coldStart, deadlineNear bool) string {
+	activity := strings.TrimSpace(sig.Activity)
+	var msg string
+	switch sig.State {
+	case LivenessQueued:
+		if sig.QueueAhead > 0 {
+			msg = fmt.Sprintf("Waiting in the local model queue (%d ahead).", sig.QueueAhead)
+		} else {
+			msg = "Waiting in the local model queue."
+		}
+	case LivenessStalled:
+		if activity != "" {
+			msg = fmt.Sprintf("This turn appears stalled (%s).", activity)
+		} else {
+			msg = "This turn appears stalled and is not making progress."
+		}
+	default:
+		if coldStart {
+			msg = "The local model is warming up in memory after a restart. Hang tight."
+		} else if activity != "" {
+			msg = fmt.Sprintf("Still working (%s).", activity)
+		} else {
+			msg = "Still generating your response."
+		}
+	}
+	if deadlineNear {
+		msg += slowPathDeadlineSuffix
+	}
+	return msg
 }

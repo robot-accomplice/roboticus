@@ -115,6 +115,7 @@ type LoopConfig struct {
 	// MUST match the key used to tag the system prompt; a nil/empty key makes
 	// boundary tags forgeable, defeating injection-boundary detection.
 	BoundarySecret []byte
+	LongTurn       LongTurnPolicy
 }
 
 // DefaultLoopConfig returns sensible defaults.
@@ -382,7 +383,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	// on Windows two adjacent time.Now() reads can be equal, skipping the
 	// deadline branch entirely. Production callers route through
 	// effectiveLoopDuration, which never yields a non-positive value.
-	deadline := time.Now().Add(loopDuration)
+	ctx, dl := l.newLoopDeadline(ctx, loopDuration)
 	l.mu.Lock()
 	l.lengthRetries = 0 // per-turn: length-overrun continuations are bounded within a single Run
 	l.readOnlyExplorationStops = 0
@@ -420,9 +421,8 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		state := l.state
 		l.mu.Unlock()
 
-		// Wall-clock deadline check (Rust: react_deadline).
-		if time.Now().After(deadline) {
-			return l.finalizeOnDeadline(ctx, session, loopDuration)
+		if expired, limit := dl.check(ctx); expired {
+			return l.finalizeOnDeadline(ctx, session, limit)
 		}
 
 		select {
