@@ -44,15 +44,6 @@ const (
 	defaultLocalCallTimeout  = 600 * time.Second
 )
 
-// providerSlots bounds in-flight requests per provider that declares a
-// MaxConcurrency cap (the bundled local chat host). Each provider gets a counting
-// semaphore sized to its cap; uncapped providers (all cloud/remote) never touch
-// this. Keyed by provider name; lazily created under providerSlotsMu.
-var (
-	providerSlotsMu sync.Mutex
-	providerSlots   = map[string]chan struct{}{}
-)
-
 // acquireProviderSlot blocks until a concurrency slot is free for this client's
 // provider, or ctx is done. It returns a release func that is always safe to call
 // (a no-op for uncapped providers). Acquisition respects ctx so a caller timeout or
@@ -63,18 +54,42 @@ func (c *Client) acquireProviderSlot(ctx context.Context) (func(), error) {
 	if p == nil || p.MaxConcurrency <= 0 {
 		return func() {}, nil
 	}
-	providerSlotsMu.Lock()
-	sem := providerSlots[p.Name]
-	if sem == nil {
-		sem = make(chan struct{}, p.MaxConcurrency)
-		providerSlots[p.Name] = sem
+	st := getProviderSlotState(p.Name, p.MaxConcurrency)
+
+	// Fast path: slot is immediately free, zero queue wait.
+	select {
+	case st.sem <- struct{}{}:
+		st.inFlight.Add(1)
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				st.inFlight.Add(-1)
+				<-st.sem
+			})
+		}, nil
+	default:
 	}
-	providerSlotsMu.Unlock()
+
+	// Slow path: record live queue position and wait duration on the turn's tracker.
+	tracker := QueueWaitFromContext(ctx)
+	ahead := int(st.waiting.Add(1))
+	tracker.EnterQueue(p.Name, ahead)
+	waitStart := time.Now()
+	defer func() {
+		st.waiting.Add(-1)
+		tracker.LeaveQueue(time.Since(waitStart))
+	}()
 
 	select {
-	case sem <- struct{}{}:
+	case st.sem <- struct{}{}:
+		st.inFlight.Add(1)
 		var once sync.Once
-		return func() { once.Do(func() { <-sem }) }, nil
+		return func() {
+			once.Do(func() {
+				st.inFlight.Add(-1)
+				<-st.sem
+			})
+		}, nil
 	case <-ctx.Done():
 		return func() {}, ctx.Err()
 	}

@@ -102,7 +102,7 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, pc *pipelineContext, do
 			// the turn is still working (cold-start aware), once per turn. Fired
 			// before the operator log so a slow-but-not-failed turn is never silent
 			// to the user until it completes or times out.
-			p.slowPathInform(ctx, pc)
+			p.slowPathInform(ctx, pc, live)
 			logStageLiveness(&log.Logger, pc.turnID, cs.Name, live, runningFor)
 			if dr != nil {
 				dr.RecordEvent("stage_liveness_warning", "error",
