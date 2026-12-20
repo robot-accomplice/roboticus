@@ -35,7 +35,8 @@ func DefaultTierBudget() TierBudget {
 
 // Config controls the memory manager.
 type Config struct {
-	Budgets TierBudget
+	Budgets             TierBudget
+	ToolSummaryMaxChars int
 }
 
 // DefaultConfig returns sensible defaults.
@@ -280,7 +281,12 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 					log.Debug().Str("tool", m.Name).Msg("skipping derivable tool in memory ingestion")
 					continue
 				}
-				event := summarizeToolOutput(m.Name, m.Content) // Summarize JSON; plain-text truncated to 150 chars
+				var event string
+				if mm.config.ToolSummaryMaxChars > 0 {
+					event = summarizeToolOutputWithLimit(m.Name, m.Content, mm.config.ToolSummaryMaxChars)
+				} else {
+					event = summarizeToolOutput(m.Name, m.Content)
+				}
 				// Volatile/noise tool events (failures, empty results, transport
 				// plumbing, and one-time mutable-state mutations) must not become
 				// durable recallable memory — that is the cron-confabulation root

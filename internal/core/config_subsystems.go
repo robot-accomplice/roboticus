@@ -291,6 +291,8 @@ type WebToolsConfig struct {
 	GholaEnabled bool `json:"ghola_enabled" toml:"ghola_enabled" mapstructure:"ghola_enabled"`
 	// GholaPath is ghola binary. (with `ghola_enabled`)
 	GholaPath string `json:"ghola_path,omitempty" toml:"ghola_path" mapstructure:"ghola_path"`
+	// MaxFetchDownloadBytes bounds bytes downloaded by http_fetch. 0 = auto (DefaultWebMaxFetchDownloadBytes).
+	MaxFetchDownloadBytes int `json:"max_fetch_download_bytes" toml:"max_fetch_download_bytes" mapstructure:"max_fetch_download_bytes"`
 }
 
 // PersonalityConfig holds personality file paths.
@@ -467,6 +469,9 @@ type SessionsConfig struct {
 	// 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so
 	// a misconfigured value cannot wipe conversation history.
 	RetentionDays int `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
+	// HistoryRehydrationMessages bounds how many recent persisted session messages are
+	// reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages).
+	HistoryRehydrationMessages int `json:"history_rehydration_messages" toml:"history_rehydration_messages" mapstructure:"history_rehydration_messages"`
 }
 
 // MechanicConfig holds local repair and quarantine settings.

@@ -88,9 +88,9 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `role_eligibility.<name>.reason` | string | `unset` | n/a | Records why the eligibility was set, so a role restriction can be audited. | `config_models.go:200` |
 | `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:411` |
 | `stream_by_default` | bool | `false` | n/a | Stream responses by default. | `config_models.go:19` |
-| `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:323` |
-| `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:325` |
-| `tiered_inference.escalation_latency_budget_ms` | int64 | `3000` | n/a | Bounds the extra latency an escalation may add (with enabled). | `config_subsystems.go:327` |
+| `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:325` |
+| `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:327` |
+| `tiered_inference.escalation_latency_budget_ms` | int64 | `3000` | n/a | Bounds the extra latency an escalation may add (with enabled). | `config_subsystems.go:329` |
 | `timeouts` | map[string]int | `[]` | n/a | Overrides the per-request timeout in seconds, keyed by model name. | `config_models.go:22` |
 | `tool_blocklist` | []string | `[]` | n/a | Globally blocked tools. | `config_models.go:24` |
 | `tool_allowlist` | []string | `[]` | n/a | Global tool allowlist. | `config_models.go:26` |
@@ -176,26 +176,28 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `embedding_backfill_batch` | int | `0` | n/a | Caps how many active-but-unembedded memories the consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default. Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more embed calls per cycle; lowering it eases load on a slow local embedder. | `config_defaults_memory.go:111` |
 | `recall_batch_max` | int | `0` | n/a | Bounds how many topics one batched recall_memory call may answer. Assembling context one fact per call is what makes a multi-step task expensive before any work starts; an unbounded batch trades that for a context-bloat problem, which is worse because it degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax). | `config_defaults_memory.go:116` |
 | `turn_budget_tokens` | int | `0` | n/a | Memory, in tokens, that one turn may retrieve. 0 = auto (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it. | `config_defaults_memory.go:119` |
-| `complex_budget_factor` | float64 | `0` | n/a | Scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor). | `config_defaults_memory.go:121` |
-| `long_conversation_budget_factor` | float64 | `0` | n/a | Scales the turn budget in a session longer than long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor). | `config_defaults_memory.go:124` |
-| `long_conversation_turns` | int | `0` | n/a | Session length after which long_conversation_budget_factor applies. 0 = auto (DefaultMemoryLongConversationTurns). | `config_defaults_memory.go:127` |
-| `candidate_limit` | int | `0` | n/a | How many rows one search leg or tier query returns before fusion and ranking. 0 = auto (DefaultMemoryCandidateLimit). | `config_defaults_memory.go:130` |
-| `rrf_k` | float64 | `0` | n/a | K of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK). | `config_defaults_memory.go:132` |
-| `outside_rank_weight` | float64 | `0` | n/a | Scales the rank of a row from outside text (a mail, a web page) against a row of the principal's in the same memory tier, from 0 to 1. Lower keeps more of the principal's own memory in a small band. 0 = auto (DefaultMemoryOutsideRankWeight). | `config_defaults_memory.go:136` |
-| `evidence_tokens` | int | `0` | n/a | Expected tokens of one evidence item; it caps the items kept. 0 = auto (DefaultMemoryEvidenceTokens). | `config_defaults_memory.go:139` |
-| `evidence_min_items` | int | `0` | n/a | Fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems). | `config_defaults_memory.go:141` |
-| `working_scan_rows` | int | `0` | n/a | How many recent working-memory rows of a session are read. 0 = auto (DefaultMemoryWorkingScanRows). | `config_defaults_memory.go:144` |
-| `graph_scan_rows` | int | `0` | n/a | How many knowledge-graph facts are read before ranking. 0 = auto (DefaultMemoryGraphScanRows). | `config_defaults_memory.go:147` |
-| `ambient_hours` | int | `0` | n/a | How far back the recent episodic rows every turn gets as ambient context reach. 0 = auto (DefaultMemoryAmbientHours). | `config_defaults_memory.go:150` |
-| `ambient_rows` | int | `0` | n/a | How many recent episodic rows every turn gets as ambient context. 0 = auto (DefaultMemoryAmbientRows). | `config_defaults_memory.go:153` |
-| `procedural_stat_rows` | int | `0` | n/a | How many tool success counters the procedural tier reads. 0 = auto (DefaultMemoryProceduralStatRows). | `config_defaults_memory.go:156` |
-| `procedural_item_rows` | int | `0` | n/a | How many learned skills and procedural outcomes the procedural tier reads. 0 = auto (DefaultMemoryProceduralItemRows). | `config_defaults_memory.go:159` |
-| `skill_min_successes` | int | `0` | n/a | How often a learned skill must have worked to be recalled. 0 = auto (DefaultMemorySkillMinSuccesses). | `config_defaults_memory.go:162` |
-| `chars_per_token` | int | `0` | n/a | Converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken). | `config_defaults_memory.go:164` |
-| `filtered_search_rows` | int | `0` | n/a | How many rows the search returns per leg when a tier then keeps only its own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows). | `config_defaults_memory.go:167` |
-| `entity_context_facts` | int | `0` | n/a | How many of the latest facts that name a person, an organization or a place recall shows with it. 0 = auto (DefaultMemoryEntityContextFacts). | `config_defaults_memory.go:170` |
-| `contact_write_seconds` | int | `0` | n/a | Bounds one background write of recall contact (last_contacted_at), which runs after the turn's read. 0 = auto (DefaultMemoryContactWriteSeconds). | `config_defaults_memory.go:173` |
-| `principal_names` | []string | `[]` | n/a | Names of the principal. A fact that names one of them is about the principal: the name is never stored as a contact (dreaming plan F5). | `config_defaults_memory.go:176` |
+| `active_context_budget_tokens` | int | `0` | n/a | Token budget for the active working-memory fallback when full retrieval yields no context. 0 = auto (DefaultMemoryActiveContextBudgetTokens). | `config_defaults_memory.go:122` |
+| `tool_summary_max_chars` | int | `0` | n/a | Bounds characters retained when summarizing tool outputs and compacting memory entries. 0 = auto (DefaultMemoryToolSummaryMaxChars). | `config_defaults_memory.go:125` |
+| `complex_budget_factor` | float64 | `0` | n/a | Scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor). | `config_defaults_memory.go:127` |
+| `long_conversation_budget_factor` | float64 | `0` | n/a | Scales the turn budget in a session longer than long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor). | `config_defaults_memory.go:130` |
+| `long_conversation_turns` | int | `0` | n/a | Session length after which long_conversation_budget_factor applies. 0 = auto (DefaultMemoryLongConversationTurns). | `config_defaults_memory.go:133` |
+| `candidate_limit` | int | `0` | n/a | How many rows one search leg or tier query returns before fusion and ranking. 0 = auto (DefaultMemoryCandidateLimit). | `config_defaults_memory.go:136` |
+| `rrf_k` | float64 | `0` | n/a | K of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK). | `config_defaults_memory.go:138` |
+| `outside_rank_weight` | float64 | `0` | n/a | Scales the rank of a row from outside text (a mail, a web page) against a row of the principal's in the same memory tier, from 0 to 1. Lower keeps more of the principal's own memory in a small band. 0 = auto (DefaultMemoryOutsideRankWeight). | `config_defaults_memory.go:142` |
+| `evidence_tokens` | int | `0` | n/a | Expected tokens of one evidence item; it caps the items kept. 0 = auto (DefaultMemoryEvidenceTokens). | `config_defaults_memory.go:145` |
+| `evidence_min_items` | int | `0` | n/a | Fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems). | `config_defaults_memory.go:147` |
+| `working_scan_rows` | int | `0` | n/a | How many recent working-memory rows of a session are read. 0 = auto (DefaultMemoryWorkingScanRows). | `config_defaults_memory.go:150` |
+| `graph_scan_rows` | int | `0` | n/a | How many knowledge-graph facts are read before ranking. 0 = auto (DefaultMemoryGraphScanRows). | `config_defaults_memory.go:153` |
+| `ambient_hours` | int | `0` | n/a | How far back the recent episodic rows every turn gets as ambient context reach. 0 = auto (DefaultMemoryAmbientHours). | `config_defaults_memory.go:156` |
+| `ambient_rows` | int | `0` | n/a | How many recent episodic rows every turn gets as ambient context. 0 = auto (DefaultMemoryAmbientRows). | `config_defaults_memory.go:159` |
+| `procedural_stat_rows` | int | `0` | n/a | How many tool success counters the procedural tier reads. 0 = auto (DefaultMemoryProceduralStatRows). | `config_defaults_memory.go:162` |
+| `procedural_item_rows` | int | `0` | n/a | How many learned skills and procedural outcomes the procedural tier reads. 0 = auto (DefaultMemoryProceduralItemRows). | `config_defaults_memory.go:165` |
+| `skill_min_successes` | int | `0` | n/a | How often a learned skill must have worked to be recalled. 0 = auto (DefaultMemorySkillMinSuccesses). | `config_defaults_memory.go:168` |
+| `chars_per_token` | int | `0` | n/a | Converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken). | `config_defaults_memory.go:170` |
+| `filtered_search_rows` | int | `0` | n/a | How many rows the search returns per leg when a tier then keeps only its own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows). | `config_defaults_memory.go:173` |
+| `entity_context_facts` | int | `0` | n/a | How many of the latest facts that name a person, an organization or a place recall shows with it. 0 = auto (DefaultMemoryEntityContextFacts). | `config_defaults_memory.go:176` |
+| `contact_write_seconds` | int | `0` | n/a | Bounds one background write of recall contact (last_contacted_at), which runs after the turn's read. 0 = auto (DefaultMemoryContactWriteSeconds). | `config_defaults_memory.go:179` |
+| `principal_names` | []string | `[]` | n/a | Names of the principal. A fact that names one of them is about the principal: the name is never stored as a contact (dreaming plan F5). | `config_defaults_memory.go:182` |
 | `retention.decay_factor` | float64 | `0.995` | n/a | Per-consolidation-pass multiplier applied to semantic confidence. Must be in (0,1]; 1 means no decay. | `memory_retention.go:18` |
 | `retention.decay_floor` | float64 | `0.1` | n/a | Minimum semantic confidence that decay can reach. Must be in [0,1]. | `memory_retention.go:20` |
 | `retention.cold_days` | int | `90` | n/a | How many days an active memory may go without being recalled or reinforced before it is demoted to stale. 0 = never demote. | `memory_retention.go:22` |
@@ -206,28 +208,28 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `retention.override[].stale_days` | *int | `unset` | n/a | Overrides memory.retention.stale_days for this category. Unset inherits; 0 = never delete. | `memory_retention.go:39` |
 | `retention.override[].decay_factor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_factor. Semantic tier only. Unset inherits. | `memory_retention.go:41` |
 | `retention.override[].decay_floor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_floor. Semantic tier only. Unset inherits. | `memory_retention.go:43` |
-| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_defaults_memory.go:270` |
-| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_defaults_memory.go:274` |
-| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_defaults_memory.go:276` |
-| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_defaults_memory.go:279` |
-| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_defaults_memory.go:282` |
-| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_defaults_memory.go:285` |
-| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_defaults_memory.go:288` |
-| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_defaults_memory.go:290` |
-| `fact_extraction.entity_facts_per_request` | int | `0` | n/a | How many extracted facts one entity typing request sends: the step that finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest. | `config_defaults_memory.go:293` |
-| `fact_extraction.entity_known_names` | int | `0` | n/a | How many of the names memory holds (most named first) an entity typing request lists, so the model can say that a new name is a nickname or another form of one of them. 0 = DefaultFactExtractionEntityKnownNames. | `config_defaults_memory.go:297` |
-| `episode_summary.disabled` | bool | `false` | n/a | Turns episode summaries off. Curation then records why the step did nothing. | `config_defaults_memory.go:356` |
-| `episode_summary.units_per_run` | int | `0` | n/a | How many turns one curation run summarizes. The rest wait for the next idle run. 0 = DefaultEpisodeSummaryUnitsPerRun. | `config_defaults_memory.go:359` |
-| `episode_summary.max_tokens` | int | `0` | n/a | Caps the reply of one summary request. 0 = DefaultEpisodeSummaryMaxTokens. | `config_defaults_memory.go:361` |
-| `episode_summary.context_messages` | int | `0` | n/a | How many earlier messages of the same sitting the request carries, so a follow-up gets its meaning. 0 = DefaultEpisodeSummaryContextMessages. | `config_defaults_memory.go:364` |
-| `episode_summary.context_runes` | int | `0` | n/a | How much of each message (the turn and its context) the request carries. 0 = DefaultEpisodeSummaryContextRunes. | `config_defaults_memory.go:367` |
-| `episode_summary.max_attempts` | int | `0` | n/a | How often a turn whose summary failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultEpisodeSummaryMaxAttempts. | `config_defaults_memory.go:370` |
-| `fact_durability.disabled` | bool | `false` | n/a | Turns the step off. Facts then stay undecided and decay as before. | `config_defaults_memory.go:415` |
-| `fact_durability.units_per_run` | int | `0` | n/a | How many facts one curation run decides. 0 = DefaultFactDurabilityUnitsPerRun. | `config_defaults_memory.go:417` |
-| `fact_durability.batch_size` | int | `0` | n/a | How many facts one decision request carries. 0 = DefaultFactDurabilityBatchSize. | `config_defaults_memory.go:419` |
-| `fact_durability.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactDurabilityMaxTokens. | `config_defaults_memory.go:421` |
-| `fact_durability.max_attempts` | int | `0` | n/a | How often a fact whose decision failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactDurabilityMaxAttempts. | `config_defaults_memory.go:424` |
-| `fact_durability.max_candidates` | int | `0` | n/a | How many older durable facts one supersession request shows with a new durable fact. 0 = DefaultFactDurabilityMaxCandidates. | `config_defaults_memory.go:427` |
+| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_defaults_memory.go:278` |
+| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_defaults_memory.go:282` |
+| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_defaults_memory.go:284` |
+| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_defaults_memory.go:287` |
+| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_defaults_memory.go:290` |
+| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_defaults_memory.go:293` |
+| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_defaults_memory.go:296` |
+| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_defaults_memory.go:298` |
+| `fact_extraction.entity_facts_per_request` | int | `0` | n/a | How many extracted facts one entity typing request sends: the step that finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest. | `config_defaults_memory.go:301` |
+| `fact_extraction.entity_known_names` | int | `0` | n/a | How many of the names memory holds (most named first) an entity typing request lists, so the model can say that a new name is a nickname or another form of one of them. 0 = DefaultFactExtractionEntityKnownNames. | `config_defaults_memory.go:305` |
+| `episode_summary.disabled` | bool | `false` | n/a | Turns episode summaries off. Curation then records why the step did nothing. | `config_defaults_memory.go:364` |
+| `episode_summary.units_per_run` | int | `0` | n/a | How many turns one curation run summarizes. The rest wait for the next idle run. 0 = DefaultEpisodeSummaryUnitsPerRun. | `config_defaults_memory.go:367` |
+| `episode_summary.max_tokens` | int | `0` | n/a | Caps the reply of one summary request. 0 = DefaultEpisodeSummaryMaxTokens. | `config_defaults_memory.go:369` |
+| `episode_summary.context_messages` | int | `0` | n/a | How many earlier messages of the same sitting the request carries, so a follow-up gets its meaning. 0 = DefaultEpisodeSummaryContextMessages. | `config_defaults_memory.go:372` |
+| `episode_summary.context_runes` | int | `0` | n/a | How much of each message (the turn and its context) the request carries. 0 = DefaultEpisodeSummaryContextRunes. | `config_defaults_memory.go:375` |
+| `episode_summary.max_attempts` | int | `0` | n/a | How often a turn whose summary failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultEpisodeSummaryMaxAttempts. | `config_defaults_memory.go:378` |
+| `fact_durability.disabled` | bool | `false` | n/a | Turns the step off. Facts then stay undecided and decay as before. | `config_defaults_memory.go:423` |
+| `fact_durability.units_per_run` | int | `0` | n/a | How many facts one curation run decides. 0 = DefaultFactDurabilityUnitsPerRun. | `config_defaults_memory.go:425` |
+| `fact_durability.batch_size` | int | `0` | n/a | How many facts one decision request carries. 0 = DefaultFactDurabilityBatchSize. | `config_defaults_memory.go:427` |
+| `fact_durability.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactDurabilityMaxTokens. | `config_defaults_memory.go:429` |
+| `fact_durability.max_attempts` | int | `0` | n/a | How often a fact whose decision failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactDurabilityMaxAttempts. | `config_defaults_memory.go:432` |
+| `fact_durability.max_candidates` | int | `0` | n/a | How many older durable facts one supersession request shows with a new durable fact. 0 = DefaultFactDurabilityMaxCandidates. | `config_defaults_memory.go:435` |
 | `correction_capture.disabled` | bool | `false` | n/a | Turns the step off. No lesson is written. | `memory_retention.go:142` |
 | `correction_capture.units_per_run` | int | `0` | n/a | How many messages one curation run checks. 0 = DefaultCorrectionCaptureUnitsPerRun. | `memory_retention.go:144` |
 | `correction_capture.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultCorrectionCaptureMaxTokens. | `memory_retention.go:146` |
@@ -317,11 +319,11 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `hourly_transfer_limit` | float64 | `500` | n/a | Hourly transfer limit. | `config_types.go:274` |
 | `daily_transfer_limit` | float64 | `2000` | n/a | Daily transfer limit. | `config_types.go:276` |
 | `daily_inference_budget` | float64 | `50` | n/a | Daily LLM inference spend cap in USD. 0 = unset, no ceiling. ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in the process. On reaching it the run STOPS: the budget is a budget. There used to be an operator ask on attended runs, which blocked the inference call on an approval decision for up to approvals.timeout_seconds -- the whole turn budget, so the ask could cost more wall clock than the work it was rescuing. That wait is deleted. A spend total that cannot be read stops the turn too, rather than being read as zero spent. | `config_types.go:285` |
-| `revenue_swap.target_symbol` | string | `"USDC"` | n/a | Token symbol revenue is swapped into. | `config_subsystems.go:333` |
-| `revenue_swap.default_chain` | string | `"ETH"` | n/a | Chain used when a swap does not name one. | `config_subsystems.go:335` |
-| `revenue_swap.chains[].chain` | string | `unset` | n/a | Names the chain this swap route applies to. | `config_subsystems.go:342` |
-| `revenue_swap.chains[].target_contract_address` | string | `unset` | n/a | Token contract revenue is swapped into on this chain. | `config_subsystems.go:344` |
-| `revenue_swap.chains[].swap_contract_address` | string | `unset` | n/a | Swap/router contract used on this chain. | `config_subsystems.go:346` |
+| `revenue_swap.target_symbol` | string | `"USDC"` | n/a | Token symbol revenue is swapped into. | `config_subsystems.go:335` |
+| `revenue_swap.default_chain` | string | `"ETH"` | n/a | Chain used when a swap does not name one. | `config_subsystems.go:337` |
+| `revenue_swap.chains[].chain` | string | `unset` | n/a | Names the chain this swap route applies to. | `config_subsystems.go:344` |
+| `revenue_swap.chains[].target_contract_address` | string | `unset` | n/a | Token contract revenue is swapped into on this chain. | `config_subsystems.go:346` |
+| `revenue_swap.chains[].swap_contract_address` | string | `unset` | n/a | Swap/router contract used on this chain. | `config_subsystems.go:348` |
 
 ## `[channels]`: ChannelsConfig (`config_channels.go:162`)
 
@@ -426,10 +428,10 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `untrusted_taint` | bool | `true` | n/a | Limits a turn after text that an outside author wrote enters it: mail, calendar, web pages, Slack reads and MCP results (KOP-311). A tainted turn cannot run a RiskDangerous tool, and an outward tool whose argument came from that text needs approval. Default true. false turns the gate off for this agent, and boot logs a warning. | `config_types.go:365` |
 | `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:369` |
 | `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:376` |
-| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:677` |
-| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:679` |
-| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:681` |
-| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:683` |
+| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:682` |
+| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:684` |
+| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:686` |
+| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:688` |
 
 ## `[skills]`: SkillsConfig (`config_subsystems.go:92`)
 
@@ -567,21 +569,21 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `servers[].oauth_client_id` | string | `unset` | n/a | Dynamically-registered client id used to refresh the OAuth token. Non-secret, so it persists in config while the token stays in the keystore (with oauth). | `config_types.go:83` |
 | `servers[].oauth_token_url` | string | `unset` | n/a | Token endpoint used to refresh the OAuth token (with oauth). | `config_types.go:85` |
 
-## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:646`)
+## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:651`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:648` |
-| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:650` |
-| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:653` |
-| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:656` |
-| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:658` |
-| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:660` |
-| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:662` |
-| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:664` |
-| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:666` |
-| `device_store_path` | string | `unset` | n/a | Where E2EE device/session keys persist across restarts (with e2ee_enabled). | `config_subsystems.go:668` |
-| `device_display_name` | string | `unset` | n/a | Client name other Matrix users see for this device. | `config_subsystems.go:670` |
+| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:653` |
+| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:655` |
+| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:658` |
+| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:661` |
+| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:663` |
+| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:665` |
+| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:667` |
+| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:669` |
+| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:671` |
+| `device_store_path` | string | `unset` | n/a | Where E2EE device/session keys persist across restarts (with e2ee_enabled). | `config_subsystems.go:673` |
+| `device_display_name` | string | `unset` | n/a | Client name other Matrix users see for this device. | `config_subsystems.go:675` |
 
 ## `[sandbox]`: SandboxCfg (`config_sandbox.go:15`)
 
@@ -594,39 +596,40 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `confine_scripts` | bool | `true` | n/a | Confines every plugin script: it may write only its plugin directory, a private TMPDIR, skills.workspace_dir and allowed_paths; a script refuses to run when confinement is unavailable. Independent of `enabled`: a plugin script is third-party code. (default true) | `config_sandbox.go:31` |
 | `env_passthrough` | []string | `[]` | n/a | Names environment variables a bash, script or MCP child keeps beyond the allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A KOPOS_ name never passes. Each passed name is logged; the value is not. (default empty) | `config_sandbox.go:35` |
 
-## `[retention]`: RetentionConfig (`config_subsystems.go:434`)
+## `[retention]`: RetentionConfig (`config_subsystems.go:436`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `financial_days` | int | `2555` | n/a | Bounds transactions, x402_payments, inference_costs, and service_requests (the sole record of payments RECEIVED for a service the agent sold). Default DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns (accounting/tax records typically must survive years). | `config_subsystems.go:439` |
-| `audit_days` | int | `730` | n/a | Bounds the authority/accountability trails: rbac_audit_events, policy_decisions, agency_decisions, approval_requests, consent_requests, and the app autonomy history, outcome and shadow tables (app_action_*). Default DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own authority, so shortening it below the advisory floor warns. | `config_subsystems.go:445` |
-| `security_days` | int | `365` | n/a | Bounds abuse_events (security forensics). Default DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which an incident can still be investigated. | `config_subsystems.go:449` |
-| `scratchpad_archive_days` | int | `90` | n/a | Bounds how long expired task scratchpads are kept as forensic documents (scratchpad_archive). Default DefaultScratchpadArchiveRetentionDays. Shortening it shrinks the window in which a failed multi-stage run can still be root-caused from its own recorded state. | `config_subsystems.go:454` |
+| `financial_days` | int | `2555` | n/a | Bounds transactions, x402_payments, inference_costs, and service_requests (the sole record of payments RECEIVED for a service the agent sold). Default DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns (accounting/tax records typically must survive years). | `config_subsystems.go:441` |
+| `audit_days` | int | `730` | n/a | Bounds the authority/accountability trails: rbac_audit_events, policy_decisions, agency_decisions, approval_requests, consent_requests, and the app autonomy history, outcome and shadow tables (app_action_*). Default DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own authority, so shortening it below the advisory floor warns. | `config_subsystems.go:447` |
+| `security_days` | int | `365` | n/a | Bounds abuse_events (security forensics). Default DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which an incident can still be investigated. | `config_subsystems.go:451` |
+| `scratchpad_archive_days` | int | `90` | n/a | Bounds how long expired task scratchpads are kept as forensic documents (scratchpad_archive). Default DefaultScratchpadArchiveRetentionDays. Shortening it shrinks the window in which a failed multi-stage run can still be root-caused from its own recorded state. | `config_subsystems.go:456` |
 
-## `[sessions]`: SessionsConfig (`config_subsystems.go:463`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `retention_days` | int | `90` | n/a | How long a DORMANT conversation is kept before the reaper deletes it and its turns/messages/telemetry. It applies only after a session has already gone expired (7 dormant days), so an active conversation is never on this clock. 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so a misconfigured value cannot wipe conversation history. | `config_subsystems.go:469` |
-
-## `[classifier]`: ClassifierConfig (`config_subsystems.go:618`)
+## `[sessions]`: SessionsConfig (`config_subsystems.go:465`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:620` |
-| `confidence_threshold` | float64 | `0` | n/a | Classifier confidence below which its label is not acted on (with enabled). | `config_subsystems.go:622` |
+| `retention_days` | int | `90` | n/a | How long a DORMANT conversation is kept before the reaper deletes it and its turns/messages/telemetry. It applies only after a session has already gone expired (7 dormant days), so an active conversation is never on this clock. 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so a misconfigured value cannot wipe conversation history. | `config_subsystems.go:471` |
+| `history_rehydration_messages` | int | `0` | n/a | Bounds how many recent persisted session messages are reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages). | `config_subsystems.go:474` |
 
-## `[planner]`: PlannerConfig (`config_subsystems.go:626`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:628` |
-
-## `[themes]`: ThemesConfig (`config_subsystems.go:632`)
+## `[classifier]`: ClassifierConfig (`config_subsystems.go:623`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `catalog_url` | string | `"https://kopos.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:634` |
+| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:625` |
+| `confidence_threshold` | float64 | `0` | n/a | Classifier confidence below which its label is not acted on (with enabled). | `config_subsystems.go:627` |
+
+## `[planner]`: PlannerConfig (`config_subsystems.go:631`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:633` |
+
+## `[themes]`: ThemesConfig (`config_subsystems.go:637`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `catalog_url` | string | `"https://kopos.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:639` |
 
 ## `[dkim]`: DKIMConfig (`config_dkim.go:20`)
 
@@ -635,12 +638,12 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `enabled` | bool | `false` | n/a | Turns on local DKIM verification of each inbound email's DKIM-Signature headers, the second of the two sender checks. The first and primary check is the provider's Authentication-Results header, read only when channels.email.authserv_id is set. When this is off, local verification reports no result, so no sender is authenticated and inbound email stays capped at Peer authority. The check looks up public keys in DNS. | `config_dkim.go:26` |
 | `require_valid` | bool | `false` | n/a | Stored but INERT: nothing reads it. Mail that fails sender authentication is not rejected; it is delivered with its authority capped at Peer. | `config_dkim.go:29` |
 
-## `[cors]`: CORSConfig (`config_subsystems.go:638`)
+## `[cors]`: CORSConfig (`config_subsystems.go:643`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:640` |
-| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:642` |
+| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:645` |
+| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:647` |
 
 ## `[heartbeat]`: HeartbeatConfig (`config_subsystems.go:167`)
 
@@ -673,16 +676,16 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `require_on_chain_identity` | bool | `true` | n/a | Requires on-chain identity. | `config_types.go:410` |
 | `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:412` |
 
-## `[context]`: ContextConfig (`config_subsystems.go:378`)
+## `[context]`: ContextConfig (`config_subsystems.go:380`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `max_tokens` | int | `128000` | n/a | Context-window token ceiling. | `config_subsystems.go:380` |
-| `soft_trim_ratio` | float64 | `0.8` | n/a | Soft-trim trigger ratio. | `config_subsystems.go:382` |
-| `hard_clear_ratio` | float64 | `0.95` | n/a | Hard-clear trigger ratio. | `config_subsystems.go:384` |
-| `preserve_recent` | int | `10` | n/a | Recent turns preserved on trim. | `config_subsystems.go:386` |
-| `checkpoint_enabled` | bool | `false` | n/a | Enables context checkpoints. (gates interval) | `config_subsystems.go:388` |
-| `checkpoint_interval_turns` | int | `10` | n/a | Turns between checkpoints. (with `enabled`) | `config_subsystems.go:390` |
+| `max_tokens` | int | `128000` | n/a | Context-window token ceiling. | `config_subsystems.go:382` |
+| `soft_trim_ratio` | float64 | `0.8` | n/a | Soft-trim trigger ratio. | `config_subsystems.go:384` |
+| `hard_clear_ratio` | float64 | `0.95` | n/a | Hard-clear trigger ratio. | `config_subsystems.go:386` |
+| `preserve_recent` | int | `10` | n/a | Recent turns preserved on trim. | `config_subsystems.go:388` |
+| `checkpoint_enabled` | bool | `false` | n/a | Enables context checkpoints. (gates interval) | `config_subsystems.go:390` |
+| `checkpoint_interval_turns` | int | `10` | n/a | Turns between checkpoints. (with `enabled`) | `config_subsystems.go:392` |
 
 ## `[browser]`: BrowserConfig (`config_subsystems.go:231`)
 
@@ -701,38 +704,38 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `require_observed_navigation` | bool | `true` | n/a | Read-first navigation contract (default true): browser_navigate refuses a URL the agent has not observed on a page it read — permitting a site's first entry and any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first shaping cannot guess its way around the page. Set false to allow free-form navigation. | `config_subsystems.go:263` |
 | `receipt_retention_max_count` | int | `0` | n/a | Bounds how many actuation-receipt screenshots (<workspace>/receipts) are kept; the oldest beyond it are pruned. A receipt is the durable proof of an autonomous real-world action, so the retention window IS the audit-evidence window — do not leave it an undocumented ~4-day default an operator never chose. 0 uses DefaultReceiptRetentionMaxCount; a negative value disables pruning (keep everything — the operator owns their disk). | `config_subsystems.go:269` |
 
-## `[daemon]`: DaemonConfig (`config_subsystems.go:370`)
+## `[daemon]`: DaemonConfig (`config_subsystems.go:372`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `auto_restart` | bool | `false` | n/a | Relaunches the daemon after an unexpected exit. | `config_subsystems.go:372` |
-| `pid_file` | string | `unset` | n/a | Where the daemon writes its process id (tilde-expanded). | `config_subsystems.go:374` |
+| `auto_restart` | bool | `false` | n/a | Relaunches the daemon after an unexpected exit. | `config_subsystems.go:374` |
+| `pid_file` | string | `unset` | n/a | Where the daemon writes its process id (tilde-expanded). | `config_subsystems.go:376` |
 
-## `[update]`: UpdateConfig (`config_subsystems.go:350`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Turns on automatic update checks. | `config_subsystems.go:352` |
-| `check_interval_hours` | int | `24` | n/a | How often an update check runs (with enabled). | `config_subsystems.go:354` |
-| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://kopos.ai/registry"] | `config_subsystems.go:355` |
-
-## `[tier_adapt]`: TierAdaptConfig (`config_subsystems.go:307`)
+## `[update]`: UpdateConfig (`config_subsystems.go:352`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Adaptive model tiering. | `config_subsystems.go:309` |
-| `t1_strip_system` | bool | `false` | n/a | Strips the system prompt on T1. | `config_subsystems.go:311` |
-| `t1_condense_turns` | bool | `false` | n/a | Condenses turns on T1. | `config_subsystems.go:313` |
-| `t2_default_preamble` | string | `"Be concise and direct. Focus on accuracy."` | n/a | T2 default preamble. | `config_subsystems.go:315` |
-| `t3_t4_passthrough` | bool | `true` | n/a | Passthrough on T3/T4. | `config_subsystems.go:317` |
+| `enabled` | bool | `true` | n/a | Turns on automatic update checks. | `config_subsystems.go:354` |
+| `check_interval_hours` | int | `24` | n/a | How often an update check runs (with enabled). | `config_subsystems.go:356` |
+| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://kopos.ai/registry"] | `config_subsystems.go:357` |
 
-## `[personality]`: PersonalityConfig (`config_subsystems.go:297`)
+## `[tier_adapt]`: TierAdaptConfig (`config_subsystems.go:309`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `os_path` | string | `unset` | n/a | Agent's base personality file (tilde-expanded). | `config_subsystems.go:299` |
-| `firmware_path` | string | `unset` | n/a | Operator-authored behavioural rules file layered over the base personality (tilde-expanded). | `config_subsystems.go:301` |
-| `operator_path` | string | `unset` | n/a | Operator-profile file describing who the agent works for (tilde-expanded). | `config_subsystems.go:303` |
+| `enabled` | bool | `false` | n/a | Adaptive model tiering. | `config_subsystems.go:311` |
+| `t1_strip_system` | bool | `false` | n/a | Strips the system prompt on T1. | `config_subsystems.go:313` |
+| `t1_condense_turns` | bool | `false` | n/a | Condenses turns on T1. | `config_subsystems.go:315` |
+| `t2_default_preamble` | string | `"Be concise and direct. Focus on accuracy."` | n/a | T2 default preamble. | `config_subsystems.go:317` |
+| `t3_t4_passthrough` | bool | `true` | n/a | Passthrough on T3/T4. | `config_subsystems.go:319` |
+
+## `[personality]`: PersonalityConfig (`config_subsystems.go:299`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `os_path` | string | `unset` | n/a | Agent's base personality file (tilde-expanded). | `config_subsystems.go:301` |
+| `firmware_path` | string | `unset` | n/a | Operator-authored behavioural rules file layered over the base personality (tilde-expanded). | `config_subsystems.go:303` |
+| `operator_path` | string | `unset` | n/a | Operator-profile file describing who the agent works for (tilde-expanded). | `config_subsystems.go:305` |
 
 ## `[digest]`: DigestConfig (`config_subsystems.go:135`)
 
@@ -857,17 +860,17 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `index_on_start` | bool | `false` | n/a | Indexes the workspace on daemon start. (no consumer found in scan (A-4)) | `config_subsystems.go:211` |
 | `watch_for_changes` | bool | `false` | n/a | Watches the workspace for changes. (no consumer found in scan (A-4)) | `config_subsystems.go:213` |
 
-## `[devices]`: DeviceConfig (`config_subsystems.go:394`)
+## `[devices]`: DeviceConfig (`config_subsystems.go:396`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `pairing_enabled` | bool | `false` | n/a | Allows new devices to pair with this agent. | `config_subsystems.go:396` |
+| `pairing_enabled` | bool | `false` | n/a | Allows new devices to pair with this agent. | `config_subsystems.go:398` |
 
-## `[discovery]`: DiscoveryConfig (`config_subsystems.go:400`)
+## `[discovery]`: DiscoveryConfig (`config_subsystems.go:402`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `mdns_enabled` | bool | `false` | n/a | Advertises and discovers peers on the local network over mDNS. | `config_subsystems.go:402` |
+| `mdns_enabled` | bool | `false` | n/a | Advertises and discovers peers on the local network over mDNS. | `config_subsystems.go:404` |
 
 ## `[obsidian]`: ObsidianConfig (`config_subsystems.go:217`)
 
@@ -879,41 +882,41 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `sync_on_start` | bool | `false` | n/a | Sync on start. (with `enabled`) | `config_subsystems.go:225` |
 | `auto_sync_interval_seconds` | int | `0` | n/a | Auto-sync interval. (with `enabled`) | `config_subsystems.go:227` |
 
-## `[backups]`: BackupsConfig (`config_subsystems.go:406`)
+## `[backups]`: BackupsConfig (`config_subsystems.go:408`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Enables backups. | `config_subsystems.go:408` |
-| `retention_days` | int | `30` | n/a | Backup retention. | `config_subsystems.go:410` |
-| `max_count` | int | `24` | n/a | Max backups kept. | `config_subsystems.go:412` |
-| `directory` | string | `unset` | n/a | Backup directory. | `config_subsystems.go:414` |
-| `database_snapshot_interval_minutes` | int | `360` | n/a | DB snapshot cadence. | `config_subsystems.go:416` |
-| `integrity_check_interval_minutes` | int | `60` | n/a | Integrity-check cadence. | `config_subsystems.go:418` |
+| `enabled` | bool | `true` | n/a | Enables backups. | `config_subsystems.go:410` |
+| `retention_days` | int | `30` | n/a | Backup retention. | `config_subsystems.go:412` |
+| `max_count` | int | `24` | n/a | Max backups kept. | `config_subsystems.go:414` |
+| `directory` | string | `unset` | n/a | Backup directory. | `config_subsystems.go:416` |
+| `database_snapshot_interval_minutes` | int | `360` | n/a | DB snapshot cadence. | `config_subsystems.go:418` |
+| `integrity_check_interval_minutes` | int | `60` | n/a | Integrity-check cadence. | `config_subsystems.go:420` |
 
-## `[mechanic]`: MechanicConfig (`config_subsystems.go:473`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `quarantine_retention_days` | int | `30` | n/a | Quarantine retention before reclaim. | `config_subsystems.go:475` |
-| `disk_db_snapshot_retention_count` | int | `0` | n/a | How many verified DB snapshots the disk domain keeps. 0 uses the code default. | `config_subsystems.go:484` |
-| `disk_corrupt_forensic_retention_count` | int | `0` | n/a | Corruption-forensic set keep count. | `config_subsystems.go:486` |
-| `disk_recovery_retention_count` | int | `0` | n/a | Recovery-snapshot dir keep count. | `config_subsystems.go:488` |
-| `disk_adhoc_backup_retention_count` | int | `0` | n/a | Ad-hoc/hand-named backup keep count. | `config_subsystems.go:490` |
-| `disk_reclaim_model_weights` | bool | `false` | n/a | Grants the disk domain authority to delete orphaned model weights (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and deciding to remove a model is the operator's call rather than routine hygiene. With this off the weights are still REPORTED as reclaimable and can still be removed by selecting them explicitly, so the space stays visible and the operator keeps the choice. | `config_subsystems.go:497` |
-| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:501` |
-| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:504` |
-
-## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:563`)
+## `[mechanic]`: MechanicConfig (`config_subsystems.go:478`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:565` |
-| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:567` |
-| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:569` |
-| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:571` |
-| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:573` |
-| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:575` |
-| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:583` |
+| `quarantine_retention_days` | int | `30` | n/a | Quarantine retention before reclaim. | `config_subsystems.go:480` |
+| `disk_db_snapshot_retention_count` | int | `0` | n/a | How many verified DB snapshots the disk domain keeps. 0 uses the code default. | `config_subsystems.go:489` |
+| `disk_corrupt_forensic_retention_count` | int | `0` | n/a | Corruption-forensic set keep count. | `config_subsystems.go:491` |
+| `disk_recovery_retention_count` | int | `0` | n/a | Recovery-snapshot dir keep count. | `config_subsystems.go:493` |
+| `disk_adhoc_backup_retention_count` | int | `0` | n/a | Ad-hoc/hand-named backup keep count. | `config_subsystems.go:495` |
+| `disk_reclaim_model_weights` | bool | `false` | n/a | Grants the disk domain authority to delete orphaned model weights (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and deciding to remove a model is the operator's call rather than routine hygiene. With this off the weights are still REPORTED as reclaimable and can still be removed by selecting them explicitly, so the space stays visible and the operator keeps the choice. | `config_subsystems.go:502` |
+| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:506` |
+| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:509` |
+
+## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:568`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:570` |
+| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:572` |
+| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:574` |
+| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:576` |
+| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:578` |
+| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:580` |
+| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:588` |
 
 ## `[budget]`: BudgetConfig (`config_types.go:291`)
 
@@ -940,6 +943,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `http_fetch_enabled` | bool | `false` | n/a | Enables `http_fetch` tool. | `config_subsystems.go:289` |
 | `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:291` |
 | `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:293` |
+| `max_fetch_download_bytes` | int | `0` | n/a | Bounds bytes downloaded by http_fetch. 0 = auto (DefaultWebMaxFetchDownloadBytes). | `config_subsystems.go:295` |
 
 ## `[subagents]`: SubagentsConfig (`config.go:110`)
 

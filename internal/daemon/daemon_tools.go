@@ -198,7 +198,7 @@ func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {
 		}
 	}
 	if cfg.HTTPFetchEnabled {
-		registerAvailableTool(tools, agenttools.NewHTTPFetchTool())
+		registerAvailableTool(tools, agenttools.NewHTTPFetchToolWithMaxBytes(cfg.EffectiveMaxFetchDownloadBytes()))
 	}
 	if cfg.GholaEnabled {
 		registerAvailableTool(tools, agenttools.NewGholaTool(cfg.GholaPath))

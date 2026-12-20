@@ -293,25 +293,35 @@ func stripLeadingPhrase(s string, phrases []string) (string, bool) {
 	return strings.TrimPrefix(strings.TrimPrefix(s, best), " "), true
 }
 
-// summarizeToolOutput produces a human-readable summary of a tool's output.
+// summarizeToolOutput produces a human-readable summary of a tool's output
+// using the default character cap.
 func summarizeToolOutput(toolName, content string) string {
+	return summarizeToolOutputWithLimit(toolName, content, core.DefaultMemoryToolSummaryMaxChars)
+}
+
+// summarizeToolOutputWithLimit produces a human-readable summary of a tool's
+// output capped to maxChars (non-positive uses core.DefaultMemoryToolSummaryMaxChars).
+func summarizeToolOutputWithLimit(toolName, content string, maxChars int) string {
+	if maxChars <= 0 {
+		maxChars = core.DefaultMemoryToolSummaryMaxChars
+	}
 	trimmed := strings.TrimSpace(content)
 	if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
-		if s, ok := summarizeJSON(toolName, trimmed); ok {
+		if s, ok := summarizeJSON(toolName, trimmed, maxChars); ok {
 			return s
 		}
 	}
 	if text, isHTML := textutil.HTMLToText(content); isHTML {
 		content = text
 	}
-	return toolName + ": " + safeUTF8Truncate(content, 150)
+	return toolName + ": " + safeUTF8Truncate(content, maxChars)
 }
 
 // summarizeJSON attempts to parse content as JSON and returns a concise summary.
-func summarizeJSON(toolName, content string) (string, bool) {
+func summarizeJSON(toolName, content string, maxChars int) (string, bool) {
 	var arr []json.RawMessage
 	if json.Unmarshal([]byte(content), &arr) == nil {
-		return safeUTF8Truncate(fmt.Sprintf("%s: %d items returned", toolName, len(arr)), 150), true
+		return safeUTF8Truncate(fmt.Sprintf("%s: %d items returned", toolName, len(arr)), maxChars), true
 	}
 
 	var obj map[string]json.RawMessage
@@ -324,7 +334,7 @@ func summarizeJSON(toolName, content string) (string, bool) {
 		if json.Unmarshal(raw, &errMsg) != nil {
 			errMsg = strings.Trim(string(raw), `"`)
 		}
-		return safeUTF8Truncate(fmt.Sprintf("%s: error: %s", toolName, errMsg), 150), true
+		return safeUTF8Truncate(fmt.Sprintf("%s: error: %s", toolName, errMsg), maxChars), true
 	}
 
 	if raw, ok := obj["status"]; ok {
@@ -332,7 +342,7 @@ func summarizeJSON(toolName, content string) (string, bool) {
 		if json.Unmarshal(raw, &status) != nil {
 			status = strings.Trim(string(raw), `"`)
 		}
-		return safeUTF8Truncate(fmt.Sprintf("%s: status=%s", toolName, status), 150), true
+		return safeUTF8Truncate(fmt.Sprintf("%s: status=%s", toolName, status), maxChars), true
 	}
 
 	keys := make([]string, 0, len(obj))
@@ -341,7 +351,7 @@ func summarizeJSON(toolName, content string) (string, bool) {
 	}
 	sort.Strings(keys)
 	keyList := strings.Join(keys, ", ")
-	return safeUTF8Truncate(fmt.Sprintf("%s: {%s}", toolName, keyList), 150), true
+	return safeUTF8Truncate(fmt.Sprintf("%s: {%s}", toolName, keyList), maxChars), true
 }
 
 func truncate(s string, maxLen int) string {
