@@ -315,7 +315,89 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--instance", default=os.environ.get("KOPOS_SOAK_INSTANCE", ""),
                    help="dev/test instance dir for child runners (never production)")
     p.add_argument("--report-dir", default="", help="where to write logs + unified scorecard")
+    p.add_argument("--resume-from", default="",
+                   help="prior report-dir whose PASS results at the exact same clean git SHA "
+                        "may be carried forward; mismatches or dirty trees fail closed to a full run")
     return p.parse_args(argv)
+
+
+def git_substrate(repo_root: str = REPO_ROOT) -> Dict[str, object]:
+    """Return the exact git SHA and dirty-tree flag for repo_root.
+
+    Fails closed (empty SHA, dirty=True) when git cannot be queried so a run
+    with unknown code identity can never carry forward cached stage results.
+    """
+    try:
+        sha = subprocess.check_output(
+            ["git", "-C", repo_root, "rev-parse", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        ).strip()
+        status = subprocess.check_output(
+            ["git", "-C", repo_root, "status", "--porcelain"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        ).strip()
+    except Exception:
+        return {"git_sha": "", "git_dirty": True}
+    return {"git_sha": sha, "git_dirty": bool(status)}
+
+
+def load_resumable_passes(
+    resume_dir: str,
+    current_substrate: Dict[str, object],
+) -> tuple[Dict[str, Dict[str, object]], str]:
+    """Load prior PASS rows eligible for carry-forward from resume_dir.
+
+    Fails closed on any ambiguity: unreadable or malformed scorecard, dirty
+    current tree, dirty prior tree, or SHA mismatch all return an empty dict
+    plus a human-readable reason so the suite runs cleanly from scratch.
+    """
+    if not resume_dir:
+        return {}, ""
+    cur_sha = str(current_substrate.get("git_sha") or "").strip()
+    cur_dirty = bool(current_substrate.get("git_dirty", True))
+    if not cur_sha or cur_dirty:
+        return {}, "current working tree is dirty or has unknown git SHA; refusing resume (full run)"
+
+    scorecard_path = os.path.join(os.path.expanduser(resume_dir), "scorecard.json")
+    try:
+        with open(scorecard_path, "r", encoding="utf-8") as f:
+            prior = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        return {}, f"could not read prior scorecard at {scorecard_path}: {exc}; refusing resume (full run)"
+
+    if not isinstance(prior, dict):
+        return {}, f"malformed prior scorecard at {scorecard_path}; refusing resume (full run)"
+
+    prior_sub = prior.get("substrate")
+    if not isinstance(prior_sub, dict):
+        return {}, f"prior scorecard at {scorecard_path} lacks substrate metadata; refusing resume (full run)"
+
+    prior_sha = str(prior_sub.get("git_sha") or "").strip()
+    prior_dirty = bool(prior_sub.get("git_dirty", True))
+    if prior_dirty or not prior_sha:
+        return {}, f"prior run at {resume_dir} was from a dirty or unknown tree; refusing resume (full run)"
+    if prior_sha != cur_sha:
+        return {}, (
+            f"substrate SHA mismatch (prior={prior_sha[:12]}, current={cur_sha[:12]}); "
+            "refusing resume (full run)"
+        )
+
+    carried: Dict[str, Dict[str, object]] = {}
+    for row in prior.get("runners") or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name or row.get("passed") is not True:
+            continue
+        cloned = dict(row)
+        cloned["execution"] = "carried_forward"
+        cloned["carried_forward_from"] = resume_dir
+        carried[name] = cloned
+    return carried, ""
 
 
 def selected_runners(only: str, skip: str = "") -> List[SoakRunner]:
@@ -379,11 +461,24 @@ def gate(results: List[Dict[str, object]]) -> List[str]:
             if r.get("gate_on_resolution") and not r.get("passed")]
 
 
-def print_plan(runners: List[SoakRunner], instance: str, serial: bool = False) -> None:
+def print_plan(
+    runners: List[SoakRunner],
+    instance: str,
+    serial: bool = False,
+    carried: Optional[Dict[str, Dict[str, object]]] = None,
+    resume_note: str = "",
+) -> None:
+    carried = carried or {}
     lanes: Dict[str, List[SoakRunner]] = {}
     for r in runners:
+        if r.name in carried:
+            continue
         lanes.setdefault(r.lane, []).append(r)
     print("Release behavioral-soak suite -- execution plan:")
+    if resume_note:
+        print(f"  resume: {resume_note}")
+    elif carried:
+        print(f"  resume: carrying forward {len(carried)} passed stage(s) at matching clean SHA")
     if serial:
         # The plan must describe what will ACTUALLY run. Advertising lanes under --serial would
         # misreport the execution model, and a plan that misdescribes the run is worse than none.
@@ -394,8 +489,12 @@ def print_plan(runners: List[SoakRunner], instance: str, serial: bool = False) -
             print(f"    {lane:<6} (port {LANE_BASE_PORTS.get(lane, '-')}): {', '.join(r.name for r in rs)}")
     print(f"  instance: {instance or '(child runner default; dev/test, never production)'}")
     for i, r in enumerate(runners, 1):
+        if r.name in carried:
+            src = carried[r.name].get("carried_forward_from", "")
+            print(f"  [{i}/{len(runners)}] {r.name:<18} [CARRY FORWARD from {src}] {r.title}")
+            continue
         route = ",".join(f"{k}={v}" for k, v in r.env.items()) or "(runner default)"
-        print(f"  [{i}/{len(runners)}] {r.name:<18} {r.title}")
+        print(f"  [{i}/{len(runners)}] {r.name:<18} [RUN] {r.title}")
         print(f"        route: {route}")
     omitted = skipped_runner_names(runners)
     if omitted:
@@ -520,9 +619,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     runners = selected_runners(args.only, args.skip)
     skipped = skipped_runner_names(runners)
+    substrate = git_substrate(REPO_ROOT)
+    carried, resume_note = load_resumable_passes(args.resume_from, substrate)
 
     if args.dry_run:
-        print_plan(runners, args.instance, args.serial)
+        print_plan(runners, args.instance, args.serial, carried=carried, resume_note=resume_note)
         return 0
 
     # Pre-flight: never spend a cloud model call on a thrashing host. An
@@ -589,11 +690,45 @@ def main(argv: Optional[List[str]] = None) -> int:
     # concurrency, running it serially is how that gets established rather than argued about.
     ordering = {r.name: i for i, r in enumerate(runners, 1)}
     lanes: Dict[str, List[SoakRunner]] = {}
+    results: List[Dict[str, object]] = []
+    if resume_note:
+        print(f"resume: {resume_note}", flush=True)
     for r in runners:
+        if r.name in carried:
+            i = ordering[r.name]
+            print(f"[{i}/{len(runners)}] {r.name}: CARRY FORWARD (from {args.resume_from})", flush=True)
+            results.append(carried[r.name])
+            continue
         lanes.setdefault(LANE_LOCAL if args.serial else r.lane, []).append(r)
 
-    results: List[Dict[str, object]] = []
     results_lock = threading.Lock()
+    scorecard_path = os.path.join(report_dir, "scorecard.json")
+
+    def write_scorecard(current_results: List[Dict[str, object]], final: bool = False) -> Dict[str, object]:
+        ordered = sorted(current_results, key=lambda r: ordering[str(r["name"])])
+        failures_now = gate(ordered)
+        done_names = {str(r["name"]) for r in ordered}
+        pending = [r.name for r in runners if r.name not in done_names]
+        sc = {
+            "suite": "release-behavioral-soak",
+            "substrate": substrate,
+            "resumed_from": args.resume_from or "",
+            "runners": ordered,
+            "passed": (not failures_now) and (not pending),
+            "failures": failures_now,
+            "report_dir": report_dir,
+            # complete==False means stages were omitted or not yet finished. A consumer that reads
+            # only "passed" would otherwise treat a partial run as a release gate.
+            "complete": (not skipped) and (not pending) and final,
+            "skipped": skipped,
+            "model_identity": model_identity,
+            "seed_baseline_model_identity": seed_identity,
+        }
+        tmp_path = scorecard_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(sc, f, indent=2)
+        os.replace(tmp_path, scorecard_path)
+        return sc
 
     def run_lane(lane: str, lane_runners: List[SoakRunner]) -> None:
         for r in lane_runners:
@@ -617,10 +752,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             # cannot distinguish a runner that overrode the route from one that did not.
             res["model_route"] = runner_model_route(r)
             res["lane"] = lane
+            res["execution"] = "executed"
             status = "PASS" if res["passed"] else f"FAIL (exit {res['exit_code']})"
             print(f"[{i}/{len(runners)}] {r.name}: {status} in {res['duration_s']}s", flush=True)
             with results_lock:
                 results.append(res)
+                write_scorecard(results, final=False)
 
     threads = [threading.Thread(target=run_lane, args=(lane, rs), name=f"lane-{lane}", daemon=False)
                for lane, rs in lanes.items()]
@@ -636,22 +773,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     results.sort(key=lambda r: ordering[str(r["name"])])
 
     failures = gate(results)
-    scorecard = {
-        "suite": "release-behavioral-soak",
-        "runners": results,
-        "passed": not failures,
-        "failures": failures,
-        "report_dir": report_dir,
-        # complete==False means stages were omitted. A consumer that reads only "passed"
-        # would otherwise treat a partial run as a release gate.
-        "complete": not skipped,
-        "skipped": skipped,
-        "model_identity": model_identity,
-        "seed_baseline_model_identity": seed_identity,
-    }
-    scorecard_path = os.path.join(report_dir, "scorecard.json")
-    with open(scorecard_path, "w") as f:
-        json.dump(scorecard, f, indent=2)
+    write_scorecard(results, final=True)
 
     print("\n=== Release soak suite scorecard ===")
     for res in results:
