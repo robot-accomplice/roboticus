@@ -383,7 +383,18 @@ func TestBrowser_WorkspaceControlsWorkEndToEnd(t *testing.T) {
 				ctxOK = !!(menu && menu.classList.contains('open') && menu.textContent.indexOf('Copy ID to clipboard') > -1 && menu.getAttribute('data-session-id') === ctxTarget.getAttribute('data-session-context-id'));
 				document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 			}
-			return { ok: wsFilterOK && fmtOK && lblOK && ctxOK, wsFilterOK: wsFilterOK, fmtOK: fmtOK, lblOK: lblOK, ctxOK: ctxOK };
+			var prevCfg = app._configSnapshot, prevCh = app._channelsSnapshot;
+			app._configSnapshot = { config: { agency: { quiet_hours_start: '22:00', quiet_hours_end: '07:00' } } };
+			app._channelsSnapshot = { channels: [{ name: 'email', enabled: true }, { name: 'telegram', enabled: true }] };
+			var dirHtml = app._renderDirectivesTable('Duncan');
+			app._configSnapshot = prevCfg;
+			app._channelsSnapshot = prevCh;
+			var dirWrap = document.createElement('div');
+			dirWrap.innerHTML = dirHtml;
+			var runBtns = dirWrap.querySelectorAll('button[data-starter-prompt]').length;
+			var doneRows = dirWrap.querySelectorAll('[data-directive-completed="1"]').length;
+			var dirOK = runBtns === 2 && doneRows === 2;
+			return { ok: wsFilterOK && fmtOK && lblOK && ctxOK && dirOK, wsFilterOK: wsFilterOK, fmtOK: fmtOK, lblOK: lblOK, ctxOK: ctxOK, dirOK: dirOK };
 		}`,
 		ReturnByValue: &byValue,
 	})

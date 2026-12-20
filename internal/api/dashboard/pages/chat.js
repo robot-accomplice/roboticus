@@ -115,13 +115,49 @@
       }).join('');
     },
 
-    _renderDirectivesTable: function(agentName) {
-      var directives = [
-        { cat: 'STATUS', text: 'Summarize active tasks, open schedules, and items awaiting approval.' },
-        { cat: 'POLICY', text: 'Set quiet hours from 22:00 to 07:00 so no proactive messages are sent overnight.' },
-        { cat: 'CHANNELS', text: 'Help me configure email or Telegram integration.' },
-        { cat: 'REVIEW', text: 'Walk me through all pending proposals and memory confirmations.' }
+    _workspaceDirectives: function() {
+      var self = this;
+      var agency = (self._configSnapshot && self._configSnapshot.config && self._configSnapshot.config.agency) || {};
+      var qhStart = String(agency.quiet_hours_start || '').trim();
+      var qhEnd = String(agency.quiet_hours_end || '').trim();
+      var quietHoursDone = !!(qhStart && qhEnd);
+
+      var channels = (self._channelsSnapshot && Array.isArray(self._channelsSnapshot.channels))
+        ? self._channelsSnapshot.channels : [];
+      var chConnected = {};
+      channels.forEach(function(c) {
+        if (!c || !c.name) return;
+        var ok = !!(c.enabled || c.connected || (c.status && String(c.status).toLowerCase().indexOf('enabled') > -1));
+        if (ok) chConnected[String(c.name).toLowerCase()] = true;
+      });
+      var channelsDone = !!(chConnected.email && chConnected.telegram);
+
+      return [
+        { cat: 'STATUS', text: 'Summarize active tasks, open schedules, and items awaiting approval.', executeOnce: false, completed: false },
+        {
+          cat: 'POLICY',
+          text: quietHoursDone
+            ? ('Quiet hours configured (' + qhStart + ' to ' + qhEnd + ').')
+            : 'Set quiet hours from 22:00 to 07:00 so no proactive messages are sent overnight.',
+          executeOnce: true,
+          completed: quietHoursDone,
+          doneLabel: 'Configured'
+        },
+        {
+          cat: 'CHANNELS',
+          text: channelsDone
+            ? 'Email and Telegram integrations are configured.'
+            : 'Help me configure email or Telegram integration.',
+          executeOnce: true,
+          completed: channelsDone,
+          doneLabel: 'Configured'
+        },
+        { cat: 'REVIEW', text: 'Walk me through all pending proposals and memory confirmations.', executeOnce: false, completed: false }
       ];
+    },
+
+    _renderDirectivesTable: function(agentName) {
+      var directives = this._workspaceDirectives();
       return '<div class="ent-empty-pane" data-session-empty-prompt="1">'
         + '<div class="ent-pane-intro">'
         + '  <h3 class="ent-heading">Agent Workspace</h3>'
@@ -131,6 +167,13 @@
         + '  <div class="ent-box-header">COMMON DIRECTIVES</div>'
         + '  <div class="ent-directives-list">'
         + directives.map(function(d) {
+            if (d.executeOnce && d.completed) {
+              return '<div class="ent-directive-row completed" data-directive-completed="1">'
+                + '<span class="ent-directive-cat ent-mono">' + esc(d.cat) + '</span>'
+                + '<span class="ent-directive-text">' + esc(d.text) + '</span>'
+                + '<span class="ent-directive-done">' + esc(d.doneLabel || 'Done') + '</span>'
+                + '</div>';
+            }
             return '<button type="button" class="ent-directive-row" data-starter-prompt="' + esc(d.text) + '">'
               + '<span class="ent-directive-cat ent-mono">' + esc(d.cat) + '</span>'
               + '<span class="ent-directive-text">' + esc(d.text) + '</span>'
@@ -145,6 +188,8 @@
     renderChat: function() {
       var self = this;
       if (!self._sessionsSnapshot) self._wsSubscribe(['sessions']);
+      if (!self._configSnapshot) self._wsSubscribe(['config']);
+      if (!self._channelsSnapshot) self._wsSubscribe(['channels']);
       return Promise.all([
         self._ensureChatSession(),
         self._fetchPendingApprovals()

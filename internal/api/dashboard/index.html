@@ -8917,6 +8917,7 @@
       // refresh whichever is showing so a fresh snapshot repaints the live provider/
       // embedding/channel/wallet+treasury state.
       if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations' || App.page === 'wallet' || App.page === 'agents') App.refresh(App.page);
+      if (App.page === 'chat' && !(App._sessionMessages && App._sessionMessages.length) && !(App._sendingMessage || App._renderingSessionSend)) App.refresh('chat');
     },
     'media.devices.snapshot': function(data) {
       App._mediaDevicesSnapshot = data || { devices: [], selected: {} };
@@ -8966,6 +8967,7 @@
       App._channelsSnapshot = data || { channels: [], dead_letters: [] };
       if (App.page === 'integrations') App.refresh('integrations');
       if (App.page === 'connections') App.refresh('connections');
+      if (App.page === 'chat' && !(App._sessionMessages && App._sessionMessages.length) && !(App._sendingMessage || App._renderingSessionSend)) App.refresh('chat');
     },
     'wallet.snapshot': function(data) {
       App.refresh('overview');
