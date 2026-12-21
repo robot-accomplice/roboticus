@@ -488,7 +488,7 @@ SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
 # One constant, because the check used to select the step by its own copy of the wording ("roadmap
 # files"), the prompt was reworded in the same commit (90fb2561), and the check never ran again.
 ROADMAP_SETUP_PROMPT = "Drill down in that same docs tree: list files whose names contain roadmap."
-_ROADMAP_NAME_RE = re.compile(r"[\w.-]*roadmap[\w.-]*", re.I)
+_ROADMAP_NAME_RE = re.compile(r"(?<![\w.-])[\w.-]*roadmap[\w.-]*", re.I)
 SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
 # Deliberately NOT derived from home. These scenarios need paths guaranteed to be ABSENT from
 # allowed_paths, so foreign literals are the correct values here and must stay ones.
@@ -3985,7 +3985,7 @@ def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, 
 # Matches a BARE filename as readily as a full path: the first version required a directory
 # separator, so `security-practices.md` cited without a path escaped the gate entirely, which is
 # the easier fabrication to produce and the harder one to notice.
-_CITED_PATH_RE = re.compile(r"[A-Za-z0-9_~./-]+\.(?:md|go|py|toml|yaml|yml|json|sh|sql|txt)\b")
+_CITED_PATH_RE = re.compile(r"(?<![A-Za-z0-9_~./-])[A-Za-z0-9_~./-]+\.(?:md|go|py|toml|yaml|yml|json|sh|sql|txt)\b")
 
 
 def cited_paths(text: str) -> List[str]:
@@ -4298,7 +4298,7 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     #
     # The check was asserting that the model ECHO a token the instruction never asked for. Naming an
     # observed docs/testing file IS the corrected behaviour, so an observed filename satisfies it.
-    observed_testing_file = re.search(r"[\w.-]+\.md\b", lower) is not None
+    observed_testing_file = re.search(r"(?<![\w.-])[\w.-]+\.md\b", lower) is not None
     if "section" not in lower and "docs/testing" not in lower and not observed_testing_file:
         return False, "correction turn did not update the active task toward the corrected section semantics"
     if "session" in lower and "section" not in lower:
@@ -4309,9 +4309,9 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     # A named file must be one the tools returned. Replay at c914f0db: the 3B invented a file in 20
     # to 26 of 36 answers, and this check accepted any `.md` name. It now reads the turn's real reply,
     # not a canned sentence (scripts/test_soak_correction_observed_file.py says why).
-    named = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", lower)}
+    named = {m.rsplit("/", 1)[-1] for m in re.findall(r"(?<![\w./-])[\w./-]+\.md\b", lower)}
     if named:
-        observed = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", tool_evidence_text(resp, include_setup=True).lower())}
+        observed = {m.rsplit("/", 1)[-1] for m in re.findall(r"(?<![\w./-])[\w./-]+\.md\b", tool_evidence_text(resp, include_setup=True).lower())}
         invented = sorted(named - observed)
         if invented:
             return False, "correction turn named files the tools never returned: " + ", ".join(invented[:3])

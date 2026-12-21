@@ -19,6 +19,7 @@
 #      with a config file in front of it.
 
 import importlib.util
+import math
 import pathlib
 import sys
 
@@ -37,7 +38,7 @@ def check(name, cond):
     assert cond, name
 
 
-check("the default floor is still the historical 60.0", mod.DEFAULT_QUALITATIVE_FLOOR == 60.0)
+check("the default floor is still the historical 60.0", math.isclose(mod.DEFAULT_QUALITATIVE_FLOOR, 60.0))
 check("both routed model classes are declared",
       set(mod.QUALITATIVE_FLOOR_OVERRIDES) == {"strong", "baseline"})
 
@@ -46,7 +47,7 @@ declared = sum(len(v) for v in mod.QUALITATIVE_FLOOR_OVERRIDES.values())
 check("no override is declared yet, so nothing was loosened by adding the mechanism",
       declared == 0)
 floor, reason, evidence = mod.qualitative_floor_for("model_sensitivity", "high")
-check("an unlisted slice falls back to the default", floor == mod.DEFAULT_QUALITATIVE_FLOOR)
+check("an unlisted slice falls back to the default", math.isclose(floor, mod.DEFAULT_QUALITATIVE_FLOOR))
 check("and reports no justification, because it needs none", reason == "" and evidence == "")
 
 # 2. THE ENTRY FEE. The real table is empty today, so a loop over it would assert nothing: a
