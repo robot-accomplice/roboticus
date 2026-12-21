@@ -48,7 +48,7 @@ var layerRules = []layerRule{
 		ForbidTransitive: []string{
 			"net/http",
 			"internal/hostresources/sampler",
-			"github.com/shirou/gopsutil/v4/load",
+			"github.com/shirou/gopsutil",
 		},
 		Reason: "core is the lowest layer",
 	},
@@ -65,7 +65,7 @@ var layerRules = []layerRule{
 		ForbidTransitive: []string{
 			"net/http",
 			"internal/hostresources/sampler",
-			"github.com/shirou/gopsutil/v4/load",
+			"github.com/shirou/gopsutil",
 		},
 		Reason: "db is the persistence layer and imports no domain or higher layer",
 	},
@@ -249,8 +249,12 @@ func (g importGraph) violations(rules []layerRule) map[string]string {
 			if len(r.ForbidTransitive) > 0 {
 				c := g.cone(pkg)
 				for _, f := range r.ForbidTransitive {
-					if c[abs(f)] {
-						out[rel(pkg)+" ->> "+f] = r.Reason
+					target := abs(f)
+					for imp := range c {
+						if under(imp, target) {
+							out[rel(pkg)+" ->> "+f] = r.Reason
+							break
+						}
 					}
 				}
 			}
@@ -328,18 +332,21 @@ func TestImportGraph_RulesMatchRealPackages(t *testing.T) {
 // rule logic on a small graph with one new bad edge and one stale entry.
 func TestImportGraph_RatchetDetects(t *testing.T) {
 	g := importGraph{direct: map[string][]string{
-		"kopos/internal/db":       {"kopos/internal/core", "kopos/internal/llm"},
-		"kopos/internal/core":     {"kopos/internal/redact"},
-		"kopos/internal/redact":   {"net/http"},
-		"kopos/testutil":          {"kopos/internal/pipeline"},
-		"kopos/internal/pipeline": nil,
-		"kopos/internal/llm":      nil,
-		"net/http":                nil,
+		"kopos/internal/db":                     {"kopos/internal/core", "kopos/internal/llm"},
+		"kopos/internal/core":                   {"kopos/internal/redact"},
+		"kopos/internal/redact":                 {"net/http", "github.com/shirou/gopsutil/v4/process"},
+		"kopos/testutil":                        {"kopos/internal/pipeline"},
+		"kopos/internal/pipeline":               nil,
+		"kopos/internal/llm":                    nil,
+		"net/http":                              nil,
+		"github.com/shirou/gopsutil/v4/process": nil,
 	}}
 	known := map[string]string{"internal/db -> internal/mail": "KOP-0"}
 	added, stale := diff(g.violations(layerRules), known)
 	want := []string{
+		"internal/core ->> github.com/shirou/gopsutil",
 		"internal/core ->> net/http",
+		"internal/db ->> github.com/shirou/gopsutil",
 		"internal/db ->> net/http",
 		"internal/db -> internal/llm",
 		"testutil -> internal/pipeline",

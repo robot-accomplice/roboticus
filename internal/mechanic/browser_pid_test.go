@@ -16,6 +16,7 @@ import (
 	"kopos/internal/browserruntime"
 	"kopos/internal/core"
 	"kopos/internal/proc"
+	"kopos/internal/proc/procinspect"
 )
 
 // Recording the browser's PID at spawn turns "is a Chrome stranded?" from a port probe into a
@@ -95,7 +96,7 @@ func liveHelperPID(t *testing.T, profileDir string) int {
 	// either flaky or slow. The condition is the production predicate itself, so a pass here
 	// means the scan can genuinely see the helper.
 	observable := func() bool {
-		cmdline, readable := proc.CommandLine(pid)
+		cmdline, readable := procinspect.CommandLine(pid)
 		return readable && browser.CommandLineNamesProfile(cmdline, profileDir)
 	}
 	tick := time.NewTicker(time.Millisecond)
@@ -328,7 +329,7 @@ func TestCheckStrandedBrowsers_ReportsABrowserNothingWillEverAdopt(t *testing.T)
 	if len(report.Proposed) != 1 {
 		// This failed once under the all-packages race run and never alone. Record each input the
 		// check skips on, read again now, so the next failure names the step that came back empty.
-		cmdline, readable := proc.CommandLine(pid)
+		cmdline, readable := procinspect.CommandLine(pid)
 		rec, recOK := browser.ReadOwnerRecord(dir)
 		t.Fatalf("a live browser with the browser disabled is stranded; got %+v\n"+
 			"now: alive=%v cmdline_readable=%v names_profile=%v cmdline=%q owner_record=%+v owner_record_ok=%v BrowserPIDsChecked=%d",

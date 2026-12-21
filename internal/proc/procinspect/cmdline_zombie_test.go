@@ -1,6 +1,6 @@
 //go:build !windows
 
-package proc
+package procinspect
 
 import (
 	"os/exec"
