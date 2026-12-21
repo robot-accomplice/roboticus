@@ -134,8 +134,9 @@ func assistantToolCallsImmediatelyPaired(messages []Message, assistantIdx int, t
 // IsProviderReplayTranscript must recognise exactly what this file writes. A literal here and a
 // different literal there is how a recogniser silently stops matching.
 const (
-	replayContentLinePrefix  = "Assistant content: "
-	replayToolCallLinePrefix = "Assistant requested tool "
+	replayContentLinePrefix    = "Assistant content: "
+	replayToolCallLinePrefix   = "Assistant requested tool "
+	replayToolResultLinePrefix = "Tool result from "
 )
 
 func historicalToolCallTranscript(m Message) string {
@@ -157,26 +158,24 @@ func historicalToolCallTranscript(m Message) string {
 	return strings.Join(parts, "\n")
 }
 
-// IsProviderReplayTranscript reports whether s is the tool-history transcript that
-// historicalToolCallTranscript synthesises above, and not an answer to the user.
+// IsProviderReplayTranscript reports whether s contains or consists of the
+// tool-history transcript grammar that historicalToolCallTranscript /
+// historicalToolResultTranscript synthesise, rather than a clean user answer.
 //
-// WHY THIS EXISTS. The transcript enters the model's context as an assistant message, and the
-// model imitates the format it sees. Turn 054fe3b7 shipped
-// "Assistant content: [assistant message]\nAssistant requested tool browser_read_page with
-// arguments {}." to a user who asked for a job title. The terminal answer judge used to catch
-// that, at the price of a model call on every turn. It needs no model: this engine writes the
-// grammar, so this engine can recognise it.
-//
-// Every non-blank line must match and there must be at least one. A real answer that mentions a
-// tool call does not consist ONLY of these lines.
+// Matches both pure transcript replies and mixed prose+transcript replies
+// (recorded on live turn 08c9e695: "Let me record the key facts... Assistant
+// requested tool recall_memory with arguments ...").
 func IsProviderReplayTranscript(s string) bool {
+	if strings.Contains(s, replayToolCallLinePrefix) || strings.Contains(s, replayToolResultLinePrefix) {
+		return true
+	}
 	matched := 0
 	for _, line := range strings.Split(s, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		if !strings.HasPrefix(line, replayContentLinePrefix) && !strings.HasPrefix(line, replayToolCallLinePrefix) {
+		if !strings.HasPrefix(line, replayContentLinePrefix) {
 			return false
 		}
 		matched++
