@@ -1801,7 +1801,7 @@
     },
     {
       "id": "test-release-harness",
-      "type": "module",
+      "type": "deployment-unit",
       "name": "Test, soak, benchmark, and release harness",
       "summary": "Release gates, behavior soaks, model benchmarks, lint/race/test execution, manual drill evidence, and release collateral synchronization.",
       "responsibilities": [
