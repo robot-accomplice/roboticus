@@ -11,8 +11,8 @@ func TestGuardRegistry_Chain(t *testing.T) {
 		preset    guards.GuardSetPreset
 		wantCount int
 	}{
-		{"full set", guards.GuardSetFull, 6},
-		{"stream set", guards.GuardSetStream, 6},
+		{"full set", guards.GuardSetFull, 7},
+		{"stream set", guards.GuardSetStream, 7},
 		{"none set", guards.GuardSetNone, 0},
 	}
 	for _, tt := range tests {

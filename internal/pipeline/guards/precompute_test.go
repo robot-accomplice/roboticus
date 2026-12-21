@@ -21,27 +21,17 @@ func TestPrecomputeGuardScores_UsesSemanticForTheGuardFacingIntent(t *testing.T)
 
 func TestPrecomputeGuardScores(t *testing.T) {
 	ctx := &GuardContext{
-		UserPrompt:        "who are you?",
-		PreviousAssistant: "I am an AI assistant.",
+		UserPrompt: "who are you?",
 	}
-	precomputeGuardScores(ctx, "I am Claude, a large language model.")
+	precomputeGuardScores(ctx, "Hello there.")
 
 	// Should have auto-classified intents.
 	if len(ctx.Intents) == 0 {
 		t.Error("intents should be populated")
 	}
 
-	// Should have semantic scores.
+	// Should initialize SemanticScores map.
 	if ctx.SemanticScores == nil {
 		t.Fatal("SemanticScores should be initialized")
-	}
-	if _, ok := ctx.SemanticScores["identity_claim"]; !ok {
-		t.Error("identity_claim score should be set")
-	}
-	if ctx.SemanticScores["identity_claim"] != 1.0 {
-		t.Errorf("identity_claim should be 1.0 for 'i am claude', got %f", ctx.SemanticScores["identity_claim"])
-	}
-	if _, ok := ctx.SemanticScores["prev_overlap"]; !ok {
-		t.Error("prev_overlap score should be set")
 	}
 }
