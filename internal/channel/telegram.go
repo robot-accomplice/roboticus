@@ -235,14 +235,15 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 		senderID = strconv.FormatInt(msg.From.ID, 10)
 	}
 
-	metadata := telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(ctx))
+	botID := telegramBotIDFromToken(t.cfg.Token)
+	metadata := telegramInboundMetadata(msg, botID, t.botUsernameLower(ctx))
 
 	return &InboundMessage{
 		ID:        strconv.FormatInt(msg.MessageID, 10),
 		Platform:  "telegram",
 		SenderID:  senderID,
 		ChatID:    chatID,
-		Content:   content,
+		Content:   telegramContentWithReplyContext(msg, botID),
 		Timestamp: time.Unix(msg.Date, 0),
 		Media:     media,
 		Metadata:  metadata,
@@ -337,15 +338,16 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 		senderID = strconv.FormatInt(msg.From.ID, 10)
 	}
 
+	botID := telegramBotIDFromToken(t.cfg.Token)
 	inbound := InboundMessage{
 		ID:        strconv.FormatInt(msg.MessageID, 10),
 		Platform:  "telegram",
 		SenderID:  senderID,
 		ChatID:    strconv.FormatInt(chatID, 10),
-		Content:   content,
+		Content:   telegramContentWithReplyContext(msg, botID),
 		Timestamp: time.Unix(msg.Date, 0),
 		Media:     media,
-		Metadata:  telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(context.Background())),
+		Metadata:  telegramInboundMetadata(msg, botID, t.botUsernameLower(context.Background())),
 	}
 	SanitizeInbound(&inbound)
 	return []InboundMessage{inbound}, nil
@@ -394,8 +396,16 @@ func telegramInboundMetadata(msg *telegramMessagePayload, botID int64, botUserna
 	if msg.From != nil && msg.From.Username != "" {
 		metadata["sender_username"] = msg.From.Username
 	}
-	if botID != 0 && msg.ReplyTo != nil && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID {
-		metadata["reply_to_bot"] = true
+	if msg.ReplyTo != nil {
+		if msg.ReplyTo.MessageID != 0 {
+			metadata["reply_to_message_id"] = strconv.FormatInt(msg.ReplyTo.MessageID, 10)
+		}
+		if quoted := telegramMessageContent(msg.ReplyTo); quoted != "" {
+			metadata["reply_to_text"] = quoted
+		}
+		if botID != 0 && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID {
+			metadata["reply_to_bot"] = true
+		}
 	}
 	// Explicit @-mention of THIS bot's handle (not a display-name substring), so the
 	// group addressability gate matches the operator's "recognize when called by name"

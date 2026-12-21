@@ -9,7 +9,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"kopos/internal/textutil"
 )
+
+const maxTelegramReplyContextBytes = 2000
 
 func telegramMessageContent(msg *telegramMessagePayload) string {
 	if msg == nil {
@@ -19,6 +23,36 @@ func telegramMessageContent(msg *telegramMessagePayload) string {
 		return strings.TrimSpace(msg.Text)
 	}
 	return strings.TrimSpace(msg.Caption)
+}
+
+// telegramContentWithReplyContext prepends the replied-to message's text or caption
+// when a Telegram user replies to an earlier message (including the bot's own messages,
+// such as proactive outreach or scheduled reminders). Raw admission and @-mention checks
+// still use telegramMessageContent(msg) so quoted text cannot spoof commands or mentions.
+func telegramContentWithReplyContext(msg *telegramMessagePayload, botID int64) string {
+	content := telegramMessageContent(msg)
+	if msg == nil || msg.ReplyTo == nil {
+		return content
+	}
+	quoted := telegramMessageContent(msg.ReplyTo)
+	if quoted == "" {
+		return content
+	}
+	if len(quoted) > maxTelegramReplyContextBytes {
+		quoted = strings.TrimSpace(textutil.TruncateBytes(quoted, maxTelegramReplyContextBytes)) + "..."
+	}
+	label := "earlier message"
+	switch {
+	case botID != 0 && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID:
+		label = "your previous message"
+	case msg.ReplyTo.From != nil && strings.TrimSpace(msg.ReplyTo.From.Username) != "":
+		label = "@" + strings.TrimSpace(msg.ReplyTo.From.Username)
+	}
+	header := fmt.Sprintf("[Replying to %s:\n%s\n]", label, quoted)
+	if content == "" {
+		return header
+	}
+	return header + "\n\n" + content
 }
 
 func telegramMediaAttachments(msg *telegramMessagePayload) []MediaAttachment {
