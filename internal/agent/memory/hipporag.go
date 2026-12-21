@@ -56,43 +56,8 @@ func (g *KnowledgeGraph) PersonalizedPageRank(seeds []string, damping float64, i
 		rank[k] = seedMass
 	}
 
-	neighbors := func(k string) []string {
-		set := map[string]struct{}{}
-		for _, e := range g.forward[k] {
-			set[canonicalEntityKey(e.To)] = struct{}{}
-		}
-		for _, e := range g.reverse[k] {
-			set[canonicalEntityKey(e.To)] = struct{}{}
-		}
-		out := make([]string, 0, len(set))
-		for n := range set {
-			out = append(out, n)
-		}
-		return out
-	}
-
 	for i := 0; i < iters; i++ {
-		next := make(map[string]float64, len(rank))
-		// Restart: (1-damping) of every seed's mass teleports back to the seeds.
-		for k, v := range seedVec {
-			next[k] += (1 - damping) * v
-		}
-		// Spread: damping of each node's mass flows evenly to its neighbors; a dangling
-		// node (no edges) returns its share to the seeds so mass is conserved.
-		for k, mass := range rank {
-			nb := neighbors(k)
-			if len(nb) == 0 {
-				for sk := range seedKeys {
-					next[sk] += damping * mass * seedMass
-				}
-				continue
-			}
-			share := damping * mass / float64(len(nb))
-			for _, n := range nb {
-				next[n] += share
-			}
-		}
-		rank = next
+		rank = g.pprStep(rank, seedVec, seedKeys, seedMass, damping)
 	}
 
 	out := make([]RankedEntity, 0, len(rank))
@@ -109,4 +74,43 @@ func (g *KnowledgeGraph) PersonalizedPageRank(seeds []string, damping float64, i
 		return out[i].Key < out[j].Key
 	})
 	return out
+}
+
+func (g *KnowledgeGraph) bidirectionalNeighbors(k string) []string {
+	set := map[string]struct{}{}
+	for _, e := range g.forward[k] {
+		set[canonicalEntityKey(e.To)] = struct{}{}
+	}
+	for _, e := range g.reverse[k] {
+		set[canonicalEntityKey(e.To)] = struct{}{}
+	}
+	out := make([]string, 0, len(set))
+	for n := range set {
+		out = append(out, n)
+	}
+	return out
+}
+
+func (g *KnowledgeGraph) pprStep(rank, seedVec map[string]float64, seedKeys map[string]bool, seedMass, damping float64) map[string]float64 {
+	next := make(map[string]float64, len(rank))
+	// Restart: (1-damping) of every seed's mass teleports back to the seeds.
+	for k, v := range seedVec {
+		next[k] += (1 - damping) * v
+	}
+	// Spread: damping of each node's mass flows evenly to its neighbors; a dangling
+	// node (no edges) returns its share to the seeds so mass is conserved.
+	for k, mass := range rank {
+		nb := g.bidirectionalNeighbors(k)
+		if len(nb) == 0 {
+			for sk := range seedKeys {
+				next[sk] += damping * mass * seedMass
+			}
+			continue
+		}
+		share := damping * mass / float64(len(nb))
+		for _, n := range nb {
+			next[n] += share
+		}
+	}
+	return next
 }

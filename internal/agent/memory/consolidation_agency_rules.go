@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agency"
+	"kopos/internal/core"
 	"kopos/internal/db"
 )
 
@@ -122,76 +123,103 @@ func (p *ConsolidationPipeline) phaseAgencyRuleExtraction(ctx context.Context, s
 		if p.turnBusy() {
 			break
 		}
-		var call FactCall
-		var callErr error
-		start := time.Now()
-		userMsg := safeUTF8Truncate(strings.TrimSpace(cand.Content), agencyRuleMessageMaxRunes)
-		byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
-			call, callErr = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
-				System:    sysPrompt,
-				User:      userMsg,
-				MaxTokens: agencyRulePromptMaxTokens,
-			})
-		})
-		if byTurn {
+		inserted, yielded := p.extractAgencyRuleCandidate(ctx, repo, activeBounds, sysPrompt, cand)
+		if yielded {
 			break
 		}
-		logRow := db.AgencyRuleExtractionLogRow{
-			MessageID:  cand.MessageID,
-			SessionID:  cand.SessionID,
-			Model:      call.Model,
-			DurationMS: time.Since(start).Milliseconds(),
-		}
-		switch {
-		case callErr != nil:
-			logRow.Status = "error"
-			logRow.Error = callErr.Error()
-		default:
-			parsed, ok := ParseAgencyRuleReply(call.Response)
-			if !ok {
-				logRow.Status = "unparsed"
-				break
-			}
-			if parsed == nil {
-				logRow.Status = "none"
-				break
-			}
-			bounds, verr := agency.BoundsFromAnswers(map[string]string{parsed.ScenarioID: parsed.Posture}, agency.BoundSourceConversation)
-			if verr != nil || len(bounds) == 0 {
-				logRow.Status = "rejected_policy"
-				if verr != nil {
-					logRow.Error = verr.Error()
-				}
-				break
-			}
-			if eff, hasEff := agency.EffectivePosture(bounds[0].ScenarioID, activeBounds); hasEff && eff == bounds[0].Posture {
-				logRow.Status = "noop"
-				break
-			}
-			inserted, ierr := repo.InsertProposal(ctx, db.AgencyRuleProposal{
-				MessageID:   cand.MessageID,
-				SessionID:   cand.SessionID,
-				Quote:       safeUTF8Truncate(strings.Join(strings.Fields(cand.Content), " "), agencyRuleQuoteMaxRunes),
-				ScenarioID:  bounds[0].ScenarioID,
-				ActionClass: bounds[0].ActionClass,
-				Posture:     bounds[0].Posture,
-				Rationale:   parsed.Rationale,
-			})
-			if ierr != nil {
-				logRow.Status = "error"
-				logRow.Error = ierr.Error()
-				break
-			}
-			logRow.Status = "ok"
-			if inserted {
-				logRow.ProposalsWritten = 1
-				written++
-			}
-		}
-		if rerr := repo.RecordExtraction(ctx, logRow); rerr != nil {
-			log.Warn().Err(rerr).Str("message_id", cand.MessageID).Msg("agency rule extraction: record log failed")
-		}
+		written += inserted
 	}
 	notePhase(ctx, phaseAgencyRulesName, len(candidates), "")
 	return written
+}
+
+func (p *ConsolidationPipeline) extractAgencyRuleCandidate(
+	ctx context.Context,
+	repo *db.AgencyRuleProposalsRepository,
+	activeBounds []core.AgencyBound,
+	sysPrompt string,
+	cand db.RuleExtractionCandidate,
+) (int, bool) {
+	var call FactCall
+	var callErr error
+	start := time.Now()
+	userMsg := safeUTF8Truncate(strings.TrimSpace(cand.Content), agencyRuleMessageMaxRunes)
+	byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
+		call, callErr = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
+			System:    sysPrompt,
+			User:      userMsg,
+			MaxTokens: agencyRulePromptMaxTokens,
+		})
+	})
+	if byTurn {
+		return 0, true
+	}
+	logRow := db.AgencyRuleExtractionLogRow{
+		MessageID:  cand.MessageID,
+		SessionID:  cand.SessionID,
+		Model:      call.Model,
+		DurationMS: time.Since(start).Milliseconds(),
+	}
+	written := recordAgencyRuleReply(ctx, repo, activeBounds, cand, call, callErr, &logRow)
+	if rerr := repo.RecordExtraction(ctx, logRow); rerr != nil {
+		log.Warn().Err(rerr).Str("message_id", cand.MessageID).Msg("agency rule extraction: record log failed")
+	}
+	return written, false
+}
+
+func recordAgencyRuleReply(
+	ctx context.Context,
+	repo *db.AgencyRuleProposalsRepository,
+	activeBounds []core.AgencyBound,
+	cand db.RuleExtractionCandidate,
+	call FactCall,
+	callErr error,
+	logRow *db.AgencyRuleExtractionLogRow,
+) int {
+	if callErr != nil {
+		logRow.Status = "error"
+		logRow.Error = callErr.Error()
+		return 0
+	}
+	parsed, ok := ParseAgencyRuleReply(call.Response)
+	if !ok {
+		logRow.Status = "unparsed"
+		return 0
+	}
+	if parsed == nil {
+		logRow.Status = "none"
+		return 0
+	}
+	bounds, verr := agency.BoundsFromAnswers(map[string]string{parsed.ScenarioID: parsed.Posture}, agency.BoundSourceConversation)
+	if verr != nil || len(bounds) == 0 {
+		logRow.Status = "rejected_policy"
+		if verr != nil {
+			logRow.Error = verr.Error()
+		}
+		return 0
+	}
+	if eff, hasEff := agency.EffectivePosture(bounds[0].ScenarioID, activeBounds); hasEff && eff == bounds[0].Posture {
+		logRow.Status = "noop"
+		return 0
+	}
+	inserted, ierr := repo.InsertProposal(ctx, db.AgencyRuleProposal{
+		MessageID:   cand.MessageID,
+		SessionID:   cand.SessionID,
+		Quote:       safeUTF8Truncate(strings.Join(strings.Fields(cand.Content), " "), agencyRuleQuoteMaxRunes),
+		ScenarioID:  bounds[0].ScenarioID,
+		ActionClass: bounds[0].ActionClass,
+		Posture:     bounds[0].Posture,
+		Rationale:   parsed.Rationale,
+	})
+	if ierr != nil {
+		logRow.Status = "error"
+		logRow.Error = ierr.Error()
+		return 0
+	}
+	logRow.Status = "ok"
+	if inserted {
+		logRow.ProposalsWritten = 1
+		return 1
+	}
+	return 0
 }

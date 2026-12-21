@@ -20,6 +20,14 @@ import (
 // Scope: checks ALL active semantic entries per category (not just new ones),
 // because rephrased entries from different sessions may both predate the last
 // consolidation cutoff. Bounded by LIMIT 50 per category scan.
+type contradictionEntry struct {
+	id, category, key, value string
+}
+
+type contradictionPeer struct {
+	id, value string
+}
+
 func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context, store *db.Store) int {
 	if p.EmbedClient == nil || store == nil {
 		return 0
@@ -29,29 +37,7 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 		return 0
 	}
 
-	// Get all active semantic entries, ordered newest first.
-	// We compare each entry against all others in the same category.
-	rows, err := store.QueryContext(ctx,
-		`SELECT id, category, key, value FROM semantic_memory
-		 WHERE memory_state = 'active'
-		 ORDER BY updated_at DESC LIMIT 50`)
-	if err != nil {
-		return 0
-	}
-	defer func() { _ = rows.Close() }()
-
-	type semEntry struct {
-		id, category, key, value string
-	}
-	var activeEntries []semEntry
-	for rows.Next() {
-		var e semEntry
-		if rows.Scan(&e.id, &e.category, &e.key, &e.value) == nil {
-			activeEntries = append(activeEntries, e)
-		}
-	}
-	_ = rows.Close()
-
+	activeEntries := loadActiveSemanticEntries(ctx, store)
 	if len(activeEntries) == 0 {
 		return 0
 	}
@@ -72,80 +58,107 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 	}
 
 	superseded := 0
-	alreadySuperseded := make(map[string]bool) // Track IDs superseded in this run.
+	alreadySuperseded := make(map[string]bool)
 	for _, entry := range activeEntries {
 		if p.turnBusy() {
 			break
 		}
 		if alreadySuperseded[entry.id] {
-			continue // This entry was already superseded by a newer one — skip.
-		}
-
-		// Find other active entries in the same category.
-		existRows, err := store.QueryContext(ctx,
-			`SELECT id, value FROM semantic_memory
-			 WHERE memory_state = 'active' AND category = ? AND id != ? AND `+db.SemanticNotDurable+`
-			 ORDER BY updated_at DESC LIMIT 20`,
-			entry.category, entry.id)
-		if err != nil {
 			continue
 		}
-
-		// Pre-filter with cheap deterministic subjectSimilarity before issuing any embedding call:
-		// a pair that fails subjectSimilarity <= 0.5 can never be superseded regardless of cosine.
-		type peer struct {
-			id, value string
-		}
-		var candidates []peer
-		for existRows.Next() {
-			var existID, existValue string
-			if existRows.Scan(&existID, &existValue) != nil {
-				continue
-			}
-			if alreadySuperseded[existID] || existValue == entry.value {
-				continue
-			}
-			if subjectSimilarity(entry.value, existValue) > 0.5 {
-				candidates = append(candidates, peer{id: existID, value: existValue})
-			}
-		}
-		_ = existRows.Close()
-
-		if len(candidates) == 0 {
-			continue
-		}
-		newVec := embedCached(entry.value)
-		if len(newVec) == 0 {
-			continue
-		}
-
-		for _, cand := range candidates {
-			if p.turnBusy() {
-				return superseded
-			}
-			existVec := embedCached(cand.value)
-			if len(existVec) == 0 {
-				continue
-			}
-			// This 0.7 cosine cutoff predates the nomic-task-v1 prefix + ollama
-			// 0.30.6 pin. Both sides embed with the same task (TaskClustering) so
-			// the comparison is internally consistent, but the absolute cutoff is
-			// not yet anchored to that baseline. Roadmap item
-			// contradiction-detection-soak-calibration tracks re-deriving it.
-			if llm.CosineSimilarity(newVec, existVec) > 0.7 {
-				if _, err := store.ExecContext(ctx,
-					`UPDATE semantic_memory
-					    SET memory_state = 'stale',
-					        state_reason = 'superseded by newer entry',
-					        superseded_by = ?
-					  WHERE id = ?`, entry.id, cand.id); err == nil {
-					alreadySuperseded[cand.id] = true
-					superseded++
-				}
-			}
+		n, yielded := p.supersedeContradictingPeers(ctx, store, entry, alreadySuperseded, embedCached)
+		superseded += n
+		if yielded {
+			return superseded
 		}
 	}
 	return superseded
+}
+
+func loadActiveSemanticEntries(ctx context.Context, store *db.Store) []contradictionEntry {
+	rows, err := store.QueryContext(ctx,
+		`SELECT id, category, key, value FROM semantic_memory
+		 WHERE memory_state = 'active'
+		 ORDER BY updated_at DESC LIMIT 50`)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+
+	var activeEntries []contradictionEntry
+	for rows.Next() {
+		var e contradictionEntry
+		if rows.Scan(&e.id, &e.category, &e.key, &e.value) == nil {
+			activeEntries = append(activeEntries, e)
+		}
+	}
+	return activeEntries
+}
+
+func loadContradictionCandidates(ctx context.Context, store *db.Store, entry contradictionEntry, alreadySuperseded map[string]bool) []contradictionPeer {
+	existRows, err := store.QueryContext(ctx,
+		`SELECT id, value FROM semantic_memory
+		 WHERE memory_state = 'active' AND category = ? AND id != ? AND `+db.SemanticNotDurable+`
+		 ORDER BY updated_at DESC LIMIT 20`,
+		entry.category, entry.id)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = existRows.Close() }()
+
+	// Pre-filter with cheap deterministic subjectSimilarity before issuing any embedding call:
+	// a pair that fails subjectSimilarity <= 0.5 can never be superseded regardless of cosine.
+	var candidates []contradictionPeer
+	for existRows.Next() {
+		var existID, existValue string
+		if existRows.Scan(&existID, &existValue) != nil {
+			continue
+		}
+		if alreadySuperseded[existID] || existValue == entry.value {
+			continue
+		}
+		if subjectSimilarity(entry.value, existValue) > 0.5 {
+			candidates = append(candidates, contradictionPeer{id: existID, value: existValue})
+		}
+	}
+	return candidates
+}
+
+func (p *ConsolidationPipeline) supersedeContradictingPeers(
+	ctx context.Context,
+	store *db.Store,
+	entry contradictionEntry,
+	alreadySuperseded map[string]bool,
+	embedCached func(string) []float32,
+) (int, bool) {
+	candidates := loadContradictionCandidates(ctx, store, entry, alreadySuperseded)
+	if len(candidates) == 0 {
+		return 0, false
+	}
+	newVec := embedCached(entry.value)
+	if len(newVec) == 0 {
+		return 0, false
+	}
+	superseded := 0
+	for _, cand := range candidates {
+		if p.turnBusy() {
+			return superseded, true
+		}
+		existVec := embedCached(cand.value)
+		if len(existVec) == 0 || llm.CosineSimilarity(newVec, existVec) <= 0.7 {
+			continue
+		}
+		if _, err := store.ExecContext(ctx,
+			`UPDATE semantic_memory
+			    SET memory_state = 'stale',
+			        state_reason = 'superseded by newer entry',
+			        superseded_by = ?
+			  WHERE id = ?`, entry.id, cand.id); err == nil {
+			alreadySuperseded[cand.id] = true
+			superseded++
+		}
+	}
+	return superseded, false
 }
 
 // Phase 4: Exponential confidence decay on semantic entries not recently accessed.

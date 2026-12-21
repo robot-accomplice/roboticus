@@ -12,17 +12,18 @@ func detectStructuredContradictions(evidence []Evidence) []session.Contradiction
 	if len(evidence) < 2 {
 		return nil
 	}
-
-	var contradictions []session.ContradictionEvidence
 	seen := make(map[string]struct{})
+	contradictions := detectValueConflictContradictions(evidence, seen)
+	contradictions = append(contradictions, detectScoreSpreadContradictions(evidence, seen)...)
+	return contradictions
+}
 
+func detectValueConflictContradictions(evidence []Evidence, seen map[string]struct{}) []session.ContradictionEvidence {
+	var contradictions []session.ContradictionEvidence
 	for i := 0; i < len(evidence); i++ {
 		for j := i + 1; j < len(evidence); j++ {
 			shared := contradictionSharedKeywords(evidence[i].Content, evidence[j].Content)
-			if len(shared) < 2 {
-				continue
-			}
-			if !contradictionHasConflictingDiscriminator(evidence[i].Content, evidence[j].Content) {
+			if len(shared) < 2 || !contradictionHasConflictingDiscriminator(evidence[i].Content, evidence[j].Content) {
 				continue
 			}
 			topic := strings.Join(shared[:min(3, len(shared))], ", ")
@@ -43,26 +44,20 @@ func detectStructuredContradictions(evidence []Evidence) []session.Contradiction
 			})
 		}
 	}
+	return contradictions
+}
 
+func detectScoreSpreadContradictions(evidence []Evidence, seen map[string]struct{}) []session.ContradictionEvidence {
 	byTier := make(map[MemoryTier][]Evidence)
 	for _, e := range evidence {
 		byTier[e.SourceTier] = append(byTier[e.SourceTier], e)
 	}
+	var contradictions []session.ContradictionEvidence
 	for tier, entries := range byTier {
 		if len(entries) < 3 {
 			continue
 		}
-		maxScore := entries[0].Score
-		minScore := entries[0].Score
-		for _, e := range entries[1:] {
-			if e.Score > maxScore {
-				maxScore = e.Score
-			}
-			if e.Score < minScore {
-				minScore = e.Score
-			}
-		}
-		spread := maxScore - minScore
+		spread := scoreSpread(entries)
 		if spread <= 0.5 {
 			continue
 		}
@@ -82,8 +77,20 @@ func detectStructuredContradictions(evidence []Evidence) []session.Contradiction
 			EvidenceItems: items,
 		})
 	}
-
 	return contradictions
+}
+
+func scoreSpread(entries []Evidence) float64 {
+	maxScore, minScore := entries[0].Score, entries[0].Score
+	for _, e := range entries[1:] {
+		if e.Score > maxScore {
+			maxScore = e.Score
+		}
+		if e.Score < minScore {
+			minScore = e.Score
+		}
+	}
+	return maxScore - minScore
 }
 
 func renderContradictions(contradictions []session.ContradictionEvidence) string {

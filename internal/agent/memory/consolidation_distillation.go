@@ -175,72 +175,69 @@ func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
 		fields := parseEpisodeSummaryStructured(content, contentJSON)
 		t.episodes = append(t.episodes, fields)
 		if fields.HighQuality {
-			for _, learning := range fields.Learnings {
-				key := strings.ToLower(strings.TrimSpace(learning))
-				if key == "" {
-					continue
-				}
-				t.learningCount[key]++
-			}
-			for _, pattern := range fields.FixPatterns {
-				key := strings.ToLower(strings.TrimSpace(pattern))
-				if key == "" {
-					continue
-				}
-				t.fixPatternCount[key]++
-			}
-			// Tally relations once per episode; a single chatty episode that
-			// mentions the same triple twice still counts as one observation
-			// of that relation.
-			seenInEpisode := make(map[string]struct{})
-			for _, rel := range fields.Relations {
-				subj := strings.TrimSpace(rel.Subject)
-				relType := strings.TrimSpace(rel.Relation)
-				obj := strings.TrimSpace(rel.Object)
-				if subj == "" || relType == "" || obj == "" {
-					continue
-				}
-				if !db.IsCanonicalGraphRelation(relType) {
-					// Relation didn't pass the canonical gate (the per-document
-					// extractor enforces this too, but defending in depth here
-					// means a malformed episode_mechanics row can't sneak a non-
-					// canonical relation past the write step).
-					continue
-				}
-				signature := strings.ToLower(subj) + "|" + relType + "|" + strings.ToLower(obj)
-				if _, dup := seenInEpisode[signature]; dup {
-					continue
-				}
-				seenInEpisode[signature] = struct{}{}
-				t.relationCount[signature]++
-				if _, ok := t.relationExemplar[signature]; !ok {
-					t.relationExemplar[signature] = EpisodeRelation{
-						Subject:  subj,
-						Relation: relType,
-						Object:   obj,
-					}
-				}
-			}
+			tallyNormalizedStrings(t.learningCount, fields.Learnings)
+			tallyNormalizedStrings(t.fixPatternCount, fields.FixPatterns)
+			tallyEpisodeRelations(&t, fields.Relations)
 		}
-		for _, pat := range fields.OutcomePatterns {
-			outcome := strings.ToLower(strings.TrimSpace(pat.Outcome))
-			kind := strings.ToLower(strings.TrimSpace(pat.Kind))
-			value := strings.ToLower(strings.TrimSpace(pat.Value))
-			if outcome == "" || kind == "" || value == "" {
-				continue
-			}
-			signature := outcome + "|" + kind + "|" + value
-			t.outcomePatternCount[signature]++
-			if _, ok := t.outcomePatternExemplar[signature]; !ok {
-				t.outcomePatternExemplar[signature] = EpisodeOutcomePattern{
-					Outcome: strings.TrimSpace(pat.Outcome),
-					Kind:    strings.TrimSpace(pat.Kind),
-					Value:   strings.TrimSpace(pat.Value),
-				}
+		tallyEpisodeOutcomePatterns(&t, fields.OutcomePatterns)
+	}
+	return t
+}
+
+func tallyNormalizedStrings(counts map[string]int, items []string) {
+	for _, item := range items {
+		if key := strings.ToLower(strings.TrimSpace(item)); key != "" {
+			counts[key]++
+		}
+	}
+}
+
+func tallyEpisodeRelations(t *distillationTallies, relations []EpisodeRelation) {
+	// Tally relations once per episode; a single chatty episode that
+	// mentions the same triple twice still counts as one observation
+	// of that relation.
+	seenInEpisode := make(map[string]struct{})
+	for _, rel := range relations {
+		subj := strings.TrimSpace(rel.Subject)
+		relType := strings.TrimSpace(rel.Relation)
+		obj := strings.TrimSpace(rel.Object)
+		if subj == "" || relType == "" || obj == "" || !db.IsCanonicalGraphRelation(relType) {
+			continue
+		}
+		signature := strings.ToLower(subj) + "|" + relType + "|" + strings.ToLower(obj)
+		if _, dup := seenInEpisode[signature]; dup {
+			continue
+		}
+		seenInEpisode[signature] = struct{}{}
+		t.relationCount[signature]++
+		if _, ok := t.relationExemplar[signature]; !ok {
+			t.relationExemplar[signature] = EpisodeRelation{
+				Subject:  subj,
+				Relation: relType,
+				Object:   obj,
 			}
 		}
 	}
-	return t
+}
+
+func tallyEpisodeOutcomePatterns(t *distillationTallies, patterns []EpisodeOutcomePattern) {
+	for _, pat := range patterns {
+		outcome := strings.ToLower(strings.TrimSpace(pat.Outcome))
+		kind := strings.ToLower(strings.TrimSpace(pat.Kind))
+		value := strings.ToLower(strings.TrimSpace(pat.Value))
+		if outcome == "" || kind == "" || value == "" {
+			continue
+		}
+		signature := outcome + "|" + kind + "|" + value
+		t.outcomePatternCount[signature]++
+		if _, ok := t.outcomePatternExemplar[signature]; !ok {
+			t.outcomePatternExemplar[signature] = EpisodeOutcomePattern{
+				Outcome: strings.TrimSpace(pat.Outcome),
+				Kind:    strings.TrimSpace(pat.Kind),
+				Value:   strings.TrimSpace(pat.Value),
+			}
+		}
+	}
 }
 
 // promoteDistilledStrings promotes free-text patterns (learnings, fix

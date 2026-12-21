@@ -15,38 +15,14 @@ import (
 // promoted and the scope rows copied onto the new semantic rows. A group forms only among episodes
 // with the same scope set (see consolidation_scope.go), so a promoted row never carries one
 // principal's text under another principal's scope.
+type promotionEpisode struct {
+	id             string
+	content        string
+	classification string
+}
+
 func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db.Store) (int, int) {
-	// An episode summary (dreaming plan F2) is not promoted: it is the record of one turn, and it
-	// goes with its session. A promoted copy would outlive the session's deletion.
-	rows, err := store.QueryContext(ctx,
-		`SELECT id, content, classification FROM episodic_memory
-		 WHERE memory_state = 'active'
-		   AND classification <> '`+db.EpisodeSummaryClassification+`'
-		   AND content NOT LIKE '%Outcome: partial%'
-		   AND content NOT LIKE '%Outcome: failure%'
-		   AND content NOT LIKE '%GuardViolations:%'`)
-	if err != nil {
-		return 0, 0
-	}
-	defer func() { _ = rows.Close() }()
-
-	type epEntry struct {
-		id             string
-		content        string
-		classification string
-	}
-	var entries []epEntry
-	for rows.Next() {
-		var e epEntry
-		if rows.Scan(&e.id, &e.content, &e.classification) == nil {
-			entries = append(entries, e)
-		}
-	}
-	_ = rows.Close()
-
-	// Scope sets decide who may group. Promotion makes a new row from the group, so a lookup
-	// failure promotes nothing: guessing "unscoped" could move a principal's text into a row
-	// that everyone can read.
+	entries := loadPromotableEpisodes(ctx, store)
 	ids := make([]string, len(entries))
 	for i, e := range entries {
 		ids[i] = e.id
@@ -63,15 +39,52 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		return 0, 0
 	}
 
-	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold over promotionText) with the
-	// same scope set.
+	groups, largestGroup := groupSimilarEpisodes(entries, scopeSets)
+	promoted, scopesCopied, outsideGroups := 0, 0, 0
+	for _, group := range groups {
+		pDelta, sDelta, oDelta := p.promoteEpisodeGroup(ctx, store, entries, group, scopeSets, untrusted, promoted)
+		promoted += pDelta
+		scopesCopied += sDelta
+		outsideGroups += oDelta
+	}
+
+	recordEpisodicPromotionNote(ctx, len(entries), promoted, outsideGroups, largestGroup)
+	return promoted, scopesCopied
+}
+
+func loadPromotableEpisodes(ctx context.Context, store *db.Store) []promotionEpisode {
+	// An episode summary (dreaming plan F2) is not promoted: it is the record of one turn, and it
+	// goes with its session. A promoted copy would outlive the session's deletion.
+	rows, err := store.QueryContext(ctx,
+		`SELECT id, content, classification FROM episodic_memory
+		 WHERE memory_state = 'active'
+		   AND classification <> '`+db.EpisodeSummaryClassification+`'
+		   AND content NOT LIKE '%Outcome: partial%'
+		   AND content NOT LIKE '%Outcome: failure%'
+		   AND content NOT LIKE '%GuardViolations:%'`)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+
+	var entries []promotionEpisode
+	for rows.Next() {
+		var e promotionEpisode
+		if rows.Scan(&e.id, &e.content, &e.classification) == nil {
+			entries = append(entries, e)
+		}
+	}
+	return entries
+}
+
+func groupSimilarEpisodes(entries []promotionEpisode, scopeSets map[string][]db.Scope) ([][]int, int) {
 	texts := make([]string, len(entries))
 	for i, e := range entries {
 		texts[i] = promotionText(e.content)
 	}
-	promoted, scopesCopied, outsideGroups := 0, 0, 0
-	largestGroup := 0
 	used := make(map[int]bool)
+	var groups [][]int
+	largestGroup := 0
 	for i := 0; i < len(entries); i++ {
 		if used[i] {
 			continue
@@ -89,98 +102,105 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		if len(group) < minPromotionGroup {
 			continue
 		}
-		// Mark all members as used.
 		for _, idx := range group {
 			used[idx] = true
 		}
-
-		// Pick the longest entry content as the representative.
-		best := entries[group[0]]
-		for _, idx := range group[1:] {
-			if len(entries[idx].content) > len(best.content) {
-				best = entries[idx]
-			}
-		}
-
-		// The semantic value is the distilled fact. A raw episode is not a fact: copying the longest
-		// member made 12 semantic rows that were whole episode summaries (RCA 2026-12-09). A group
-		// that is not distilled (no distiller, the per-run cap, or an error) stays active for the next run.
-		maxDistill := p.MaxDistillPerRun
-		if maxDistill <= 0 {
-			maxDistill = 5
-		}
-		semanticValue := ""
-		if p.Distiller != nil && promoted < maxDistill {
-			groupTexts := make([]string, len(group))
-			for gi, idx := range group {
-				groupTexts[gi] = entries[idx].content
-			}
-			if distilled, err := p.Distiller.Distill(ctx, groupTexts); err == nil && distilled != "" {
-				semanticValue = distilled
-			} else if err != nil {
-				log.Debug().Err(err).Msg("consolidation: LLM distillation failed, group waits for the next run")
-			}
-		}
-		if semanticValue == "" {
-			continue
-		}
-
-		// Create semantic entry. The key MUST carry a content hash (semanticKey, the
-		// same convention the ingestion path uses) — a bare content prefix collides
-		// two distinct facts that share their first chars onto one (category,key), and
-		// the upsert must write value=excluded.value, or the colliding fact's value is
-		// silently discarded (load-bearing semantic-fact loss during consolidation).
-		// The key also carries the scope set, and the new row gets the sources' scopes in the same
-		// transaction (consolidation_scope.go).
-		groupScopes := scopeSets[best.id]
-		key := scopedSemanticKey(best.content, groupScopes)
-		stateReason := promotionReasonDistilled
-		source := ""
-		for _, idx := range group {
-			if src := untrusted[entries[idx].id]; src != "" {
-				source = src
-				break
-			}
-		}
-		if source != "" {
-			// A member was made from outside-author text (KOP-311). Its text is data, and source
-			// extraction stores its facts with their source (dreaming plan F6), so the group is
-			// neither promoted nor held for the operator: the queue held 23 such groups on a live
-			// store and none was worth a decision. The members are marked, so no run groups them again.
-			// A source fact limits the turn that recalls it (session.SetRecalledOutside and
-			// recall_memory), so an instruction in the outside text cannot act through memory.
-			stateReason = promotionReasonOutside
-		} else {
-			copied, err := upsertPromotedSemantic(ctx, store, best.classification, key, semanticValue, groupScopes)
-			if err != nil {
-				log.Warn().Err(err).Msg("consolidation: promotion insert failed")
-				continue
-			}
-			scopesCopied += copied
-		}
-
-		// Mark episodic entries as promoted.
-		for _, idx := range group {
-			if _, err := store.ExecContext(ctx,
-				`UPDATE episodic_memory SET memory_state = 'promoted', state_reason = ?
-				 WHERE id = ?`, stateReason, entries[idx].id); err != nil {
-				log.Warn().Err(err).Str("id", entries[idx].id).Msg("consolidation: failed to mark episodic as promoted")
-			}
-		}
-		if source != "" {
-			outsideGroups++
-			continue
-		}
-		promoted++
+		groups = append(groups, group)
 	}
-	if promoted == 0 && outsideGroups > 0 {
-		notePhase(ctx, phaseEpisodicPromotionName, len(entries), fmt.Sprintf("%d groups left out: a member came from outside-author text (source extraction stores its facts)", outsideGroups))
-	} else if promoted == 0 {
-		notePhase(ctx, phaseEpisodicPromotionName, len(entries), fmt.Sprintf("no group of %d or more similar episodes (largest group %d)", minPromotionGroup, largestGroup))
+	return groups, largestGroup
+}
+
+func (p *ConsolidationPipeline) promoteEpisodeGroup(
+	ctx context.Context,
+	store *db.Store,
+	entries []promotionEpisode,
+	group []int,
+	scopeSets map[string][]db.Scope,
+	untrusted map[string]string,
+	promotedSoFar int,
+) (promotedDelta, scopesCopied, outsideDelta int) {
+	best := longestPromotionEpisode(entries, group)
+	semanticValue := p.distillEpisodeGroup(ctx, entries, group, promotedSoFar)
+	if semanticValue == "" {
+		return 0, 0, 0
+	}
+
+	groupScopes := scopeSets[best.id]
+	key := scopedSemanticKey(best.content, groupScopes)
+	stateReason := promotionReasonDistilled
+	source := firstUntrustedGroupSource(entries, group, untrusted)
+	if source != "" {
+		stateReason = promotionReasonOutside
 	} else {
-		notePhase(ctx, phaseEpisodicPromotionName, len(entries), "")
+		copied, err := upsertPromotedSemantic(ctx, store, best.classification, key, semanticValue, groupScopes)
+		if err != nil {
+			log.Warn().Err(err).Msg("consolidation: promotion insert failed")
+			return 0, 0, 0
+		}
+		scopesCopied = copied
 	}
-	return promoted, scopesCopied
+
+	for _, idx := range group {
+		if _, err := store.ExecContext(ctx,
+			`UPDATE episodic_memory SET memory_state = 'promoted', state_reason = ?
+			 WHERE id = ?`, stateReason, entries[idx].id); err != nil {
+			log.Warn().Err(err).Str("id", entries[idx].id).Msg("consolidation: failed to mark episodic as promoted")
+		}
+	}
+	if source != "" {
+		return 0, 0, 1
+	}
+	return 1, scopesCopied, 0
+}
+
+func longestPromotionEpisode(entries []promotionEpisode, group []int) promotionEpisode {
+	best := entries[group[0]]
+	for _, idx := range group[1:] {
+		if len(entries[idx].content) > len(best.content) {
+			best = entries[idx]
+		}
+	}
+	return best
+}
+
+func (p *ConsolidationPipeline) distillEpisodeGroup(ctx context.Context, entries []promotionEpisode, group []int, promotedSoFar int) string {
+	maxDistill := p.MaxDistillPerRun
+	if maxDistill <= 0 {
+		maxDistill = 5
+	}
+	if p.Distiller == nil || promotedSoFar >= maxDistill {
+		return ""
+	}
+	groupTexts := make([]string, len(group))
+	for gi, idx := range group {
+		groupTexts[gi] = entries[idx].content
+	}
+	distilled, err := p.Distiller.Distill(ctx, groupTexts)
+	if err != nil {
+		log.Debug().Err(err).Msg("consolidation: LLM distillation failed, group waits for the next run")
+		return ""
+	}
+	return distilled
+}
+
+func firstUntrustedGroupSource(entries []promotionEpisode, group []int, untrusted map[string]string) string {
+	for _, idx := range group {
+		if src := untrusted[entries[idx].id]; src != "" {
+			return src
+		}
+	}
+	return ""
+}
+
+func recordEpisodicPromotionNote(ctx context.Context, totalEntries, promoted, outsideGroups, largestGroup int) {
+	switch {
+	case promoted == 0 && outsideGroups > 0:
+		notePhase(ctx, phaseEpisodicPromotionName, totalEntries, fmt.Sprintf("%d groups left out: a member came from outside-author text (source extraction stores its facts)", outsideGroups))
+	case promoted == 0:
+		notePhase(ctx, phaseEpisodicPromotionName, totalEntries, fmt.Sprintf("no group of %d or more similar episodes (largest group %d)", minPromotionGroup, largestGroup))
+	default:
+		notePhase(ctx, phaseEpisodicPromotionName, totalEntries, "")
+	}
 }
 
 // promotionLabels are the summary fields that say what an episode was about.
