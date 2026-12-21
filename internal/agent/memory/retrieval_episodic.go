@@ -431,5 +431,22 @@ func (mr *Retriever) loadStoredEmbeddings(ctx context.Context, sourceTable, embe
 			result[sourceID] = vec
 		}
 	}
+	if len(result) == 0 && len(ids) > 0 {
+		log.Warn().
+			Int("candidate_count", len(ids)).
+			Str("embedding_version", embeddingVersion).
+			Str("source_table", sourceTable).
+			Msg("episodic recall: embedding_version filter matched zero stored vectors; falling back to lexical order")
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("memory_embedding_version_filter_empty", "warn",
+				"embedding_version filter matched zero stored vectors; semantic rerank skipped",
+				fmt.Sprintf("None of the %d %s candidate(s) had a stored vector at embedding_version %q, so cosine rerank was skipped and recall fell back to lexical order.", len(ids), sourceTable, embeddingVersion),
+				map[string]any{
+					"candidate_count":   len(ids),
+					"embedding_version": embeddingVersion,
+					"source_table":      sourceTable,
+				})
+		}
+	}
 	return result
 }
