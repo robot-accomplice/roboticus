@@ -173,11 +173,11 @@ func TestBrokenGGUFs_IntactLinkIsNotBroken(t *testing.T) {
 	if err := os.MkdirAll(embedDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	real := filepath.Join(dir, "elsewhere.gguf")
-	if err := os.WriteFile(real, []byte("weights"), 0o644); err != nil {
+	resolved := filepath.Join(dir, "elsewhere.gguf")
+	if err := os.WriteFile(resolved, []byte("weights"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(real, filepath.Join(embedDir, "linked.gguf")); err != nil {
+	if err := os.Symlink(resolved, filepath.Join(embedDir, "linked.gguf")); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &core.Config{}

@@ -32,10 +32,10 @@ func NewAgentManifest(id, name, version, description string) *AgentManifest {
 	}
 }
 
-func (m *AgentManifest) AddCapability(cap string) { m.Capabilities = append(m.Capabilities, cap) }
-func (m *AgentManifest) AddChannel(ch string)     { m.Channels = append(m.Channels, ch) }
-func (m *AgentManifest) AddTool(tool string)      { m.Tools = append(m.Tools, tool) }
-func (m *AgentManifest) AddSkill(skill string)    { m.Skills = append(m.Skills, skill) }
+func (m *AgentManifest) AddCapability(capVal string) { m.Capabilities = append(m.Capabilities, capVal) }
+func (m *AgentManifest) AddChannel(ch string)        { m.Channels = append(m.Channels, ch) }
+func (m *AgentManifest) AddTool(tool string)         { m.Tools = append(m.Tools, tool) }
+func (m *AgentManifest) AddSkill(skill string)       { m.Skills = append(m.Skills, skill) }
 
 func (m *AgentManifest) ToJSON() ([]byte, error) {
 	return json.MarshalIndent(m, "", "  ")
@@ -49,6 +49,6 @@ func ParseManifest(data []byte) (*AgentManifest, error) {
 	return &m, nil
 }
 
-func (m *AgentManifest) HasCapability(cap string) bool {
-	return slices.Contains(m.Capabilities, cap)
+func (m *AgentManifest) HasCapability(capVal string) bool {
+	return slices.Contains(m.Capabilities, capVal)
 }

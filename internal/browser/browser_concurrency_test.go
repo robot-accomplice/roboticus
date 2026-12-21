@@ -83,8 +83,8 @@ func TestBrowser_ConcurrentExecuteIsSerialized(t *testing.T) {
 
 	wg.Wait()
 
-	if max := stub.maxSeen.Load(); max > 1 {
-		t.Fatalf("actions overlapped: max concurrent Execute = %d, want <= 1 (actionMu not serializing)", max)
+	if maxLen := stub.maxSeen.Load(); maxLen > 1 {
+		t.Fatalf("actions overlapped: max concurrent Execute = %d, want <= 1 (actionMu not serializing)", maxLen)
 	}
 	if stub.calls.Load() == 0 {
 		t.Fatal("no Execute calls reached the backend; test exercised nothing")

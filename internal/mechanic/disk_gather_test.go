@@ -70,13 +70,13 @@ func TestGatherCorruptForensics_GroupsByStampKeepingCompleteSets(t *testing.T) {
 	dbPath := filepath.Join(dir, "state.db")
 	writeAged(t, dbPath, "live", time.Now()) // live DB — never a candidate
 	old := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	new := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	next := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	// Two events, each a complete set.
 	writeAged(t, dbPath+".corrupt.20260601-101010.bak", "x", old)
 	writeAged(t, dbPath+"-wal.corrupt.20260601-101010.bak", "x", old)
 	writeAged(t, dbPath+"-shm.corrupt.20260601-101010.bak", "x", old)
-	writeAged(t, dbPath+".corrupt.20260701-101010.bak", "x", new)
-	writeAged(t, dbPath+"-wal.corrupt.20260701-101010.bak", "x", new)
+	writeAged(t, dbPath+".corrupt.20260701-101010.bak", "x", next)
+	writeAged(t, dbPath+"-wal.corrupt.20260701-101010.bak", "x", next)
 
 	groups, err := gatherCorruptForensics(dbPath)
 	if err != nil {

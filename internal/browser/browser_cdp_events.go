@@ -133,9 +133,9 @@ func (b *Browser) noteDownload(params json.RawMessage) {
 }
 
 func truncateNotice(s string) string {
-	const max = 200
-	if len(s) > max {
-		return textutil.TruncateBytes(s, max) + "..."
+	const maxLen = 200
+	if len(s) > maxLen {
+		return textutil.TruncateBytes(s, maxLen) + "..."
 	}
 	return s
 }

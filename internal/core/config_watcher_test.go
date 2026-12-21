@@ -31,7 +31,7 @@ func (m *mockReloader) OwnedConfigFields() []string {
 	return m.owns
 }
 
-func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error {
+func (m *mockReloader) ApplyConfig(ctx context.Context, old, next *Config) error {
 	m.applyCount.Add(1)
 	if !m.accept {
 		return errors.New("mock reloader rejected change")
@@ -456,12 +456,12 @@ func TestChangedFields(t *testing.T) {
 // NOT be able to claim agent.workspace changed beside it.
 func TestReload_ReportsOnlyWhatItActuallyApplied(t *testing.T) {
 	old := DefaultConfig()
-	new := DefaultConfig()
-	new.Agent.LogLevel = "debug"                               // owned -> genuinely applied
-	new.CORS.AllowedOrigins = []string{"https://evil.example"} // NOT owned -> needs restart
-	new.Agent.Workspace = "/tmp/elsewhere"                     // in the SAME section as the owned knob, still not owned
+	next := DefaultConfig()
+	next.Agent.LogLevel = "debug"                               // owned -> genuinely applied
+	next.CORS.AllowedOrigins = []string{"https://evil.example"} // NOT owned -> needs restart
+	next.Agent.Workspace = "/tmp/elsewhere"                     // in the SAME section as the owned knob, still not owned
 
-	changed := changedLeafPaths(&old, &new)
+	changed := changedLeafPaths(&old, &next)
 	applied, restartRequired := partitionByOwnership(changed, []string{"agent.log_level"})
 
 	assert.Equal(t, []string{"agent.log_level"}, applied,

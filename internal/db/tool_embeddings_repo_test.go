@@ -67,12 +67,12 @@ func TestToolEmbeddings_UpsertOnDescriptionChange(t *testing.T) {
 	}
 
 	// New hash works.
-	new, _ := repo.GetToolEmbedding(ctx, "calculator", "hash_v2")
-	if new == nil {
+	next, _ := repo.GetToolEmbedding(ctx, "calculator", "hash_v2")
+	if next == nil {
 		t.Error("new hash should exist")
 	}
-	if new[0] != 3.0 {
-		t.Errorf("new[0] = %f, want 3.0", new[0])
+	if next[0] != 3.0 {
+		t.Errorf("new[0] = %f, want 3.0", next[0])
 	}
 }
 

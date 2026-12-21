@@ -436,19 +436,19 @@ var engineVersion = version.Version
 // compare, so it always passes; otherwise every developer would be blocked from
 // installing any app that declares a minimum.
 func checkMinVersion(m *Manifest, running string) error {
-	min := strings.TrimSpace(m.Package.MinVersion)
-	if min == "" {
+	minVal := strings.TrimSpace(m.Package.MinVersion)
+	if minVal == "" {
 		return nil
 	}
-	if !version.Valid(min) {
-		return fmt.Errorf("app %q: invalid min_kopos_version %q (want a version like 1.7.0)", m.Package.Name, min)
+	if !version.Valid(minVal) {
+		return fmt.Errorf("app %q: invalid min_kopos_version %q (want a version like 1.7.0)", m.Package.Name, minVal)
 	}
 	if version.IsDevBuild(running) {
 		return nil
 	}
-	if version.Compare(running, min) < 0 {
+	if version.Compare(running, minVal) < 0 {
 		return fmt.Errorf("app %q requires kopos %s or newer, but this is kopos %s: upgrade kopos first",
-			m.Package.Name, version.Normalize(min), version.Normalize(running))
+			m.Package.Name, version.Normalize(minVal), version.Normalize(running))
 	}
 	return nil
 }

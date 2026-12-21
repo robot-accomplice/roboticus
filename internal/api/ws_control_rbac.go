@@ -148,7 +148,7 @@ func handleRBACRolePolicySetControl(ctx context.Context, deps WSHandlerDeps, cmd
 	}
 	repo := db.NewRBACRepository(deps.Store)
 
-	if clear := optionalBoolFromPatch(cmd.Patch, "clear"); clear != nil && *clear {
+	if shouldClear := optionalBoolFromPatch(cmd.Patch, "clear"); shouldClear != nil && *shouldClear {
 		if err := repo.ClearRoleToolPolicy(ctx, role, rbacDashboardActor); err != nil {
 			return controlErrorWithRequest("rbac.role_policy.set.error", "clear_failed", err.Error(), nil, requestID)
 		}

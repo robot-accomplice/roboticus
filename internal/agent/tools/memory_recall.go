@@ -486,16 +486,16 @@ func toolNoiseFilter() string {
 // normalizeQueries merges the batch and single-query forms into one de-duplicated, order-preserving
 // list, capped at max. Order is preserved because the agent asked in the order it reasons in, and
 // the answers are easier to use back in that order.
-func normalizeQueries(queries []string, single string, max int) []string {
-	if max <= 0 {
-		max = core.DefaultMemoryRecallBatchMax
+func normalizeQueries(queries []string, single string, maxLen int) []string {
+	if maxLen <= 0 {
+		maxLen = core.DefaultMemoryRecallBatchMax
 	}
 	seen := make(map[string]bool, len(queries)+1)
 	out := make([]string, 0, len(queries)+1)
 	add := func(q string) {
 		q = strings.TrimSpace(q)
 		key := strings.ToLower(q)
-		if q == "" || seen[key] || len(out) >= max {
+		if q == "" || seen[key] || len(out) >= maxLen {
 			return
 		}
 		seen[key] = true

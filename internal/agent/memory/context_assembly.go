@@ -250,11 +250,11 @@ func buildVerificationEvidenceFromAssembly(
 // truncateForArtifact trims a content string for inclusion in the
 // typed evidence artifact. Full content lives in the evidence-source
 // rows already; we just need enough for downstream pattern matching.
-func truncateForArtifact(s string, max int) string {
-	if len(s) <= max {
+func truncateForArtifact(s string, maxLen int) string {
+	if len(s) <= maxLen {
 		return s
 	}
-	return textutil.TruncateBytes(s, max) + "…"
+	return textutil.TruncateBytes(s, maxLen) + "…"
 }
 
 // loadExecutiveState reads the latest executive state for a session. Split

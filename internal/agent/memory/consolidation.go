@@ -285,7 +285,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 		return changed
 	}
 
-	report.DerivableStale = step("derivable_stale", p.Phase0_MarkDerivableStale(ctx, store))
+	report.DerivableStale = step("derivable_stale", p.Phase0MarkDerivableStale(ctx, store))
 	// Fact extraction runs before indexing and embedding, so the facts it writes are searchable by
 	// both legs when this run ends.
 	report.ImagesDescribed = step(phaseImageDescriptionName, p.phaseImageDescription(ctx, store))
@@ -303,7 +303,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	// Rebuild knowledge-graph clusters after the embeddings are current, so cluster-aware
 	// recall + the dashboard cluster view reflect the latest memory (kg-clusters slice 3).
 	report.Clustered = step("clustering", p.phaseClustering(ctx, store))
-	report.ObsidianScanned = step("obsidian_scan", p.Phase2_ObsidianVaultScan(ctx, store))
+	report.ObsidianScanned = step("obsidian_scan", p.Phase2ObsidianVaultScan(ctx, store))
 	report.Repaired = step(phaseRepairName, p.phaseRepair(ctx, store))
 	report.Deduped = step("within_tier_dedup", p.phaseWithinTierDedup(ctx, store))
 	promoted, scopesCopied := p.episodicPromotion(ctx, store)
@@ -314,7 +314,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.ToolEfficacy = step("tool_efficacy", p.phaseToolEfficacyDistillation(ctx, store))
 	report.Superseded = step("contradiction_detection", p.phaseContradictionDetection(ctx, store))
 	report.ConfidenceDecayed = step("confidence_decay", p.phaseConfidenceDecay(ctx, store))
-	report.TierSynced = step("tier_sync", p.Phase4_TierStateSync(ctx, store))
+	report.TierSynced = step("tier_sync", p.Phase4TierStateSync(ctx, store))
 	report.SkillsConfSynced = step("skills_confidence_sync", p.phaseSkillsConfidenceSync(ctx, store))
 	report.ImportanceDecayed = step("importance_decay", p.phaseImportanceDecay(ctx, store))
 	report.Pruned = step("pruning", p.phasePruning(ctx, store))

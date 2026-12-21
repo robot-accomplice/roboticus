@@ -474,7 +474,8 @@ func TestStreamedTurn_StoresAFailedModelCall(t *testing.T) {
 	}
 
 	chunks, errs := svc.Stream(outcome.StreamContext(ctx), outcome.StreamRequest)
-	for range chunks {
+	for chunk := range chunks {
+		_ = chunk
 	}
 	streamErr := <-errs
 	if streamErr == nil {

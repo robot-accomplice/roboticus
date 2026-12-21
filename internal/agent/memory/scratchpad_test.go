@@ -326,7 +326,7 @@ func TestParkScratchpad_ConcurrentParksOfIdenticalContentWriteOneRow(t *testing.
 // can exceed the bound that exists to keep the pad readable.
 func TestParkScratchpad_CapHoldsUnderConcurrentParks(t *testing.T) {
 	mm, ctx := scratchpadManager(t)
-	const cap = 4
+	const capVal = 4
 
 	var start, done sync.WaitGroup
 	start.Add(1)
@@ -336,7 +336,7 @@ func TestParkScratchpad_CapHoldsUnderConcurrentParks(t *testing.T) {
 			defer done.Done()
 			start.Wait()
 			body := "payload " + strconv.Itoa(n)
-			_, _ = mm.ParkScratchpad(ctx, "s1", "t1", body, []string{"tool-overflow"}, "", cap)
+			_, _ = mm.ParkScratchpad(ctx, "s1", "t1", body, []string{"tool-overflow"}, "", capVal)
 		}(i)
 	}
 	start.Done()
@@ -346,8 +346,8 @@ func TestParkScratchpad_CapHoldsUnderConcurrentParks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if len(pads) > cap {
-		t.Errorf("%d entries parked against a cap of %d: concurrent parks both passed the cap check before either wrote", len(pads), cap)
+	if len(pads) > capVal {
+		t.Errorf("%d entries parked against a cap of %d: concurrent parks both passed the cap check before either wrote", len(pads), capVal)
 	}
 }
 

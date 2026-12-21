@@ -69,7 +69,7 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 	// The spend ceiling applies to BOTH sinks. Stream is the interactive path, so gating only
 	// Complete would have left the busiest spender uncapped while the cap read as enforced.
 	if err := s.checkInferenceBudget(ctx, s.dailyInferenceBudget); err != nil {
-		return closedStreamWithError(err)
+		return streamErrorResult(err)
 	}
 
 	streamChain := s.buildStreamChain(req)
@@ -243,18 +243,6 @@ func recordProviderAttemptFailure(cb *CircuitBreaker, err error) {
 }
 
 // IntentQuality returns the intent-class quality tracker for external access.
-
-// closedStreamWithError returns an already-finished stream pair carrying err, for refusals that
-// happen before any provider is contacted. Both channels are closed so a ranging consumer
-// terminates instead of blocking forever on a stream that will never produce a chunk.
-func closedStreamWithError(err error) (<-chan StreamChunk, <-chan error) {
-	chunks := make(chan StreamChunk)
-	errs := make(chan error, 1)
-	close(chunks)
-	errs <- err
-	close(errs)
-	return chunks, errs
-}
 
 // recordStreamAttemptStarted records a streamed model call the same way completeWithFallback records
 // a completed one, including the exact wire body. Before this the stream path recorded nothing: on

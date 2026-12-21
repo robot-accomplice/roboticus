@@ -74,9 +74,9 @@ func TestConfineCommand_DarwinDeniesSharedTmp(t *testing.T) {
 // Seatbelt matches RESOLVED paths. macOS temp dirs live under /var -> /private/var, so a root
 // passed unresolved would deny every write inside it, and bash would fail on its own workspace.
 func TestConfineCommand_DarwinResolvesSymlinkedRoots(t *testing.T) {
-	real := t.TempDir()
+	resolved := t.TempDir()
 	link := filepath.Join(t.TempDir(), "ws-link")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(resolved, link); err != nil {
 		t.Fatal(err)
 	}
 	out, err := runConfined(t, []string{link}, "echo ok > "+filepath.Join(link, "f.txt"))

@@ -314,7 +314,7 @@ func matchesCron(expr string, t time.Time) bool {
 
 // cronFieldMatches checks a single cron field against a value.
 // Supports: *, N, N-M, */N, N,M,...
-func cronFieldMatches(field string, value, max int) bool {
+func cronFieldMatches(field string, value, maxLen int) bool {
 	if field == "*" {
 		return true
 	}

@@ -8,11 +8,11 @@ import (
 
 func TestValidateFileInputPaths(t *testing.T) {
 	dir := t.TempDir()
-	real := filepath.Join(dir, "resume.pdf")
-	if err := os.WriteFile(real, []byte("%PDF-1.4"), 0o600); err != nil {
+	resolved := filepath.Join(dir, "resume.pdf")
+	if err := os.WriteFile(resolved, []byte("%PDF-1.4"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateFileInputPaths([]string{real}); err != nil {
+	if err := validateFileInputPaths([]string{resolved}); err != nil {
 		t.Errorf("real absolute file must validate: %v", err)
 	}
 	if err := validateFileInputPaths(nil); err == nil {
@@ -28,10 +28,10 @@ func TestValidateFileInputPaths(t *testing.T) {
 		t.Error("directory must fail")
 	}
 	// validateAction routes set_file_input through selector + path checks.
-	if err := validateAction(&BrowserAction{Kind: ActionSetFileInput, Selector: "input[type=file]", Files: []string{real}}); err != nil {
+	if err := validateAction(&BrowserAction{Kind: ActionSetFileInput, Selector: "input[type=file]", Files: []string{resolved}}); err != nil {
 		t.Errorf("valid set_file_input action rejected: %v", err)
 	}
-	if err := validateAction(&BrowserAction{Kind: ActionSetFileInput, Selector: "bad{}", Files: []string{real}}); err == nil {
+	if err := validateAction(&BrowserAction{Kind: ActionSetFileInput, Selector: "bad{}", Files: []string{resolved}}); err == nil {
 		t.Error("bad selector must fail")
 	}
 }

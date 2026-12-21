@@ -188,7 +188,7 @@ func TestEpisodicPromotion_DistinctFactSharingPrefixNotLost(t *testing.T) {
 	}
 }
 
-// TestTierStateSync_DemotesStaleEpisodicIndex reproduces A2: Phase4_TierStateSync's
+// TestTierStateSync_DemotesStaleEpisodicIndex reproduces A2: Phase4TierStateSync's
 // episodic branch filtered source_table='episodic' but every writer stores
 // 'episodic_memory', so the branch matched zero rows and a stale/promoted episodic
 // entry's index confidence was never demoted — superseded episodic facts keep
@@ -205,7 +205,7 @@ func TestTierStateSync_DemotesStaleEpisodicIndex(t *testing.T) {
 		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
 		 VALUES (?, 'episodic_memory', ?, 'summary', 0.9)`, db.NewID(), epID)
 
-	NewConsolidationPipeline().Phase4_TierStateSync(ctx, store)
+	NewConsolidationPipeline().Phase4TierStateSync(ctx, store)
 
 	var conf float64
 	if err := store.QueryRowContext(ctx,

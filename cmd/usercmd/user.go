@@ -296,7 +296,7 @@ func newGrantPresetCmd() *cobra.Command {
 
 func newRolePolicyCmd() *cobra.Command {
 	var deny, allow []string
-	var clear bool
+	var shouldClear bool
 	cmd := &cobra.Command{
 		Use:   "role-policy <role>",
 		Short: "View or set a role's tool policy (restrict which tools the role may call)",
@@ -318,7 +318,7 @@ func newRolePolicyCmd() *cobra.Command {
 			}
 			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
 				switch {
-				case clear:
+				case shouldClear:
 					if err := r.ClearRoleToolPolicy(ctx, role, cliActor()); err != nil {
 						return err
 					}
@@ -353,7 +353,7 @@ func newRolePolicyCmd() *cobra.Command {
 	}
 	cmd.Flags().StringSliceVar(&deny, "deny", nil, "comma-separated tools this role may NOT call")
 	cmd.Flags().StringSliceVar(&allow, "allow", nil, "comma-separated tools this role may call (only these)")
-	cmd.Flags().BoolVar(&clear, "clear", false, "remove the role's tool policy")
+	cmd.Flags().BoolVar(&shouldClear, "clear", false, "remove the role's tool policy")
 	return cmd
 }
 

@@ -14,10 +14,10 @@ import (
 // diagSnippet returns a bounded, single-line snippet of content for diagnostic
 // events — the pipeline-side counterpart to the loop's loopContentSnippet, so
 // every content-decision event records a legible head of what was selected.
-func diagSnippet(s string, max int) string {
+func diagSnippet(s string, maxLen int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > max {
-		return textutil.TruncateBytes(s, max) + "…"
+	if len(s) > maxLen {
+		return textutil.TruncateBytes(s, maxLen) + "…"
 	}
 	return s
 }

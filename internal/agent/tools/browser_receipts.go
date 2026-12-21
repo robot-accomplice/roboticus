@@ -80,11 +80,11 @@ const DefaultReceiptRetentionMaxCount = 300 // ~43 MB at the measured mean
 // an autonomous real-world action, so reclaiming one is NOT a silent debug detail -- it shrinks the
 // audit window. Report at Info with the retention bound and the timestamp of the OLDEST kept receipt,
 // so an operator can see how far back the evidence now reaches.
-func pruneReceipts(dir string, max int) {
-	if max == 0 {
-		max = DefaultReceiptRetentionMaxCount
+func pruneReceipts(dir string, maxLen int) {
+	if maxLen == 0 {
+		maxLen = DefaultReceiptRetentionMaxCount
 	}
-	if max < 0 {
+	if maxLen < 0 {
 		return // pruning disabled: operator opted to keep every receipt
 	}
 	entries, err := os.ReadDir(dir)
@@ -106,19 +106,19 @@ func pruneReceipts(dir string, max int) {
 		}
 		files = append(files, aged{filepath.Join(dir, e.Name()), info.ModTime()})
 	}
-	if len(files) <= max {
+	if len(files) <= maxLen {
 		return
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
 	var removed int
-	for _, f := range files[max:] {
+	for _, f := range files[maxLen:] {
 		if err := os.Remove(f.path); err == nil {
 			removed++
 		}
 	}
 	if removed > 0 {
-		oldestKept := files[max-1].mod
-		log.Info().Int("removed", removed).Int("kept", max).Time("oldest_kept", oldestKept).
+		oldestKept := files[maxLen-1].mod
+		log.Info().Int("removed", removed).Int("kept", maxLen).Time("oldest_kept", oldestKept).
 			Msg("receipt: pruned oldest actuation receipts to the retention bound; audit evidence older than oldest_kept is no longer on disk")
 	}
 }

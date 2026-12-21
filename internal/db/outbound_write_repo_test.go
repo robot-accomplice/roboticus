@@ -18,9 +18,9 @@ func failingTarget(msg string) OutboundSender {
 
 func healthyTarget(context.Context, OutboundWrite) error { return nil }
 
-func enqueueOutbound(t *testing.T, repo *OutboundWriteRepository, max int) string {
+func enqueueOutbound(t *testing.T, repo *OutboundWriteRepository, maxLen int) string {
 	t.Helper()
-	id, err := repo.Enqueue(context.Background(), OutboundWrite{Target: "tracker", Payload: `{"issue":"X-1"}`, MaxAttempts: max})
+	id, err := repo.Enqueue(context.Background(), OutboundWrite{Target: "tracker", Payload: `{"issue":"X-1"}`, MaxAttempts: maxLen})
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}

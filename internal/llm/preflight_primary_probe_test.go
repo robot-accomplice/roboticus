@@ -16,18 +16,18 @@ import (
 // different model than the scorecard names.
 func TestArtifactExistsOnDisk_DanglingSymlinkIsAbsent(t *testing.T) {
 	dir := t.TempDir()
-	real := filepath.Join(dir, "model.gguf")
-	if err := os.WriteFile(real, []byte("weights"), 0o644); err != nil {
+	resolved := filepath.Join(dir, "model.gguf")
+	if err := os.WriteFile(resolved, []byte("weights"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	link := filepath.Join(dir, "linked.gguf")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(resolved, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	if !ArtifactExistsOnDisk(link) {
 		t.Error("a symlink to a real model must count as present")
 	}
-	if err := os.Remove(real); err != nil {
+	if err := os.Remove(resolved); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
 	if ArtifactExistsOnDisk(link) {

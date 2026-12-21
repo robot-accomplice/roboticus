@@ -8,7 +8,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-func (p *ConsolidationPipeline) Phase0_MarkDerivableStale(ctx context.Context, store *db.Store) int {
+func (p *ConsolidationPipeline) Phase0MarkDerivableStale(ctx context.Context, store *db.Store) int {
 	// Single source of truth shared with ingestion-time skipping, so existing
 	// ephemeral-tool memories are marked stale using the same list that prevents
 	// new ones (no drift between the two paths).
@@ -31,10 +31,10 @@ func (p *ConsolidationPipeline) Phase0_MarkDerivableStale(ctx context.Context, s
 	return marked
 }
 
-// Phase2_ObsidianVaultScan indexes vault notes from the configured Obsidian vault
+// Phase2ObsidianVaultScan indexes vault notes from the configured Obsidian vault
 // path and cleans up index entries for notes that have been deleted from the vault.
 // This bridges external knowledge management with the memory system.
-func (p *ConsolidationPipeline) Phase2_ObsidianVaultScan(ctx context.Context, store *db.Store) int {
+func (p *ConsolidationPipeline) Phase2ObsidianVaultScan(ctx context.Context, store *db.Store) int {
 	// Count orphaned vault index entries (vault notes that no longer exist).
 	// Vault entries are tracked in memory_index with source_table = 'obsidian'.
 	res, err := store.ExecContext(ctx,
@@ -61,10 +61,10 @@ func (p *ConsolidationPipeline) Phase2_ObsidianVaultScan(ctx context.Context, st
 	return int(n)
 }
 
-// Phase4_TierStateSync synchronizes memory index confidence scores with tier
+// Phase4TierStateSync synchronizes memory index confidence scores with tier
 // lifecycle signals. When an entry's source has been promoted, pruned, or
 // deduped, the index confidence should reflect that state change.
-func (p *ConsolidationPipeline) Phase4_TierStateSync(ctx context.Context, store *db.Store) int {
+func (p *ConsolidationPipeline) Phase4TierStateSync(ctx context.Context, store *db.Store) int {
 	synced := 0
 
 	// Sync episodic entries: if source is not active, lower index confidence.

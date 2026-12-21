@@ -384,13 +384,13 @@ func formatCheckpointRestoreNote(rec db.CheckpointRecord) string {
 	return "[Checkpoint Restore]\n" + strings.Join(parts, "\n")
 }
 
-func truncateForNote(s string, max int) string {
+func truncateForNote(s string, maxLen int) string {
 	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
-	if max <= 0 || len(s) <= max {
+	if maxLen <= 0 || len(s) <= maxLen {
 		return s
 	}
-	if max <= 3 {
-		return textutil.TruncateBytes(s, max)
+	if maxLen <= 3 {
+		return textutil.TruncateBytes(s, maxLen)
 	}
-	return textutil.TruncateBytesWithSuffix(s, max, "...")
+	return textutil.TruncateBytesWithSuffix(s, maxLen, "...")
 }

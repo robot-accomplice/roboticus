@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -180,7 +181,7 @@ func ValidateSidecarEmbeddings(ctx context.Context, ec *EmbeddingClient) error {
 	}
 	near := CosineSimilarity(vecs[0], vecs[1])
 	far := CosineSimilarity(vecs[0], vecs[2])
-	if !(near > far) {
+	if math.IsNaN(near) || math.IsNaN(far) || near <= far {
 		return fmt.Errorf("sidecar embeddings are not semantically ordered: cos(anchor,near)=%.4f not > cos(anchor,far)=%.4f", near, far)
 	}
 	return nil

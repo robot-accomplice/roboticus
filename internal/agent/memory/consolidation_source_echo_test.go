@@ -36,14 +36,14 @@ func TestFactsOfTheText_DropsTheSearchQueryThatThePageEchoes(t *testing.T) {
 // Only a run of request words in the request's order is an echo. A page that names one request
 // word, or uses the words in its own order, states its own facts and keeps them.
 func TestWithoutRequestEcho_KeepsWhatThePageSaysInItsOwnWords(t *testing.T) {
-	min := core.DefaultSourceExtractionEchoMinWords
+	minWords := core.DefaultSourceExtractionEchoMinWords
 	for _, tc := range []struct{ name, text, want string }{
 		{"one word", "Madeira has 2,000 km of levadas.", "madeira has 2,000 km of levadas."},
 		{"other order", "The dragon levada starts at the car park.", "the dragon levada starts at the car park."},
 		{"query in address", "q=madeira+levada+dragon&hl=en", "q=                     &hl=en"},
 		{"encoded space", "madeira%20levada tours", "madeira   levada tours"},
 	} {
-		got := withoutRequestEcho(tc.text, echoRequest, min)
+		got := withoutRequestEcho(tc.text, echoRequest, minWords)
 		if tc.name == "encoded space" {
 			// "%20" becomes one space before matching, so the run is two words wide.
 			tc.want = strings.Repeat(" ", len("madeira levada")) + " tours"

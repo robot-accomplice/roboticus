@@ -40,12 +40,12 @@ func resolveWritableRoots(roots []string) ([]string, error) {
 		if err != nil {
 			continue
 		}
-		real, err := filepath.EvalSymlinks(abs)
-		if err != nil || seen[real] {
+		resolved, err := filepath.EvalSymlinks(abs)
+		if err != nil || seen[resolved] {
 			continue
 		}
-		seen[real] = true
-		out = append(out, real)
+		seen[resolved] = true
+		out = append(out, resolved)
 	}
 	if len(out) == 0 {
 		return nil, errNoWritableRoots
@@ -68,17 +68,17 @@ func resolveProtectedPaths(paths []string) []string {
 		if err != nil {
 			continue
 		}
-		real, err := filepath.EvalSymlinks(abs)
+		resolved, err := filepath.EvalSymlinks(abs)
 		if err != nil {
 			if dir, derr := filepath.EvalSymlinks(filepath.Dir(abs)); derr == nil {
-				real = filepath.Join(dir, filepath.Base(abs))
+				resolved = filepath.Join(dir, filepath.Base(abs))
 			} else {
-				real = abs
+				resolved = abs
 			}
 		}
-		if !seen[real] {
-			seen[real] = true
-			out = append(out, real)
+		if !seen[resolved] {
+			seen[resolved] = true
+			out = append(out, resolved)
 		}
 	}
 	return out

@@ -47,8 +47,8 @@ func TestInformer_NarratesRealLivenessSignals(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cap := &captureNotifier{}
-			inf := NewInformer(cap)
+			capVal := &captureNotifier{}
+			inf := NewInformer(capVal)
 			ctx := context.Background()
 			if tc.nearDL {
 				var cancel context.CancelFunc
@@ -61,10 +61,10 @@ func TestInformer_NarratesRealLivenessSignals(t *testing.T) {
 				ChatID:   "chat-1",
 				Signal:   &sig,
 			})
-			if len(cap.delivered) != 1 {
-				t.Fatalf("expected 1 notice, got %d", len(cap.delivered))
+			if len(capVal.delivered) != 1 {
+				t.Fatalf("expected 1 notice, got %d", len(capVal.delivered))
 			}
-			msg := cap.delivered[0].Message
+			msg := capVal.delivered[0].Message
 			if !strings.Contains(msg, tc.contains) {
 				t.Fatalf("message %q does not contain %q", msg, tc.contains)
 			}

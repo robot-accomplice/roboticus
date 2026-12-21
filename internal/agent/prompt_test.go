@@ -193,13 +193,6 @@ func TestBuildSystemPrompt_FirmwarePrecedesAgentHeaderAndIdentity(t *testing.T) 
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func TestBuildSystemPrompt_ContainsPersonality(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Bot", Personality: "Friendly and helpful."}
 	prompt := BuildSystemPrompt(cfg)

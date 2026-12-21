@@ -88,7 +88,8 @@ func TestClientStream_UsesRequestModelCallTimeoutPerCall(t *testing.T) {
 		Messages:         []Message{{Role: "user", Content: "hello"}},
 		ModelCallTimeout: 240 * time.Second,
 	})
-	for range chunks {
+	for chunk := range chunks {
+		_ = chunk
 	}
 	for err := range errs {
 		if err != nil {

@@ -356,28 +356,28 @@ func TestUninstall_RemovesProfileAndRegistry(t *testing.T) {
 }
 
 // setMinVersion rewrites the fixture manifest with a min_kopos_version line.
-func setMinVersion(t *testing.T, dir, min string) {
+func setMinVersion(t *testing.T, dir, minVal string) {
 	t.Helper()
 	p := filepath.Join(dir, "manifest.toml")
 	data, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := strings.Replace(string(data), `description = "fixture"`, "description = \"fixture\"\nmin_kopos_version = \""+min+"\"", 1)
+	out := strings.Replace(string(data), `description = "fixture"`, "description = \"fixture\"\nmin_kopos_version = \""+minVal+"\"", 1)
 	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func installWithEngine(t *testing.T, engine, min string) error {
+func installWithEngine(t *testing.T, engine, minVal string) error {
 	t.Helper()
 	orig := engineVersion
 	engineVersion = engine
 	t.Cleanup(func() { engineVersion = orig })
 	src := t.TempDir()
 	writeFixtureApp(t, src)
-	if min != "" {
-		setMinVersion(t, src, min)
+	if minVal != "" {
+		setMinVersion(t, src, minVal)
 	}
 	profilesRoot := filepath.Join(t.TempDir(), "profiles")
 	_, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
@@ -405,9 +405,9 @@ func TestInstallFromDir_RefusesNewerMinVersion(t *testing.T) {
 }
 
 func TestInstallFromDir_AcceptsEqualOlderAndEmptyMinVersion(t *testing.T) {
-	for _, min := range []string{"1.7.0", "v1.7.0", "1.6.9", "1.7", ""} {
-		if err := installWithEngine(t, "1.7.0", min); err != nil {
-			t.Errorf("min %q should install on 1.7.0: %v", min, err)
+	for _, minVal := range []string{"1.7.0", "v1.7.0", "1.6.9", "1.7", ""} {
+		if err := installWithEngine(t, "1.7.0", minVal); err != nil {
+			t.Errorf("min %q should install on 1.7.0: %v", minVal, err)
 		}
 	}
 }
@@ -423,10 +423,10 @@ func TestInstallFromDir_AllowsDevBuildWithMinVersion(t *testing.T) {
 }
 
 func TestInstallFromDir_RefusesMalformedMinVersion(t *testing.T) {
-	for _, min := range []string{"latest", "1.x", ">=1.7", "1..2"} {
-		err := installWithEngine(t, "1.7.0", min)
+	for _, minVal := range []string{"latest", "1.x", ">=1.7", "1..2"} {
+		err := installWithEngine(t, "1.7.0", minVal)
 		if err == nil || !strings.Contains(err.Error(), "min_kopos_version") {
-			t.Errorf("min %q: want min_kopos_version error, got %v", min, err)
+			t.Errorf("min %q: want min_kopos_version error, got %v", minVal, err)
 		}
 	}
 }

@@ -22,20 +22,20 @@ func TestCaptureAssembledPrompt_PreservesContextKindForBleedRCA(t *testing.T) {
 		{Role: "user", Content: "current request", ContextKind: ContextKindCurrentUser},
 	}
 
-	var cap capturedPrompt
-	if err := json.Unmarshal([]byte(captureAssembledPrompt(msgs)), &cap); err != nil {
+	var capVal capturedPrompt
+	if err := json.Unmarshal([]byte(captureAssembledPrompt(msgs)), &capVal); err != nil {
 		t.Fatalf("decode captured prompt: %v", err)
 	}
-	if len(cap.Messages) != len(msgs) {
-		t.Fatalf("captured %d messages, want %d", len(cap.Messages), len(msgs))
+	if len(capVal.Messages) != len(msgs) {
+		t.Fatalf("captured %d messages, want %d", len(capVal.Messages), len(msgs))
 	}
 	wantKinds := []string{
 		ContextKindSystem, ContextKindTopicSummary,
 		ContextKindHistory, ContextKindCurrentUser,
 	}
 	for i, want := range wantKinds {
-		if cap.Messages[i].ContextKind != want {
-			t.Fatalf("message[%d] context_kind = %q, want %q (bleed RCA re-blinded)", i, cap.Messages[i].ContextKind, want)
+		if capVal.Messages[i].ContextKind != want {
+			t.Fatalf("message[%d] context_kind = %q, want %q (bleed RCA re-blinded)", i, capVal.Messages[i].ContextKind, want)
 		}
 	}
 }
@@ -57,14 +57,14 @@ func TestCaptureAssembledPrompt_BoundsOversizedContentAndMarksTruncated(t *testi
 		t.Fatalf("captured prompt JSON is not bounded: len=%d (per-turn cap=%d)", len(raw), maxCapturedPromptBytes)
 	}
 
-	var cap capturedPrompt
-	if err := json.Unmarshal([]byte(raw), &cap); err != nil {
+	var capVal capturedPrompt
+	if err := json.Unmarshal([]byte(raw), &capVal); err != nil {
 		t.Fatalf("decode captured prompt: %v", err)
 	}
-	if len(cap.Messages) != 1 {
-		t.Fatalf("captured %d messages, want 1", len(cap.Messages))
+	if len(capVal.Messages) != 1 {
+		t.Fatalf("captured %d messages, want 1", len(capVal.Messages))
 	}
-	m := cap.Messages[0]
+	m := capVal.Messages[0]
 	if !m.Truncated {
 		t.Fatalf("oversized message was not marked truncated")
 	}
@@ -87,18 +87,18 @@ func TestCaptureAssembledPrompt_BoundsTotalCapturedBytesAcrossManyMessages(t *te
 	}
 
 	raw := captureAssembledPrompt(msgs)
-	var cap capturedPrompt
-	if err := json.Unmarshal([]byte(raw), &cap); err != nil {
+	var capVal capturedPrompt
+	if err := json.Unmarshal([]byte(raw), &capVal); err != nil {
 		t.Fatalf("decode captured prompt: %v", err)
 	}
-	if !cap.Clipped {
+	if !capVal.Clipped {
 		t.Fatalf("expected the capture to be marked clipped when total exceeds the per-turn cap")
 	}
-	if len(cap.Messages) >= len(msgs) {
-		t.Fatalf("expected fewer captured messages than the %d supplied (per-turn cap not enforced); got %d", len(msgs), len(cap.Messages))
+	if len(capVal.Messages) >= len(msgs) {
+		t.Fatalf("expected fewer captured messages than the %d supplied (per-turn cap not enforced); got %d", len(msgs), len(capVal.Messages))
 	}
-	if cap.TotalMessages != len(msgs) {
-		t.Fatalf("total-messages marker = %d, want %d (reader cannot tell how many were dropped)", cap.TotalMessages, len(msgs))
+	if capVal.TotalMessages != len(msgs) {
+		t.Fatalf("total-messages marker = %d, want %d (reader cannot tell how many were dropped)", capVal.TotalMessages, len(msgs))
 	}
 }
 

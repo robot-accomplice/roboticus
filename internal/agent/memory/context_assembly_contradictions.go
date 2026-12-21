@@ -179,10 +179,3 @@ func contradictionLooksVersion(token string) bool {
 	}
 	return strings.Contains(token, "version")
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

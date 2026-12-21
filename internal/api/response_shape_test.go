@@ -292,10 +292,3 @@ func requireField(t *testing.T, data map[string]any, field string) {
 		t.Errorf("missing required field %q in response", field)
 	}
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

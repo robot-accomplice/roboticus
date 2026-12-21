@@ -104,10 +104,10 @@ func recordReflectFinalized(ctx context.Context, path, content string) {
 }
 
 // loopContentSnippet returns a bounded, single-line snippet for diagnostics.
-func loopContentSnippet(content string, max int) string {
+func loopContentSnippet(content string, maxLen int) string {
 	s := strings.Join(strings.Fields(content), " ")
-	if len(s) > max {
-		return textutil.TruncateBytes(s, max) + "…"
+	if len(s) > maxLen {
+		return textutil.TruncateBytes(s, maxLen) + "…"
 	}
 	return s
 }

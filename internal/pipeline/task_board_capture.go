@@ -209,15 +209,15 @@ func firstLine(s string) string {
 
 // truncateRunes trims to at most max runes (not bytes), appending an ellipsis
 // when it cut, so multi-byte content is never split mid-rune.
-func truncateRunes(s string, max int) string {
+func truncateRunes(s string, maxLen int) string {
 	r := []rune(s)
-	if len(r) <= max {
+	if len(r) <= maxLen {
 		return s
 	}
-	if max <= 1 {
-		return string(r[:max])
+	if maxLen <= 1 {
+		return string(r[:maxLen])
 	}
-	return string(r[:max-1]) + "…"
+	return string(r[:maxLen-1]) + "…"
 }
 
 // maybeCaptureWorkOutputTask records/updates the session's work-output task when

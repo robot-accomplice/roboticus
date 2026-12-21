@@ -28,10 +28,10 @@ func TestLogisticRouter_SimpleVsComplex(t *testing.T) {
 	lr := DefaultLogisticRouter()
 
 	simple := QueryFeatures{CharCount: 50, MessageCount: 1, ToolCount: 0}
-	complex := QueryFeatures{CharCount: 12000, MessageCount: 25, ToolCount: 8, HasCode: true, HasMath: true}
+	complexPrompt := QueryFeatures{CharCount: 12000, MessageCount: 25, ToolCount: 8, HasCode: true, HasMath: true}
 
 	simpleScore := lr.Route(simple)
-	complexScore := lr.Route(complex)
+	complexScore := lr.Route(complexPrompt)
 
 	if simpleScore >= complexScore {
 		t.Errorf("expected simple (%f) < complex (%f)", simpleScore, complexScore)

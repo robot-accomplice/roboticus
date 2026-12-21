@@ -310,11 +310,11 @@ func contentEchoesProbeToken(content string) bool {
 // editDistanceWithin reports whether a and b are within max single-character edits of each other.
 // It bails out early rather than computing the full distance, since the only question asked is
 // whether the answer is small.
-func editDistanceWithin(a, b string, max int) bool {
+func editDistanceWithin(a, b string, maxLen int) bool {
 	if a == b {
 		return true
 	}
-	if len(a)-len(b) > max || len(b)-len(a) > max {
+	if len(a)-len(b) > maxLen || len(b)-len(a) > maxLen {
 		return false
 	}
 	prev := make([]int, len(b)+1)
@@ -335,12 +335,12 @@ func editDistanceWithin(a, b string, max int) bool {
 				best = curr[j]
 			}
 		}
-		if best > max {
+		if best > maxLen {
 			return false // every alignment on this row already exceeds the budget
 		}
 		prev, curr = curr, prev
 	}
-	return prev[len(b)] <= max
+	return prev[len(b)] <= maxLen
 }
 
 func minInt(a, b int) int {

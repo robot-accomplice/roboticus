@@ -49,8 +49,8 @@ func TestBashTool_DarwinTmpdirScratchWorks(t *testing.T) {
 		t.Fatalf("execute: %v", err)
 	}
 	got := strings.TrimSpace(res.Output)
-	real, _ := filepath.EvalSymlinks(ws)
-	if !strings.HasPrefix(got, ws) && !strings.HasPrefix(got, real) {
+	resolved, _ := filepath.EvalSymlinks(ws)
+	if !strings.HasPrefix(got, ws) && !strings.HasPrefix(got, resolved) {
 		t.Fatalf("mktemp made %q, want a file under the workspace's private TMPDIR", got)
 	}
 }
