@@ -113,9 +113,9 @@ func (s *Store) quarantineFalseCapabilityRows(ctx context.Context, retentionDays
 		table string
 		ids   []string
 	}{
-		{table: "episodic_memory", ids: episodicIDs},
-		{table: "semantic_memory", ids: semanticIDs},
-		{table: "knowledge_facts", ids: factIDs},
+		{table: tableEpisodicMemory, ids: episodicIDs},
+		{table: tableSemanticMemory, ids: semanticIDs},
+		{table: tableKnowledgeFacts, ids: factIDs},
 	} {
 		records, err := s.QuarantineRows(ctx, MechanicQuarantineOptions{
 			SourceTable:   spec.table,

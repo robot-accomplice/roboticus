@@ -104,7 +104,7 @@ func (r *FactDurabilityRepository) readSource(ctx context.Context, f *PendingDur
 		}
 		n++
 		switch {
-		case table != "session_messages" || (authority != MessageAuthorityOperator && authority != MessageAuthorityUnrecorded):
+		case table != tableSessionMessages || (authority != MessageAuthorityOperator && authority != MessageAuthorityUnrecorded):
 			f.Source, f.ScopeKeys = FactSourceOther, nil
 			return rows.Err()
 		case authority == MessageAuthorityUnrecorded:

@@ -95,8 +95,8 @@ func OperationClassForName(name string) OperationClass {
 		return OperationRuntimeContextRead
 	case "glob_files", "list_directory", "search_files", "inventory_projects":
 		return OperationWorkspaceInspect
-	case "get_channel_health", "read_inbox", "recommend_local_model",
-		"search_mail", "read_mail", "list_mail_folders",
+	case "get_channel_health", toolNameReadInbox, "recommend_local_model",
+		toolNameSearchMail, "read_mail", toolNameListMailFolders,
 		// The calendar reads were classified nowhere, so they fell to
 		// OperationUnknown. filterReadOnlyToolDefs fails CLOSED, so that dropped all
 		// three from EVERY read-only surface, and turnpolicy.ToolAllowedForPolicy rejects
@@ -123,7 +123,7 @@ func OperationClassForName(name string) OperationClass {
 		// query" was joined into a user's answer to "What is 2+2? One word."
 		"request_tools", "get_tool_list", SearchCapabilitiesName:
 		return OperationCapabilityInventory
-	case "recall_memory", "get_memory_stats",
+	case toolNameRecallMemory, "get_memory_stats",
 		"query_knowledge_graph", "find_workflow",
 		"search_kopos_product_knowledge":
 		return OperationMemoryRead
@@ -138,7 +138,7 @@ func OperationClassForName(name string) OperationClass {
 		// move_mail and archive_mail change where the operator finds mail;
 		// send_email writes a message that cannot be taken back; draft_email
 		// writes a message into the operator's mailbox.
-		"move_mail", "archive_mail", "send_email", "draft_email",
+		"move_mail", "archive_mail", toolNameSendEmail, "draft_email",
 		// Slack writes act as the EA in Slack. Their output is ids Slack returns, not
 		// third-party text.
 		"slack_post_message", "slack_add_reaction", "slack_join_channel", "slack_open_dm",
@@ -151,7 +151,7 @@ func OperationClassForName(name string) OperationClass {
 		// organizer and attendee addresses that other people wrote. OperationDataWrite
 		// is exempt in ReturnsThirdPartyText, so all three are listed in
 		// thirdPartyTextTools to keep the untrusted label.
-		"calendar_create_event", "calendar_update_event", "calendar_cancel_event",
+		toolNameCalendarCreateEvent, "calendar_update_event", "calendar_cancel_event",
 		// channel_send starts a message as the EA on a chat channel, so a person sees
 		// it. It has four return paths and NONE of them carries third-party text, so
 		// it is deliberately NOT in thirdPartyTextTools:
@@ -165,20 +165,20 @@ func OperationClassForName(name string) OperationClass {
 		//     the model never reads it. slackCallFailed takes the same position.
 		// The tool never reads a message, so no path can return what another person
 		// wrote. Add it to thirdPartyTextTools the day a read path is added.
-		"channel_send":
+		toolNameChannelSend:
 		return OperationDataWrite
-	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
-		"browser_navigate", "browser_read_page", "browser_screenshot",
+	case "web_search", toolNameHTTPFetch, "fetch_url", "fetchurl", "ghola",
+		toolNameBrowserNavigate, "browser_read_page", "browser_screenshot",
 		"browser_snapshot", "browser_take_screenshot",
 		"browser_wait_for", "browser_tabs", "browser_switch_tab", "browser_console_messages",
 		"browser_network_requests", "browser_get_source":
 		// browser_switch_tab only changes which already-open tab is active so the agent can OBSERVE
 		// it -- a read/observe operation, available on read-only surfaces. (browser_tabs lists them.)
 		return OperationWebRead
-	case "browser_click", "browser_type", "browser_fill_form", "browser_press_key",
+	case toolNameBrowserClick, toolNameBrowserType, "browser_fill_form", "browser_press_key",
 		"browser_select_option", "browser_hover", "browser_evaluate",
 		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload",
-		"browser_close_tab":
+		toolNameBrowserCloseTab:
 		// browser_close_tab mutates browser state (destroys a tab), so it is execution-tier and off
 		// read-only surfaces -- previously it (and browser_switch_tab) fell through to
 		// OperationUnknown and was dropped from EVERY read-only surface silently.
@@ -232,7 +232,7 @@ func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, 
 	if !strings.EqualFold(trimmed, "web_search") && sourceReadTargetKey(trimmed) != "" {
 		return trimmed, false
 	}
-	for _, candidate := range []string{"http_fetch", "fetch_url", "fetchurl", "ghola"} {
+	for _, candidate := range []string{toolNameHTTPFetch, "fetch_url", "fetchurl", "ghola"} {
 		for _, selectedName := range selected {
 			if strings.EqualFold(strings.TrimSpace(selectedName), candidate) {
 				return strings.TrimSpace(selectedName), true
@@ -244,20 +244,20 @@ func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, 
 
 var toolNameAliases = map[string][]string{
 	"artifact_write": {"write_file", "obsidian_write", "edit_file"},
-	"web_fetch":      {"http_fetch", "fetch_url", "fetchurl"},
+	"web_fetch":      {toolNameHTTPFetch, "fetch_url", "fetchurl"},
 	// Email: models reach for the integration NAME (Proton Bridge) or a guessed
 	// verb instead of the real read_inbox tool, then narrate the resulting
 	// "tool not available" block as a capability denial (field bug: "check my
 	// email" dead-ended on a hallucinated proton_bridge call).
-	"proton_bridge": {"read_inbox"},
-	"proton-bridge": {"read_inbox"},
-	"check_email":   {"read_inbox"},
-	"check_emails":  {"read_inbox"},
-	"read_email":    {"read_inbox"},
-	"read_emails":   {"read_inbox"},
-	"get_email":     {"read_inbox"},
-	"get_emails":    {"read_inbox"},
-	"check_inbox":   {"read_inbox"},
+	"proton_bridge": {toolNameReadInbox},
+	"proton-bridge": {toolNameReadInbox},
+	"check_email":   {toolNameReadInbox},
+	"check_emails":  {toolNameReadInbox},
+	"read_email":    {toolNameReadInbox},
+	"read_emails":   {toolNameReadInbox},
+	"get_email":     {toolNameReadInbox},
+	"get_emails":    {toolNameReadInbox},
+	"check_inbox":   {toolNameReadInbox},
 }
 
 // KnownRegisteredAlias maps a model-facing tool name (e.g. an integration NAME
@@ -291,7 +291,7 @@ func KnownRegisteredAlias(requested string, isRegistered func(string) bool) (str
 // valid ref) is legitimate recovery, not replay-risky non-idempotent work. Replay protection is for
 // submit/send/pay style effects (browser_click can submit, so it stays protected), not field fills.
 var idempotentActuations = map[string]struct{}{
-	"browser_type": {}, "browser_fill_form": {}, "browser_select_option": {}, "browser_set_file_input": {},
+	toolNameBrowserType: {}, "browser_fill_form": {}, "browser_select_option": {}, "browser_set_file_input": {},
 }
 
 func ReplayClassForName(name string) ReplayClass {

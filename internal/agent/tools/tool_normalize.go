@@ -218,7 +218,7 @@ func artifactLikePathKey(key string) bool {
 
 func sourceReadTargetKey(toolName string) string {
 	switch strings.ToLower(strings.TrimSpace(toolName)) {
-	case "http_fetch", "fetch_url", "fetchurl", "ghola", "browser_navigate", "browser_get_source":
+	case toolNameHTTPFetch, "fetch_url", "fetchurl", "ghola", toolNameBrowserNavigate, "browser_get_source":
 		return "url"
 	case "web_search":
 		return "query"

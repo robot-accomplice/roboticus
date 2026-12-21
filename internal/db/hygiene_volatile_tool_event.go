@@ -60,8 +60,8 @@ func (s *Store) repairVolatileToolEventMemories(ctx context.Context, retentionDa
 		table string
 		ids   []string
 	}{
-		{table: "semantic_memory", ids: semIDs},
-		{table: "episodic_memory", ids: epiIDs},
+		{table: tableSemanticMemory, ids: semIDs},
+		{table: tableEpisodicMemory, ids: epiIDs},
 	} {
 		records, qErr := s.QuarantineRows(ctx, MechanicQuarantineOptions{
 			SourceTable:   spec.table,

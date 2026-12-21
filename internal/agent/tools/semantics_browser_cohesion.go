@@ -14,15 +14,15 @@ import "strings"
 // model to switch/list/close tabs, so those tools must already be on-surface -- relying on
 // request_tools hydration (a call weak local models do not reliably make) left the advertised tab
 // tools absent exactly when the flow needed them.
-var nativeBrowserWorkingSet = []string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input", "browser_tabs", "browser_switch_tab", "browser_close_tab"}
+var nativeBrowserWorkingSet = []string{"browser_read_page", toolNameBrowserNavigate, toolNameBrowserClick, toolNameBrowserType, "browser_set_file_input", "browser_tabs", "browser_switch_tab", toolNameBrowserCloseTab}
 
 // nativeBrowserTools is every framework-supplied (non-MCP) browser tool; the presence of any one on
 // the surface triggers browser cohesion. Bare names only: the MCP Playwright browser tools
 // (namespaced mcp__playwright__browser_*) are an external, optional backend and are not force-cohered.
 var nativeBrowserTools = map[string]struct{}{
-	"browser_navigate": {}, "browser_read_page": {}, "browser_screenshot": {},
-	"browser_click": {}, "browser_type": {}, "browser_set_file_input": {}, "browser_evaluate": {},
-	"browser_tabs": {}, "browser_switch_tab": {}, "browser_close_tab": {},
+	toolNameBrowserNavigate: {}, "browser_read_page": {}, "browser_screenshot": {},
+	toolNameBrowserClick: {}, toolNameBrowserType: {}, "browser_set_file_input": {}, "browser_evaluate": {},
+	"browser_tabs": {}, "browser_switch_tab": {}, toolNameBrowserCloseTab: {},
 }
 
 // IsNativeBrowserTool reports whether name is a framework-supplied native browser tool (exact,

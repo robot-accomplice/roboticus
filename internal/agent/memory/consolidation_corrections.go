@@ -160,7 +160,7 @@ func (p *ConsolidationPipeline) phaseCorrectionCapture(ctx context.Context, stor
 			continue
 		}
 		if p.turnBusy() {
-			reason = "a turn started; the rest waits for the next idle run"
+			reason = consolidationYieldedRestReason
 			break
 		}
 		lesson, yielded := p.checkCorrection(ctx, repo, pc)
@@ -168,7 +168,7 @@ func (p *ConsolidationPipeline) phaseCorrectionCapture(ctx context.Context, stor
 			written++
 		}
 		if yielded {
-			reason = "a turn started during a request; the request was cancelled"
+			reason = consolidationYieldedCancelReason
 			break
 		}
 	}

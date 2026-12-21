@@ -15,7 +15,11 @@ import (
 )
 
 // phaseEpisodeSummaryName names the episode summary step in the curation record.
-const phaseEpisodeSummaryName = "episode_summary"
+const (
+	phaseEpisodeSummaryName          = "episode_summary"
+	consolidationYieldedRestReason   = "a turn started; the rest waits for the next idle run"
+	consolidationYieldedCancelReason = "a turn started during a request; the request was cancelled"
+)
 
 // episodeSummaryImportance is the importance of a summary row: the value the post-turn reflection
 // gave an active episode (episodeMemoryDisposition), so the summary decays as the episode did.
@@ -145,7 +149,7 @@ func (p *ConsolidationPipeline) phaseEpisodeSummaries(ctx context.Context, store
 	reason := ""
 	for _, e := range pending {
 		if p.turnBusy() {
-			reason = "a turn started; the rest waits for the next idle run"
+			reason = consolidationYieldedRestReason
 			break
 		}
 		sent++
@@ -154,7 +158,7 @@ func (p *ConsolidationPipeline) phaseEpisodeSummaries(ctx context.Context, store
 			written++
 		}
 		if yielded {
-			reason = "a turn started during a request; the request was cancelled"
+			reason = consolidationYieldedCancelReason
 			break
 		}
 	}

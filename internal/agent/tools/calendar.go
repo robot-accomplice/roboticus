@@ -29,7 +29,7 @@ const (
 	ToolCalendarListEvents  = "calendar_list_events"
 	ToolCalendarReadEvent   = "calendar_read_event"
 	ToolCalendarFreeTime    = "calendar_free_time"
-	ToolCalendarCreateEvent = "calendar_create_event"
+	ToolCalendarCreateEvent = toolNameCalendarCreateEvent
 	ToolCalendarUpdateEvent = "calendar_update_event"
 	ToolCalendarCancelEvent = "calendar_cancel_event"
 )

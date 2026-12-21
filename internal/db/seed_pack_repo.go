@@ -283,7 +283,7 @@ func lendSeedFact(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, f SeedFact
 		newID, f.Category, f.Key, f.Value, f.Provenance, f.SourceLabel); err != nil {
 		return err
 	}
-	return upsertSeedPackEntry(ctx, tx, loan, "fact", f.EntryKey, "semantic_memory", newID, nowMs)
+	return upsertSeedPackEntry(ctx, tx, loan, "fact", f.EntryKey, tableSemanticMemory, newID, nowMs)
 }
 
 func lendSeedLesson(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, l SeedLessonWrite, nowISO string, nowMs int64) error {
@@ -333,7 +333,7 @@ func lendSeedProcedure(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, p See
 			return err
 		}
 	}
-	return upsertSeedPackEntry(ctx, tx, loan, "procedure", p.EntryKey, "procedural_memory", targetID, nowMs)
+	return upsertSeedPackEntry(ctx, tx, loan, "procedure", p.EntryKey, tableProceduralMemory, targetID, nowMs)
 }
 
 // SeedWithdrawResult summarizes what a pack withdrawal retired vs preserved.
@@ -380,11 +380,11 @@ func withdrawSeedPackEntry(ctx context.Context, tx *sql.Tx, e SeedPackEntry, now
 	var preserved bool
 	var err error
 	switch e.TargetTable {
-	case "semantic_memory":
+	case tableSemanticMemory:
 		preserved, err = withdrawSemanticEntry(ctx, tx, e, nowMs)
 	case "lesson_memory":
 		preserved, err = withdrawLessonEntry(ctx, tx, e, nowMs)
-	case "procedural_memory":
+	case tableProceduralMemory:
 		_, err = tx.ExecContext(ctx, `DELETE FROM procedural_memory WHERE id = ?`, e.TargetID)
 	}
 	if err != nil || preserved {

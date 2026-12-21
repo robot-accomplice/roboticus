@@ -26,9 +26,9 @@ const (
 // for the row-snapshot lookup and the restore existence check; the row payload
 // itself carries every column, so restore re-inserts the full row regardless.
 var mechanicQuarantineTables = map[string]string{
-	"episodic_memory": "id",
-	"semantic_memory": "id",
-	"knowledge_facts": "id",
+	tableEpisodicMemory: "id",
+	tableSemanticMemory: "id",
+	tableKnowledgeFacts: "id",
 	"memory_index":    "id",
 	"identity":        "key",
 }

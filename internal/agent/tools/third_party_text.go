@@ -26,12 +26,12 @@ import "strings"
 // timestamps only, with no text any third party wrote. A redundant label would
 // train the reader to skip labels.
 var thirdPartyTextTools = map[string]bool{
-	"read_inbox":            true,
+	toolNameReadInbox:            true,
 	"read_mail":             true,
-	"search_mail":           true,
+	toolNameSearchMail:           true,
 	"calendar_list_events":  true,
 	"calendar_read_event":   true,
-	"calendar_create_event": true,
+	toolNameCalendarCreateEvent: true,
 	"calendar_update_event": true,
 	"calendar_cancel_event": true,
 }

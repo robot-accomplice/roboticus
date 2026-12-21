@@ -73,14 +73,14 @@ func (p *ConsolidationPipeline) phaseFactExtraction(ctx context.Context, store *
 	reason := ""
 	for _, u := range units {
 		if p.turnBusy() {
-			reason = "a turn started; the rest waits for the next idle run"
+			reason = consolidationYieldedRestReason
 			break
 		}
 		sent++
 		n, yielded := p.extractUnit(ctx, store, u)
 		written += n
 		if yielded {
-			reason = "a turn started during a request; the request was cancelled"
+			reason = consolidationYieldedCancelReason
 			break
 		}
 	}

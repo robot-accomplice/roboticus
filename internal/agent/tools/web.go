@@ -197,7 +197,7 @@ func NewHTTPFetchToolWithMaxBytes(maxBytes int) *HTTPFetchTool {
 	}
 }
 
-func (t *HTTPFetchTool) Name() string { return "http_fetch" }
+func (t *HTTPFetchTool) Name() string { return toolNameHTTPFetch }
 
 // maxFetchDownloadBytes bounds what http_fetch downloads (bandwidth and memory). It is not the
 // context budget: the model-facing token budget is applied centrally, per result, by the agent loop.

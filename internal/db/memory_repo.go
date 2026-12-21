@@ -145,7 +145,7 @@ const RecallReinforcement = 0.05
 // tables, and ids are parameterized.
 // contactTables are the memory tables with a last_contacted_at column: recall resets their
 // cold-demotion clock (MarkContacted).
-var contactTables = map[string]bool{"episodic_memory": true, "semantic_memory": true}
+var contactTables = map[string]bool{tableEpisodicMemory: true, tableSemanticMemory: true}
 
 // TracksContact reports whether recall records contact on rows of table.
 func TracksContact(table string) bool { return contactTables[table] }
@@ -173,7 +173,7 @@ func (r *MemoryRepository) MarkContacted(ctx context.Context, table string, ids 
 	// bump (RecallReinforcement) far exceeds one decay step, so used memory survives
 	// while never-recalled memory still ages out (retention-by-usefulness preserved).
 	setClause := "last_contacted_at = datetime('now')"
-	if table == "semantic_memory" {
+	if table == tableSemanticMemory {
 		setClause += fmt.Sprintf(", confidence = MIN(1.0, confidence + %g)", RecallReinforcement)
 	}
 	_, err := r.q.ExecContext(ctx,

@@ -218,7 +218,7 @@ func (r *Registry) Names() []string {
 // and directly callable, independent of operator AlwaysInclude config. Memory
 // recall is a first-class capability at all times; it is never demoted into the
 // catalog/hydration band.
-var memoryRecallFloor = []string{"recall_memory", "get_memory_stats"}
+var memoryRecallFloor = []string{toolNameRecallMemory, "get_memory_stats"}
 
 // MemoryRecallFloor returns the always-resident memory-recall tool names.
 func MemoryRecallFloor() []string {
@@ -232,7 +232,7 @@ func MemoryRecallFloor() []string {
 // makes starvation unrecoverable; pruning recall_memory loses memory mid-task.
 // search_capabilities is how the agent checks its catalog before it declines
 // (KOP-407); without it a disabled skill or an unloaded tool reads as missing.
-var mandatoryToolFloor = []string{"request_tools", "recall_memory", SearchCapabilitiesName}
+var mandatoryToolFloor = []string{"request_tools", toolNameRecallMemory, SearchCapabilitiesName}
 
 // MandatoryToolFloor returns the hard tool-surface floor (request_tools,
 // recall_memory, search_capabilities) that no envelope/policy may drop.
@@ -328,11 +328,11 @@ var alwaysExcludedChildTools = map[string]bool{
 // allow-list, preventing unscoped child loops from sending outbound messages or
 // scheduling cron jobs unless explicitly granted in allowed_tools.
 var defaultExcludedUnscopedChildTools = map[string]bool{
-	"send_email":            true,
-	"channel_send":          true,
+	toolNameSendEmail:            true,
+	toolNameChannelSend:          true,
 	"slack_post_message":    true,
 	"slack_react":           true,
-	"calendar_create_event": true,
+	toolNameCalendarCreateEvent: true,
 	"calendar_update_event": true,
 	"calendar_delete_event": true,
 	"cron":                  true,

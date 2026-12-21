@@ -33,14 +33,14 @@ func resolveToolNameBySuffix(name string, candidates []string) string {
 }
 
 // mailReadFamily is the set of mail tools a find-then-open task needs together.
-var mailReadFamily = []string{"search_mail", "read_mail", "list_mail_folders"}
+var mailReadFamily = []string{toolNameSearchMail, "read_mail", toolNameListMailFolders}
 
 // toolCompanions maps a tool to the tools that request_tools loads with it (KOP-400).
 // Only read tools are grouped: a read request must not widen the surface with a write.
 var toolCompanions = map[string][]string{
-	"search_mail":       mailReadFamily,
+	toolNameSearchMail:       mailReadFamily,
 	"read_mail":         mailReadFamily,
-	"list_mail_folders": mailReadFamily,
+	toolNameListMailFolders: mailReadFamily,
 }
 
 // ToolCompanions returns the tools to load together with name, other than name itself.

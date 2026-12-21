@@ -152,7 +152,7 @@ func runBrowserAction(ctx context.Context, tctx *Context, action *browser.Browse
 
 type BrowserNavigateTool struct{}
 
-func (t *BrowserNavigateTool) Name() string { return "browser_navigate" }
+func (t *BrowserNavigateTool) Name() string { return toolNameBrowserNavigate }
 func (t *BrowserNavigateTool) Description() string {
 	return "Navigate the managed browser to an http/https URL and load the page. Use browser_read_page or browser_screenshot afterwards to observe the result."
 }
@@ -176,7 +176,7 @@ func (t *BrowserNavigateTool) Execute(ctx context.Context, params string, tctx *
 	// leaves an RCA trail without breaking intentional internal navigation.
 	note := ""
 	if internal, reason := browser.ClassifyNavigateHost(p.URL); internal {
-		log.Warn().Str("tool", "browser_navigate").Str("url", p.URL).Str("reason", reason).
+		log.Warn().Str("tool", toolNameBrowserNavigate).Str("url", p.URL).Str("reason", reason).
 			Msg("browser navigating to internal/metadata host (allowed; SSRF-shaped)")
 		note = fmt.Sprintf(" (note: internal target: %s)", reason)
 	}

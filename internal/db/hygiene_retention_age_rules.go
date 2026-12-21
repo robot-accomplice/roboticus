@@ -109,7 +109,7 @@ func (s *Store) repairAgedTelemetry(ctx context.Context, retentionDays int, now 
 
 	// exercise_results: raw benchmark rows, kept generously (see the constant).
 	n, err = s.pruneByRetentionRule(ctx, retentionRule{
-		Tables:        []string{"exercise_results"},
+		Tables:        []string{tableExerciseResults},
 		CutoffColumn:  "created_at",
 		RetentionDays: exerciseResultRetentionDays,
 	}, retentionDays, now)
@@ -164,7 +164,7 @@ var userDecidedClasses = []userDecidedClass{
 			"rbac_audit_events", "policy_decisions", "agency_decisions",
 			"skill_cli_grant_events", "approval_decision_refusals", "memory_review_queue", "inspiration_ideas", "agency_outreach", "agency_grant_requests", "agency_rule_proposals", "memory_repairs", "fact_supersession_log",
 			"setting_audit", "subagent_retirements",
-			"approval_requests", "consent_requests",
+			tableApprovalRequests, "consent_requests",
 			"app_action_autonomy_history", "app_action_outcomes", "app_action_shadow_log",
 			"outbound_write_attempts",
 		},
