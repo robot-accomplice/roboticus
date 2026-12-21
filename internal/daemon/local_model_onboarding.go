@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 )
 
@@ -40,7 +40,7 @@ func localModelOnboardingGuidance(ctx context.Context, store *db.Store) string {
 	}
 	spec, enabled := llm.EffectiveChatHost(&cfg)
 	onFloor := enabled && spec.SHA256 == llm.FloorChatModel().GGUF.SHA256
-	totalRAM := hostresources.Sample(ctx).MemoryTotalBytes
+	totalRAM := hostsampler.Sample(ctx).MemoryTotalBytes
 
 	guidance := localModelNudgeGuidance(enabled, onFloor, totalRAM)
 	if guidance == "" {

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/modelstate"
 	"strings"
 	"time"
@@ -140,11 +140,11 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	if req.SampleModelState != nil {
 		modelStateStart = req.SampleModelState(ctx, model)
 	}
-	resourceStart := hostresources.Sample(ctx)
+	resourceStart := hostsampler.Sample(ctx)
 	start := time.Now()
 	promptTimeout := ExercisePromptTimeout(modelTimeout, ep)
 	dispatch, err = req.SendPrompt(ctx, model, ModelFacingPrompt(ep), promptTimeout)
-	resourceEnd := hostresources.Sample(ctx)
+	resourceEnd := hostsampler.Sample(ctx)
 	if req.SampleModelState != nil {
 		modelStateEnd = req.SampleModelState(ctx, model)
 	}

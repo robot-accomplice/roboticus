@@ -6,11 +6,12 @@ import (
 	"testing"
 
 	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 )
 
 func TestServiceComplete_ObserverCapturesHostResourceSnapshots(t *testing.T) {
 	var calls int32
-	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
+	restore := hostsampler.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
 		call := atomic.AddInt32(&calls, 1)
 		if call == 1 {
 			return hostresources.Snapshot{

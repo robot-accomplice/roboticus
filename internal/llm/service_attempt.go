@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"kopos/internal/core"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"strings"
 	"time"
 
@@ -75,7 +75,7 @@ func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm pro
 	if obs == nil {
 		return
 	}
-	attemptEndResources := hostresources.Sample(ctx)
+	attemptEndResources := hostsampler.Sample(ctx)
 	details := map[string]any{
 		"provider":       pm.provider,
 		"model":          resp.Model,
@@ -187,7 +187,7 @@ func inferenceTimeoutStage(rawResponse []byte) string {
 }
 
 func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker, isLocal, hasFallbackRemaining bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
-	attemptEndResources := hostresources.Sample(ctx)
+	attemptEndResources := hostsampler.Sample(ctx)
 	// Distinguish permanent errors from transient failures.
 	// Credit exhaustion permanently trips the breaker — 402 means
 	// the account genuinely can't pay.
@@ -310,7 +310,7 @@ func (s *Service) recordAttemptStarted(ctx context.Context, obs InferenceObserve
 	if obs == nil {
 		return ""
 	}
-	attemptStartResources := hostresources.Sample(ctx)
+	attemptStartResources := hostsampler.Sample(ctx)
 	details := map[string]any{
 		"provider":       pm.provider,
 		"model":          pm.model,

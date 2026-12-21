@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 )
 
@@ -51,7 +51,7 @@ type catalogEntryView struct {
 }
 
 func (t *RecommendLocalModelTool) Execute(ctx context.Context, _ string, _ *Context) (*Result, error) {
-	snap := hostresources.Sample(ctx)
+	snap := hostsampler.Sample(ctx)
 	ramBytes := snap.MemoryTotalBytes
 
 	entries := make([]catalogEntryView, 0)

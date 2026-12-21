@@ -5,7 +5,7 @@ import (
 	"runtime"
 
 	"kopos/internal/core"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 )
 
@@ -56,7 +56,7 @@ type Assessment struct {
 // fails: an unreadable probe degrades to a conservative value (RAM 0 -> the floor
 // model), so install and the mechanic always get an answer.
 func Detect(ctx context.Context, cfg *core.Config) Assessment {
-	ram := hostresources.Sample(ctx).MemoryTotalBytes
+	ram := hostsampler.Sample(ctx).MemoryTotalBytes
 	gpu, bundled := classifyGPU(llm.ChatSidecarGPUBinaryPath(cfg))
 	vendor := DetectGPUVendor()
 	return Assessment{

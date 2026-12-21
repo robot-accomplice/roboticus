@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 	"kopos/internal/modelbench"
 	"kopos/internal/modelsampler"
@@ -61,7 +62,7 @@ func startExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, mod
 		ConfigFingerprint: exerciseConfigFingerprint(config),
 		GitRevision:       currentGitRevision(),
 		Notes:             notes,
-		StartResources:    snapshotPtr(hostresources.Sample(ctx)),
+		StartResources:    snapshotPtr(hostsampler.Sample(ctx)),
 		StartModelStates:  modelsampler.SampleMany(ctx, &cfg, models),
 	}); err != nil {
 		return "", err
@@ -89,7 +90,7 @@ func completeExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, 
 	if store == nil {
 		return fmt.Errorf("exercise store is required")
 	}
-	return db.CompleteBaselineRun(ctx, store, runID, status, notes, snapshotPtr(hostresources.Sample(ctx)), modelsampler.SampleMany(ctx, &cfg, models))
+	return db.CompleteBaselineRun(ctx, store, runID, status, notes, snapshotPtr(hostsampler.Sample(ctx)), modelsampler.SampleMany(ctx, &cfg, models))
 }
 
 func flushExerciseScorecard(ctx context.Context, store *db.Store) error {

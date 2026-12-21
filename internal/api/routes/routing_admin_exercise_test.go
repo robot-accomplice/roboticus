@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 	"kopos/internal/modelsampler"
 	"kopos/internal/modelstate"
@@ -18,7 +19,7 @@ import (
 
 func stubResourceSamplerForTest(t *testing.T) {
 	t.Helper()
-	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
+	restore := hostsampler.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
 		return hostresources.Snapshot{
 			CollectedAt:          "2026-04-20T18:20:00Z",
 			CPUPercent:           55.5,

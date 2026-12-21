@@ -16,6 +16,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 	"kopos/internal/modelbench"
 	"kopos/internal/modelsampler"
@@ -113,7 +114,7 @@ func StartExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNotif
 			ConfigFingerprint: req.ConfigFingerprint,
 			GitRevision:       req.GitRevision,
 			Notes:             req.Notes,
-			StartResources:    snapshotPtr(hostresources.Sample(r.Context())),
+			StartResources:    snapshotPtr(hostsampler.Sample(r.Context())),
 			StartModelStates:  modelsampler.SampleMany(r.Context(), cfg, req.Models),
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
@@ -195,7 +196,7 @@ func CompleteExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNo
 			writeError(w, http.StatusBadRequest, "status must be completed, failed, or canceled")
 			return
 		}
-		if err := db.CompleteBaselineRun(r.Context(), store, runID, req.Status, req.Notes, snapshotPtr(hostresources.Sample(r.Context())), modelsampler.SampleMany(r.Context(), cfg, req.Models)); err != nil {
+		if err := db.CompleteBaselineRun(r.Context(), store, runID, req.Status, req.Notes, snapshotPtr(hostsampler.Sample(r.Context())), modelsampler.SampleMany(r.Context(), cfg, req.Models)); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to finalize exercise run")
 			return
 		}
@@ -254,7 +255,7 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, preset pipelin
 		Models:           []string{params.Model},
 		Iterations:       params.Iterations,
 		Notes:            params.Notes,
-		StartResources:   snapshotPtr(hostresources.Sample(ctx)),
+		StartResources:   snapshotPtr(hostsampler.Sample(ctx)),
 		StartModelStates: modelsampler.SampleMany(ctx, cfg, []string{params.Model}),
 	}); err != nil {
 		return nil, fmt.Errorf("failed to start exercise run: %w", err)
@@ -269,7 +270,7 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, preset pipelin
 			status = "canceled"
 			notes = ctx.Err().Error()
 		}
-		if err := db.CompleteBaselineRun(context.Background(), store, params.RunID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelsampler.SampleMany(context.Background(), cfg, []string{params.Model})); err != nil {
+		if err := db.CompleteBaselineRun(context.Background(), store, params.RunID, status, notes, snapshotPtr(hostsampler.Sample(context.Background())), modelsampler.SampleMany(context.Background(), cfg, []string{params.Model})); err != nil {
 			log.Warn().Err(err).Str("run_id", params.RunID).Msg("exercise: failed to finalize exercise run")
 		} else {
 			notifyStatsChanged(notifier)

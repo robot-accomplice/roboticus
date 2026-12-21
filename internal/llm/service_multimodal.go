@@ -11,7 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 )
 
 const (
@@ -53,7 +53,7 @@ func (s *Service) preprocessImagesForTextOnlyRoute(ctx context.Context, req *Req
 				"text_provider":  target.provider,
 				"text_model":     target.model,
 				"vision_route":   visionRoute,
-				"host_resources": hostresources.Sample(ctx),
+				"host_resources": hostsampler.Sample(ctx),
 			},
 		)
 	}
