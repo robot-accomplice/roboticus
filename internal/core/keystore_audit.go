@@ -1,8 +1,14 @@
 package core
 
 import (
+	"bufio"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 // AuditEvent records a keystore operation for the audit trail.
@@ -20,7 +26,57 @@ type auditLog struct {
 	events []AuditEvent
 }
 
-// appendAuditEvent records an operation in the audit log.
+// auditLogPath returns the append-only JSONL audit file path alongside ks.path,
+// or "" for purely in-memory keystores with no backing path.
+func (ks *Keystore) auditLogPath() string {
+	p := strings.TrimSpace(ks.path)
+	if p == "" {
+		return ""
+	}
+	base := strings.TrimSuffix(p, filepath.Ext(p))
+	return base + ".audit.jsonl"
+}
+
+// loadAuditLog loads previously persisted audit events from disk, if present.
+// Must be called during OpenKeystore before concurrent access begins.
+func (ks *Keystore) loadAuditLog() {
+	p := ks.auditLogPath()
+	if p == "" {
+		return
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Warn().Err(err).Str("path", p).Msg("keystore: failed to open audit log")
+		}
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	var loaded []AuditEvent
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var ev AuditEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			log.Warn().Err(err).Str("path", p).Msg("keystore: skipping malformed audit log line")
+			continue
+		}
+		loaded = append(loaded, ev)
+	}
+	if err := scanner.Err(); err != nil {
+		log.Warn().Err(err).Str("path", p).Msg("keystore: error reading audit log")
+	}
+	if len(loaded) > 0 {
+		ks.audit = &auditLog{events: loaded}
+	}
+}
+
+// appendAuditEvent records an operation in the audit log and appends it to disk
+// when the keystore has a backing path so audit events survive restarts.
 // Must be called while holding the Keystore's write lock.
 func (ks *Keystore) appendAuditEvent(op, key string, meta map[string]interface{}) {
 	var metaJSON json.RawMessage
@@ -32,12 +88,42 @@ func (ks *Keystore) appendAuditEvent(op, key string, meta map[string]interface{}
 	if ks.audit == nil {
 		ks.audit = &auditLog{}
 	}
-	ks.audit.events = append(ks.audit.events, AuditEvent{
+	ev := AuditEvent{
 		Op:        op,
 		Key:       key,
-		Timestamp: time.Now(),
+		Timestamp: time.Now().UTC(),
 		Metadata:  metaJSON,
-	})
+	}
+	ks.audit.events = append(ks.audit.events, ev)
+	ks.persistAuditEvent(ev)
+}
+
+func (ks *Keystore) persistAuditEvent(ev AuditEvent) {
+	p := ks.auditLogPath()
+	if p == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		log.Warn().Err(err).Str("path", p).Msg("keystore: failed to create audit log directory")
+		return
+	}
+	line, err := json.Marshal(ev)
+	if err != nil {
+		log.Warn().Err(err).Str("path", p).Msg("keystore: failed to marshal audit event")
+		return
+	}
+	line = append(line, '\n')
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		log.Warn().Err(err).Str("path", p).Msg("keystore: failed to open audit log for append")
+		return
+	}
+	if _, err := f.Write(line); err != nil {
+		log.Warn().Err(err).Str("path", p).Msg("keystore: failed to write audit event")
+	}
+	if err := f.Close(); err != nil {
+		log.Warn().Err(err).Str("path", p).Msg("keystore: failed to close audit log")
+	}
 }
 
 // AuditLog returns a copy of the audit trail.
