@@ -294,12 +294,16 @@ func (d capabilityDomain) checkOrphanedAdmissions(ctx context.Context, report *D
 // it. What it must never be is invisible: the API carries the agent's full control surface.
 func (d capabilityDomain) checkBindPosture(report *DomainReport, a *CapabilityAnalysis) {
 	bind := strings.TrimSpace(d.cfg.Server.Bind)
-	if bind == "" || isLoopbackBind(bind) {
+	if isLoopbackBind(bind) {
 		return
 	}
-	a.ExposedBind = bind
+	exposed := bind
+	if exposed == "" {
+		exposed = "(empty: all interfaces)"
+	}
+	a.ExposedBind = exposed
 	report.Proposed = append(report.Proposed, Action{
-		Summary: fmt.Sprintf("the API is bound to %q, which is not loopback: the agent's full control surface is reachable from the network", bind),
+		Summary: fmt.Sprintf("the API is bound to %q, which is not loopback: the agent's full control surface is reachable from the network", exposed),
 		Remediation: "if that is deliberate, nothing to do -- this is a posture notice, not a defect. " +
 			"If not, set server.bind to 127.0.0.1. Anything reachable here can drive the agent, so an " +
 			"exposed bind should be a decision rather than a default nobody revisited.",
