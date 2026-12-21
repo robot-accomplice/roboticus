@@ -1,20 +1,81 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/rs/zerolog/log"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/pipeline"
 )
+
+// consolidationChangedMemory reports whether a memory dreaming pass produced
+// or updated any durable state. Shared by logCurationReport and the post-dreaming
+// agency trigger (KOP-478) so both agree on what counts as a non-empty pass.
+func consolidationChangedMemory(report agentmemory.ConsolidationReport) bool {
+	return report.ImagesDescribed > 0 ||
+		report.FactsExtracted > 0 ||
+		report.SourceFactsExtracted > 0 ||
+		report.ReviewsExpired > 0 ||
+		report.ReviewsAnnounced > 0 ||
+		report.EntitiesTyped > 0 ||
+		report.EpisodesSummarized > 0 ||
+		report.FactsDecided > 0 ||
+		report.LessonsCaptured > 0 ||
+		report.RepliesRetired > 0 ||
+		report.Indexed > 0 ||
+		report.Deduped > 0 ||
+		report.Promoted > 0 ||
+		report.Pruned > 0
+}
+
+// triggerAgencyAfterDreaming signals the running agency evaluation loop when a
+// dreaming consolidation pass changed memory state (KOP-478). It is non-blocking:
+// a size-1 buffered channel coalesces rapid triggers and guarantees post-dreaming
+// checks never overlap with a cadence tick.
+func (d *Daemon) triggerAgencyAfterDreaming(report agentmemory.ConsolidationReport) bool {
+	if !consolidationChangedMemory(report) {
+		return false
+	}
+	if d == nil || d.stopping.Load() || !d.agencyEvaluationEnabled() {
+		return false
+	}
+	d.agencyLoopMu.Lock()
+	ch := d.agencyTriggerCh
+	d.agencyLoopMu.Unlock()
+	if ch == nil {
+		return false
+	}
+	select {
+	case ch <- struct{}{}:
+		log.Info().
+			Int("episodes_summarized", report.EpisodesSummarized).
+			Int("facts_extracted", report.FactsExtracted).
+			Int("indexed", report.Indexed).
+			Int("promoted", report.Promoted).
+			Msg("agency: queued initiative evaluation after memory dreaming")
+		return true
+	default:
+		log.Debug().Msg("agency: post-dreaming trigger coalesced (evaluation already queued)")
+		return false
+	}
+}
+
+func (d *Daemon) runPostDreamingAgencyEvaluation(ctx context.Context) {
+	if pipeline.TurnsInFlight() > 0 {
+		log.Debug().Msg("agency: post-dreaming initiative evaluation deferred (user turn in flight)")
+		return
+	}
+	d.runAgencyEvaluation(ctx)
+}
 
 // logCurationReport logs what one memory curation run did, at info when it changed something and
 // at debug when it did nothing, and returns the heartbeat summary.
 func logCurationReport(report agentmemory.ConsolidationReport) string {
-	event := log.Info()
-	if report.ImagesDescribed == 0 && report.FactsExtracted == 0 && report.SourceFactsExtracted == 0 && report.ReviewsExpired == 0 && report.ReviewsAnnounced == 0 && report.EntitiesTyped == 0 && report.EpisodesSummarized == 0 && report.FactsDecided == 0 && report.LessonsCaptured == 0 && report.RepliesRetired == 0 && report.Indexed == 0 &&
-		report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
-		event = log.Debug()
+	event := log.Debug()
+	if consolidationChangedMemory(report) {
+		event = log.Info()
 	}
 	event.
 		Int("images_described", report.ImagesDescribed).

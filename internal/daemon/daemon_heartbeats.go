@@ -70,6 +70,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				return "deferred: user turn in flight"
 			}
 			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, d.consolidationOpts(ctx))
+			d.triggerAgencyAfterDreaming(report)
 			return logCurationReport(report)
 		},
 	}

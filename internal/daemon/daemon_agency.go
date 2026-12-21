@@ -41,7 +41,9 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(ctx)
 	d.agencyLoopID++
 	loopID := d.agencyLoopID
+	triggerCh := make(chan struct{}, 1)
 	d.agencyLoopCancel = cancel
+	d.agencyTriggerCh = triggerCh
 	interval := d.agencyCadenceInterval()
 	d.wg.Add(1)
 	go func() {
@@ -50,6 +52,7 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 			d.agencyLoopMu.Lock()
 			if d.agencyLoopID == loopID {
 				d.agencyLoopCancel = nil
+				d.agencyTriggerCh = nil
 			}
 			d.agencyLoopMu.Unlock()
 		}()
@@ -60,6 +63,8 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 			select {
 			case <-ticker.C:
 				d.runAgencyEvaluation(loopCtx)
+			case <-triggerCh:
+				d.runPostDreamingAgencyEvaluation(loopCtx)
 			case <-loopCtx.Done():
 				return
 			}
