@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 )
 
 // whichllmArgs builds the uvx argument vector for a whichllm run budgeted to budgetGB, appending
@@ -26,7 +26,7 @@ func whichllmArgs(budgetGB int, passthrough []string) []string {
 // budget (under current contention), which is kopos's edge over whichllm's own idle/total-RAM
 // budgeting: it recommends for how the box is ACTUALLY used right now, not when idle.
 func availableRAMGiB() int {
-	snap := hostresources.Sample(context.Background())
+	snap := hostsampler.Sample(context.Background())
 	return int(snap.MemoryAvailableBytes / (1 << 30))
 }
 

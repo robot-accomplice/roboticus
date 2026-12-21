@@ -45,7 +45,11 @@ var layerRules = []layerRule{
 		Forbid: []string{"internal/api", "internal/pipeline", "internal/agent", "internal/llm"},
 		// core is imported by db and most of the tree; net/http here drags the
 		// HTTP stack into every cone. Use internal/httpx, oauth or themestate.
-		ForbidTransitive: []string{"net/http"},
+		ForbidTransitive: []string{
+			"net/http",
+			"internal/hostresources/sampler",
+			"github.com/shirou/gopsutil/v4/load",
+		},
 		Reason:           "core is the lowest layer",
 	},
 	{
@@ -58,7 +62,11 @@ var layerRules = []layerRule{
 			// is not banned: db never reads inside it.
 			"internal/approvalstate", "internal/mail",
 		},
-		ForbidTransitive: []string{"net/http"},
+		ForbidTransitive: []string{
+			"net/http",
+			"internal/hostresources/sampler",
+			"github.com/shirou/gopsutil/v4/load",
+		},
 		Reason:           "db is the persistence layer and imports no domain or higher layer",
 	},
 	{

@@ -2,7 +2,7 @@
 // snapshot: which local engines are active, the bundled chat-host configuration,
 // and the RAM-tiered chat-model catalog with per-tier hardware fit plus the tier
 // recommended for the detected hardware. It grounds the recommendation in real
-// host resources (hostresources.Sample) and the real curated catalog
+// host resources (hostsampler.Sample) and the real curated catalog
 // (llm.ChatCatalog), never model guesswork — the same facts the local-model
 // advisor tool uses.
 package localruntimeview
@@ -13,7 +13,7 @@ import (
 	"runtime"
 
 	"kopos/internal/core"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 )
 
@@ -47,7 +47,7 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 		return map[string]any{"error": "config unavailable", "tiers": []any{}}
 	}
 
-	snap := hostresources.Sample(ctx)
+	snap := hostsampler.Sample(ctx)
 	ram := snap.MemoryTotalBytes
 	recommended := llm.SelectChatModelWeighted(ram, weights)
 	// recommendedReason states WHY this tier is suggested — never present a recommendation
