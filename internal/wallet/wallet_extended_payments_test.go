@@ -3,6 +3,7 @@ package wallet
 // Code organization: test file split by responsibility (~500-line cap).
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
@@ -30,7 +31,7 @@ func TestHandle402_NilPrivateKey(t *testing.T) {
 
 func TestHandlePayment_InvalidJSON(t *testing.T) {
 	h := NewX402HandlerWithWallet(nil)
-	_, err := h.HandlePayment([]byte("bad json"))
+	_, err := h.HandlePayment(context.Background(), []byte("bad json"))
 	if err == nil {
 		t.Fatal("expected error for invalid JSON")
 	}

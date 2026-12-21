@@ -17,7 +17,7 @@ type mockPaymentHandler struct {
 	calls  atomic.Int32
 }
 
-func (m *mockPaymentHandler) HandlePayment(_ []byte) (string, error) {
+func (m *mockPaymentHandler) HandlePayment(_ context.Context, _ []byte) (string, error) {
 	m.calls.Add(1)
 	return m.header, m.err
 }

@@ -74,7 +74,7 @@ func TestHandlePayment_ConcurrentAuthorizationsCannotExceedTheHourlyCap(t *testi
 		go func() {
 			defer done.Done()
 			start.Wait() // release them together, so the reads genuinely overlap
-			if _, err := h.HandlePayment(body); err == nil {
+			if _, err := h.HandlePayment(context.Background(), body); err == nil {
 				mu.Lock()
 				succeeded++
 				mu.Unlock()
@@ -108,13 +108,13 @@ func TestHandlePayment_RejectedPaymentReleasesTheWalletLock(t *testing.T) {
 	h := NewX402HandlerGated(w, policy, ledger, nil)
 
 	tooBig, _ := json.Marshal(PaymentRequirements{Amount: 5.00, Recipient: "0xabc", ChainID: 8453})
-	if _, err := h.HandlePayment(tooBig); err == nil {
+	if _, err := h.HandlePayment(context.Background(), tooBig); err == nil {
 		t.Fatal("a payment over the per-payment cap must be refused")
 	}
 
 	okSize, _ := json.Marshal(PaymentRequirements{Amount: 0.05, Recipient: "0xabc", ChainID: 8453})
 	done := make(chan error, 1)
-	go func() { _, e := h.HandlePayment(okSize); done <- e }()
+	go func() { _, e := h.HandlePayment(context.Background(), okSize); done <- e }()
 	select {
 	case e := <-done:
 		if e != nil {

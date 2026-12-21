@@ -100,7 +100,7 @@ func (c *Client) acquireProviderSlot(ctx context.Context) (func(), error) {
 // response body, validate them (including safety rails), sign the payment,
 // and return the value for the X-Payment header.
 type PaymentHandler interface {
-	HandlePayment(body []byte) (paymentHeader string, err error)
+	HandlePayment(ctx context.Context, body []byte) (paymentHeader string, err error)
 }
 
 // Client is a single-provider HTTP client that speaks the provider's native
@@ -341,7 +341,7 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 
 // handle402 reads the 402 response body and delegates to the payment handler.
 // It returns the X-Payment header value on success.
-func (c *Client) handle402(resp *http.Response) (string, error) {
+func (c *Client) handle402(ctx context.Context, resp *http.Response) (string, error) {
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", core.WrapError(core.ErrNetwork, "failed to read 402 body", err)
@@ -349,7 +349,7 @@ func (c *Client) handle402(resp *http.Response) (string, error) {
 
 	log.Info().Str("provider", c.provider.Name).Msg("received 402, attempting x402 payment")
 
-	paymentHeader, err := c.paymentHandler.HandlePayment(respBody)
+	paymentHeader, err := c.paymentHandler.HandlePayment(ctx, respBody)
 	if err != nil {
 		return "", core.WrapError(core.ErrWallet, "x402 payment failed", err)
 	}
@@ -362,7 +362,7 @@ func (c *Client) handle402(resp *http.Response) (string, error) {
 // response (whose body the caller must close) or an error. Shared by the
 // non-streaming and streaming paths so the 402 retry logic lives in one place.
 func (c *Client) payAndRetry(ctx context.Context, resp *http.Response, body []byte, requestURL string) (*http.Response, error) {
-	paymentHeader, err := c.handle402(resp)
+	paymentHeader, err := c.handle402(ctx, resp)
 	if err != nil {
 		return nil, err
 	}
