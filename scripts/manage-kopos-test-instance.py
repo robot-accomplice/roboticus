@@ -485,7 +485,7 @@ def verify_provider(target: Path, provider: str, model: str, timeout: str, kopos
     if timeout:
         command.extend(["--timeout", timeout])
     proc = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    result = {
+    return {
         "target": str(target),
         "config": str(config_path),
         "provider": provider,
@@ -496,9 +496,6 @@ def verify_provider(target: Path, provider: str, model: str, timeout: str, kopos
         "stderr": proc.stderr,
         "ok": proc.returncode == 0,
     }
-    if proc.returncode != 0:
-        return result
-    return result
 
 
 def find_executable(name: str, fallbacks: Tuple[Path, ...]) -> Optional[Path]:
