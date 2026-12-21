@@ -50,37 +50,65 @@ func TestOutreachDecision_EachBoundHoldsTheMessage(t *testing.T) {
 	}
 }
 
-// The message must carry the proposal, the evidence and the one-step answer with an id the
-// /accept and /reject commands take.
-func TestOutreachMessage_CarriesProposalEvidenceAndAnswer(t *testing.T) {
+// The deterministic fallback message must carry the proposal and evidence in plain English
+// with zero slash commands or hex IDs.
+func TestOutreachMessage_CarriesProposalEvidenceAndPlainEnglishReply(t *testing.T) {
 	msg := OutreachMessage(core.AgencyInspirationRow{
 		ID: "0123456789abcdef", Title: "Book a taxi", Rationale: "Flight Sunday", NextStep: "Book for 11:30",
 		EvidenceRefs: []string{"semantic_memory:a", "episodic_memory:b"},
 	})
-	for _, want := range []string{"Book a taxi", "Flight Sunday", "Book for 11:30", "2 item(s)", "/accept 01234567", "/reject 01234567"} {
+	for _, want := range []string{"Book a taxi", "Flight Sunday", "Book for 11:30", "2 notes", "plain English"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
 		}
 	}
+	for _, forbid := range []string{"/accept", "/reject", "01234567"} {
+		if strings.Contains(msg, forbid) {
+			t.Errorf("message must not expose %q:\n%s", forbid, msg)
+		}
+	}
 }
 
-func TestRuleProposalMessage_CarriesQuoteRuleAndCommands(t *testing.T) {
+func TestRuleProposalMessage_UsesHumanLabelsWithNoSlashCommandsOrRawEnums(t *testing.T) {
 	msg := RuleProposalMessage(
 		"abcdef1234567890",
 		"Always check with me before rescheduling bookings",
-		"booking_change",
+		"queue_scheduler_job",
 		"confirm",
 		"Operator asked to confirm booking changes first.",
 	)
 	for _, want := range []string{
 		"Always check with me before rescheduling bookings",
-		"booking_change -> confirm",
+		"Cancelled reservation or meeting",
+		"Propose a replacement and ask before booking",
 		"Operator asked to confirm booking changes first.",
-		"/confirm-rule abcdef12",
-		"/decline-rule abcdef12",
+		"plain English",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("rule proposal message lacks %q:\n%s", want, msg)
+		}
+	}
+	for _, forbid := range []string{"/confirm-rule", "/decline-rule", "abcdef12", "queue_scheduler_job", "-> confirm"} {
+		if strings.Contains(msg, forbid) {
+			t.Errorf("rule proposal message must not expose %q:\n%s", forbid, msg)
+		}
+	}
+}
+
+func TestGrantRequestMessage_UsesHumanLabelsWithNoSlashCommands(t *testing.T) {
+	msg := GrantRequestMessage("abcdef1234567890", ClassAnswers{
+		ActionClass: "diagnose",
+		Confirmed:   9,
+		Declined:    1,
+	})
+	for _, want := range []string{"9 of my last 10", "read-only status checks and summaries", "plain English"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("grant request message lacks %q:\n%s", want, msg)
+		}
+	}
+	for _, forbid := range []string{"/grant", "/deny", "abcdef12", `"diagnose"`} {
+		if strings.Contains(msg, forbid) {
+			t.Errorf("grant request message must not expose %q:\n%s", forbid, msg)
 		}
 	}
 }

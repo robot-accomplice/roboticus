@@ -2,8 +2,10 @@ package memory
 
 import (
 	"context"
+	"strings"
 	"testing"
 
+	"kopos/internal/agency"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/testutil"
@@ -72,5 +74,49 @@ func TestPhaseAgencyRuleExtraction_ProposesWithoutMutatingBoundsAndEnforcesSafet
 	props, _ = db.NewAgencyRuleProposalsRepository(store).PendingProposals(ctx, 10)
 	if len(props) != 1 {
 		t.Fatalf("expected still 1 pending proposal after safety-floor rejection, got %d", len(props))
+	}
+
+	// Disallowed posture outside sc.Options (proactive_ideas -> alone) must be rejected.
+	seedRuleTestMessage(t, store, "msg-rule-3", "Review and mine the Claude knowledge vault on your own.")
+	ext.reply = `{"rule":{"scenario_id":"proactive_ideas","posture":"alone","rationale":"user said mine vault alone"}}`
+	if n := p.phaseAgencyRuleExtraction(ctx, store); n != 0 {
+		t.Fatalf("disallowed posture proactive_ideas -> alone must not be stored, got n=%d", n)
+	}
+
+	// No-op proposal matching scenario default (proactive_ideas defaults to propose_only) must be suppressed.
+	seedRuleTestMessage(t, store, "msg-rule-4", "Keep proposing ideas from memory.")
+	ext.reply = `{"rule":{"scenario_id":"proactive_ideas","posture":"propose_only","rationale":"matches default"}}`
+	if n := p.phaseAgencyRuleExtraction(ctx, store); n != 0 {
+		t.Fatalf("no-op default proposal must not be stored, got n=%d", n)
+	}
+
+	// No-op proposal matching an active stored bound must also be suppressed.
+	if err := db.NewAgencyBoundsRepository(store).UpsertBounds(ctx, []core.AgencyBound{
+		{ScenarioID: "booking_cancelled", ActionClass: "queue_scheduler_job", Posture: agency.BoundPostureConfirm, Source: "questionnaire"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedRuleTestMessage(t, store, "msg-rule-5", "Ask me before rebooking cancelled reservations.")
+	ext.reply = `{"rule":{"scenario_id":"booking_cancelled","posture":"confirm","rationale":"matches stored bound"}}`
+	if n := p.phaseAgencyRuleExtraction(ctx, store); n != 0 {
+		t.Fatalf("no-op stored-bound proposal must not be stored, got n=%d", n)
+	}
+	props, _ = db.NewAgencyRuleProposalsRepository(store).PendingProposals(ctx, 10)
+	if len(props) != 1 {
+		t.Fatalf("expected still 1 pending proposal after rejections/noops, got %d", len(props))
+	}
+}
+
+func TestBuildAgencyRuleExtractionPrompt_IncludesPromptsActionClassesAndOutOfScopeNull(t *testing.T) {
+	prompt := BuildAgencyRuleExtractionPrompt()
+	for _, want := range []string{
+		`action_class="propose_idea"`,
+		`During idle reflection`,
+		`outside the allowed scenarios`,
+		`{"rule": null}`,
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("extraction prompt missing %q:\n%s", want, prompt)
+		}
 	}
 }

@@ -171,18 +171,12 @@ func (d *Daemon) requestAgencyGrants(ctx context.Context, now time.Time) {
 
 // sendGrantRequest sends the request inside the outreach bounds and records the attempt.
 func (d *Daemon) sendGrantRequest(ctx context.Context, cfg core.AgencyConfig, id string, a agency.ClassAnswers, now time.Time) {
-	if !cfg.Outreach.Enabled || d.router == nil {
+	cur := d.currentConfig()
+	if !cfg.Outreach.Enabled || d.router == nil || cur == nil {
 		return // the request waits on the dashboard
 	}
-	var operatorIDs []string
-	if cur := d.currentConfig(); cur != nil {
-		operatorIDs = cur.Security.OperatorSenderIDs
-	}
-	o := outreachSender{
-		router: d.router, operatorIDs: operatorIDs,
-		outreach: db.NewAgencyOutreachRepository(d.store), ideas: db.NewAgencyBoundsRepository(d.store),
-	}
-	if err := o.sendText(ctx, cfg, "grant:"+id, agency.GrantRequestMessage(id, a), now); err != nil {
+	o := d.newOutreachSender(cur)
+	if err := o.sendGrant(ctx, cfg, id, a, now); err != nil {
 		log.Warn().Err(err).Str("grant_request_id", id).Msg("agency grant request not sent")
 	}
 }

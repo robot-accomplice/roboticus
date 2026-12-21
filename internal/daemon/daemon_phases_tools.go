@@ -76,6 +76,8 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
 	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))
 	tools.Register(agenttools.NewDecideProposalTool(store))
+	tools.Register(agenttools.NewDecideRuleProposalTool(store))
+	tools.Register(agenttools.NewDecideGrantRequestTool(store))
 
 	// Channel and subagent introspection.
 	tools.Register(&agenttools.ChannelHealthTool{})

@@ -52,37 +52,72 @@ func StartOfLocalDay(now time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, now.Location())
 }
 
-// OutreachMessage is the text of one unasked proposal: the idea, why, the next step, how much
-// evidence it cites, and the one-step way to accept or reject it.
+// OutreachMessage is the plain-English deterministic fallback text for one unasked proposal:
+// the idea, why it came up, the suggested next step, how much memory supports it, and an
+// invitation to reply in plain English (no slash commands or raw IDs).
 func OutreachMessage(idea core.AgencyInspirationRow) string {
-	short := ShortIdeaID(idea.ID)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Idea: %s\n", strings.TrimSpace(idea.Title))
-	fmt.Fprintf(&b, "Why: %s\n", strings.TrimSpace(idea.Rationale))
-	fmt.Fprintf(&b, "Next step: %s\n", strings.TrimSpace(idea.NextStep))
-	fmt.Fprintf(&b, "Based on %d item(s) from memory.\n", len(idea.EvidenceRefs))
-	fmt.Fprintf(&b, "Reply in plain English (yes/accept or no/reject, reason optional) or /accept %s / /reject %s.", short, short)
+	title := strings.TrimSpace(idea.Title)
+	rationale := strings.TrimSpace(idea.Rationale)
+	nextStep := strings.TrimSpace(idea.NextStep)
+	if title != "" {
+		fmt.Fprintf(&b, "I had an idea: %s.", title)
+	}
+	if rationale != "" {
+		if b.Len() > 0 {
+			b.WriteString(" ")
+		}
+		b.WriteString(rationale)
+		if !strings.HasSuffix(rationale, ".") && !strings.HasSuffix(rationale, "!") && !strings.HasSuffix(rationale, "?") {
+			b.WriteString(".")
+		}
+	}
+	if nextStep != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "Next step: %s", nextStep)
+	}
+	if len(idea.EvidenceRefs) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		noun := "notes"
+		if len(idea.EvidenceRefs) == 1 {
+			noun = "note"
+		}
+		fmt.Fprintf(&b, "Based on %d %s from memory.", len(idea.EvidenceRefs), noun)
+	}
+	if b.Len() > 0 {
+		b.WriteString("\n")
+	}
+	b.WriteString("Let me know in plain English if you want me to go ahead or skip it.")
 	return b.String()
 }
 
-// ShortIdeaID is the leading part of an idea id that messages show.
+// ShortIdeaID is the leading part of an idea id that commands accept.
 func ShortIdeaID(id string) string {
 	return textutil.TruncateBytes(id, OutreachIDLength)
 }
 
-// RuleProposalMessage formats a conversational agency-rule proposal for operator outreach,
-// showing the operator's quote, proposed rule, rationale, and the commands to confirm or decline.
-func RuleProposalMessage(id, quote, actionClass, posture, rationale string) string {
-	short := ShortIdeaID(id)
+// RuleProposalMessage formats a plain-English deterministic fallback for a conversational
+// standing-rule proposal, using human-readable scenario titles and option labels with zero
+// raw enum names, hex IDs, or slash commands.
+func RuleProposalMessage(_ string, quote, actionClass, posture, rationale string) string {
+	scenarioLabel := strings.ReplaceAll(strings.TrimSpace(actionClass), "_", " ")
+	postureLabel := HumanizePosture(posture)
+	if sc, ok := ScenarioByActionClass(actionClass); ok {
+		scenarioLabel = sc.Title
+		postureLabel = OptionLabel(sc, posture)
+	}
 	var b strings.Builder
-	b.WriteString("Standing rule proposal from your conversation:\n")
 	if q := strings.TrimSpace(quote); q != "" {
-		fmt.Fprintf(&b, "You said: %q\n", q)
+		fmt.Fprintf(&b, "Earlier you mentioned %q.\n", q)
 	}
-	fmt.Fprintf(&b, "Proposed rule: %s -> %s\n", strings.TrimSpace(actionClass), strings.TrimSpace(posture))
+	fmt.Fprintf(&b, "Would you like me to save a standing rule for %s: %s?", scenarioLabel, postureLabel)
 	if r := strings.TrimSpace(rationale); r != "" {
-		fmt.Fprintf(&b, "Why: %s\n", r)
+		fmt.Fprintf(&b, "\n%s", r)
 	}
-	fmt.Fprintf(&b, "Reply /confirm-rule %s to save this rule, or /decline-rule %s [reason] to skip it.", short, short)
+	b.WriteString("\nJust reply in plain English to confirm or skip this rule.")
 	return b.String()
 }

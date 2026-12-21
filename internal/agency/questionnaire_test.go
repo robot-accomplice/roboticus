@@ -80,11 +80,37 @@ func TestBoundsFromAnswers_RejectsSafetyFloorBypassAndUnknownScenarios(t *testin
 	if _, err := agency.BoundsFromAnswers(map[string]string{"does_not_exist": agency.BoundPostureConfirm}, "questionnaire"); err == nil {
 		t.Fatal("expected error for unknown scenario")
 	}
+	// proactive_ideas only allows propose_only and never (it has no executor); alone and confirm must be rejected.
+	for _, bad := range []string{agency.BoundPostureAlone, agency.BoundPostureConfirm} {
+		if _, err := agency.BoundsFromAnswers(map[string]string{"proactive_ideas": bad}, "conversation"); err == nil {
+			t.Fatalf("expected error for proactive_ideas -> %q (not in sc.Options)", bad)
+		}
+	}
+	// booking_cancelled does not allow alone.
+	if _, err := agency.BoundsFromAnswers(map[string]string{"booking_cancelled": agency.BoundPostureAlone}, "conversation"); err == nil {
+		t.Fatal("expected error for booking_cancelled -> alone (not in sc.Options)")
+	}
 	bounds, err := agency.BoundsFromAnswers(map[string]string{
 		"booking_cancelled": agency.BoundPostureProposeOnly,
 		"proactive_ideas":   agency.BoundPostureProposeOnly,
 	}, "questionnaire")
 	if err != nil || len(bounds) != 2 {
 		t.Fatalf("valid answers failed: bounds=%+v err=%v", bounds, err)
+	}
+}
+
+func TestEffectivePosture_UsesStoredBoundOrScenarioDefault(t *testing.T) {
+	eff, ok := agency.EffectivePosture("proactive_ideas", nil)
+	if !ok || eff != agency.BoundPostureProposeOnly {
+		t.Fatalf("default effective posture = (%q, %v), want (%q, true)", eff, ok, agency.BoundPostureProposeOnly)
+	}
+	eff, ok = agency.EffectivePosture("proactive_ideas", []core.AgencyBound{
+		{ScenarioID: "proactive_ideas", ActionClass: agency.ActionClassProposeIdea, Posture: agency.BoundPostureNever},
+	})
+	if !ok || eff != agency.BoundPostureNever {
+		t.Fatalf("stored effective posture = (%q, %v), want (%q, true)", eff, ok, agency.BoundPostureNever)
+	}
+	if _, ok := agency.EffectivePosture("unknown_scenario", nil); ok {
+		t.Fatal("expected false for unknown scenario")
 	}
 }

@@ -35,13 +35,15 @@ func BuildAgencyRuleExtractionPrompt() string {
 	b.WriteString("You are checking whether a principal's message states a standing agency or autonomy rule for future behavior.\n")
 	b.WriteString("Only extract a rule when the message states an explicit, standing preference about what the assistant may do alone, must ask before doing, may only propose, or must never do.\n")
 	b.WriteString("Normal questions, one-off requests, and factual statements are NOT standing rules; return {\"rule\": null} for them.\n")
+	b.WriteString("If the message grants or restricts a permission outside the allowed scenarios listed below (for example reviewing a knowledge vault, editing code, or using a specific tool), return {\"rule\": null}. Never force an out-of-scope permission into the nearest scenario.\n")
 	b.WriteString("Allowed scenarios and postures:\n")
 	for _, sc := range agency.DefaultQuestionnaireScenarios() {
 		opts := make([]string, 0, len(sc.Options))
 		for _, opt := range sc.Options {
-			opts = append(opts, opt.Posture)
+			opts = append(opts, fmt.Sprintf("%s (%s)", opt.Posture, opt.Label))
 		}
-		fmt.Fprintf(&b, "- scenario_id=%q (%s): postures=[%s]\n", sc.ID, sc.Title, strings.Join(opts, ", "))
+		fmt.Fprintf(&b, "- scenario_id=%q action_class=%q (%s): %s | allowed_postures=[%s]\n",
+			sc.ID, sc.ActionClass, sc.Title, sc.Prompt, strings.Join(opts, "; "))
 	}
 	b.WriteString("Respond with JSON only:\n")
 	b.WriteString(`{"rule":{"scenario_id":"...","posture":"...","rationale":"short quote-grounded reason"}} or {"rule":null}`)
@@ -109,6 +111,11 @@ func (p *ConsolidationPipeline) phaseAgencyRuleExtraction(ctx context.Context, s
 		return 0
 	}
 
+	activeBounds, berr := db.NewAgencyBoundsRepository(store).ListBounds(ctx)
+	if berr != nil {
+		log.Warn().Err(berr).Msg("agency rule extraction: load active bounds failed; continuing with scenario defaults")
+	}
+
 	sysPrompt := BuildAgencyRuleExtractionPrompt()
 	written := 0
 	for _, cand := range candidates {
@@ -155,6 +162,10 @@ func (p *ConsolidationPipeline) phaseAgencyRuleExtraction(ctx context.Context, s
 				if verr != nil {
 					logRow.Error = verr.Error()
 				}
+				break
+			}
+			if eff, hasEff := agency.EffectivePosture(bounds[0].ScenarioID, activeBounds); hasEff && eff == bounds[0].Posture {
+				logRow.Status = "noop"
 				break
 			}
 			inserted, ierr := repo.InsertProposal(ctx, db.AgencyRuleProposal{
