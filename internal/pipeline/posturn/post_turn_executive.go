@@ -15,21 +15,19 @@ import (
 // ExecutiveGrowthResult reports what the auto-grow pass wrote for a turn.
 type ExecutiveGrowthResult struct {
 	TaskID              string
+	Signal              string
 	QuestionsOpened     int
 	QuestionsResolved   int
 	AssumptionsRecorded int
 }
 
-// growExecutiveState converts the outcome of the current turn into structured
-// executive-state entries on the active task. Unresolved questions record the
-// subgoals the turn could not close.
-// Existing unresolved questions whose keywords now appear in the response are
-// resolved so the task graph stays current.
+// GrowExecutiveState converts the structural outcome of the current turn into
+// executive-state entries on the active task (KOP-420).
 //
-// Returns an ExecutiveGrowthResult so callers and tests can see what was
-// written. All writes are also surfaced via structured logs with the
-// "executive_write" category so operators can audit growth decisions even
-// though post-turn runs after the trace is closed.
+// Decisions are driven by recorded structural signals (tool errors, blocked
+// off-surface tools, or clean turn completion) rather than prose keyword lists.
+// All writes are surfaced via structured logs ("executive_write" / "executive_growth")
+// carrying the signal that made each write.
 func (in Ingestor) GrowExecutiveState(ctx context.Context, session *session.Session, assistantContent string) ExecutiveGrowthResult {
 	result := ExecutiveGrowthResult{}
 	if in.Store == nil || session == nil {
@@ -40,9 +38,6 @@ func (in Ingestor) GrowExecutiveState(ctx context.Context, session *session.Sess
 		return result
 	}
 
-	// Subgoals and evidence are derived deterministically from session state. The verifier
-	// pass that used to run here was deleted: its verdict only ever SUPPRESSED executive
-	// writes, and it cost a post-answer analysis pass plus the retries it drove.
 	ectx := in.ExecutiveContext(session)
 	if len(ectx.Subgoals) == 0 {
 		return result
@@ -59,15 +54,15 @@ func (in Ingestor) GrowExecutiveState(ctx context.Context, session *session.Sess
 	}
 	taskID := state.TaskID
 	result.TaskID = taskID
-	lowerResponse := strings.ToLower(content)
 
-	uncertaintyPresent := turntext.ContainsAny(lowerResponse,
-		"don't know", "do not know", "unclear", "not enough", "insufficient",
-		"need more", "i'm not certain", "we're not certain", "cannot confirm",
-	)
-
-	result.QuestionsOpened += in.recordUnresolvedQuestions(ctx, session, mm, taskID, ectx, lowerResponse, uncertaintyPresent)
-	result.QuestionsResolved += in.resolvePriorQuestions(ctx, session, mm, taskID, state, lowerResponse, uncertaintyPresent)
+	incompleteSignal := turnIncompleteSignal(session)
+	if incompleteSignal != "" {
+		result.Signal = incompleteSignal
+		result.QuestionsOpened += in.recordUnresolvedQuestions(ctx, session, mm, taskID, ectx, incompleteSignal)
+	} else {
+		result.Signal = "turn_completed"
+		result.QuestionsResolved += in.resolvePriorQuestions(ctx, session, mm, taskID, state, result.Signal)
+	}
 	result.AssumptionsRecorded += in.recordNamedAssumptions(ctx, session, mm, taskID, content)
 	result.AssumptionsRecorded += in.recordToolFactAssumptions(ctx, session, mm, taskID, content)
 
@@ -75,6 +70,7 @@ func (in Ingestor) GrowExecutiveState(ctx context.Context, session *session.Sess
 		log.Info().
 			Str("session", session.ID).
 			Str("task", taskID).
+			Str("signal", result.Signal).
 			Int("questions_opened", result.QuestionsOpened).
 			Int("questions_resolved", result.QuestionsResolved).
 			Int("assumptions", result.AssumptionsRecorded).
@@ -84,10 +80,9 @@ func (in Ingestor) GrowExecutiveState(ctx context.Context, session *session.Sess
 	return result
 }
 
-// recordUnresolvedQuestions opens unresolved-question entries for subgoals the
-// response does not cover or explicitly punts on. Returns the count opened.
-// Extracted verbatim from growExecutiveState (~120-line function cap).
-func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID string, ectx ExecutiveContext, lowerResponse string, uncertaintyPresent bool) int {
+// recordUnresolvedQuestions opens unresolved-question entries for capturable subgoals
+// when the turn ended with a structural incomplete signal (tool_error, off_surface_tool_blocked).
+func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID string, ectx ExecutiveContext, signal string) int {
 	opened := 0
 	for _, goal := range ectx.Subgoals {
 		trimmed := strings.TrimSpace(goal)
@@ -97,10 +92,6 @@ func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *sessi
 		// Do not record declines, acknowledgments, or bare internal IDs as
 		// unresolved questions for the autonomy loop to inspect (P2).
 		if !isCapturableUnresolvedQuestion(trimmed) {
-			continue
-		}
-		covered := verificationGoalCovered(trimmed, lowerResponse)
-		if covered && !uncertaintyPresent {
 			continue
 		}
 		contentEntry := "unresolved: " + turntext.Truncate(trimmed, 120)
@@ -123,6 +114,7 @@ func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *sessi
 		log.Debug().
 			Str("session", session.ID).
 			Str("task", taskID).
+			Str("signal", signal).
 			Str("subgoal", trimmed).
 			Str("category", "executive_write").
 			Msg("executive unresolved_question opened")
@@ -130,33 +122,11 @@ func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *sessi
 	return opened
 }
 
-// resolvePriorQuestions resolves prior unresolved questions whose keywords now
-// appear in the response with enough confidence. Returns the count resolved.
-// Extracted verbatim from growExecutiveState (~120-line function cap).
-func (in Ingestor) resolvePriorQuestions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID string, state *agentmemory.ExecutiveState, lowerResponse string, uncertaintyPresent bool) int {
+// resolvePriorQuestions resolves prior unresolved questions on the active task
+// when the turn completed structurally without tool failures.
+func (in Ingestor) resolvePriorQuestions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID string, state *agentmemory.ExecutiveState, signal string) int {
 	resolved := 0
 	for _, q := range state.UnresolvedQuestions {
-		keywords := verificationKeywords(q.Content)
-		if len(keywords) == 0 {
-			continue
-		}
-		matches := 0
-		for _, kw := range keywords {
-			if strings.Contains(lowerResponse, kw) {
-				matches++
-			}
-		}
-		threshold := 1
-		if len(keywords) >= 4 {
-			threshold = 2
-		}
-		if matches < threshold {
-			continue
-		}
-		// Only resolve if the response is not itself uncertain about this item.
-		if uncertaintyPresent {
-			continue
-		}
 		if err := mm.ResolveQuestion(ctx, session.ID, taskID, q.ID); err != nil {
 			log.Debug().Err(err).Msg("executive: resolve question failed")
 			continue
@@ -165,6 +135,7 @@ func (in Ingestor) resolvePriorQuestions(ctx context.Context, session *session.S
 		log.Debug().
 			Str("session", session.ID).
 			Str("task", taskID).
+			Str("signal", signal).
 			Str("question", q.Content).
 			Str("category", "executive_write").
 			Msg("executive unresolved_question resolved")
