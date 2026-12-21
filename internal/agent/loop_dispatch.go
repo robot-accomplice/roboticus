@@ -252,6 +252,7 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		Authority:                session.Authority,
 		SubagentRunner:           l.subagentRunner,
 		DelegationDepth:          l.delegationDepth,
+		MemoryBudgets:            l.config.MemoryBudgets,
 	}
 }
 

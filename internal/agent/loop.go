@@ -116,6 +116,7 @@ type LoopConfig struct {
 	// boundary tags forgeable, defeating injection-boundary detection.
 	BoundarySecret []byte
 	LongTurn       LongTurnPolicy
+	MemoryBudgets  map[string]float64
 }
 
 // DefaultLoopConfig returns sensible defaults.
