@@ -85,3 +85,22 @@ func TestWaitForChatSidecarServing_NilServiceIsSafe(t *testing.T) {
 		t.Fatal("gate must return false (never panic) when the LLM service is nil")
 	}
 }
+
+// TestWaitForChatSidecarServing_UnblocksWhenInitialStartFailed proves the first-boot recovery path:
+// if the GGUF finished downloading and the initial CPU start failed (e.g. slow/OOM load on a large
+// model), waitForChatSidecarServing must unblock so the newly provisioned GPU binary can hot-restart
+// and bring the chat model online without a manual daemon restart.
+func TestWaitForChatSidecarServing_UnblocksWhenInitialStartFailed(t *testing.T) {
+	orig := chatModelReadyPollInterval
+	chatModelReadyPollInterval = time.Millisecond
+	defer func() { chatModelReadyPollInterval = orig }()
+
+	d := &Daemon{llm: &llm.Service{}} // never serves on CPU
+	go d.chatSidecarStartFailed.Store(true)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if !d.waitForChatSidecarServing(ctx) {
+		t.Fatal("gate must unblock when initial CPU sidecar start failed after GGUF provisioning")
+	}
+}

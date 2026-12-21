@@ -74,6 +74,10 @@ type Daemon struct {
 	// gpuProvisionInFlight guards the async a-la-carte GPU-backend provisioner so only one
 	// background fetch runs at a time (see maybeProvisionPreferredGPUBackend).
 	gpuProvisionInFlight atomic.Bool
+	// chatSidecarStartFailed records that the current chat sidecar failed to reach healthy
+	// AFTER GGUF provisioning completed, so the async GPU provisioner can hot-restart onto
+	// the newly provisioned GPU binary instead of waiting indefinitely on a dead CPU start.
+	chatSidecarStartFailed atomic.Bool
 	chatSidecarStop      context.CancelFunc
 	chatSidecarDone      chan struct{}
 	// Embedder-sidecar runtime lifecycle, mirroring the chat fields: stop+done track
