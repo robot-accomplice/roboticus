@@ -220,6 +220,12 @@ func ReinforceLearning(ctx context.Context, store *db.Store, skillName string, s
 // tool-call sequences in history. It caps input to the last 200 calls to prevent
 // quadratic blowup, filters single-tool repetitions, and only returns procedures
 // meeting the configured MinSuccessRatio threshold.
+type procedureCandidate struct {
+	steps        []ProcedureStep
+	successCount int
+	totalCount   int
+}
+
 func (le *LearningExtractor) DetectProcedure(history []ProcedureStep) *LearnedProcedure {
 	// Cap input to prevent quadratic blowup.
 	const maxHistory = 200
@@ -232,103 +238,81 @@ func (le *LearningExtractor) DetectProcedure(history []ProcedureStep) *LearnedPr
 
 	// Track the best candidate across all window sizes.
 	var best *LearnedProcedure
-
 	for winSize := minLen; winSize <= maxLen; winSize++ {
 		if len(history) < winSize {
 			break
 		}
+		candidates := le.collectProcedureCandidates(history, winSize)
+		best = le.pickBestProcedureCandidate(candidates, best)
+	}
+	return best
+}
 
-		type candidate struct {
-			steps        []ProcedureStep
-			successCount int
-			totalCount   int
+func (le *LearningExtractor) collectProcedureCandidates(history []ProcedureStep, winSize int) map[string]*procedureCandidate {
+	candidates := make(map[string]*procedureCandidate)
+	for i := 0; i <= len(history)-winSize; i++ {
+		window := history[i : i+winSize]
+		// Noise filter: skip windows where all steps use the same tool.
+		if isSingleToolRepetition(window) {
+			continue
 		}
-		candidates := make(map[string]*candidate)
-
-		for i := 0; i <= len(history)-winSize; i++ {
-			window := history[i : i+winSize]
-
-			// Noise filter: skip windows where all steps use the same tool.
-			if isSingleToolRepetition(window) {
-				continue
-			}
-
-			key := windowKey(window)
-
-			c, ok := candidates[key]
-			if !ok {
-				c = &candidate{steps: window}
-				candidates[key] = c
-			}
-			c.totalCount++
-
-			successes := 0
-			for _, s := range window {
-				if s.Success {
-					successes++
-				}
-			}
-			ratio := float64(successes) / float64(len(window))
-			if ratio >= le.successRatio() {
-				c.successCount++
-			}
+		key := windowKey(window)
+		c, ok := candidates[key]
+		if !ok {
+			c = &procedureCandidate{steps: window}
+			candidates[key] = c
 		}
-
-		// Iterate the candidates in a deterministic order (KOP-121 (#355)). This and betterProcedure'''s final
-		// key discriminator are REDUNDANT -- each alone yields a deterministic result, which mutation
-		// confirmed. Both are kept: the comparator is load-bearing (correct under any iteration) and
-		// the sort makes the determinism visible without reasoning about map order. betterProcedure'''s
-		// totality is tested directly, since this loop cannot fail while the other half holds.
-		//
-		// This ranged over the map directly, so two patterns of equal length and equal success ratio
-		// tie-broke on Go's randomised map iteration: the learned procedure differed between runs on
-		// identical input. It is then persisted by PersistLearnedSkill and reinforced, so a coin
-		// flip became durable state -- and the agent's learned behaviour depended on which way it
-		// landed.
-		//
-		// Equal-length equal-ratio ties are the COMMON case, not an edge one: any agent that has
-		// repeated several workflows successfully has more than one candidate at ratio 1.0.
-		keys := make([]string, 0, len(candidates))
-		for k := range candidates {
-			keys = append(keys, k)
+		c.totalCount++
+		if windowSuccessRatio(window) >= le.successRatio() {
+			c.successCount++
 		}
-		sort.Strings(keys)
+	}
+	return candidates
+}
 
-		for _, k := range keys {
-			c := candidates[k]
-			if c.successCount < 2 {
-				continue
+func windowSuccessRatio(window []ProcedureStep) float64 {
+	successes := 0
+	for _, s := range window {
+		if s.Success {
+			successes++
+		}
+	}
+	return float64(successes) / float64(len(window))
+}
+
+func (le *LearningExtractor) pickBestProcedureCandidate(candidates map[string]*procedureCandidate, best *LearnedProcedure) *LearnedProcedure {
+	// Iterate the candidates in a deterministic order (KOP-121 (#355)).
+	keys := make([]string, 0, len(candidates))
+	for k := range candidates {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		c := candidates[k]
+		if c.successCount < 2 {
+			continue
+		}
+		ratio := float64(c.successCount) / float64(c.totalCount)
+		if ratio < le.successRatio() {
+			continue
+		}
+		if best == nil || betterProcedure(c.successCount, len(c.steps), ratio, k, best) {
+			toolSeq := make([]string, len(c.steps))
+			for i, s := range c.steps {
+				toolSeq[i] = s.ToolName
 			}
-
-			ratio := float64(c.successCount) / float64(c.totalCount)
-			if ratio < le.successRatio() {
-				continue
-			}
-
-			// Ranking, most significant first. OCCURRENCES lead: a 3-step sequence seen fifty times
-			// is a stronger procedure than a 6-step one seen twice, and length-first ranked them the
-			// other way round. Length breaks a frequency tie (a longer sequence carries more of the
-			// workflow), ratio breaks a length tie, and the candidate key -- the tool sequence
-			// itself -- breaks the rest, which is what makes the result reproducible.
-			if best == nil || betterProcedure(c.successCount, len(c.steps), ratio, k, best) {
-				toolSeq := make([]string, len(c.steps))
-				for i, s := range c.steps {
-					toolSeq[i] = s.ToolName
-				}
-
-				best = &LearnedProcedure{
-					Name:         strings.Join(toolSeq, "-"),
-					Description:  fmt.Sprintf("Learned %d-step procedure (%d occurrences)", len(toolSeq), c.successCount),
-					ToolSequence: toolSeq,
-					SuccessRatio: ratio,
-					Steps:        c.steps,
-					occurrences:  c.successCount,
-					key:          k,
-				}
+			best = &LearnedProcedure{
+				Name:         strings.Join(toolSeq, "-"),
+				Description:  fmt.Sprintf("Learned %d-step procedure (%d occurrences)", len(toolSeq), c.successCount),
+				ToolSequence: toolSeq,
+				SuccessRatio: ratio,
+				Steps:        c.steps,
+				occurrences:  c.successCount,
+				key:          k,
 			}
 		}
 	}
-
 	return best
 }
 

@@ -7,6 +7,7 @@ import (
 	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/ledgervocab"
+	"kopos/internal/llm"
 	"kopos/internal/textutil"
 )
 
@@ -47,112 +48,8 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if l.shouldTerminateReadOnlyExploration(session, tc) {
 			return l.stopReadOnlyExploration(ctx, session, pending[i:]), nil
 		}
-
-		// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
-		// request_tools is exempt — it is a legitimate repeatable observe step whose
-		// repeated invocations with different names are valid and must not be suppressed.
-		// Cross-turn failures are folded in via priorFailedSourceCount: the loop is
-		// rebuilt per turn, so a web source that already failed permanently in earlier
-		// turns is invisible to the in-turn failedCalls map without this seed.
-		callKey := tc.Function.Name + ":" + tc.Function.Arguments
-		failCount := l.failedToolCallCount(callKey) + priorFailedSourceCount(session, tc.Function.Name, tc.Function.Arguments)
-		if failCount >= 2 && tc.Function.Name != "request_tools" {
-			l.suppressDuplicateFailedToolCall(ctx, session, tc, failCount)
-			continue
-		}
-		execToolName := l.resolveExecutableToolName(ctx, session, tc)
-		// Subagent scope runs BEFORE the surface guard: blockToolNotOnSurface auto-hydrates catalog
-		// tools and admits operator-approved resumed calls, either of which would otherwise
-		// re-admit a tool the subagent's allow-list excludes.
-		if l.blockToolNotAllowedForSubagent(ctx, session, tc, execToolName) {
-			continue
-		}
-		if l.blockToolNotOnSurface(ctx, session, tc, execToolName) {
-			continue
-		}
-		if l.blockMutatingToolUnderReadOnly(ctx, session, tc, execToolName) {
-			continue
-		}
-		if l.blockArtifactWriteBeforeSourceRead(ctx, session, tc, execToolName) {
-			continue
-		}
-		if l.blockRedundantSourceReadForArtifactWrite(ctx, session, tc, execToolName) {
-			continue
-		}
-		// Execute the tool.
-		tool := l.tools.Get(execToolName)
-		if tool == nil {
-			l.resetReadOnlyExploration()
-			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", ledgervocab.ToolCallStatusUnknownTool, true, 0)
-			continue
-		}
-
-		tctx := l.buildToolContext(session)
-		tctx.ToolCallID = tc.ID
-		tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
-		tctx.ListTools = buildListToolsHook(ctx, l.tools, l.embedder)
-		tctx.SearchCapabilities = buildSearchCapabilitiesHook(session, l.tools, l.embedder)
-		tctx.FetchAsset = l.fetchAsset
-
-		normFactory := l.normalizer
-		if normFactory == nil {
-			normFactory = agenttools.NewNormalizationFactory()
-		}
-		execArgs, ok := l.normalizeToolExecutionArgs(ctx, session, tc, execToolName, tctx, normFactory)
-		if !ok {
-			continue
-		}
-		if l.blockMutationContract(ctx, session, tc, execToolName, execArgs) {
-			continue
-		}
-		replayFingerprint := agenttools.ReplayFingerprintForCall(execToolName, execArgs)
-		if l.suppressDuplicateReplay(ctx, session, tc, execToolName, execArgs, replayFingerprint) {
-			continue
-		}
-
-		// Policy before approval (KOP-425): a call policy denies must never open an approval
-		// request or suspend the turn. The operator is asked only about calls that can run.
-		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
-			continue
-		}
-		// The turn-taint gate runs before the approval gate (KOP-311), so a send whose argument
-		// came from untrusted text asks the operator and never takes operator-chat auto-approval.
-		if l.honorResumedDecision(ctx, session, tc, execToolName, execArgs) || l.enforceTurnTaint(ctx, session, tc, execToolName, execArgs) {
-			if l.suspended != nil {
-				return ActionObserve, nil
-			}
-			continue
-		}
-		if l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
-			if l.suspended != nil {
-				// Async approval yielded the turn: stop dispatching further calls; Run's
-				// top-of-loop check terminates with ErrTurnSuspended.
-				return ActionObserve, nil
-			}
-			continue
-		}
-		if l.blockRecoveredExfilComposition(ctx, session, tc, execToolName, execArgs) {
-			continue
-		}
-
-		// Thread the real per-call consent signal to the tool: it is set only when an enabled
-		// approval gate actually cleared this call, so a consent-gated tool (camera_capture) submits
-		// granted consent only when a human granted it, never a hardcoded grant.
-		tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName, execArgs)
-		tctx.UntrustedSource = session.TurnOutsideAuthorSource()
-
-		call := &parallelCall{tc: tc, toolName: execToolName, args: execArgs, tool: tool, tctx: tctx, callKey: callKey, fingerprint: replayFingerprint, norm: normFactory}
-		if batch.canJoin(tool) {
-			batch.add(ctx, session, call)
-			continue
-		}
-		// A call that cannot join runs alone, after every earlier deferred call has finished and
-		// recorded, so a stateful tool sees the calls before it in the order the model wrote them.
-		batch.flush(ctx, session)
-		runParallelCall(ctx, call)
-		l.finishToolCall(ctx, session, call)
-		if l.suspended != nil {
-			return ActionObserve, nil
+		if action, stop := l.dispatchPendingToolCall(ctx, session, tc, batch); stop {
+			return action, nil
 		}
 	}
 
@@ -164,6 +61,101 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		return ActionReflect, nil
 	}
 	return ActionObserve, nil
+}
+
+func (l *Loop) dispatchPendingToolCall(ctx context.Context, session *Session, tc llm.ToolCall, batch *parallelBatch) (Action, bool) {
+	// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
+	// request_tools is exempt — it is a legitimate repeatable observe step whose
+	// repeated invocations with different names are valid and must not be suppressed.
+	callKey := tc.Function.Name + ":" + tc.Function.Arguments
+	failCount := l.failedToolCallCount(callKey) + priorFailedSourceCount(session, tc.Function.Name, tc.Function.Arguments)
+	if failCount >= 2 && tc.Function.Name != "request_tools" {
+		l.suppressDuplicateFailedToolCall(ctx, session, tc, failCount)
+		return ActionNoOp, false
+	}
+
+	execToolName := l.resolveExecutableToolName(ctx, session, tc)
+	if l.blockToolBeforeLookup(ctx, session, tc, execToolName) {
+		return ActionNoOp, false
+	}
+	tool := l.tools.Get(execToolName)
+	if tool == nil {
+		l.resetReadOnlyExploration()
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", ledgervocab.ToolCallStatusUnknownTool, true, 0)
+		return ActionNoOp, false
+	}
+
+	tctx := l.prepareToolContext(ctx, session, tc.ID)
+	normFactory := l.normalizer
+	if normFactory == nil {
+		normFactory = agenttools.NewNormalizationFactory()
+	}
+	execArgs, ok := l.normalizeToolExecutionArgs(ctx, session, tc, execToolName, tctx, normFactory)
+	if !ok {
+		return ActionNoOp, false
+	}
+	replayFingerprint := agenttools.ReplayFingerprintForCall(execToolName, execArgs)
+	if blocked, suspended := l.checkToolExecutionGates(ctx, session, tc, execToolName, execArgs, replayFingerprint); blocked {
+		if suspended {
+			return ActionObserve, true
+		}
+		return ActionNoOp, false
+	}
+
+	// Thread the real per-call consent signal to the tool: it is set only when an enabled
+	// approval gate actually cleared this call, so a consent-gated tool (camera_capture) submits
+	// granted consent only when a human granted it, never a hardcoded grant.
+	tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName, execArgs)
+	tctx.UntrustedSource = session.TurnOutsideAuthorSource()
+
+	call := &parallelCall{tc: tc, toolName: execToolName, args: execArgs, tool: tool, tctx: tctx, callKey: callKey, fingerprint: replayFingerprint, norm: normFactory}
+	if batch.canJoin(tool) {
+		batch.add(ctx, session, call)
+		return ActionNoOp, false
+	}
+	// A call that cannot join runs alone, after every earlier deferred call has finished and
+	// recorded, so a stateful tool sees the calls before it in the order the model wrote them.
+	batch.flush(ctx, session)
+	runParallelCall(ctx, call)
+	l.finishToolCall(ctx, session, call)
+	return ActionObserve, l.suspended != nil
+}
+
+func (l *Loop) blockToolBeforeLookup(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string) bool {
+	// Subagent scope runs BEFORE the surface guard: blockToolNotOnSurface auto-hydrates catalog
+	// tools and admits operator-approved resumed calls, either of which would otherwise
+	// re-admit a tool the subagent's allow-list excludes.
+	return l.blockToolNotAllowedForSubagent(ctx, session, tc, execToolName) ||
+		l.blockToolNotOnSurface(ctx, session, tc, execToolName) ||
+		l.blockMutatingToolUnderReadOnly(ctx, session, tc, execToolName) ||
+		l.blockArtifactWriteBeforeSourceRead(ctx, session, tc, execToolName) ||
+		l.blockRedundantSourceReadForArtifactWrite(ctx, session, tc, execToolName)
+}
+
+func (l *Loop) prepareToolContext(ctx context.Context, session *Session, toolCallID string) *ToolContext {
+	tctx := l.buildToolContext(session)
+	tctx.ToolCallID = toolCallID
+	tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
+	tctx.ListTools = buildListToolsHook(ctx, l.tools, l.embedder)
+	tctx.SearchCapabilities = buildSearchCapabilitiesHook(session, l.tools, l.embedder)
+	tctx.FetchAsset = l.fetchAsset
+	return tctx
+}
+
+func (l *Loop) checkToolExecutionGates(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, replayFingerprint agenttools.ReplayFingerprint) (blocked, suspended bool) {
+	if l.blockMutationContract(ctx, session, tc, execToolName, execArgs) ||
+		l.suppressDuplicateReplay(ctx, session, tc, execToolName, execArgs, replayFingerprint) ||
+		l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
+		return true, false
+	}
+	// The turn-taint gate runs before the approval gate (KOP-311), so a send whose argument
+	// came from untrusted text asks the operator and never takes operator-chat auto-approval.
+	if l.honorResumedDecision(ctx, session, tc, execToolName, execArgs) ||
+		l.enforceTurnTaint(ctx, session, tc, execToolName, execArgs) ||
+		l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
+		return true, l.suspended != nil
+	}
+	return l.blockRecoveredExfilComposition(ctx, session, tc, execToolName, execArgs), false
 }
 
 // persist saves state after an observation cycle.

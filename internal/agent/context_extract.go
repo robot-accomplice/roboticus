@@ -4,6 +4,7 @@ package agent
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"kopos/internal/llm"
@@ -170,6 +171,12 @@ func chunkContainsLatestUser(chunk conversationChunk) bool {
 	return false
 }
 
+type scoredSentence struct {
+	text  string
+	score float64
+	index int
+}
+
 // extractSalientSentences preserves the most informative sentences while reducing content length.
 // Uses an entropy-inspired scoring approach: sentences with more unique/rare words score higher.
 func extractSalientSentences(content string) string {
@@ -178,83 +185,87 @@ func extractSalientSentences(content string) string {
 		return content
 	}
 
-	// Target 50% of original length.
 	targetLen := len(content) / 2
+	ranked := scoreSentencesBySalience(sentences)
+	selected := selectSalientSentences(ranked, targetLen)
 
-	// Score each sentence by information density.
-	type scored struct {
-		text  string
-		score float64
-		index int
-	}
-
-	// Build word frequency map across all sentences.
-	wordFreq := make(map[string]int)
-	for _, s := range sentences {
-		words := strings.Fields(strings.ToLower(s))
-		for _, w := range words {
-			wordFreq[w]++
+	var b strings.Builder
+	for i, s := range selected {
+		b.WriteString(s.text)
+		if i < len(selected)-1 {
+			b.WriteString(" ")
 		}
 	}
-	totalWords := 0
-	for _, c := range wordFreq {
-		totalWords += c
-	}
+	return b.String()
+}
 
-	var ranked []scored
+func scoreSentencesBySalience(sentences []string) []scoredSentence {
+	wordFreq, totalWords := countSentenceWords(sentences)
+	var ranked []scoredSentence
 	for i, s := range sentences {
 		words := strings.Fields(strings.ToLower(s))
 		if len(words) == 0 {
 			continue
 		}
-
-		// Score = average per-word rarity (inverse term frequency within this
-		// text — there is no corpus, so this is NOT true IDF).
-		var raritySum float64
-		for _, w := range words {
-			freq := float64(wordFreq[w]) / float64(totalWords)
-			if freq > 0 {
-				raritySum += 1.0 / freq
-			}
-		}
-		avgRarity := raritySum / float64(len(words))
-
-		// Bonus for first and last sentences (context framing).
-		positionalBonus := 1.0
-		if i == 0 {
-			positionalBonus = 1.5
-		} else if i == len(sentences)-1 {
-			positionalBonus = 1.3
-		}
-
-		// Bonus for sentences with code, numbers, or structured content.
-		if strings.ContainsAny(s, "(){}[]`=<>") || containsNumber(s) {
-			positionalBonus *= 1.2
-		}
-
-		ranked = append(ranked, scored{
+		ranked = append(ranked, scoredSentence{
 			text:  s,
-			score: avgRarity * positionalBonus,
+			score: sentenceSalienceScore(s, words, i, len(sentences), wordFreq, totalWords),
 			index: i,
 		})
 	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		return ranked[i].score > ranked[j].score
+	})
+	return ranked
+}
 
-	// Sort by score descending.
-	for i := 0; i < len(ranked); i++ {
-		for j := i + 1; j < len(ranked); j++ {
-			if ranked[j].score > ranked[i].score {
-				ranked[i], ranked[j] = ranked[j], ranked[i]
-			}
+func countSentenceWords(sentences []string) (map[string]int, int) {
+	wordFreq := make(map[string]int)
+	totalWords := 0
+	for _, s := range sentences {
+		for _, w := range strings.Fields(strings.ToLower(s)) {
+			wordFreq[w]++
+			totalWords++
 		}
 	}
+	return wordFreq, totalWords
+}
 
+func sentenceSalienceScore(s string, words []string, idx, totalSentences int, wordFreq map[string]int, totalWords int) float64 {
+	// Score = average per-word rarity (inverse term frequency within this
+	// text — there is no corpus, so this is NOT true IDF).
+	var raritySum float64
+	for _, w := range words {
+		if freq := float64(wordFreq[w]) / float64(totalWords); freq > 0 {
+			raritySum += 1.0 / freq
+		}
+	}
+	avgRarity := raritySum / float64(len(words))
+
+	// Bonus for first and last sentences (context framing).
+	positionalBonus := 1.0
+	switch idx {
+	case 0:
+		positionalBonus = 1.5
+	case totalSentences - 1:
+		positionalBonus = 1.3
+	}
+
+	// Bonus for sentences with code, numbers, or structured content.
+	if strings.ContainsAny(s, "(){}[]`=<>") || containsNumber(s) {
+		positionalBonus *= 1.2
+	}
+	return avgRarity * positionalBonus
+}
+
+func selectSalientSentences(ranked []scoredSentence, targetLen int) []scoredSentence {
 	// HARD KEEP any sentence carrying a quantitative fact (count / ID / path):
 	// dropping "found 160 markdown files" leaves the model to confabulate the
 	// number. These are selected unconditionally — the *1.2 score bonus above is
 	// not enough, because a tight target length can still evict a number sentence
 	// while a higher-scored prose sentence survives. Non-fact sentences then fill
 	// the residual budget by score.
-	var selected []scored
+	var selected []scoredSentence
 	currentLen := 0
 	seen := make(map[int]bool, len(ranked))
 	for _, s := range ranked {
@@ -274,24 +285,10 @@ func extractSalientSentences(content string) string {
 		selected = append(selected, s)
 		currentLen += len(s.text)
 	}
-
-	// Restore original order.
-	for i := 0; i < len(selected); i++ {
-		for j := i + 1; j < len(selected); j++ {
-			if selected[j].index < selected[i].index {
-				selected[i], selected[j] = selected[j], selected[i]
-			}
-		}
-	}
-
-	var b strings.Builder
-	for i, s := range selected {
-		b.WriteString(s.text)
-		if i < len(selected)-1 {
-			b.WriteString(" ")
-		}
-	}
-	return b.String()
+	sort.SliceStable(selected, func(i, j int) bool {
+		return selected[i].index < selected[j].index
+	})
+	return selected
 }
 
 // splitSentences splits text into sentences at period/question/exclamation boundaries.
