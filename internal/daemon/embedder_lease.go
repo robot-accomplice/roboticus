@@ -72,7 +72,7 @@ func EnsureBundledEmbedder(ctx context.Context, cfg *core.Config) (*EmbedderLeas
 	runCtx, cancel := context.WithCancel(ctx)
 	p, err := proc.Start(runCtx, proc.Options{
 		Command:     binPath,
-		Args:        llamaServerArgs(ggufPath, port),
+		Args:        llamaServerArgs(ggufPath, port, cfg.Memory.EmbedderExtraArgs...),
 		Env:         sidecarLibraryEnv(binPath),
 		StderrLimit: proc.DefaultStderrLimit,
 		Sandbox:     cfg.SandboxApplier(),

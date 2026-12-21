@@ -419,6 +419,10 @@ type VoiceRuntimeConfig struct {
 	// WhisperSidecarModelName is the exact model identifier the whisper sidecar names
 	// in every transcript it produces, for forensic traceability.
 	WhisperSidecarModelName string `json:"whisper_sidecar_model_name,omitempty" toml:"whisper_sidecar_model_name" mapstructure:"whisper_sidecar_model_name"`
+	// WhisperSidecarExtraArgs appends additional raw CLI arguments to the bundled
+	// whisper-server invocation after Kopos's derived flags (for example ["--threads", "4"]
+	// or ["--language", "en"]). Empty by default.
+	WhisperSidecarExtraArgs []string `json:"whisper_sidecar_extra_args,omitempty" toml:"whisper_sidecar_extra_args" mapstructure:"whisper_sidecar_extra_args"`
 	// FFmpegPath is ffmpeg binary.
 	FFmpegPath string `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
 	// InputDeviceID is input device.

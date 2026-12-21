@@ -87,7 +87,7 @@ func (d *Daemon) runEmbedderSidecar(daemonCtx, ctx context.Context, binPath stri
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
-			Args:        llamaServerArgs(ggufPath, port),
+			Args:        llamaServerArgs(ggufPath, port, d.cfg.Memory.EmbedderExtraArgs...),
 			Env:         sidecarLibraryEnv(binPath),
 			StderrLimit: proc.DefaultStderrLimit, // capture llama-server logs for diagnostics
 			StderrTee:   sidecarStderrTee("embedder"),
@@ -192,8 +192,8 @@ const (
 // llamaServerArgs builds the embedding-server invocation: load the GGUF, serve
 // the OpenAI-compatible embeddings API on loopback, mean-pool (nomic's pooling),
 // and bound memory/CPU to embedding-appropriate sizes (see the constants).
-func llamaServerArgs(ggufPath string, port int) []string {
-	return []string{
+func llamaServerArgs(ggufPath string, port int, extraArgs ...string) []string {
+	args := []string{
 		"--model", ggufPath,
 		"--embedding",
 		"--pooling", "mean",
@@ -207,6 +207,7 @@ func llamaServerArgs(ggufPath string, port int) []string {
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}
+	return appendExtraArgs(args, extraArgs)
 }
 
 // provisionHTTPClient returns a client with NO overall timeout: the 274MB GGUF

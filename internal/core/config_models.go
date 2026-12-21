@@ -162,6 +162,12 @@ type LocalChatHostConfig struct {
 	// never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches
 	// the FlashAttn convention above.
 	EnableConstrainedCaller *bool `json:"enable_constrained_caller,omitempty" toml:"enable_constrained_caller" mapstructure:"enable_constrained_caller"`
+	// ExtraArgs appends additional raw CLI arguments to the bundled llama-server invocation
+	// after Kopos's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or
+	// ["--n-cpu-moe", "12"] for MoE expert CPU offload on a VRAM-limited discrete GPU, or
+	// ["--cache-type-k", "q8_0"]). Because llama-server parses flags left-to-right, later
+	// flags can also override any auto-derived default without rebuilding Kopos.
+	ExtraArgs []string `json:"extra_args,omitempty" toml:"extra_args" mapstructure:"extra_args"`
 }
 
 // ConstrainedCallerActive reports whether the LittleLamb constrained tool-caller
