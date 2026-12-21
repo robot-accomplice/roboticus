@@ -46,7 +46,12 @@ var modelWindowRules = []modelWindowRule{
 	{"moonshot", 8192}, // moonshot-v1-8k; the smallest variant, per the under-estimate rule
 	{"glm", 131072},
 	{"minimax", 196608},
-	{"gemini", 1048576},
+	// Gemini 1.5, 2.x, and 3.x carry 1M+ windows; Gemini 1.0 Pro carries 32k, so
+	// bare "gemini" must fall back to the smallest family window (KOP-460).
+	{"gemini-3", 1048576},
+	{"gemini-2", 1048576},
+	{"gemini-1.5", 1048576},
+	{"gemini", 32768},
 	{"grok", 131072},
 	{"command-r", 128000},
 	{"yi-", 4096}, // base Yi; the 16k/32k/200k variants exceed this, never the reverse
