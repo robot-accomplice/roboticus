@@ -44,13 +44,13 @@ func TestMechanicHeartbeat_EveryReportableDomainIsReachable(t *testing.T) {
 // A registry entry naming a domain that no longer exists inflates apparent coverage, and a renamed
 // domain would show as unreachable above while its stale entry still claimed to cover something.
 func TestMechanicHeartbeat_NoStaleDomainEntries(t *testing.T) {
-	real := map[string]bool{}
+	resolved := map[string]bool{}
 	for _, d := range mechanic.ReportableDomains() {
-		real[d] = true
+		resolved[d] = true
 	}
 	var stale []string
 	for domain := range heartbeatDomains {
-		if !real[domain] {
+		if !resolved[domain] {
 			stale = append(stale, domain)
 		}
 	}

@@ -60,9 +60,9 @@ func TestLoadConfigOrSeed_NonexistentReturnsDefaults(t *testing.T) {
 // evidence for the cause of any particular config loss.
 func TestConfigRoundTrip_MissingPathCannotShredRealConfig(t *testing.T) {
 	dir := t.TempDir()
-	real := filepath.Join(dir, "kopos.toml")
+	resolved := filepath.Join(dir, "kopos.toml")
 	const operatorConfig = "[agent]\nname = \"kopos\"\n\n[security]\nallowed_paths = [\"/etc\"]\n"
-	if err := os.WriteFile(real, []byte(operatorConfig), ConfigFilePerm); err != nil {
+	if err := os.WriteFile(resolved, []byte(operatorConfig), ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,12 +76,12 @@ func TestConfigRoundTrip_MissingPathCannotShredRealConfig(t *testing.T) {
 		if mErr != nil {
 			t.Fatal(mErr)
 		}
-		if wErr := os.WriteFile(real, data, ConfigFilePerm); wErr != nil {
+		if wErr := os.WriteFile(resolved, data, ConfigFilePerm); wErr != nil {
 			t.Fatal(wErr)
 		}
 	}
 
-	got, err := os.ReadFile(real)
+	got, err := os.ReadFile(resolved)
 	if err != nil {
 		t.Fatal(err)
 	}

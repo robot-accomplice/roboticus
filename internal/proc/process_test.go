@@ -233,10 +233,3 @@ func TestProcess_StderrRingBounded(t *testing.T) {
 		t.Fatal("oldest stderr line present (front not trimmed)")
 	}
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

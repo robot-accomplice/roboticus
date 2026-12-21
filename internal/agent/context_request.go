@@ -178,12 +178,12 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	// 10,436-token head left -2,454, every call truncated its newest tool result and rewrote the
 	// request (context_cron_head_test.go).
 	if session != nil {
-		if cap := session.ContextBudgetCap(); cap > 0 {
+		if capVal := session.ContextBudgetCap(); capVal > 0 {
 			head := cb.fixedHeadTokens()
-			if limit := head + cap; limit < st.budget {
+			if limit := head + capVal; limit < st.budget {
 				st.budget = limit
 			}
-			log.Debug().Int("ceiling", cap).Int("fixed_head", head).Int("budget", st.budget).
+			log.Debug().Int("ceiling", capVal).Int("fixed_head", head).Int("budget", st.budget).
 				Msg("context: declared ceiling applied to what the turn adds beyond its fixed head")
 		}
 	}

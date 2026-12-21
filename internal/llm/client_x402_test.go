@@ -254,7 +254,8 @@ func TestClient_Stream_402NotX402EnabledNoPayment(t *testing.T) {
 	chunks, errs := client.Stream(context.Background(), &Request{
 		Model: "deepseek/deepseek-v4-pro", Messages: []Message{{Role: "user", Content: "hi"}},
 	})
-	for range chunks {
+	for chunk := range chunks {
+		_ = chunk
 	}
 	var gotErr bool
 	for range errs {

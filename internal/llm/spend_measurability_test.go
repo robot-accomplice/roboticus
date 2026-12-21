@@ -193,7 +193,7 @@ func TestUnmeasurableRouteCost_IsTheLargestCost(t *testing.T) {
 	if unmeasurableRouteCost != math.MaxFloat64 {
 		t.Fatalf("unmeasurableRouteCost = %v, want math.MaxFloat64", unmeasurableRouteCost)
 	}
-	if !(unmeasurableRouteCost > 1000.0) {
+	if unmeasurableRouteCost <= 1000.0 {
 		t.Fatal("the unmeasurable sentinel must exceed any plausible real rate")
 	}
 }

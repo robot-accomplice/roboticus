@@ -361,11 +361,11 @@ func windowKey(steps []ProcedureStep) string {
 	return strings.Join(names, core.GlyphArrow)
 }
 
-func truncateForLearning(s string, max int) string {
-	if len(s) <= max {
+func truncateForLearning(s string, maxVal int) string {
+	if len(s) <= maxVal {
 		return s
 	}
-	return textutil.TruncateBytes(s, max)
+	return textutil.TruncateBytes(s, maxVal)
 }
 
 // betterProcedure reports whether a candidate outranks the incumbent, as a TOTAL order.

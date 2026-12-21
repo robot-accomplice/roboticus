@@ -378,7 +378,7 @@ func (p *ConsolidationPipeline) orphanCleanupRows(ctx context.Context, store *db
 	return total
 }
 
-// Phase0_MarkDerivableStale marks tool-output-derived memory entries as stale.
+// Phase0MarkDerivableStale marks tool-output-derived memory entries as stale.
 // Tool outputs from derivable tools (list_directory, get_wallet_balance, etc.)
 // produce ephemeral facts that become stale quickly. This phase marks any
 // episodic entries originating from derivable tools so they do not pollute

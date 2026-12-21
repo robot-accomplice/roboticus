@@ -250,13 +250,13 @@ func compactWhitespace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func truncateRunes(s string, max int) string {
+func truncateRunes(s string, maxLen int) string {
 	runes := []rune(strings.TrimSpace(s))
-	if len(runes) <= max {
+	if len(runes) <= maxLen {
 		return string(runes)
 	}
-	if max <= 3 {
-		return string(runes[:max])
+	if maxLen <= 3 {
+		return string(runes[:maxLen])
 	}
-	return fmt.Sprintf("%s...", string(runes[:max-3]))
+	return fmt.Sprintf("%s...", string(runes[:maxLen-3]))
 }

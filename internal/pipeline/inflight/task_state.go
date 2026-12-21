@@ -184,8 +184,8 @@ func (tt *TaskTracker) Get(id string) *Task {
 	tt.mu.RLock()
 	defer tt.mu.RUnlock()
 	if t, ok := tt.tasks[id]; ok {
-		copy := *t
-		return &copy
+		cloned := *t
+		return &cloned
 	}
 	return nil
 }
@@ -197,8 +197,8 @@ func (tt *TaskTracker) Active() []*Task {
 	var result []*Task
 	for _, t := range tt.tasks {
 		if t.State == TaskPending || t.State == TaskRunning {
-			copy := *t
-			result = append(result, &copy)
+			cloned := *t
+			result = append(result, &cloned)
 		}
 	}
 	return result
@@ -210,8 +210,8 @@ func (tt *TaskTracker) All() []*Task {
 	defer tt.mu.RUnlock()
 	result := make([]*Task, 0, len(tt.tasks))
 	for _, t := range tt.tasks {
-		copy := *t
-		result = append(result, &copy)
+		cloned := *t
+		result = append(result, &cloned)
 	}
 	return result
 }

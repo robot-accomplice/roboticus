@@ -240,7 +240,7 @@ func handleSkillInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.install.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -254,7 +254,7 @@ func handleSkillActivateControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.activate.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -272,7 +272,7 @@ func handleSkillUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.update.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -285,7 +285,7 @@ func handleSkillSourceReadControl(ctx context.Context, deps WSHandlerDeps, cmd C
 	}
 	return ServerMessage{
 		Type:      "skill.source.read.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -302,7 +302,7 @@ func handleSkillSourceUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.source.update.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -316,7 +316,7 @@ func handleSkillToggleControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.toggle.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -330,7 +330,7 @@ func handleSkillDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.delete.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -394,13 +394,6 @@ func skillMutationError(messageType string, err error, requestID string) ServerM
 		code = "not_found"
 	}
 	return controlErrorWithRequest(messageType, code, err.Error(), nil, requestID)
-}
-
-func skillResponseData(requestID string, result any) map[string]any {
-	data := map[string]any{"request_id": requestID}
-	raw, _ := json.Marshal(result)
-	_ = json.Unmarshal(raw, &data)
-	return data
 }
 
 func handleSubagentCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {

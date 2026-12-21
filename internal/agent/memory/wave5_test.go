@@ -107,7 +107,7 @@ func TestPhase0_MarkDerivableStale(t *testing.T) {
 	// Seed a non-derivable tool output.
 	seedEpisodic(t, store, "ep-other", "tool_event", "custom_tool: did something", 5, nowStr())
 
-	marked := pipe.Phase0_MarkDerivableStale(ctx, store)
+	marked := pipe.Phase0MarkDerivableStale(ctx, store)
 	if marked != 1 {
 		t.Errorf("expected 1 marked stale, got %d", marked)
 	}
@@ -149,7 +149,7 @@ func TestPhase2_ObsidianVaultScan_CleansStaleEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cleaned := pipe.Phase2_ObsidianVaultScan(ctx, store)
+	cleaned := pipe.Phase2ObsidianVaultScan(ctx, store)
 	// Should have decayed+deleted the stale entry.
 	if cleaned < 1 {
 		t.Errorf("expected at least 1 cleaned, got %d", cleaned)
@@ -195,7 +195,7 @@ func TestPhase4_TierStateSync(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	synced := pipe.Phase4_TierStateSync(ctx, store)
+	synced := pipe.Phase4TierStateSync(ctx, store)
 	if synced < 1 {
 		t.Errorf("expected at least 1 synced, got %d", synced)
 	}

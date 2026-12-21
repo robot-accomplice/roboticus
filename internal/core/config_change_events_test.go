@@ -110,7 +110,7 @@ func TestLifecycle_ApplyParsed(t *testing.T) {
 
 	var applyCount atomic.Int32
 	lc.Register("mock", &mockLifecycleReloader{
-		fn: func(_ context.Context, old, new *Config) error {
+		fn: func(_ context.Context, old, next *Config) error {
 			applyCount.Add(1)
 			return nil
 		},
@@ -143,9 +143,9 @@ func TestLifecycle_ApplyParsed_RollbackOnFailure(t *testing.T) {
 	lc := NewConfigLifecycle(nil, hub)
 
 	lc.Register("first", &mockLifecycleReloader{
-		fn: func(_ context.Context, old, new *Config) error {
+		fn: func(_ context.Context, old, next *Config) error {
 			applying := old == nil || old.Agent.Name == ""
-			if applying || (old.Agent.Name == "second" && new.Agent.Name == "first") {
+			if applying || (old.Agent.Name == "second" && next.Agent.Name == "first") {
 				firstRollback.Add(1)
 				return nil
 			}
@@ -156,7 +156,7 @@ func TestLifecycle_ApplyParsed_RollbackOnFailure(t *testing.T) {
 	})
 
 	lc.Register("second", &mockLifecycleReloader{
-		fn: func(_ context.Context, old, new *Config) error {
+		fn: func(_ context.Context, old, next *Config) error {
 			if old != nil && old.Agent.Name == "first" {
 				secondApply.Add(1)
 				return fmt.Errorf("second reloader rejects change")
@@ -193,7 +193,7 @@ func TestLifecycle_ChangeStoreIntegration(t *testing.T) {
 	lc.SetChangeStore(store)
 
 	lc.Register("mock", &mockLifecycleReloader{
-		fn:   func(_ context.Context, old, new *Config) error { return nil },
+		fn:   func(_ context.Context, old, next *Config) error { return nil },
 		owns: []string{"agent.log_level"},
 	})
 
@@ -229,7 +229,7 @@ func TestLifecycle_ChangeStoreIntegration_Failure(t *testing.T) {
 	lc.SetChangeStore(store)
 
 	lc.Register("rejector", &mockLifecycleReloader{
-		fn: func(_ context.Context, old, new *Config) error {
+		fn: func(_ context.Context, old, next *Config) error {
 			return fmt.Errorf("always rejects")
 		},
 		owns: []string{"agent.log_level"},
@@ -277,9 +277,9 @@ type mockLifecycleReloader struct {
 	owns []string
 }
 
-func (m *mockLifecycleReloader) ApplyConfig(ctx context.Context, old, new *Config) error {
+func (m *mockLifecycleReloader) ApplyConfig(ctx context.Context, old, next *Config) error {
 	if m.fn != nil {
-		return m.fn(ctx, old, new)
+		return m.fn(ctx, old, next)
 	}
 	return nil
 }

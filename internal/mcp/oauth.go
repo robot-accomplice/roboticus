@@ -229,11 +229,11 @@ func getJSON(ctx context.Context, u string, out any) error {
 }
 
 // snippet returns a bounded, single-line view of a response body for error messages.
-func snippet(b []byte, max int) string {
+func snippet(b []byte, maxLen int) string {
 	s := strings.TrimSpace(string(b))
 	s = strings.ReplaceAll(s, "\n", " ")
-	if len(s) > max {
-		return textutil.TruncateBytes(s, max) + "…"
+	if len(s) > maxLen {
+		return textutil.TruncateBytes(s, maxLen) + "…"
 	}
 	return s
 }

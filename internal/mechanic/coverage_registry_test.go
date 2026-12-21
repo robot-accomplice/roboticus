@@ -73,13 +73,13 @@ func TestMechanicCoverage_EverySubsystemIsClassified(t *testing.T) {
 // apparent coverage and, worse, can hide a gap: a package renamed rather than removed shows up as
 // unclassified above while its old entry still claims to cover something.
 func TestMechanicCoverage_NoStaleEntries(t *testing.T) {
-	real := make(map[string]bool)
+	resolved := make(map[string]bool)
 	for _, pkg := range internalPackages(t) {
-		real[pkg] = true
+		resolved[pkg] = true
 	}
 	var stale []string
 	for name := range subsystemCoverage {
-		if !real[name] {
+		if !resolved[name] {
 			stale = append(stale, name)
 		}
 	}
@@ -137,11 +137,11 @@ func TestMechanicCoverage_EveryGapNamesWhatCanDrift(t *testing.T) {
 // A covered entry must name its domain, and that domain must actually exist. A classification
 // pointing at a domain nobody wrote is worse than an honest gap: it reads as coverage.
 func TestMechanicCoverage_ClaimedDomainsAreReal(t *testing.T) {
-	real := map[string]bool{}
+	resolved := map[string]bool{}
 	for _, d := range ReportableDomains() {
-		real[d] = true
+		resolved[d] = true
 	}
-	real[DomainDatabase] = true // auto-apply, excluded from ReportableDomains by design
+	resolved[DomainDatabase] = true // auto-apply, excluded from ReportableDomains by design
 	for name, e := range subsystemCoverage {
 		if e.class != coverageDomain {
 			continue
@@ -150,7 +150,7 @@ func TestMechanicCoverage_ClaimedDomainsAreReal(t *testing.T) {
 			t.Errorf("%q claims domain coverage but names no domain", name)
 			continue
 		}
-		if !real[e.domain] {
+		if !resolved[e.domain] {
 			t.Errorf("%q claims coverage by domain %q, which does not exist", name, e.domain)
 		}
 	}

@@ -344,13 +344,13 @@ func isStale(mtime time.Time) bool {
 }
 
 // readHead returns up to max bytes from the head of a file; "" on any error.
-func readHead(path string, max int) string {
+func readHead(path string, maxLen int) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
 	defer func() { _ = f.Close() }()
-	buf := make([]byte, max)
+	buf := make([]byte, maxLen)
 	n, _ := f.Read(buf)
 	if n <= 0 {
 		return ""
@@ -359,9 +359,9 @@ func readHead(path string, max int) string {
 }
 
 // clip truncates s to at most max bytes.
-func clip(s string, max int) string {
-	if len(s) <= max {
+func clip(s string, maxLen int) string {
+	if len(s) <= maxLen {
 		return s
 	}
-	return textutil.TruncateBytes(s, max)
+	return textutil.TruncateBytes(s, maxLen)
 }

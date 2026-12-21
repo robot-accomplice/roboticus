@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func evidencePreviews(items []string, max int) []string {
+func evidencePreviews(items []string, maxLen int) []string {
 	if len(items) == 0 {
 		return nil
 	}
@@ -23,7 +23,7 @@ func evidencePreviews(items []string, max int) []string {
 			trimmed = safeUTF8Truncate(trimmed, 120) + "…"
 		}
 		out = append(out, trimmed)
-		if len(out) >= max {
+		if len(out) >= maxLen {
 			break
 		}
 	}
@@ -47,10 +47,10 @@ func dedupeStrings(items []string) []string {
 	return out
 }
 
-func dedupeAndTrim(items []string, max, maxChars int) []string {
+func dedupeAndTrim(items []string, maxLen, maxChars int) []string {
 	trimmed := dedupeStrings(items)
-	if max > 0 && len(trimmed) > max {
-		trimmed = trimmed[:max]
+	if maxLen > 0 && len(trimmed) > maxLen {
+		trimmed = trimmed[:maxLen]
 	}
 	for i, item := range trimmed {
 		if maxChars > 0 && len(item) > maxChars {

@@ -68,15 +68,15 @@ func bridgeConfigEvent(eventBus *api.EventBus, e events.Event) {
 // arguments, restoring the previous level.
 type logLevelReloader struct{}
 
-func (logLevelReloader) ApplyConfig(_ context.Context, old, new *core.Config) error {
-	if new == nil {
+func (logLevelReloader) ApplyConfig(_ context.Context, old, next *core.Config) error {
+	if next == nil {
 		return nil
 	}
-	if old != nil && old.Agent.LogLevel == new.Agent.LogLevel {
+	if old != nil && old.Agent.LogLevel == next.Agent.LogLevel {
 		return nil
 	}
-	core.SetLogLevel(new.Agent.LogLevel)
-	log.Info().Str("log_level", new.Agent.LogLevel).Msg("log level applied from config reload")
+	core.SetLogLevel(next.Agent.LogLevel)
+	log.Info().Str("log_level", next.Agent.LogLevel).Msg("log level applied from config reload")
 	return nil
 }
 

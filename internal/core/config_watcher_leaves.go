@@ -19,11 +19,11 @@ import (
 //
 // Paths use the toml tag (the name the operator actually types in kopos.toml), so a
 // restart-required path can be pasted straight back into the config file.
-func changedLeafPaths(old, new *Config) []string {
-	if old == nil || new == nil {
+func changedLeafPaths(old, next *Config) []string {
+	if old == nil || next == nil {
 		return nil
 	}
-	return diffStructLeaves(reflect.ValueOf(*old), reflect.ValueOf(*new), "")
+	return diffStructLeaves(reflect.ValueOf(*old), reflect.ValueOf(*next), "")
 }
 
 // leafKinds are values compared whole rather than descended into: a map, slice, or

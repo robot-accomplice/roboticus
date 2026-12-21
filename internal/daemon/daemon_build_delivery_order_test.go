@@ -30,10 +30,10 @@ func TestPhaseChannels_ConstructsTheQueueBeforeRecoveringStrandedRows(t *testing
 
 	const (
 		construct = "channel.NewDeliveryQueue(b.store)"
-		recover   = "b.recoverStrandedDeliveries()"
+		rec       = "b.recoverStrandedDeliveries()"
 	)
 	ci := strings.Index(body, construct)
-	ri := strings.Index(body, recover)
+	ri := strings.Index(body, rec)
 	if ci < 0 || ri < 0 {
 		t.Fatalf("phaseChannels no longer contains the two statements this test pins "+
 			"(construct found=%v, recover found=%v); if the delivery queue moved, move this "+

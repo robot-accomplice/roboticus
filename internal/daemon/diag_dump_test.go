@@ -81,9 +81,9 @@ func TestWriteGoroutineLeakDump(t *testing.T) {
 // truncateForTest bounds a failure message so a multi-megabyte stack dump cannot bury
 // the assertion that produced it.
 func truncateForTest(s string) string {
-	const max = 400
-	if len(s) <= max {
+	const maxLen = 400
+	if len(s) <= maxLen {
 		return s
 	}
-	return s[:max] + "\n...[truncated]"
+	return s[:maxLen] + "\n...[truncated]"
 }

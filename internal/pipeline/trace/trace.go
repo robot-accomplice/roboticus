@@ -276,14 +276,14 @@ func sha1Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func previewForTrace(s string, max int) string {
+func previewForTrace(s string, maxLen int) string {
 	if s == "" {
 		return ""
 	}
-	if len(s) <= max {
+	if len(s) <= maxLen {
 		return s
 	}
-	return textutil.TruncateBytes(s, max) + "…"
+	return textutil.TruncateBytes(s, maxLen) + "…"
 }
 
 // AnnotatePerceptionTrace writes the unified perception artifact onto the
