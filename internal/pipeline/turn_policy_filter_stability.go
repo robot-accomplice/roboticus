@@ -13,15 +13,16 @@ import (
 // prior order when they remain allowed under the current policy, appending only newly required
 // pins/floor tools (and, while under maxTools, newly ranked tools) at the tail.
 //
-// Fresh sessions (len(prev) == 0), read-only confined surfaces, and focused-web-read turns
-// bypass stabilization so their stricter narrowing semantics apply verbatim.
+// Fresh sessions (len(prev) == 0), read-only confined surfaces, focused-web-read turns, and
+// explicitly widened retry surfaces (p.WidenedSurface) bypass stabilization so their stricter
+// narrowing or recovery widening semantics apply verbatim.
 func stabilizeSessionToolDefs(
 	prev, ranked []llm.ToolDef,
 	p turnpolicy.TurnEnvelopePolicy,
 	pinSet map[string]struct{},
 	readOnly bool,
 ) []llm.ToolDef {
-	if len(prev) == 0 || readOnly || p.ToolProfile == turnpolicy.ToolProfileFocusedWebRead {
+	if len(prev) == 0 || readOnly || p.ToolProfile == turnpolicy.ToolProfileFocusedWebRead || p.WidenedSurface {
 		return ranked
 	}
 	kept, _ := filterToolDefsForPolicy(prev, p, pinSet)
