@@ -128,7 +128,7 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 	requiresInspection := sig.requiresInspection
 
 	switch {
-	case synthesis.Complexity == "complex" || synthesis.Intent == "code":
+	case synthesis.Complexity == "complex":
 		return TurnEnvelopePolicy{
 			Weight:        TurnWeightHeavy,
 			ContextBudget: s.Heavy.ContextBudget, MaxTools: s.Heavy.MaxTools,
