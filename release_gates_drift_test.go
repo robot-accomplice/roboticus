@@ -45,14 +45,22 @@ func runGates(t *testing.T, args ...string) (string, error) {
 	return string(out), err
 }
 
-// TestReleaseGatesMatchCI fails when a CI-mirrored gate's command no longer appears in ci.yml.
-// String equality is deliberate: the failure mode is a command that drifted by a flag, and that
-// is exactly what string equality catches. A semantic comparison would need a YAML and shell
-// model, and would not have caught the -race omission any better.
+// TestReleaseGatesMatchCI fails when a CI-mirrored gate's command no longer appears in ci.yml
+// or scripts/local-ci.sh. String equality is deliberate: the failure mode is a command that
+// drifted by a flag, and that is exactly what string equality catches.
 func TestReleaseGatesMatchCI(t *testing.T) {
 	out, err := runGates(t, "--parity")
 	if err != nil {
-		t.Fatalf("a release gate has drifted from ci.yml:\n%s", out)
+		t.Fatalf("a release gate has drifted from ci.yml or scripts/local-ci.sh:\n%s", out)
+	}
+}
+
+// TestReleaseGatesMatchLocalCI fails when a CI-mirrored gate is missing or commented out in
+// scripts/local-ci.sh, which is the gate that runs locally when GitHub Actions is unavailable (KOP-448).
+func TestReleaseGatesMatchLocalCI(t *testing.T) {
+	out, err := runGates(t, "--parity-local")
+	if err != nil {
+		t.Fatalf("a release gate has drifted from scripts/local-ci.sh:\n%s", out)
 	}
 }
 
