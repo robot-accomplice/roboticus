@@ -13,7 +13,7 @@ import (
 // synthesize_task_state output. Used by the pipeline to make routing and
 // delegation decisions.
 type TaskSynthesis struct {
-	Intent                    string   // Classified intent (e.g., "question", "task", "creative", "code")
+	Intent                    string   // Classified intent ("question", "task", "conversational")
 	Complexity                string   // "simple", "moderate", "complex", "specialist"
 	PlannedAction             string   // "execute_directly", "delegate_to_specialist", "compose_subagent"
 	Confidence                float64  // Planner confidence 0–1
@@ -137,7 +137,7 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		return true, "question_default", proceduralUncertainty
 	}
 
-	if intent == "task" || intent == "code" {
+	if intent == "task" {
 		if schedulingAliasNeedsContinuity(lower, sessionTurns, cl.LeansScheduling()) {
 			return true, "scheduling_alias_continuity", false
 		}
@@ -172,7 +172,7 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 }
 
 func appliedLearningHelpful(intent, content, lower string, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, leansScheduling bool) bool {
-	if intent != "task" && intent != "code" {
+	if intent != "task" {
 		return false
 	}
 	if leansScheduling {

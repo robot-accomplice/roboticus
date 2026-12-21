@@ -77,9 +77,9 @@ func DecideRetrievalStrategy(synthesis TaskSynthesis, sessionTurns int, b Retrie
 		return RetrievalStrategy{Strategy: "semantic", Budget: budget, Reason: "question intent benefits from semantic search"}
 	}
 
-	// Code and task intents need hybrid retrieval (recent context + semantic).
-	if synthesis.Intent == "code" || synthesis.Intent == "task" {
-		return RetrievalStrategy{Strategy: "hybrid", Budget: defaultBudget, Reason: "task/code intent needs recent + semantic context"}
+	// Task intents need hybrid retrieval (recent context + semantic).
+	if synthesis.Intent == "task" {
+		return RetrievalStrategy{Strategy: "hybrid", Budget: defaultBudget, Reason: "task intent needs recent + semantic context"}
 	}
 
 	// Long conversations need recency retrieval to maintain coherence.

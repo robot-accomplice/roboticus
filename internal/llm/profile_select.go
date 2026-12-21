@@ -150,16 +150,6 @@ func routingWeightsForRequest(base RoutingWeights, turnWeight, taskIntent, taskC
 		weights.Locality += 0.03
 		weights.Cost -= 0.03
 		weights.Speed -= 0.02
-	case "code":
-		weights.Efficacy += 0.08
-		weights.Confidence += 0.06
-		weights.Locality += 0.03
-		weights.Speed -= 0.06
-		weights.Cost -= 0.03
-	case "creative":
-		weights.Efficacy += 0.03
-		weights.Speed += 0.02
-		weights.Availability -= 0.02
 	}
 
 	return normalizeRoutingWeights(weights)
@@ -270,13 +260,6 @@ func routingFitnessModifier(profile ModelProfile, req *Request, complexity float
 		}
 		if profile.Tier > TierMedium {
 			modifier *= 0.90
-		}
-	case "code":
-		if complexity >= 0.45 && profile.Tier <= TierSmall {
-			modifier *= 0.70
-		}
-		if profile.Quality < 0.60 {
-			modifier *= 0.80
 		}
 	case "task":
 		if profile.Availability < 0.75 {

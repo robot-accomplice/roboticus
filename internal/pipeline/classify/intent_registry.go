@@ -6,7 +6,6 @@ type Intent string
 const (
 	IntentQuestion Intent = "question"
 	IntentCommand  Intent = "command"
-	IntentCreative Intent = "creative"
 	IntentAnalysis Intent = "analysis"
 	IntentChat     Intent = "chat"
 
