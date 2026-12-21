@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/proc"
+	"kopos/internal/proc/procinspect"
 )
 
 // Holding our port does not make a process ours.
@@ -59,7 +59,7 @@ func TestPortConflictIdentity_OnlyOurOwnProcessQualifies(t *testing.T) {
 func TestPortConflictIdentity_UnreadableCommandLineIsNotAKill(t *testing.T) {
 	// PID 1 is init/launchd: live, never ours, and typically unreadable to a non-root user. Either
 	// outcome must fail the qualification test.
-	cmdline, readable := proc.CommandLine(1)
+	cmdline, readable := procinspect.CommandLine(1)
 	qualifies := readable && strings.Contains(cmdline, koposProcessMarker)
 	if qualifies {
 		t.Errorf("pid 1 (%q) qualified as a kopos process to terminate", cmdline)

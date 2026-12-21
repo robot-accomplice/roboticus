@@ -9,7 +9,7 @@
 // acts destructively on the answer — terminating a process, deleting a profile directory. A scan
 // that silently reports absence when it simply could not see is the shape that makes those actions
 // unsafe, so the incompleteness is returned rather than folded into the result.
-package proc
+package procinspect
 
 import (
 	"fmt"
@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"github.com/shirou/gopsutil/v4/process"
+
+	"kopos/internal/proc"
 )
 
 // CommandLine returns the full command line of a live process. ok=false means the command line
@@ -159,7 +161,7 @@ func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdl
 // mechanic's orphan reclaim silently never ran. Zombies are routine wherever a process spawns
 // helpers, which is to say everywhere the daemon runs.
 func holdsNothing(p *process.Process) bool {
-	if !IsAlive(int(p.Pid)) {
+	if !proc.IsAlive(int(p.Pid)) {
 		return true
 	}
 	// An unreadable status is not evidence of anything, so it stays a possible holder.

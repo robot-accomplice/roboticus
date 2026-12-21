@@ -21,6 +21,7 @@ import (
 
 	"kopos/internal/osutil"
 	"kopos/internal/proc"
+	"kopos/internal/proc/procinspect"
 )
 
 // OwnerLiveness is the answer to "does a live Chrome hold this profile directory?".
@@ -115,7 +116,7 @@ func ProfileOwnerLiveness(profileDir string) (OwnerLiveness, string) {
 	// The recorded PID first, when there is one: checking a single named process is cheaper than
 	// scanning the host, and a positive answer here needs no scan at all.
 	if rec, ok := ReadOwnerRecord(profileDir); ok && rec.PID > 0 && proc.IsAlive(rec.PID) {
-		switch cmd, readable := proc.CommandLine(rec.PID); {
+		switch cmd, readable := procinspect.CommandLine(rec.PID); {
 		case !readable:
 			// The PID is alive but we cannot see what it is. That is precisely the case where
 			// guessing is unsafe.
@@ -131,7 +132,7 @@ func ProfileOwnerLiveness(profileDir string) (OwnerLiveness, string) {
 	// No usable record, or a reused PID. Ask the host directly. This is what lets a legacy
 	// bare-port marker still produce a real answer instead of a permanent unknown, which would
 	// silently retire the reclaim path rather than fix it.
-	scan := proc.AnyCommandLineMatches(couldHoldAProfile, func(cmd string) bool {
+	scan := procinspect.AnyCommandLineMatches(couldHoldAProfile, func(cmd string) bool {
 		return CommandLineNamesProfile(cmd, profileDir)
 	})
 	switch {

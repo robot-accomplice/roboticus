@@ -12,7 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/proc"
+	"kopos/internal/proc/procinspect"
 )
 
 // koposProcessMarker identifies one of our own processes in a command line, so the port-conflict
@@ -71,7 +71,7 @@ func resolvePortConflict(port int) {
 	// and per that helper's contract it is never to be read as "not ours". Both unknown and
 	// not-ours REFUSE, because killing a process we cannot identify is worse than failing to bind:
 	// the operator gets a clear message and their process keeps running.
-	cmdline, readable := proc.CommandLine(pid)
+	cmdline, readable := procinspect.CommandLine(pid)
 	if !readable || !strings.Contains(cmdline, koposProcessMarker) {
 		detail := "its command line could not be read"
 		if readable {

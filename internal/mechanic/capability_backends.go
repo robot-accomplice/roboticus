@@ -32,6 +32,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/mailruntime"
 	"kopos/internal/proc"
+	"kopos/internal/proc/procinspect"
 	"kopos/internal/voice"
 )
 
@@ -190,7 +191,7 @@ func (d capabilityDomain) checkStrandedBrowsers(report *DomainReport, a *Capabil
 		// is a stranger wearing a recycled number, and proposing its termination would be the
 		// blind-kill this codebase refuses with one extra step in front of it. ExecPath and
 		// ProfileDir were recorded at spawn for this check and nothing had ever read them.
-		if cmd, readable := proc.CommandLine(rec.PID); !readable || !browser.CommandLineNamesProfile(cmd, dir) {
+		if cmd, readable := procinspect.CommandLine(rec.PID); !readable || !browser.CommandLineNamesProfile(cmd, dir) {
 			continue
 		}
 		adoptable := d.cfg.Browser.Enabled && cleanAbs(dir) == cleanAbs(liveProfile)
