@@ -13,39 +13,62 @@ merged and verified.
 ## Preconditions
 
 Before the ceremony starts, all of the following must already be true on the
-release branch:
+release branch. Every precondition carries an explicit enforcement tag so prose
+never masquerades as a mechanical gate (KOP-21):
 
-1. architecture changes are complete
-2. documentation changes are complete
-3. code changes are complete
-4. the release-required soak-suite audit exists, is current, and includes a
-   decision-complete closure plan for every release-gate blind spot
-5. connector business-logic audit exists for any connector touched by the
-   release, and any newly introduced connector-level business logic is removed
-6. unit, integration, e2e, smoke, soak, and behavioral soak gates are green
-7. code audit is complete
-8. deployment / upgrade audit is complete
-9. release notes, architecture docs, regression matrix, site changelog, and the
-   product-knowledge pack (`docs/product-knowledge/manifest.json` + its
-   source-backed wiki/docs) are updated — the pack's `release` marker and any new
-   user-facing capability/behavior must reflect this release. This is enforced,
-   not just documented: the release workflow preflight fails the release if the
-   pack's `release` marker does not match the tag, so a stale pack cannot ship.
-   Per the `self-knowledge-pack-current-and-complete` rule, the self-knowledge
-   substrate is kept current+complete on every change and is code-enforced: the
-   embedded offline mirror is drift-gated (`just gen-embedded-pack` /
-   `TestEmbeddedPackMatchesManifest`), release-pinned pack sources must reference
-   the current release (`TestPack_ReleasePinnedSourcesAreCurrent`), and `docs/CONFIG.md`
-   is regenerated from the `core.Config` doc-comments (`just gen-config-doc`) so a
-   config change without regeneration fails the build
-10. the release notes include the final successful full behavioral-soak
-   scorecard, copied from the authoritative soak report rather than summarized
-   from memory
-11. an ABORT premortem review (the `abort` skill) has been run on the ship decision
-   on the frozen release HEAD, with independent adversary subagents, and returned GO
-   — or GO-WITH-CONDITIONS with every condition met and re-verified. A NO-GO (any
-   unmitigated dealbreaker) blocks the release. Save the report as
-   `docs/releases/v{X.Y.Z}-abort.md`. See "ABORT premortem gate" below.
+- `[CI-enforced]` — enforced mechanically in `release.yml` or `scripts/local-ci.sh`.
+- `[CI-enforced (artifact) + Human judgment]` — artifact presence/currency is enforced
+  mechanically at tag time; verdict or closure quality is human judgment.
+- `[Human judgment]` — explicitly a human judgment gate, not a CI check.
+
+1. `[Human judgment]` **Architecture changes are complete.** Scope completeness is
+   human judgment; supported by `architext validate .` (`scripts/release_gates.py`
+   `architext` gate) and `release.yml` refusing open Release Truth blockers.
+2. `[CI-enforced (artifact) + Human judgment]` **Documentation changes are complete.**
+   Prose completeness is human judgment; config reference (`TestConfigDocIsNotStale`),
+   embedded product-knowledge pack (`TestEmbeddedPackMatchesManifest`), release-pinned
+   sources (`TestPack_ReleasePinnedSourcesAreCurrent`), and release-notes anchor
+   (`--check-release-notes-anchor` in `release.yml`) are CI-enforced.
+3. `[Human judgment]` **Code changes are complete.** Scope completeness is human
+   judgment; backed by `release.yml` refusing open Release Truth blockers.
+4. `[CI-enforced (artifact) + Human judgment]` **The release-required soak-suite audit
+   exists, is current, and includes a decision-complete closure plan for every
+   release-gate blind spot.** `release.yml` (`Validate release soak and premortem
+   evidence`) enforces that `docs/testing/soak-suite-audit.md` carries a `## v{X.Y.Z}`
+   heading for this release; closure-plan quality is human judgment.
+5. `[Human judgment]` **Connector business-logic audit exists for any connector touched
+   by the release, and any newly introduced connector-level business logic is removed.**
+   Supported by `TestArchitecture` in `internal/api/`; connector domain-logic review is
+   human judgment.
+6. `[CI-enforced]` **Unit, integration, e2e, smoke, soak, and behavioral soak gates are
+   green.** Unit (`-race`), smoke, architecture, lint, security, and fuzz gates are
+   enforced by `scripts/local-ci.sh` and `release.yml` (`test` job); behavioral soak
+   evidence is enforced at tag time via precondition 10 (`=== Release soak suite
+   scorecard ===` and `--check-release-notes-anchor`).
+7. `[Human judgment]` **Code audit is complete.** Supported mechanically by
+   `TestSlopAudit`, `golangci-lint`, and `scripts/check-dead-code.sh`; final audit
+   sign-off is human judgment.
+8. `[Human judgment]` **Deployment / upgrade audit is complete.** Verified by the
+   operator on a real install; no CI host exists for live upgrade verification.
+9. `[CI-enforced]` **Release notes, architecture docs, regression matrix, site
+   changelog, and the product-knowledge pack (`docs/product-knowledge/manifest.json` +
+   its source-backed wiki/docs) are updated** — the pack's `release` marker and any new
+   user-facing capability/behavior must reflect this release. Enforced by `release.yml`
+   (`Validate product-knowledge pack release marker`, `CHANGELOG.md` `## [VERSION]`,
+   and `--check-release-notes-anchor`) plus `TestEmbeddedPackMatchesManifest`,
+   `TestPack_ReleasePinnedSourcesAreCurrent`, and `TestConfigDocIsNotStale`.
+10. `[CI-enforced]` **The release notes include the final successful full
+    behavioral-soak scorecard**, copied from the authoritative soak report rather than
+    summarized from memory. Enforced by `release.yml` (`Validate release soak and
+    premortem evidence` checking `=== Release soak suite scorecard ===` and
+    `--check-release-notes-anchor`).
+11. `[CI-enforced (artifact) + Human judgment]` **An ABORT premortem review (the
+    `abort` skill) has been run on the ship decision on the frozen release HEAD, with
+    independent adversary subagents, and returned GO** — or GO-WITH-CONDITIONS with
+    every condition met and re-verified. A NO-GO (any unmitigated dealbreaker) blocks
+    the release. Save the report as `docs/releases/v{X.Y.Z}-abort.md`. `release.yml`
+    enforces that `docs/releases/v{X.Y.Z}-abort.md` exists; the GO verdict itself is
+    explicitly a human judgment gate. See "ABORT premortem gate" below.
 
 If any of those are still open, stop. The ceremony has not started yet.
 

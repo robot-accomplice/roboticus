@@ -350,3 +350,47 @@ func TestAnchorGateTreatsChangelogAsDocumentation(t *testing.T) {
 		t.Fatalf("a code change after the anchor must fail the gate and name the file, got err=%v:\n%s", err, out)
 	}
 }
+
+// TestReleaseProcedurePreconditionsAreClassified ensures every numbered precondition in
+// docs/testing/release-procedure.md explicitly declares whether it is CI-enforced or a human
+// judgment gate, so prose cannot silently masquerade as a mechanical gate (KOP-21).
+func TestReleaseProcedurePreconditionsAreClassified(t *testing.T) {
+	raw, err := os.ReadFile("docs/testing/release-procedure.md")
+	if err != nil {
+		t.Fatalf("read release-procedure.md: %v", err)
+	}
+	text := string(raw)
+	start := strings.Index(text, "## Preconditions")
+	if start < 0 {
+		t.Fatal("missing '## Preconditions' heading in docs/testing/release-procedure.md")
+	}
+	section := text[start+len("## Preconditions"):]
+	if end := strings.Index(section, "\n## "); end >= 0 {
+		section = section[:end]
+	}
+
+	itemRe := regexp.MustCompile(`(?m)^(\d+)\.\s+(.*)$`)
+	matches := itemRe.FindAllStringSubmatch(section, -1)
+	if len(matches) < 11 {
+		t.Fatalf("expected at least 11 numbered preconditions, found %d", len(matches))
+	}
+	allowed := []string{
+		"`[CI-enforced]`",
+		"`[CI-enforced (artifact) + Human judgment]`",
+		"`[Human judgment]`",
+	}
+	for _, m := range matches {
+		num, rest := m[1], strings.TrimSpace(m[2])
+		ok := false
+		for _, tag := range allowed {
+			if strings.HasPrefix(rest, tag) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			t.Errorf("precondition %s lacks an explicit enforcement classification tag (%s): %q",
+				num, strings.Join(allowed, " | "), rest)
+		}
+	}
+}
