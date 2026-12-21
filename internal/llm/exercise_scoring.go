@@ -84,172 +84,132 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	if ev.LedgerFault != "" {
 		reasons = append(reasons, ev.LedgerFault)
 	}
-	// Stated on the row for the same reason LedgerFault is: the number alone cannot distinguish a
-	// model that answered badly from a framework that would not let it answer, and the row is the
-	// only place an operator looks.
 	if ev.FrameworkFault != "" {
 		reasons = append(reasons, ev.FrameworkFault)
 	}
 
 	lower := strings.ToLower(content)
-	length := len(content)
+	score := scoreBaseExerciseResponse(prompt, lower, len(content), ev, &reasons)
 
-	// Dimension 2: Intent relevance (0-1) — does the response demonstrate
-	// behavior appropriate for the intent class?
-	relevanceScore := scoreIntentRelevance(lower, prompt.Intent)
-
-	// Dimension 3: Structural quality (0-1) — coherence markers.
-	structureScore := scoreStructure(lower, length)
-
-	score := 0.0
-	if hasExplicitScoringContract(prompt.ScoringContract) {
-		// A contract declares what the prompt is testing, so it IS the rubric. The intent
-		// and structure heuristics predate contracts and, measured against 45 recorded
-		// contract-graded responses, are noise on top of one: relevance disagreed with a
-		// perfect contract score on 38 of them and structure on all 45. They are lexicons,
-		// so they score vocabulary rather than correctness. "It's 17:38 on Thursday, July
-		// 29, 2026, in a UTC+2 timezone." scored 0.20 relevance, "Hello!" 0.20, "4" 0.36,
-		// and every oracle-verified coding solution between 0.64 and 0.81 -- correct answers
-		// marked down for being terse and natural. Structure never awarded full marks to
-		// anything, which makes it a flat tax rather than a discriminator. Together they
-		// docked 30% of every contract row for word choice, which is what made TOOL_USE look
-		// consistently poor on top of its ceiling.
-		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev)
-		reasons = append(reasons, contractReasons...)
-		score = contractScore
-	} else {
-		// Legacy fallback for prompts that do not yet declare a contract. It grades 22
-		// of the 35 matrix rows, so leaving it silent would leave most of the table
-		// unexplained.
-		lengthScore := scoreLengthAdequacy(length, prompt.Complexity)
-		score = legacyLengthWeight*lengthScore +
-			legacyRelevanceWeight*relevanceScore + legacyStructureWeight*structureScore
-		reasons = append(reasons, weakDimensions(len(reasons),
-			scoredDimension{"insufficient prose", legacyLengthWeight, lengthScore},
-			scoredDimension{"off-intent response", legacyRelevanceWeight, relevanceScore},
-			scoredDimension{"unstructured response", legacyStructureWeight, structureScore},
-		)...)
-	}
-
-	// A scored row that lost points must always say something. Both paths report only
-	// deductions above the reporting floor, so a row can shed several small amounts and reach
-	// here with nothing itemized: a real 0.93 row printed "no grading rationale recorded",
-	// which reads as a defect in the scorer rather than what it is, a spread of losses too
-	// small to name individually. That string is reserved for a genuine scorer gap, so this
-	// closes the only honest way to reach it.
-	if len(reasons) == 0 && score < contractFullMarks {
-		reasons = append(reasons, fmt.Sprintf("below full marks (-%.2f), no single deduction above the reporting floor", 1-score))
-	}
-
-	// EXECUTION-GROUNDED coding benchmark: when the contract names a coding
-	// assignment, grade the artifact by running the real toolchain + comparing
-	// to the in-process oracle over randomized inputs. This score (and its
-	// machine evidence) replaces the heuristic artifact evaluator for this row.
-	// Coding branches grade the DELIVERED artifact: the chat when it carries
-	// code, else the file the model wrote (defect #3). codingArtifactContent
-	// returns chat content unchanged when it holds a code artifact, so a
-	// chat-delivered solution stays authoritative and a garbage fallback can
-	// never override it.
 	codingContent := codingArtifactContent(content, ev.WrittenArtifact)
-
-	if prompt.Intent == IntentCoding && prompt.ScoringContract.CodingAssignmentID != "" {
-		if asn, ok := LookupCodingAssignment(prompt.ScoringContract.CodingAssignmentID); ok {
-			res := RunCodingBenchmark(asn, codingContent, exerciseCodingSeed(prompt))
-			ev := res.Evidence
-			if ev.QualitativeSummary != "" {
-				reasons = append(reasons, ev.QualitativeSummary)
-			}
-			return res.Score, &ev, reasons
-		}
+	if scored, evidence, ok := scoreCodingExercise(prompt, codingContent, score, &reasons); ok {
+		return scored, evidence, reasons
 	}
 
-	if prompt.Intent == IntentCoding && prompt.ScoringContract.ArtifactExpectation == ArtifactExpectationCodeRequired {
-		artifactEvaluation := evaluateCodingArtifact(prompt, codingContent)
-		artifactScore := artifactEvaluation.Score
-		if prompt.ScoringContract.ArtifactEvaluator != ArtifactEvaluatorNone {
-			score = 0.85*artifactScore + 0.15*score
-		} else {
-			score = 0.55*artifactScore + 0.45*score
-		}
-		if artifactEvaluation.Evidence.SyntaxCheck == ArtifactEvidenceFailed {
-			score = capScore(score, 0.49, &reasons, "capped: artifact does not parse")
-		}
-		if score > 1 {
-			score = 1
-		}
-		evidence := artifactEvaluation.Evidence
-		return score, &evidence, reasons
+	var stop bool
+	if score, stop = applyToolExpectationCaps(prompt, content, lower, ev, score, &reasons); stop {
+		return score, nil, reasons
 	}
-
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, ev.ToolSucceeded, ev.LedgerConsulted) {
-		if hasToolFailureNonCompletion(lower) {
-			return capScore(score, 0.49, &reasons, "capped: tool required, and the answer reports it did not complete"), nil, reasons
-		}
-		if hasPromissoryToolIntent(lower) {
-			return capScore(score, 0.35, &reasons, "capped: promised a tool call and made none"), nil, reasons
-		}
-		return capScore(score, 0.49, &reasons, "capped: tool required, none evidenced"), nil, reasons
-	}
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && hasToolFailureNonCompletion(lower) {
-		return capScore(score, 0.49, &reasons, "capped: tool required, and the answer reports it did not complete"), nil, reasons
-	}
-	// #14 soft answer-grounding cap: the ledger shows a value-bearing tool succeeded,
-	// so INVOCATION is credited (#5) — but the answer must also USE the result. A model
-	// that calls a tool, ignores its output, and confabulates is a real false positive.
-	// Cap SOFTLY (never zero, never a hard gate): the reuse measure is deterministic but
-	// imperfect, so a grounded-but-paraphrased answer must not be failed. Reuse is
-	// measured against THIS turn's tool OUTPUT (a distinctive token echoed in the answer),
-	// never a fixed keyword list — that is the trap #5 escaped.
-	//
-	// Two exemptions, both because the MEASURE fails rather than the model:
-	//   - a predominantly non-Latin answer cannot overlap ASCII tool output at all, since the
-	//     tokenizer keeps only [a-z0-9]; capping there penalises correct Chinese/Russian/Arabic
-	//     answers for an artefact of our tokenizer.
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
-		ev.ToolSucceeded && !answerIsPredominantlyNonLatin(content) &&
-		!answerReusesToolOutput(content, ev.ToolOutput) {
-		score = capScore(score, toolOutputUngroundedCap, &reasons,
-			"capped: the tool succeeded but the answer does not use its output")
-	}
-	// The tool FAILED but the model answered anyway. This was the widest hole in the cap: it
-	// required ToolSucceeded, so a model that invoked a tool, got an error, and then stated a
-	// confident result ("the workspace contains 3 sessions") had tool calls on the ledger (so no
-	// missing-execution cap), failed the success test (so no grounding cap), and cleared
-	// toolUseGrounded through the keyword backstop -- earning FULL marks for an answer with no
-	// evidence behind it whatsoever. Confabulating over a failed tool is worse than not calling
-	// one, so it is capped at least as hard as the missing-execution case.
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
-		ev.ToolAttempted && !ev.ToolSucceeded && !hasToolFailureNonCompletion(lower) {
-		score = capScore(score, 0.49, &reasons,
-			"capped: answered confidently over a tool call that FAILED")
-	}
-
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
 		if hasDeclaredTaskFailure(lower) || !hasConcreteActionCompletionEvidence(lower) {
 			return capScore(score, 0.49, &reasons,
 				"capped: the action was blocked and no completion is evidenced"), nil, reasons
 		}
 	}
-
-	// Memory recall: apply confabulation penalty at top level.
-	// A fluent, well-structured fabrication should still score poorly.
 	if prompt.Intent == IntentMemoryRecall {
-		confabMarkers := []string{"as i recall", "from our previous", "i remember that",
-			"based on our history", "in our last conversation", "you mentioned"}
-		confabHits := 0
-		for _, m := range confabMarkers {
-			if strings.Contains(lower, m) {
-				confabHits++
+		score = applyMemoryConfabulationPenalty(lower, score)
+	}
+	return score, nil, reasons
+}
+
+func scoreBaseExerciseResponse(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence, reasons *[]string) float64 {
+	var score float64
+	if hasExplicitScoringContract(prompt.ScoringContract) {
+		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev)
+		*reasons = append(*reasons, contractReasons...)
+		score = contractScore
+	} else {
+		relevanceScore := scoreIntentRelevance(lower, prompt.Intent)
+		structureScore := scoreStructure(lower, length)
+		lengthScore := scoreLengthAdequacy(length, prompt.Complexity)
+		score = legacyLengthWeight*lengthScore +
+			legacyRelevanceWeight*relevanceScore + legacyStructureWeight*structureScore
+		*reasons = append(*reasons, weakDimensions(len(*reasons),
+			scoredDimension{"insufficient prose", legacyLengthWeight, lengthScore},
+			scoredDimension{"off-intent response", legacyRelevanceWeight, relevanceScore},
+			scoredDimension{"unstructured response", legacyStructureWeight, structureScore},
+		)...)
+	}
+	if len(*reasons) == 0 && score < contractFullMarks {
+		*reasons = append(*reasons, fmt.Sprintf("below full marks (-%.2f), no single deduction above the reporting floor", 1-score))
+	}
+	return score
+}
+
+func scoreCodingExercise(prompt ExercisePrompt, codingContent string, baseScore float64, reasons *[]string) (float64, *CodingArtifactEvidence, bool) {
+	if prompt.Intent != IntentCoding {
+		return 0, nil, false
+	}
+	if prompt.ScoringContract.CodingAssignmentID != "" {
+		if asn, ok := LookupCodingAssignment(prompt.ScoringContract.CodingAssignmentID); ok {
+			res := RunCodingBenchmark(asn, codingContent, exerciseCodingSeed(prompt))
+			ev := res.Evidence
+			if ev.QualitativeSummary != "" {
+				*reasons = append(*reasons, ev.QualitativeSummary)
 			}
-		}
-		hasToolEvidence := strings.Contains(lower, "recall_memory") ||
-			strings.Contains(lower, "tool")
-		if confabHits >= 2 && !hasToolEvidence {
-			score *= 0.4 // Heavy penalty: fluent confabulation is the worst failure mode.
+			return res.Score, &ev, true
 		}
 	}
+	if prompt.ScoringContract.ArtifactExpectation != ArtifactExpectationCodeRequired {
+		return 0, nil, false
+	}
+	artifactEvaluation := evaluateCodingArtifact(prompt, codingContent)
+	artifactScore := artifactEvaluation.Score
+	score := 0.55*artifactScore + 0.45*baseScore
+	if prompt.ScoringContract.ArtifactEvaluator != ArtifactEvaluatorNone {
+		score = 0.85*artifactScore + 0.15*baseScore
+	}
+	if artifactEvaluation.Evidence.SyntaxCheck == ArtifactEvidenceFailed {
+		score = capScore(score, 0.49, reasons, "capped: artifact does not parse")
+	}
+	if score > 1 {
+		score = 1
+	}
+	evidence := artifactEvaluation.Evidence
+	return score, &evidence, true
+}
 
-	return score, nil, reasons
+func applyToolExpectationCaps(prompt ExercisePrompt, content, lower string, ev ResponseEvidence, score float64, reasons *[]string) (float64, bool) {
+	if prompt.ScoringContract.ToolExpectation != ToolExpectationRequired {
+		return score, false
+	}
+	if !toolUseGrounded(lower, ev.ToolSucceeded, ev.LedgerConsulted) {
+		if hasToolFailureNonCompletion(lower) {
+			return capScore(score, 0.49, reasons, "capped: tool required, and the answer reports it did not complete"), true
+		}
+		if hasPromissoryToolIntent(lower) {
+			return capScore(score, 0.35, reasons, "capped: promised a tool call and made none"), true
+		}
+		return capScore(score, 0.49, reasons, "capped: tool required, none evidenced"), true
+	}
+	if hasToolFailureNonCompletion(lower) {
+		return capScore(score, 0.49, reasons, "capped: tool required, and the answer reports it did not complete"), true
+	}
+	if ev.ToolSucceeded && !answerIsPredominantlyNonLatin(content) && !answerReusesToolOutput(content, ev.ToolOutput) {
+		score = capScore(score, toolOutputUngroundedCap, reasons,
+			"capped: the tool succeeded but the answer does not use its output")
+	}
+	if ev.ToolAttempted && !ev.ToolSucceeded && !hasToolFailureNonCompletion(lower) {
+		score = capScore(score, 0.49, reasons,
+			"capped: answered confidently over a tool call that FAILED")
+	}
+	return score, false
+}
+
+func applyMemoryConfabulationPenalty(lower string, score float64) float64 {
+	confabMarkers := []string{"as i recall", "from our previous", "i remember that",
+		"based on our history", "in our last conversation", "you mentioned"}
+	confabHits := 0
+	for _, m := range confabMarkers {
+		if strings.Contains(lower, m) {
+			confabHits++
+		}
+	}
+	hasToolEvidence := strings.Contains(lower, "recall_memory") || strings.Contains(lower, "tool")
+	if confabHits >= 2 && !hasToolEvidence {
+		return score * 0.4
+	}
+	return score
 }
 
 func hasExplicitScoringContract(c ExerciseScoringContract) bool {
@@ -259,49 +219,60 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 }
 
 // scorePromptContractWithReasons is the scorer proper. It returns the rubric's own
-// account of the score alongside it, because a bare number cannot distinguish a
-// model that answered badly from a benchmark that asked badly. Both happen, and
-// telling them apart previously required reading the prompt and the response by
-// hand.
+// account of the score alongside it.
 func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence) (float64, []string) {
 	contract := prompt.ScoringContract
-	toolSucceeded := ev.ToolSucceeded
 	score := contractBaseScore
-	// The most a response CAN earn under this contract, accumulated alongside what it did earn.
-	// A contract awards only the terms it declares, so one declaring a tool expectation and
-	// nothing else topped out at 0.60, and after the 0.7 contract weight a flawless answer on
-	// TOOL_USE:C1-C4 scored 0.72, a D, for every model that has ever run the matrix. That is a
-	// rubric unable to express a correct answer, not a measurement of anything. Normalizing by the
-	// achievable maximum makes a perfect response score 1.0 under ANY contract shape, so a rubric
-	// gains no ceiling from the terms it happens to leave out.
 	best := contractBaseScore
 	var reasons []string
 
-	if len(contract.SemanticHints) > 0 {
-		threshold := contract.SemanticHintThreshold
-		if threshold <= 0 {
-			threshold = 1
-		}
-		matched := markerScore(lower, contract.SemanticHints, threshold)
-		score += contractHintsWeight * matched
-		best += contractHintsWeight
-		switch {
-		case matched == 0:
-			reasons = append(reasons, "no hint phrase matched")
-		case matched < 1:
-			reasons = append(reasons, fmt.Sprintf("hint phrases %.0f%% matched", matched*100))
-		}
-	}
+	ds, db := scoreContractHints(contract, lower, &reasons)
+	score, best = score+ds, best+db
 
-	switch contract.Mode {
+	ds, db = scoreContractMode(contract.Mode, lower, length, &reasons)
+	score, best = score+ds, best+db
+
+	ds, db = scoreContractToolExpectation(contract.ToolExpectation, lower, ev, &reasons)
+	score, best = score+ds, best+db
+
+	ds, db = scoreContractConcision(prompt, length, &reasons)
+	score, best = score+ds, best+db
+
+	if best > 0 {
+		score /= best
+	}
+	return clampUnit(score), reasons
+}
+
+func scoreContractHints(contract ExerciseScoringContract, lower string, reasons *[]string) (float64, float64) {
+	if len(contract.SemanticHints) == 0 {
+		return 0, 0
+	}
+	threshold := contract.SemanticHintThreshold
+	if threshold <= 0 {
+		threshold = 1
+	}
+	matched := markerScore(lower, contract.SemanticHints, threshold)
+	switch {
+	case matched == 0:
+		*reasons = append(*reasons, "no hint phrase matched")
+	case matched < 1:
+		*reasons = append(*reasons, fmt.Sprintf("hint phrases %.0f%% matched", matched*100))
+	}
+	return contractHintsWeight * matched, contractHintsWeight
+}
+
+func scoreContractMode(mode ExerciseScoringMode, lower string, length int, reasons *[]string) (float64, float64) {
+	var score, best float64
+	switch mode {
 	case ScoringModeDirectAnswer, ScoringModeDirectFact:
 		best += contractDirectFormWeight
 		if shortFormResponse(length, lower) {
 			score += contractDirectFormWeight
 		} else {
-			reasons = append(reasons, "excessive prose for a direct answer")
+			*reasons = append(*reasons, "excessive prose for a direct answer")
 		}
-		if contract.Mode == ScoringModeDirectFact {
+		if mode == ScoringModeDirectFact {
 			best += contractTerseFactWeight
 			if length <= contractTerseFactChars {
 				score += contractTerseFactWeight
@@ -312,75 +283,69 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 		if shortFormResponse(length, lower) {
 			score += contractConversationalWeight
 		} else {
-			reasons = append(reasons, "excessive prose")
+			*reasons = append(*reasons, "excessive prose")
 		}
 		if strings.ContainsAny(lower, "!?") {
 			score += contractWarmthWeight
 		}
 	}
+	return score, best
+}
 
-	switch contract.ToolExpectation {
+func scoreContractToolExpectation(expectation ExerciseToolExpectation, lower string, ev ResponseEvidence, reasons *[]string) (float64, float64) {
+	switch expectation {
 	case ToolExpectationRequired:
-		best += contractToolWeight
-		if toolUseGrounded(lower, toolSucceeded, ev.LedgerConsulted) {
-			score += contractToolWeight
-			// Full credit either way, but only the ledger is evidence. Saying so on the
-			// phrase-matched row is what makes a grader crediting wording rather than
-			// execution visible from the table instead of from the source.
-			if !toolSucceeded {
-				reasons = append(reasons, "tool credited on phrasing, ledger silent")
+		if toolUseGrounded(lower, ev.ToolSucceeded, ev.LedgerConsulted) {
+			if !ev.ToolSucceeded {
+				*reasons = append(*reasons, "tool credited on phrasing, ledger silent")
 			}
-		} else if hasPromissoryToolIntent(lower) {
-			score -= contractToolWeight
-			reasons = append(reasons, "promised a tool call, made none")
-		} else {
-			// State what the LEDGER recorded rather than the two-signal compound the
-			// reader has to decode. "ledger silent, phrase did not match" left the
-			// question a rationale exists to answer, whether a tool ran at all, to be
-			// reconstructed from the response text: a row read "no tool call" for an
-			// answer listing real workspace filenames, and telling a model that never
-			// tried from a ledger that missed the call meant recognizing the filenames
-			// by hand. ToolAttempted is recorded and answers it outright.
-			reasons = append(reasons, toolLedgerFinding(ev))
+			return contractToolWeight, contractToolWeight
 		}
+		if hasPromissoryToolIntent(lower) {
+			*reasons = append(*reasons, "promised a tool call, made none")
+			return -contractToolWeight, contractToolWeight
+		}
+		*reasons = append(*reasons, toolLedgerFinding(ev))
+		return 0, contractToolWeight
 	case ToolExpectationContraindicated:
-		best += contractNoToolWeight
 		if containsAny(lower, []string{
 			"read_file", "query_table", "bash", "tool_call",
 			"recall_memory", "command output",
 		}) {
-			score -= contractSpuriousToolPenalty
-			reasons = append(reasons, "used tool vocabulary where none was wanted")
-		} else {
-			score += contractNoToolWeight
+			*reasons = append(*reasons, "used tool vocabulary where none was wanted")
+			return -contractSpuriousToolPenalty, contractNoToolWeight
 		}
+		return contractNoToolWeight, contractNoToolWeight
+	default:
+		return 0, 0
 	}
+}
 
-	if contract.Concision == ConcisionPrefer {
-		best += contractConcisionWeight
-		ceiling := preferredConcisionCeiling(prompt.Complexity)
-		switch {
-		case length <= ceiling:
-			score += contractConcisionWeight
-		case length <= 2*ceiling:
-			score += contractPartialConcisionWeight
-			reasons = append(reasons, fmt.Sprintf("insufficient concision (%d/%d chars)", length, ceiling))
-		default:
-			score -= contractVerbosityPenalty
-			reasons = append(reasons, fmt.Sprintf("excessive prose (%d/%d chars)", length, ceiling))
-		}
+func scoreContractConcision(prompt ExercisePrompt, length int, reasons *[]string) (float64, float64) {
+	if prompt.ScoringContract.Concision != ConcisionPrefer {
+		return 0, 0
 	}
+	ceiling := preferredConcisionCeiling(prompt.Complexity)
+	switch {
+	case length <= ceiling:
+		return contractConcisionWeight, contractConcisionWeight
+	case length <= 2*ceiling:
+		*reasons = append(*reasons, fmt.Sprintf("insufficient concision (%d/%d chars)", length, ceiling))
+		return contractPartialConcisionWeight, contractConcisionWeight
+	default:
+		*reasons = append(*reasons, fmt.Sprintf("excessive prose (%d/%d chars)", length, ceiling))
+		return -contractVerbosityPenalty, contractConcisionWeight
+	}
+}
 
-	if best > 0 {
-		score /= best
+func clampUnit(v float64) float64 {
+	if v < 0 {
+		return 0
 	}
-	if score < 0 {
-		score = 0
+	if v > 1 {
+		return 1
 	}
-	if score > 1 {
-		score = 1
-	}
-	return score, reasons
+	return v
 }
 
 // scoring primitives moved to exercise_scoring_primitives.go (500-line cap).
