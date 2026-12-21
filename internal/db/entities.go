@@ -91,47 +91,7 @@ func (r *FactRepository) CommitEntityTyping(ctx context.Context, recs []EntityTy
 	return r.store.InTx(ctx, func(tx *sql.Tx) error {
 		touched := map[Entity]bool{}
 		for _, rec := range recs {
-			var n int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM knowledge_facts WHERE id = ?`, rec.FactID).Scan(&n); err != nil {
-				return err
-			}
-			if n == 0 {
-				continue
-			}
-			if rec.Status == ExtractionStatusOK {
-				for _, e := range rec.Entities {
-					if err := upsertEntity(ctx, tx, e, rec.At); err != nil {
-						return err
-					}
-					if _, err := tx.ExecContext(ctx,
-						`INSERT OR IGNORE INTO entity_mentions (entity_table, entity_key, fact_id) VALUES (?, ?, ?)`,
-						e.Table, e.Key, rec.FactID); err != nil {
-						return err
-					}
-					touched[Entity{Table: e.Table, Key: e.Key}] = true
-				}
-				for _, a := range rec.Aliases {
-					if _, err := tx.ExecContext(ctx,
-						`INSERT OR IGNORE INTO entity_aliases (entity_table, alias_key, alias_name, entity_key, fact_id) VALUES (?, ?, ?, ?, ?)`,
-						a.Table, a.AliasKey, a.AliasName, a.EntityKey, rec.FactID); err != nil {
-						return err
-					}
-				}
-				for _, l := range rec.Links {
-					if _, err := tx.ExecContext(ctx,
-						`INSERT OR IGNORE INTO entity_links (from_table, from_key, relation, place_key, fact_id) VALUES (?, ?, ?, ?, ?)`,
-						l.FromTable, l.FromKey, l.Relation, l.PlaceKey, rec.FactID); err != nil {
-						return err
-					}
-				}
-			}
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO entity_typing_log (fact_id, status, attempts, model, request, response, error, duration_ms, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-				 ON CONFLICT(fact_id) DO UPDATE SET status = excluded.status, attempts = excluded.attempts,
-				   model = excluded.model, request = excluded.request, response = excluded.response,
-				   error = excluded.error, duration_ms = excluded.duration_ms, updated_at = excluded.updated_at`,
-				rec.FactID, rec.Status, rec.Attempts, rec.Model, rec.Request, rec.Response, rec.Error, rec.Millis); err != nil {
+			if err := commitEntityTypingRecord(ctx, tx, rec, touched); err != nil {
 				return err
 			}
 		}
@@ -142,6 +102,58 @@ func (r *FactRepository) CommitEntityTyping(ctx context.Context, recs []EntityTy
 		}
 		return nil
 	})
+}
+
+func commitEntityTypingRecord(ctx context.Context, tx *sql.Tx, rec EntityTypingRecord, touched map[Entity]bool) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM knowledge_facts WHERE id = ?`, rec.FactID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	if rec.Status == ExtractionStatusOK {
+		if err := writeEntityTypingExtraction(ctx, tx, rec, touched); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO entity_typing_log (fact_id, status, attempts, model, request, response, error, duration_ms, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+		 ON CONFLICT(fact_id) DO UPDATE SET status = excluded.status, attempts = excluded.attempts,
+		   model = excluded.model, request = excluded.request, response = excluded.response,
+		   error = excluded.error, duration_ms = excluded.duration_ms, updated_at = excluded.updated_at`,
+		rec.FactID, rec.Status, rec.Attempts, rec.Model, rec.Request, rec.Response, rec.Error, rec.Millis)
+	return err
+}
+
+func writeEntityTypingExtraction(ctx context.Context, tx *sql.Tx, rec EntityTypingRecord, touched map[Entity]bool) error {
+	for _, e := range rec.Entities {
+		if err := upsertEntity(ctx, tx, e, rec.At); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO entity_mentions (entity_table, entity_key, fact_id) VALUES (?, ?, ?)`,
+			e.Table, e.Key, rec.FactID); err != nil {
+			return err
+		}
+		touched[Entity{Table: e.Table, Key: e.Key}] = true
+	}
+	for _, a := range rec.Aliases {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO entity_aliases (entity_table, alias_key, alias_name, entity_key, fact_id) VALUES (?, ?, ?, ?, ?)`,
+			a.Table, a.AliasKey, a.AliasName, a.EntityKey, rec.FactID); err != nil {
+			return err
+		}
+	}
+	for _, l := range rec.Links {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO entity_links (from_table, from_key, relation, place_key, fact_id) VALUES (?, ?, ?, ?, ?)`,
+			l.FromTable, l.FromKey, l.Relation, l.PlaceKey, rec.FactID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func upsertEntity(ctx context.Context, tx *sql.Tx, e Entity, at string) error {

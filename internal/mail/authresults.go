@@ -99,50 +99,24 @@ func tokenizeAuthResults(s string) ([]arToken, bool) {
 	var toks []arToken
 	space := true
 	for i := 0; i < len(s); {
-		c := s[i]
-		switch c {
+		switch s[i] {
 		case ' ', '\t', '\r', '\n':
 			space = true
 			i++
 		case '(':
-			depth := 0
-			for ; i < len(s); i++ {
-				if s[i] == '\\' && i+1 < len(s) {
-					i++
-				} else if s[i] == '(' {
-					depth++
-				} else if s[i] == ')' {
-					depth--
-					if depth == 0 {
-						break
-					}
-				}
-			}
-			if depth != 0 {
+			next, ok := skipARComment(s, i)
+			if !ok {
 				return nil, false
 			}
-			i++
+			i = next
 			space = true
 		case '"':
-			var b strings.Builder
-			i++
-			closed := false
-			for ; i < len(s); i++ {
-				if s[i] == '\\' && i+1 < len(s) {
-					i++
-					b.WriteByte(s[i])
-				} else if s[i] == '"' {
-					closed = true
-					i++
-					break
-				} else {
-					b.WriteByte(s[i])
-				}
-			}
-			if !closed {
+			val, next, ok := scanARQuoted(s, i)
+			if !ok {
 				return nil, false
 			}
-			toks = append(toks, arToken{arQuoted, b.String(), space})
+			toks = append(toks, arToken{arQuoted, val, space})
+			i = next
 			space = false
 		case ';':
 			toks = append(toks, arToken{arSemi, ";", space})
@@ -162,6 +136,40 @@ func tokenizeAuthResults(s string) ([]arToken, bool) {
 		}
 	}
 	return toks, true
+}
+
+func skipARComment(s string, i int) (int, bool) {
+	depth := 0
+	for ; i < len(s); i++ {
+		switch {
+		case s[i] == '\\' && i+1 < len(s):
+			i++
+		case s[i] == '(':
+			depth++
+		case s[i] == ')':
+			depth--
+			if depth == 0 {
+				return i + 1, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func scanARQuoted(s string, i int) (string, int, bool) {
+	var b strings.Builder
+	for i++; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			b.WriteByte(s[i])
+			continue
+		}
+		if s[i] == '"' {
+			return b.String(), i + 1, true
+		}
+		b.WriteByte(s[i])
+	}
+	return "", 0, false
 }
 
 func splitSegments(toks []arToken) [][]arToken {
@@ -199,42 +207,62 @@ func parseResults(segs [][]arToken) (AuthResults, bool) {
 		if len(seg) == 0 || (len(seg) == 1 && seg[0].kind == arWord && strings.EqualFold(seg[0].val, "none")) {
 			continue // empty segment, or the RFC 8601 "no-result" form
 		}
-		var method string
-		var cur arResult
-		for i := 0; i < len(seg); {
-			var key strings.Builder
-			// A key is one word, or words around a lone "." ("header . d", RFC 8601 allows
-			// folding there). Any other run of words is malformed: it would otherwise fuse
-			// "dmarc header.from" into one key and hide a missing "=".
-			for i < len(seg) && seg[i].kind == arWord &&
-				(key.Len() == 0 || !seg[i].spaceBefore || seg[i].val == "." || strings.HasSuffix(key.String(), ".")) {
-				key.WriteString(seg[i].val)
-				i++
-			}
-			if key.Len() == 0 || i >= len(seg) || seg[i].kind != arEq {
-				return AuthResults{}, false
-			}
-			i++
-			if i >= len(seg) || (seg[i].kind != arWord && seg[i].kind != arQuoted) {
-				return AuthResults{}, false
-			}
-			val := seg[i].val
-			i++
-			for i < len(seg) && !seg[i].spaceBefore && seg[i].kind != arQuoted {
-				val += seg[i].val
-				i++
-			}
-			k := strings.ToLower(key.String())
-			if method == "" {
-				method, _, _ = strings.Cut(k, "/")
-				cur = arResult{result: strings.ToLower(val), props: map[string]string{}}
-			} else {
-				cur.props[k] = val
-			}
+		method, cur, ok := parseARSegment(seg)
+		if !ok {
+			return AuthResults{}, false
 		}
 		byMethod[method] = append(byMethod[method], cur)
 	}
+	return buildAuthResults(byMethod), true
+}
 
+func parseARSegment(seg []arToken) (string, arResult, bool) {
+	var method string
+	var cur arResult
+	for i := 0; i < len(seg); {
+		key, val, next, ok := readARKeyValue(seg, i)
+		if !ok {
+			return "", arResult{}, false
+		}
+		i = next
+		k := strings.ToLower(key)
+		if method == "" {
+			method, _, _ = strings.Cut(k, "/")
+			cur = arResult{result: strings.ToLower(val), props: map[string]string{}}
+		} else {
+			cur.props[k] = val
+		}
+	}
+	return method, cur, true
+}
+
+func readARKeyValue(seg []arToken, i int) (string, string, int, bool) {
+	var key strings.Builder
+	// A key is one word, or words around a lone "." ("header . d", RFC 8601 allows
+	// folding there). Any other run of words is malformed: it would otherwise fuse
+	// "dmarc header.from" into one key and hide a missing "=".
+	for i < len(seg) && seg[i].kind == arWord &&
+		(key.Len() == 0 || !seg[i].spaceBefore || seg[i].val == "." || strings.HasSuffix(key.String(), ".")) {
+		key.WriteString(seg[i].val)
+		i++
+	}
+	if key.Len() == 0 || i >= len(seg) || seg[i].kind != arEq {
+		return "", "", 0, false
+	}
+	i++
+	if i >= len(seg) || (seg[i].kind != arWord && seg[i].kind != arQuoted) {
+		return "", "", 0, false
+	}
+	val := seg[i].val
+	i++
+	for i < len(seg) && !seg[i].spaceBefore && seg[i].kind != arQuoted {
+		val += seg[i].val
+		i++
+	}
+	return key.String(), val, i, true
+}
+
+func buildAuthResults(byMethod map[string][]arResult) AuthResults {
 	var res AuthResults
 	if r := byMethod["spf"]; len(r) > 0 {
 		res.SPF = r[0].result
@@ -254,5 +282,5 @@ func parseResults(segs [][]arToken) (AuthResults, bool) {
 		res.DKIM = pick.result
 		res.DKIMDomain = strings.ToLower(pick.props["header.d"])
 	}
-	return res, true
+	return res
 }
