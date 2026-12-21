@@ -4,6 +4,7 @@ package modelbench
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"kopos/internal/agent"
@@ -97,13 +98,23 @@ func TestExercisePhaseTimingsFromStore_CarriesTheAppliedContextWindow(t *testing
 		t.Fatalf("seed turn diagnostics: %v", err)
 	}
 	// The sidecar window differs from the name table's 262144 for qwen3, so a table lookup in
-	// place of the recorded event fails this test.
+	// place of the recorded event fails this test. Serialize through the producer's own typed
+	// payload (DetailsMap) so producer and consumer cannot drift apart (KOP-461).
+	detailsBytes, err := json.Marshal(agent.ContextBudgetResolvedDetails{
+		ModelContextWindow:       16384,
+		ModelContextWindowSource: "sidecar",
+		ModelContextWindowRoute:  "bundled-llama.cpp/qwen3",
+		SidecarCtxSize:           16384,
+		InputBudget:              12000,
+	}.DetailsMap())
+	if err != nil {
+		t.Fatalf("marshal details: %v", err)
+	}
 	if _, err := store.ExecContext(ctx,
 		`INSERT INTO turn_diagnostic_events
 		   (id, turn_id, seq, event_type, parent_event_id, status, operator_summary, user_summary, details_json)
-		 VALUES ('ev-w', ?, 1, ?, '', 'info', '', '',
-		         '{"model_context_window":16384,"model_context_window_source":"sidecar","input_budget":12000}')`,
-		tid, agent.EventContextBudgetResolved); err != nil {
+		 VALUES ('ev-w', ?, 1, ?, '', 'info', '', '', ?)`,
+		tid, agent.EventContextBudgetResolved, string(detailsBytes)); err != nil {
 		t.Fatalf("seed event: %v", err)
 	}
 
