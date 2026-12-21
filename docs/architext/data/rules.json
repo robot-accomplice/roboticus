@@ -1347,6 +1347,28 @@
         "edit": false,
         "delete": false
       }
+    },
+    {
+      "id": "no-hardcoded-external-app-invocation",
+      "title": "External application invocations must be configuration-driven",
+      "summary": "Nowhere may Kopos hardcode non-overridable configuration for calling an external application. Every external binary or bundled sidecar Kopos launches (llama-server, whisper-server, and any future external runtime) must derive its flags from configuration with sensible auto-derived defaults and expose an operator extra_args seam so any upstream binary flag can be passed or overridden without modifying code.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 49,
+      "source": "maintainer",
+      "rationale": "Operator directive (2026-12-21): bundled llama-server had no config seam for MoE tensor-offload flags (--override-tensor / --n-cpu-moe), forcing operators with discrete GPUs to run an external server. Hardcoding external application arguments locks operators out of upstream runtime capabilities and violates operator control.",
+      "appliesTo": [
+        "bundled sidecars",
+        "llama-server",
+        "whisper-server",
+        "external application launchers",
+        "internal/core config structs",
+        "internal/daemon sidecar args"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
     }
   ]
 }

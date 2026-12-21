@@ -6,6 +6,7 @@ package daemon
 
 import (
 	"strconv"
+	"strings"
 
 	"kopos/internal/llm"
 )
@@ -68,6 +69,17 @@ func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []strin
 		args = append(args, "--flash-attn", "on")
 	} else {
 		args = append(args, "--flash-attn", "off")
+	}
+	return appendExtraArgs(args, t.ExtraArgs)
+}
+
+// appendExtraArgs appends non-empty operator-configured CLI arguments to an external
+// application's argv without shell interpolation.
+func appendExtraArgs(args, extra []string) []string {
+	for _, a := range extra {
+		if trimmed := strings.TrimSpace(a); trimmed != "" {
+			args = append(args, trimmed)
+		}
 	}
 	return args
 }

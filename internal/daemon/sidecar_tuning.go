@@ -21,6 +21,7 @@ type chatSidecarTuning struct {
 	FlashAttn       bool
 	ReasoningBudget int
 	RepeatPenalty   float64
+	ExtraArgs       []string
 }
 
 // resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
@@ -53,6 +54,7 @@ func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTu
 		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
 		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
 		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),
+		ExtraArgs:       append([]string(nil), lh.ExtraArgs...),
 	}
 }
 

@@ -84,8 +84,12 @@ type MemoryConfig struct {
 	// provided for the old Ollama path. The field is retained (empty by default,
 	// disabling the check) so an operator running their OWN Ollama embedder can
 	// still opt into version pinning; the bundled default no longer needs it.
-	ExpectedEmbedderRuntime string  `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
-	HybridWeightOverride    float64 `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
+	ExpectedEmbedderRuntime string `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
+	// EmbedderExtraArgs appends additional raw CLI arguments to the bundled embedder
+	// llama-server invocation after Kopos's derived flags (for example ["--n-gpu-layers", "0"]
+	// or ["--threads", "4"]). Empty by default.
+	EmbedderExtraArgs    []string `json:"embedder_extra_args,omitempty" toml:"embedder_extra_args" mapstructure:"embedder_extra_args"`
+	HybridWeightOverride float64  `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
 	// DecayHalfLifeDays is memory decay half-life.
 	DecayHalfLifeDays float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
 	// SimilarityThreshold is similarity cutoff.
