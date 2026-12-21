@@ -157,36 +157,13 @@ func retryWithGuardsDetailed(
 		content, turns, err := executor.RunLoop(ctx, session)
 		run.Turns += turns
 		if err != nil {
-			// A turn-ceiling stop is a FRAMEWORK budget exhaustion, not a failure of the work:
-			// the loop already finalized everything the run produced, and the operator either
-			// declined to extend it or was not there to ask. Returning the bare error DISCARDED
-			// that finalized answer and reported the stop as an `llm error`. Keep the content and
-			// let it flow through the normal guard/projection path; do NOT retry, since another
-			// attempt runs into the same ceiling.
 			if errors.Is(err, agent.ErrMaxTurns) && strings.TrimSpace(content) != "" {
-				run.TurnCeilingHit = true
-				run.Content = content
-				run.FinalGuardResult = applyGuardChainWithOptionalContext(chain, content, buildOptionalGuardContext(buildGuardContext))
-				run.Content = run.FinalGuardResult.Content
-				if run.FinalGuardResult.Blocked {
-					return run, core.NewError(core.ErrPolicy, run.FinalGuardResult.BlockReason)
-				}
-				// KOP-414: if no guard blocked or requested a retry and the response is still
-				// empty, fail deterministically with ErrEmptyResponse (zero extra model round
-				// trips) so diagnostics record empty_model_response rather than shipping an
-				// empty answer or misattributing it to a turn ceiling.
-				if strings.TrimSpace(run.Content) == "" {
-					return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
-				}
-				return run, nil
+				return finalizeTurnCeilingRun(run, content, chain, buildGuardContext)
 			}
 			return run, err
 		}
 
-		var guardCtx *guards.GuardContext
-		if buildGuardContext != nil {
-			guardCtx = buildGuardContext()
-		}
+		guardCtx := buildOptionalGuardContext(buildGuardContext)
 		guardResult := applyGuardChainWithOptionalContext(chain, content, guardCtx)
 		if attempt == 0 {
 			run.InitialGuardResult = guardResult
@@ -209,29 +186,12 @@ func retryWithGuardsDetailed(
 				run.GuardRetried = true
 				continue
 			}
-			// KOP-414: if no guard blocked or requested a retry and the response is still
-			// empty, fail deterministically with ErrEmptyResponse (zero extra model round
-			// trips) so diagnostics record empty_model_response rather than shipping an
-			// empty answer or misattributing it to a turn ceiling.
-			if strings.TrimSpace(run.Content) == "" {
-				return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
-			}
-			return run, nil
+			return ensureNonEmptyGuardRun(run)
 		}
-		if decideRetry != nil {
-			disposition := decideRetry(guardResult, guardCtx)
-			if !disposition.Allow {
-				run.RetrySuppressed = true
-				run.RetrySuppressReason = disposition.Reason
-				// KOP-414: if no guard blocked or requested a retry and the response is still
-				// empty, fail deterministically with ErrEmptyResponse (zero extra model round
-				// trips) so diagnostics record empty_model_response rather than shipping an
-				// empty answer or misattributing it to a turn ceiling.
-				if strings.TrimSpace(run.Content) == "" {
-					return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
-				}
-				return run, nil
-			}
+		if suppressed, reason := checkGuardRetrySuppressed(decideRetry, guardResult, guardCtx); suppressed {
+			run.RetrySuppressed = true
+			run.RetrySuppressReason = reason
+			return ensureNonEmptyGuardRun(run)
 		}
 
 		run.GuardRetried = true
@@ -247,6 +207,50 @@ func retryWithGuardsDetailed(
 	}
 	return run, fmt.Errorf("%w: after %d attempts, last reason: %s",
 		core.ErrGuardExhausted, policy.MaxRetries+1, lastReason)
+}
+
+// finalizeTurnCeilingRun preserves finalized work when the ReAct loop hits its turn ceiling.
+// A turn-ceiling stop is a framework budget exhaustion, not a failure of the work; do not
+// retry, since another attempt runs into the same ceiling.
+func finalizeTurnCeilingRun(
+	run GuardRetryRun,
+	content string,
+	chain *guards.GuardChain,
+	buildGuardContext func() *guards.GuardContext,
+) (GuardRetryRun, error) {
+	run.TurnCeilingHit = true
+	run.Content = content
+	run.FinalGuardResult = applyGuardChainWithOptionalContext(chain, content, buildOptionalGuardContext(buildGuardContext))
+	run.Content = run.FinalGuardResult.Content
+	if run.FinalGuardResult.Blocked {
+		return run, core.NewError(core.ErrPolicy, run.FinalGuardResult.BlockReason)
+	}
+	return ensureNonEmptyGuardRun(run)
+}
+
+// ensureNonEmptyGuardRun fails deterministically with ErrEmptyResponse (KOP-414)
+// when no guard blocked or requested a retry and the response is still empty,
+// so diagnostics record empty_model_response instead of shipping an empty answer.
+func ensureNonEmptyGuardRun(run GuardRetryRun) (GuardRetryRun, error) {
+	if strings.TrimSpace(run.Content) == "" {
+		return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
+	}
+	return run, nil
+}
+
+func checkGuardRetrySuppressed(
+	decideRetry func(guards.ApplyResult, *guards.GuardContext) retrypolicy.RetryDisposition,
+	guardResult guards.ApplyResult,
+	guardCtx *guards.GuardContext,
+) (bool, string) {
+	if decideRetry == nil {
+		return false, ""
+	}
+	disposition := decideRetry(guardResult, guardCtx)
+	if !disposition.Allow {
+		return true, disposition.Reason
+	}
+	return false, ""
 }
 
 // injectGuardRetryInstruction appends the guard-rejection reason and the

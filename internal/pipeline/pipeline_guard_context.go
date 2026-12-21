@@ -79,6 +79,21 @@ func (p *Pipeline) buildGuardContext(session *Session) *guards.GuardContext {
 	}
 	ctx.UseClassifiers(p.classifiers)
 
+	populateGuardToolNames(ctx, session)
+	if intent := strings.TrimSpace(session.TaskIntent()); intent != "" {
+		ctx.Intents = append(ctx.Intents, intent)
+	}
+	if action := strings.TrimSpace(session.TaskPlannedAction()); action == "delegate_to_specialist" || action == "compose_subagent" {
+		ctx.Intents = append(ctx.Intents, "delegation")
+	}
+	populateGuardMessages(ctx, session)
+	populateGuardDelegationProvenance(ctx, session)
+	p.populateGuardStoreMetadata(ctx, session.ID)
+
+	return ctx
+}
+
+func populateGuardToolNames(ctx *guards.GuardContext, session *Session) {
 	for _, def := range session.SelectedToolDefs() {
 		if name := strings.TrimSpace(def.Function.Name); name != "" {
 			ctx.SelectedToolNames = append(ctx.SelectedToolNames, name)
@@ -97,14 +112,9 @@ func (p *Pipeline) buildGuardContext(session *Session) *guards.GuardContext {
 		}
 	}
 	ctx.FullToolNames = dedupeStringsPreserveOrder(ctx.FullToolNames)
+}
 
-	if intent := strings.TrimSpace(session.TaskIntent()); intent != "" {
-		ctx.Intents = append(ctx.Intents, intent)
-	}
-	if action := strings.TrimSpace(session.TaskPlannedAction()); action == "delegate_to_specialist" || action == "compose_subagent" {
-		ctx.Intents = append(ctx.Intents, "delegation")
-	}
-
+func populateGuardMessages(ctx *guards.GuardContext, session *Session) {
 	// Extract user prompt (last user message) and preserve temporal atomicity for
 	// cross-turn guards: previous/prior assistant history must exclude assistant
 	// content already emitted inside the current turn, while current-turn tool
@@ -132,42 +142,46 @@ func (p *Pipeline) buildGuardContext(session *Session) *guards.GuardContext {
 		ctx.PriorAssistantMessages = append(ctx.PriorAssistantMessages, msgs[i].Content)
 		ctx.PreviousAssistant = msgs[i].Content
 	}
+}
 
+func populateGuardDelegationProvenance(ctx *guards.GuardContext, session *Session) {
 	ctx.ToolResults = currentTurnToolResults(session)
 	for _, tr := range ctx.ToolResults {
-		if strings.Contains(tr.ToolName, "delegat") || strings.Contains(tr.ToolName, "subagent") {
-			ctx.DelegationProvenance.SubagentTaskStarted = true
-			ctx.DelegationProvenance.SubagentTaskCompleted = true
-			if strings.TrimSpace(tr.Output) != "" {
-				ctx.DelegationProvenance.SubagentResultAttached = true
+		if !strings.Contains(tr.ToolName, "delegat") && !strings.Contains(tr.ToolName, "subagent") {
+			continue
+		}
+		ctx.DelegationProvenance.SubagentTaskStarted = true
+		ctx.DelegationProvenance.SubagentTaskCompleted = true
+		if strings.TrimSpace(tr.Output) != "" {
+			ctx.DelegationProvenance.SubagentResultAttached = true
+		}
+	}
+}
+
+func (p *Pipeline) populateGuardStoreMetadata(ctx *guards.GuardContext, sessionID string) {
+	if p.store == nil {
+		return
+	}
+	rows, err := p.store.QueryContext(context.Background(),
+		`SELECT name FROM sub_agents WHERE enabled = 1 ORDER BY name`)
+	if err == nil {
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var name string
+			if scanErr := rows.Scan(&name); scanErr == nil && strings.TrimSpace(name) != "" {
+				ctx.SubagentNames = append(ctx.SubagentNames, strings.ToLower(name))
 			}
 		}
 	}
 
-	if p.store != nil {
-		rows, err := p.store.QueryContext(context.Background(),
-			`SELECT name FROM sub_agents WHERE enabled = 1 ORDER BY name`)
-		if err == nil {
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var name string
-				if scanErr := rows.Scan(&name); scanErr == nil && strings.TrimSpace(name) != "" {
-					ctx.SubagentNames = append(ctx.SubagentNames, strings.ToLower(name))
-				}
-			}
-		}
-
-		_ = p.store.QueryRowContext(context.Background(),
-			`SELECT selected_model
-			   FROM model_selection_events
-			  WHERE session_id = ?
-			  ORDER BY created_at DESC, rowid DESC
-			  LIMIT 1`,
-			session.ID,
-		).Scan(&ctx.ResolvedModel)
-	}
-
-	return ctx
+	_ = p.store.QueryRowContext(context.Background(),
+		`SELECT selected_model
+		   FROM model_selection_events
+		  WHERE session_id = ?
+		  ORDER BY created_at DESC, rowid DESC
+		  LIMIT 1`,
+		sessionID,
+	).Scan(&ctx.ResolvedModel)
 }
 
 // embeddingClient returns the configured embedding client, or nil if none is set.

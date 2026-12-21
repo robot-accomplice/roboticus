@@ -381,66 +381,12 @@ func analyzeSessionGradeRules(sd *SessionData, n int) []Tip {
 // Extracted verbatim from AnalyzeSession (~120-line function cap).
 func analyzeSessionQualityRules(sd *SessionData, n int) []Tip {
 	var tips []Tip
-
-	// 8. FrequentEscalation: >40% of turns at L2/L3 complexity (Rust parity)
-	if n > 0 {
-		highComplexity := 0
-		for _, turn := range sd.Turns {
-			if turn.ComplexityLevel == "L2" || turn.ComplexityLevel == "L3" {
-				highComplexity++
-			}
-		}
-		pct := float64(highComplexity) / float64(n)
-		if pct > 0.40 {
-			tips = append(tips, Tip{
-				Severity:   "warning",
-				Category:   "quality",
-				RuleName:   "FrequentEscalation",
-				Message:    fmt.Sprintf("%.0f%% of turns (%d/%d) at L2/L3 complexity.", pct*100, highComplexity, n),
-				Suggestion: "Frequent complexity escalation drives up cost. Evaluate whether escalation triggers are too sensitive or the base model could handle more queries.",
-			})
-		}
+	if tip, ok := checkFrequentEscalation(sd.Turns, n); ok {
+		tips = append(tips, tip)
 	}
-
-	// 9. MemoryHelps: quality improves with memory retrieval (Rust parity)
-	if len(sd.Grades) >= 4 {
-		var withMemGrades, withoutMemGrades []float64
-		for _, g := range sd.Grades {
-			for _, turn := range sd.Turns {
-				if turn.TurnID == g.TurnID {
-					if turn.MemoryTokens > 0 {
-						withMemGrades = append(withMemGrades, float64(g.Grade))
-					} else {
-						withoutMemGrades = append(withoutMemGrades, float64(g.Grade))
-					}
-					break
-				}
-			}
-		}
-		if len(withMemGrades) >= 2 && len(withoutMemGrades) >= 2 {
-			withAvg := 0.0
-			for _, g := range withMemGrades {
-				withAvg += g
-			}
-			withAvg /= float64(len(withMemGrades))
-			withoutAvg := 0.0
-			for _, g := range withoutMemGrades {
-				withoutAvg += g
-			}
-			withoutAvg /= float64(len(withoutMemGrades))
-			if withAvg > withoutAvg+0.5 {
-				tips = append(tips, Tip{
-					Severity:   "info",
-					Category:   "memory",
-					RuleName:   "MemoryHelps",
-					Message:    fmt.Sprintf("Quality is %.1f with memory vs %.1f without, memory retrieval is helping.", withAvg, withoutAvg),
-					Suggestion: "Memory retrieval is positively correlated with quality. Consider increasing memory budgets.",
-				})
-			}
-		}
+	if tip, ok := checkMemoryHelps(sd); ok {
+		tips = append(tips, tip)
 	}
-
-	// 10. LowCoverageWarning: sparse evaluation data
 	if n > 10 && len(sd.Grades) < n/3 {
 		tips = append(tips, Tip{
 			Severity:   "info",
@@ -450,6 +396,76 @@ func analyzeSessionQualityRules(sd *SessionData, n int) []Tip {
 			Suggestion: "Enable automatic quality scoring or encourage user feedback.",
 		})
 	}
-
 	return tips
+}
+
+func checkFrequentEscalation(turns []TurnData, n int) (Tip, bool) {
+	if n <= 0 {
+		return Tip{}, false
+	}
+	highComplexity := 0
+	for _, turn := range turns {
+		if turn.ComplexityLevel == "L2" || turn.ComplexityLevel == "L3" {
+			highComplexity++
+		}
+	}
+	pct := float64(highComplexity) / float64(n)
+	if pct <= 0.40 {
+		return Tip{}, false
+	}
+	return Tip{
+		Severity:   "warning",
+		Category:   "quality",
+		RuleName:   "FrequentEscalation",
+		Message:    fmt.Sprintf("%.0f%% of turns (%d/%d) at L2/L3 complexity.", pct*100, highComplexity, n),
+		Suggestion: "Frequent complexity escalation drives up cost. Evaluate whether escalation triggers are too sensitive or the base model could handle more queries.",
+	}, true
+}
+
+func checkMemoryHelps(sd *SessionData) (Tip, bool) {
+	if len(sd.Grades) < 4 {
+		return Tip{}, false
+	}
+	turnHasMemory := make(map[string]bool, len(sd.Turns))
+	for _, turn := range sd.Turns {
+		turnHasMemory[turn.TurnID] = turn.MemoryTokens > 0
+	}
+	var withMem, withoutMem []float64
+	for _, g := range sd.Grades {
+		hasMem, ok := turnHasMemory[g.TurnID]
+		if !ok {
+			continue
+		}
+		if hasMem {
+			withMem = append(withMem, float64(g.Grade))
+		} else {
+			withoutMem = append(withoutMem, float64(g.Grade))
+		}
+	}
+	if len(withMem) < 2 || len(withoutMem) < 2 {
+		return Tip{}, false
+	}
+	withAvg := meanFloat64(withMem)
+	withoutAvg := meanFloat64(withoutMem)
+	if withAvg <= withoutAvg+0.5 {
+		return Tip{}, false
+	}
+	return Tip{
+		Severity:   "info",
+		Category:   "memory",
+		RuleName:   "MemoryHelps",
+		Message:    fmt.Sprintf("Quality is %.1f with memory vs %.1f without, memory retrieval is helping.", withAvg, withoutAvg),
+		Suggestion: "Memory retrieval is positively correlated with quality. Consider increasing memory budgets.",
+	}, true
+}
+
+func meanFloat64(vals []float64) float64 {
+	if len(vals) == 0 {
+		return 0
+	}
+	sum := 0.0
+	for _, v := range vals {
+		sum += v
+	}
+	return sum / float64(len(vals))
 }
