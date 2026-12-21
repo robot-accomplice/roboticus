@@ -156,7 +156,6 @@ func routingWeightsForRequest(base RoutingWeights, turnWeight, taskIntent, taskC
 }
 
 func routingFitnessModifier(profile ModelProfile, req *Request, complexity float64) float64 {
-	modifier := 1.0
 	turnWeight := ""
 	taskIntent := ""
 	agentRole := "orchestrator"
@@ -166,93 +165,129 @@ func routingFitnessModifier(profile ModelProfile, req *Request, complexity float
 		agentRole = normalizeAgentRole(req.AgentRole)
 	}
 
-	switch normalizeModelState(profile.State) {
-	case ModelStateNiche:
-		if agentRole == "orchestrator" && (turnWeight == "light" || turnWeight == "standard") {
-			modifier *= 0.65
-		}
-	}
-
+	modifier := 1.0
 	if agentRole == "orchestrator" {
-		if modelHasReasonCode(profile, ReasonCodeUnderScrutiny) {
-			modifier *= 0.75
-		}
-		if modelHasReasonCode(profile, ReasonCodeLatencyHeavy) || modelHasReasonCode(profile, ReasonCodeLatencyNonviable) {
-			switch turnWeight {
-			case "light":
-				modifier *= 0.35
-			case "standard":
-				modifier *= 0.60
-			}
-		}
-		if modelHasReasonCode(profile, ReasonCodeProviderInstability) || modelHasReasonCode(profile, ReasonCodeHardwareMismatch) {
-			switch turnWeight {
-			case "light":
-				modifier *= 0.30
-			case "standard":
-				modifier *= 0.55
-			}
-		}
+		modifier *= orchestratorFitnessModifier(profile, turnWeight)
 	}
-
 	if profile.IsLocal {
-		if profile.Availability < 0.70 {
-			modifier *= 0.60
-		}
-		if profile.Speed < 0.15 {
-			modifier *= 0.30
-		} else if profile.Speed < 0.30 {
-			modifier *= 0.55
-		}
+		modifier *= localProfileFitnessModifier(profile)
 	}
+	modifier *= turnWeightFitnessModifier(profile, turnWeight, complexity)
+	modifier *= taskIntentFitnessModifier(profile, taskIntent)
+	return modifier
+}
 
+func orchestratorFitnessModifier(profile ModelProfile, turnWeight string) float64 {
+	modifier := 1.0
+	if normalizeModelState(profile.State) == ModelStateNiche && (turnWeight == "light" || turnWeight == "standard") {
+		modifier *= 0.65
+	}
+	if modelHasReasonCode(profile, ReasonCodeUnderScrutiny) {
+		modifier *= 0.75
+	}
+	if modelHasReasonCode(profile, ReasonCodeLatencyHeavy) || modelHasReasonCode(profile, ReasonCodeLatencyNonviable) {
+		modifier *= turnWeightPenalty(turnWeight, 0.35, 0.60)
+	}
+	if modelHasReasonCode(profile, ReasonCodeProviderInstability) || modelHasReasonCode(profile, ReasonCodeHardwareMismatch) {
+		modifier *= turnWeightPenalty(turnWeight, 0.30, 0.55)
+	}
+	return modifier
+}
+
+func turnWeightPenalty(turnWeight string, lightFactor, standardFactor float64) float64 {
 	switch turnWeight {
 	case "light":
-		if profile.Speed < 0.35 {
-			modifier *= 0.20
-		} else if profile.Speed < 0.55 {
-			modifier *= 0.55
+		return lightFactor
+	case "standard":
+		return standardFactor
+	default:
+		return 1.0
+	}
+}
+
+func localProfileFitnessModifier(profile ModelProfile) float64 {
+	modifier := 1.0
+	if profile.Availability < 0.70 {
+		modifier *= 0.60
+	}
+	if profile.Speed < 0.15 {
+		modifier *= 0.30
+	} else if profile.Speed < 0.30 {
+		modifier *= 0.55
+	}
+	return modifier
+}
+
+func turnWeightFitnessModifier(profile ModelProfile, turnWeight string, complexity float64) float64 {
+	switch turnWeight {
+	case "light":
+		return lightTurnFitnessModifier(profile)
+	case "standard":
+		return standardTurnFitnessModifier(profile, complexity)
+	case "heavy":
+		return heavyTurnFitnessModifier(profile)
+	default:
+		return 1.0
+	}
+}
+
+func lightTurnFitnessModifier(profile ModelProfile) float64 {
+	modifier := 1.0
+	if profile.Speed < 0.35 {
+		modifier *= 0.20
+	} else if profile.Speed < 0.55 {
+		modifier *= 0.55
+	}
+	if profile.Availability < 0.75 {
+		modifier *= 0.45
+	}
+	if profile.IsLocal && profile.Speed < 0.60 {
+		modifier *= 0.60
+	}
+	if profile.Tier > TierMedium {
+		modifier *= 0.75
+	}
+	return modifier
+}
+
+func standardTurnFitnessModifier(profile ModelProfile, complexity float64) float64 {
+	modifier := 1.0
+	if !profile.IsLocal {
+		if complexity <= 0.35 && profile.Tier >= TierLarge {
+			modifier *= 0.85
 		}
-		if profile.Availability < 0.75 {
-			modifier *= 0.45
-		}
-		if profile.IsLocal && profile.Speed < 0.60 {
-			modifier *= 0.60
-		}
-		if profile.Tier > TierMedium {
+		if complexity <= 0.45 && profile.Tier == TierFrontier {
 			modifier *= 0.75
 		}
-	case "standard":
-		if profile.IsLocal {
-			if profile.Speed < 0.45 {
-				modifier *= 0.75
-			}
-
-			if profile.Availability >= 0.80 && profile.Speed >= 0.45 {
-				switch {
-				case profile.Tier <= TierMedium && complexity <= 0.55:
-					modifier *= 1.25
-				case profile.Tier == TierLarge && complexity <= 0.45 && profile.Speed >= 0.60:
-					modifier *= 1.10
-				}
-			}
-		} else {
-			if complexity <= 0.35 && profile.Tier >= TierLarge {
-				modifier *= 0.85
-			}
-			if complexity <= 0.45 && profile.Tier == TierFrontier {
-				modifier *= 0.75
-			}
-		}
-	case "heavy":
-		if profile.IsLocal && profile.Speed < 0.35 {
-			modifier *= 0.65
-		}
-		if profile.Tier >= TierLarge {
+		return modifier
+	}
+	if profile.Speed < 0.45 {
+		modifier *= 0.75
+	}
+	if profile.Availability >= 0.80 && profile.Speed >= 0.45 {
+		switch {
+		case profile.Tier <= TierMedium && complexity <= 0.55:
+			modifier *= 1.25
+		case profile.Tier == TierLarge && complexity <= 0.45 && profile.Speed >= 0.60:
 			modifier *= 1.10
 		}
 	}
+	return modifier
+}
 
+func heavyTurnFitnessModifier(profile ModelProfile) float64 {
+	modifier := 1.0
+	if profile.IsLocal && profile.Speed < 0.35 {
+		modifier *= 0.65
+	}
+	if profile.Tier >= TierLarge {
+		modifier *= 1.10
+	}
+	return modifier
+}
+
+func taskIntentFitnessModifier(profile ModelProfile, taskIntent string) float64 {
+	modifier := 1.0
 	switch taskIntent {
 	case "conversational":
 		if profile.Speed < 0.55 {
@@ -266,7 +301,6 @@ func routingFitnessModifier(profile ModelProfile, req *Request, complexity float
 			modifier *= 0.75
 		}
 	}
-
 	return modifier
 }
 
