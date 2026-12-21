@@ -344,10 +344,10 @@ func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
 	// responsibility-split sibling files (update.go, update_registry.go, …).
 	goText := readUpdatecmdPackage(t, testDir)
 	for _, needle := range []string{
-		`updateAllCmd.Flags().String("version"`, // in-app pinned-version flag
-		`upgradeAllCmd.Flags().String("version"`,
-		"func fetchReleaseByTag",    // by-tag release resolution
-		"func resolveTargetRelease", // pinned -> always install
+		"[]*cobra.Command{updateAllCmd, updateBinaryCmd, upgradeAllCmd}", // shared flag registration across update/upgrade
+		`c.Flags().String("version"`,                                     // in-app pinned-version flag
+		"func fetchReleaseByTag",                                         // by-tag release resolution
+		"func resolveTargetRelease",                                      // pinned -> always install
 	} {
 		if !strings.Contains(goText, needle) {
 			t.Fatalf("cmd/updatecmd missing in-app specific-version marker %q", needle)
