@@ -89,7 +89,7 @@ func cdpTypeScript(action *BrowserAction) string {
 // is why a dedicated tool is needed for résumé/document uploads that would else require a dialog.
 func (b *Browser) cdpSetFileInput(ctx context.Context, action *BrowserAction) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionSetFileInput, Error: "no CDP session"}
+		return ActionResult{Action: ActionSetFileInput, Error: errNoCDPSession}
 	}
 	// Ref-targeted like click/type, and on the same recorded turn: 14:32:17, right after the identity
 	// fields went onto e34..e41, the agent attached the document by a ref from the same unobserved page.
@@ -98,8 +98,8 @@ func (b *Browser) cdpSetFileInput(ctx context.Context, action *BrowserAction) Ac
 		return *r
 	}
 	evalRes, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    elementLookupJS(action),
-		"returnByValue": false,
+		cdpParamExpression:    elementLookupJS(action),
+		cdpParamReturnByValue: false,
 	})
 	if err != nil {
 		return ActionResult{Action: ActionSetFileInput, Error: err.Error()}

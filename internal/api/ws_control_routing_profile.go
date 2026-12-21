@@ -13,7 +13,7 @@ import (
 // DB row the router loads, and applies it to the live router (KOP-437). The patch carries the
 // six weights under the llm.RoutingProfile keys.
 func handleRoutingProfileSetControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	if deps.LLM == nil || deps.LLM.Router() == nil || deps.Store == nil {
 		return controlErrorWithRequest("routing.profile.error", "llm_unavailable", "LLM router is unavailable", nil, requestID)
 	}
@@ -34,7 +34,7 @@ func handleRoutingProfileSetControl(ctx context.Context, deps WSHandlerDeps, cmd
 	}
 	return ServerMessage{
 		Type:      "routing.profile.updated",
-		Data:      map[string]any{"request_id": requestID, "profile": llm.RoutingProfileOf(saved)},
+		Data:      map[string]any{wsFieldRequestID: requestID, "profile": llm.RoutingProfileOf(saved)},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

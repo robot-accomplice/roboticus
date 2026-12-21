@@ -38,7 +38,7 @@ func newHuggingBay(client *http.Client) *huggingBay {
 	return &huggingBay{base: huggingBayBaseURL, client: client}
 }
 
-func (h *huggingBay) Name() string { return "huggingbay" }
+func (h *huggingBay) Name() string { return HuggingBaySourceName }
 
 // hbRow is the subset of a Hugging Bay downloadable-files row we consume. The API
 // is file-centric: one row per hosted file across all artifacts in the pack.

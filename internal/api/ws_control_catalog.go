@@ -28,18 +28,18 @@ func resolveCatalogSource(cmd ControlCommand) (catalog.Source, error) {
 // query and the response carries the hits. Install (download + SHA verification) is
 // a separate control.
 func handleCatalogSearchControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	query := strings.TrimSpace(stringFromPatch(cmd.Patch, "query"))
 	if query == "" {
-		return controlErrorWithRequest("models.catalog.search.error", "missing_query", "a search query is required", nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogSearchError, "missing_query", "a search query is required", nil, requestID)
 	}
 	src, err := resolveCatalogSource(cmd)
 	if err != nil {
-		return controlErrorWithRequest("models.catalog.search.error", "unknown_source", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogSearchError, wsErrUnknownSource, err.Error(), nil, requestID)
 	}
 	results, err := src.Search(ctx, query, 24)
 	if err != nil {
-		return controlErrorWithRequest("models.catalog.search.error", "search_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogSearchError, "search_failed", err.Error(), nil, requestID)
 	}
 	items := make([]map[string]any, 0, len(results))
 	for _, m := range results {
@@ -47,7 +47,7 @@ func handleCatalogSearchControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	}
 	return ServerMessage{
 		Type:      "models.catalog.search.response",
-		Data:      map[string]any{"request_id": requestID, "query": query, "results": items},
+		Data:      map[string]any{wsFieldRequestID: requestID, "query": query, "results": items},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -57,18 +57,18 @@ func handleCatalogSearchControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 // entries and compute an accurate hardware-fit from the actual file size rather than
 // guessing from the model name. Read-only; install is a separate control.
 func handleCatalogFilesControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	repo := strings.TrimSpace(stringFromPatch(cmd.Patch, "repo"))
 	if repo == "" {
-		return controlErrorWithRequest("models.catalog.files.error", "missing_repo", "a repo is required", nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogFilesError, "missing_repo", "a repo is required", nil, requestID)
 	}
 	src, err := resolveCatalogSource(cmd)
 	if err != nil {
-		return controlErrorWithRequest("models.catalog.files.error", "unknown_source", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogFilesError, wsErrUnknownSource, err.Error(), nil, requestID)
 	}
 	files, err := src.ListGGUFs(ctx, repo)
 	if err != nil {
-		return controlErrorWithRequest("models.catalog.files.error", "list_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogFilesError, wsErrListFailed, err.Error(), nil, requestID)
 	}
 	items := make([]map[string]any, 0, len(files))
 	for _, f := range files {
@@ -80,7 +80,7 @@ func handleCatalogFilesControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	return ServerMessage{
 		Type:      "models.catalog.files.response",
-		Data:      map[string]any{"request_id": requestID, "repo": repo, "files": items},
+		Data:      map[string]any{wsFieldRequestID: requestID, "repo": repo, "files": items},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -113,21 +113,21 @@ func catalogFootprintGB(sizeBytes int64) int {
 // re-download. Binding stays restart-gated because the router is built once at boot
 // and has no runtime add-target seam; hence the response flags restart_required.
 func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	repo := strings.TrimSpace(stringFromPatch(cmd.Patch, "repo"))
 	if repo == "" {
-		return controlErrorWithRequest("models.catalog.install.error", "missing_repo", "a repo is required", nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogInstallError, "missing_repo", "a repo is required", nil, requestID)
 	}
 	if deps.Store == nil {
-		return controlErrorWithRequest("models.catalog.install.error", "store_unavailable", "state store unavailable", nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogInstallError, wsErrStoreUnavailable, wsMsgStateStoreUnavailable, nil, requestID)
 	}
 	if deps.CurrentConfig() == nil {
-		return controlErrorWithRequest("models.catalog.install.error", "config_unavailable", "configuration unavailable", nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogInstallError, "config_unavailable", "configuration unavailable", nil, requestID)
 	}
 	file := strings.TrimSpace(stringFromPatch(cmd.Patch, "file"))
 	src, err := resolveCatalogSource(cmd)
 	if err != nil {
-		return controlErrorWithRequest("models.catalog.install.error", "unknown_source", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogInstallError, wsErrUnknownSource, err.Error(), nil, requestID)
 	}
 	var resolved catalog.GGUF
 	if file != "" {
@@ -136,7 +136,7 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		resolved, err = src.Resolve(ctx, repo)
 	}
 	if err != nil {
-		return controlErrorWithRequest("models.catalog.install.error", "resolve_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtCatalogInstallError, "resolve_failed", err.Error(), nil, requestID)
 	}
 
 	spec := llm.GGUFSpec{
@@ -165,7 +165,7 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 			pos := chatDownloads.enqueue(spec, pin)
 			return ServerMessage{
 				Type:      "models.catalog.install.queued.response",
-				Data:      map[string]any{"request_id": requestID, "repo": resolved.Repo, "file": resolved.File, "queued": true, "position": pos},
+				Data:      map[string]any{wsFieldRequestID: requestID, "repo": resolved.Repo, "file": resolved.File, "queued": true, "position": pos},
 				Timestamp: time.Now().UTC().Format(time.RFC3339),
 			}
 		case "replace":
@@ -182,9 +182,9 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 			return ServerMessage{
 				Type: "models.catalog.install.conflict.response",
 				Data: map[string]any{
-					"request_id": requestID,
-					"requested":  map[string]any{"repo": resolved.Repo, "file": resolved.File, "quant": resolved.Quant, "size": resolved.Size},
-					"active":     chatDownloads.snapshot(),
+					wsFieldRequestID: requestID,
+					"requested":      map[string]any{"repo": resolved.Repo, "file": resolved.File, "quant": resolved.Quant, "size": resolved.Size},
+					"active":         chatDownloads.snapshot(),
 				},
 				Timestamp: time.Now().UTC().Format(time.RFC3339),
 			}
@@ -196,7 +196,7 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		chatDownloads.enqueue(spec, pin)
 		return ServerMessage{
 			Type:      "models.catalog.install.queued.response",
-			Data:      map[string]any{"request_id": requestID, "repo": resolved.Repo, "file": resolved.File, "queued": true},
+			Data:      map[string]any{wsFieldRequestID: requestID, "repo": resolved.Repo, "file": resolved.File, "queued": true},
 			Timestamp: time.Now().UTC().Format(time.RFC3339),
 		}
 	}
@@ -216,13 +216,13 @@ const catalogInstallRestartRequired = true
 // catalogInstallStartedData is the one response body for an install that began downloading.
 func catalogInstallStartedData(requestID string, resolved catalog.GGUF) map[string]any {
 	return map[string]any{
-		"request_id":       requestID,
-		"repo":             resolved.Repo,
-		"file":             resolved.File,
-		"quant":            resolved.Quant,
-		"size":             resolved.Size,
-		"downloading":      true,
-		"restart_required": catalogInstallRestartRequired,
+		wsFieldRequestID:       requestID,
+		"repo":                 resolved.Repo,
+		"file":                 resolved.File,
+		"quant":                resolved.Quant,
+		"size":                 resolved.Size,
+		"downloading":          true,
+		wsFieldRestartRequired: catalogInstallRestartRequired,
 	}
 }
 
@@ -236,12 +236,12 @@ func withReplacing(data map[string]any) map[string]any {
 // request. The stall watchdog already reaps a stalled fetch; this is the explicit cancel. It
 // reports canceled=false honestly when no download is running (no silent no-op).
 func handleCatalogInstallCancelControl(cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	return ServerMessage{
 		Type: "models.catalog.install.cancel.response",
 		Data: map[string]any{
-			"request_id": requestID,
-			"canceled":   chatDownloads.cancelActive(),
+			wsFieldRequestID: requestID,
+			"canceled":       chatDownloads.cancelActive(),
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

@@ -18,7 +18,7 @@ func controlSurfaceAuthority() core.AuthorityLevel {
 }
 
 func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	input := cronstate.JobCreate{
 		Name:              stringFromPatch(cmd.Patch, "name"),
 		Description:       stringFromPatch(cmd.Patch, "description"),
@@ -57,7 +57,7 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 	}
 	return ServerMessage{
 		Type:      "cron.create.response",
-		Data:      map[string]any{"request_id": requestID, "id": id, "job_id": id},
+		Data:      map[string]any{wsFieldRequestID: requestID, "id": id, "job_id": id},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

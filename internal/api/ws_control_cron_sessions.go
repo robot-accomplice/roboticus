@@ -29,7 +29,7 @@ import (
 )
 
 func handleCronUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	input := cronstate.JobUpdate{
 		Name:              optionalStringFromPatch(cmd.Patch, "name"),
@@ -47,7 +47,7 @@ func handleCronUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		if errors.Is(err, cronstate.ErrNoChanges) {
 			return ServerMessage{
 				Type:      "cron.update.response",
-				Data:      map[string]any{"request_id": requestID, "status": "no changes"},
+				Data:      map[string]any{wsFieldRequestID: requestID, "status": "no changes"},
 				Timestamp: time.Now().UTC().Format(time.RFC3339),
 			}
 		}
@@ -58,13 +58,13 @@ func handleCronUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 	}
 	return ServerMessage{
 		Type:      "cron.update.response",
-		Data:      map[string]any{"request_id": requestID, "status": "updated"},
+		Data:      map[string]any{wsFieldRequestID: requestID, "status": "updated"},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleCronDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	if err := cronstate.DeleteJob(ctx, deps.Store, id); err != nil {
 		return cronControlError("cron.delete.error", err, requestID)
@@ -74,13 +74,13 @@ func handleCronDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 	}
 	return ServerMessage{
 		Type:      "cron.delete.response",
-		Data:      map[string]any{"request_id": requestID, "status": "deleted"},
+		Data:      map[string]any{wsFieldRequestID: requestID, "status": "deleted"},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
@@ -105,15 +105,15 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 
 func cronRunResponseData(requestID string, outcome *pipeline.Outcome) map[string]any {
 	return map[string]any{
-		"request_id":  requestID,
-		"status":      "success",
-		"session_id":  outcome.SessionID,
-		"message_id":  outcome.MessageID,
-		"turn_id":     outcome.TurnID,
-		"output_text": outcome.Content,
-		"model":       outcome.Model,
-		"tokens_in":   outcome.TokensIn,
-		"tokens_out":  outcome.TokensOut,
+		wsFieldRequestID: requestID,
+		"status":         "success",
+		wsFieldSessionID: outcome.SessionID,
+		"message_id":     outcome.MessageID,
+		"turn_id":        outcome.TurnID,
+		"output_text":    outcome.Content,
+		"model":          outcome.Model,
+		"tokens_in":      outcome.TokensIn,
+		"tokens_out":     outcome.TokensOut,
 	}
 }
 
@@ -123,7 +123,7 @@ func cronControlError(messageType string, err error, requestID string) ServerMes
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, cronstate.ErrNotFound):
 		code = "not_found"
 	case errors.Is(err, cronstate.ErrInvalidJob), errors.Is(err, cronstate.ErrInvalidDeliveryTarget):
-		code = "invalid_request"
+		code = wsErrInvalidRequest
 	default:
 		var leaseErr *schedule.LeaseError
 		if errors.As(err, &leaseErr) {
@@ -135,19 +135,19 @@ func cronControlError(messageType string, err error, requestID string) ServerMes
 
 func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	if deps.Pipeline == nil {
-		requestID, _ := cmd.Patch["request_id"].(string)
-		return controlErrorWithRequest("agent.message.error", "pipeline_unavailable", "agent message pipeline is unavailable", nil, requestID)
+		requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+		return controlErrorWithRequest(wsEvtAgentMessageError, "pipeline_unavailable", "agent message pipeline is unavailable", nil, requestID)
 	}
 	content, _ := cmd.Patch["content"].(string)
-	sessionID, _ := cmd.Patch["session_id"].(string)
+	sessionID, _ := cmd.Patch[wsFieldSessionID].(string)
 	agentID, _ := cmd.Patch["agent_id"].(string)
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	media, err := mediaAttachmentsFromPatch(cmd.Patch["media"])
 	if err != nil {
-		return controlErrorWithRequest("agent.message.error", "invalid_media", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtAgentMessageError, "invalid_media", err.Error(), nil, requestID)
 	}
 	if strings.TrimSpace(content) == "" && len(media) == 0 {
-		return controlErrorWithRequest("agent.message.error", "empty_content", "message content is required", nil, requestID)
+		return controlErrorWithRequest(wsEvtAgentMessageError, "empty_content", "message content is required", nil, requestID)
 	}
 	if strings.TrimSpace(agentID) == "" {
 		agentID = "default"
@@ -162,7 +162,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	prepared, err := mediaingress.Prepare(ctx, cfg, content, media)
 	if err != nil {
-		return controlErrorWithRequest("agent.message.error", "media_ingress_failed", pipeline.UserVisibleFailureMessage(err), nil, requestID)
+		return controlErrorWithRequest(wsEvtAgentMessageError, "media_ingress_failed", pipeline.UserVisibleFailureMessage(err), nil, requestID)
 	}
 	outcome, err := pipeline.RunPipeline(ctx, deps.Pipeline, pipeline.PresetDashboard(), pipeline.Input{
 		Content:      prepared.Content,
@@ -173,7 +173,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		Platform:     "websocket",
 	})
 	if err != nil {
-		return controlErrorWithRequest("agent.message.error", "pipeline_failed", pipeline.UserVisibleFailureMessage(err), nil, requestID)
+		return controlErrorWithRequest(wsEvtAgentMessageError, "pipeline_failed", pipeline.UserVisibleFailureMessage(err), nil, requestID)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)
@@ -197,16 +197,16 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	return ServerMessage{
 		Type: "agent.message.response",
 		Data: map[string]any{
-			"request_id":  requestID,
-			"session_id":  outcome.SessionID,
-			"message_id":  outcome.MessageID,
-			"turn_id":     outcome.TurnID,
-			"content":     outcome.Content,
-			"model":       outcome.Model,
-			"tokens_in":   outcome.TokensIn,
-			"tokens_out":  outcome.TokensOut,
-			"react_turns": outcome.ReactTurns,
-			"audio":       responseAudio,
+			wsFieldRequestID: requestID,
+			wsFieldSessionID: outcome.SessionID,
+			"message_id":     outcome.MessageID,
+			"turn_id":        outcome.TurnID,
+			"content":        outcome.Content,
+			"model":          outcome.Model,
+			"tokens_in":      outcome.TokensIn,
+			"tokens_out":     outcome.TokensOut,
+			"react_turns":    outcome.ReactTurns,
+			"audio":          responseAudio,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
@@ -230,7 +230,7 @@ func mediaAttachmentsFromPatch(raw any) ([]channel.MediaAttachment, error) {
 func handleSessionsCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	agentID, _ := cmd.Patch["agent_id"].(string)
 	scope, _ := cmd.Patch["scope"].(string)
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	session, err := routes.CreateSessionRecord(ctx, deps.Store, agentID, scope)
 	if err != nil {
 		return controlErrorWithRequest("sessions.create.error", "create_failed", err.Error(), nil, requestID)
@@ -238,7 +238,7 @@ func handleSessionsCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)
 	}
-	data := map[string]any{"request_id": requestID}
+	data := map[string]any{wsFieldRequestID: requestID}
 	for k, v := range session {
 		data[k] = v
 	}
@@ -250,13 +250,13 @@ func handleSessionsCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 }
 
 func handleSessionsDetailControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	sessionID, _ := cmd.Patch["session_id"].(string)
-	requestID, _ := cmd.Patch["request_id"].(string)
+	sessionID, _ := cmd.Patch[wsFieldSessionID].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	detail, err := routes.BuildSessionDetailPayload(ctx, deps.Store, sessionID)
 	if err != nil {
 		return controlErrorWithRequest("sessions.detail.error", "detail_failed", err.Error(), nil, requestID)
 	}
-	detail["request_id"] = requestID
+	detail[wsFieldRequestID] = requestID
 	return ServerMessage{
 		Type:      "sessions.detail.response",
 		Data:      detail,
@@ -265,8 +265,8 @@ func handleSessionsDetailControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 }
 
 func handleSessionsArchiveControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	sessionID, _ := cmd.Patch["session_id"].(string)
-	requestID, _ := cmd.Patch["request_id"].(string)
+	sessionID, _ := cmd.Patch[wsFieldSessionID].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := routes.ArchiveSessionRecord(ctx, deps.Store, sessionID)
 	if err != nil {
 		return controlErrorWithRequest("sessions.archive.error", "archive_failed", err.Error(), nil, requestID)
@@ -274,7 +274,7 @@ func handleSessionsArchiveControl(ctx context.Context, deps WSHandlerDeps, cmd C
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)
 	}
-	data := map[string]any{"request_id": requestID}
+	data := map[string]any{wsFieldRequestID: requestID}
 	for k, v := range result {
 		data[k] = v
 	}
@@ -286,8 +286,8 @@ func handleSessionsArchiveControl(ctx context.Context, deps WSHandlerDeps, cmd C
 }
 
 func handleSessionsDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	sessionID, _ := cmd.Patch["session_id"].(string)
-	requestID, _ := cmd.Patch["request_id"].(string)
+	sessionID, _ := cmd.Patch[wsFieldSessionID].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := routes.DeleteSessionRecord(ctx, deps.Store, sessionID)
 	if err != nil {
 		return controlErrorWithRequest("sessions.delete.error", "delete_failed", err.Error(), nil, requestID)
@@ -295,7 +295,7 @@ func handleSessionsDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)
 	}
-	data := map[string]any{"request_id": requestID}
+	data := map[string]any{wsFieldRequestID: requestID}
 	for k, v := range result {
 		data[k] = v
 	}
@@ -307,13 +307,13 @@ func handleSessionsDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 }
 
 func handleTurnFeedbackControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	turnID := stringFromPatch(cmd.Patch, "turn_id")
-	sessionID := stringFromPatch(cmd.Patch, "session_id")
+	sessionID := stringFromPatch(cmd.Patch, wsFieldSessionID)
 	comment := stringFromPatch(cmd.Patch, "comment")
 	grade, ok := intFromPatch(cmd.Patch, "grade")
 	if !ok {
-		return controlErrorWithRequest("turn.feedback.error", "invalid_request", "grade is required", nil, requestID)
+		return controlErrorWithRequest("turn.feedback.error", wsErrInvalidRequest, "grade is required", nil, requestID)
 	}
 	input := sessionstate.TurnFeedbackInput{
 		TurnID:    turnID,
@@ -326,13 +326,13 @@ func handleTurnFeedbackControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		if err := sessionstate.UpdateTurnFeedback(ctx, deps.Store, input); err != nil {
 			return turnFeedbackError(err, requestID)
 		}
-		data = map[string]any{"request_id": requestID, "status": "updated", "turn_id": turnID}
+		data = map[string]any{wsFieldRequestID: requestID, "status": "updated", "turn_id": turnID}
 	} else {
 		result, err := sessionstate.CreateTurnFeedback(ctx, deps.Store, input)
 		if err != nil {
 			return turnFeedbackError(err, requestID)
 		}
-		data = map[string]any{"request_id": requestID, "status": "created", "id": result.ID, "turn_id": turnID}
+		data = map[string]any{wsFieldRequestID: requestID, "status": "created", "id": result.ID, "turn_id": turnID}
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)
@@ -345,7 +345,7 @@ func handleTurnFeedbackControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 }
 
 func handleTurnAnalyzeControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	turnID := stringFromPatch(cmd.Patch, "turn_id")
 	result, err := turnanalysis.Analyze(ctx, deps.Store, deps.LLM, turnID)
 	if errors.Is(err, turnstate.ErrNotFound) {
@@ -362,7 +362,7 @@ func handleTurnAnalyzeControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 }
 
 func handleTurnDetailControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	turnID := stringFromPatch(cmd.Patch, "turn_id")
 	result, err := turnstate.Detail(ctx, deps.Store, turnID)
 	if errors.Is(err, turnstate.ErrNotFound) {
@@ -389,7 +389,7 @@ func turnFeedbackError(err error, requestID string) ServerMessage {
 }
 
 func handleRecommendationsGenerateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	period := stringFromPatch(cmd.Patch, "period")
 	result, err := statsview.GenerateRecommendationAnalysis(ctx, deps.Store, period)
 	if err != nil {
@@ -403,18 +403,18 @@ func handleRecommendationsGenerateControl(ctx context.Context, deps WSHandlerDep
 }
 
 func handleServiceTaskTransitionControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	status := stringFromPatch(cmd.Patch, "status")
 	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, walletstate.PaymentVerifierFor(deps.CurrentConfig(), status), id, status, serviceTransitionFromPatch(cmd.Patch))
 	if errors.Is(err, db.ErrNoRowsAffected) {
-		return controlErrorWithRequest("service_task.transition.error", "not_found", "service task not found", nil, requestID)
+		return controlErrorWithRequest(wsEvtServiceTaskTransError, "not_found", "service task not found", nil, requestID)
 	}
 	if errors.Is(err, walletstate.ErrTransitionRefused) || errors.Is(err, db.ErrStatusChanged) {
-		return controlErrorWithRequest("service_task.transition.error", "refused", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtServiceTaskTransError, "refused", err.Error(), nil, requestID)
 	}
 	if err != nil {
-		return controlErrorWithRequest("service_task.transition.error", "transition_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtServiceTaskTransError, "transition_failed", err.Error(), nil, requestID)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicServices)
@@ -437,7 +437,7 @@ func handleRosterModelControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 		ConfigPath: effectiveWSConfigPath(deps),
 	})
 	if err != nil {
-		return controlError("roster.model.error", "apply_failed", err.Error(), nil)
+		return controlError("roster.model.error", wsErrApplyFailed, err.Error(), nil)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicRoster)

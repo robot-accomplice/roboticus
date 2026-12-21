@@ -22,7 +22,7 @@ func rbacResponse(msgType, requestID string, data map[string]any) ServerMessage 
 	if data == nil {
 		data = map[string]any{}
 	}
-	data["request_id"] = requestID
+	data[wsFieldRequestID] = requestID
 	return ServerMessage{Type: msgType, Data: data, Timestamp: time.Now().UTC().Format(time.RFC3339)}
 }
 
@@ -30,21 +30,21 @@ func rbacResponse(msgType, requestID string, data map[string]any) ServerMessage 
 // users (with role, derived authority, and identity bindings), the stored per-role tool
 // policies, and the packaged presets an operator can grant.
 func handleRBACSnapshotControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID := stringFromPatch(cmd.Patch, "request_id")
+	requestID := stringFromPatch(cmd.Patch, wsFieldRequestID)
 	if deps.Store == nil {
-		return controlErrorWithRequest("rbac.access.snapshot.error", "store_unavailable", "identity store is not available", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACAccessSnapshotError, wsErrStoreUnavailable, wsMsgIdentityStoreUnavailable, nil, requestID)
 	}
 	repo := db.NewRBACRepository(deps.Store)
 
 	users, err := repo.ListUsers(ctx)
 	if err != nil {
-		return controlErrorWithRequest("rbac.access.snapshot.error", "list_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACAccessSnapshotError, wsErrListFailed, err.Error(), nil, requestID)
 	}
 	userViews := make([]map[string]any, 0, len(users))
 	for _, u := range users {
 		_, bindings, _, err := repo.ShowUser(ctx, u.ID)
 		if err != nil {
-			return controlErrorWithRequest("rbac.access.snapshot.error", "list_failed", err.Error(), nil, requestID)
+			return controlErrorWithRequest(wsEvtRBACAccessSnapshotError, wsErrListFailed, err.Error(), nil, requestID)
 		}
 		bviews := make([]map[string]any, 0, len(bindings))
 		for _, b := range bindings {
@@ -61,7 +61,7 @@ func handleRBACSnapshotControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 
 	policies, err := repo.ListRoleToolPolicies(ctx)
 	if err != nil {
-		return controlErrorWithRequest("rbac.access.snapshot.error", "list_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACAccessSnapshotError, wsErrListFailed, err.Error(), nil, requestID)
 	}
 	polViews := make([]map[string]any, 0, len(policies))
 	for _, p := range policies {
@@ -92,22 +92,22 @@ func handleRBACSnapshotControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 // for a preset, seeds its starting tool policy (shared InstallPresetPolicy). Mirrors the
 // CLI `user grant-preset` and the in-chat /grant, from the dashboard.
 func handleRBACGrantControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID := stringFromPatch(cmd.Patch, "request_id")
+	requestID := stringFromPatch(cmd.Patch, wsFieldRequestID)
 	if deps.Store == nil {
-		return controlErrorWithRequest("rbac.grant.error", "store_unavailable", "identity store is not available", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACGrantError, wsErrStoreUnavailable, wsMsgIdentityStoreUnavailable, nil, requestID)
 	}
 	channel := stringFromPatch(cmd.Patch, "channel")
 	senderID := stringFromPatch(cmd.Patch, "sender_id")
 	role := stringFromPatch(cmd.Patch, "role")
 	if channel == "" || senderID == "" || role == "" {
-		return controlErrorWithRequest("rbac.grant.error", "invalid_request", "channel, sender_id, and role are required", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACGrantError, wsErrInvalidRequest, "channel, sender_id, and role are required", nil, requestID)
 	}
 	if !core.IsGrantableRole(role) {
-		return controlErrorWithRequest("rbac.grant.error", "unknown_role", "unknown role or preset: "+role, nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACGrantError, "unknown_role", "unknown role or preset: "+role, nil, requestID)
 	}
 	repo := db.NewRBACRepository(deps.Store)
 	if err := repo.GrantRoleAtomic(ctx, channel, senderID, role, rbacDashboardActor); err != nil {
-		return controlErrorWithRequest("rbac.grant.error", "grant_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACGrantError, "grant_failed", err.Error(), nil, requestID)
 	}
 	// The grant committed; a preset-policy problem is surfaced, never swallowed.
 	outcome, err := repo.InstallPresetPolicy(ctx, role, rbacDashboardActor)
@@ -138,49 +138,49 @@ func presetPolicyLabel(o db.PresetPolicyOutcome) string {
 // handleRBACRolePolicySetControl sets or clears a role's tool policy. A purely-restrictive
 // overlay on authority gating (see core.RoleToolPolicy) — it can only forbid tools.
 func handleRBACRolePolicySetControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID := stringFromPatch(cmd.Patch, "request_id")
+	requestID := stringFromPatch(cmd.Patch, wsFieldRequestID)
 	if deps.Store == nil {
-		return controlErrorWithRequest("rbac.role_policy.set.error", "store_unavailable", "identity store is not available", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACRolePolicySetError, wsErrStoreUnavailable, wsMsgIdentityStoreUnavailable, nil, requestID)
 	}
 	role := stringFromPatch(cmd.Patch, "role")
 	if role == "" {
-		return controlErrorWithRequest("rbac.role_policy.set.error", "invalid_request", "role is required", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACRolePolicySetError, wsErrInvalidRequest, "role is required", nil, requestID)
 	}
 	repo := db.NewRBACRepository(deps.Store)
 
 	if shouldClear := optionalBoolFromPatch(cmd.Patch, "clear"); shouldClear != nil && *shouldClear {
 		if err := repo.ClearRoleToolPolicy(ctx, role, rbacDashboardActor); err != nil {
-			return controlErrorWithRequest("rbac.role_policy.set.error", "clear_failed", err.Error(), nil, requestID)
+			return controlErrorWithRequest(wsEvtRBACRolePolicySetError, "clear_failed", err.Error(), nil, requestID)
 		}
 		return rbacResponse("rbac.role_policy.set.response", requestID, map[string]any{"role": role, "cleared": true})
 	}
 
 	mode := stringFromPatch(cmd.Patch, "mode")
 	if !core.ValidRoleToolPolicyMode(mode) {
-		return controlErrorWithRequest("rbac.role_policy.set.error", "invalid_mode", "mode must be "+core.RoleToolPolicyDeny+" or "+core.RoleToolPolicyAllow, nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACRolePolicySetError, "invalid_mode", "mode must be "+core.RoleToolPolicyDeny+" or "+core.RoleToolPolicyAllow, nil, requestID)
 	}
 	tools := stringSliceFromAny(cmd.Patch["tools"])
 	if len(tools) == 0 {
-		return controlErrorWithRequest("rbac.role_policy.set.error", "invalid_request", "at least one tool is required (use clear to remove the policy)", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACRolePolicySetError, wsErrInvalidRequest, "at least one tool is required (use clear to remove the policy)", nil, requestID)
 	}
 	if err := repo.SetRoleToolPolicy(ctx, role, mode, tools, rbacDashboardActor); err != nil {
-		return controlErrorWithRequest("rbac.role_policy.set.error", "set_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACRolePolicySetError, "set_failed", err.Error(), nil, requestID)
 	}
 	return rbacResponse("rbac.role_policy.set.response", requestID, map[string]any{"role": role, "mode": mode, "tools": tools})
 }
 
 // handleRBACUserRemoveControl deletes a managed user (cascading its bindings and role).
 func handleRBACUserRemoveControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID := stringFromPatch(cmd.Patch, "request_id")
+	requestID := stringFromPatch(cmd.Patch, wsFieldRequestID)
 	if deps.Store == nil {
-		return controlErrorWithRequest("rbac.user.remove.error", "store_unavailable", "identity store is not available", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACUserRemoveError, wsErrStoreUnavailable, wsMsgIdentityStoreUnavailable, nil, requestID)
 	}
 	userID := stringFromPatch(cmd.Patch, "user_id")
 	if userID == "" {
-		return controlErrorWithRequest("rbac.user.remove.error", "invalid_request", "user_id is required", nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACUserRemoveError, wsErrInvalidRequest, "user_id is required", nil, requestID)
 	}
 	if err := db.NewRBACRepository(deps.Store).RemoveUser(ctx, userID, rbacDashboardActor); err != nil {
-		return controlErrorWithRequest("rbac.user.remove.error", "remove_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtRBACUserRemoveError, "remove_failed", err.Error(), nil, requestID)
 	}
 	return rbacResponse("rbac.user.remove.response", requestID, map[string]any{"removed": true, "user_id": userID})
 }

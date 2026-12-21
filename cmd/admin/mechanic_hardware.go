@@ -101,7 +101,7 @@ func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report 
 // `mechanic check` and `mechanic repair`. Every other state is healthy.
 func mechanicGPUStatus(a hardware.Assessment) string {
 	if a.GPU == hardware.GPUBackendVulkan && !a.GPUBinaryBundled {
-		return "needs_manual_action"
+		return mechanicStatusNeedsManualAction
 	}
 	return "healthy"
 }

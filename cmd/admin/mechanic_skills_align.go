@@ -145,9 +145,9 @@ func copyFileExcl(src, dst string, mode os.FileMode) error {
 func resolveSkillsAlignment(cfg core.Config, report map[string]any, jsonOut bool) {
 	a := detectSkillsAlignment(cfg)
 	if !a.Misaligned {
-		report["skills_dir_alignment"] = map[string]any{"status": "healthy", "skills_dir": a.Configured}
+		report[mechanicCheckSkillsDirAlignment] = map[string]any{"status": "healthy", "skills_dir": a.Configured}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "healthy", Detail: a.Configured + " (canonical)"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckSkillsDirAlignment, Status: "healthy", Detail: a.Configured + " (canonical)"})
 		}
 		return
 	}
@@ -155,8 +155,8 @@ func resolveSkillsAlignment(cfg core.Config, report map[string]any, jsonOut bool
 	summary := fmt.Sprintf("config points skills at %s, but %d skill(s) live at the canonical %s", a.Configured, len(a.CanonicalSkills), a.Canonical)
 
 	if jsonOut || !isInteractiveStdin() {
-		report["skills_dir_alignment"] = map[string]any{
-			"status": "needs_manual_action", "configured": a.Configured, "canonical": a.Canonical,
+		report[mechanicCheckSkillsDirAlignment] = map[string]any{
+			"status": mechanicStatusNeedsManualAction, "configured": a.Configured, "canonical": a.Canonical,
 			"current": a.Current, "options": []string{"move-to-canonical", "adopt-current", "skip"},
 		}
 		if !jsonOut {
@@ -165,7 +165,7 @@ func resolveSkillsAlignment(cfg core.Config, report map[string]any, jsonOut bool
 		return
 	}
 
-	printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "needs_manual_action", Detail: summary})
+	printMechanicAction(mechanicRepairAction{Name: mechanicCheckSkillsDirAlignment, Status: mechanicStatusNeedsManualAction, Detail: summary})
 	fmt.Println("    1) Move skills to the canonical location (" + a.Canonical + ") and point config there")
 	fmt.Println("    2) Update config to point at the current location (" + a.Current + ")")
 	fmt.Println("    3) Do nothing")
@@ -184,31 +184,31 @@ func resolveSkillsAlignment(cfg core.Config, report map[string]any, jsonOut bool
 			copied, skipped, mergeErr = mergeSkillEntries(a.Configured, a.Canonical)
 		}
 		backup, cfgErr := core.SetConfigSkillsDirectory(path, "")
-		report["skills_dir_alignment"] = map[string]any{
+		report[mechanicCheckSkillsDirAlignment] = map[string]any{
 			"status": "repaired", "action": "move-to-canonical", "canonical": a.Canonical,
 			"copied": copied, "skipped": skipped, "backup": backup,
 			"merge_error": errString(mergeErr), "config_error": errString(cfgErr),
 		}
 		if mergeErr != nil || cfgErr != nil {
-			printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "failed", Detail: firstErr(mergeErr, cfgErr)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckSkillsDirAlignment, Status: "failed", Detail: firstErr(mergeErr, cfgErr)})
 			return
 		}
 		detail := "config skills.directory cleared -> canonical " + a.Canonical
 		if len(copied) > 0 || len(skipped) > 0 {
 			detail += fmt.Sprintf("; merged %d, skipped %d existing (originals left at %s)", len(copied), len(skipped), a.Configured)
 		}
-		printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "repaired", Detail: detail})
+		printMechanicAction(mechanicRepairAction{Name: mechanicCheckSkillsDirAlignment, Status: "repaired", Detail: detail})
 	case "2":
 		backup, cfgErr := core.SetConfigSkillsDirectory(path, a.Current)
-		report["skills_dir_alignment"] = map[string]any{"status": "repaired", "action": "adopt-current", "directory": a.Current, "backup": backup, "config_error": errString(cfgErr)}
+		report[mechanicCheckSkillsDirAlignment] = map[string]any{"status": "repaired", "action": "adopt-current", "directory": a.Current, "backup": backup, "config_error": errString(cfgErr)}
 		if cfgErr != nil {
-			printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "failed", Detail: cfgErr.Error()})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckSkillsDirAlignment, Status: "failed", Detail: cfgErr.Error()})
 			return
 		}
-		printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "repaired", Detail: "config skills.directory -> " + a.Current})
+		printMechanicAction(mechanicRepairAction{Name: mechanicCheckSkillsDirAlignment, Status: "repaired", Detail: "config skills.directory -> " + a.Current})
 	default:
-		report["skills_dir_alignment"] = map[string]any{"status": "needs_manual_action", "action": "skip"}
-		printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "needs_manual_action", Detail: "left unchanged"})
+		report[mechanicCheckSkillsDirAlignment] = map[string]any{"status": mechanicStatusNeedsManualAction, "action": "skip"}
+		printMechanicAction(mechanicRepairAction{Name: mechanicCheckSkillsDirAlignment, Status: mechanicStatusNeedsManualAction, Detail: "left unchanged"})
 	}
 }
 
