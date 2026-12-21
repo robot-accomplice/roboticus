@@ -269,6 +269,11 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 // matched branch: an unmatched command falls through to the normal path, where stage 6 creates the
 // turn as usual, and creating one here first would orphan it.
 func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*Outcome, bool) {
+	// Resolve authority BEFORE dispatching bot commands. Stage 4b runs ahead of Stage 8
+	// (stageAuthority), so without this call pc.session.Authority stayed at its zero value
+	// (AuthorityExternal) on a fresh session — rejecting valid operator commands like
+	// /confirm-rule — or kept stale authority from an earlier turn in a shared session.
+	p.stageAuthority(ctx, pc)
 	result, matched := p.botCmds.TryHandle(ctx, pc.input.Content, pc.session)
 	if !matched {
 		return nil, false
