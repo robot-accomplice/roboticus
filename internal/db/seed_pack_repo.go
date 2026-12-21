@@ -201,126 +201,139 @@ func (r *SeedPackRepository) CommitLend(
 	nowMs := time.Now().UnixMilli()
 	nowISO := time.Now().UTC().Format("2006-01-02 15:04:05")
 	return r.store.InTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO seed_pack_loans (id, version, author, trust, description, status, lent_at, withdrawn_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 'active', ?, NULL, ?)
-			ON CONFLICT(id) DO UPDATE SET
-				version = excluded.version,
-				author = excluded.author,
-				trust = excluded.trust,
-				description = excluded.description,
-				status = 'active',
-				withdrawn_at = NULL,
-				updated_at = excluded.updated_at`,
-			loan.ID, loan.Version, loan.Author, loan.Trust, loan.Description, nowMs, nowMs); err != nil {
+		if err := upsertSeedPackLoan(ctx, tx, loan, nowMs); err != nil {
 			return err
 		}
-
-		upsertEntry := func(kind, key, table, targetID string) error {
-			_, err := tx.ExecContext(ctx, `
-				INSERT INTO seed_pack_entries (id, pack_id, pack_version, entry_kind, entry_key, target_table, target_id, status, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-				ON CONFLICT(pack_id, entry_kind, entry_key) DO UPDATE SET
-					pack_version = excluded.pack_version,
-					target_table = excluded.target_table,
-					target_id = excluded.target_id,
-					status = 'active',
-					updated_at = excluded.updated_at`,
-				NewID(), loan.ID, loan.Version, kind, key, table, targetID, nowMs, nowMs)
-			return err
-		}
-
 		for _, f := range facts {
-			newID := NewID()
-			if f.PriorID != "" {
-				// Park the superseded pack row under a suffixed key so the active row keeps the
-				// canonical (category, key) slot while preserving the full supersession chain.
-				if _, err := tx.ExecContext(ctx, `
-					UPDATE semantic_memory
-					   SET key = key || '@superseded-' || id,
-					       memory_state = 'stale',
-					       state_reason = 'superseded by newer seed pack version',
-					       superseded_by = ?
-					 WHERE id = ?`, newID, f.PriorID); err != nil {
-					return err
-				}
-			} else {
-				// Clear any inactive/withdrawn historical row holding the (category, key) UNIQUE slot.
-				if _, err := tx.ExecContext(ctx, `
-					UPDATE semantic_memory
-					   SET key = key || '@retired-' || id
-					 WHERE category = ? AND key = ? AND memory_state != 'active'`,
-					f.Category, f.Key); err != nil {
-					return err
-				}
-			}
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO semantic_memory (id, category, key, value, confidence, provenance, source_label, memory_state)
-				VALUES (?, ?, ?, ?, 0.85, ?, ?, 'active')`,
-				newID, f.Category, f.Key, f.Value, f.Provenance, f.SourceLabel); err != nil {
-				return err
-			}
-			if err := upsertEntry("fact", f.EntryKey, "semantic_memory", newID); err != nil {
+			if err := lendSeedFact(ctx, tx, loan, f, nowMs); err != nil {
 				return err
 			}
 		}
-
 		for _, l := range lessons {
-			msgID := "seed:" + loan.ID + ":" + l.EntryKey
-			sessID := "seed:" + loan.ID
-			var targetID string
-			err := tx.QueryRowContext(ctx, `SELECT id FROM lesson_memory WHERE message_id = ?`, msgID).Scan(&targetID)
-			if errors.Is(err, sql.ErrNoRows) {
-				targetID = NewID()
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO lesson_memory (id, group_id, message_id, session_id, corrected_at, quote, mistake, situation, lesson, class, memory_state)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-					targetID, targetID, msgID, sessID, nowISO, l.Quote, l.Mistake, l.Situation, l.Lesson, l.Class); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			} else {
-				if _, err := tx.ExecContext(ctx, `
-					UPDATE lesson_memory
-					   SET corrected_at = ?, quote = ?, mistake = ?, situation = ?, lesson = ?, class = ?, memory_state = 'active'
-					 WHERE id = ?`,
-					nowISO, l.Quote, l.Mistake, l.Situation, l.Lesson, l.Class, targetID); err != nil {
-					return err
-				}
-			}
-			if err := upsertEntry("lesson", l.EntryKey, "lesson_memory", targetID); err != nil {
+			if err := lendSeedLesson(ctx, tx, loan, l, nowISO, nowMs); err != nil {
 				return err
 			}
 		}
-
 		for _, p := range procedures {
-			var targetID string
-			err := tx.QueryRowContext(ctx, `SELECT id FROM procedural_memory WHERE name = ?`, p.Name).Scan(&targetID)
-			if errors.Is(err, sql.ErrNoRows) {
-				targetID = NewID()
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO procedural_memory (id, name, steps, provenance)
-					VALUES (?, ?, ?, ?)`, targetID, p.Name, p.Steps, p.Provenance); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			} else {
-				if _, err := tx.ExecContext(ctx, `
-					UPDATE procedural_memory
-					   SET steps = ?, provenance = ?, updated_at = datetime('now')
-					 WHERE id = ?`, p.Steps, p.Provenance, targetID); err != nil {
-					return err
-				}
-			}
-			if err := upsertEntry("procedure", p.EntryKey, "procedural_memory", targetID); err != nil {
+			if err := lendSeedProcedure(ctx, tx, loan, p, nowMs); err != nil {
 				return err
 			}
 		}
-
 		return nil
 	})
+}
+
+func upsertSeedPackLoan(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, nowMs int64) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO seed_pack_loans (id, version, author, trust, description, status, lent_at, withdrawn_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 'active', ?, NULL, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			version = excluded.version,
+			author = excluded.author,
+			trust = excluded.trust,
+			description = excluded.description,
+			status = 'active',
+			withdrawn_at = NULL,
+			updated_at = excluded.updated_at`,
+		loan.ID, loan.Version, loan.Author, loan.Trust, loan.Description, nowMs, nowMs)
+	return err
+}
+
+func upsertSeedPackEntry(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, kind, key, table, targetID string, nowMs int64) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO seed_pack_entries (id, pack_id, pack_version, entry_kind, entry_key, target_table, target_id, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+		ON CONFLICT(pack_id, entry_kind, entry_key) DO UPDATE SET
+			pack_version = excluded.pack_version,
+			target_table = excluded.target_table,
+			target_id = excluded.target_id,
+			status = 'active',
+			updated_at = excluded.updated_at`,
+		NewID(), loan.ID, loan.Version, kind, key, table, targetID, nowMs, nowMs)
+	return err
+}
+
+func lendSeedFact(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, f SeedFactWrite, nowMs int64) error {
+	newID := NewID()
+	if f.PriorID != "" {
+		// Park the superseded pack row under a suffixed key so the active row keeps the
+		// canonical (category, key) slot while preserving the full supersession chain.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE semantic_memory
+			   SET key = key || '@superseded-' || id,
+			       memory_state = 'stale',
+			       state_reason = 'superseded by newer seed pack version',
+			       superseded_by = ?
+			 WHERE id = ?`, newID, f.PriorID); err != nil {
+			return err
+		}
+	} else {
+		// Clear any inactive/withdrawn historical row holding the (category, key) UNIQUE slot.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE semantic_memory
+			   SET key = key || '@retired-' || id
+			 WHERE category = ? AND key = ? AND memory_state != 'active'`,
+			f.Category, f.Key); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO semantic_memory (id, category, key, value, confidence, provenance, source_label, memory_state)
+		VALUES (?, ?, ?, ?, 0.85, ?, ?, 'active')`,
+		newID, f.Category, f.Key, f.Value, f.Provenance, f.SourceLabel); err != nil {
+		return err
+	}
+	return upsertSeedPackEntry(ctx, tx, loan, "fact", f.EntryKey, "semantic_memory", newID, nowMs)
+}
+
+func lendSeedLesson(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, l SeedLessonWrite, nowISO string, nowMs int64) error {
+	msgID := "seed:" + loan.ID + ":" + l.EntryKey
+	sessID := "seed:" + loan.ID
+	var targetID string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM lesson_memory WHERE message_id = ?`, msgID).Scan(&targetID)
+	if errors.Is(err, sql.ErrNoRows) {
+		targetID = NewID()
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO lesson_memory (id, group_id, message_id, session_id, corrected_at, quote, mistake, situation, lesson, class, memory_state)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+			targetID, targetID, msgID, sessID, nowISO, l.Quote, l.Mistake, l.Situation, l.Lesson, l.Class); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE lesson_memory
+			   SET corrected_at = ?, quote = ?, mistake = ?, situation = ?, lesson = ?, class = ?, memory_state = 'active'
+			 WHERE id = ?`,
+			nowISO, l.Quote, l.Mistake, l.Situation, l.Lesson, l.Class, targetID); err != nil {
+			return err
+		}
+	}
+	return upsertSeedPackEntry(ctx, tx, loan, "lesson", l.EntryKey, "lesson_memory", targetID, nowMs)
+}
+
+func lendSeedProcedure(ctx context.Context, tx *sql.Tx, loan SeedPackLoan, p SeedProcedureWrite, nowMs int64) error {
+	var targetID string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM procedural_memory WHERE name = ?`, p.Name).Scan(&targetID)
+	if errors.Is(err, sql.ErrNoRows) {
+		targetID = NewID()
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO procedural_memory (id, name, steps, provenance)
+			VALUES (?, ?, ?, ?)`, targetID, p.Name, p.Steps, p.Provenance); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE procedural_memory
+			   SET steps = ?, provenance = ?, updated_at = datetime('now')
+			 WHERE id = ?`, p.Steps, p.Provenance, targetID); err != nil {
+			return err
+		}
+	}
+	return upsertSeedPackEntry(ctx, tx, loan, "procedure", p.EntryKey, "procedural_memory", targetID, nowMs)
 }
 
 // SeedWithdrawResult summarizes what a pack withdrawal retired vs preserved.
@@ -344,72 +357,82 @@ func (r *SeedPackRepository) WithdrawPack(ctx context.Context, packID string) (S
 			if e.Status != "active" {
 				continue
 			}
-			switch e.TargetTable {
-			case "semantic_memory":
-				var state string
-				var supersededBy sql.NullString
-				qerr := tx.QueryRowContext(ctx,
-					`SELECT memory_state, superseded_by FROM semantic_memory WHERE id = ?`, e.TargetID).
-					Scan(&state, &supersededBy)
-				if errors.Is(qerr, sql.ErrNoRows) || state != "active" || (supersededBy.Valid && supersededBy.String != "") {
-					// Already superseded or retired locally: preserve local history, mark entry superseded.
-					if _, uerr := tx.ExecContext(ctx,
-						`UPDATE seed_pack_entries SET status = 'superseded', updated_at = ? WHERE id = ?`, nowMs, e.ID); uerr != nil {
-						return uerr
-					}
-					res.Preserved++
-					continue
-				}
-				if qerr != nil {
-					return qerr
-				}
-				if _, uerr := tx.ExecContext(ctx, `
-					UPDATE semantic_memory
-					   SET memory_state = 'stale',
-					       state_reason = 'seed pack withdrawn'
-					 WHERE id = ?`, e.TargetID); uerr != nil {
-					return uerr
-				}
-			case "lesson_memory":
-				var state string
-				qerr := tx.QueryRowContext(ctx,
-					`SELECT memory_state FROM lesson_memory WHERE id = ?`, e.TargetID).Scan(&state)
-				if errors.Is(qerr, sql.ErrNoRows) || state != "active" {
-					if _, uerr := tx.ExecContext(ctx,
-						`UPDATE seed_pack_entries SET status = 'superseded', updated_at = ? WHERE id = ?`, nowMs, e.ID); uerr != nil {
-						return uerr
-					}
-					res.Preserved++
-					continue
-				}
-				if qerr != nil {
-					return qerr
-				}
-				if _, uerr := tx.ExecContext(ctx,
-					`UPDATE lesson_memory SET memory_state = 'stale' WHERE id = ?`, e.TargetID); uerr != nil {
-					return uerr
-				}
-			case "procedural_memory":
-				if _, derr := tx.ExecContext(ctx,
-					`DELETE FROM procedural_memory WHERE id = ?`, e.TargetID); derr != nil {
-					return derr
-				}
+			preserved, werr := withdrawSeedPackEntry(ctx, tx, e, nowMs)
+			if werr != nil {
+				return werr
 			}
-			if _, uerr := tx.ExecContext(ctx,
-				`UPDATE seed_pack_entries SET status = 'withdrawn', updated_at = ? WHERE id = ?`, nowMs, e.ID); uerr != nil {
-				return uerr
+			if preserved {
+				res.Preserved++
+			} else {
+				res.Withdrawn++
 			}
-			res.Withdrawn++
 		}
-		if _, err := tx.ExecContext(ctx, `
+		_, err := tx.ExecContext(ctx, `
 			UPDATE seed_pack_loans
 			   SET status = 'withdrawn', withdrawn_at = ?, updated_at = ?
-			 WHERE id = ?`, nowMs, nowMs, packID); err != nil {
-			return err
-		}
-		return nil
+			 WHERE id = ?`, nowMs, nowMs, packID)
+		return err
 	})
 	return res, err
+}
+
+func withdrawSeedPackEntry(ctx context.Context, tx *sql.Tx, e SeedPackEntry, nowMs int64) (bool, error) {
+	var preserved bool
+	var err error
+	switch e.TargetTable {
+	case "semantic_memory":
+		preserved, err = withdrawSemanticEntry(ctx, tx, e, nowMs)
+	case "lesson_memory":
+		preserved, err = withdrawLessonEntry(ctx, tx, e, nowMs)
+	case "procedural_memory":
+		_, err = tx.ExecContext(ctx, `DELETE FROM procedural_memory WHERE id = ?`, e.TargetID)
+	}
+	if err != nil || preserved {
+		return preserved, err
+	}
+	_, err = tx.ExecContext(ctx,
+		`UPDATE seed_pack_entries SET status = 'withdrawn', updated_at = ? WHERE id = ?`, nowMs, e.ID)
+	return false, err
+}
+
+func withdrawSemanticEntry(ctx context.Context, tx *sql.Tx, e SeedPackEntry, nowMs int64) (bool, error) {
+	var state string
+	var supersededBy sql.NullString
+	qerr := tx.QueryRowContext(ctx,
+		`SELECT memory_state, superseded_by FROM semantic_memory WHERE id = ?`, e.TargetID).
+		Scan(&state, &supersededBy)
+	if errors.Is(qerr, sql.ErrNoRows) || state != "active" || (supersededBy.Valid && supersededBy.String != "") {
+		// Already superseded or retired locally: preserve local history, mark entry superseded.
+		_, uerr := tx.ExecContext(ctx,
+			`UPDATE seed_pack_entries SET status = 'superseded', updated_at = ? WHERE id = ?`, nowMs, e.ID)
+		return true, uerr
+	}
+	if qerr != nil {
+		return false, qerr
+	}
+	_, uerr := tx.ExecContext(ctx, `
+		UPDATE semantic_memory
+		   SET memory_state = 'stale',
+		       state_reason = 'seed pack withdrawn'
+		 WHERE id = ?`, e.TargetID)
+	return false, uerr
+}
+
+func withdrawLessonEntry(ctx context.Context, tx *sql.Tx, e SeedPackEntry, nowMs int64) (bool, error) {
+	var state string
+	qerr := tx.QueryRowContext(ctx,
+		`SELECT memory_state FROM lesson_memory WHERE id = ?`, e.TargetID).Scan(&state)
+	if errors.Is(qerr, sql.ErrNoRows) || state != "active" {
+		_, uerr := tx.ExecContext(ctx,
+			`UPDATE seed_pack_entries SET status = 'superseded', updated_at = ? WHERE id = ?`, nowMs, e.ID)
+		return true, uerr
+	}
+	if qerr != nil {
+		return false, qerr
+	}
+	_, uerr := tx.ExecContext(ctx,
+		`UPDATE lesson_memory SET memory_state = 'stale' WHERE id = ?`, e.TargetID)
+	return false, uerr
 }
 
 // NamedProcedureSteps is one active procedural_memory row with explicit steps.

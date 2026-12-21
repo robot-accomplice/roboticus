@@ -17,6 +17,14 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 		return nil
 	}
 	var warnings []string
+	warnings = append(warnings, agencyActivationWarnings(before, after)...)
+	warnings = append(warnings, agencyOutreachWarnings(before, after)...)
+	warnings = append(warnings, agencyScopeAndBudgetWarnings(before, after)...)
+	return warnings
+}
+
+func agencyActivationWarnings(before, after AgencyConfig) []string {
+	var warnings []string
 	if !before.Enabled && after.Enabled {
 		warnings = append(warnings, "agency.enabled=true turns on proactive runtime agency and requires an authority-control surface")
 	}
@@ -31,6 +39,20 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 		after.EarnedAutonomy.WindowDays < before.EarnedAutonomy.WindowDays {
 		warnings = append(warnings, "agency.earned_autonomy thresholds lowered: the agent can ask for grants sooner; requires an authority-control surface")
 	}
+	if levelRank(after.AgencyLevel, agencyLevelRanks()) > levelRank(before.AgencyLevel, agencyLevelRanks()) {
+		warnings = append(warnings, fmt.Sprintf("agency.agency_level increases from %s to %s and requires an authority-control surface", before.AgencyLevel, after.AgencyLevel))
+	}
+	if levelRank(after.AutonomyLevel, autonomyLevelRanks()) > levelRank(before.AutonomyLevel, autonomyLevelRanks()) {
+		warnings = append(warnings, fmt.Sprintf("agency.autonomy_level increases from %s to %s and requires an authority-control surface", before.AutonomyLevel, after.AutonomyLevel))
+	}
+	if after.MaxConcurrentTasks > before.MaxConcurrentTasks {
+		warnings = append(warnings, fmt.Sprintf("agency.max_concurrent_tasks increases from %d to %d and requires an authority-control surface", before.MaxConcurrentTasks, after.MaxConcurrentTasks))
+	}
+	return warnings
+}
+
+func agencyOutreachWarnings(before, after AgencyConfig) []string {
+	var warnings []string
 	if !before.Outreach.Enabled && after.Outreach.Enabled {
 		warnings = append(warnings, "agency.outreach.enabled=true lets the agent message the operator unasked and requires an authority-control surface")
 	}
@@ -46,15 +68,11 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 	if after.Outreach.MinIntervalMinutes < before.Outreach.MinIntervalMinutes {
 		warnings = append(warnings, fmt.Sprintf("agency.outreach.min_interval_minutes decreases from %d to %d and requires an authority-control surface", before.Outreach.MinIntervalMinutes, after.Outreach.MinIntervalMinutes))
 	}
-	if levelRank(after.AgencyLevel, agencyLevelRanks()) > levelRank(before.AgencyLevel, agencyLevelRanks()) {
-		warnings = append(warnings, fmt.Sprintf("agency.agency_level increases from %s to %s and requires an authority-control surface", before.AgencyLevel, after.AgencyLevel))
-	}
-	if levelRank(after.AutonomyLevel, autonomyLevelRanks()) > levelRank(before.AutonomyLevel, autonomyLevelRanks()) {
-		warnings = append(warnings, fmt.Sprintf("agency.autonomy_level increases from %s to %s and requires an authority-control surface", before.AutonomyLevel, after.AutonomyLevel))
-	}
-	if after.MaxConcurrentTasks > before.MaxConcurrentTasks {
-		warnings = append(warnings, fmt.Sprintf("agency.max_concurrent_tasks increases from %d to %d and requires an authority-control surface", before.MaxConcurrentTasks, after.MaxConcurrentTasks))
-	}
+	return warnings
+}
+
+func agencyScopeAndBudgetWarnings(before, after AgencyConfig) []string {
+	var warnings []string
 	if after.CloudTokenDailyLimit > before.CloudTokenDailyLimit {
 		if before.CloudTokenDailyLimit == 0 {
 			// 0 -> N ENABLES autonomous cloud spend. The default (0) keeps agency on the

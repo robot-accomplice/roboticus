@@ -85,47 +85,55 @@ func (r MemoryRetentionConfig) EffectiveDecay(o MemoryRetentionOverride) (factor
 // validateMemoryRetention rejects values that would silently destroy or freeze memory.
 func (c *Config) validateMemoryRetention() error {
 	r := c.Memory.Retention
-	bad := func(format string, args ...any) error {
-		return fmt.Errorf("%w: memory.retention: %s", ErrConfig, fmt.Sprintf(format, args...))
-	}
 	if r.ColdDays < 0 || r.StaleDays < 0 {
-		return bad("cold_days and stale_days must not be negative (0 disables the rule)")
+		return retentionConfigError("cold_days and stale_days must not be negative (0 disables the rule)")
 	}
 	if !(r.DecayFactor > 0 && r.DecayFactor <= 1) {
-		return bad("decay_factor must be in (0,1], got %v", r.DecayFactor)
+		return retentionConfigError("decay_factor must be in (0,1], got %v", r.DecayFactor)
 	}
 	if r.DecayFloor < 0 || r.DecayFloor > 1 {
-		return bad("decay_floor must be in [0,1], got %v", r.DecayFloor)
+		return retentionConfigError("decay_floor must be in [0,1], got %v", r.DecayFloor)
 	}
 	seen := map[string]bool{}
 	for i, o := range r.Overrides {
-		where := fmt.Sprintf("override[%d]", i)
-		if o.Tier != MemoryTierSemantic.String() && o.Tier != MemoryTierEpisodic.String() {
-			return bad("%s: unknown tier %q (want %q or %q)", where, o.Tier, MemoryTierSemantic, MemoryTierEpisodic)
+		if err := validateRetentionOverride(i, o, seen); err != nil {
+			return err
 		}
-		if strings.TrimSpace(o.Category) == "" {
-			return bad("%s: category must not be empty", where)
-		}
-		key := o.Tier + "/" + o.Category
-		if seen[key] {
-			return bad("%s: duplicate override for %s", where, key)
-		}
-		seen[key] = true
-		if o.ColdDays != nil && *o.ColdDays < 0 {
-			return bad("%s: cold_days must not be negative (0 disables the rule)", where)
-		}
-		if o.StaleDays != nil && *o.StaleDays < 0 {
-			return bad("%s: stale_days must not be negative (0 disables the rule)", where)
-		}
-		if o.Tier == MemoryTierEpisodic.String() && (o.DecayFactor != nil || o.DecayFloor != nil) {
-			return bad("%s: decay_factor and decay_floor apply to the semantic tier only, not episodic", where)
-		}
-		if o.DecayFactor != nil && !(*o.DecayFactor > 0 && *o.DecayFactor <= 1) {
-			return bad("%s: decay_factor must be in (0,1], got %v", where, *o.DecayFactor)
-		}
-		if o.DecayFloor != nil && (*o.DecayFloor < 0 || *o.DecayFloor > 1) {
-			return bad("%s: decay_floor must be in [0,1], got %v", where, *o.DecayFloor)
-		}
+	}
+	return nil
+}
+
+func retentionConfigError(format string, args ...any) error {
+	return fmt.Errorf("%w: memory.retention: %s", ErrConfig, fmt.Sprintf(format, args...))
+}
+
+func validateRetentionOverride(i int, o MemoryRetentionOverride, seen map[string]bool) error {
+	where := fmt.Sprintf("override[%d]", i)
+	if o.Tier != MemoryTierSemantic.String() && o.Tier != MemoryTierEpisodic.String() {
+		return retentionConfigError("%s: unknown tier %q (want %q or %q)", where, o.Tier, MemoryTierSemantic, MemoryTierEpisodic)
+	}
+	if strings.TrimSpace(o.Category) == "" {
+		return retentionConfigError("%s: category must not be empty", where)
+	}
+	key := o.Tier + "/" + o.Category
+	if seen[key] {
+		return retentionConfigError("%s: duplicate override for %s", where, key)
+	}
+	seen[key] = true
+	if o.ColdDays != nil && *o.ColdDays < 0 {
+		return retentionConfigError("%s: cold_days must not be negative (0 disables the rule)", where)
+	}
+	if o.StaleDays != nil && *o.StaleDays < 0 {
+		return retentionConfigError("%s: stale_days must not be negative (0 disables the rule)", where)
+	}
+	if o.Tier == MemoryTierEpisodic.String() && (o.DecayFactor != nil || o.DecayFloor != nil) {
+		return retentionConfigError("%s: decay_factor and decay_floor apply to the semantic tier only, not episodic", where)
+	}
+	if o.DecayFactor != nil && !(*o.DecayFactor > 0 && *o.DecayFactor <= 1) {
+		return retentionConfigError("%s: decay_factor must be in (0,1], got %v", where, *o.DecayFactor)
+	}
+	if o.DecayFloor != nil && (*o.DecayFloor < 0 || *o.DecayFloor > 1) {
+		return retentionConfigError("%s: decay_floor must be in [0,1], got %v", where, *o.DecayFloor)
 	}
 	return nil
 }

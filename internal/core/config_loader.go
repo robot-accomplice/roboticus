@@ -151,70 +151,78 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 		if existing, exists := c.Providers[name]; !exists {
 			c.Providers[name] = bcfg
 		} else {
-			// Merge bundled defaults into user config for fields the user didn't set.
-			if existing.URL == "" {
-				existing.URL = bcfg.URL
-			}
-			if existing.Tier == "" {
-				existing.Tier = bcfg.Tier
-			}
-			if existing.Format == "" {
-				existing.Format = bcfg.Format
-			}
-			if existing.ChatPath == "" {
-				existing.ChatPath = bcfg.ChatPath
-			}
-			if existing.BalancePath == "" {
-				existing.BalancePath = bcfg.BalancePath
-			}
-			if existing.APIKeyRef == "" {
-				existing.APIKeyRef = bcfg.APIKeyRef
-			}
-			if existing.Behavior.RequireReasoningContentForToolCalls == nil {
-				existing.Behavior.RequireReasoningContentForToolCalls = bcfg.Behavior.RequireReasoningContentForToolCalls
-			}
-			if existing.Behavior.RejectImageContent == nil {
-				existing.Behavior.RejectImageContent = bcfg.Behavior.RejectImageContent
-			}
-			if existing.Behavior.RejectRequiredToolChoice == nil {
-				existing.Behavior.RejectRequiredToolChoice = bcfg.Behavior.RejectRequiredToolChoice
-			}
-			// Per-model temperature conformance is backfilled per MODEL, not per map. A
-			// user who pins one model must keep the bundled entries for the others, or
-			// those models stay unconformed and the provider rejects the request. Omitting
-			// this backfill when #435 landed made the conformance inert on every config
-			// that already declared the provider, which is every config in the field.
-			if len(bcfg.Behavior.FixedTemperatureModels) > 0 {
-				merged := make(map[string]float64, len(bcfg.Behavior.FixedTemperatureModels)+len(existing.Behavior.FixedTemperatureModels))
-				for model, temp := range bcfg.Behavior.FixedTemperatureModels {
-					merged[model] = temp
-				}
-				// The user's explicit pin wins, and is applied last so it does.
-				for model, temp := range existing.Behavior.FixedTemperatureModels {
-					merged[model] = temp
-				}
-				existing.Behavior.FixedTemperatureModels = merged
-			}
-			if !existing.IsLocal && bcfg.IsLocal {
-				existing.IsLocal = true
-			}
-			// Embedding config must be backfilled too. Struct-serialized settings
-			// (the norm) write every provider with empty embedding fields, which
-			// otherwise shadow the embedding endpoint from the provider pack /
-			// bundled defaults, silently degrading the semantic embedder to the
-			// n-gram floor.
-			if existing.EmbeddingPath == "" {
-				existing.EmbeddingPath = bcfg.EmbeddingPath
-			}
-			if existing.EmbeddingModel == "" {
-				existing.EmbeddingModel = bcfg.EmbeddingModel
-			}
-			if existing.EmbeddingDimensions == 0 {
-				existing.EmbeddingDimensions = bcfg.EmbeddingDimensions
-			}
-			c.Providers[name] = existing
+			c.Providers[name] = mergeProviderConfig(existing, bcfg)
 		}
 	}
+}
+
+func mergeProviderConfig(existing, bcfg ProviderConfig) ProviderConfig {
+	// Merge bundled defaults into user config for fields the user didn't set.
+	if existing.URL == "" {
+		existing.URL = bcfg.URL
+	}
+	if existing.Tier == "" {
+		existing.Tier = bcfg.Tier
+	}
+	if existing.Format == "" {
+		existing.Format = bcfg.Format
+	}
+	if existing.ChatPath == "" {
+		existing.ChatPath = bcfg.ChatPath
+	}
+	if existing.BalancePath == "" {
+		existing.BalancePath = bcfg.BalancePath
+	}
+	if existing.APIKeyRef == "" {
+		existing.APIKeyRef = bcfg.APIKeyRef
+	}
+	if existing.Behavior.RequireReasoningContentForToolCalls == nil {
+		existing.Behavior.RequireReasoningContentForToolCalls = bcfg.Behavior.RequireReasoningContentForToolCalls
+	}
+	if existing.Behavior.RejectImageContent == nil {
+		existing.Behavior.RejectImageContent = bcfg.Behavior.RejectImageContent
+	}
+	if existing.Behavior.RejectRequiredToolChoice == nil {
+		existing.Behavior.RejectRequiredToolChoice = bcfg.Behavior.RejectRequiredToolChoice
+	}
+	// Per-model temperature conformance is backfilled per MODEL, not per map. A
+	// user who pins one model must keep the bundled entries for the others, or
+	// those models stay unconformed and the provider rejects the request. Omitting
+	// this backfill when #435 landed made the conformance inert on every config
+	// that already declared the provider, which is every config in the field.
+	if len(bcfg.Behavior.FixedTemperatureModels) > 0 {
+		existing.Behavior.FixedTemperatureModels = mergeFixedTemperatureModels(existing.Behavior.FixedTemperatureModels, bcfg.Behavior.FixedTemperatureModels)
+	}
+	if !existing.IsLocal && bcfg.IsLocal {
+		existing.IsLocal = true
+	}
+	// Embedding config must be backfilled too. Struct-serialized settings
+	// (the norm) write every provider with empty embedding fields, which
+	// otherwise shadow the embedding endpoint from the provider pack /
+	// bundled defaults, silently degrading the semantic embedder to the
+	// n-gram floor.
+	if existing.EmbeddingPath == "" {
+		existing.EmbeddingPath = bcfg.EmbeddingPath
+	}
+	if existing.EmbeddingModel == "" {
+		existing.EmbeddingModel = bcfg.EmbeddingModel
+	}
+	if existing.EmbeddingDimensions == 0 {
+		existing.EmbeddingDimensions = bcfg.EmbeddingDimensions
+	}
+	return existing
+}
+
+func mergeFixedTemperatureModels(existing, defaults map[string]float64) map[string]float64 {
+	merged := make(map[string]float64, len(defaults)+len(existing))
+	for model, temp := range defaults {
+		merged[model] = temp
+	}
+	// The user's explicit pin wins, and is applied last so it does.
+	for model, temp := range existing {
+		merged[model] = temp
+	}
+	return merged
 }
 
 // parseBundledProviders decodes the embedded bundled_providers.toml.
@@ -248,40 +256,19 @@ func parseProvidersTOMLLegacy(data string) map[string]ProviderConfig {
 			continue
 		}
 		if strings.HasPrefix(line, "[providers.") {
-			// Flush the previous provider.
 			if current != "" {
 				result[current] = cfg
 			}
-			inner := strings.TrimPrefix(line, "[providers.")
-			inner = strings.TrimSuffix(inner, "]")
-			// Check for sub-table like "anthropic.extra_headers".
-			if strings.HasSuffix(inner, ".extra_headers") {
-				provName := strings.TrimSuffix(inner, ".extra_headers")
-				extraTarget = provName
-				// Retrieve the already-stored provider to attach headers.
-				if prev, ok := result[provName]; ok {
-					current = provName
-					cfg = prev
-				}
-			} else {
-				extraTarget = ""
-				current = inner
-				cfg = ProviderConfig{}
-			}
+			current, extraTarget, cfg = parseLegacyProviderHeader(line, result)
 			continue
 		}
 		if current == "" {
 			continue
 		}
-		parts := strings.SplitN(line, "=", 2)
-		if len(parts) != 2 {
+		key, val, ok := splitLegacyKeyValue(line)
+		if !ok {
 			continue
 		}
-		key := strings.TrimSpace(parts[0])
-		val := strings.TrimSpace(parts[1])
-		val = strings.Trim(val, "\"")
-
-		// If we are inside an extra_headers sub-table, store as header.
 		if extraTarget != "" {
 			if cfg.ExtraHeaders == nil {
 				cfg.ExtraHeaders = make(map[string]string)
@@ -289,45 +276,70 @@ func parseProvidersTOMLLegacy(data string) map[string]ProviderConfig {
 			cfg.ExtraHeaders[key] = val
 			continue
 		}
-
-		switch key {
-		case "url":
-			cfg.URL = val
-		case "tier":
-			cfg.Tier = val
-		case "format":
-			cfg.Format = val
-		case "chat_path":
-			cfg.ChatPath = val
-		case "balance_path":
-			cfg.BalancePath = val
-		case "api_key_env":
-			// Ignored, keys come from keystore, not env vars.
-		case "api_key_ref":
-			cfg.APIKeyRef = val
-		case "is_local":
-			cfg.IsLocal = val == "true"
-		case "auth_header":
-			cfg.AuthHeader = val
-		case "embedding_path":
-			cfg.EmbeddingPath = val
-		case "embedding_model":
-			cfg.EmbeddingModel = val
-		case "embedding_dimensions":
-			if _, err := fmt.Sscanf(val, "%d", &cfg.EmbeddingDimensions); err != nil {
-				log.Warn().Err(err).Str("key", "embedding_dimensions").Str("val", val).Msg("config: invalid integer")
-			}
-		case "cost_per_input_token", "cost_per_output_token":
-			// Retired in favour of the pricing catalog. Existing configs carry these keys (every
-			// serialized instance does, at 0.0), so they are accepted and ignored rather than
-			// treated as unknown -- but they no longer set anything. See pricing.toml.
-			log.Debug().Str("key", key).Msg("config: per-token rates now come from pricing.toml; this key is ignored")
-		case "unmetered_reason":
-			cfg.UnmeteredReason = val
-		}
+		applyLegacyProviderField(&cfg, key, val)
 	}
 	if current != "" {
 		result[current] = cfg
 	}
 	return result
+}
+
+func parseLegacyProviderHeader(line string, result map[string]ProviderConfig) (string, string, ProviderConfig) {
+	inner := strings.TrimSuffix(strings.TrimPrefix(line, "[providers."), "]")
+	if strings.HasSuffix(inner, ".extra_headers") {
+		provName := strings.TrimSuffix(inner, ".extra_headers")
+		if prev, ok := result[provName]; ok {
+			return provName, provName, prev
+		}
+		return "", provName, ProviderConfig{}
+	}
+	return inner, "", ProviderConfig{}
+}
+
+func splitLegacyKeyValue(line string) (string, string, bool) {
+	parts := strings.SplitN(line, "=", 2)
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	key := strings.TrimSpace(parts[0])
+	val := strings.Trim(strings.TrimSpace(parts[1]), "\"")
+	return key, val, true
+}
+
+func applyLegacyProviderField(cfg *ProviderConfig, key, val string) {
+	switch key {
+	case "url":
+		cfg.URL = val
+	case "tier":
+		cfg.Tier = val
+	case "format":
+		cfg.Format = val
+	case "chat_path":
+		cfg.ChatPath = val
+	case "balance_path":
+		cfg.BalancePath = val
+	case "api_key_env":
+		// Ignored, keys come from keystore, not env vars.
+	case "api_key_ref":
+		cfg.APIKeyRef = val
+	case "is_local":
+		cfg.IsLocal = val == "true"
+	case "auth_header":
+		cfg.AuthHeader = val
+	case "embedding_path":
+		cfg.EmbeddingPath = val
+	case "embedding_model":
+		cfg.EmbeddingModel = val
+	case "embedding_dimensions":
+		if _, err := fmt.Sscanf(val, "%d", &cfg.EmbeddingDimensions); err != nil {
+			log.Warn().Err(err).Str("key", "embedding_dimensions").Str("val", val).Msg("config: invalid integer")
+		}
+	case "cost_per_input_token", "cost_per_output_token":
+		// Retired in favour of the pricing catalog. Existing configs carry these keys (every
+		// serialized instance does, at 0.0), so they are accepted and ignored rather than
+		// treated as unknown -- but they no longer set anything. See pricing.toml.
+		log.Debug().Str("key", key).Msg("config: per-token rates now come from pricing.toml; this key is ignored")
+	case "unmetered_reason":
+		cfg.UnmeteredReason = val
+	}
 }
