@@ -160,15 +160,15 @@ func TestApplyFullWithContext_NilContext(t *testing.T) {
 
 func TestFullGuardChain_Length(t *testing.T) {
 	chain := FullGuardChain()
-	if len(chain.guards) != 6 {
-		t.Errorf("full chain has %d guards, want 6", len(chain.guards))
+	if len(chain.guards) != 7 {
+		t.Errorf("full chain has %d guards, want 7", len(chain.guards))
 	}
 }
 
 func TestStreamGuardChain_Length(t *testing.T) {
 	chain := StreamGuardChain()
 	// Full and stream carry the same hard-safety + zero-round-trip truthfulness guards.
-	if len(chain.guards) != 6 {
-		t.Errorf("stream chain has %d guards, want 6", len(chain.guards))
+	if len(chain.guards) != 7 {
+		t.Errorf("stream chain has %d guards, want 7", len(chain.guards))
 	}
 }

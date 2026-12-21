@@ -23,6 +23,7 @@ func TestGuardChain_Ordering(t *testing.T) {
 		"financial_action_truth",
 		"capability_denial_truth",
 		"delegation_provenance",
+		"tool_replay_leak",
 	}
 
 	if chain.Len() != len(expectedOrder) {

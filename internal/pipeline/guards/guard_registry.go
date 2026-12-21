@@ -27,6 +27,7 @@ func NewDefaultGuardRegistry() *GuardRegistry {
 	r.Register(&FinancialActionTruthGuard{})
 	r.Register(&CapabilityDenialTruthGuard{})
 	r.Register(&DelegationProvenanceGuard{})
+	r.Register(&ToolReplayLeakGuard{})
 
 	return r
 }
@@ -52,6 +53,7 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 			"action_verification", "system_prompt_leak",
 			"config_protection", "financial_action_truth",
 			"capability_denial_truth", "delegation_provenance",
+			"tool_replay_leak",
 		)
 	case GuardSetNone:
 		return NewGuardChain()
