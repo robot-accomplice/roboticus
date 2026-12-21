@@ -133,6 +133,19 @@ func normalizeSeedPack(p *SeedPack) {
 
 // ValidateSeedPack checks every required field, trust level, and uniqueness invariant.
 func ValidateSeedPack(p *SeedPack) error {
+	issues := validateSeedPackHeader(p)
+	issues = append(issues, validateSeedFacts(p.Facts)...)
+	issues = append(issues, validateSeedLessons(p.Lessons)...)
+	issues = append(issues, validateSeedProcedures(p.Procedures)...)
+	issues = append(issues, validateSeedQuestions(p.Questions)...)
+
+	if len(issues) > 0 {
+		return &SeedValidationError{Issues: issues}
+	}
+	return nil
+}
+
+func validateSeedPackHeader(p *SeedPack) []string {
 	var issues []string
 	if p.ID == "" {
 		issues = append(issues, "id is required (lowercase slug, e.g. swiss-vat-expert)")
@@ -151,9 +164,13 @@ func ValidateSeedPack(p *SeedPack) error {
 	if len(p.Facts)+len(p.Lessons)+len(p.Procedures) == 0 {
 		issues = append(issues, "pack must define at least one fact, lesson, or procedure")
 	}
+	return issues
+}
 
-	seenFacts := map[string]bool{}
-	for i, f := range p.Facts {
+func validateSeedFacts(facts []SeedFact) []string {
+	var issues []string
+	seen := map[string]bool{}
+	for i, f := range facts {
 		if f.Key == "" {
 			issues = append(issues, fmt.Sprintf("facts[%d]: key is required", i))
 		}
@@ -161,14 +178,18 @@ func ValidateSeedPack(p *SeedPack) error {
 			issues = append(issues, fmt.Sprintf("facts[%d] (%s): value is required", i, f.Key))
 		}
 		k := f.Category + "|" + f.Key
-		if f.Key != "" && seenFacts[k] {
+		if f.Key != "" && seen[k] {
 			issues = append(issues, fmt.Sprintf("facts[%d]: duplicate (category=%q, key=%q)", i, f.Category, f.Key))
 		}
-		seenFacts[k] = true
+		seen[k] = true
 	}
+	return issues
+}
 
-	seenLessons := map[string]bool{}
-	for i, l := range p.Lessons {
+func validateSeedLessons(lessons []SeedLesson) []string {
+	var issues []string
+	seen := map[string]bool{}
+	for i, l := range lessons {
 		if l.Key == "" {
 			issues = append(issues, fmt.Sprintf("lessons[%d]: key is required", i))
 		}
@@ -178,27 +199,35 @@ func ValidateSeedPack(p *SeedPack) error {
 		if l.Lesson == "" {
 			issues = append(issues, fmt.Sprintf("lessons[%d] (%s): lesson is required", i, l.Key))
 		}
-		if l.Key != "" && seenLessons[l.Key] {
+		if l.Key != "" && seen[l.Key] {
 			issues = append(issues, fmt.Sprintf("lessons[%d]: duplicate key %q", i, l.Key))
 		}
-		seenLessons[l.Key] = true
+		seen[l.Key] = true
 	}
+	return issues
+}
 
-	seenProcs := map[string]bool{}
-	for i, pr := range p.Procedures {
+func validateSeedProcedures(procs []SeedProcedure) []string {
+	var issues []string
+	seen := map[string]bool{}
+	for i, pr := range procs {
 		if pr.Name == "" {
 			issues = append(issues, fmt.Sprintf("procedures[%d]: name is required", i))
 		}
 		if pr.Steps == "" {
 			issues = append(issues, fmt.Sprintf("procedures[%d] (%s): steps is required", i, pr.Name))
 		}
-		if pr.Name != "" && seenProcs[pr.Name] {
+		if pr.Name != "" && seen[pr.Name] {
 			issues = append(issues, fmt.Sprintf("procedures[%d]: duplicate name %q", i, pr.Name))
 		}
-		seenProcs[pr.Name] = true
+		seen[pr.Name] = true
 	}
+	return issues
+}
 
-	for i, q := range p.Questions {
+func validateSeedQuestions(questions []SeedQuestion) []string {
+	var issues []string
+	for i, q := range questions {
 		if q.Question == "" {
 			issues = append(issues, fmt.Sprintf("questions[%d]: question is required", i))
 		}
@@ -206,11 +235,7 @@ func ValidateSeedPack(p *SeedPack) error {
 			issues = append(issues, fmt.Sprintf("questions[%d]: expected answer is required", i))
 		}
 	}
-
-	if len(issues) > 0 {
-		return &SeedValidationError{Issues: issues}
-	}
-	return nil
+	return issues
 }
 
 // SeedPreviewItem describes what one entry in a seed pack will become when lent.

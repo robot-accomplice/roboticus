@@ -62,153 +62,117 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridResults := mr.searchTier(ctx, query, "episodic_memory", mr.config.Settings.CandidateLimit, hybridWeight)
-		if len(hybridResults) > 0 {
-			// Batch the content+age lookup into one IN-list query instead of one
-			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).
-			episodicIDs := make([]string, 0, len(hybridResults))
-			for _, hr := range hybridResults {
-				if hr.SourceTable == "episodic_memory" {
-					episodicIDs = append(episodicIDs, hr.SourceID)
-				}
-			}
-			rows := mr.loadEpisodicContentAges(ctx, episodicIDs, mr.vectorLegStates()...)
-			for _, hr := range hybridResults {
-				if hr.SourceTable != "episodic_memory" {
-					continue
-				}
-				row, ok := rows[hr.SourceID]
-				if !ok {
-					continue // inactive or not found
-				}
-				seen[hr.SourceID] = struct{}{}
-				candidates = append(candidates, episodicCandidate{
-					id:      hr.SourceID,
-					content: row.content,
-					ageDays: row.ageDays,
-					fts:     keywordStrengthOf(hr),
-					vec:     hr.Cosine,
-				})
-			}
-		}
-
-		// Fallback: if HybridSearch returned no episodic results (e.g., no FTS
-		// matches and no vector index), try direct FTS5 join as before.
+		candidates = mr.appendHybridEpisodicCandidates(ctx, query, hybridWeight, seen, candidates)
+		// Fallback: if HybridSearch returned no episodic results, try direct FTS5 join.
 		if len(candidates) == 0 {
-			ftsQuery := mr.ftsQuery(ctx, query)
-			if ftsQuery != "" {
-				scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
-				rows, err := mr.store.QueryContext(ctx,
-					`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days, bm25(memory_fts)
-					 FROM memory_fts fts
-					 JOIN episodic_memory em ON em.id = fts.source_id
-					 WHERE fts.source_table = 'episodic_memory'
-					   AND memory_fts MATCH ?
-					   AND em.memory_state = 'active'`+scopeSQL+mr.ftsRankOrder()+`
-					 LIMIT ?`, withLimit(append([]any{ftsQuery}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
-				if err != nil {
-					log.Debug().Err(err).Str("fts_query", ftsQuery).Msg("episodic FTS fallback failed")
-				} else {
-					for rows.Next() {
-						var c episodicCandidate
-						var bm25 float64
-						if rows.Scan(&c.id, &c.content, &c.ageDays, &bm25) != nil {
-							continue
-						}
-						c.fts = db.KeywordStrength(bm25)
-						seen[c.id] = struct{}{}
-						candidates = append(candidates, c)
-					}
-					_ = rows.Close()
-				}
-			}
+			candidates = mr.appendFTSEpisodicCandidates(ctx, query, "active", seen, candidates)
 		}
 	}
 
-	// Leg 2: Recency — recent memories regardless of query match.
-	{
-		scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
-		rows, err := mr.store.QueryContext(ctx,
-			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
-			 FROM episodic_memory WHERE memory_state = 'active'`+scopeSQL+`
-			 ORDER BY created_at DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
-		if err == nil {
-			for rows.Next() {
-				var c episodicCandidate
-				if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
-					continue
-				}
-				if _, dup := seen[c.id]; dup {
-					continue
-				}
-				seen[c.id] = struct{}{}
-				candidates = append(candidates, c)
-			}
-			_ = rows.Close()
-		}
-	}
+	// Leg 2: Recency — recent active memories regardless of query match.
+	candidates = mr.appendRecentEpisodicCandidates(ctx, "active", seen, candidates)
 
-	// Leg 3a: query-relevant DURABLE recall — FIRST-CLASS, always runs. Content
-	// promoted (consolidated) out of episodic is ~80% of the store and was previously
-	// ignored entirely by the active-only legs. Promotion means "we learned to always
-	// recall this", so a query-relevant promoted memory is a normal recall candidate,
-	// not a last resort. Returning it as evidence also re-contacts it (MarkContacted),
-	// which resets its cold-demotion clock — so recalling durable memory keeps it alive.
+	// Leg 3a: query-relevant DURABLE (promoted) recall — first-class, always runs.
 	if query != "" {
-		if ftsQuery := mr.ftsQuery(ctx, query); ftsQuery != "" {
-			scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
-			rows, err := mr.store.QueryContext(ctx,
-				`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days, bm25(memory_fts)
-				 FROM memory_fts fts
-				 JOIN episodic_memory em ON em.id = fts.source_id
-				 WHERE fts.source_table = 'episodic_memory'
-				   AND memory_fts MATCH ?
-				   AND em.memory_state = 'promoted'`+scopeSQL+mr.ftsRankOrder()+`
-				 LIMIT ?`, withLimit(append([]any{ftsQuery}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
-			if err == nil {
-				for rows.Next() {
-					var c episodicCandidate
-					var bm25 float64
-					if rows.Scan(&c.id, &c.content, &c.ageDays, &bm25) != nil {
-						continue
-					}
-					if _, dup := seen[c.id]; dup {
-						continue
-					}
-					c.fts = db.KeywordStrength(bm25)
-					seen[c.id] = struct{}{}
-					candidates = append(candidates, c)
-				}
-				_ = rows.Close()
-			}
-		}
+		candidates = mr.appendFTSEpisodicCandidates(ctx, query, "promoted", seen, candidates)
 	}
 
-	// Leg 3b: recency over promoted — last-resort only. When nothing else matched,
-	// recover recent CONSOLIDATED memory so "what do you remember?" answers instead of
-	// denying, rather than returning empty against a full store.
+	// Leg 3b: recency over promoted — last-resort only.
 	if len(candidates) == 0 {
-		scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
-		rows, err := mr.store.QueryContext(ctx,
-			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
-			 FROM episodic_memory WHERE memory_state = 'promoted'`+scopeSQL+`
-			 ORDER BY created_at DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
-		if err == nil {
-			for rows.Next() {
-				var c episodicCandidate
-				if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
-					continue
-				}
-				if _, dup := seen[c.id]; dup {
-					continue
-				}
-				seen[c.id] = struct{}{}
-				candidates = append(candidates, c)
-			}
-			_ = rows.Close()
-		}
+		candidates = mr.appendRecentEpisodicCandidates(ctx, "promoted", seen, candidates)
 	}
 
+	return candidates
+}
+
+func (mr *Retriever) appendHybridEpisodicCandidates(ctx context.Context, query string, hybridWeight float64, seen map[string]struct{}, candidates []episodicCandidate) []episodicCandidate {
+	hybridResults := mr.searchTier(ctx, query, "episodic_memory", mr.config.Settings.CandidateLimit, hybridWeight)
+	if len(hybridResults) == 0 {
+		return candidates
+	}
+	episodicIDs := make([]string, 0, len(hybridResults))
+	for _, hr := range hybridResults {
+		if hr.SourceTable == "episodic_memory" {
+			episodicIDs = append(episodicIDs, hr.SourceID)
+		}
+	}
+	rows := mr.loadEpisodicContentAges(ctx, episodicIDs, mr.vectorLegStates()...)
+	for _, hr := range hybridResults {
+		if hr.SourceTable != "episodic_memory" {
+			continue
+		}
+		row, ok := rows[hr.SourceID]
+		if !ok {
+			continue // inactive or not found
+		}
+		seen[hr.SourceID] = struct{}{}
+		candidates = append(candidates, episodicCandidate{
+			id:      hr.SourceID,
+			content: row.content,
+			ageDays: row.ageDays,
+			fts:     keywordStrengthOf(hr),
+			vec:     hr.Cosine,
+		})
+	}
+	return candidates
+}
+
+func (mr *Retriever) appendFTSEpisodicCandidates(ctx context.Context, query, memoryState string, seen map[string]struct{}, candidates []episodicCandidate) []episodicCandidate {
+	ftsQuery := mr.ftsQuery(ctx, query)
+	if ftsQuery == "" {
+		return candidates
+	}
+	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
+	rows, err := mr.store.QueryContext(ctx,
+		`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days, bm25(memory_fts)
+		 FROM memory_fts fts
+		 JOIN episodic_memory em ON em.id = fts.source_id
+		 WHERE fts.source_table = 'episodic_memory'
+		   AND memory_fts MATCH ?
+		   AND em.memory_state = ?`+scopeSQL+mr.ftsRankOrder()+`
+		 LIMIT ?`, withLimit(append([]any{ftsQuery, memoryState}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
+	if err != nil {
+		log.Debug().Err(err).Str("fts_query", ftsQuery).Str("memory_state", memoryState).Msg("episodic FTS fallback failed")
+		return candidates
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var c episodicCandidate
+		var bm25 float64
+		if rows.Scan(&c.id, &c.content, &c.ageDays, &bm25) != nil {
+			continue
+		}
+		if _, dup := seen[c.id]; dup {
+			continue
+		}
+		c.fts = db.KeywordStrength(bm25)
+		seen[c.id] = struct{}{}
+		candidates = append(candidates, c)
+	}
+	return candidates
+}
+
+func (mr *Retriever) appendRecentEpisodicCandidates(ctx context.Context, memoryState string, seen map[string]struct{}, candidates []episodicCandidate) []episodicCandidate {
+	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
+	rows, err := mr.store.QueryContext(ctx,
+		`SELECT id, content, julianday('now') - julianday(created_at) as age_days
+		 FROM episodic_memory WHERE memory_state = ?`+scopeSQL+`
+		 ORDER BY created_at DESC LIMIT ?`, withLimit(append([]any{memoryState}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
+	if err != nil {
+		return candidates
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var c episodicCandidate
+		if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
+			continue
+		}
+		if _, dup := seen[c.id]; dup {
+			continue
+		}
+		seen[c.id] = struct{}{}
+		candidates = append(candidates, c)
+	}
 	return candidates
 }
 

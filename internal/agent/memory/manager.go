@@ -248,76 +248,12 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	// Embedding-based classification upgrade: if keyword-based classification
 	// returned a non-ToolUse type and an embed client is available, try
 	// embedding-based classification for better accuracy.
-	if ec := mm.embedClient; turnType != TurnToolUse && ec != nil {
-		for i := len(messages) - 1; i >= 0; i-- {
-			if messages[i].Role == "user" && messages[i].Content != "" {
-				if embType, ok := classifyTurnWithEmbeddings(ctx, ec, messages[i].Content); ok {
-					turnType = embType
-				}
-				break
-			}
-		}
-	}
+	turnType = mm.upgradeTurnTypeWithEmbeddings(ctx, messages, turnType)
 
-	// Working memory: store turn summary with correct importance (Rust: importance=3).
-	// Recall-hygiene: a pure greeting / bare acknowledgement / bot self-status carries no
-	// recallable fact — storing it makes it retrievable, so it gets recalled and re-emitted
-	// (the self-reinforcing greeting loop on a small local model). Skip those; keep all
-	// substantive replies (the predicate is high-precision by design — see #18).
-	if last.Role == "assistant" && last.Content != "" {
-		if shouldSkipLowValueTurnSummary(last.Content) {
-			log.Debug().Msg("skipping low-value turn summary (greeting/ack/self-status) in memory ingestion")
-		} else {
-			summary := safeUTF8Truncate(last.Content, 200)
-			mm.storeWorkingMemoryTagged(ctx, session.ID, "turn_summary", summary, 3, turnTags)
-		}
-	}
-
-	// Episodic: tool use events (skip derivable tools to avoid stale facts).
+	mm.ingestWorkingTurnSummary(ctx, session.ID, last, turnTags)
 	if turnType == TurnToolUse {
-		for _, m := range messages {
-			if m.Role == "tool" {
-				if derivableTools[m.Name] {
-					log.Debug().Str("tool", m.Name).Msg("skipping derivable tool in memory ingestion")
-					continue
-				}
-				var event string
-				if mm.config.ToolSummaryMaxChars > 0 {
-					event = summarizeToolOutputWithLimit(m.Name, m.Content, mm.config.ToolSummaryMaxChars)
-				} else {
-					event = summarizeToolOutput(m.Name, m.Content)
-				}
-				// Volatile/noise tool events (failures, empty results, transport
-				// plumbing, and one-time mutable-state mutations) must not become
-				// durable recallable memory — that is the cron-confabulation root
-				// cause, where a stale "created cron job X" record resurfaced as a
-				// current fact. The owning table is the source of truth, not memory.
-				if shouldSkipVolatileToolEventMemory(event) {
-					log.Debug().Str("tool", m.Name).Msg("skipping volatile/noise tool event in memory ingestion")
-					continue
-				}
-				// Dedup check: don't store if identical episodic content exists.
-				if !mm.episodicContentExists(ctx, event) {
-					source := ""
-					if m.OutsideAuthor {
-						source = m.Name
-					}
-					mm.storeEpisodicMemoryMarked(ctx, ToolEventClassification, event, 7, source)
-				}
-			}
-		}
+		mm.ingestToolUseEpisodes(ctx, messages)
 	}
-
-	// Episodic: financial interactions (importance=8).
-	//
-	// The turn is tagged TurnFinancial from the USER message's wording, but the
-	// row we persist is the ASSISTANT reply. A user can mention a wallet/balance
-	// in a turn whose answer is a coding explanation or capability blurb, which
-	// would then be mislabeled 'financial_event' (45 such active rows found in
-	// production: string-reversal answers, "I'm an autonomous AI agent...", guard
-	// rejections). Gate the label on the stored content itself carrying a
-	// financial signal, so non-financial replies fall through to the
-	// reasoning/creative path instead of being miscategorized.
 	if turnType == TurnFinancial && contentIsFinancial(last.Content) {
 		content := safeUTF8Truncate(last.Content, 300)
 		if !mm.episodicContentExists(ctx, content) {
@@ -325,15 +261,10 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 		}
 	}
 
-	// A reply is not stored as semantic knowledge (dreaming plan F1, issue #32): it is the
-	// assistant's prose, not a fact. The facts the principal states reach memory through fact
-	// extraction in idle curation, and curation retires the reply rows stored before.
-
 	// Procedural: tool success/failure tracking.
 	for _, m := range messages {
 		if m.Role == "tool" {
-			success := !isToolFailure(m.Content)
-			mm.recordToolStat(ctx, m.Name, success)
+			mm.recordToolStat(ctx, m.Name, !isToolFailure(m.Content))
 		}
 	}
 
@@ -347,6 +278,63 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 		trustScore = 0.75
 	}
 	mm.ingestRelationshipsWithTrust(ctx, messages, trustScore)
+}
+
+func (mm *Manager) upgradeTurnTypeWithEmbeddings(ctx context.Context, messages []llm.Message, turnType TurnType) TurnType {
+	ec := mm.embedClient
+	if turnType == TurnToolUse || ec == nil {
+		return turnType
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" && messages[i].Content != "" {
+			if embType, ok := classifyTurnWithEmbeddings(ctx, ec, messages[i].Content); ok {
+				return embType
+			}
+			break
+		}
+	}
+	return turnType
+}
+
+func (mm *Manager) ingestWorkingTurnSummary(ctx context.Context, sessionID string, last llm.Message, turnTags []string) {
+	if last.Role != "assistant" || last.Content == "" {
+		return
+	}
+	if shouldSkipLowValueTurnSummary(last.Content) {
+		log.Debug().Msg("skipping low-value turn summary (greeting/ack/self-status) in memory ingestion")
+		return
+	}
+	summary := safeUTF8Truncate(last.Content, 200)
+	mm.storeWorkingMemoryTagged(ctx, sessionID, "turn_summary", summary, 3, turnTags)
+}
+
+func (mm *Manager) ingestToolUseEpisodes(ctx context.Context, messages []llm.Message) {
+	for _, m := range messages {
+		if m.Role != "tool" {
+			continue
+		}
+		if derivableTools[m.Name] {
+			log.Debug().Str("tool", m.Name).Msg("skipping derivable tool in memory ingestion")
+			continue
+		}
+		var event string
+		if mm.config.ToolSummaryMaxChars > 0 {
+			event = summarizeToolOutputWithLimit(m.Name, m.Content, mm.config.ToolSummaryMaxChars)
+		} else {
+			event = summarizeToolOutput(m.Name, m.Content)
+		}
+		if shouldSkipVolatileToolEventMemory(event) {
+			log.Debug().Str("tool", m.Name).Msg("skipping volatile/noise tool event in memory ingestion")
+			continue
+		}
+		if !mm.episodicContentExists(ctx, event) {
+			source := ""
+			if m.OutsideAuthor {
+				source = m.Name
+			}
+			mm.storeEpisodicMemoryMarked(ctx, ToolEventClassification, event, 7, source)
+		}
+	}
 }
 
 // episodicContentExists checks if identical episodic content already exists.

@@ -175,57 +175,75 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		logRow.Error = callErr.Error()
 		notePhase(ctx, phaseInspirationName, inputs.Total(), "model call failed: "+callErr.Error())
 	default:
-		ideas, parsed := ParseInspirationReply(call.Response, p.Inspiration.IdeasPerRun)
-		if !parsed {
-			logRow.Status = "unparsed"
-			notePhase(ctx, phaseInspirationName, inputs.Total(), "model reply was not valid inspiration JSON")
-			break
-		}
-		for _, idea := range ideas {
-			var verified []string
-			seenRef := map[string]bool{}
-			for _, ref := range idea.Evidence {
-				ref = strings.TrimSpace(ref)
-				if validRefs[ref] && !seenRef[ref] {
-					verified = append(verified, ref)
-					seenRef[ref] = true
-				}
-			}
-			// Guardrail: never store an ungrounded idea with zero verified evidence citations.
-			if len(verified) == 0 {
-				continue
-			}
-			inserted, ierr := repo.InsertIdea(ctx, db.InspirationIdeaRow{
-				ID:           db.NewID(),
-				Title:        idea.Title,
-				Rationale:    idea.Rationale,
-				NextStep:     idea.NextStep,
-				EvidenceRefs: verified,
-				DedupHash:    inspirationDedupHash(idea.Title, idea.NextStep),
-				Model:        call.Model,
-			})
-			if ierr != nil {
-				log.Warn().Err(ierr).Str("title", idea.Title).Msg("inspiration reflection: insert idea failed")
-				continue
-			}
-			if inserted {
-				written++
-			}
-		}
-		if written == 0 {
-			logRow.Status = "empty"
-			notePhase(ctx, phaseInspirationName, inputs.Total(), "no new grounded ideas")
-		} else {
-			logRow.Status = "ok"
-			logRow.IdeasWritten = written
-			notePhase(ctx, phaseInspirationName, inputs.Total(), "")
-		}
+		written = persistGroundedInspirationIdeas(ctx, repo, call, inputs.Total(), p.Inspiration.IdeasPerRun, validRefs, &logRow)
 	}
 
 	if rerr := repo.RecordReflectionLog(ctx, logRow); rerr != nil {
 		log.Warn().Err(rerr).Msg("inspiration reflection: record log failed")
 	}
 	return written
+}
+
+func persistGroundedInspirationIdeas(
+	ctx context.Context,
+	repo *db.InspirationRepository,
+	call FactCall,
+	inputTotal, maxIdeas int,
+	validRefs map[string]bool,
+	logRow *db.InspirationLogRow,
+) int {
+	ideas, parsed := ParseInspirationReply(call.Response, maxIdeas)
+	if !parsed {
+		logRow.Status = "unparsed"
+		notePhase(ctx, phaseInspirationName, inputTotal, "model reply was not valid inspiration JSON")
+		return 0
+	}
+	written := 0
+	for _, idea := range ideas {
+		verified := filterVerifiedEvidenceRefs(idea.Evidence, validRefs)
+		// Guardrail: never store an ungrounded idea with zero verified evidence citations.
+		if len(verified) == 0 {
+			continue
+		}
+		inserted, ierr := repo.InsertIdea(ctx, db.InspirationIdeaRow{
+			ID:           db.NewID(),
+			Title:        idea.Title,
+			Rationale:    idea.Rationale,
+			NextStep:     idea.NextStep,
+			EvidenceRefs: verified,
+			DedupHash:    inspirationDedupHash(idea.Title, idea.NextStep),
+			Model:        call.Model,
+		})
+		if ierr != nil {
+			log.Warn().Err(ierr).Str("title", idea.Title).Msg("inspiration reflection: insert idea failed")
+			continue
+		}
+		if inserted {
+			written++
+		}
+	}
+	if written == 0 {
+		logRow.Status = "empty"
+		notePhase(ctx, phaseInspirationName, inputTotal, "no new grounded ideas")
+	} else {
+		logRow.Status = "ok"
+		logRow.IdeasWritten = written
+		notePhase(ctx, phaseInspirationName, inputTotal, "")
+	}
+	return written
+}
+
+func filterVerifiedEvidenceRefs(refs []string, validRefs map[string]bool) []string {
+	var verified []string
+	seenRef := map[string]bool{}
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if validRefs[ref] && !seenRef[ref] {
+			verified = append(verified, ref)
+			seenRef[ref] = true
+		}
+	}
+	return verified
 }
 
 // inspirationPrompt is InspirationPrompt for at most n ideas.

@@ -79,71 +79,12 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 		return rankKnowledgeFactsForQuery(facts, "", mode, limit, outsideWeight)
 	}
 
-	type scoredFact struct {
-		fact         graphFactRow
-		seedScore    float64
-		connected    bool
-		connectScore float64
-	}
-
-	scored := make([]scoredFact, 0, len(facts))
-	seedEntities := make(map[string]struct{})
-	for _, fact := range facts {
-		subject := strings.ToLower(fact.Subject)
-		relation := strings.ToLower(fact.Relation)
-		object := strings.ToLower(fact.Object)
-
-		score := 0.0
-		for _, token := range tokens {
-			if strings.Contains(subject, token) || strings.Contains(object, token) {
-				score += 2.0
-			}
-			if strings.Contains(relation, token) {
-				score += 1.0
-			}
-		}
-		if score > 0 {
-			scored = append(scored, scoredFact{fact: fact, seedScore: score})
-			seedEntities[strings.ToLower(fact.Subject)] = struct{}{}
-			seedEntities[strings.ToLower(fact.Object)] = struct{}{}
-		}
-	}
-
+	scored, seedEntities := scoreSeedKnowledgeFacts(facts, tokens)
 	if len(scored) == 0 {
 		return rankKnowledgeFactsForQuery(facts, "", mode, limit, outsideWeight)
 	}
-
 	if mode == RetrievalGraph {
-		for _, fact := range facts {
-			subject := strings.ToLower(fact.Subject)
-			object := strings.ToLower(fact.Object)
-			_, subjectHit := seedEntities[subject]
-			_, objectHit := seedEntities[object]
-			if !subjectHit && !objectHit {
-				continue
-			}
-
-			alreadySeed := false
-			for _, candidate := range scored {
-				if candidate.fact.ID == fact.ID {
-					alreadySeed = true
-					break
-				}
-			}
-			if alreadySeed {
-				continue
-			}
-
-			connectScore := 1.0
-			if subjectHit && objectHit {
-				connectScore = 2.0
-			}
-			scored = append(scored, scoredFact{
-				fact:         fact,
-				connected:    true,
-				connectScore: connectScore,
-			})
-		}
+		scored = appendConnectedKnowledgeFacts(facts, scored, seedEntities)
 	}
 
 	sort.SliceStable(scored, func(i, j int) bool {
@@ -166,6 +107,66 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 		}
 	}
 	return ordered
+}
+
+type scoredGraphFact struct {
+	fact         graphFactRow
+	seedScore    float64
+	connected    bool
+	connectScore float64
+}
+
+func scoreSeedKnowledgeFacts(facts []graphFactRow, tokens []string) ([]scoredGraphFact, map[string]struct{}) {
+	scored := make([]scoredGraphFact, 0, len(facts))
+	seedEntities := make(map[string]struct{})
+	for _, fact := range facts {
+		subject := strings.ToLower(fact.Subject)
+		relation := strings.ToLower(fact.Relation)
+		object := strings.ToLower(fact.Object)
+
+		score := 0.0
+		for _, token := range tokens {
+			if strings.Contains(subject, token) || strings.Contains(object, token) {
+				score += 2.0
+			}
+			if strings.Contains(relation, token) {
+				score += 1.0
+			}
+		}
+		if score > 0 {
+			scored = append(scored, scoredGraphFact{fact: fact, seedScore: score})
+			seedEntities[subject] = struct{}{}
+			seedEntities[object] = struct{}{}
+		}
+	}
+	return scored, seedEntities
+}
+
+func appendConnectedKnowledgeFacts(facts []graphFactRow, scored []scoredGraphFact, seedEntities map[string]struct{}) []scoredGraphFact {
+	seedIDs := make(map[string]struct{}, len(scored))
+	for _, candidate := range scored {
+		seedIDs[candidate.fact.ID] = struct{}{}
+	}
+	for _, fact := range facts {
+		if _, alreadySeed := seedIDs[fact.ID]; alreadySeed {
+			continue
+		}
+		_, subjectHit := seedEntities[strings.ToLower(fact.Subject)]
+		_, objectHit := seedEntities[strings.ToLower(fact.Object)]
+		if !subjectHit && !objectHit {
+			continue
+		}
+		connectScore := 1.0
+		if subjectHit && objectHit {
+			connectScore = 2.0
+		}
+		scored = append(scored, scoredGraphFact{
+			fact:         fact,
+			connected:    true,
+			connectScore: connectScore,
+		})
+	}
+	return scored
 }
 
 func synthesizeGraphTraversalEvidence(facts []graphFactRow, query string, mode RetrievalMode) []Evidence {

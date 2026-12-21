@@ -45,83 +45,14 @@ func (mr *Retriever) retrieveProceduralMemory(ctx context.Context, query string,
 // annotates the procedural retrieval path.
 func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Builder, query string, mode RetrievalMode, weight float64, filtered, isHybridMode, isSearch bool) {
 	scopeSQL, scopeArgs := scopeClause(ctx, "procedural_memory", "procedural_memory")
-	hybridEmitted := 0
-	var hybridFTS int
+	hybridEmitted, hybridFTS := 0, 0
 	if isHybridMode && isSearch {
-		results := mr.searchTier(ctx, query, "procedural_memory", mr.config.Settings.FilteredSearchRows, weight)
-		for _, hr := range results {
-			if hr.SourceTable != "procedural_memory" {
-				continue
-			}
-			var (
-				name         string
-				category     sql.NullString
-				successCount int
-				failureCount int
-			)
-			err := mr.store.QueryRowContext(ctx,
-				`SELECT name, category, success_count, failure_count
-				   FROM procedural_memory
-				  WHERE id = ? AND (category IS NULL OR category != 'workflow')`+scopeSQL,
-				append([]any{hr.SourceID}, scopeArgs...)...,
-			).Scan(&name, &category, &successCount, &failureCount)
-			if err != nil {
-				continue
-			}
-			total := successCount + failureCount
-			if total == 0 {
-				continue
-			}
-			pct := float64(successCount) / float64(total) * 100
-			fmt.Fprintf(b, "- %s: %d/%d (%.0f%% success)\n", name, successCount, total, pct)
-			hybridEmitted++
-			if hr.FTSScore > 0 {
-				hybridFTS++
-			}
-		}
+		hybridEmitted, hybridFTS = mr.writeProceduralHybridStats(ctx, b, query, weight, scopeSQL, scopeArgs)
 	}
 
-	var rows *sql.Rows
-	var err error
-	likeEmitted := 0
-	likeAttempted := false
-	match, matchArgs := likeAnyTerm(db.ContentTerms(query), "name", "steps", "preconditions", "error_modes")
-	if hybridEmitted == 0 && (!filtered || match != "") {
-		// Hybrid leg returned zero relevant procedural rows; engage the LIKE safety net (or the
-		// no-search browse path). The net matches any content word of the question, and there is no
-		// browse fallback after it: a question about something else carries no tool rows into the
-		// memory band (it was the largest part of the band, F7 of the dreaming plan).
-		if filtered {
-			likeAttempted = true
-			rows, err = mr.store.QueryContext(ctx,
-				`SELECT name, success_count, failure_count FROM procedural_memory
-				 WHERE (category IS NULL OR category != 'workflow')
-				   AND `+match+scopeSQL+`
-				 ORDER BY (success_count + failure_count) DESC LIMIT ?`,
-				withLimit(append(matchArgs, scopeArgs...), mr.config.Settings.ProceduralStatRows)...)
-		} else {
-			rows, err = mr.store.QueryContext(ctx,
-				`SELECT name, success_count, failure_count FROM procedural_memory
-				 WHERE (category IS NULL OR category != 'workflow')`+scopeSQL+`
-				 ORDER BY (success_count + failure_count) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.ProceduralStatRows)...)
-		}
-		if err == nil {
-			for rows.Next() {
-				var name string
-				var successCount, failureCount int
-				if rows.Scan(&name, &successCount, &failureCount) != nil {
-					continue
-				}
-				total := successCount + failureCount
-				if total == 0 {
-					continue
-				}
-				pct := float64(successCount) / float64(total) * 100
-				fmt.Fprintf(b, "- %s: %d/%d (%.0f%% success)\n", name, successCount, total, pct)
-				likeEmitted++
-			}
-			_ = rows.Close()
-		}
+	likeEmitted, likeAttempted := 0, false
+	if hybridEmitted == 0 {
+		likeEmitted, likeAttempted = mr.writeProceduralLikeStats(ctx, b, query, filtered, scopeSQL, scopeArgs)
 	}
 
 	if isHybridMode && isSearch {
@@ -134,6 +65,85 @@ func (mr *Retriever) writeProceduralToolStats(ctx context.Context, b *strings.Bu
 			annotateRetrievalPath(ctx, RetrievalTierProcedural, RetrievalPathEmpty)
 		}
 	}
+}
+
+func (mr *Retriever) writeProceduralHybridStats(ctx context.Context, b *strings.Builder, query string, weight float64, scopeSQL string, scopeArgs []any) (emitted, ftsHits int) {
+	results := mr.searchTier(ctx, query, "procedural_memory", mr.config.Settings.FilteredSearchRows, weight)
+	for _, hr := range results {
+		if hr.SourceTable != "procedural_memory" {
+			continue
+		}
+		var (
+			name         string
+			category     sql.NullString
+			successCount int
+			failureCount int
+		)
+		err := mr.store.QueryRowContext(ctx,
+			`SELECT name, category, success_count, failure_count
+			   FROM procedural_memory
+			  WHERE id = ? AND (category IS NULL OR category != 'workflow')`+scopeSQL,
+			append([]any{hr.SourceID}, scopeArgs...)...,
+		).Scan(&name, &category, &successCount, &failureCount)
+		if err != nil {
+			continue
+		}
+		if writeToolStatLine(b, name, successCount, failureCount) {
+			emitted++
+			if hr.FTSScore > 0 {
+				ftsHits++
+			}
+		}
+	}
+	return emitted, ftsHits
+}
+
+func (mr *Retriever) writeProceduralLikeStats(ctx context.Context, b *strings.Builder, query string, filtered bool, scopeSQL string, scopeArgs []any) (emitted int, attempted bool) {
+	match, matchArgs := likeAnyTerm(db.ContentTerms(query), "name", "steps", "preconditions", "error_modes")
+	if filtered && match == "" {
+		return 0, false
+	}
+	var rows *sql.Rows
+	var err error
+	if filtered {
+		attempted = true
+		rows, err = mr.store.QueryContext(ctx,
+			`SELECT name, success_count, failure_count FROM procedural_memory
+			 WHERE (category IS NULL OR category != 'workflow')
+			   AND `+match+scopeSQL+`
+			 ORDER BY (success_count + failure_count) DESC LIMIT ?`,
+			withLimit(append(matchArgs, scopeArgs...), mr.config.Settings.ProceduralStatRows)...)
+	} else {
+		rows, err = mr.store.QueryContext(ctx,
+			`SELECT name, success_count, failure_count FROM procedural_memory
+			 WHERE (category IS NULL OR category != 'workflow')`+scopeSQL+`
+			 ORDER BY (success_count + failure_count) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.ProceduralStatRows)...)
+	}
+	if err != nil {
+		return 0, attempted
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var name string
+		var successCount, failureCount int
+		if rows.Scan(&name, &successCount, &failureCount) != nil {
+			continue
+		}
+		if writeToolStatLine(b, name, successCount, failureCount) {
+			emitted++
+		}
+	}
+	return emitted, attempted
+}
+
+func writeToolStatLine(b *strings.Builder, name string, successCount, failureCount int) bool {
+	total := successCount + failureCount
+	if total == 0 {
+		return false
+	}
+	pct := float64(successCount) / float64(total) * 100
+	fmt.Fprintf(b, "- %s: %d/%d (%.0f%% success)\n", name, successCount, total, pct)
+	return true
 }
 
 // writeProceduralNamedSteps emits active procedural_memory rows that hold explicit steps
@@ -201,28 +211,36 @@ func (mr *Retriever) writeProceduralLearnedSkills(ctx context.Context, b *string
 // (Part 3) promoted from structured episode summaries — prior successes,
 // failures, and mixed outcomes — with an FTS primary path and LIKE fallback.
 func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *strings.Builder, query string, filtered bool) {
-	var outcomeRows *sql.Rows
-	var err error
 	ftsScopeSQL, ftsScopeArgs := scopeClause(ctx, "semantic_memory", "sm")
 	scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
-	if filtered {
-		ftsQuery := mr.ftsQuery(ctx, query)
-		if ftsQuery != "" {
-			outcomeRows, err = mr.store.QueryContext(ctx,
-				`SELECT sm.value, sm.confidence
-				   FROM memory_fts fts
-				   JOIN semantic_memory sm ON sm.id = fts.source_id
-				  WHERE fts.source_table = 'semantic_memory'
-				    AND memory_fts MATCH ?
-				    AND sm.category = 'procedural_outcome'
-				    AND sm.memory_state = 'active'`+ftsScopeSQL+`
-				  ORDER BY bm25(memory_fts), sm.confidence DESC, sm.updated_at DESC
-				  LIMIT ?`,
-				withLimit(append([]any{ftsQuery}, ftsScopeArgs...), mr.config.Settings.ProceduralItemRows)...,
-			)
-		}
-	} else {
-		outcomeRows, err = mr.store.QueryContext(ctx,
+
+	outcomeRows, err := mr.queryProceduralOutcomes(ctx, query, filtered, ftsScopeSQL, ftsScopeArgs, scopeSQL, scopeArgs)
+	if err != nil || outcomeRows == nil {
+		return
+	}
+	emitted := writeProceduralOutcomeRows(b, outcomeRows)
+	if !filtered || emitted > 0 {
+		return
+	}
+	like := "%" + query + "%"
+	fallbackRows, ferr := mr.store.QueryContext(ctx,
+		`SELECT value, confidence
+		   FROM semantic_memory
+		  WHERE category = 'procedural_outcome'
+		    AND memory_state = 'active'
+		    AND value LIKE ?`+scopeSQL+`
+		  ORDER BY confidence DESC, updated_at DESC
+		  LIMIT ?`,
+		withLimit(append([]any{like}, scopeArgs...), mr.config.Settings.ProceduralItemRows)...,
+	)
+	if ferr == nil {
+		writeProceduralOutcomeRows(b, fallbackRows)
+	}
+}
+
+func (mr *Retriever) queryProceduralOutcomes(ctx context.Context, query string, filtered bool, ftsScopeSQL string, ftsScopeArgs []any, scopeSQL string, scopeArgs []any) (*sql.Rows, error) {
+	if !filtered {
+		return mr.store.QueryContext(ctx,
 			`SELECT value, confidence
 			   FROM semantic_memory
 			  WHERE category = 'procedural_outcome'
@@ -230,49 +248,37 @@ func (mr *Retriever) writeProceduralOutcomePatterns(ctx context.Context, b *stri
 			  ORDER BY confidence DESC, updated_at DESC
 			  LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.ProceduralItemRows)...)
 	}
-	if err == nil && outcomeRows != nil {
-		emitted := 0
-		for outcomeRows.Next() {
-			var value string
-			var confidence float64
-			if outcomeRows.Scan(&value, &confidence) != nil {
-				continue
-			}
-			if strings.TrimSpace(value) == "" {
-				continue
-			}
-			fmt.Fprintf(b, "- [outcome %.2f] %s\n", confidence, value)
-			emitted++
-		}
-		_ = outcomeRows.Close()
-		if filtered && emitted == 0 {
-			like := "%" + query + "%"
-			outcomeRows, err = mr.store.QueryContext(ctx,
-				`SELECT value, confidence
-				   FROM semantic_memory
-				  WHERE category = 'procedural_outcome'
-				    AND memory_state = 'active'
-				    AND value LIKE ?`+scopeSQL+`
-				  ORDER BY confidence DESC, updated_at DESC
-				  LIMIT ?`,
-				withLimit(append([]any{like}, scopeArgs...), mr.config.Settings.ProceduralItemRows)...,
-			)
-			if err == nil {
-				for outcomeRows.Next() {
-					var value string
-					var confidence float64
-					if outcomeRows.Scan(&value, &confidence) != nil {
-						continue
-					}
-					if strings.TrimSpace(value) == "" {
-						continue
-					}
-					fmt.Fprintf(b, "- [outcome %.2f] %s\n", confidence, value)
-				}
-				_ = outcomeRows.Close()
-			}
-		}
+	ftsQuery := mr.ftsQuery(ctx, query)
+	if ftsQuery == "" {
+		return nil, nil
 	}
+	return mr.store.QueryContext(ctx,
+		`SELECT sm.value, sm.confidence
+		   FROM memory_fts fts
+		   JOIN semantic_memory sm ON sm.id = fts.source_id
+		  WHERE fts.source_table = 'semantic_memory'
+		    AND memory_fts MATCH ?
+		    AND sm.category = 'procedural_outcome'
+		    AND sm.memory_state = 'active'`+ftsScopeSQL+`
+		  ORDER BY bm25(memory_fts), sm.confidence DESC, sm.updated_at DESC
+		  LIMIT ?`,
+		withLimit(append([]any{ftsQuery}, ftsScopeArgs...), mr.config.Settings.ProceduralItemRows)...,
+	)
+}
+
+func writeProceduralOutcomeRows(b *strings.Builder, rows *sql.Rows) int {
+	defer func() { _ = rows.Close() }()
+	emitted := 0
+	for rows.Next() {
+		var value string
+		var confidence float64
+		if rows.Scan(&value, &confidence) != nil || strings.TrimSpace(value) == "" {
+			continue
+		}
+		fmt.Fprintf(b, "- [outcome %.2f] %s\n", confidence, value)
+		emitted++
+	}
+	return emitted
 }
 
 // retrieveRelationshipMemory formats relationship data.
