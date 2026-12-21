@@ -15,6 +15,7 @@ import (
 	"kopos/internal/calendar"
 	"kopos/internal/core"
 	"kopos/internal/freebusy"
+	"kopos/internal/keystore"
 	"kopos/internal/oauth"
 )
 
@@ -46,7 +47,7 @@ type Runtime struct {
 // working when the provider expires it (about an hour for Google and Microsoft).
 // A missing secret is an error and not an anonymous client: a request without credentials to a
 // delegated calendar fails later with a less clear message.
-func FromCore(cal *core.CalendarConfig, ks *core.Keystore) (Runtime, error) {
+func FromCore(cal *core.CalendarConfig, ks *keystore.Keystore) (Runtime, error) {
 	if cal == nil {
 		return Runtime{}, errors.New("channels.calendar is not configured")
 	}
@@ -115,12 +116,12 @@ const (
 // newTokenSource is a seam for tests: the real refresher only reaches public hosts.
 var newTokenSource = oauth.NewRefreshingTokenSource
 
-func refreshConfigured(cal *core.CalendarConfig, ks *core.Keystore) bool {
+func refreshConfigured(cal *core.CalendarConfig, ks *keystore.Keystore) bool {
 	return strings.TrimSpace(cal.OAuth2TokenURL) != "" && strings.TrimSpace(cal.OAuth2ClientID) != "" &&
 		keystoreSecret(ks, SecretCalendarOAuth2RefreshToken) != ""
 }
 
-func keystoreSecret(ks *core.Keystore, name string) string {
+func keystoreSecret(ks *keystore.Keystore, name string) string {
 	if ks == nil || name == "" || !ks.IsUnlocked() {
 		return ""
 	}

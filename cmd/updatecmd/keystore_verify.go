@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
@@ -26,7 +27,7 @@ var keystoreVerifyProviderCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
-		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return err
 		}
@@ -47,7 +48,7 @@ type providerVerificationResult struct {
 	Status   string
 }
 
-func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *core.Keystore, providerName string, model string, timeout time.Duration) (providerVerificationResult, error) {
+func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *keystore.Keystore, providerName string, model string, timeout time.Duration) (providerVerificationResult, error) {
 	providerName = strings.TrimSpace(providerName)
 	if providerName == "" {
 		return providerVerificationResult{}, fmt.Errorf("provider is required")

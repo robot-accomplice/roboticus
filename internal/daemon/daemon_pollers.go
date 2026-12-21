@@ -9,8 +9,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 
 	"kopos/internal/channel"
 )
@@ -52,7 +52,7 @@ func discoverTelegramChatIDs(store *db.Store) []int64 {
 }
 
 // resolveChannelToken resolves a channel token from env var or keystore.
-func resolveChannelToken(envName, keystoreName string, ks *core.Keystore) string {
+func resolveChannelToken(envName, keystoreName string, ks *keystore.Keystore) string {
 	if envName != "" {
 		if val := os.Getenv(envName); val != "" {
 			return val

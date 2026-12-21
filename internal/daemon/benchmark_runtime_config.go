@@ -12,6 +12,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
@@ -182,7 +183,7 @@ func LocalCompleter(ctx context.Context, cfg *core.Config, store *db.Store) (llm
 	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
 		return bundledChatSidecarReachable(ctx)
 	})
-	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
+	ks, ksErr := keystore.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open; only keyless providers can answer")
 	}

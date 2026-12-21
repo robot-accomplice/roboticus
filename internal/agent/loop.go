@@ -494,4 +494,4 @@ const instructionReminderText = "[Instruction reminder: Stay focused on the user
 	"Use tools when needed. Be concise and direct. " +
 	"If a task is complete, say so clearly.]"
 
-// think calls the LLM and interprets the response.
+	// think calls the LLM and interprets the response.

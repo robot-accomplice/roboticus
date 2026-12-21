@@ -184,6 +184,14 @@ func ConfigDir() string {
 	return filepath.Join(homeDir(), ".kopos")
 }
 
+// MachineIDPath returns the path to the machine-id key file for the active instance.
+func MachineIDPath() string {
+	if testDir := os.Getenv("KOPOS_TEST_MACHINE_ID_DIR"); testDir != "" {
+		return filepath.Join(testDir, "machine-id")
+	}
+	return filepath.Join(ConfigDir(), "machine-id")
+}
+
 // instanceConfigDirOverride records the config dir of the INSTANCE for the one case where
 // the loaded config file is NOT the instance's own: a `--profile <name>` run. Atomic for the
 // same reason as configFilePathOverride: set once at startup, read by later goroutines.

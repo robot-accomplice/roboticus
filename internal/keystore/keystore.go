@@ -1,4 +1,4 @@
-package core
+package keystore
 
 import (
 	"crypto/aes"
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kopos/internal/core"
 	stdlog "log"
 	"os"
 	"path/filepath"
@@ -106,7 +107,7 @@ func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 // machine-id key moves once to the new key (KOP-424). Without a vault (non-macOS) the
 // machine-id key at ~/.kopos/machine-id stays in use.
 func OpenKeystoreMachine() (*Keystore, error) {
-	path := filepath.Join(ConfigDir(), "keystore.enc")
+	path := filepath.Join(core.ConfigDir(), "keystore.enc")
 	ks, _, err := openInstanceKeystore(path, machineIDPath(), processMasterKeyVault())
 	return ks, err
 }
@@ -115,7 +116,7 @@ func OpenKeystoreMachine() (*Keystore, error) {
 // instance selected by cfg. This is required for isolated hydrated test homes:
 // explicit --config must carry secrets with the same instance root instead of
 // falling back to the operator's default ~/.kopos keystore.
-func OpenKeystoreMachineForConfig(cfg *Config) (*Keystore, error) {
+func OpenKeystoreMachineForConfig(cfg *core.Config) (*Keystore, error) {
 	ks, _, err := OpenKeystoreMachineForConfigWithReport(cfg)
 	return ks, err
 }
@@ -123,8 +124,8 @@ func OpenKeystoreMachineForConfig(cfg *Config) (*Keystore, error) {
 // OpenKeystoreMachineForConfigWithReport is OpenKeystoreMachineForConfig plus what the pre-rename
 // migration did on this open. The daemon's boot shows the report, because boot suppresses the
 // migration's own log lines.
-func OpenKeystoreMachineForConfigWithReport(cfg *Config) (*Keystore, KeystoreMigrationReport, error) {
-	instanceDir := InstanceDir(cfg)
+func OpenKeystoreMachineForConfigWithReport(cfg *core.Config) (*Keystore, KeystoreMigrationReport, error) {
+	instanceDir := core.InstanceDir(cfg)
 	path := filepath.Join(instanceDir, "keystore.enc")
 	return openInstanceKeystore(path, filepath.Join(instanceDir, "machine-id"), processMasterKeyVault())
 }
@@ -144,10 +145,7 @@ func MachinePassphrase() string {
 }
 
 func machineIDPath() string {
-	if testDir := os.Getenv("KOPOS_TEST_MACHINE_ID_DIR"); testDir != "" {
-		return filepath.Join(testDir, "machine-id")
-	}
-	return filepath.Join(ConfigDir(), "machine-id")
+	return core.MachineIDPath()
 }
 
 func createMachineID(path string) string {
@@ -282,7 +280,7 @@ func (ks *Keystore) Save() error {
 	// atomicWriteFile (temp + fsync + rename) means a reader sees either the complete old
 	// keystore or the complete new one. It is the same helper the config writer already uses;
 	// the secret store had simply never been routed through it.
-	if err := atomicWriteFile(ks.path, ciphertext, 0600); err != nil {
+	if err := core.AtomicWriteFile(ks.path, ciphertext, 0600); err != nil {
 		return fmt.Errorf("keystore: write failed: %w", err)
 	}
 	ks.dirty = false

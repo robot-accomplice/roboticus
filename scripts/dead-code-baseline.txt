@@ -254,7 +254,6 @@ test-only internal/core/config_service.go isMutableConfigSection
 test-only internal/core/config_service_types.go InvalidConfigSectionError.Error
 test-only internal/core/config_service_types.go IsInvalidConfigSectionError
 test-only internal/core/conversational.go IsContextDependentPrompt
-test-only internal/core/keystore.go ResolveSecret
 test-only internal/core/ordone.go OrDoneFunc
 test-only internal/core/profiles.go ProfileRegistry.Active
 test-only internal/core/security.go ComputeHMAC
@@ -433,6 +432,7 @@ test-only internal/db/traces_repo.go TraceRepository.ListTraces
 test-only internal/db/traces_repo.go TraceRepository.SavePipelineTrace
 test-only internal/db/traces_repo.go TraceRepository.SaveReactTrace
 test-only internal/hostresources/sampler/sampler.go SetSamplerForTests
+test-only internal/keystore/keystore.go ResolveSecret
 test-only internal/llm/capacity.go NewCapacityTracker
 test-only internal/llm/cascade.go CascadeOptimizer.Record
 test-only internal/llm/cascade.go CascadeOptimizer.ShouldCascade

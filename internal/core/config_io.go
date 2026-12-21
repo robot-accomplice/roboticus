@@ -34,6 +34,12 @@ func safeUnmarshalConfig(content []byte) (cfg Config, err error) {
 // daemon and CLI run as the config's owner, which is the only party with any business reading it.
 const ConfigFilePerm = 0o600
 
+// AtomicWriteFile writes content to path atomically via a sibling temp file +
+// os.Rename so a crash mid-write never leaves a truncated file behind.
+func AtomicWriteFile(path string, content []byte, perm os.FileMode) error {
+	return atomicWriteFile(path, content, perm)
+}
+
 // atomicWriteFile writes content to path atomically via a sibling temp file +
 // os.Rename, so a crash / disk-full / SIGKILL mid-write can never truncate the live
 // config: a reader sees either the complete old file or the complete new one.

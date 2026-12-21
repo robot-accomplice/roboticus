@@ -84,7 +84,7 @@ func TestInstallKeystoreResolver_NilKeystoreDoesNotDisturbTheLiveResolver(t *tes
 	t.Cleanup(func() { SetKeyResolver(nil) })
 	SetKeyResolver(func(string) string { return "live" })
 
-	// A typed-nil *core.Keystore: the exact value the daemon callers hold before a keystore opens.
+	// A typed-nil *keystore.Keystore: the exact value the daemon callers hold before a keystore opens.
 	InstallKeystoreResolver(nil)
 
 	if got := resolveKey("k"); got != "live" {

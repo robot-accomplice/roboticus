@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/testutil"
 )
 
@@ -22,9 +22,9 @@ var (
 	testSource = "cli_config"
 )
 
-func unlockedKeystore(t *testing.T) *core.Keystore {
+func unlockedKeystore(t *testing.T) *keystore.Keystore {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "pw"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "pw"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +103,11 @@ func TestSetAppSetting_SecretNeverReachesDatabase(t *testing.T) {
 func TestSetAppSetting_LockedKeystoreFailsAndWritesNothing(t *testing.T) {
 	t.Setenv("KOPOS_MASTER_KEY", "")
 	store := testutil.TempStore(t)
-	locked, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc")})
+	locked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, ks := range map[string]*core.Keystore{"nil": nil, "locked": locked} {
+	for name, ks := range map[string]*keystore.Keystore{"nil": nil, "locked": locked} {
 		err := SetAppSetting(context.Background(), store, ks, declKey, "x", testActor, testSource)
 		if err == nil || !strings.Contains(err.Error(), "keystore") {
 			t.Fatalf("%s: want a clear keystore error, got %v", name, err)

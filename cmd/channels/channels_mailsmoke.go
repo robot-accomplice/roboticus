@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mail"
 	"kopos/internal/mailruntime"
 	"strings"
@@ -73,7 +73,7 @@ func runMailSmoke(ctx context.Context, opts mailSmokeRunOptions) (mailSmokeResul
 	if cfg.Channels.Email == nil {
 		return mailSmokeResult{Configured: false, Note: mailSmokeNote()}, nil
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		return mailSmokeResult{}, fmt.Errorf("open keystore: %w", err)
 	}

@@ -172,13 +172,13 @@ func retryWithGuardsDetailed(
 					return run, core.NewError(core.ErrPolicy, run.FinalGuardResult.BlockReason)
 				}
 				// KOP-414: if no guard blocked or requested a retry and the response is still
-			// empty, fail deterministically with ErrEmptyResponse (zero extra model round
-			// trips) so diagnostics record empty_model_response rather than shipping an
-			// empty answer or misattributing it to a turn ceiling.
-			if strings.TrimSpace(run.Content) == "" {
-				return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
-			}
-			return run, nil
+				// empty, fail deterministically with ErrEmptyResponse (zero extra model round
+				// trips) so diagnostics record empty_model_response rather than shipping an
+				// empty answer or misattributing it to a turn ceiling.
+				if strings.TrimSpace(run.Content) == "" {
+					return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
+				}
+				return run, nil
 			}
 			return run, err
 		}
@@ -224,13 +224,13 @@ func retryWithGuardsDetailed(
 				run.RetrySuppressed = true
 				run.RetrySuppressReason = disposition.Reason
 				// KOP-414: if no guard blocked or requested a retry and the response is still
-			// empty, fail deterministically with ErrEmptyResponse (zero extra model round
-			// trips) so diagnostics record empty_model_response rather than shipping an
-			// empty answer or misattributing it to a turn ceiling.
-			if strings.TrimSpace(run.Content) == "" {
-				return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
-			}
-			return run, nil
+				// empty, fail deterministically with ErrEmptyResponse (zero extra model round
+				// trips) so diagnostics record empty_model_response rather than shipping an
+				// empty answer or misattributing it to a turn ceiling.
+				if strings.TrimSpace(run.Content) == "" {
+					return run, core.WrapError(core.ErrLLM, "model returned an empty response", agent.ErrEmptyResponse)
+				}
+				return run, nil
 			}
 		}
 

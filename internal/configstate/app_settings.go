@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 )
 
 // AppSettingPrefix namespaces app-declared settings in runtime_settings (and in the keystore) so
@@ -28,7 +28,7 @@ const keystoreRefPrefix = "keystore:"
 // For a secret the keystore is written FIRST. If the database transaction then fails, the new
 // secret is already in the keystore but no reference or audit row exists, so the setting still
 // reads as unset and the returned error says so.
-func SetAppSetting(ctx context.Context, store *db.Store, ks *core.Keystore, decl AppSettingDecl, value, actor, source string) error {
+func SetAppSetting(ctx context.Context, store *db.Store, ks *keystore.Keystore, decl AppSettingDecl, value, actor, source string) error {
 	if strings.TrimSpace(actor) == "" || strings.TrimSpace(source) == "" {
 		return fmt.Errorf("set %q: actor and source are required for the audit trail", decl.Key)
 	}
@@ -136,7 +136,7 @@ func FeatureReady(ctx context.Context, store *db.Store, decls []AppSettingDecl, 
 // runtime_settings. A secret is resolved through the keystore reference; a locked, nil or
 // incomplete keystore is an error, never an empty value. set is false when nothing is stored.
 // Callers must not log the returned value.
-func AppSettingValue(ctx context.Context, store *db.Store, ks *core.Keystore, decl AppSettingDecl) (value string, set bool, err error) {
+func AppSettingValue(ctx context.Context, store *db.Store, ks *keystore.Keystore, decl AppSettingDecl) (value string, set bool, err error) {
 	var stored string
 	err = db.NewRouteQueries(store).GetRuntimeSetting(ctx, AppSettingPrefix+decl.Key).Scan(&stored)
 	if errors.Is(err, sql.ErrNoRows) {

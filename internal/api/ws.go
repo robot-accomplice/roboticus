@@ -16,6 +16,7 @@ import (
 	"kopos/internal/api/routes"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/mcpstate"
@@ -88,7 +89,7 @@ type WSHandlerDeps struct {
 	Config              *core.Config
 	ConfigHolder        *core.ConfigHolder
 	ConfigPath          string
-	Keystore            *core.Keystore
+	Keystore            *keystore.Keystore
 	LLM                 *llm.Service
 	Pipeline            pipeline.Runner
 	AgentName           string

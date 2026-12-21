@@ -50,7 +50,7 @@ var layerRules = []layerRule{
 			"internal/hostresources/sampler",
 			"github.com/shirou/gopsutil/v4/load",
 		},
-		Reason:           "core is the lowest layer",
+		Reason: "core is the lowest layer",
 	},
 	{
 		From: "internal/db",
@@ -67,7 +67,7 @@ var layerRules = []layerRule{
 			"internal/hostresources/sampler",
 			"github.com/shirou/gopsutil/v4/load",
 		},
-		Reason:           "db is the persistence layer and imports no domain or higher layer",
+		Reason: "db is the persistence layer and imports no domain or higher layer",
 	},
 	{
 		From:   "internal/llm",

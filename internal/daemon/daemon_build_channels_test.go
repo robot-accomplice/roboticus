@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // The channel registrations used to be seven inline blocks in phaseChannels.
@@ -145,7 +146,7 @@ func registrarNamed(t *testing.T, name string) channelRegistrar {
 // when the calendar tools can actually be built. A boot report that said "calendar" while the
 // client had no credentials would hide every later read and write failure behind a healthy status.
 func TestRegisterCalendar_WiredOnlyWhenTheClientCanBeBuilt(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatal(err)
 	}

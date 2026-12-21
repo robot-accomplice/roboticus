@@ -18,6 +18,7 @@ import (
 	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 )
 
 // Audit source strings for the two CLI entry points.
@@ -30,7 +31,7 @@ const (
 // settings of the active app, and who is acting.
 type appSettingEnv struct {
 	store *db.Store
-	ks    *core.Keystore
+	ks    *keystore.Keystore
 	decls []configstate.AppSettingDecl
 	actor string
 }
@@ -164,7 +165,7 @@ func openAppSettingEnvFor(cfg *core.Config) (*appSettingEnv, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(cfg)
 	if err != nil {
 		closeStore()
 		return nil, func() {}, fmt.Errorf("open keystore: %w", err)

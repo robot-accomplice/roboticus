@@ -97,18 +97,22 @@ var inertChecks = []inertCheck{
 		meaning:  "the heartbeat interval is set but survival_check has never recorded a result",
 	},
 	{
-		feature:  "heartbeat memory curation",
-		setting:  "heartbeat.memory_interval_seconds (memory_prune)",
-		enabled:  func(c *core.Config) bool { return c.Heartbeat.MemoryIntervalSeconds > 0 || c.Heartbeat.IntervalSeconds > 0 },
+		feature: "heartbeat memory curation",
+		setting: "heartbeat.memory_interval_seconds (memory_prune)",
+		enabled: func(c *core.Config) bool {
+			return c.Heartbeat.MemoryIntervalSeconds > 0 || c.Heartbeat.IntervalSeconds > 0
+		},
 		evidence: "heartbeat_task_results",
 		where:    "task_name = ?",
 		args:     []any{string(schedule.TaskMemoryPrune)},
 		meaning:  "the memory heartbeat is enabled but memory_prune has never recorded a result",
 	},
 	{
-		feature:  "heartbeat cache maintenance",
-		setting:  "heartbeat.maintenance_interval_seconds (cache_evict)",
-		enabled:  func(c *core.Config) bool { return c.Heartbeat.MaintenanceIntervalSeconds > 0 || c.Heartbeat.IntervalSeconds > 0 },
+		feature: "heartbeat cache maintenance",
+		setting: "heartbeat.maintenance_interval_seconds (cache_evict)",
+		enabled: func(c *core.Config) bool {
+			return c.Heartbeat.MaintenanceIntervalSeconds > 0 || c.Heartbeat.IntervalSeconds > 0
+		},
 		evidence: "heartbeat_task_results",
 		where:    "task_name = ?",
 		args:     []any{string(schedule.TaskCacheEvict)},

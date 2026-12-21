@@ -16,6 +16,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/testutil"
 )
 
@@ -232,7 +233,7 @@ func TestRegisterDiscoveredAgent_InvalidJSON(t *testing.T) {
 
 func TestRuntimeDeviceLifecycle(t *testing.T) {
 	store := testutil.TempStore(t)
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "ks.enc"),
 		Passphrase: "test-passphrase-kop182",
 	})
@@ -350,7 +351,7 @@ func TestRuntimeDeviceLifecycle(t *testing.T) {
 
 func TestRuntimeDeviceIdentity_MigratesLegacyCleartextPrivateKey(t *testing.T) {
 	store := testutil.TempStore(t)
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "ks-mig.enc"),
 		Passphrase: "test-passphrase-mig",
 	})

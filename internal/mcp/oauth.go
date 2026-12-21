@@ -14,6 +14,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/httpx"
+	"kopos/internal/keystore"
 	"kopos/internal/oauth"
 	"kopos/internal/textutil"
 )
@@ -248,7 +249,7 @@ func MCPOAuthTokenKey(serverName string) string {
 // and store the token JSON in the keystore. It returns the entry updated with the
 // non-secret OAuth fields to persist so later connects can auto-refresh without
 // re-authorizing. The operator pastes NO token.
-func AuthorizeMCPServer(ctx context.Context, entry core.MCPServerEntry, ks *core.Keystore) (core.MCPServerEntry, error) {
+func AuthorizeMCPServer(ctx context.Context, entry core.MCPServerEntry, ks *keystore.Keystore) (core.MCPServerEntry, error) {
 	return AuthorizeMCPServerWithAuthURL(ctx, entry, ks, nil)
 }
 
@@ -257,7 +258,7 @@ func AuthorizeMCPServer(ctx context.Context, entry core.MCPServerEntry, ks *core
 // the dashboard passes a hook so it can surface the URL to the browser while the callback
 // is awaited in the background. onAuthURL may be called from within the flow before it
 // returns; it must not block.
-func AuthorizeMCPServerWithAuthURL(ctx context.Context, entry core.MCPServerEntry, ks *core.Keystore, onAuthURL func(string)) (core.MCPServerEntry, error) {
+func AuthorizeMCPServerWithAuthURL(ctx context.Context, entry core.MCPServerEntry, ks *keystore.Keystore, onAuthURL func(string)) (core.MCPServerEntry, error) {
 	if strings.TrimSpace(entry.URL) == "" {
 		return entry, fmt.Errorf("mcp oauth: server %q has no URL to discover an authorization server from", entry.Name)
 	}
@@ -324,7 +325,7 @@ func PersistOAuthEntry(name string, updated core.MCPServerEntry) error {
 	})
 }
 
-func storeMCPOAuthToken(ks *core.Keystore, name string, token *oauth.OAuthToken) error {
+func storeMCPOAuthToken(ks *keystore.Keystore, name string, token *oauth.OAuthToken) error {
 	b, err := json.Marshal(token)
 	if err != nil {
 		return err
@@ -336,7 +337,7 @@ func storeMCPOAuthToken(ks *core.Keystore, name string, token *oauth.OAuthToken)
 // expired and refreshable (re-storing the new token), and returns the Authorization
 // header value. Returns "" (no error) when no token is stored yet — the server is
 // simply unauthorized until `mcp auth` runs.
-func resolveMCPOAuthBearer(ctx context.Context, entry core.MCPServerEntry, ks *core.Keystore) (string, error) {
+func resolveMCPOAuthBearer(ctx context.Context, entry core.MCPServerEntry, ks *keystore.Keystore) (string, error) {
 	if ks == nil {
 		return "", nil
 	}
@@ -373,7 +374,7 @@ func resolveMCPOAuthBearer(ctx context.Context, entry core.MCPServerEntry, ks *c
 // the per-server bearer-resolution errors so the daemon records them through its
 // structured error bus — a token that won't refresh must be diagnosable as a token
 // problem, not only as a generic downstream 401 (Rule 14).
-func ConfigsFromCoreEntriesWithAuth(ctx context.Context, entries []core.MCPServerEntry, ks *core.Keystore) ([]McpServerConfig, []error) {
+func ConfigsFromCoreEntriesWithAuth(ctx context.Context, entries []core.MCPServerEntry, ks *keystore.Keystore) ([]McpServerConfig, []error) {
 	out := ConfigsFromCoreEntries(entries)
 	var authErrs []error
 	for i := range entries {

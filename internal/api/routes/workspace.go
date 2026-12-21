@@ -13,6 +13,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/workspacestate"
 )
 
@@ -139,7 +140,7 @@ func TestChannel(cfg *core.Config, sender workspacestate.ChannelTestSender) http
 }
 
 // SetProviderKey stores a provider API key in the encrypted keystore.
-func SetProviderKey(ks *core.Keystore) http.HandlerFunc {
+func SetProviderKey(ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
 		var req struct {
@@ -183,7 +184,7 @@ func SetProviderKey(ks *core.Keystore) http.HandlerFunc {
 }
 
 // DeleteProviderKey removes a provider API key from the encrypted keystore.
-func DeleteProviderKey(ks *core.Keystore) http.HandlerFunc {
+func DeleteProviderKey(ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
 		if ks == nil {

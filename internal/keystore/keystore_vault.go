@@ -1,11 +1,12 @@
-// Code organization: part of package core, split by responsibility to honor the ~500-line cap.
-package core
+// Code organization: part of package keystore, split by responsibility to honor the ~500-line cap.
+package keystore
 
 import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"kopos/internal/core"
 	"os"
 	"strings"
 	"testing"
@@ -165,7 +166,7 @@ func rekeyAndVerify(ks *Keystore, path, newKey string) error {
 	if err == nil && verify.Count() == want {
 		return nil
 	}
-	if restoreErr := atomicWriteFile(path, original, 0o600); restoreErr != nil {
+	if restoreErr := core.AtomicWriteFile(path, original, 0o600); restoreErr != nil {
 		return fmt.Errorf("migration did not verify and the original could not be restored: %w", restoreErr)
 	}
 	if err != nil {

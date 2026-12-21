@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/daemon"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/mechanic"
 )
 
@@ -48,7 +49,7 @@ func mechanicDomainProgress(w io.Writer) mechanic.Progress {
 // config so `check` and `repair` drive the SAME domain set. The workspace grounding
 // judge is best-effort (nil degrades the workspace domain to mechanical-only).
 func buildMechanicDeps(store *db.Store, cfg *core.Config) mechanic.Deps {
-	ks, _ := core.OpenKeystoreMachineForConfig(cfg)
+	ks, _ := keystore.OpenKeystoreMachineForConfig(cfg)
 	return mechanic.Deps{
 		Store:                   store,
 		Config:                  cfg,

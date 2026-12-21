@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 func ReadCapabilities() map[string]any {
@@ -22,7 +23,7 @@ func ReadCapabilities() map[string]any {
 	}
 }
 
-func ReadKeystoreStatus(ks *core.Keystore) map[string]any {
+func ReadKeystoreStatus(ks *keystore.Keystore) map[string]any {
 	unlocked := ks != nil && ks.IsUnlocked()
 	resp := map[string]any{
 		"unlocked": unlocked,
@@ -43,7 +44,7 @@ var ErrKeystoreLocked = errors.New("keystore is locked: it failed to open at sta
 // KeystoreUnlockResult answers an unlock request with the REAL lock state, for both the REST and
 // websocket adapters. Rust's keystore_unlock checks is_unlocked() first and returns an error when
 // the keystore stays locked; answering "already_unlocked" for a locked keystore hides the failure.
-func KeystoreUnlockResult(ks *core.Keystore) (map[string]any, error) {
+func KeystoreUnlockResult(ks *keystore.Keystore) (map[string]any, error) {
 	if ks == nil || !ks.IsUnlocked() {
 		return nil, ErrKeystoreLocked
 	}
@@ -52,7 +53,7 @@ func KeystoreUnlockResult(ks *core.Keystore) (map[string]any, error) {
 
 // ProviderKeyStatus resolves the operator-facing key status through the same
 // keystore lookup cascade used by runtime provider dispatch.
-func ProviderKeyStatus(providerName string, provider core.ProviderConfig, ks *core.Keystore) (string, string) {
+func ProviderKeyStatus(providerName string, provider core.ProviderConfig, ks *keystore.Keystore) (string, string) {
 	if provider.IsLocal {
 		return "not_required", "local"
 	}
@@ -74,7 +75,7 @@ func ProviderKeyStatus(providerName string, provider core.ProviderConfig, ks *co
 
 // ReadConfigView returns the runtime config as a map enriched with UI-facing
 // metadata that must be identical across REST and websocket adapters.
-func ReadConfigView(cfg *core.Config, ks *core.Keystore) map[string]any {
+func ReadConfigView(cfg *core.Config, ks *keystore.Keystore) map[string]any {
 	if cfg == nil {
 		return map[string]any{}
 	}

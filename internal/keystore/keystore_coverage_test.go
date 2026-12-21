@@ -1,4 +1,4 @@
-package core
+package keystore
 
 import (
 	"path/filepath"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mail"
 )
 
@@ -30,7 +31,7 @@ func TestLiveInboxRead(t *testing.T) {
 	if cfg.Channels.Email == nil || !cfg.Channels.Email.Enabled {
 		t.Fatalf("email channel not enabled in %s", cfgPath)
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}

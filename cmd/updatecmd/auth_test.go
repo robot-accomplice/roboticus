@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/testutil"
 )
 
@@ -49,7 +49,7 @@ func TestAuthLogoutCmd_RemovesLocalProviderKeys(t *testing.T) {
 	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
 
 	path := filepath.Join(home, ".kopos", "keystore.enc")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestAuthLogoutCmd_RemovesLocalProviderKeys(t *testing.T) {
 		t.Fatalf("auth logout: %v", err)
 	}
 
-	ks2, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks2, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestRunAPIKeyLogin_StoresKeyAndNeverPrintsIt(t *testing.T) {
 	if strings.Contains(out.String(), secret) {
 		t.Fatalf("login output contains the API key: %q", out.String())
 	}
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(home, ".kopos", "keystore.enc"), Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(home, ".kopos", "keystore.enc"), Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatal(err)
 	}

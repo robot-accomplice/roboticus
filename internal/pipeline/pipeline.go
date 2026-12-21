@@ -203,25 +203,25 @@ type Pipeline struct {
 	// fail: it called the fold helper directly, so the ordering inside turndiag.Sink.Flush
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
 	// same reason the original KOP-191 (#439) defects were only catchable at the database.
-	balanceProbe func(context.Context, string) *bool
-	injection    InjectionChecker
-	retriever    MemoryRetriever
-	skills       SkillMatcher
-	executor     ToolExecutor
-	ingestor     Ingestor
-	refiner      NicknameRefiner
-	streamer     StreamPreparer
-	pruner       ToolPruner
-	guards       guards.Source
-	bgWorker     *core.BackgroundWorker
-	inflight     inflight.Trackers // dedup fingerprints, task states and turn cancels
-	botCmds      *botcmd.BotCommandHandler
-	classifiers  classify.Set
-	errBus       *errbus.ErrorBus
-	dashboard    DashboardNotifier
-	slowPath     *slowpath.Informer
-	grounding    grounding.Seams
-	roots        pathroots.Roots       // filesystem roots: workspace, current root, allowed paths, Obsidian vault
+	balanceProbe               func(context.Context, string) *bool
+	injection                  InjectionChecker
+	retriever                  MemoryRetriever
+	skills                     SkillMatcher
+	executor                   ToolExecutor
+	ingestor                   Ingestor
+	refiner                    NicknameRefiner
+	streamer                   StreamPreparer
+	pruner                     ToolPruner
+	guards                     guards.Source
+	bgWorker                   *core.BackgroundWorker
+	inflight                   inflight.Trackers // dedup fingerprints, task states and turn cancels
+	botCmds                    *botcmd.BotCommandHandler
+	classifiers                classify.Set
+	errBus                     *errbus.ErrorBus
+	dashboard                  DashboardNotifier
+	slowPath                   *slowpath.Informer
+	grounding                  grounding.Seams
+	roots                      pathroots.Roots       // filesystem roots: workspace, current root, allowed paths, Obsidian vault
 	settings                   turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
 	sessionLocks               sessionlock.Locks
 	activeContextBudget        int

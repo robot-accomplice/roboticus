@@ -18,6 +18,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/proc"
@@ -32,11 +33,11 @@ type Daemon struct {
 	cfgHolder   *core.ConfigHolder
 	fallbackCfg core.ConfigHolder
 	configPath  string
-	store      *db.Store
+	store       *db.Store
 	// ks is the operator's keystore. Held so the maintenance heartbeat's capability domain can read
 	// the OAuth grants it checks for expiry -- an expired grant is otherwise invisible until the
 	// agent reaches for that server's tool mid-task (KOP-94 (#328)).
-	ks       *core.Keystore
+	ks       *keystore.Keystore
 	llm      *llm.Service
 	pipe     pipeline.Runner
 	router   *channel.Router

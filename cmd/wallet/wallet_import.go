@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	corewallet "kopos/internal/wallet"
 )
 
@@ -34,7 +34,7 @@ the encrypted file at wallet.path.`,
 			return fmt.Errorf("wallet import: no wallet.path configured")
 		}
 
-		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return fmt.Errorf("wallet import: open keystore: %w", err)
 		}

@@ -15,7 +15,7 @@ import (
 // autonomous-payment signer) uses it transparently.
 
 // PassphraseStore is the minimal keystore surface ImportSelfCustodyKey needs to
-// resolve (or create) the wallet-encryption passphrase. *core.Keystore satisfies
+// resolve (or create) the wallet-encryption passphrase. *keystore.Keystore satisfies
 // it; the interface keeps this package free of an import cycle on core.
 type PassphraseStore interface {
 	GetOrEmpty(name string) string

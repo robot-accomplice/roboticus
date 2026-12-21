@@ -16,12 +16,13 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 )
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
 // (matching Rust's tool_registry setup): execution, filesystem, scheduling,
 // introspection, memory, channel/subagent, data, and web tools. (Boot phase 5.)
-func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db.Store, ks *core.Keystore, router func() *channel.Router) {
+func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db.Store, ks *keystore.Keystore, router func() *channel.Router) {
 	// Register builtin tools (matching Rust's tool_registry setup).
 	// Execution tools.
 	tools.Register(&agenttools.EchoTool{})

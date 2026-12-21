@@ -8,7 +8,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/calendarruntime"
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mailruntime"
 	"kopos/internal/oauth"
 )
@@ -199,7 +199,7 @@ func runServiceOAuthLogin(
 	return nil
 }
 
-func persistServiceOAuthSecrets(ks *core.Keystore, names serviceOAuthSecretNames, refreshToken, clientSecret string) error {
+func persistServiceOAuthSecrets(ks *keystore.Keystore, names serviceOAuthSecretNames, refreshToken, clientSecret string) error {
 	setIf := func(key, val string) error {
 		if key == "" || strings.TrimSpace(val) == "" {
 			return nil

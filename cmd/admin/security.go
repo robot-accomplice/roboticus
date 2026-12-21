@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/securityaudit"
 )
 
@@ -79,7 +79,7 @@ var securityAuditCmd = &cobra.Command{
 		// security domain can never disagree (#18).
 		// A keystore that cannot open is not fatal here: AuditPosture reports the provider
 		// keys as unverified, and the open error is printed so the operator sees why.
-		ks, ksErr := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, ksErr := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if ksErr != nil {
 			fmt.Fprintln(os.Stderr, "keystore:", ksErr)
 		}

@@ -19,6 +19,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/db/vecstore"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/classify"
@@ -129,7 +130,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 		return bundledChatSidecarReachable(ctx)
 	})
 
-	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
+	ks, ksErr := keystore.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, benchmark provider key management unavailable")
 	}

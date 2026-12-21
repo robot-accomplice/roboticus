@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/productknowledge"
 	"kopos/internal/selfknowledge"
@@ -401,7 +402,7 @@ type ConfigExplainSeams struct {
 //
 // The local pin is the same rule every maintenance-class caller follows: 489 fields is hundreds of
 // calls, and this must never be able to bill a cloud provider.
-func BuildConfigExplainSeams(cfg *core.Config, ks *core.Keystore, knowledge *productknowledge.Service) (ConfigExplainSeams, error) {
+func BuildConfigExplainSeams(cfg *core.Config, ks *keystore.Keystore, knowledge *productknowledge.Service) (ConfigExplainSeams, error) {
 	if cfg == nil {
 		return ConfigExplainSeams{}, fmt.Errorf("no configuration loaded")
 	}

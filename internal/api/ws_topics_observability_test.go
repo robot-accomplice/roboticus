@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/testutil"
 )
 
@@ -352,7 +353,7 @@ func TestBuildTopicSnapshots_ConfigUsesSharedProducersWhereAvailable(t *testing.
 
 func TestBuildTopicSnapshots_ConfigIncludesProviderKeyStatus(t *testing.T) {
 	tmp := t.TempDir()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(tmp, "keystore.enc"),
 		Passphrase: "test-passphrase",
 	})

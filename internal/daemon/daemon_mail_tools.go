@@ -13,6 +13,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/mail"
 	"kopos/internal/mail/maildb"
 	"kopos/internal/mailruntime"
@@ -77,7 +78,7 @@ func primaryAs[T any](svc *mail.Service) T {
 // channels.email.accounts. The "account" tool argument selects the account. A tool is
 // registered when at least one account has the server it needs. An account whose config
 // fails to load is skipped with a boot advisory that names it, so the other accounts still work.
-func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, store *db.Store, ks *core.Keystore, operatorEmails []core.OperatorEmail) {
+func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, store *db.Store, ks *keystore.Keystore, operatorEmails []core.OperatorEmail) {
 	var primary mailAccountServices
 	if cfg, err := mailruntime.ConfigFromCore(emailCfg, ks); err != nil {
 		skipMailAccount(core.EmailPrimaryAccountName, err)

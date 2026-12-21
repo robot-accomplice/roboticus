@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // testKeystore returns an unlocked in-memory keystore that holds the named secrets.
-func testKeystore(t *testing.T, names ...string) *core.Keystore {
+func testKeystore(t *testing.T, names ...string) *keystore.Keystore {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Passphrase: "test"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Passphrase: "test"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}

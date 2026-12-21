@@ -13,6 +13,7 @@ import (
 	cmdutil "kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
 	"kopos/internal/hardware"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
@@ -96,7 +97,7 @@ var setupCmd = &cobra.Command{
 			return fmt.Errorf("failed to write config: %w", err)
 		}
 		if apiKey != "" {
-			ks, err := core.OpenKeystoreMachine()
+			ks, err := keystore.OpenKeystoreMachine()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "warning: API key not stored (failed to open keystore): %v\n", err)
 			} else if err := ks.Set(provider+"_api_key", apiKey); err != nil {
