@@ -94,6 +94,53 @@ func TestKeystore_AuditLog_NilOnFresh(t *testing.T) {
 	}
 }
 
+func TestKeystore_AuditLog_SurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "keystore.enc")
+
+	ks1, err := OpenKeystore(KeystoreConfig{
+		Path:       path,
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks1.Set("openai_api_key", "sk-secret-value"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ks1.Delete("openai_api_key"); err != nil {
+		t.Fatal(err)
+	}
+
+	auditPath := filepath.Join(dir, "keystore.audit.jsonl")
+	raw, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatalf("expected persisted audit log at %s: %v", auditPath, err)
+	}
+	if len(raw) == 0 {
+		t.Fatal("expected non-empty audit log file")
+	}
+
+	// Simulate restart: reopen keystore from the same path.
+	ks2, err := OpenKeystore(KeystoreConfig{
+		Path:       path,
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := ks2.AuditLog()
+	if len(events) != 2 {
+		t.Fatalf("expected 2 audit events after restart, got %d", len(events))
+	}
+	if events[0].Op != "set" || events[0].Key != "openai_api_key" {
+		t.Errorf("event[0] = %+v, want set/openai_api_key", events[0])
+	}
+	if events[1].Op != "delete" || events[1].Key != "openai_api_key" {
+		t.Errorf("event[1] = %+v, want delete/openai_api_key", events[1])
+	}
+}
+
 func TestKeystore_Zeroize(t *testing.T) {
 	data := []byte("sensitive-data-here")
 	zeroize(data)

@@ -76,10 +76,12 @@ func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 	}
 	if passphrase == "" {
 		// No master key — create a read-only keystore that only checks env vars.
-		return &Keystore{
+		ks := &Keystore{
 			path:    cfg.Path,
 			secrets: make(map[string]string),
-		}, nil
+		}
+		ks.loadAuditLog()
+		return ks, nil
 	}
 
 	ks := &Keystore{
@@ -94,6 +96,7 @@ func OpenKeystore(cfg KeystoreConfig) (*Keystore, error) {
 			return nil, fmt.Errorf("keystore: decrypt failed (wrong passphrase?): %w", err)
 		}
 	}
+	ks.loadAuditLog()
 
 	return ks, nil
 }

@@ -74,14 +74,28 @@ func TestKeystoreSave_IsAtomicAndOwnerOnly(t *testing.T) {
 
 	// A completed atomic write leaves no temp sibling behind: a lingering .tmp holding
 	// ciphertext would be a second copy of every secret nobody is tracking.
+	// The persisted audit log (keystore.audit.jsonl, owner-only) is an expected sibling.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.Name() != "keystore.enc" {
-			t.Errorf("atomic write must not leave residue behind: found %q", e.Name())
+		if e.Name() == "keystore.enc" {
+			continue
 		}
+		if e.Name() == "keystore.audit.jsonl" {
+			if runtime.GOOS != "windows" {
+				info, err := e.Info()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode := info.Mode().Perm(); mode&0o077 != 0 {
+					t.Errorf("the keystore audit log must be owner-only: mode %04o", mode)
+				}
+			}
+			continue
+		}
+		t.Errorf("atomic write must not leave residue behind: found %q", e.Name())
 	}
 
 	// The saved keystore must actually round-trip: atomicity is worthless if it writes garbage.
