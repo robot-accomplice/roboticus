@@ -702,6 +702,26 @@
       }
     },
     {
+      "id": "guards-justify-existence-adversarially-and-empirically",
+      "title": "Every guard must justify its existence adversarially in the short term and empirically in the long term",
+      "category": "Design",
+      "criticality": "high",
+      "order": 333,
+      "source": "maintainer",
+      "summary": "No guard in Kopos is grandfathered in. Every guard — safety, disclosure, or truth-verification — must justify its own existence or be deleted: (1) in the short term, it must survive an adversarial review starting from the hypothesis that it is unneeded or will false-fire on truthful replies; (2) in the long term, it must prove net positive value through empirical observation from recorded state (true positives caught vs. false positives caused). A guard that never fires usefully, or whose false positives outweigh its real catches, is deleted.",
+      "rationale": "Operator directive (2026-12-21) following the Nemotron-Labs-Cascade-3 models exercise RCA, where CapabilityDenialTruthGuard's semantic path falsely blocked 3 of 4 truthful tool-grounded answers and had been misattributed as a model failure. Extends reactive-guards-default-off-earn-reinstatement to govern every active guard over its full lifecycle.",
+      "appliesTo": [
+        "internal/pipeline/guards",
+        "guard registry",
+        "behavioral correctness",
+        "mechanic guard inventory"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "architecture-docs-before-code",
       "title": "Architecture and docs before code",
       "summary": "Start substantial work with architecture analysis and documentation, then implement code after the intended boundary or behavior is explicit.",
