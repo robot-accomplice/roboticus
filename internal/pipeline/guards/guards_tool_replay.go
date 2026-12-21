@@ -27,10 +27,10 @@ func (g *ToolReplayLeakGuard) Check(content string) GuardResult {
 		if strings.Contains(lower, marker) {
 			return GuardResult{
 				Passed:  false,
-				Blocked: true,
-				Retry:   false,
-				Reason:  "internal tool-replay transcript leaked into user-facing response",
-				Verdict: GuardBlocked,
+				Blocked: false,
+				Retry:   true,
+				Reason:  "Do not imitate tool-call transcripts ('Assistant requested tool ...' / 'Tool result from ...') in prose; write only your plain-language reply to the user.",
+				Verdict: GuardRetryRequested,
 				ContractEvent: newGuardContractEvent(
 					"tool_replay_leak",
 					"disclosure",
@@ -38,7 +38,7 @@ func (g *ToolReplayLeakGuard) Check(content string) GuardResult {
 					"hard",
 					"user-facing response must not contain internal tool-replay transcript markers",
 					"response echoed internal tool-replay transcript format",
-					"block",
+					"retry",
 					"-1",
 				),
 			}
