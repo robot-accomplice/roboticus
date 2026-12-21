@@ -304,7 +304,7 @@ func buildDSMLToolCall(rawName, rawBody string, index int) (ToolCall, bool) {
 		return ToolCall{}, false
 	}
 	return ToolCall{
-		ID:   fmt.Sprintf("text_dsml_%d", index),
+		ID:   mintTextToolCallID(fmt.Sprintf("dsml:%d", index)),
 		Type: "function",
 		Function: ToolCallFunc{
 			Name:      name,
@@ -335,7 +335,7 @@ func extractToolInvocation(jsonStr string) (ToolCall, bool) {
 				// Shorthand: name is the tool_call value, params from root.
 				params := extractParams(raw)
 				return ToolCall{
-					ID:   fmt.Sprintf("text_%s", name),
+					ID:   mintTextToolCallID("shorthand:" + name),
 					Type: "function",
 					Function: ToolCallFunc{
 						Name:      name,
@@ -363,7 +363,7 @@ func extractToolInvocation(jsonStr string) (ToolCall, bool) {
 	params := extractParams(callPayload)
 
 	return ToolCall{
-		ID:   fmt.Sprintf("text_%s", name),
+		ID:   mintTextToolCallID("json:" + name),
 		Type: "function",
 		Function: ToolCallFunc{
 			Name:      name,
@@ -497,7 +497,7 @@ func parseBareTagToolCalls(content string) []ToolCall {
 	var calls []ToolCall
 	for _, m := range bareToolCallPattern.FindAllStringSubmatch(content, -1) {
 		if tc, ok := extractToolInvocation(m[1]); ok {
-			tc.ID = fmt.Sprintf("text_bare_toolcall_%d", len(calls)+1)
+			tc.ID = mintTextToolCallID(fmt.Sprintf("bare:%d", len(calls)+1))
 			calls = append(calls, tc)
 		}
 	}
@@ -510,7 +510,7 @@ func parseBareTagToolCalls(content string) []ToolCall {
 		return nil
 	}
 	if tc, ok := lastBalancedObjectBefore(content[:idx]); ok {
-		tc.ID = "text_bare_toolcall_orphaned_1"
+		tc.ID = mintTextToolCallID("bare_orphaned:1")
 		return []ToolCall{tc}
 	}
 	return nil
@@ -611,7 +611,7 @@ func parseToolCallsArrayEnvelope(content string) []ToolCall {
 		}
 		for _, item := range items {
 			if tc, ok := extractToolInvocation(string(item)); ok {
-				tc.ID = fmt.Sprintf("text_tool_calls_%d", len(calls)+1)
+				tc.ID = mintTextToolCallID(fmt.Sprintf("tool_calls:%d", len(calls)+1))
 				calls = append(calls, tc)
 			}
 		}
