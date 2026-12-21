@@ -380,53 +380,14 @@ func decodeHTMLEntities(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 
-	i := 0
-	for i < len(s) {
+	for i := 0; i < len(s); {
 		if s[i] == '&' {
-			// Try hex numeric entity: &#xHH;
-			if i+4 < len(s) && s[i+1] == '#' && (s[i+2] == 'x' || s[i+2] == 'X') {
-				// A valid hex entity terminates within 6 chars; bound the
-				// search so adversarial "&#x…" without a ';' stays linear
-				// instead of scanning to end-of-string (O(n^2) DoS).
-				end := indexByteWithin(s, i+3, 7, ';')
-				if end > 0 && end <= 6 {
-					hexStr := s[i+3 : i+3+end]
-					var val int
-					if _, err := fmt.Sscanf(hexStr, "%x", &val); err == nil && val > 0 && val < 0x110000 {
-						b.WriteRune(rune(val))
-						i += 3 + end + 1
-						continue
-					}
-				}
+			if decoded, advance, ok := decodeAmpersandEntity(s, i); ok {
+				b.WriteString(decoded)
+				i += advance
+				continue
 			}
-			// Try decimal numeric entity: &#DDD;
-			if i+3 < len(s) && s[i+1] == '#' {
-				// A valid decimal entity terminates within 7 chars; bound the
-				// search (see hex branch) to keep decoding linear.
-				end := indexByteWithin(s, i+2, 8, ';')
-				if end > 0 && end <= 7 {
-					decStr := s[i+2 : i+2+end]
-					var val int
-					if _, err := fmt.Sscanf(decStr, "%d", &val); err == nil && val > 0 && val < 0x110000 {
-						b.WriteRune(rune(val))
-						i += 2 + end + 1
-						continue
-					}
-				}
-			}
-			// Named entities.
-			for _, ent := range namedEntities {
-				if strings.HasPrefix(s[i:], ent.entity) {
-					b.WriteString(ent.replacement)
-					i += len(ent.entity)
-					goto next
-				}
-			}
-			b.WriteByte(s[i])
-			i++
-			continue
-		}
-		if s[i] == '%' && i+2 < len(s) {
+		} else if s[i] == '%' && i+2 < len(s) {
 			// URL percent-encoding: %HH
 			var val int
 			if _, err := fmt.Sscanf(s[i+1:i+3], "%02x", &val); err == nil {
@@ -437,10 +398,44 @@ func decodeHTMLEntities(s string) string {
 		}
 		b.WriteByte(s[i])
 		i++
-		continue
-	next:
 	}
 	return b.String()
+}
+
+func decodeAmpersandEntity(s string, i int) (string, int, bool) {
+	// Try hex numeric entity: &#xHH;
+	if i+4 < len(s) && s[i+1] == '#' && (s[i+2] == 'x' || s[i+2] == 'X') {
+		if r, adv, ok := decodeNumericEntity(s, i+3, 7, 6, "%x"); ok {
+			return string(r), adv + 3, true
+		}
+	}
+	// Try decimal numeric entity: &#DDD;
+	if i+3 < len(s) && s[i+1] == '#' {
+		if r, adv, ok := decodeNumericEntity(s, i+2, 8, 7, "%d"); ok {
+			return string(r), adv + 2, true
+		}
+	}
+	// Named entities.
+	for _, ent := range namedEntities {
+		if strings.HasPrefix(s[i:], ent.entity) {
+			return ent.replacement, len(ent.entity), true
+		}
+	}
+	return "", 0, false
+}
+
+// decodeNumericEntity parses a bounded numeric HTML entity starting at payloadStart
+// (after "&#x" or "&#") so adversarial sequences without ';' stay linear (O(n)).
+func decodeNumericEntity(s string, payloadStart, searchWindow, maxDigits int, format string) (rune, int, bool) {
+	end := indexByteWithin(s, payloadStart, searchWindow, ';')
+	if end <= 0 || end > maxDigits {
+		return 0, 0, false
+	}
+	var val int
+	if _, err := fmt.Sscanf(s[payloadStart:payloadStart+end], format, &val); err != nil || val <= 0 || val >= 0x110000 {
+		return 0, 0, false
+	}
+	return rune(val), end + 1, true
 }
 
 type htmlEntity struct {

@@ -190,172 +190,185 @@ func (cb *ContextBuilder) stubChunkToolResults(msgs []llm.Message) ([]llm.Messag
 //	    while keeping the latest user message: that's the message the user is
 //	    actively waiting for a response to; older history is context that helps
 //	    but is not the request.
+type historySelectionState struct {
+	selectedChunks         [][]llm.Message
+	usedTokens             int
+	latestUserChunkIdx     int
+	latestUserSelectedIdx  int
+	evidenceBudget         int
+	floor                  EvidenceDegradeFloor
+	recut                  bool
+	keptNewestEvidence     bool
+	elidedEvidenceChunks   int
+	elidedSteps            []string
+	elidedStepsOmitted     int
+	stubbedEvidenceChunks  int
+	truncatedNewest        bool
+	newestOriginalTokens   int
+	historyStage           CompactionStage
+	compactedHistoryChunks int
+	droppedHistoryChunks   int
+}
+
 func (cb *ContextBuilder) selectHistory(session *Session, currentTopicMsgs []llm.Message, st *buildState) []llm.Message {
 	chunks := chunkConversationMessages(currentTopicMsgs)
-	var selectedChunks [][]llm.Message
-	usedTokens := 0
-
-	latestUserChunkIdx := -1
-	for i, chunk := range slices.Backward(chunks) {
-		if chunkContainsLatestUser(chunk) {
-			latestUserChunkIdx = i
-			break
-		}
+	sel := &historySelectionState{
+		latestUserChunkIdx:    findLatestUserChunkIdx(chunks),
+		latestUserSelectedIdx: -1,
+		evidenceBudget:        st.remaining,
+		historyStage:          StageVerbatim,
 	}
 
 	// The latest user chunk ships unconditionally (the v1.0.6 invariant above), so its cost is
 	// reserved BEFORE anything else competes for the budget. Without the reservation the
 	// backward walk lets current-turn evidence, visited first, spend the whole budget and then
 	// the unconditional user chunk pushes the request over anyway.
-	evidenceBudget := st.remaining
-	if latestUserChunkIdx >= 0 {
-		_, reserved := cb.renderChunk(chunks[latestUserChunkIdx], latestUserChunkIdx, latestUserChunkIdx, StageVerbatim)
+	if sel.latestUserChunkIdx >= 0 {
+		_, reserved := cb.renderChunk(chunks[sel.latestUserChunkIdx], sel.latestUserChunkIdx, sel.latestUserChunkIdx, StageVerbatim)
 		// The elision marker is injected after selection, so its cost is reserved here too.
 		// Unreserved, it pushed the assembled request back over the budget the elision had just
 		// brought it under: a bound that pays for its own announcement out of nothing.
-		evidenceBudget -= reserved + cb.elisionNoteReserve(chunks, latestUserChunkIdx)
+		sel.evidenceBudget -= reserved + cb.elisionNoteReserve(chunks, sel.latestUserChunkIdx)
 	}
+	sel.floor, sel.recut = cb.planEvidenceFloor(session, chunks, sel.latestUserChunkIdx, sel.evidenceBudget)
 
-	floor, recut := cb.planEvidenceFloor(session, chunks, latestUserChunkIdx, evidenceBudget)
-
-	// Position of the latest user chunk within selectedChunks (which accumulates newest-first
-	// and is reversed to chronological order below). The elision marker is inserted HERE so
-	// that, once reversed, it reads immediately after the user's message and immediately
-	// before the evidence that survived, where the dropped results actually were.
-	latestUserSelectedIdx := -1
-
-	// Whether the newest current-turn evidence chunk has been kept. It ships unconditionally;
-	// only what follows it (older evidence, walked later) competes for the budget.
-	keptNewestEvidence := false
-
-	elidedEvidenceChunks := 0
-	var elidedSteps []string
-	elidedStepsOmitted := 0
-	stubbedEvidenceChunks := 0
-	truncatedNewest, newestOriginalTokens := false, 0
-	historyStage := StageVerbatim
-	compactedHistoryChunks, droppedHistoryChunks := 0, 0
 	for i, chunk := range slices.Backward(chunks) {
-		chunkMessages, chunkTokens := cb.renderChunk(chunk, i, latestUserChunkIdx, StageVerbatim)
-		if len(chunkMessages) == 0 {
-			continue
-		}
-
-		// The latest user message itself: inviolable, and already reserved for.
-		if i == latestUserChunkIdx {
-			latestUserSelectedIdx = len(selectedChunks)
-			selectedChunks = append(selectedChunks, chunkMessages)
-			usedTokens += chunkTokens
-			continue
-		}
-
-		// Current-turn evidence, the tool calls and results produced AFTER the latest user
-		// message, walked newest-first.
-		//
-		// The NEWEST such chunk is inviolable, for the same reason the user's message is: it
-		// is what the turn is about to reason from, and dropping it is indistinguishable from
-		// a tool that returned nothing (the recorded case being a search that returned a
-		// provider challenge: elide it and the model answers the weather question from
-		// imagination).
-		//
-		// Everything OLDER in the turn is bounded. It used to be exempt too, and that made the
-		// budget unenforceable on any turn whose content is entirely current-turn: a cron run
-		// is exactly that shape (deterministic, no history, all tool usage) so its request
-		// grew with every accumulated tool result until the provider rejected it outright
-		// (recorded: 20268 tokens against a 16384-token window, with the budget reporting
-		// 12288 the whole time). Elided chunks are announced below rather than dropped
-		// silently; a silent drop is the false-no-evidence failure, a declared one is not.
-		if i > latestUserChunkIdx && latestUserChunkIdx >= 0 {
-			// The turn's floor degrades the same oldest chunks on every call (planEvidenceFloor);
-			// the budget checks below remain the guarantee that the request fits.
-			ordinal := i - latestUserChunkIdx - 1
-			forceStub, forceElide := ordinal < floor.Stubbed, ordinal < floor.Elided
-			if !keptNewestEvidence && usedTokens+chunkTokens > evidenceBudget {
-				// Inviolable is not unbounded: the newest chunk is cut to fit (boundNewestEvidence).
-				truncatedNewest, newestOriginalTokens = true, chunkTokens
-				chunkMessages, chunkTokens = cb.boundNewestEvidence(chunks, chunkMessages, latestUserChunkIdx, i, StageVerbatim, evidenceBudget-usedTokens)
-			} else if keptNewestEvidence && (forceStub || usedTokens+chunkTokens > evidenceBudget) {
-				// Degrade before evicting. A cron turn must keep what it is meant to do,
-				// what it reasoned, what it invoked, and how each step came out; the only
-				// term that actually GROWS is the raw result payload. So drop that first
-				// and keep the assistant's reasoning and the tool-call record intact.
-				chunkMessages, chunkTokens = cb.stubChunkToolResults(chunkMessages)
-				if forceElide || usedTokens+chunkTokens > evidenceBudget {
-					elidedEvidenceChunks++
-					for _, s := range elidedSideEffectSteps(chunk.Messages) {
-						if len(elidedSteps) < maxListedElidedSteps {
-							elidedSteps = append(elidedSteps, s)
-						} else {
-							elidedStepsOmitted++
-						}
-					}
-					continue
-				}
-				stubbedEvidenceChunks++
-			}
-			keptNewestEvidence = true
-			selectedChunks = append(selectedChunks, chunkMessages)
-			usedTokens += chunkTokens
-			continue
-		}
-
-		// Prior history, walked newest-first. Each chunk ships at the weakest compaction stage
-		// that fits, and never weaker than a newer chunk, so the history degrades from the
-		// oldest end: newest verbatim, then compressed, then topic lines, then the outline.
-		// KOP-175: one stage used to be picked for the whole history from its total size, so a
-		// long session compacted the NEWEST exchange to "[assistant message]" too, while the
-		// request used 3% of its budget.
-		for usedTokens+chunkTokens > evidenceBudget && historyStage < StageSkeleton {
-			historyStage++
-			chunkMessages, chunkTokens = cb.renderChunk(chunk, i, latestUserChunkIdx, historyStage)
-		}
-		if historyStage > StageVerbatim && len(chunkMessages) > 0 && usedTokens+chunkTokens <= evidenceBudget {
-			compactedHistoryChunks++
-		}
-		if len(chunkMessages) == 0 || usedTokens+chunkTokens > evidenceBudget {
-			droppedHistoryChunks++
-			continue
-		}
-
-		selectedChunks = append(selectedChunks, chunkMessages)
-		usedTokens += chunkTokens
+		cb.selectHistoryChunk(chunks, i, chunk, sel)
 	}
-	if compactedHistoryChunks > 0 || droppedHistoryChunks > 0 {
-		log.Info().
-			Int("history_stage", int(historyStage)).
-			Int("compacted_history_chunks", compactedHistoryChunks).
-			Int("dropped_history_chunks", droppedHistoryChunks).
-			Int("evidence_budget", evidenceBudget).
-			Int("used", usedTokens).
-			Msg("prior history exceeded the input budget; compacted the oldest chunks first (newest stay verbatim while they fit) and dropped what fits at no stage")
-	}
+	logHistorySelectionDegradation(sel, st)
 
-	if elidedEvidenceChunks > 0 && latestUserSelectedIdx >= 0 {
+	if sel.elidedEvidenceChunks > 0 && sel.latestUserSelectedIdx >= 0 {
 		marker := []llm.Message{{
 			Role:        "system",
-			Content:     elisionNote(elidedSteps, elidedStepsOmitted),
+			Content:     elisionNote(sel.elidedSteps, sel.elidedStepsOmitted),
 			ContextKind: llm.ContextKindAmbient,
 		}}
-		selectedChunks = slices.Insert(selectedChunks, latestUserSelectedIdx, marker)
+		sel.selectedChunks = slices.Insert(sel.selectedChunks, sel.latestUserSelectedIdx, marker)
 	}
-	if elidedEvidenceChunks > 0 || stubbedEvidenceChunks > 0 || truncatedNewest {
+
+	historyMessages := flattenReversedChunks(sel.selectedChunks)
+	// The trimming above can drop a chunk holding a tool RESULT while keeping the message that
+	// called it, which makes the request invalid and gets it rejected outright. Enforced after the
+	// walk rather than inside it: this is the last point before the history is handed on, and the
+	// pair can come apart in more than one way. See dropOrphanedToolCalls.
+	historyMessages = dropOrphanedToolCalls(historyMessages)
+	return cb.maybeInjectAntiFadeReminder(historyMessages, sel.usedTokens, st.remaining)
+}
+
+func findLatestUserChunkIdx(chunks []conversationChunk) int {
+	for i, chunk := range slices.Backward(chunks) {
+		if chunkContainsLatestUser(chunk) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (cb *ContextBuilder) selectHistoryChunk(chunks []conversationChunk, i int, chunk conversationChunk, sel *historySelectionState) {
+	chunkMessages, chunkTokens := cb.renderChunk(chunk, i, sel.latestUserChunkIdx, StageVerbatim)
+	if len(chunkMessages) == 0 {
+		return
+	}
+	// The latest user message itself: inviolable, and already reserved for.
+	if i == sel.latestUserChunkIdx {
+		sel.latestUserSelectedIdx = len(sel.selectedChunks)
+		sel.selectedChunks = append(sel.selectedChunks, chunkMessages)
+		sel.usedTokens += chunkTokens
+		return
+	}
+	if i > sel.latestUserChunkIdx && sel.latestUserChunkIdx >= 0 {
+		cb.selectCurrentTurnEvidenceChunk(chunks, i, chunk, chunkMessages, chunkTokens, sel)
+		return
+	}
+	cb.selectPriorHistoryChunk(i, chunk, chunkMessages, chunkTokens, sel)
+}
+
+func (cb *ContextBuilder) selectCurrentTurnEvidenceChunk(chunks []conversationChunk, i int, chunk conversationChunk, chunkMessages []llm.Message, chunkTokens int, sel *historySelectionState) {
+	// The turn's floor degrades the same oldest chunks on every call (planEvidenceFloor);
+	// the budget checks below remain the guarantee that the request fits.
+	ordinal := i - sel.latestUserChunkIdx - 1
+	forceStub, forceElide := ordinal < sel.floor.Stubbed, ordinal < sel.floor.Elided
+	if !sel.keptNewestEvidence && sel.usedTokens+chunkTokens > sel.evidenceBudget {
+		// Inviolable is not unbounded: the newest chunk is cut to fit (boundNewestEvidence).
+		sel.truncatedNewest, sel.newestOriginalTokens = true, chunkTokens
+		chunkMessages, chunkTokens = cb.boundNewestEvidence(chunks, chunkMessages, sel.latestUserChunkIdx, i, StageVerbatim, sel.evidenceBudget-sel.usedTokens)
+	} else if sel.keptNewestEvidence && (forceStub || sel.usedTokens+chunkTokens > sel.evidenceBudget) {
+		// Degrade before evicting. A cron turn must keep what it is meant to do,
+		// what it reasoned, what it invoked, and how each step came out; the only
+		// term that actually GROWS is the raw result payload. So drop that first
+		// and keep the assistant's reasoning and the tool-call record intact.
+		chunkMessages, chunkTokens = cb.stubChunkToolResults(chunkMessages)
+		if forceElide || sel.usedTokens+chunkTokens > sel.evidenceBudget {
+			sel.elidedEvidenceChunks++
+			recordElidedSteps(chunk.Messages, sel)
+			return
+		}
+		sel.stubbedEvidenceChunks++
+	}
+	sel.keptNewestEvidence = true
+	sel.selectedChunks = append(sel.selectedChunks, chunkMessages)
+	sel.usedTokens += chunkTokens
+}
+
+func recordElidedSteps(msgs []llm.Message, sel *historySelectionState) {
+	for _, s := range elidedSideEffectSteps(msgs) {
+		if len(sel.elidedSteps) < maxListedElidedSteps {
+			sel.elidedSteps = append(sel.elidedSteps, s)
+		} else {
+			sel.elidedStepsOmitted++
+		}
+	}
+}
+
+func (cb *ContextBuilder) selectPriorHistoryChunk(i int, chunk conversationChunk, chunkMessages []llm.Message, chunkTokens int, sel *historySelectionState) {
+	// Prior history, walked newest-first. Each chunk ships at the weakest compaction stage
+	// that fits, and never weaker than a newer chunk, so the history degrades from the
+	// oldest end: newest verbatim, then compressed, then topic lines, then the outline.
+	for sel.usedTokens+chunkTokens > sel.evidenceBudget && sel.historyStage < StageSkeleton {
+		sel.historyStage++
+		chunkMessages, chunkTokens = cb.renderChunk(chunk, i, sel.latestUserChunkIdx, sel.historyStage)
+	}
+	if sel.historyStage > StageVerbatim && len(chunkMessages) > 0 && sel.usedTokens+chunkTokens <= sel.evidenceBudget {
+		sel.compactedHistoryChunks++
+	}
+	if len(chunkMessages) == 0 || sel.usedTokens+chunkTokens > sel.evidenceBudget {
+		sel.droppedHistoryChunks++
+		return
+	}
+	sel.selectedChunks = append(sel.selectedChunks, chunkMessages)
+	sel.usedTokens += chunkTokens
+}
+
+func logHistorySelectionDegradation(sel *historySelectionState, st *buildState) {
+	if sel.compactedHistoryChunks > 0 || sel.droppedHistoryChunks > 0 {
+		log.Info().
+			Int("history_stage", int(sel.historyStage)).
+			Int("compacted_history_chunks", sel.compactedHistoryChunks).
+			Int("dropped_history_chunks", sel.droppedHistoryChunks).
+			Int("evidence_budget", sel.evidenceBudget).
+			Int("used", sel.usedTokens).
+			Msg("prior history exceeded the input budget; compacted the oldest chunks first (newest stay verbatim while they fit) and dropped what fits at no stage")
+	}
+	if sel.elidedEvidenceChunks > 0 || sel.stubbedEvidenceChunks > 0 || sel.truncatedNewest {
 		log.Warn().
-			Int("stubbed_evidence_chunks", stubbedEvidenceChunks).
-			Int("floor_stubbed", floor.Stubbed).
-			Int("floor_elided", floor.Elided).
-			Bool("floor_recut", recut).
-			Int("elided_evidence_chunks", elidedEvidenceChunks).
-			Bool("truncated_newest_evidence", truncatedNewest).
-			Int("newest_evidence_original_tokens", newestOriginalTokens).
+			Int("stubbed_evidence_chunks", sel.stubbedEvidenceChunks).
+			Int("floor_stubbed", sel.floor.Stubbed).
+			Int("floor_elided", sel.floor.Elided).
+			Bool("floor_recut", sel.recut).
+			Int("elided_evidence_chunks", sel.elidedEvidenceChunks).
+			Bool("truncated_newest_evidence", sel.truncatedNewest).
+			Int("newest_evidence_original_tokens", sel.newestOriginalTokens).
 			Int("budget", st.remaining).
-			Int("evidence_budget", evidenceBudget).
-			Int("used", usedTokens).
+			Int("evidence_budget", sel.evidenceBudget).
+			Int("used", sel.usedTokens).
 			Int("system_prompt_tokens", st.sysTokCount).
 			Int("memory_tokens", st.memTokCount).
 			Int("tool_def_tokens", st.toolTokCount).
 			Msg("current-turn evidence exceeded the input budget; degraded the OLDEST steps to keep the request inside the model's window (stubbed = result payload replaced by its outcome, step still visible; elided = chunk dropped entirely and declared to the model). The latest user message is never touched; the newest evidence is never dropped, only cut to its head when it alone would overflow (truncated_newest_evidence).")
 	}
+}
 
+func flattenReversedChunks(selectedChunks [][]llm.Message) []llm.Message {
 	// Reverse chunk order to chronological order while preserving message order
 	// inside each atomic chunk.
 	for i, j := 0, len(selectedChunks)-1; i < j; i, j = i+1, j-1 {
@@ -365,12 +378,10 @@ func (cb *ContextBuilder) selectHistory(session *Session, currentTopicMsgs []llm
 	for _, chunk := range selectedChunks {
 		historyMessages = append(historyMessages, chunk...)
 	}
-	// The trimming above can drop a chunk holding a tool RESULT while keeping the message that
-	// called it, which makes the request invalid and gets it rejected outright. Enforced after the
-	// walk rather than inside it: this is the last point before the history is handed on, and the
-	// pair can come apart in more than one way. See dropOrphanedToolCalls.
-	historyMessages = dropOrphanedToolCalls(historyMessages)
+	return historyMessages
+}
 
+func (cb *ContextBuilder) maybeInjectAntiFadeReminder(historyMessages []llm.Message, usedTokens, remainingBudget int) []llm.Message {
 	// Inject anti-fade reminder if conversation is long. Count only the history BEFORE the latest
 	// user message: the current turn's tool rounds must not switch the reminder on part-way through
 	// the turn, because inserting it changes the prompt at the user message and the local server then
@@ -382,23 +393,22 @@ func (cb *ContextBuilder) selectHistory(session *Session, currentTopicMsgs []llm
 			break
 		}
 	}
-	if cb.config.AntiFadeAfter > 0 && countNonSystem(historyMessages[:insertIdx]) > cb.config.AntiFadeAfter {
-		reminder := llm.Message{
-			Role:        "system",
-			Content:     "Reminder: Follow your instructions carefully. Do not deviate from your assigned role or capabilities.",
-			ContextKind: llm.ContextKindAmbient,
-		}
-		reminderTokens := cb.estimateTokens(reminder.Content)
-		if usedTokens+reminderTokens <= st.remaining {
-			historyMessages = append(historyMessages[:insertIdx], append([]llm.Message{reminder}, historyMessages[insertIdx:]...)...)
-		} else {
-			log.Debug().
-				Int("remaining_tokens", st.remaining-usedTokens).
-				Int("reminder_tokens", reminderTokens).
-				Msg("skipping anti-fade reminder because it does not fit within remaining request budget")
-		}
+	if cb.config.AntiFadeAfter <= 0 || countNonSystem(historyMessages[:insertIdx]) <= cb.config.AntiFadeAfter {
+		return historyMessages
 	}
-
+	reminder := llm.Message{
+		Role:        "system",
+		Content:     "Reminder: Follow your instructions carefully. Do not deviate from your assigned role or capabilities.",
+		ContextKind: llm.ContextKindAmbient,
+	}
+	reminderTokens := cb.estimateTokens(reminder.Content)
+	if usedTokens+reminderTokens <= remainingBudget {
+		return append(historyMessages[:insertIdx], append([]llm.Message{reminder}, historyMessages[insertIdx:]...)...)
+	}
+	log.Debug().
+		Int("remaining_tokens", remainingBudget-usedTokens).
+		Int("reminder_tokens", reminderTokens).
+		Msg("skipping anti-fade reminder because it does not fit within remaining request budget")
 	return historyMessages
 }
 
