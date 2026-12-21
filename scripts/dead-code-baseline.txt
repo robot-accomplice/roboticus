@@ -432,7 +432,7 @@ test-only internal/db/traces_repo.go TraceRepository.GetByTurnID
 test-only internal/db/traces_repo.go TraceRepository.ListTraces
 test-only internal/db/traces_repo.go TraceRepository.SavePipelineTrace
 test-only internal/db/traces_repo.go TraceRepository.SaveReactTrace
-test-only internal/hostresources/sampler.go SetSamplerForTests
+test-only internal/hostresources/sampler/sampler.go SetSamplerForTests
 test-only internal/llm/capacity.go NewCapacityTracker
 test-only internal/llm/cascade.go CascadeOptimizer.Record
 test-only internal/llm/cascade.go CascadeOptimizer.ShouldCascade

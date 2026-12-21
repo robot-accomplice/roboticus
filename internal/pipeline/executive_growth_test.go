@@ -54,27 +54,29 @@ func TestGrowExecutiveState_CoveredSubgoalOpensNoQuestion(t *testing.T) {
 	}
 }
 
-func TestGrowExecutiveState_OpensUnresolvedQuestion(t *testing.T) {
+func TestGrowExecutiveState_OpensUnresolvedQuestionOnToolError(t *testing.T) {
 	p := newGrowthTestPipeline(t)
-	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems", "propose remediation plan"})
+	seedPlan(t, p.store, "s1", "t1", []string{"propose remediation plan"})
 
 	sess := session.New("s1", "a1", "Bot")
-	sess.AddUserMessage("Identify affected systems and propose a remediation plan.")
+	sess.AddUserMessage("Propose a remediation plan.")
+	sess.AddToolResult("tc-1", "read_file", "permission denied", true)
 	sess.SetTaskVerificationHints("analysis", "complex", "execute_directly",
-		[]string{"identify affected systems", "propose remediation plan"})
-	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing service depends on Ledger service\n")
+		[]string{"propose remediation plan"})
 
-	// Response only covers the first subgoal; the second remains unresolved.
-	p.postTurn().GrowExecutiveState(context.Background(), sess,
-		"The affected systems are billing and ledger.")
+	res := p.postTurn().GrowExecutiveState(context.Background(), sess,
+		"I could not read the deployment config.")
 
+	if res.Signal != "tool_error" {
+		t.Fatalf("expected Signal=tool_error, got %q", res.Signal)
+	}
 	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
 	state, err := mm.LoadExecutiveState(context.Background(), "s1", "t1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(state.UnresolvedQuestions) != 1 {
-		t.Fatalf("expected one unresolved question, got %+v", state.UnresolvedQuestions)
+		t.Fatalf("expected one unresolved question on tool error, got %+v", state.UnresolvedQuestions)
 	}
 	if state.UnresolvedQuestions[0].Payload["blocking_subgoal"] != "propose remediation plan" {
 		t.Fatalf("expected blocking_subgoal payload, got %+v", state.UnresolvedQuestions[0].Payload)
@@ -130,7 +132,9 @@ func TestGrowExecutiveState_ResolvesPriorOpenQuestion(t *testing.T) {
 	}
 }
 
-func TestGrowExecutiveState_DoesNotResolveWhenResponseIsUncertain(t *testing.T) {
+// KOP-420: prose mentioning "unclear" about X must NOT block resolution of an unrelated
+// open question when the turn completed structurally without tool failures.
+func TestGrowExecutiveState_ProseUnclearDoesNotBlockResolution(t *testing.T) {
 	p := newGrowthTestPipeline(t)
 	ctx := context.Background()
 	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems"})
@@ -145,18 +149,49 @@ func TestGrowExecutiveState_DoesNotResolveWhenResponseIsUncertain(t *testing.T) 
 	sess := session.New("s1", "a1", "Bot")
 	sess.AddUserMessage("Which systems were affected?")
 	sess.SetTaskVerificationHints("analysis", "moderate", "execute_directly", []string{"identify affected systems"})
-	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing may be affected\n[Gaps]\n- No relevant procedures\n")
 
-	// Response uses hedged language — must not auto-resolve the open question.
-	p.postTurn().GrowExecutiveState(ctx, sess,
-		"Based on the available evidence, I'm not certain which systems were affected. We need more data before we can confirm.")
+	res := p.postTurn().GrowExecutiveState(ctx, sess,
+		"The log is unclear about the start time, and the affected systems are billing and ledger.")
 
+	if res.Signal != "turn_completed" {
+		t.Fatalf("expected Signal=turn_completed, got %q", res.Signal)
+	}
+	state, err := mm.LoadExecutiveState(ctx, "s1", "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.UnresolvedQuestions) != 0 {
+		t.Fatalf("prose containing 'unclear' must not block resolving open question, got %+v", state.UnresolvedQuestions)
+	}
+}
+
+func TestGrowExecutiveState_DoesNotResolveWhenToolFailed(t *testing.T) {
+	p := newGrowthTestPipeline(t)
+	ctx := context.Background()
+	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems"})
+
+	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
+	if err := mm.RecordUnresolvedQuestion(ctx, "s1", "t1",
+		"unresolved: identify affected systems",
+		agentmemory.UnresolvedQuestionPayload{BlockingSubgoal: "identify affected systems"}); err != nil {
+		t.Fatal(err)
+	}
+
+	sess := session.New("s1", "a1", "Bot")
+	sess.AddUserMessage("Which systems were affected?")
+	sess.AddToolResult("tc-err", "read_file", "file not found", true)
+	sess.SetTaskVerificationHints("analysis", "moderate", "execute_directly", []string{"identify affected systems"})
+
+	res := p.postTurn().GrowExecutiveState(ctx, sess, "Could not inspect the dependency file.")
+	if res.Signal != "tool_error" {
+		t.Fatalf("expected Signal=tool_error, got %q", res.Signal)
+	}
 	state, err := mm.LoadExecutiveState(ctx, "s1", "t1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(state.UnresolvedQuestions) < 1 {
-		t.Fatalf("expected unresolved question to remain when response is uncertain, got %+v", state.UnresolvedQuestions)
+		t.Fatalf("expected unresolved question to remain when a tool failed, got %+v", state.UnresolvedQuestions)
 	}
 }
 
@@ -166,22 +201,25 @@ func TestGrowExecutiveState_DoesNotResolveWhenResponseIsUncertain(t *testing.T) 
 func TestGrowExecutiveState_ReturnsCountsForTelemetry(t *testing.T) {
 	p := newGrowthTestPipeline(t)
 	ctx := context.Background()
-	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems", "propose remediation plan"})
+	seedPlan(t, p.store, "s1", "t1", []string{"propose remediation plan"})
 
 	sess := session.New("s1", "a1", "Bot")
-	sess.AddUserMessage("Identify affected systems and propose a remediation plan.")
+	sess.AddUserMessage("Propose a remediation plan.")
+	sess.AddToolResult("tc-1", "read_file", "permission denied", true)
 	sess.SetTaskVerificationHints("analysis", "complex", "execute_directly",
-		[]string{"identify affected systems", "propose remediation plan"})
-	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing and ledger affected\n")
+		[]string{"propose remediation plan"})
 
 	result := p.postTurn().GrowExecutiveState(ctx, sess,
-		"The affected systems are billing and ledger.")
+		"The remediation plan could not be completed due to missing access.")
 
 	if result.TaskID != "t1" {
 		t.Fatalf("expected TaskID=t1, got %q", result.TaskID)
 	}
+	if result.Signal != "tool_error" {
+		t.Fatalf("expected Signal=tool_error, got %q", result.Signal)
+	}
 	if result.QuestionsOpened != 1 {
-		t.Fatalf("expected one question opened (remediation plan uncovered), got %+v", result)
+		t.Fatalf("expected one question opened on tool error, got %+v", result)
 	}
 }
 
@@ -256,17 +294,17 @@ func TestGrowExecutiveState_RecordsAssumptionsFromResponse(t *testing.T) {
 func TestGrowExecutiveState_IdempotentOnRepeatedRuns(t *testing.T) {
 	p := newGrowthTestPipeline(t)
 	ctx := context.Background()
-	seedPlan(t, p.store, "s1", "t1", []string{"identify affected systems", "propose remediation plan"})
+	seedPlan(t, p.store, "s1", "t1", []string{"propose remediation plan"})
 
 	sess := session.New("s1", "a1", "Bot")
-	sess.AddUserMessage("What systems are affected?")
+	sess.AddUserMessage("Propose a remediation plan.")
+	sess.AddToolResult("tc-1", "read_file", "permission denied", true)
 	sess.SetTaskVerificationHints("analysis", "complex", "execute_directly",
-		[]string{"identify affected systems", "propose remediation plan"})
-	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] Billing and ledger affected\n")
+		[]string{"propose remediation plan"})
 
 	for i := 0; i < 3; i++ {
 		p.postTurn().GrowExecutiveState(ctx, sess,
-			"The affected systems are billing and ledger.")
+			"Could not read the deployment config.")
 	}
 
 	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
@@ -274,7 +312,7 @@ func TestGrowExecutiveState_IdempotentOnRepeatedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Repeat turns on the same uncovered subgoal must not stack duplicate questions.
+	// Repeat turns on the same failed subgoal must not stack duplicate questions.
 	if len(state.UnresolvedQuestions) != 1 {
 		t.Fatalf("expected exactly one unresolved question after repeat runs, got %d", len(state.UnresolvedQuestions))
 	}
