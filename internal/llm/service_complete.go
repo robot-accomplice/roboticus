@@ -85,222 +85,176 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	// inference advances to a fallback instead of re-churning the dead route.
 	chain = filterAvoidedRoutes(req, chain)
 
+	log.Debug().Int("chain_len", len(chain)).Str("model", req.Model).Msg("inference chain built")
+	s.recordRoutingChainBuilt(ctx, req, chain)
+
 	var lastErr error
 	var held *heldReply
 
-	log.Debug().Int("chain_len", len(chain)).Str("model", req.Model).Msg("inference chain built")
-	if obs := inferenceObserverFromContext(ctx); obs != nil {
-		candidates := make([]string, 0, len(chain))
-		for _, pm := range chain {
-			candidates = append(candidates, pm.provider+"/"+pm.model)
-		}
-		obs.RecordEvent("routing_chain_built", "ok",
-			"inference chain built",
-			"The system assembled a model/provider fallback chain for this turn.",
-			s.routingChainEventDetails(req, candidates),
-		)
-	}
-
 	for i, pm := range chain {
-		client, ok := s.providers[pm.provider]
-		if !ok {
-			// A candidate naming a provider that was never registered is a
-			// ROUTING defect, not an absent route. Skipping it silently left
-			// lastErr nil and the turn ended on the generic
-			// "no providers available", which names neither the candidate nor
-			// the reason. Record it so the failure is diagnosable from the log.
-			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("route candidate %q names a provider that is not configured", pm.provider+"/"+pm.model))
-			log.Error().Str("provider", pm.provider).Str("model", pm.model).Msg("route candidate names an unconfigured provider")
-			continue
-		}
-
-		// Per candidate, not once per turn: measurability is a property of the provider, and a
-		// chain can fall from a priced one to an unpriced one. See refuseUnmeasurableSpend.
-		if err := s.refuseUnmeasurableSpend(ctx, client.provider, pm); err != nil {
-			lastErr = err
-			continue
-		}
-
-		// KOP-50: autonomous agency paid-cloud circuit guard. Checked per candidate so local
-		// routes still run free while cloud fallback candidates are refused when over budget.
-		if err := s.checkAgencyCloudAllowed(ctx, client.provider, pm); err != nil {
-			lastErr = err
-			continue
-		}
-
-		cb := s.breakers.Get(pm.provider)
-		trackBreaker := !req.NoEscalate
-		// A sole local route has no failover to offer, so its breaker must not
-		// block on an ordinary (slow/timed-out) trip — see breakerSkipError.
-		soleLocalRoute := len(chain) == 1 && client.provider.IsLocal
-		// fallback_count counts real fallback HOPS: a failed attempt is only a
-		// fallback when a later candidate remains to try. On the last (or sole)
-		// candidate a failure is terminal, not a fallback — otherwise a sole-local
-		// turn reports a phantom "fallbacks=1".
 		hasFallbackRemaining := i < len(chain)-1
-		if trackBreaker {
-			if err := breakerSkipError(ctx, cb, pm, soleLocalRoute); err != nil {
-				lastErr = err
-				continue
-			}
+		resp, attemptHeld, attemptErr, stop := s.attemptProviderCandidate(ctx, req, pm, len(chain), hasFallbackRemaining)
+		if resp != nil {
+			return resp, nil
 		}
-
-		prepared, inferReq, perr, skip := s.prepareInferenceAttempt(ctx, req, client, pm, hasFallbackRemaining)
-		if skip {
-			if perr != nil {
-				lastErr = perr
-			}
-			continue
+		if attemptHeld != nil && held == nil {
+			held = attemptHeld
 		}
-		obs := inferenceObserverFromContext(ctx)
-
-		// KOP-201: refuse a request larger than this route's context window BEFORE it is sent.
-		// Measured on the PREPARED request, which is the message list that will go out. Recorded
-		// as a skipped candidate, not a started attempt, so the trail shows no phantom inference.
-		if err := s.guardContextCapacity(&inferReq, pm); err != nil {
-			recordContextCapacityRefusal(obs, pm, err, hasFallbackRemaining)
-			lastErr = err
-			continue
+		if attemptErr != nil {
+			lastErr = attemptErr
 		}
-
-		logAttemptSend(ctx, pm, inferReq)
-		parentEventID := s.recordAttemptStarted(ctx, obs, pm, inferReq, prepared)
-
-		log.Trace().
-			Str("provider", pm.provider).
-			Str("model", pm.model).
-			Int("tools", len(inferReq.Tools)).
-			Str("format", string(client.provider.Format)).
-			Msg("sending inference request")
-
-		// A background call on a local route yields to the user's turn: refused here while a turn
-		// call runs, or cancelled in flight when one starts. See turnPriority.
-		callCtx, leave, yerr := s.priority.enter(ctx, client.provider.IsLocal)
-		if yerr != nil {
-			recordAbandonedAttempt(obs, pm, yerr, time.Now(), parentEventID)
-			lastErr = yerr
+		if stop {
 			break
 		}
-		start := time.Now()
-		resp, rawResponse, requestBody, err := completePreparedWithRetries(callCtx, client, req, pm, inferReq, prepared)
-		leave()
-		err = yieldedErr(callCtx, err)
-		latencyMs := time.Since(start).Milliseconds()
-		if err != nil {
-			// A CANCELLED caller is not a failed provider, and the chain cannot
-			// outlive the context, so a cancellation is TERMINAL here. The same
-			// predicate already guarded the terminal return below; it is hoisted
-			// into the loop because the late guard suppressed only the final ERROR
-			// log while the loop kept running. Recording a cancellation as a failed
-			// attempt is wrong three times over: it writes a provider failure
-			// against a model that never failed (and the capability-evidence record
-			// counts it), it emits fallback_triggered and drives the next candidate
-			// into the SAME dead context (a phantom ~9ms "attempt"), and it calls
-			// cb.RecordFailure() on a healthy provider for our own shutdown.
-			// RCA 2026-11-23: a deploy pkill cancelled two in-flight turns and both
-			// produced exactly that record.
-			// A background call that yielded to a turn is cancelled by design, not a failed
-			// provider: same terminal handling as a cancelled caller.
-			if callerCancelled(err) || errors.Is(err, ErrYieldedToTurn) {
-				recordAbandonedAttempt(obs, pm, err, start, parentEventID)
-				lastErr = err
-				break
-			}
-			wasCreditTripped := trackBreaker && cb.IsCreditTripped()
-			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, client.provider.IsLocal, hasFallbackRemaining, obs, start, parentEventID, rawResponse, requestBody)
-			// Persist funding state on the transition INTO credit-exhaustion so
-			// routing keeps avoiding this provider across restarts (anchored to the
-			// first trip, not refreshed each skipped attempt).
-			if trackBreaker && !wasCreditTripped && cb.IsCreditTripped() {
-				s.persistFundingTrip(pm.provider)
-			}
-			lastErr = err
-			continue
-		}
-
-		if trackBreaker {
-			// Detect a successful credit-recovery probe: the provider was credit-
-			// exhausted and a probe just succeeded (top-up). Clear durable funding
-			// state so routing fully restores it.
-			wasCreditTripped := cb.IsCreditTripped()
-			cb.RecordSuccess()
-			// A sole local route whose ordinary breaker was open just served a real
-			// request successfully — stronger evidence of health than a /health probe
-			// — so clear the stale trip (credit/force-open are preserved by
-			// RecoverFromHealth) instead of leaving the breaker perpetually "open"
-			// while it serves fine.
-			if soleLocalRoute {
-				cb.RecoverFromHealth()
-			}
-			if wasCreditTripped && !cb.IsCreditTripped() {
-				s.clearFundingTrip(pm.provider)
-			}
-		}
-
-		// tool_choice=required was set, the provider honors it, and the model
-		// answered without a tool call. The tokens were spent, so record the usage.
-		// Trust the model: hold the reply. Try a later route only when one exists,
-		// and deliver the held reply when no later route answers. On loyd
-		// (2026-11-18, turns 554ea9c0 and 0d2e2cba) the only model was rejected
-		// here and the turn failed with nothing to fall back to.
-		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client, pm.model) && len(resp.ToolCalls) == 0 {
-			recordIgnoredRequiredToolChoice(obs, resp, pm)
-			tagAttemptResponse(resp, pm, client, latencyMs)
-			s.recordAttemptUsage(ctx, resp, pm, latencyMs, qualityFromResponse(resp), obs, start, parentEventID, rawResponse, "rejected")
-			if held == nil {
-				held = &heldReply{req: req, resp: resp, pm: pm, latencyMs: latencyMs}
-			}
-			if hasFallbackRemaining {
-				log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
-				if obs != nil && !req.NoEscalate {
-					obs.RecordEvent("fallback_triggered", "warning",
-						"fallback triggered: model ignored required tool choice",
-						"A model answered without the required tool call, so the system tried another model.",
-						map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": requiredToolChoiceUnmetReason(resp)},
-					)
-				}
-			}
-			continue
-		}
-
-		// RCA instrumentation (Rule 14): record a raw parser-rejected tool-call
-		// emission BEFORE the agent-layer LittleLamb backstop, so the malformed-
-		// emission rate is reconstructable and measurable from recorded state.
-		recordMalformedToolEmission(obs, resp, pm)
-		s.finalizeSuccessfulAttempt(ctx, req, resp, pm, client, latencyMs, obs, start, parentEventID, rawResponse)
-		return resp, nil
 	}
 
 	if held != nil {
 		return s.deliverHeldReply(ctx, held), nil
 	}
+	return s.finalizeFallbackFailure(ctx, req, lastErr)
+}
 
-	if lastErr != nil {
-		if req != nil && req.NoEscalate {
-			// Expected, already-returned outcome for a measured (NoEscalate)
-			// call — e.g. a provider timeout during a soak measurement. The
-			// caller gets lastErr and decides how to surface it; logging at
-			// ERROR here spams the operator's console (global logger → stderr)
-			// and corrupts progress UIs.
-			log.Debug().Err(lastErr).Msg("measured LLM provider failed")
-			return nil, lastErr
-		}
-		// A CANCELLED caller is not a failed provider. Shutdown, Ctrl-C and a finished
-		// benchmark run all cancel in-flight requests, and reporting that as "all LLM
-		// providers failed" is wrong twice over: no provider failed, and the line lands at
-		// ERROR on the operator's console at exactly the moment a run is printing its
-		// results. It also recorded a TERMINAL INFERENCE FAILURE, which puts shutdown noise
-		// into the recorded state that later analysis counts as real failures. Diagnosing
-		// from recorded state only works while the record means what it says.
-		if callerCancelled(lastErr) {
-			log.Debug().Err(lastErr).Msg("inference abandoned: caller cancelled")
-			return nil, lastErr
-		}
-		log.Error().Err(lastErr).Msg("all LLM providers failed")
-		recordTerminalInferenceFailureCaller(ctx, lastErr)
-		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
+func (s *Service) recordRoutingChainBuilt(ctx context.Context, req *Request, chain []providerModel) {
+	obs := inferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
 	}
-	return nil, core.NewError(core.ErrLLM, "no providers available")
+	candidates := make([]string, 0, len(chain))
+	for _, pm := range chain {
+		candidates = append(candidates, pm.provider+"/"+pm.model)
+	}
+	obs.RecordEvent("routing_chain_built", "ok",
+		"inference chain built",
+		"The system assembled a model/provider fallback chain for this turn.",
+		s.routingChainEventDetails(req, candidates),
+	)
+}
+
+func (s *Service) attemptProviderCandidate(ctx context.Context, req *Request, pm providerModel, chainLen int, hasFallbackRemaining bool) (*Response, *heldReply, error, bool) {
+	client, ok := s.providers[pm.provider]
+	if !ok {
+		log.Error().Str("provider", pm.provider).Str("model", pm.model).Msg("route candidate names an unconfigured provider")
+		return nil, nil, core.NewError(core.ErrLLM, fmt.Sprintf("route candidate %q names a provider that is not configured", pm.provider+"/"+pm.model)), false
+	}
+	if err := s.refuseUnmeasurableSpend(ctx, client.provider, pm); err != nil {
+		return nil, nil, err, false
+	}
+	if err := s.checkAgencyCloudAllowed(ctx, client.provider, pm); err != nil {
+		return nil, nil, err, false
+	}
+
+	cb := s.breakers.Get(pm.provider)
+	trackBreaker := !req.NoEscalate
+	soleLocalRoute := chainLen == 1 && client.provider.IsLocal
+	if trackBreaker {
+		if err := breakerSkipError(ctx, cb, pm, soleLocalRoute); err != nil {
+			return nil, nil, err, false
+		}
+	}
+
+	prepared, inferReq, perr, skip := s.prepareInferenceAttempt(ctx, req, client, pm, hasFallbackRemaining)
+	if skip {
+		return nil, nil, perr, false
+	}
+	obs := inferenceObserverFromContext(ctx)
+	if err := s.guardContextCapacity(&inferReq, pm); err != nil {
+		recordContextCapacityRefusal(obs, pm, err, hasFallbackRemaining)
+		return nil, nil, err, false
+	}
+
+	logAttemptSend(ctx, pm, inferReq)
+	parentEventID := s.recordAttemptStarted(ctx, obs, pm, inferReq, prepared)
+	log.Trace().
+		Str("provider", pm.provider).
+		Str("model", pm.model).
+		Int("tools", len(inferReq.Tools)).
+		Str("format", string(client.provider.Format)).
+		Msg("sending inference request")
+
+	callCtx, leave, yerr := s.priority.enter(ctx, client.provider.IsLocal)
+	if yerr != nil {
+		recordAbandonedAttempt(obs, pm, yerr, time.Now(), parentEventID)
+		return nil, nil, yerr, true
+	}
+	start := time.Now()
+	resp, rawResponse, requestBody, err := completePreparedWithRetries(callCtx, client, req, pm, inferReq, prepared)
+	leave()
+	err = yieldedErr(callCtx, err)
+	latencyMs := time.Since(start).Milliseconds()
+	if err != nil {
+		return nil, nil, err, s.handleAttemptError(ctx, req, err, pm, cb, trackBreaker, client.provider.IsLocal, hasFallbackRemaining, obs, start, parentEventID, rawResponse, requestBody)
+	}
+
+	s.recordBreakerSuccess(cb, pm.provider, trackBreaker, soleLocalRoute)
+	if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client, pm.model) && len(resp.ToolCalls) == 0 {
+		h := s.handleIgnoredRequiredToolChoice(ctx, req, resp, pm, client, latencyMs, hasFallbackRemaining, obs, start, parentEventID, rawResponse)
+		return nil, h, nil, false
+	}
+
+	recordMalformedToolEmission(obs, resp, pm)
+	s.finalizeSuccessfulAttempt(ctx, req, resp, pm, client, latencyMs, obs, start, parentEventID, rawResponse)
+	return resp, nil, nil, false
+}
+
+func (s *Service) handleAttemptError(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker, isLocal, hasFallbackRemaining bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) bool {
+	if callerCancelled(err) || errors.Is(err, ErrYieldedToTurn) {
+		recordAbandonedAttempt(obs, pm, err, start, parentEventID)
+		return true
+	}
+	wasCreditTripped := trackBreaker && cb.IsCreditTripped()
+	recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, isLocal, hasFallbackRemaining, obs, start, parentEventID, rawResponse, requestBody)
+	if trackBreaker && !wasCreditTripped && cb.IsCreditTripped() {
+		s.persistFundingTrip(pm.provider)
+	}
+	return false
+}
+
+func (s *Service) recordBreakerSuccess(cb *CircuitBreaker, provider string, trackBreaker, soleLocalRoute bool) {
+	if !trackBreaker {
+		return
+	}
+	wasCreditTripped := cb.IsCreditTripped()
+	cb.RecordSuccess()
+	if soleLocalRoute {
+		cb.RecoverFromHealth()
+	}
+	if wasCreditTripped && !cb.IsCreditTripped() {
+		s.clearFundingTrip(provider)
+	}
+}
+
+func (s *Service) handleIgnoredRequiredToolChoice(ctx context.Context, req *Request, resp *Response, pm providerModel, client *Client, latencyMs int64, hasFallbackRemaining bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte) *heldReply {
+	recordIgnoredRequiredToolChoice(obs, resp, pm)
+	tagAttemptResponse(resp, pm, client, latencyMs)
+	s.recordAttemptUsage(ctx, resp, pm, latencyMs, qualityFromResponse(resp), obs, start, parentEventID, rawResponse, "rejected")
+	if hasFallbackRemaining {
+		log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
+		if obs != nil && !req.NoEscalate {
+			obs.RecordEvent("fallback_triggered", "warning",
+				"fallback triggered: model ignored required tool choice",
+				"A model answered without the required tool call, so the system tried another model.",
+				map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": requiredToolChoiceUnmetReason(resp)},
+			)
+		}
+	}
+	return &heldReply{req: req, resp: resp, pm: pm, latencyMs: latencyMs}
+}
+
+func (s *Service) finalizeFallbackFailure(ctx context.Context, req *Request, lastErr error) (*Response, error) {
+	if lastErr == nil {
+		return nil, core.NewError(core.ErrLLM, "no providers available")
+	}
+	if req != nil && req.NoEscalate {
+		log.Debug().Err(lastErr).Msg("measured LLM provider failed")
+		return nil, lastErr
+	}
+	if callerCancelled(lastErr) {
+		log.Debug().Err(lastErr).Msg("inference abandoned: caller cancelled")
+		return nil, lastErr
+	}
+	log.Error().Err(lastErr).Msg("all LLM providers failed")
+	recordTerminalInferenceFailureCaller(ctx, lastErr)
+	return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
 }
 
 // heldReply is a model answer that did not meet tool_choice=required. It is

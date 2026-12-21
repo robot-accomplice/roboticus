@@ -174,17 +174,13 @@ func streamErrorResult(err error) (<-chan StreamChunk, <-chan error) {
 
 func awaitFirstStreamResult(ctx context.Context, chunks <-chan StreamChunk, errs <-chan error) (StreamChunk, error, bool) {
 	for {
+		if errs == nil {
+			return awaitChunkOnly(ctx, chunks)
+		}
 		select {
 		case chunk, ok := <-chunks:
 			if !ok {
-				select {
-				case err, ok := <-errs:
-					if ok && err != nil {
-						return StreamChunk{}, err, false
-					}
-				default:
-				}
-				return StreamChunk{}, nil, false
+				return StreamChunk{}, drainStreamError(errs), false
 			}
 			return chunk, nil, true
 		case err, ok := <-errs:
@@ -197,18 +193,30 @@ func awaitFirstStreamResult(ctx context.Context, chunks <-chan StreamChunk, errs
 		case <-ctx.Done():
 			return StreamChunk{}, ctx.Err(), false
 		}
-		if errs == nil {
-			select {
-			case chunk, ok := <-chunks:
-				if !ok {
-					return StreamChunk{}, nil, false
-				}
-				return chunk, nil, true
-			case <-ctx.Done():
-				return StreamChunk{}, ctx.Err(), false
-			}
-		}
 	}
+}
+
+func awaitChunkOnly(ctx context.Context, chunks <-chan StreamChunk) (StreamChunk, error, bool) {
+	select {
+	case chunk, ok := <-chunks:
+		if !ok {
+			return StreamChunk{}, nil, false
+		}
+		return chunk, nil, true
+	case <-ctx.Done():
+		return StreamChunk{}, ctx.Err(), false
+	}
+}
+
+func drainStreamError(errs <-chan error) error {
+	select {
+	case err, ok := <-errs:
+		if ok && err != nil {
+			return err
+		}
+	default:
+	}
+	return nil
 }
 
 func prependStreamChunk(ctx context.Context, first StreamChunk, rest <-chan StreamChunk) <-chan StreamChunk {
