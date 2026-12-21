@@ -59,7 +59,7 @@
         <a href="#models" data-page="models" data-mode="operator"><svg class="nav-icon" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.5" fill="currentColor"/></svg><span class="nav-label">Models <span style="font-size:0.5rem;font-weight:700;letter-spacing:0.08em;background:var(--accent-dim);color:var(--accent);padding:1px 5px;border-radius:3px;vertical-align:middle">NEW</span></span></a>
         <a href="#wallet" data-page="wallet" data-mode="operator"><svg class="nav-icon" viewBox="0 0 16 16"><rect x="1" y="3" width="14" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M1 3V2.5A1.5 1.5 0 012.5 1h9L14 3" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="10" y="7" width="5" height="3" rx="1" fill="currentColor"/><circle cx="12.5" cy="8.5" r=".8" fill="var(--bg)"/></svg><span class="nav-label">Wallet</span></a>
         <a href="#settings" data-page="settings" data-mode="operator"><svg class="nav-icon" viewBox="0 0 16 16"><path d="M6.5 1h3l.3 2.1a5.5 5.5 0 011.3.7L13 2.7l1.5 2.6-1.8 1.2a5.5 5.5 0 010 1.5l1.8 1.2-1.5 2.6-1.9-1.1a5.5 5.5 0 01-1.3.7L9.5 13.5h-3l-.3-2.1a5.5 5.5 0 01-1.3-.7L3 11.8l-1.5-2.6 1.8-1.2a5.5 5.5 0 010-1.5L1.5 5.3 3 2.7l1.9 1.1a5.5 5.5 0 011.3-.7L6.5 1zM8 5.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z" fill="currentColor"/></svg><span class="nav-label">Settings</span></a>
-        <a id="sidebar-help-open" role="button" title="Help, docs, and hints" aria-haspopup="dialog" aria-controls="sidebar-help-dialog"><svg class="nav-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="8" y="11.5" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700" font-family="var(--font)">?</text></svg><span class="nav-label">Help</span></a>
+        <a id="sidebar-help-open" role="button" tabindex="0" title="Help, docs, and hints" aria-haspopup="dialog" aria-controls="sidebar-help-dialog"><svg class="nav-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="8" y="11.5" text-anchor="middle" fill="currentColor" font-size="10" font-weight="700" font-family="var(--font)">?</text></svg><span class="nav-label">Help</span></a>
       </nav>
       <button class="sidebar-collapse-btn" id="sidebar-collapse" title="Collapse sidebar">
         <svg class="collapse-icon" viewBox="0 0 16 16"><path d="M10.3 2.3L4.6 8l5.7 5.7 1.1-1.1L6.8 8l4.6-4.6z" fill="currentColor"/></svg>
@@ -3729,7 +3729,7 @@
         return '<option value="' + esc(name) + '"></option>';
       }).join('');
       html += '<div class="model-order-add" style="margin-top:0.5rem">'
-        + '<input id="add-provider-input" class="settings-input" list="provider-known-list" type="text" placeholder="Add provider (e.g. mistral, venice, deepseek)">'
+        + '<input id="add-provider-input" aria-label="Add provider" class="settings-input" list="provider-known-list" type="text" placeholder="Add provider (e.g. mistral, venice, deepseek)">'
         + '<datalist id="provider-known-list">' + providerOptions + '</datalist>'
         + '<button class="btn secondary" id="add-provider">Add Provider</button>'
         + '</div></div></div>';
@@ -3894,7 +3894,7 @@
       }).join('');
       html += '<div class="settings-row">' + settingsLabelCell('Trusted Sender IDs', 'security.trusted_sender_ids', '', '') + '<div>'
         + '<div class="model-order-add" style="margin-bottom:0.35rem">'
-        + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
+        + '<input id="trusted-sender-input" aria-label="Add trusted sender ID" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
         + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
         + '<button class="btn secondary" id="trusted-sender-add">Add</button>'
         + '</div>'
@@ -4260,7 +4260,15 @@
     }
     var sbOpen = document.getElementById('sidebar-help-open');
     var hdOpen = document.getElementById('header-help-open');
-    if (sbOpen) sbOpen.addEventListener('click', openHelpModal);
+    if (sbOpen) {
+      sbOpen.addEventListener('click', openHelpModal);
+      sbOpen.addEventListener('keydown', function(ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          openHelpModal();
+        }
+      });
+    }
     if (hdOpen) hdOpen.addEventListener('click', openHelpModal);
     var closeEl = document.getElementById('sidebar-help-close');
     if (closeEl) closeEl.addEventListener('click', closeHelpModal);
@@ -4345,7 +4353,7 @@
       if (App._wsSubscribe) App._wsSubscribe(['models', 'sessions', 'subagents', 'skills']);
       _cmdkIndex = 0;
       var ov = document.createElement('div'); ov.className = 'cmdk-overlay'; ov.id = 'cmdk-overlay';
-      ov.innerHTML = '<div class="cmdk-panel"><input class="cmdk-input" id="cmdk-input" placeholder="Search pages, models, sessions, agents, skills…" autocomplete="off" spellcheck="false"><div class="cmdk-results" id="cmdk-results"></div><div class="cmdk-foot">↑↓ navigate · ↵ open · esc close</div></div>';
+      ov.innerHTML = '<div class="cmdk-panel"><input class="cmdk-input" id="cmdk-input" aria-label="Search pages, models, sessions, agents, and skills" placeholder="Search pages, models, sessions, agents, skills…" autocomplete="off" spellcheck="false"><div class="cmdk-results" id="cmdk-results"></div><div class="cmdk-foot">↑↓ navigate · ↵ open · esc close</div></div>';
       document.body.appendChild(ov);
       ov.addEventListener('click', function(e) { if (e.target === ov) cmdkClose(); });
       var input = document.getElementById('cmdk-input');

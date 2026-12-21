@@ -58,3 +58,19 @@ func TestDashboardTimestampRegex_AnchorsBothAlternatives(t *testing.T) {
 		t.Fatal("index.html missing grouped /([zZ]|[+-]\\d\\d:\\d\\d)$/ timestamp suffix regex")
 	}
 }
+
+// TestDashboardAccessibility_SidebarHelpIsKeyboardAccessible guards KOP-165:
+// the sidebar Help role="button" link must be keyboard-focusable and respond to Enter/Space.
+func TestDashboardAccessibility_SidebarHelpIsKeyboardAccessible(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("dashboard", "index.html"))
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+	src := string(raw)
+	if !strings.Contains(src, `id="sidebar-help-open" role="button" tabindex="0"`) {
+		t.Fatal("sidebar-help-open must include tabindex=\"0\" for keyboard focus")
+	}
+	if !strings.Contains(src, `sbOpen.addEventListener('keydown'`) {
+		t.Fatal("sidebar-help-open must bind a keydown handler for Enter/Space activation")
+	}
+}
