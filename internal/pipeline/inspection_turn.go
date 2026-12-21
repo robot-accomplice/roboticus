@@ -83,7 +83,14 @@ func resolveExplicitInspectionPaths(content, workspace string, allowedPaths []st
 func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []string) []string {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	var resolved []string
+	resolved = append(resolved, resolveVaultAliases(lower, workspace, allowedPaths)...)
+	resolved = append(resolved, resolveWorkspaceAndCodeAliases(lower, workspace, allowedPaths)...)
+	resolved = append(resolved, resolveHomeAliases(lower, workspace, allowedPaths)...)
+	return resolved
+}
 
+func resolveVaultAliases(lower, workspace string, allowedPaths []string) []string {
+	var resolved []string
 	if strings.Contains(lower, "desktop") && strings.Contains(lower, "vault") {
 		for _, path := range allowedPaths {
 			pathLower := strings.ToLower(filepath.ToSlash(path))
@@ -93,26 +100,27 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 			}
 		}
 	}
-
 	if strings.Contains(lower, "workspace") && strings.Contains(lower, "vault") {
 		workspaceVault := filepath.Clean(filepath.Join(workspace, "Vault"))
 		if _, ok := qualifyInspectionPath(workspaceVault, workspace, allowedPaths); ok {
 			resolved = append(resolved, workspaceVault)
 		}
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(filepath.ToSlash(path))
-			if strings.Contains(pathLower, "/workspace/vault") {
+			if strings.Contains(strings.ToLower(filepath.ToSlash(path)), "/workspace/vault") {
 				resolved = append(resolved, filepath.Clean(path))
 			}
 		}
 	}
+	return resolved
+}
 
-	if strings.Contains(lower, "workspace") && (strings.Contains(lower, "projects") || strings.Contains(lower, "files") || strings.Contains(lower, "contents")) {
-		if workspace != "" {
-			resolved = append(resolved, filepath.Clean(workspace))
-		}
+func resolveWorkspaceAndCodeAliases(lower, workspace string, allowedPaths []string) []string {
+	var resolved []string
+	if workspace != "" && strings.Contains(lower, "workspace") &&
+		turntext.ContainsAnyMarker(lower, []string{"projects", "files", "contents"}) {
+		resolved = append(resolved, filepath.Clean(workspace))
 	}
-	if strings.Contains(lower, "code folder") || strings.Contains(lower, "code directory") || strings.Contains(lower, "code repo") || strings.Contains(lower, "code repos") {
+	if turntext.ContainsAnyMarker(lower, []string{"code folder", "code directory", "code repo", "code repos"}) {
 		for _, path := range allowedPaths {
 			pathLower := strings.ToLower(path)
 			if strings.HasSuffix(pathLower, string(filepath.Separator)+"code") || strings.EqualFold(filepath.Base(path), "code") {
@@ -120,19 +128,22 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 			}
 		}
 	}
+	return resolved
+}
 
-	if strings.Contains(lower, "home folder") || strings.Contains(lower, "home directory") || strings.Contains(lower, "my home") {
+func resolveHomeAliases(lower, workspace string, allowedPaths []string) []string {
+	var resolved []string
+	if turntext.ContainsAnyMarker(lower, []string{"home folder", "home directory", "my home"}) {
 		if home := currentUserHomeDir(); home != "" {
 			if path, ok := qualifyInspectionPath(home, workspace, allowedPaths); ok {
 				resolved = append(resolved, path)
 			}
 		}
 	}
-
 	commonHomeAliases := map[string][]string{
-		"Downloads": []string{"downloads", "download folder", "downloads folder"},
-		"Desktop":   []string{"desktop", "desktop folder"},
-		"Documents": []string{"documents", "documents folder"},
+		"Downloads": {"downloads", "download folder", "downloads folder"},
+		"Desktop":   {"desktop", "desktop folder"},
+		"Documents": {"documents", "documents folder"},
 	}
 	for dir, markers := range commonHomeAliases {
 		if !turntext.ContainsAnyMarker(lower, markers) {
@@ -142,7 +153,6 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 			resolved = append(resolved, path)
 		}
 	}
-
 	return resolved
 }
 

@@ -127,83 +127,105 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// Set on every turn, nil when the band holds no outside-author row (session/recalled_outside.go).
 	pc.session.SetRecalledOutside(nil)
 	if p.retriever != nil && retrievalStrat.Strategy != "none" {
-		pc.tr.BeginSpan("memory_retrieval")
-		// M3.2: attach the active trace recorder to ctx so memory tier
-		// methods can emit per-tier "retrieval.path.<tier>" annotations.
-		// TraceRecorder satisfies memory.RetrievalTracer structurally.
-		ctx = agentmemory.WithRetrievalTracer(ctx, pc.tr)
-		// v1.0.6 P2-C: attach a typed-evidence sink so the retriever
-		// hands back a structured view of the assembly. The executive-
-		// subgoal and reflection writers read this instead of parsing the
-		// rendered memory text for "[Retrieved Evidence]", "[Gaps]", etc.
-		// markers. Nil-safe in every direction: retriever drops on empty
-		// assembly, readers skip when no typed artifact landed.
-		evidenceSink := &agentmemory.EvidenceSink{}
-		ctx = agentmemory.WithEvidenceSink(ctx, evidenceSink)
-		pc.memoryBlock = p.retriever.Retrieve(ctx, pc.session.ID, pc.content, retrievalStrat.Budget)
-		if pc.memoryBlock != "" {
-			pc.session.SetMemoryContext(pc.memoryBlock)
-		}
-		if evidenceSink.Evidence != nil {
-			pc.session.SetVerificationEvidence(evidenceSink.Evidence)
-		}
-		pc.session.SetRecalledOutside(evidenceSink.Outside)
-		fragmentCount := 0
-		if pc.memoryBlock != "" {
-			fragmentCount = strings.Count(pc.memoryBlock, "---") + 1
-		}
-
-		isSubagent, err := db.IsSubagentName(ctx, db.QuerierOrNil(p.store), pc.session.AgentID)
-		if err != nil {
-			log.Warn().Err(err).Str("agent_id", pc.session.AgentID).Msg("subagent role lookup failed during personality reinforcement check")
-		}
-
-		// Personality reinforcement on early turns (Rust parity) is reserved for
-		// the operator-facing orchestrator. Subagents are execution workers and
-		// should not receive persona reinforcement.
-		if pc.memoryBlock == "" && pc.session.TurnCount() <= 3 && !isSubagent {
-			personalityBoost := "[Identity Reinforcement] This is an early turn in the conversation. " +
-				"Your personality, voice, and behavioral directives from the system prompt are " +
-				"your PRIMARY guide for tone, style, and approach. Embody them fully. Do not " +
-				"fall back to generic AI assistant behavior. Respond as the character defined in " +
-				"your system prompt, not as a generic helpful assistant."
-			pc.session.AddSystemMessage(personalityBoost)
-			pc.tr.Annotate("personality_boost", true)
-		}
-
-		trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, fragmentCount)
-
-		// Enriched memory trace: tier breakdown and budget consumption.
-		tiersQueried := []string{retrievalStrat.Strategy}
-		hitsPerTier := map[string]int{retrievalStrat.Strategy: fragmentCount}
-		budgetConsumed := 0
-		if pc.memoryBlock != "" {
-			budgetConsumed = llm.EstimateTokens(pc.memoryBlock)
-			for _, tier := range []string{"episodic", "semantic", "working", "procedural"} {
-				count := strings.Count(pc.memoryBlock, "["+tier+"]")
-				if count > 0 {
-					if _, exists := hitsPerTier[tier]; !exists {
-						tiersQueried = append(tiersQueried, tier)
-					}
-					hitsPerTier[tier] = count
-				}
-			}
-		}
-		trace.AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
-		pc.tr.Annotate(trace.TraceNSRetrieval+".reason", retrievalStrat.Reason)
-		pc.tr.EndSpan("ok")
+		p.runMemoryRetrievalPass(ctx, pc, retrievalStrat)
 	} else {
-		// A skipped retrieval is a decision too. Record it, so a turn that got no memory says why.
-		pc.tr.BeginSpan("memory_retrieval")
-		trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, 0)
-		reason := retrievalStrat.Reason
-		if p.retriever == nil {
-			reason = "no memory retriever is configured"
-		}
-		pc.tr.Annotate(trace.TraceNSRetrieval+".reason", reason)
-		pc.tr.EndSpan("skipped")
+		p.recordSkippedMemoryRetrieval(pc, retrievalStrat)
 	}
 
+	p.populateActiveMemoryFallback(ctx, pc)
+}
+
+func (p *Pipeline) runMemoryRetrievalPass(ctx context.Context, pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy) {
+	pc.tr.BeginSpan("memory_retrieval")
+	// M3.2: attach the active trace recorder to ctx so memory tier
+	// methods can emit per-tier "retrieval.path.<tier>" annotations.
+	// TraceRecorder satisfies memory.RetrievalTracer structurally.
+	ctx = agentmemory.WithRetrievalTracer(ctx, pc.tr)
+	// v1.0.6 P2-C: attach a typed-evidence sink so the retriever
+	// hands back a structured view of the assembly. The executive-
+	// subgoal and reflection writers read this instead of parsing the
+	// rendered memory text for "[Retrieved Evidence]", "[Gaps]", etc.
+	// markers. Nil-safe in every direction: retriever drops on empty
+	// assembly, readers skip when no typed artifact landed.
+	evidenceSink := &agentmemory.EvidenceSink{}
+	ctx = agentmemory.WithEvidenceSink(ctx, evidenceSink)
+	pc.memoryBlock = p.retriever.Retrieve(ctx, pc.session.ID, pc.content, retrievalStrat.Budget)
+	if pc.memoryBlock != "" {
+		pc.session.SetMemoryContext(pc.memoryBlock)
+	}
+	if evidenceSink.Evidence != nil {
+		pc.session.SetVerificationEvidence(evidenceSink.Evidence)
+	}
+	pc.session.SetRecalledOutside(evidenceSink.Outside)
+	fragmentCount := 0
+	if pc.memoryBlock != "" {
+		fragmentCount = strings.Count(pc.memoryBlock, "---") + 1
+	}
+
+	p.maybeBoostEarlyTurnPersonality(ctx, pc)
+	annotateRetrievedMemoryTiers(pc, retrievalStrat, fragmentCount)
+	pc.tr.EndSpan("ok")
+}
+
+func (p *Pipeline) maybeBoostEarlyTurnPersonality(ctx context.Context, pc *pipelineContext) {
+	if pc.memoryBlock != "" || pc.session.TurnCount() > 3 {
+		return
+	}
+	isSubagent, err := db.IsSubagentName(ctx, db.QuerierOrNil(p.store), pc.session.AgentID)
+	if err != nil {
+		log.Warn().Err(err).Str("agent_id", pc.session.AgentID).Msg("subagent role lookup failed during personality reinforcement check")
+	}
+	// Personality reinforcement on early turns (Rust parity) is reserved for
+	// the operator-facing orchestrator. Subagents are execution workers and
+	// should not receive persona reinforcement.
+	if isSubagent {
+		return
+	}
+	personalityBoost := "[Identity Reinforcement] This is an early turn in the conversation. " +
+		"Your personality, voice, and behavioral directives from the system prompt are " +
+		"your PRIMARY guide for tone, style, and approach. Embody them fully. Do not " +
+		"fall back to generic AI assistant behavior. Respond as the character defined in " +
+		"your system prompt, not as a generic helpful assistant."
+	pc.session.AddSystemMessage(personalityBoost)
+	pc.tr.Annotate("personality_boost", true)
+}
+
+func annotateRetrievedMemoryTiers(pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy, fragmentCount int) {
+	trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, fragmentCount)
+
+	// Enriched memory trace: tier breakdown and budget consumption.
+	tiersQueried := []string{retrievalStrat.Strategy}
+	hitsPerTier := map[string]int{retrievalStrat.Strategy: fragmentCount}
+	budgetConsumed := 0
+	if pc.memoryBlock != "" {
+		budgetConsumed = llm.EstimateTokens(pc.memoryBlock)
+		for _, tier := range []string{"episodic", "semantic", "working", "procedural"} {
+			count := strings.Count(pc.memoryBlock, "["+tier+"]")
+			if count > 0 {
+				if _, exists := hitsPerTier[tier]; !exists {
+					tiersQueried = append(tiersQueried, tier)
+				}
+				hitsPerTier[tier] = count
+			}
+		}
+	}
+	trace.AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
+	pc.tr.Annotate(trace.TraceNSRetrieval+".reason", retrievalStrat.Reason)
+}
+
+func (p *Pipeline) recordSkippedMemoryRetrieval(pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy) {
+	// A skipped retrieval is a decision too. Record it, so a turn that got no memory says why.
+	pc.tr.BeginSpan("memory_retrieval")
+	trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, 0)
+	reason := retrievalStrat.Reason
+	if p.retriever == nil {
+		reason = "no memory retriever is configured"
+	}
+	pc.tr.Annotate(trace.TraceNSRetrieval+".reason", reason)
+	pc.tr.EndSpan("skipped")
+}
+
+func (p *Pipeline) populateActiveMemoryFallback(ctx context.Context, pc *pipelineContext) {
 	// Working/ambient fallback — runs ONLY when full retrieval did not populate
 	// MemoryContext (strategy=="none", or Retrieve found no evidence). It used to run
 	// UNCONDITIONALLY before Retrieve and was immediately overwritten — a wasted
@@ -213,15 +235,16 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// single assembly. Guards match the prior pre-render exactly (AllowRetrieval +
 	// retriever present); when retrieval succeeded its block already carries working+
 	// ambient state, so skipping the fallback loses nothing.
-	if pc.policy.AllowRetrieval && p.retriever != nil && strings.TrimSpace(pc.session.MemoryContext()) == "" {
-		activeBudget := p.activeContextBudget
-		if activeBudget <= 0 {
-			activeBudget = core.DefaultMemoryActiveContextBudgetTokens
-		}
-		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, activeBudget); activeContext != "" {
-			pc.session.SetMemoryContext(activeContext)
-			pc.tr.Annotate(trace.TraceNSRetrieval+".active_context", true)
-		}
+	if !pc.policy.AllowRetrieval || p.retriever == nil || strings.TrimSpace(pc.session.MemoryContext()) != "" {
+		return
+	}
+	activeBudget := p.activeContextBudget
+	if activeBudget <= 0 {
+		activeBudget = core.DefaultMemoryActiveContextBudgetTokens
+	}
+	if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, activeBudget); activeContext != "" {
+		pc.session.SetMemoryContext(activeContext)
+		pc.tr.Annotate(trace.TraceNSRetrieval+".active_context", true)
 	}
 }
 

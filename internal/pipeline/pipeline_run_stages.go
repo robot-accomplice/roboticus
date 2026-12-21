@@ -27,6 +27,28 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		pc.input.Content = fmt.Sprintf("[Delegated to %s] %s", pc.input.AgentID, pc.input.Content)
 	}
 
+	p.applyTurnModelSelection(pc)
+
+	if err := validateAndProjectInputContent(pc); err != nil {
+		pc.tr.EndSpan("error")
+		return err
+	}
+	if pc.input.Workspace != "" {
+		ws, err := resolveTurnWorkspace(p.roots.Workspace, pc.input.Workspace)
+		if err != nil {
+			pc.tr.EndSpan("error")
+			return core.WrapError(core.ErrConfig, "invalid turn workspace", err)
+		}
+		pc.input.Workspace = ws
+		// Recorded so a row's grade can be traced to the directory its tools acted in.
+		pc.tr.Annotate("turn_workspace", ws)
+	}
+	annotateValidationSpan(pc)
+	pc.tr.EndSpan("ok")
+	return nil
+}
+
+func (p *Pipeline) applyTurnModelSelection(pc *pipelineContext) {
 	// API-level model override takes precedence over config.
 	if pc.input.ModelOverride != "" {
 		pc.cfg.ModelOverride = pc.input.ModelOverride
@@ -37,21 +59,23 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 
 	// Prefer local model: scan fallbacks for a local provider and set override.
 	// Global config OR the agency-scoped per-turn flag (autonomous turns only).
-	if preferLocalModelForTurn(pc.cfg.PreferLocalModel, pc.input.Autonomous, pc.input.PreferLocalModel) && pc.cfg.ModelOverride == "" {
-		// Agency (autonomous) turns bind to the EXPLICIT bundled-llama.cpp route so they
-		// run free local and never paid cloud; interactive global-prefer-local keeps
-		// the generic local pick. The explicit route also bypasses the router's
-		// capability-evidence gate for the bundled host.
-		if pc.input.Autonomous {
-			pc.cfg.ModelOverride = p.findAgencyLocalRoute()
-		} else {
-			pc.cfg.ModelOverride = p.findLocalModel()
-		}
+	if !preferLocalModelForTurn(pc.cfg.PreferLocalModel, pc.input.Autonomous, pc.input.PreferLocalModel) || pc.cfg.ModelOverride != "" {
+		return
 	}
+	// Agency (autonomous) turns bind to the EXPLICIT bundled-llama.cpp route so they
+	// run free local and never paid cloud; interactive global-prefer-local keeps
+	// the generic local pick. The explicit route also bypasses the router's
+	// capability-evidence gate for the bundled host.
+	if pc.input.Autonomous {
+		pc.cfg.ModelOverride = p.findAgencyLocalRoute()
+	} else {
+		pc.cfg.ModelOverride = p.findLocalModel()
+	}
+}
 
+func validateAndProjectInputContent(pc *pipelineContext) error {
 	if len(pc.input.ContentParts) > 0 {
 		if err := llm.ValidateContentParts(pc.input.ContentParts); err != nil {
-			pc.tr.EndSpan("error")
 			return core.WrapError(core.ErrConfig, "invalid multimodal content parts", err)
 		}
 		projection := llm.ContentPartsTextProjection(pc.input.ContentParts)
@@ -65,23 +89,15 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 	// tool call reconstructed from its approval row, not a new message. Allow empty content only
 	// on that path; every normal turn still requires content.
 	if pc.input.Content == "" && pc.input.ResumeApprovalID == "" {
-		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, "empty message content")
 	}
 	if len(pc.input.Content) > core.MaxUserMessageBytes {
-		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, fmt.Sprintf("message exceeds %d bytes", core.MaxUserMessageBytes))
 	}
-	if pc.input.Workspace != "" {
-		ws, err := resolveTurnWorkspace(p.roots.Workspace, pc.input.Workspace)
-		if err != nil {
-			pc.tr.EndSpan("error")
-			return core.WrapError(core.ErrConfig, "invalid turn workspace", err)
-		}
-		pc.input.Workspace = ws
-		// Recorded so a row's grade can be traced to the directory its tools acted in.
-		pc.tr.Annotate("turn_workspace", ws)
-	}
+	return nil
+}
+
+func annotateValidationSpan(pc *pipelineContext) {
 	pc.tr.Annotate("content_len", len(pc.input.Content))
 	if len(pc.input.ContentParts) > 0 {
 		pc.tr.Annotate("content_part_count", len(pc.input.ContentParts))
@@ -104,8 +120,6 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 			pc.tr.Annotate("prefer_local_scope", "agency")
 		}
 	}
-	pc.tr.EndSpan("ok")
-	return nil
 }
 
 // ── Stage 2: Injection defense ─────────────────────────────────────────
