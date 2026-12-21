@@ -116,15 +116,15 @@ func (s *Service) routingAssessment(req *Request, selectedModel string) ([]Routi
 		assessment := routeTargetAssessmentForProfile(assessmentByModel, target, p)
 		recommendation := capabilityEvidenceRecommendation(p, intentClass)
 		selected := canonicalModelKey(ModelSpecForTarget(target)) == canonicalModelKey(selectedModel) || canonicalModelKey(p.Model) == canonicalModelKey(selectedModel)
-		if !selected && assessment.RequestEligible && (p.CapabilityEvidence == "unexercised" || p.CapabilityEvidence == "unproven_for_intent") {
+		if !selected && assessment.RequestEligible && (p.CapabilityEvidence == capabilityEvidenceUnexercised || p.CapabilityEvidence == capabilityEvidenceUnprovenForIntent) {
 			key := canonicalModelKey(p.Model)
 			if _, exists := seenIgnored[key]; !exists {
 				seenIgnored[key] = struct{}{}
 				ignoredForEvidence = append(ignoredForEvidence, p.Model)
 				switch p.CapabilityEvidence {
-				case "unexercised":
+				case capabilityEvidenceUnexercised:
 					unexercisedForEvidence = append(unexercisedForEvidence, p.Model)
-				case "unproven_for_intent":
+				case capabilityEvidenceUnprovenForIntent:
 					unprovenForIntent = append(unprovenForIntent, p.Model)
 				}
 			}

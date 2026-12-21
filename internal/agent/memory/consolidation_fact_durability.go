@@ -145,7 +145,7 @@ func (p *ConsolidationPipeline) phaseFactDurability(ctx context.Context, store *
 	reason := ""
 	for start := 0; start < len(ask); start += cfg.BatchSize {
 		if p.turnBusy() {
-			reason = "a turn started; the rest waits for the next idle run"
+			reason = consolidationYieldedRestReason
 			break
 		}
 		batch := ask[start:min(start+cfg.BatchSize, len(ask))]
@@ -161,7 +161,7 @@ func (p *ConsolidationPipeline) phaseFactDurability(ctx context.Context, store *
 			}
 		}
 		if yielded {
-			reason = "a turn started during a request; the request was cancelled"
+			reason = consolidationYieldedCancelReason
 			break
 		}
 	}

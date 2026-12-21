@@ -47,7 +47,7 @@ type SendEmailTool struct {
 	wait func(ctx context.Context, d time.Duration) error
 }
 
-func (t *SendEmailTool) Name() string    { return "send_email" }
+func (t *SendEmailTool) Name() string    { return toolNameSendEmail }
 func (t *SendEmailTool) Risk() RiskLevel { return RiskDangerous }
 func (t *SendEmailTool) Description() string {
 	return "Send a plain-text email from the configured account. Needs approval. An identical email in the same session is sent only once."

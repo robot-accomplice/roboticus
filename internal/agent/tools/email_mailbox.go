@@ -105,7 +105,7 @@ type SearchMailTool struct {
 	Accounts map[string]Mailbox // other accounts by name
 }
 
-func (t *SearchMailTool) Name() string    { return "search_mail" }
+func (t *SearchMailTool) Name() string    { return toolNameSearchMail }
 func (t *SearchMailTool) Risk() RiskLevel { return RiskCaution }
 func (t *SearchMailTool) Description() string {
 	return "Search one mail folder (read-only; does not mark mail as read). Returns the newest matches with a uid for read_mail, move_mail and archive_mail."
@@ -282,7 +282,7 @@ type ListMailFoldersTool struct {
 	Accounts map[string]Mailbox // other accounts by name
 }
 
-func (t *ListMailFoldersTool) Name() string { return "list_mail_folders" }
+func (t *ListMailFoldersTool) Name() string { return toolNameListMailFolders }
 
 // ParallelSafe opts this read-only tool in to concurrent execution within one model response.
 func (t *ListMailFoldersTool) ParallelSafe() bool { return true }

@@ -13,7 +13,7 @@ import (
 )
 
 // ToolChannelSend starts a message on a chat channel the daemon has registered.
-const ToolChannelSend = "channel_send"
+const ToolChannelSend = toolNameChannelSend
 
 // ChannelSendTools are the outbound chat tools a person must approve. The daemon puts them on
 // the approval gate (appendChannelSendGatedTools) and they refuse without a confirmed approval.
@@ -155,7 +155,7 @@ func (t *ChannelSendTool) Execute(ctx context.Context, params string, tctx *Cont
 		return channelSendFailed(fmt.Sprintf("The %s channel did not accept the message, so nothing was sent. The reason is in the daemon log against idempotency key %s.", platform, key))
 	}
 	meta, err := json.Marshal(channelSendRecord{
-		Action: "channel_send", Platform: platform, RecipientID: recipient,
+		Action: toolNameChannelSend, Platform: platform, RecipientID: recipient,
 		Chars: len([]rune(text)), IdempotencyKey: key,
 	})
 	if err != nil {

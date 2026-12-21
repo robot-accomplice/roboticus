@@ -42,9 +42,9 @@ import (
 // repairAgencyChurnArtifacts (attempt-budget exhaustion), not by session
 // existence.
 var sessionScopedOrphanTables = []string{
-	"turn_diagnostics",
+	tableTurnDiagnostics,
 	"model_selection_events",
-	"approval_requests",
+	tableApprovalRequests,
 	"session_model_performance",
 }
 
@@ -151,8 +151,8 @@ type memoryScope struct {
 }
 
 var memoryScopes = []memoryScope{
-	{"episodic_memory", "episodic", "classification"},
-	{"semantic_memory", "semantic", "category"},
+	{tableEpisodicMemory, "episodic", "classification"},
+	{tableSemanticMemory, "semantic", "category"},
 }
 
 // forEachMemoryRule calls fn once per (table, scope) whose days value is above 0: the global

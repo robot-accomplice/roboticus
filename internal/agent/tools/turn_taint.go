@@ -63,11 +63,11 @@ func TaintsTurn(name string) bool {
 
 // outwardSendTools send text, an invite or a reaction that another person sees.
 var outwardSendTools = map[string]bool{
-	"send_email":            true,
+	toolNameSendEmail:            true,
 	"slack_post_message":    true,
 	"slack_add_reaction":    true,
-	"channel_send":          true,
-	"calendar_create_event": true,
+	toolNameChannelSend:          true,
+	toolNameCalendarCreateEvent: true,
 	"calendar_update_event": true,
 	"calendar_cancel_event": true,
 }
@@ -77,15 +77,15 @@ var outwardSendTools = map[string]bool{
 // browser_set_file_input) are NOT here. They stay on the deny path in a tainted turn, because a
 // verbatim match cannot judge a script or a file path that the model rewrote.
 var outwardBrowserTools = map[string]bool{
-	"browser_click":         true,
-	"browser_type":          true,
+	toolNameBrowserClick:         true,
+	toolNameBrowserType:          true,
 	"browser_fill_form":     true,
 	"browser_select_option": true,
 	"browser_press_key":     true,
 	"browser_hover":         true,
 	"browser_drag":          true,
 	"browser_drop":          true,
-	"browser_close_tab":     true,
+	toolNameBrowserCloseTab:     true,
 }
 
 // ActsOutward reports whether a tool's arguments leave the agent: a message, an invite, or an
@@ -131,7 +131,7 @@ func StaysWithOperator(name string) bool {
 var sometimesOutsideTools = map[string]bool{
 	"scratchpad":            true,
 	"mcp_status":            true,
-	"recall_memory":         true,
+	toolNameRecallMemory:         true,
 	"query_knowledge_graph": true,
 }
 

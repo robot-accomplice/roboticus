@@ -166,7 +166,7 @@ func DefaultToolSearchConfig() ToolSearchConfig {
 		TokenBudget: 4000,
 		AlwaysInclude: []string{
 			"request_tools",
-			"recall_memory",
+			toolNameRecallMemory,
 			"get_tool_list",
 			SearchCapabilitiesName,
 		},

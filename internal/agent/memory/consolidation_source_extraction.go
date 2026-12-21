@@ -185,14 +185,14 @@ func (p *ConsolidationPipeline) phaseSourceExtraction(ctx context.Context, store
 			continue
 		}
 		if p.turnBusy() {
-			reason = "a turn started; the rest waits for the next idle run"
+			reason = consolidationYieldedRestReason
 			break
 		}
 		sent++
 		n, yielded := p.extractSourceChunk(ctx, repo, c)
 		written += n
 		if yielded {
-			reason = "a turn started during a request; the request was cancelled"
+			reason = consolidationYieldedCancelReason
 			break
 		}
 	}

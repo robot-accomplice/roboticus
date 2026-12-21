@@ -56,12 +56,12 @@ type SearchPool struct {
 // recall tools (ProvenanceSQL, HasProvenance) and RowIsOutside all read it: a table added here is
 // split, marked and tainted everywhere.
 var outsideRowSQL = map[string]string{
-	"semantic_memory": "COALESCE(provenance, '') = 'outside'",
-	"knowledge_facts": KnowledgeFactOutsideSQL("knowledge_facts") + " <> ''",
+	tableSemanticMemory: "COALESCE(provenance, '') = 'outside'",
+	tableKnowledgeFacts: KnowledgeFactOutsideSQL(tableKnowledgeFacts) + " <> ''",
 }
 
 // provenanceColumnTables are the memory tables with a provenance column (migration 125).
-var provenanceColumnTables = map[string]bool{"semantic_memory": true, "procedural_memory": true}
+var provenanceColumnTables = map[string]bool{tableSemanticMemory: true, tableProceduralMemory: true}
 
 // PoolsOf returns the search pools of a memory table: one pool of the principal's rows and one of
 // outside rows for a table in outsideRowSQL, else one pool of every row.

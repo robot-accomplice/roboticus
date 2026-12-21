@@ -18,11 +18,11 @@ var quickCheckTreePattern = regexp.MustCompile(`Tree (\d+) page`)
 var quickCheckIndexPattern = regexp.MustCompile(`(?:wrong # of entries in index|missing from index) ([^\s]+)`)
 
 var repairableDerivedObjects = map[string]struct{}{
-	"pipeline_traces":                           {},
+	tablePipelineTraces:                           {},
 	"react_traces":                              {},
 	"turn_diagnostic_events":                    {},
 	"sqlite_autoindex_turn_diagnostic_events_1": {},
-	"exercise_results":                          {},
+	tableExerciseResults:                          {},
 	"memory_fts":                                {},
 	"memory_fts_data":                           {},
 	"memory_fts_idx":                            {},

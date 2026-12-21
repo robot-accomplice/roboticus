@@ -132,7 +132,7 @@ func BuildModelProfiles(
 		} else {
 			p.Confidence = coldStartConfidenceFloor
 		}
-		p.CapabilityEvidence = "unexercised"
+		p.CapabilityEvidence = capabilityEvidenceUnexercised
 
 		// Speed: from latency tracker (6th spider graph axis).
 		if latency != nil {
@@ -148,6 +148,13 @@ func BuildModelProfiles(
 	return profiles
 }
 
+const (
+	capabilityEvidenceUnexercised       = "unexercised"
+	capabilityEvidenceObservedGeneric   = "observed_generic"
+	capabilityEvidenceObservedForIntent = "observed_for_intent"
+	capabilityEvidenceUnprovenForIntent = "unproven_for_intent"
+)
+
 func applyIntentEvidence(profile *ModelProfile, intentClass string, iq *IntentQualityTracker) {
 	if profile == nil {
 		return
@@ -157,9 +164,9 @@ func applyIntentEvidence(profile *ModelProfile, intentClass string, iq *IntentQu
 		profile.IntentObservationCount = 0
 		switch {
 		case profile.GlobalObservationCount > 0:
-			profile.CapabilityEvidence = "observed_generic"
+			profile.CapabilityEvidence = capabilityEvidenceObservedGeneric
 		default:
-			profile.CapabilityEvidence = "unexercised"
+			profile.CapabilityEvidence = capabilityEvidenceUnexercised
 		}
 		return
 	}
@@ -170,15 +177,15 @@ func applyIntentEvidence(profile *ModelProfile, intentClass string, iq *IntentQu
 	profile.IntentObservationCount = intentObs
 	switch {
 	case intentObs > 0:
-		profile.CapabilityEvidence = "observed_for_intent"
+		profile.CapabilityEvidence = capabilityEvidenceObservedForIntent
 		progress := min64(float64(intentObs)/float64(confidenceThreshold), 1.0)
 		profile.Confidence *= 0.70 + (0.30 * progress)
 	case profile.GlobalObservationCount > 0:
-		profile.CapabilityEvidence = "unproven_for_intent"
+		profile.CapabilityEvidence = capabilityEvidenceUnprovenForIntent
 		progress := min64(float64(profile.GlobalObservationCount)/float64(confidenceThreshold), 1.0)
 		profile.Confidence *= 0.55 + (0.20 * progress)
 	default:
-		profile.CapabilityEvidence = "unexercised"
+		profile.CapabilityEvidence = capabilityEvidenceUnexercised
 		profile.Confidence *= 0.45
 	}
 }
@@ -186,14 +193,14 @@ func applyIntentEvidence(profile *ModelProfile, intentClass string, iq *IntentQu
 func capabilityEvidenceRecommendation(profile ModelProfile, intentClass string) string {
 	intentClass = strings.TrimSpace(intentClass)
 	switch profile.CapabilityEvidence {
-	case "observed_for_intent", "observed_generic":
+	case capabilityEvidenceObservedForIntent, capabilityEvidenceObservedGeneric:
 		return ""
-	case "unproven_for_intent":
+	case capabilityEvidenceUnprovenForIntent:
 		if intentClass == "" {
 			return "Exercise this model on representative operator turns before expecting it to route confidently."
 		}
 		return "Exercise this model on " + intentClass + " turns before expecting it to route confidently for that capability."
-	case "unexercised":
+	case capabilityEvidenceUnexercised:
 		if intentClass == "" {
 			return "This model has no runtime evidence yet. Exercise it before expecting it to participate in live routing."
 		}

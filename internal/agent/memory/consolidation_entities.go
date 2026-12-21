@@ -74,13 +74,13 @@ func (p *ConsolidationPipeline) phaseEntities(ctx context.Context, store *db.Sto
 			return typed
 		}
 		if p.turnBusy() {
-			notePhase(ctx, phaseEntitiesName, typed, "a turn started; the rest waits for the next idle run")
+			notePhase(ctx, phaseEntitiesName, typed, consolidationYieldedRestReason)
 			return typed
 		}
 		n, yielded := p.typeEntities(ctx, repo, facts)
 		typed += n
 		if yielded {
-			notePhase(ctx, phaseEntitiesName, typed, "a turn started during a request; the request was cancelled")
+			notePhase(ctx, phaseEntitiesName, typed, consolidationYieldedCancelReason)
 			return typed
 		}
 	}

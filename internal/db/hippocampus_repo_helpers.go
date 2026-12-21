@@ -37,7 +37,7 @@ func systemTableMetadata(tableName string) (string, string) {
 		return "Schema migration version tracking", "internal"
 	case "sessions":
 		return "User conversation sessions", "read"
-	case "session_messages":
+	case tableSessionMessages:
 		return "Messages within sessions", "read"
 	case "turns":
 		return "Conversation turn tracking", "internal"
@@ -47,11 +47,11 @@ func systemTableMetadata(tableName string) (string, string) {
 		return "Policy evaluation results", "internal"
 	case "working_memory":
 		return "Session-scoped working memory", "read"
-	case "episodic_memory":
+	case tableEpisodicMemory:
 		return "Long-term event memory", "read"
-	case "semantic_memory":
+	case tableSemanticMemory:
 		return "Factual knowledge store", "read"
-	case "procedural_memory":
+	case tableProceduralMemory:
 		return "Learned procedure memory", "read"
 	case "relationship_memory":
 		return "Entity relationship memory", "read"
@@ -77,7 +77,7 @@ func systemTableMetadata(tableName string) (string, string) {
 		return "Registered agent skills", "read"
 	case "delivery_queue":
 		return "Durable message delivery queue", "internal"
-	case "approval_requests":
+	case tableApprovalRequests:
 		return "Pending human approval requests", "read"
 	case "plugins":
 		return "Installed plugins", "read"

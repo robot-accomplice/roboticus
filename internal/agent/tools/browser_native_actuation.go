@@ -17,7 +17,7 @@ import (
 
 type BrowserClickTool struct{}
 
-func (t *BrowserClickTool) Name() string { return "browser_click" }
+func (t *BrowserClickTool) Name() string { return toolNameBrowserClick }
 func (t *BrowserClickTool) Description() string {
 	return "Click an element in the managed browser. Prefer `ref` (a stable ref from the latest browser_read_page). Use `selector` only as a fallback, and only a valid standard CSS selector: :contains() and :has-text() are NOT valid CSS and will fail. If you have not read the page this turn, call browser_read_page first. Provide exactly one of ref or selector."
 }
@@ -96,7 +96,7 @@ func describeClickAudit(data json.RawMessage) string {
 
 type BrowserTypeTool struct{}
 
-func (t *BrowserTypeTool) Name() string { return "browser_type" }
+func (t *BrowserTypeTool) Name() string { return toolNameBrowserType }
 func (t *BrowserTypeTool) Description() string {
 	return "Set the value of a form field in the managed browser and fire an input event. TARGET the field with `ref` (a stable ref from the latest browser_read_page; preferred) or `selector` (valid CSS, fallback). " +
 		"For the OPERATOR'S OWN personal data (name, email, phone, address, and other keystore identity fields), pass an identity reference in `identity_ref` (e.g. \"identity.email\") as the VALUE, NOT `text`. For a LOGIN SECRET the operator authorized (username/password on a sign-in form), pass a credential reference in `credential_ref` (e.g. \"credential.portal_password\") as the VALUE, NOT `text`. In both cases the framework resolves the reference to the real value at actuation: you never see the value, and it never leaves the machine or reaches the model. Do NOT recall_memory personal or secret values and do NOT type them literally. Use `text` only for non-personal, page-derived values. Provide exactly one of ref/selector (target) and exactly one of text/identity_ref/credential_ref (value)."

@@ -46,7 +46,7 @@ func NewMemoryRecallToolWithBatchMax(store *db.Store, batchMax int) *MemoryRecal
 	return &MemoryRecallTool{store: store, batchMax: batchMax}
 }
 
-func (t *MemoryRecallTool) Name() string { return "recall_memory" }
+func (t *MemoryRecallTool) Name() string { return toolNameRecallMemory }
 func (t *MemoryRecallTool) Description() string {
 	return "Recall from memory by id or by topic. Pass memory_id to fetch a known entry in full, " +
 		"or query with a topic/keyword to get a ranked list of matching memories you can answer from " +

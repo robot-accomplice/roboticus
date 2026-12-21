@@ -171,7 +171,7 @@ func (p *ConsolidationPipeline) phaseImageDescription(ctx context.Context, store
 	described, reason := 0, ""
 	for _, u := range units {
 		if p.turnBusy() {
-			reason = "a turn started; the rest waits for the next idle run"
+			reason = consolidationYieldedRestReason
 			break
 		}
 		ok, yielded := p.describeUnit(ctx, store, u)
@@ -179,7 +179,7 @@ func (p *ConsolidationPipeline) phaseImageDescription(ctx context.Context, store
 			described++
 		}
 		if yielded {
-			reason = "a turn started during a request; the request was cancelled"
+			reason = consolidationYieldedCancelReason
 			break
 		}
 	}
