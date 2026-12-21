@@ -36,7 +36,8 @@ func guardRetryRemainsBlockingAfterProgress(name string) bool {
 		"config_protection",
 		"financial_action_truth",
 		"capability_denial_truth",
-		"delegation_provenance":
+		"delegation_provenance",
+		"tool_replay_leak":
 		return true
 	default:
 		return false
@@ -50,7 +51,8 @@ func GuardExhaustionMustFailClosed(violations []string) bool {
 			"config_protection",
 			"financial_action_truth",
 			"capability_denial_truth",
-			"delegation_provenance":
+			"delegation_provenance",
+			"tool_replay_leak":
 			return true
 		}
 	}
