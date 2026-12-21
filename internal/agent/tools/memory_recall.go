@@ -14,6 +14,16 @@ import (
 	"kopos/internal/db"
 )
 
+// Shared memory table identifiers used by recall_memory queries.
+const (
+	memTableEpisodic     = "episodic_memory"
+	memTableSemantic     = "semantic_memory"
+	memTableWorking      = "working_memory"
+	memTableProcedural   = "procedural_memory"
+	memTableRelationship = "relationship_memory"
+	memTableKnowledge    = "knowledge_facts"
+)
+
 // MemoryRecallTool allows the agent to look up full content from the memory index.
 // The system prompt injects a summary index of top memories; the agent can call
 // this tool with an ID to retrieve the complete content.
@@ -145,19 +155,19 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 // memoryTableColumns maps each memory tier to the columns recall reads. The map
 // and order are shared by the index resolution and the table-scan fallback.
 var memoryTableColumns = map[string]string{
-	"episodic_memory":     "classification, content, importance, created_at",
-	"semantic_memory":     "category, key, value, confidence, provenance, created_at",
-	"working_memory":      "entry_type, content, importance, created_at",
-	"procedural_memory":   "name, steps, success_count, failure_count, provenance, created_at",
-	"relationship_memory": "entity_name, trust_score, interaction_summary, interaction_count, last_interaction",
-	"knowledge_facts":     "subject, relation, object, confidence, updated_at",
+	memTableEpisodic:     "classification, content, importance, created_at",
+	memTableSemantic:     "category, key, value, confidence, provenance, created_at",
+	memTableWorking:      "entry_type, content, importance, created_at",
+	memTableProcedural:   "name, steps, success_count, failure_count, provenance, created_at",
+	memTableRelationship: "entity_name, trust_score, interaction_summary, interaction_count, last_interaction",
+	memTableKnowledge:    "subject, relation, object, confidence, updated_at",
 }
 
 // memoryTableScanOrder is the tier order used when an id is not registered in
 // memory_index and we must scan tiers directly.
 var memoryTableScanOrder = []string{
-	"episodic_memory", "semantic_memory", "working_memory",
-	"procedural_memory", "relationship_memory", "knowledge_facts",
+	memTableEpisodic, memTableSemantic, memTableWorking,
+	memTableProcedural, memTableRelationship, memTableKnowledge,
 }
 
 // recallByID resolves a single entry to full, de-tiered content. ok=false means
@@ -240,15 +250,15 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 // envelope only and is never shown to the model.
 func shapeRecalledContent(sourceTable string, content map[string]any) string {
 	switch sourceTable {
-	case "semantic_memory":
+	case memTableSemantic:
 		return strings.TrimSpace(mapString(content, "key") + ": " + mapString(content, "value"))
-	case "knowledge_facts":
+	case memTableKnowledge:
 		return strings.TrimSpace(mapString(content, "subject") + " " + mapString(content, "relation") + " " + mapString(content, "object"))
-	case "episodic_memory", "working_memory":
+	case memTableEpisodic, memTableWorking:
 		return mapString(content, "content")
-	case "relationship_memory":
+	case memTableRelationship:
 		return strings.TrimSpace(mapString(content, "entity_name") + ": " + mapString(content, "interaction_summary"))
-	case "procedural_memory":
+	case memTableProcedural:
 		return mapString(content, "name")
 	default:
 		b, _ := json.Marshal(content)
