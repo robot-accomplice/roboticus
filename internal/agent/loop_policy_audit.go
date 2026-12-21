@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/rs/zerolog/log"
 
@@ -12,27 +13,50 @@ import (
 	"kopos/internal/db"
 )
 
-// recordPolicyDecision writes the denial to the policy_decisions accountability trail.
-//
-// That trail had a schema, a repository, an HTTP audit route, a retention policy classified as
-// "authority/policy decision records; accountability trail", and hygiene age rules -- and no
-// writer anywhere in production. Every one of those surfaces was serving an empty table, so the
-// audit route answered "no policy decisions" for a system that had been denying tool calls all
-// along. A record nobody writes is worse than an absent one: it reads as evidence of nothing
-// having happened.
-//
-// Denials only. An allow decision is the overwhelmingly common case and recording every one would
-// turn an accountability trail into a firehose that buries the entries it exists to preserve; the
-// tool_calls ledger already records what DID run.
-//
-// Failure to record is logged and swallowed. The denial itself has already been enforced and
-// returned to the model; losing its audit row must not additionally fail the turn.
-func (l *Loop) recordPolicyDecision(ctx context.Context, toolName string, decision policy.DecisionResult) {
+type policyDecisionAuditContext struct {
+	Authority             string   `json:"authority"`
+	ClaimSources          []string `json:"claim_sources,omitempty"`
+	Ceiling               string   `json:"ceiling,omitempty"`
+	ThreatDowngraded      bool     `json:"threat_downgraded,omitempty"`
+	SenderUnauthenticated bool     `json:"sender_unauthenticated,omitempty"`
+	Channel               string   `json:"channel,omitempty"`
+}
+
+func buildPolicyDecisionContextJSON(session *Session) string {
+	if session == nil {
+		return ""
+	}
+	ctxObj := policyDecisionAuditContext{
+		Authority: session.Authority.String(),
+		Channel:   session.Channel,
+	}
+	if claim := session.SecurityClaim; claim != nil {
+		ctxObj.Ceiling = claim.Ceiling.String()
+		ctxObj.ThreatDowngraded = claim.ThreatDowngraded
+		ctxObj.SenderUnauthenticated = claim.SenderUnauthenticated
+		if len(claim.Sources) > 0 {
+			ctxObj.ClaimSources = make([]string, 0, len(claim.Sources))
+			for _, src := range claim.Sources {
+				ctxObj.ClaimSources = append(ctxObj.ClaimSources, src.String())
+			}
+		}
+	}
+	encoded, err := json.Marshal(ctxObj)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+// recordPolicyDecision writes the denial and its resolved authority context to
+// the policy_decisions accountability trail (KOP-205).
+func (l *Loop) recordPolicyDecision(ctx context.Context, session *Session, toolName string, decision policy.DecisionResult) {
 	if l.store == nil {
 		return
 	}
-	err := db.NewPolicyRepository(l.store).RecordDecision(
-		ctx, core.TurnIDFromCtx(ctx), toolName, "deny", decision.Rule, decision.Reason,
+	contextJSON := buildPolicyDecisionContextJSON(session)
+	err := db.NewPolicyRepository(l.store).RecordDecisionWithContext(
+		ctx, core.TurnIDFromCtx(ctx), toolName, "deny", decision.Rule, decision.Reason, contextJSON,
 	)
 	if err != nil {
 		log.Warn().Err(err).Str("tool", toolName).Msg("failed to persist policy decision")

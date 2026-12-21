@@ -33,7 +33,7 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 					Rule:   policy.RuleFailClosedNoPolicyEngine,
 					Reason: "no policy engine is configured, so a dangerous tool cannot be authorized",
 				}
-				l.recordPolicyDecision(ctx, execToolName, decision)
+				l.recordPolicyDecision(ctx, session, execToolName, decision)
 				l.stopToolPathIfFinal(ctx, execToolName, decision)
 				log.Error().Str("tool", execToolName).Str("session", session.ID).
 					Msg("policy engine missing; denying dangerous tool (fail-closed)")
@@ -52,9 +52,9 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 		return false
 	}
 	l.resetReadOnlyExploration()
-	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
+	result := policy.FormatDeniedToolResult(execToolName, session.Channel, decision, session.Authority, session.SecurityClaim)
 	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, ledgervocab.ToolCallStatusDenied, true, 0)
-	l.recordPolicyDecision(ctx, execToolName, decision)
+	l.recordPolicyDecision(ctx, session, execToolName, decision)
 	l.stopToolPathIfFinal(ctx, execToolName, decision)
 	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
 	return true

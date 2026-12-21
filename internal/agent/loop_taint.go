@@ -218,7 +218,7 @@ func (l *Loop) enforceTurnTaint(ctx context.Context, session *Session, tc llm.To
 		"so it cannot run a dangerous tool. Read-only tools still work. Ask the operator to run it in a new request.",
 		execToolName, source)
 	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, ledgervocab.ToolCallStatusDenied, true, 0)
-	l.recordPolicyDecision(ctx, execToolName, policy.DecisionResult{
+	l.recordPolicyDecision(ctx, session, execToolName, policy.DecisionResult{
 		Rule:   policy.RuleUntrustedTurnTaint,
 		Reason: "turn tainted by " + source,
 	})
@@ -247,7 +247,7 @@ func (l *Loop) holdUntrustedArgument(ctx context.Context, session *Session, tc l
 		result := fmt.Sprintf("Tool %s was denied. Its argument %q comes from text that %s returned, "+
 			"and no operator can approve it because approvals are off.", execToolName, flag.Span, flag.Source)
 		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, ledgervocab.ToolCallStatusDenied, true, 0)
-		l.recordPolicyDecision(ctx, execToolName, policy.DecisionResult{
+		l.recordPolicyDecision(ctx, session, execToolName, policy.DecisionResult{
 			Rule:   policy.RuleUntrustedTurnTaint,
 			Reason: fmt.Sprintf("argument from %s and approvals are off", flag.Source),
 		})
