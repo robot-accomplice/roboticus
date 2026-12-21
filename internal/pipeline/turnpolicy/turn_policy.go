@@ -208,6 +208,7 @@ func (p TurnEnvelopePolicy) Expanded() TurnEnvelopePolicy {
 			ContextBudget: p.envelopes().Widened.ContextBudget, MaxTools: p.envelopes().Widened.MaxTools,
 			AllowRetrieval:      true,
 			AllowRetryExpansion: false,
+			WidenedSurface:      true,
 			Reason:              "light envelope widened after the first pass proved insufficient",
 		}
 	}
