@@ -428,14 +428,34 @@
       + '<rect x="13.6" y="16.6" width="4.8" height="1.4" rx="0.7" fill="var(--accent)"/>'
       + '<rect x="15" y="22" width="2" height="3.2" fill="var(--accent)"/></svg>';
   }
+  function stripFencedCodeBlocksLinear(src, replacement) {
+    var out = '';
+    var pos = 0;
+    while (pos < src.length) {
+      var open = src.indexOf('```', pos);
+      if (open < 0) {
+        out += src.slice(pos);
+        break;
+      }
+      var close = src.indexOf('```', open + 3);
+      if (close < 0) {
+        out += src.slice(pos);
+        break;
+      }
+      out += src.slice(pos, open) + replacement;
+      pos = close + 3;
+    }
+    return out;
+  }
   function plainTooltipText(s) {
-    return String(s || '')
-      .replace(/```[\s\S]*?```/g, ' code block ')
-      .replace(/`([^`]*)`/g, '$1')
+    var bounded = String(s || '');
+    if (bounded.length > 4096) bounded = bounded.slice(0, 4096);
+    return stripFencedCodeBlocksLinear(bounded, ' code block ')
+      .replace(/`([^`\n]*)`/g, '$1')
       .replace(/^#{1,6}\s*/gm, '')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/\*([^*]+)\*/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\[([^\[\]\n]+)\]\(([^()\n]+)\)/g, '$1')
       .replace(/[>\-_]{2,}/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -595,8 +615,9 @@
       } else {
         var text = esc(seg.value.trim());
         if (text.length === 0) return;
+        if (text.length > 16384) text = text.slice(0, 16384);
         text = text.replace(/\n/g, '<br>');
-        text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         html += '<div>' + text + '</div>';
       }
     });
@@ -2408,14 +2429,15 @@
   function renderInlineMarkdown(text) {
     var src = String(text || '');
     if (!src) return '';
+    if (src.length > 16384) src = src.slice(0, 16384);
     var html = esc(src);
     var inlineCodes = [];
-    html = html.replace(/`([^`]+)`/g, function(_, code) {
+    html = html.replace(/`([^`\n]+)`/g, function(_, code) {
       var token = '\x01IC' + inlineCodes.length + '\x01';
       inlineCodes.push('<code>' + code + '</code>');
       return token;
     });
-    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(_, label, url) {
+    html = html.replace(/\[([^\[\]\n]+)\]\(([^()\n]+)\)/g, function(_, label, url) {
       var safe = sanitizeMarkdownUrl(url);
       var safeLabel = renderInlineMarkdown(label);
       if (!safe) return safeLabel;
@@ -2433,17 +2455,44 @@
     });
     return html;
   }
-  function renderSafeMarkdownImpl(input) {
-    var src = String(input || '');
-    if (!src) return '';
-    var codeBlocks = [];
-    src = src.replace(/```([^\n`]*)\n?([\s\S]*?)```/g, function(_, lang, code) {
+  function extractFencedCodeBlocksLinear(src, codeBlocks) {
+    var out = '';
+    var pos = 0;
+    while (pos < src.length) {
+      var open = src.indexOf('```', pos);
+      if (open < 0) {
+        out += src.slice(pos);
+        break;
+      }
+      var close = src.indexOf('```', open + 3);
+      if (close < 0) {
+        out += src.slice(pos);
+        break;
+      }
+      out += src.slice(pos, open);
+      var inner = src.slice(open + 3, close);
+      var nl = inner.indexOf('\n');
+      var lang = '';
+      var code = inner;
+      if (nl >= 0 && inner.slice(0, nl).indexOf('`') < 0) {
+        lang = inner.slice(0, nl);
+        code = inner.slice(nl + 1);
+      }
       var token = '__MD_CODE_BLOCK_' + codeBlocks.length + '__';
       var language = String(lang || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
       var classAttr = language ? ' class="language-' + language + '"' : '';
       codeBlocks.push('<pre><code' + classAttr + '>' + esc(code) + '</code></pre>');
-      return token;
-    });
+      out += token;
+      pos = close + 3;
+    }
+    return out;
+  }
+  function renderSafeMarkdownImpl(input) {
+    var src = String(input || '');
+    if (!src) return '';
+    if (src.length > 100000) src = src.slice(0, 100000);
+    var codeBlocks = [];
+    src = extractFencedCodeBlocksLinear(src, codeBlocks);
     var lines = src.replace(/\r\n/g, '\n').split('\n');
     var htmlParts = [];
     var paragraph = [];
