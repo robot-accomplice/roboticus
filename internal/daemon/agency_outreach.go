@@ -15,7 +15,37 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 )
+
+const (
+	outreachVoiceTimeout   = 15 * time.Second
+	outreachVoiceMaxTokens = 280
+)
+
+// outreachVoiceLLM is the narrow slice of the LLM service used to draft outreach in the agent's voice.
+type outreachVoiceLLM interface {
+	Complete(ctx context.Context, req *llm.Request) (*llm.Response, error)
+}
+
+func (d *Daemon) newOutreachSender(cur *core.Config) outreachSender {
+	o := outreachSender{
+		router:      d.router,
+		operatorIDs: cur.Security.OperatorSenderIDs,
+		outreach:    db.NewAgencyOutreachRepository(d.store),
+		ideas:       db.NewAgencyBoundsRepository(d.store),
+		rules:       db.NewAgencyRuleProposalsRepository(d.store),
+		agentName:   strings.TrimSpace(cur.Agent.Name),
+	}
+	if d.llm != nil && strings.TrimSpace(cur.Models.Primary) != "" {
+		o.voiceLLM = d.llm
+		o.voiceModel = strings.TrimSpace(cur.Models.Primary)
+	}
+	if osCfg, err := core.LoadOsConfig(cur.Agent.Workspace, "OS.toml"); err == nil {
+		o.personality = strings.TrimSpace(core.FormatOsPersonality(osCfg))
+	}
+	return o
+}
 
 // sendAgencyOutreach sends the operator each idea that this cycle proposed, inside the
 // agency.outreach bounds. Every attempt is recorded in agency_outreach with its outcome and
@@ -33,13 +63,7 @@ func (d *Daemon) sendAgencyOutreach(ctx context.Context, results []agency.Evalua
 		log.Warn().Msg("agency outreach skipped: no channel router")
 		return
 	}
-	o := outreachSender{
-		router:      d.router,
-		operatorIDs: cur.Security.OperatorSenderIDs,
-		outreach:    db.NewAgencyOutreachRepository(d.store),
-		ideas:       db.NewAgencyBoundsRepository(d.store),
-		rules:       db.NewAgencyRuleProposalsRepository(d.store),
-	}
+	o := d.newOutreachSender(cur)
 	now := time.Now()
 	for _, r := range results {
 		if r.Decision.ActionClass != agency.ActionClassProposeIdea || r.Decision.Disposition != agency.DispositionProposeOnly {
@@ -53,13 +77,17 @@ func (d *Daemon) sendAgencyOutreach(ctx context.Context, results []agency.Evalua
 	o.sendPendingRuleProposals(ctx, cfg, now)
 }
 
-// outreachSender sends one idea or rule proposal to the operator routes and records the attempt.
+// outreachSender sends one idea, rule proposal, or grant request to the operator routes and records the attempt.
 type outreachSender struct {
 	router      noticeRouter
 	operatorIDs []string
 	outreach    *db.AgencyOutreachRepository
 	ideas       *db.AgencyBoundsRepository
 	rules       *db.AgencyRuleProposalsRepository
+	voiceLLM    outreachVoiceLLM
+	voiceModel  string
+	agentName   string
+	personality string
 }
 
 // ruleProposalOutreachLimit bounds pending conversational rule proposals inspected per cycle.
@@ -76,9 +104,17 @@ func (o outreachSender) sendPendingRuleProposals(ctx context.Context, cfg core.A
 		log.Warn().Err(err).Msg("agency rule proposal outreach: pending proposals unreadable")
 		return
 	}
+	var activeBounds []core.AgencyBound
+	if o.ideas != nil {
+		activeBounds, _ = o.ideas.ListBounds(ctx)
+	}
 	for _, p := range pending {
-		text := agency.RuleProposalMessage(p.ID, p.Quote, p.ActionClass, p.Posture, p.Rationale)
-		if err := o.sendText(ctx, cfg, "rule:"+p.ID, text, now); err != nil {
+		if eff, ok := agency.EffectivePosture(p.ScenarioID, activeBounds); ok && eff == strings.ToLower(strings.TrimSpace(p.Posture)) {
+			continue
+		}
+		fallback := agency.RuleProposalMessage(p.ID, p.Quote, p.ActionClass, p.Posture, p.Rationale)
+		facts := ruleProposalVoiceFacts(p)
+		if err := o.sendDrafted(ctx, cfg, "rule:"+p.ID, "standing rule proposal", facts, fallback, now); err != nil {
 			log.Warn().Err(err).Str("rule_proposal_id", p.ID).Msg("agency rule proposal outreach failed")
 		}
 	}
@@ -92,12 +128,20 @@ func (o outreachSender) send(ctx context.Context, cfg core.AgencyConfig, ideaID 
 	if idea.Status != "pending" {
 		return nil
 	}
-	return o.sendText(ctx, cfg, ideaID, agency.OutreachMessage(idea), now)
+	fallback := agency.OutreachMessage(idea)
+	facts := ideaVoiceFacts(idea)
+	return o.sendDrafted(ctx, cfg, ideaID, "proactive idea", facts, fallback, now)
 }
 
-// sendText sends one unasked message, keyed by what it is about (an idea id, or "grant:" and a
-// request id), inside the outreach bounds. A key is sent once; each attempt is recorded.
-func (o outreachSender) sendText(ctx context.Context, cfg core.AgencyConfig, key, text string, now time.Time) error {
+func (o outreachSender) sendGrant(ctx context.Context, cfg core.AgencyConfig, id string, a agency.ClassAnswers, now time.Time) error {
+	fallback := agency.GrantRequestMessage(id, a)
+	facts := grantRequestVoiceFacts(a)
+	return o.sendDrafted(ctx, cfg, "grant:"+id, "autonomy grant request", facts, fallback, now)
+}
+
+// sendDrafted checks outreach bounds before drafting in the agent's voice so held or already-sent
+// items never spend an LLM call.
+func (o outreachSender) sendDrafted(ctx context.Context, cfg core.AgencyConfig, key, kind, facts, fallback string, now time.Time) error {
 	outreach := o.outreach
 	already, err := outreach.WasSent(ctx, key)
 	if err != nil {
@@ -114,6 +158,7 @@ func (o outreachSender) sendText(ctx context.Context, cfg core.AgencyConfig, key
 	if !ok {
 		return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachHeld, Reason: why})
 	}
+	text := o.draftInVoice(ctx, kind, facts, fallback)
 	platforms, sendErr := o.sendToOperatorPlatforms(ctx, cfg.Outreach.Platforms, text)
 	row := db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachSent, Platforms: strings.Join(platforms, ","), Message: text}
 	if sendErr != nil && len(platforms) == 0 {
@@ -122,6 +167,116 @@ func (o outreachSender) sendText(ctx context.Context, cfg core.AgencyConfig, key
 		row.Reason = "some channels failed: " + sendErr.Error()
 	}
 	return outreach.Record(ctx, row)
+}
+
+func (o outreachSender) draftInVoice(ctx context.Context, kind, facts, fallback string) string {
+	if o.voiceLLM == nil || strings.TrimSpace(o.voiceModel) == "" {
+		return fallback
+	}
+	var sys strings.Builder
+	if o.agentName != "" {
+		fmt.Fprintf(&sys, "You are %s messaging your operator directly in chat.\n", o.agentName)
+	} else {
+		sys.WriteString("You are messaging your operator directly in chat.\n")
+	}
+	if o.personality != "" {
+		sys.WriteString("\nPersona and voice:\n")
+		sys.WriteString(o.personality)
+		sys.WriteString("\n")
+	}
+	sys.WriteString("\nWrite a short, natural, conversational message in your own first-person voice (\"I\") for this ")
+	sys.WriteString(kind)
+	sys.WriteString(".\nRules:\n")
+	sys.WriteString("- Keep it concise (2-4 sentences) and sound like yourself, not a template or form.\n")
+	sys.WriteString("- Never include slash commands (/accept, /reject, /confirm-rule, /decline-rule, /grant, /deny), hex IDs, or internal enum names (propose_idea, propose_only, queue_scheduler_job, safety_floor, etc.).\n")
+	sys.WriteString("- Never use robotic headers like \"Idea:\", \"Why:\", \"Standing rule proposal:\", or \"Proposed rule:\".\n")
+	sys.WriteString("- Invite the operator to simply reply in plain English.\n")
+	sys.WriteString("- Output only the message text to send.\n")
+
+	callCtx, cancel := context.WithTimeout(ctx, outreachVoiceTimeout)
+	defer cancel()
+	resp, err := o.voiceLLM.Complete(callCtx, &llm.Request{
+		Model:       o.voiceModel,
+		MaxTokens:   outreachVoiceMaxTokens,
+		NoReasoning: true,
+		Messages: []llm.Message{
+			{Role: "system", Content: sys.String()},
+			{Role: "user", Content: facts},
+		},
+	})
+	if err != nil || resp == nil {
+		if err != nil {
+			log.Warn().Err(err).Str("kind", kind).Msg("agency outreach voice drafting failed; using plain-English fallback")
+		}
+		return fallback
+	}
+	draft := strings.TrimSpace(resp.Content)
+	if draft == "" || leaksOutreachInternals(draft) {
+		return fallback
+	}
+	return draft
+}
+
+func leaksOutreachInternals(text string) bool {
+	lower := strings.ToLower(text)
+	for _, token := range []string{
+		"/confirm-rule", "/decline-rule", "/accept ", "/reject ", "/grant ", "/deny ",
+		"propose_idea", "propose_only", "queue_scheduler_job", "safety_floor",
+		"proactive_ideas", "booking_cancelled", "background_diagnosis", "memory_summaries",
+		"financial_or_sensitive",
+	} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
+}
+
+func ideaVoiceFacts(idea core.AgencyInspirationRow) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Idea: %s\n", strings.TrimSpace(idea.Title))
+	if r := strings.TrimSpace(idea.Rationale); r != "" {
+		fmt.Fprintf(&b, "Context: %s\n", r)
+	}
+	if n := strings.TrimSpace(idea.NextStep); n != "" {
+		fmt.Fprintf(&b, "Suggested next step: %s\n", n)
+	}
+	if len(idea.EvidenceRefs) > 0 {
+		fmt.Fprintf(&b, "Memory notes supporting this: %d\n", len(idea.EvidenceRefs))
+	}
+	return b.String()
+}
+
+func ruleProposalVoiceFacts(p db.AgencyRuleProposal) string {
+	scenarioLabel := strings.ReplaceAll(strings.TrimSpace(p.ActionClass), "_", " ")
+	postureLabel := agency.HumanizePosture(p.Posture)
+	if sc, ok := agency.ScenarioByID(p.ScenarioID); ok {
+		scenarioLabel = sc.Title
+		postureLabel = agency.OptionLabel(sc, p.Posture)
+	} else if sc, ok := agency.ScenarioByActionClass(p.ActionClass); ok {
+		scenarioLabel = sc.Title
+		postureLabel = agency.OptionLabel(sc, p.Posture)
+	}
+	var b strings.Builder
+	if q := strings.TrimSpace(p.Quote); q != "" {
+		fmt.Fprintf(&b, "What the operator said earlier: %q\n", q)
+	}
+	fmt.Fprintf(&b, "Topic: %s\n", scenarioLabel)
+	fmt.Fprintf(&b, "Proposed standing behavior: %s\n", postureLabel)
+	if r := strings.TrimSpace(p.Rationale); r != "" {
+		fmt.Fprintf(&b, "Reason: %s\n", r)
+	}
+	return b.String()
+}
+
+func grantRequestVoiceFacts(a agency.ClassAnswers) string {
+	label := strings.ReplaceAll(strings.TrimSpace(a.ActionClass), "_", " ")
+	if sc, ok := agency.ScenarioByActionClass(a.ActionClass); ok {
+		label = strings.ToLower(sc.Title)
+	}
+	return fmt.Sprintf("Task category: %s\nRecent record: operator confirmed %d of the last %d tasks.\n"+
+		"Question: ask whether I may handle these on my own going forward (sensitive actions involving money, credentials, deletions, or private data will still ask first).",
+		label, a.Confirmed, a.Confirmed+a.Declined)
 }
 
 // sendToOperatorPlatforms sends text to every operator route on an allowed platform (empty =

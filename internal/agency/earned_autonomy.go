@@ -46,10 +46,14 @@ func GrantRequestReady(cfg core.AgencyEarnedAutonomyConfig, a ClassAnswers, boun
 	return true
 }
 
-// GrantRequestMessage is the text of one request to act alone, with the one-step answer.
-func GrantRequestMessage(id string, a ClassAnswers) string {
-	short := ShortIdeaID(id)
-	return fmt.Sprintf("You confirmed %d of my last %d %q tasks. May I do these alone from now on? "+
-		"Sensitive ones (money, credentials, deletions, private data) will still ask. "+
-		"Reply /grant %s or /deny %s <reason>.", a.Confirmed, a.Confirmed+a.Declined, a.ActionClass, short, short)
+// GrantRequestMessage is the plain-English deterministic fallback for a request to act alone,
+// using human-readable labels with zero raw enum names, hex IDs, or slash commands.
+func GrantRequestMessage(_ string, a ClassAnswers) string {
+	label := strings.ReplaceAll(strings.TrimSpace(a.ActionClass), "_", " ")
+	if sc, ok := ScenarioByActionClass(a.ActionClass); ok {
+		label = strings.ToLower(sc.Title)
+	}
+	return fmt.Sprintf("You confirmed %d of my last %d %s tasks. May I handle those on my own going forward? "+
+		"Anything sensitive (money, credentials, deletions, or private data) will still ask first. "+
+		"Just reply in plain English to let me know.", a.Confirmed, a.Confirmed+a.Declined, label)
 }

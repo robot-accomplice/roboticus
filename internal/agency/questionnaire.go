@@ -116,6 +116,80 @@ func DefaultQuestionnaireScenarios() []QuestionnaireScenario {
 	}
 }
 
+// ScenarioByID returns the canonical questionnaire scenario matching id.
+func ScenarioByID(id string) (QuestionnaireScenario, bool) {
+	id = strings.TrimSpace(id)
+	for _, sc := range DefaultQuestionnaireScenarios() {
+		if sc.ID == id {
+			return sc, true
+		}
+	}
+	return QuestionnaireScenario{}, false
+}
+
+// ScenarioByActionClass returns the canonical questionnaire scenario matching actionClass.
+func ScenarioByActionClass(actionClass string) (QuestionnaireScenario, bool) {
+	actionClass = strings.TrimSpace(actionClass)
+	for _, sc := range DefaultQuestionnaireScenarios() {
+		if strings.EqualFold(sc.ActionClass, actionClass) {
+			return sc, true
+		}
+	}
+	return QuestionnaireScenario{}, false
+}
+
+// OptionLabel returns the human-readable option label for posture in sc, or a plain-English
+// fallback if posture is not listed on sc.
+func OptionLabel(sc QuestionnaireScenario, posture string) string {
+	p := strings.ToLower(strings.TrimSpace(posture))
+	for _, opt := range sc.Options {
+		if strings.EqualFold(opt.Posture, p) {
+			return opt.Label
+		}
+	}
+	return HumanizePosture(p)
+}
+
+// HumanizePosture converts an internal posture enum into plain English.
+func HumanizePosture(posture string) string {
+	switch strings.ToLower(strings.TrimSpace(posture)) {
+	case BoundPostureAlone, BoundPostureGranted:
+		return "handle this automatically"
+	case BoundPostureConfirm:
+		return "ask for confirmation first"
+	case BoundPostureProposeOnly:
+		return "propose it without acting"
+	case BoundPostureNever:
+		return "never do this automatically"
+	default:
+		return strings.ReplaceAll(strings.TrimSpace(posture), "_", " ")
+	}
+}
+
+// EffectivePosture returns the active posture for scenarioID from bounds, or the scenario's
+// DefaultPosture if no explicit bound is stored. Returns false if scenarioID is unknown.
+func EffectivePosture(scenarioID string, bounds []core.AgencyBound) (string, bool) {
+	sc, ok := ScenarioByID(scenarioID)
+	if !ok {
+		return "", false
+	}
+	for _, b := range bounds {
+		if strings.EqualFold(strings.TrimSpace(b.ScenarioID), sc.ID) {
+			return strings.ToLower(strings.TrimSpace(b.Posture)), true
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(sc.DefaultPosture)), true
+}
+
+func scenarioAllowsPosture(sc QuestionnaireScenario, posture string) bool {
+	for _, opt := range sc.Options {
+		if strings.EqualFold(opt.Posture, posture) {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateBoundPosture reports whether posture is a valid agency_bounds posture.
 func ValidateBoundPosture(posture string) bool {
 	switch strings.ToLower(strings.TrimSpace(posture)) {
@@ -151,6 +225,9 @@ func BoundsFromAnswers(answers map[string]string, source string) ([]core.AgencyB
 		}
 		if sc.SafetyFloor && posture == BoundPostureAlone {
 			return nil, fmt.Errorf("scenario %q: safety floor forbids %q posture", sc.ID, BoundPostureAlone)
+		}
+		if !scenarioAllowsPosture(sc, posture) {
+			return nil, fmt.Errorf("scenario %q: posture %q is not allowed for this scenario", sc.ID, posture)
 		}
 		out = append(out, core.AgencyBound{
 			ScenarioID:  sc.ID,

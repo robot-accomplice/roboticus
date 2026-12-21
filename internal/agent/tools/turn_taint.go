@@ -25,13 +25,15 @@ var slackReadTools = map[string]bool{
 // server's error string. They
 // are listed here and not given a class in semantics.go, because other gates read that class.
 var ownTextTools = map[string]bool{
-	"scoped_cli":      true,
-	"set_config":      true,
-	"get_config":      true,
-	"decide_proposal": true,
-	"mechanic_repair": true,
-	"mcp_status":      true,
-	"scratchpad":      true,
+	"scoped_cli":           true,
+	"set_config":           true,
+	"get_config":           true,
+	"decide_proposal":      true,
+	"decide_rule_proposal": true,
+	"decide_grant_request": true,
+	"mechanic_repair":      true,
+	"mcp_status":           true,
+	"scratchpad":           true,
 }
 
 // TaintsTurn reports whether a tool's output was written by an outside author: mail,
