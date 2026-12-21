@@ -22,7 +22,7 @@ import (
 // working -- a trusted click at their coordinates navigates exactly as before.
 func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionClick, Error: "no CDP session"}
+		return ActionResult{Action: ActionClick, Error: errNoCDPSession}
 	}
 
 	// Resolve coordinates AND hit-test them. Dispatching a mouse event at a point is not the same
@@ -53,8 +53,8 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 	})()`, elementLookupJS(action), staleRefError)
 
 	raw, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    coordScript,
-		"returnByValue": true,
+		cdpParamExpression:    coordScript,
+		cdpParamReturnByValue: true,
 	})
 	if err != nil {
 		return ActionResult{Action: ActionClick, Error: err.Error()}
@@ -182,7 +182,7 @@ func listPageTargets(baseURL string) ([]CdpTarget, error) {
 	}
 	pages := make([]CdpTarget, 0, len(targets))
 	for _, t := range targets {
-		if t.Type == "page" && t.WebSocketDebuggerURL != "" {
+		if t.Type == cdpTargetTypePage && t.WebSocketDebuggerURL != "" {
 			pages = append(pages, t)
 		}
 	}

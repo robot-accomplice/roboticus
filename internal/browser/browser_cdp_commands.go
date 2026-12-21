@@ -16,7 +16,7 @@ func (b *Browser) cdpURL(path string) string {
 
 func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionNavigate, Error: "no CDP session"}
+		return ActionResult{Action: ActionNavigate, Error: errNoCDPSession}
 	}
 	// Read-first contract: refuse a URL the agent never observed (a fabricated deep link), steering it
 	// to read the page and follow a real ref. The first entry to a site and any observed link pass.
@@ -59,11 +59,11 @@ func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 
 func (b *Browser) cdpEvaluate(ctx context.Context, script string) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionEvaluate, Error: "no CDP session"}
+		return ActionResult{Action: ActionEvaluate, Error: errNoCDPSession}
 	}
 	result, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    script,
-		"returnByValue": true,
+		cdpParamExpression:    script,
+		cdpParamReturnByValue: true,
 	})
 	if err != nil {
 		return ActionResult{Action: ActionEvaluate, Error: err.Error()}
@@ -103,7 +103,7 @@ func evalExceptionText(result json.RawMessage) string {
 
 func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionScreenshot, Error: "no CDP session"}
+		return ActionResult{Action: ActionScreenshot, Error: errNoCDPSession}
 	}
 	result, err := b.session.SendCommand(ctx, "Page.captureScreenshot", map[string]string{"format": "png"})
 	if err != nil {
@@ -251,7 +251,7 @@ func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
 // the page's content is the same fabricated success in a different costume.
 func (b *Browser) cdpReadText(ctx context.Context) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionReadText, Error: "no CDP session"}
+		return ActionResult{Action: ActionReadText, Error: errNoCDPSession}
 	}
 	b.waitForPageSettled(ctx)
 	res := b.cdpEvaluate(ctx, readTextJS)
@@ -394,7 +394,7 @@ func (b *Browser) recoverStaleRef(ctx context.Context, res ActionResult) ActionR
 // focus()/blur() bracket the edit like a real user so on-focus/on-blur validators fire.
 func (b *Browser) cdpGetCookies(ctx context.Context) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionGetCookies, Error: "no CDP session"}
+		return ActionResult{Action: ActionGetCookies, Error: errNoCDPSession}
 	}
 	result, err := b.session.SendCommand(ctx, "Network.getCookies", nil)
 	if err != nil {
@@ -405,7 +405,7 @@ func (b *Browser) cdpGetCookies(ctx context.Context) ActionResult {
 
 func (b *Browser) cdpSimpleCommand(ctx context.Context, method string, kind ActionKind) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: kind, Error: "no CDP session"}
+		return ActionResult{Action: kind, Error: errNoCDPSession}
 	}
 	_, err := b.session.SendCommand(ctx, method, nil)
 	if err != nil {
@@ -434,7 +434,7 @@ func (b *Browser) ListTargets() ([]PageInfo, error) {
 
 	var pages []PageInfo
 	for _, t := range targets {
-		if t.Type == "page" {
+		if t.Type == cdpTargetTypePage {
 			pages = append(pages, PageInfo{ID: t.ID, URL: t.URL, Title: t.Title})
 		}
 	}

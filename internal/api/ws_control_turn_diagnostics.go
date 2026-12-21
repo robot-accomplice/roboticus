@@ -15,16 +15,16 @@ import (
 // row is too heavy to push for every turn on every traces update), so the dashboard
 // fetches this lazily when a turn is expanded.
 func handleTurnDiagnosticsControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	turnID := stringFromPatch(cmd.Patch, "turn_id")
 	if deps.Store == nil {
-		return controlErrorWithRequest("turn.diagnostics.error", "store_unavailable", "state store unavailable", nil, requestID)
+		return controlErrorWithRequest("turn.diagnostics.error", wsErrStoreUnavailable, wsMsgStateStoreUnavailable, nil, requestID)
 	}
 	data, err := routes.TurnDiagnosticsData(ctx, deps.Store, turnID)
 	if err != nil {
 		return controlErrorWithRequest("turn.diagnostics.error", "not_found", "turn diagnostics not found", nil, requestID)
 	}
-	data["request_id"] = requestID
+	data[wsFieldRequestID] = requestID
 	return ServerMessage{
 		Type:      "turn.diagnostics.response",
 		Data:      data,

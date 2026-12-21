@@ -16,7 +16,7 @@ type huggingFace struct{ client *http.Client }
 
 func newHuggingFace(client *http.Client) *huggingFace { return &huggingFace{client: client} }
 
-func (h *huggingFace) Name() string { return "huggingface" }
+func (h *huggingFace) Name() string { return DefaultSourceName }
 
 func (h *huggingFace) Search(ctx context.Context, query string, limit int) ([]Model, error) {
 	hits, err := hfcatalog.Search(ctx, h.client, query, limit)

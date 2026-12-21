@@ -10,7 +10,7 @@ import (
 func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.RawMessage) ServerMessage {
 	var cmd ControlCommand
 	if err := json.Unmarshal(data, &cmd); err != nil {
-		return controlError("control.error", "invalid_request", "invalid control payload", nil)
+		return controlError("control.error", wsErrInvalidRequest, "invalid control payload", nil)
 	}
 	switch strings.TrimSpace(cmd.Command) {
 	case controlAgencyConfigPatch:
