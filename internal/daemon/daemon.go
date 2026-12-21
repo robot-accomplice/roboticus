@@ -108,6 +108,7 @@ type Daemon struct {
 	lifecycleMu        sync.Mutex
 	agencyLoopMu       sync.Mutex
 	agencyLoopCancel   context.CancelFunc
+	agencyTriggerCh    chan struct{}
 	agencyLoopID       int64
 	standingBlockState *standingBlockTracker
 	fundingNotifier    *fundingNotificationLatch
