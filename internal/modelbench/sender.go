@@ -248,14 +248,10 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 			case "tool_call_finished":
 				timings.ToolExecutionMs += durationMs
 			case agent.EventContextBudgetResolved:
-				var d struct {
-					Window      int    `json:"model_context_window"`
-					Source      string `json:"model_context_window_source"`
-					InputBudget int    `json:"input_budget"`
-				}
+				var d agent.ContextBudgetResolvedDetails
 				if json.Unmarshal([]byte(detailsJSON), &d) == nil {
-					timings.ContextWindowTokens = d.Window
-					timings.ContextWindowSource = d.Source
+					timings.ContextWindowTokens = d.ModelContextWindow
+					timings.ContextWindowSource = d.ModelContextWindowSource
 					timings.InputBudgetTokens = d.InputBudget
 				}
 			}

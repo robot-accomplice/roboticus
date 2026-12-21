@@ -8,6 +8,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 
 	"kopos/internal/llm"
@@ -26,6 +27,31 @@ const promptFullTextEnvVar = "KOPOS_DIAG_PROMPT_FULLTEXT"
 // window the turn was budgeted against. Exported because the model benchmark reads it back to
 // stamp the applied window on each exercise row (KOP-408).
 const EventContextBudgetResolved = "context_budget_resolved"
+
+// ContextBudgetResolvedDetails is the typed payload for EventContextBudgetResolved.
+// Shared by the producer (Loop.recordPromptInventory) and consumer (modelbench) so
+// key renames are compile-time facts rather than silent zero-value decodes (KOP-461).
+type ContextBudgetResolvedDetails struct {
+	ModelContextWindow       int    `json:"model_context_window"`
+	ModelContextWindowSource string `json:"model_context_window_source"`
+	ModelContextWindowRoute  string `json:"model_context_window_route"`
+	SidecarCtxSize           int    `json:"sidecar_ctx_size"`
+	InputBudget              int    `json:"input_budget"`
+}
+
+// DetailsMap converts the typed payload into the map accepted by InferenceObserver.RecordEvent
+// through its own JSON tags so producer and consumer share one key definition.
+func (d ContextBudgetResolvedDetails) DetailsMap() map[string]any {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil
+	}
+	return m
+}
 
 // recordPromptInventory captures the assembled, model-facing system prompt as a
 // bounded RCA artifact (ordered section inventory with per-section occurrence
@@ -52,23 +78,21 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 	// budget is blown. So a correct budget looked identical to no budget at all, and the window had
 	// to be back-solved from the warning's other fields. A number the system routinely gets wrong
 	// must be observable when it is RIGHT, not merely when it fails.
+	// Provenance, not decoration: the window was recorded for three days on two
+	// hosts with no way to tell that it was a guess off the model name rather than
+	// the serving sidecar's real --ctx-size. "sidecar" is measured; "table" is a
+	// guess; "unknown" is neither.
+	budgetDetails := ContextBudgetResolvedDetails{
+		ModelContextWindow:       l.modelContextWindow(),
+		ModelContextWindowSource: l.modelContextWindowSource(),
+		ModelContextWindowRoute:  l.modelContextWindowRoute(),
+		SidecarCtxSize:           l.sidecarCtxSize(),
+		InputBudget:              l.context.InputBudget(),
+	}
 	obs.RecordEvent(EventContextBudgetResolved, "info",
 		"context window resolved and input budget derived",
 		"Recorded the model context window this turn was budgeted against, where that window came from, and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
-		map[string]any{
-			"model_context_window": l.modelContextWindow(),
-			// Provenance, not decoration: the window was recorded for three days on two
-			// hosts with no way to tell that it was a guess off the model name rather than
-			// the serving sidecar's real --ctx-size. "sidecar" is measured; "table" is a
-			// guess; "unknown" is neither.
-			"model_context_window_source": l.modelContextWindowSource(),
-			// The two inputs that decide "sidecar" vs "table". Without them a table
-			// window is unattributable: it looks identical whether the sidecar had no
-			// size to give or the route string never resolved to the sidecar.
-			"model_context_window_route": l.modelContextWindowRoute(),
-			"sidecar_ctx_size":           l.sidecarCtxSize(),
-			"input_budget":               l.context.InputBudget(),
-		})
+		budgetDetails.DetailsMap())
 
 	// The tool-schema backstop's decision, recorded where an observer exists.
 	//
