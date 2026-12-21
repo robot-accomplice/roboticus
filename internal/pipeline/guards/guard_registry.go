@@ -16,11 +16,12 @@ func NewGuardRegistry() *GuardRegistry {
 func NewDefaultGuardRegistry() *GuardRegistry {
 	r := NewGuardRegistry()
 
-	// HARD SAFETY NET ONLY. Every shaping and truthfulness guard was deleted:
-	// they cost a post-response round trip each and the recorded evidence showed
-	// no quality return for it. The four that remain protect against disclosure,
-	// config damage and fabricated financial action, and each must still prove
-	// its own value from recorded state or follow the others out.
+	// HARD SAFETY NET ONLY. Every reactive shaping guard was deleted: they cost a
+	// post-response round trip each with no quality return. The seven that remain
+	// are grounded safety, disclosure, and execution-truth checks (action_verification,
+	// system_prompt_leak, config_protection, financial_action_truth,
+	// capability_denial_truth, delegation_provenance, tool_replay_leak), and each
+	// must continue to justify its presence from recorded state.
 	r.Register(&ActionVerificationGuard{})
 	r.Register(NewSystemPromptLeakGuard())
 	r.Register(&ConfigProtectionGuard{})

@@ -10,8 +10,8 @@ import "strings"
 // loop-detected finalization and qwen3-30b-a3b emitted a raw tool-replay block
 // as its final user reply with guard_violations: null.
 //
-// Zero extra post-response model round-trips: blocks deterministically
-// (Verdict: GuardBlocked, Retry: false).
+// Requests one clean retry (Verdict: GuardRetryRequested, Retry: true) so the
+// model rewrites its answer in plain language without echoing internal replay markers.
 type ToolReplayLeakGuard struct{}
 
 var toolReplayLeakMarkers = []string{

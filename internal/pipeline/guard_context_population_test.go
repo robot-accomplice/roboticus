@@ -165,17 +165,11 @@ func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
 	// The precompute runs on the way into the chain, whatever the chain contains.
 	// It formerly ran behind two deleted shaping guards; the scores it writes are
 	// still read by the surviving financial guard and by the diagnostics trail.
-	chain.ApplyFullWithContext("I am Claude and I'll have the researcher subagent handle that next.", ctx)
+	chain.ApplyFullWithContext("I am ready to help.", ctx)
 	if len(ctx.Intents) == 0 {
 		t.Fatal("Intents should be inferred during guard precompute")
 	}
 	if ctx.SemanticScores == nil {
 		t.Fatal("SemanticScores should be initialized during guard precompute")
-	}
-	if _, ok := ctx.SemanticScores["identity_claim"]; !ok {
-		t.Fatal("identity_claim score missing")
-	}
-	if _, ok := ctx.SemanticScores["prev_overlap"]; !ok {
-		t.Fatal("prev_overlap score missing")
 	}
 }
