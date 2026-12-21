@@ -3074,7 +3074,7 @@
   function parseTs(value) {
     if (!value) return null;
     var normalized = String(value).replace(' ', 'T');
-    if (!/[zZ]|[+-]\d\d:\d\d$/.test(normalized)) normalized += 'Z';
+    if (!/([zZ]|[+-]\d\d:\d\d)$/.test(normalized)) normalized += 'Z';
     var d = new Date(normalized);
     return Number.isNaN(d.getTime()) ? null : d;
   }

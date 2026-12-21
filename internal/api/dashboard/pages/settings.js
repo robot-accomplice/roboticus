@@ -696,7 +696,7 @@
             'procedural_budget': 'Percentage of memory budget allocated to procedural (skill) memory.',
             'relationship_budget': 'Percentage of memory budget allocated to relationship memory.',
             'embedding_provider': 'Provider for generating embeddings (e.g. openai, local).',
-            'embedding_model': 'Specific embedding model to use for vector similarity.',
+            'memory.embedding_model': 'Specific embedding model to use for vector similarity.',
             'hybrid_weight': 'Balance between keyword (0.0) and semantic (1.0) search. Default: 0.5.',
             'ann_index': 'Enable approximate nearest neighbor indexing for faster vector search.',
             'decay_half_life_days': 'Half-life in days for memory recency decay scoring.',
@@ -813,7 +813,7 @@
             'transport': 'MCP transport: stdio (subprocess) or sse (HTTP streaming).',
             'command': 'Command to launch an MCP stdio server.',
             'args': 'Arguments passed to the MCP server command.',
-            'url': 'URL for SSE-based MCP server connections.',
+            'mcp.url': 'URL for SSE-based MCP server connections.',
             'env': 'Environment variables passed to the MCP server process.',
             'auth_token_env': 'Env var holding the authentication token for the MCP server.',
             'tool_allowlist': 'Only expose these tools from the MCP server (empty = all).',
@@ -860,7 +860,7 @@
             // --- Approvals ---
             'gated_tools': 'Tool names that require human approval before execution.',
             'blocked_tools': 'Tool names permanently blocked from execution.',
-            'timeout_seconds': 'Seconds to wait for human approval before auto-denying.',
+            'approvals.timeout_seconds': 'Seconds to wait for human approval before auto-denying.',
             // --- Circuit Breaker ---
             'failure_threshold': 'Consecutive failures before opening the breaker.',
             'recovery_timeout_seconds': 'Seconds before a half-open probe is attempted.',
@@ -1046,7 +1046,7 @@
                 var isSelected = activeID && activeID === device.id;
                 var stateBadge = device.state === 'selected'
                   ? statusBadgeHTML('success', 'system default')
-                  : statusBadgeHTML(device.state === 'available' || !device.state ? 'neutral' : 'neutral', device.state || 'available');
+                  : statusBadgeHTML('neutral', device.state || 'available');
                 htmlOut += '<tr>'
                   + '<td><div style="color:var(--text)">' + esc(device.name || device.id) + '</div><div class="dt-mono" style="font-size:0.62rem;color:var(--outline)">' + esc(device.id || '') + '</div></td>'
                   + '<td style="color:var(--muted)">' + esc(device.provider || '—') + '</td>'
@@ -1286,12 +1286,8 @@
               if (key === 'mode' || key === 'routing' || key === 'primary') return;
               var val = sectionData[key]; var path = 'models.' + key;
               var tip = tooltipSpan(key, path);
-              if (typeof val === 'object' && val !== null) {
-                // Render nested objects (routing, tiered_inference) with tooltips.
-                _renderSettingsField(key, val, path, tip);
-              } else {
-                _renderSettingsField(key, val, path, tip);
-              }
+              // _renderSettingsField handles both scalars and nested objects (routing, tiered_inference).
+              _renderSettingsField(key, val, path, tip);
             });
             html += '</div>';
             return;
