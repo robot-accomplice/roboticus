@@ -37,7 +37,7 @@ var (
 )
 
 // DeviceKeystore is the minimal encrypted secret store contract used for daemon
-// device identity keys (*core.Keystore satisfies it).
+// device identity keys (*keystore.Keystore satisfies it).
 type DeviceKeystore interface {
 	Get(name string) (string, error)
 	Set(name, value string) error

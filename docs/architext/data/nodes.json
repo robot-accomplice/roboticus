@@ -3354,7 +3354,7 @@
         "Stores and retrieves provider and integration secrets through the encrypted local keystore."
       ],
       "sourcePaths": [
-        "internal/core/keystore.go"
+        "internal/keystore/keystore.go"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3365,7 +3365,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/core",
+      "owner": "internal/keystore",
       "runtime": "Go configuration module"
     },
     {

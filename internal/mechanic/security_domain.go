@@ -26,7 +26,7 @@
 //     command/steps (never a bare "needs your action").
 //
 // REUSE (no new posture/crypto/write logic invented here):
-//   - Keystore: core.OpenKeystoreMachineForConfig(cfg) must succeed.
+//   - Keystore: keystore.OpenKeystoreMachineForConfig(cfg) must succeed.
 //   - Safe repairs: core.ProposedSecurityRepairs / core.ApplySecurityRepairs —
 //     the same backup-then-write path the config domain uses.
 
@@ -41,6 +41,7 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/securityaudit"
 )
 
@@ -270,7 +271,7 @@ func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityF
 	var out []SecurityFinding
 	// A keystore that cannot open is reported by checkKeystore; here a nil keystore only
 	// makes the provider-key check report the keys as unverified.
-	ks, _ := core.OpenKeystoreMachineForConfig(d.cfg)
+	ks, _ := keystore.OpenKeystoreMachineForConfig(d.cfg)
 	for _, f := range securityaudit.AuditPosture(*d.cfg, d.path, ks) {
 		if !f.IsIssue() {
 			continue
@@ -321,7 +322,7 @@ func postureRemediation(check string) string {
 // instance. It reuses the runtime keystore opener (no new crypto here). This is
 // always MANUAL — a broken keystore needs operator action, not an auto-rewrite.
 func (d securityDomain) checkKeystore() []SecurityFinding {
-	if _, err := core.OpenKeystoreMachineForConfig(d.cfg); err != nil {
+	if _, err := keystore.OpenKeystoreMachineForConfig(d.cfg); err != nil {
 		return []SecurityFinding{{
 			Check:       "keystore_health",
 			Detail:      "keystore cannot be opened for this instance: " + err.Error(),

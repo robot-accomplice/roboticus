@@ -17,6 +17,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
@@ -46,7 +47,7 @@ type ModelChainCheckReport struct {
 
 type modelCheckDeps struct {
 	pricing      core.Pricing
-	keystore     *core.Keystore
+	keystore     *keystore.Keystore
 	breakers     map[string]string
 	live         bool
 	httpClient   *http.Client
@@ -80,7 +81,7 @@ Exits 1 if any entry is not ready.`,
 		if err != nil {
 			return fmt.Errorf("load pricing catalog: %w", err)
 		}
-		ks, _ := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, _ := keystore.OpenKeystoreMachineForConfig(&cfg)
 		breakers := fetchLiveBreakerStates(commandContext(cmd))
 
 		report := evaluateModelChain(commandContext(cmd), &cfg, modelCheckDeps{
@@ -197,7 +198,7 @@ func evaluateModelChainEntry(ctx context.Context, cfg *core.Config, role, spec s
 	return entry
 }
 
-func resolveProviderKeyForCheck(provider string, pCfg core.ProviderConfig, ks *core.Keystore) string {
+func resolveProviderKeyForCheck(provider string, pCfg core.ProviderConfig, ks *keystore.Keystore) string {
 	if ks == nil || !ks.IsUnlocked() {
 		return ""
 	}

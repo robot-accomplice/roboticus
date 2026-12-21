@@ -6,6 +6,7 @@ import (
 
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // TestChannels_TelegramTokenFromDefaultKeystoreName pins #17: telegram's runtime token
@@ -13,7 +14,7 @@ import (
 // so an enabled telegram channel with that key present must report "configured", not a
 // false "missing_token_ref" — the symptom triage observed while telegram was working.
 func TestChannels_TelegramTokenFromDefaultKeystoreName(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "ks.enc"),
 		Passphrase: "test-passphrase",
 	})

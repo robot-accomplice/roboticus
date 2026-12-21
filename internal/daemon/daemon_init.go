@@ -19,6 +19,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
@@ -73,7 +74,7 @@ type daemonBuilder struct {
 	bgWorker      *core.BackgroundWorker
 	errBus        *errbus.ErrorBus
 	errBusCancel  context.CancelFunc
-	ks            *core.Keystore
+	ks            *keystore.Keystore
 	llmSvc        *llm.Service
 	injection     *agent.InjectionDetector
 	tools         *agent.ToolRegistry
@@ -264,7 +265,7 @@ func (b *daemonBuilder) phaseInfra() {
 	b.errBusCancel = errBusCancel
 
 	// Open keystore early so LLM providers can resolve API keys from it.
-	ks, migration, ksErr := core.OpenKeystoreMachineForConfigWithReport(b.cfg)
+	ks, migration, ksErr := keystore.OpenKeystoreMachineForConfigWithReport(b.cfg)
 	adviseKeystoreMigration(migration)
 	if ksErr != nil {
 		bootAdvisory("keystore failed to open: provider key management unavailable, so API keys cannot be resolved", func() {

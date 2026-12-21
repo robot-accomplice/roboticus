@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 func TestSetProviderKey_AcceptsDashboardPayloadSpellings(t *testing.T) {
@@ -17,7 +17,7 @@ func TestSetProviderKey_AcceptsDashboardPayloadSpellings(t *testing.T) {
 		"apiKey":  `{"apiKey":"sk-test"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			ks, err := core.OpenKeystore(core.KeystoreConfig{
+			ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 				Path:       filepath.Join(t.TempDir(), "keystore.enc"),
 				Passphrase: "test-pass",
 			})

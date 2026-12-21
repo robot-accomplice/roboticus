@@ -8,7 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // bootAdvisoryQueue holds the structured re-emission of advisories raised while logging is suppressed.
@@ -61,7 +61,7 @@ func flushBootAdvisories() {
 // unattended rewrite of every secret the agent holds, and it runs while boot suppresses structured
 // logging, so its own log lines reach no one (v1.7.0 premortem, finding 1). Silent when no migration
 // ran.
-func adviseKeystoreMigration(report core.KeystoreMigrationReport) {
+func adviseKeystoreMigration(report keystore.KeystoreMigrationReport) {
 	if !report.Attempted {
 		return
 	}

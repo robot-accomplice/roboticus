@@ -1,7 +1,7 @@
 //go:build darwin
 
-// Code organization: part of package core, split by responsibility to honor the ~500-line cap.
-package core
+// Code organization: part of package keystore, split by responsibility to honor the ~500-line cap.
+package keystore
 
 import (
 	"os"

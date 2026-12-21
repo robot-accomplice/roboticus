@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/api/routes"
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // The dashboard's "Unlock keystore" button trusts this answer. When the keystore failed to open at
@@ -19,18 +19,18 @@ import (
 func TestKeystoreUnlock_ReportsRealLockState(t *testing.T) {
 	t.Setenv("KOPOS_MASTER_KEY", "")
 	tmp := t.TempDir()
-	locked, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(tmp, "locked.enc")})
+	locked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(tmp, "locked.enc")})
 	if err != nil {
 		t.Fatalf("open locked keystore: %v", err)
 	}
-	unlocked, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(tmp, "open.enc"), Passphrase: "pw"})
+	unlocked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(tmp, "open.enc"), Passphrase: "pw"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
 
 	cases := []struct {
 		name     string
-		ks       *core.Keystore
+		ks       *keystore.Keystore
 		wantCode int
 		wantType string
 	}{

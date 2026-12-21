@@ -118,7 +118,7 @@ func (c *Config) ProtectedPaths() []string {
 	inst := InstanceDir(c)
 	paths := []string{
 		filepath.Join(inst, "keystore.enc"), filepath.Join(inst, "machine-id"),
-		filepath.Join(ConfigDir(), "keystore.enc"), machineIDPath(),
+		filepath.Join(ConfigDir(), "keystore.enc"), MachineIDPath(),
 	}
 	if db := strings.TrimSpace(c.Database.Path); db != "" {
 		paths = append(paths, db, db+"-wal", db+"-shm")

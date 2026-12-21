@@ -13,6 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/mcp"
 	"kopos/internal/schedule"
 )
@@ -302,7 +303,7 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		mcpCtx, mcpCancel := context.WithTimeout(ctx, 30*time.Second)
 		// OAuth-authorized servers apply + auto-refresh their keystore token on connect;
 		// a nil keystore or unauthorized server simply connects without the Bearer.
-		mcpKS, _ := core.OpenKeystoreMachineForConfig(d.cfg)
+		mcpKS, _ := keystore.OpenKeystoreMachineForConfig(d.cfg)
 		mcpServers, authErrs := mcp.ConfigsFromCoreEntriesWithAuth(mcpCtx, d.cfg.MCP.Servers, mcpKS)
 		for _, authErr := range authErrs {
 			if d.errBus != nil {

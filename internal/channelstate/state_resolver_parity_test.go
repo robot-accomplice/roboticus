@@ -6,6 +6,7 @@ import (
 
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mailruntime"
 )
 
@@ -56,7 +57,7 @@ func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
 	}
 
 	t.Run("absent_key_reports_missing_secret", func(t *testing.T) {
-		ks, err := core.OpenKeystore(core.KeystoreConfig{
+		ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 			Path:       filepath.Join(t.TempDir(), "ks.enc"),
 			Passphrase: "test-passphrase",
 		})
@@ -78,7 +79,7 @@ func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
 	})
 
 	t.Run("present_key_reports_configured", func(t *testing.T) {
-		ks, err := core.OpenKeystore(core.KeystoreConfig{
+		ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 			Path:       filepath.Join(t.TempDir(), "ks.enc"),
 			Passphrase: "test-passphrase",
 		})
@@ -114,7 +115,7 @@ func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
 // row must name the app token: an operator told "slack_bot_token is missing" when it is present
 // would chase the wrong secret.
 func TestChannels_SlackNamesTheMissingAppToken(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "ks.enc"),
 		Passphrase: "test-passphrase",
 	})
@@ -140,7 +141,7 @@ func TestChannels_SlackNamesTheMissingAppToken(t *testing.T) {
 // registers Slack only with slack_user_token, so a bot token in the keystore must not make the row
 // read configured: the operator would see a healthy channel that never starts.
 func TestChannels_SlackPicksTheKeyOfItsMode(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "ks.enc"),
 		Passphrase: "test-passphrase",
 	})

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/testutil"
 )
 
@@ -30,7 +30,7 @@ func runKeystoreSet(t *testing.T, in string, args ...string) (string, string) {
 
 func storedSecret(t *testing.T, home, name string) string {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(home, ".kopos", "keystore.enc"), Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(home, ".kopos", "keystore.enc"), Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 var keystoreCmd = &cobra.Command{
@@ -30,7 +31,7 @@ var keystoreStatusCmd = &cobra.Command{
 			return fmt.Errorf("failed to load config: %w", err)
 		}
 
-		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return err
 		}
@@ -50,7 +51,7 @@ var keystoreStatusCmd = &cobra.Command{
 	},
 }
 
-func providerKeystoreStatusRows(cfg core.Config, ks *core.Keystore) ([][]string, int, int) {
+func providerKeystoreStatusRows(cfg core.Config, ks *keystore.Keystore) ([][]string, int, int) {
 	names := make([]string, 0, len(cfg.Providers))
 	for name, prov := range cfg.Providers {
 		if !prov.IsLocal {
@@ -74,7 +75,7 @@ func providerKeystoreStatusRows(cfg core.Config, ks *core.Keystore) ([][]string,
 	return rows, configured, len(names)
 }
 
-func providerLookupConfigured(ks *core.Keystore, lookups []string) bool {
+func providerLookupConfigured(ks *keystore.Keystore, lookups []string) bool {
 	if ks == nil || !ks.IsUnlocked() {
 		return false
 	}
@@ -94,7 +95,7 @@ var keystoreListCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
-		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return err
 		}
@@ -295,7 +296,7 @@ func isExactSecretName(key string) bool {
 	return false
 }
 
-func localKeystoreHasKey(ks *core.Keystore, key string) bool {
+func localKeystoreHasKey(ks *keystore.Keystore, key string) bool {
 	for _, name := range keystoreLookupNames(key) {
 		if ks.GetOrEmpty(name) != "" {
 			return true
@@ -304,7 +305,7 @@ func localKeystoreHasKey(ks *core.Keystore, key string) bool {
 	return false
 }
 
-func localKeystoreHasProviderKey(ks *core.Keystore, key string) bool {
+func localKeystoreHasProviderKey(ks *keystore.Keystore, key string) bool {
 	for _, name := range providerKeystoreNames(key) {
 		if ks.GetOrEmpty(name) != "" {
 			return true
@@ -313,12 +314,12 @@ func localKeystoreHasProviderKey(ks *core.Keystore, key string) bool {
 	return false
 }
 
-func openConfiguredKeystore() (*core.Keystore, error) {
+func openConfiguredKeystore() (*keystore.Keystore, error) {
 	cfg, err := cmdutil.LoadConfig()
 	if err != nil {
 		return nil, fmt.Errorf("failed to load config: %w", err)
 	}
-	return core.OpenKeystoreMachineForConfig(&cfg)
+	return keystore.OpenKeystoreMachineForConfig(&cfg)
 }
 
 var keystoreRekeyCmd = &cobra.Command{
@@ -375,7 +376,7 @@ var keystoreRekeyCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
-		ks, err := core.OpenKeystore(core.KeystoreConfig{
+		ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 			Path:       filepath.Join(core.InstanceDir(&cfg), "keystore.enc"),
 			Passphrase: currentPass,
 		})

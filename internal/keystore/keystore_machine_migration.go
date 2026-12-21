@@ -1,8 +1,9 @@
-// Code organization: part of package core, split by responsibility to honor the ~500-line cap.
-package core
+// Code organization: part of package keystore, split by responsibility to honor the ~500-line cap.
+package keystore
 
 import (
 	"errors"
+	"kopos/internal/core"
 	"os"
 	"strings"
 
@@ -132,7 +133,7 @@ func keepPreRenameBackup(backup string, original []byte) error {
 		}
 		return errors.New(backup + " exists and is not a regular file")
 	}
-	return atomicWriteFile(backup, original, 0600)
+	return core.AtomicWriteFile(backup, original, 0600)
 }
 
 // migrateMachineKeystore re-encrypts an opened keystore under newPassphrase and
@@ -157,7 +158,7 @@ func migrateMachineKeystore(ks *Keystore, path, newPassphrase string, original [
 		return nil
 	}
 
-	if restoreErr := atomicWriteFile(path, original, 0600); restoreErr != nil {
+	if restoreErr := core.AtomicWriteFile(path, original, 0600); restoreErr != nil {
 		log.Error().Err(restoreErr).Str("keystore", path).Str("backup", backup).Msg(
 			"keystore: migration failed AND the original could not be restored in place; " +
 				"the pre-rename original is intact at the backup path: copy it back over the keystore")

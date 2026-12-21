@@ -16,13 +16,14 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
 // buildLLMService maps validated provider configs into llm.Provider values,
 // wires the keystore into key resolution, builds the routing/policy-aware
 // service, and warm-starts its trackers from DB history. (Boot phase 4.)
-func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
+func buildLLMService(cfg *core.Config, store *db.Store, ks *keystore.Keystore, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
 	// The provider assembly lives in assembleChatProviders (mechanic_chat_route.go) behind an
 	// injectable reachability probe, so the boot path itself is testable. It was not: the test that
 	// shipped with the outage fix drove pruneUnreachableBundledChat, a parallel implementation used
@@ -202,7 +203,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 // value. This is the one boot site that has the kept app manifest, the loaded OS.toml
 // and the registered tool names in scope, so the resolve belongs here and not in the
 // pipeline, where it would run once per turn and could drift.
-func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, personaSurface, error) {
+func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *keystore.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, personaSurface, error) {
 	// Load skills through the live runtime inventory. File artifacts remain the
 	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()

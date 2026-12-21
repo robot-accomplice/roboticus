@@ -15,6 +15,7 @@ import (
 	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/providerview"
 )
@@ -47,7 +48,7 @@ func GetAvailableModels(llmSvc *llm.Service) http.HandlerFunc {
 
 // GetChannelsStatus returns channel adapter status as an array matching the
 // Rust dashboard's expected shape: [{name, connected, last_error, ...}].
-func GetChannelsStatus(cfg *core.Config, ks *core.Keystore) http.HandlerFunc {
+func GetChannelsStatus(cfg *core.Config, ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, channelstate.Channels(cfg, ks))
 	}
@@ -117,7 +118,7 @@ func GetConfigStatus() http.HandlerFunc {
 // --- Keystore ---
 
 // KeystoreStatus returns whether any provider keys are stored in the encrypted keystore.
-func KeystoreStatus(ks *core.Keystore) http.HandlerFunc {
+func KeystoreStatus(ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, configstate.ReadKeystoreStatus(ks))
 	}
@@ -125,7 +126,7 @@ func KeystoreStatus(ks *core.Keystore) http.HandlerFunc {
 
 // KeystoreUnlock reports the real keystore lock state. A locked keystore returns 409 Conflict, as in
 // Rust, because it cannot be unlocked in place.
-func KeystoreUnlock(ks *core.Keystore) http.HandlerFunc {
+func KeystoreUnlock(ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		resp, err := configstate.KeystoreUnlockResult(ks)
 		if err != nil {
@@ -186,7 +187,7 @@ func RetireUnusedSubagents(store *db.Store) http.HandlerFunc {
 }
 
 // GetConfig returns the current configuration, enriched with key status per provider.
-func GetConfig(cfg *core.Config, ks *core.Keystore) http.HandlerFunc {
+func GetConfig(cfg *core.Config, ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, configstate.ReadConfigView(cfg, ks))
 	}

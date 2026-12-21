@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/oauth"
 )
 
-func openKeystore(t *testing.T, entries map[string]string) *core.Keystore {
+func openKeystore(t *testing.T, entries map[string]string) *keystore.Keystore {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "keystore.enc"), Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "keystore.enc"), Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}

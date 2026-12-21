@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 func TestConfigFromCore_UsesSharedKeystoreSecrets(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
 		Passphrase: "test-pass",
 	})
@@ -81,7 +82,7 @@ func TestForceReceiveProtocol(t *testing.T) {
 }
 
 func TestConfigFromCore_DoesNotUseOAuth2TokenUnlessEnabled(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
 		Passphrase: "test-pass",
 	})
@@ -101,7 +102,7 @@ func TestConfigFromCore_DoesNotUseOAuth2TokenUnlessEnabled(t *testing.T) {
 }
 
 func TestConfigFromCore_ResolvesKeystoreCLIAlias(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
 		Passphrase: "test-pass",
 	})

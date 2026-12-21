@@ -15,6 +15,7 @@ import (
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/channelstate"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 var setupPersonalityCheck bool
@@ -142,7 +143,7 @@ func runGuidedChannelSetup(ctx context.Context, in io.Reader, out io.Writer) err
 	if err != nil {
 		return fmt.Errorf("reload config for status check: %w", err)
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		return fmt.Errorf("open keystore for status check: %w", err)
 	}

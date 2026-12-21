@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mail"
 )
 
@@ -40,7 +41,7 @@ const (
 // anyone" -- that would need a mail-specific config key, and adding one to the schema
 // (with its CONFIG.md and embedded-pack regeneration) during a release freeze buys more
 // risk than it retires. Operators list senders in channels.email.allowed_senders.
-func ConfigFromCore(emailCfg *core.EmailConfig, ks *core.Keystore) (mail.Config, error) {
+func ConfigFromCore(emailCfg *core.EmailConfig, ks *keystore.Keystore) (mail.Config, error) {
 	if emailCfg == nil {
 		return mail.Config{}, fmt.Errorf("channels.email is not configured")
 	}
@@ -61,7 +62,7 @@ func ConfigFromCore(emailCfg *core.EmailConfig, ks *core.Keystore) (mail.Config,
 //
 // The result has no sender allowlist: the extra accounts serve the mail tools, not the inbound
 // channel, which stays on the primary account (ConfigFromCore adds its inbound policy).
-func AccountConfigFromCore(name string, acct core.EmailAccountConfig, ks *core.Keystore) (mail.Config, error) {
+func AccountConfigFromCore(name string, acct core.EmailAccountConfig, ks *keystore.Keystore) (mail.Config, error) {
 	secrets := accountSecretNames(name)
 	cfg := mail.Config{
 		FromAddress:  acct.FromAddress,
@@ -130,7 +131,7 @@ func ForceReceiveProtocol(cfg mail.Config, protocol string) (mail.Config, error)
 	}
 }
 
-func secretFromEnvOrKeystore(envName string, ks *core.Keystore, keystoreName string) string {
+func secretFromEnvOrKeystore(envName string, ks *keystore.Keystore, keystoreName string) string {
 	if envName != "" {
 		if value := strings.TrimSpace(os.Getenv(envName)); value != "" {
 			return value
@@ -139,7 +140,7 @@ func secretFromEnvOrKeystore(envName string, ks *core.Keystore, keystoreName str
 	return secretFromKeystore(ks, keystoreName)
 }
 
-func secretFromKeystore(ks *core.Keystore, name string) string {
+func secretFromKeystore(ks *keystore.Keystore, name string) string {
 	if ks == nil || !ks.IsUnlocked() {
 		return ""
 	}

@@ -8,8 +8,8 @@ import (
 
 	"kopos/internal/appstate"
 	"kopos/internal/configstate"
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
@@ -40,7 +40,7 @@ func (b *daemonBuilder) enforceDeclaredRoute() error {
 
 // readDeclaredRoute reads the declared route settings. A setting the app does not declare, or that
 // the operator has not set, stays undeclared and puts no constraint on the route.
-func readDeclaredRoute(ctx context.Context, store *db.Store, ks *core.Keystore, decls []configstate.AppSettingDecl) (llm.DeclaredRoute, error) {
+func readDeclaredRoute(ctx context.Context, store *db.Store, ks *keystore.Keystore, decls []configstate.AppSettingDecl) (llm.DeclaredRoute, error) {
 	var route llm.DeclaredRoute
 	for _, d := range decls {
 		if d.Key != settingModelRoute && d.Key != settingModelAcceptHosted {

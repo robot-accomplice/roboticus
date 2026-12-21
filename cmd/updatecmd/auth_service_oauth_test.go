@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/calendarruntime"
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mailruntime"
 	"kopos/internal/oauth"
 	"kopos/testutil"
@@ -58,7 +58,7 @@ func TestServiceOAuthLogin_GoogleCombinedStoresMailAndCalendarSecrets(t *testing
 		t.Errorf("output must never echo secrets: %q", out.String())
 	}
 
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(home, ".kopos", "keystore.enc"),
 		Passphrase: "test-master-kop387",
 	})

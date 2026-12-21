@@ -9,11 +9,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 )
 
-func deviceKeystoreOrNil(ks *core.Keystore) db.DeviceKeystore {
+func deviceKeystoreOrNil(ks *keystore.Keystore) db.DeviceKeystore {
 	if ks == nil {
 		return nil
 	}
@@ -146,7 +146,7 @@ func VerifyDiscoveredAgent(store *db.Store) http.HandlerFunc {
 
 // GetRuntimeDevices lists paired devices and returns the daemon's existing
 // public device identity without creating new key material as a side effect of GET.
-func GetRuntimeDevices(store *db.Store, ks *core.Keystore) http.HandlerFunc {
+func GetRuntimeDevices(store *db.Store, ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.NewRouteQueries(store).ListPairedDevicesFull(r.Context())
 		if err != nil {
@@ -200,7 +200,7 @@ func GetRuntimeDevices(store *db.Store, ks *core.Keystore) http.HandlerFunc {
 // PairRuntimeDevice validates the client's Ed25519 public key, registers the
 // device in pending state, and returns a single-use cryptographic challenge
 // that must be signed to complete verification (KOP-182).
-func PairRuntimeDevice(store *db.Store, ks *core.Keystore) http.HandlerFunc {
+func PairRuntimeDevice(store *db.Store, ks *keystore.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			DeviceID     string `json:"device_id"`

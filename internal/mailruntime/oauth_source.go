@@ -1,7 +1,7 @@
 package mailruntime
 
 import (
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/oauth"
 )
 
@@ -16,7 +16,7 @@ var newTokenSource = oauth.NewRefreshingTokenSource
 
 // newRefreshingTokenSource builds the mail.TokenSource for an OAuth2 mailbox. A rotated refresh
 // token is written to persistKey, the account's own keystore entry.
-func newRefreshingTokenSource(tokenURL, clientID, clientSecret, refreshToken, persistKey string, ks *core.Keystore) *oauth.RefreshingTokenSource {
+func newRefreshingTokenSource(tokenURL, clientID, clientSecret, refreshToken, persistKey string, ks *keystore.Keystore) *oauth.RefreshingTokenSource {
 	return newTokenSource("mail", tokenURL, clientID, clientSecret, refreshToken,
 		func(rt string) error { return ks.Set(persistKey, rt) })
 }

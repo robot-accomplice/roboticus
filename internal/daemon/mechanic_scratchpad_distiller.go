@@ -17,6 +17,7 @@ import (
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
@@ -62,7 +63,7 @@ type mechanicScratchpadDistiller struct {
 // how a quiet maintenance pass turns into a bill. That is the same operator directive the workspace
 // judge enforces, and it is enforced the same way: gate at construction, and pin with NoEscalate at
 // the call as belt-and-suspenders.
-func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *core.Keystore) memory.ScratchpadDistiller {
+func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *keystore.Keystore) memory.ScratchpadDistiller {
 	if cfg == nil {
 		return nil
 	}

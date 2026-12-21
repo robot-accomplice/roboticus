@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/channelstate"
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mail"
 	"kopos/internal/mailruntime"
 	"kopos/internal/workspacestate"
@@ -221,7 +221,7 @@ func readLocalChannels() ([]channelstate.Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		return nil, err
 	}

@@ -19,20 +19,20 @@ import (
 // SubagentRunnerDeps bundles the shared runtime dependencies used to spawn isolated
 // child ReAct loops for roster subagents (KOP-314).
 type SubagentRunnerDeps struct {
-	LLM          llm.Completer
-	Tools        *ToolRegistry
-	Recorder     ToolCallRecorder
-	Policy       *policy.Engine
-	Approvals    *policy.ApprovalManager
-	Injection    *InjectionDetector
-	Store        *db.Store
-	Embedder     *llm.EmbeddingClient
-	Browser      agenttools.BrowserActuator
-	Identity     agenttools.IdentityResolver
-	BaseLoopCfg  LoopConfig
-	BasePrompt   PromptConfig
-	Config       core.SubagentsConfig
-	ContextCfg   ContextConfig
+	LLM         llm.Completer
+	Tools       *ToolRegistry
+	Recorder    ToolCallRecorder
+	Policy      *policy.Engine
+	Approvals   *policy.ApprovalManager
+	Injection   *InjectionDetector
+	Store       *db.Store
+	Embedder    *llm.EmbeddingClient
+	Browser     agenttools.BrowserActuator
+	Identity    agenttools.IdentityResolver
+	BaseLoopCfg LoopConfig
+	BasePrompt  PromptConfig
+	Config      core.SubagentsConfig
+	ContextCfg  ContextConfig
 }
 
 // SubagentRunnerImpl executes a named roster subagent in an isolated child session

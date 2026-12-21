@@ -5,6 +5,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // identityResolverForConfig returns the identity/credential resolver ONLY when the browser backend is
@@ -12,7 +13,7 @@ import (
 // as os/exec argv, which would expose the operator's resolved PII — or, worse, a resolved password —
 // via ps / /proc/<pid>/cmdline; on those backends identity_ref/credential_ref fail loud ("identity
 // resolver unavailable") rather than leaking. (Security review finding 4.)
-func identityResolverForConfig(cfg *core.Config, ks *core.Keystore) agenttools.IdentityResolver {
+func identityResolverForConfig(cfg *core.Config, ks *keystore.Keystore) agenttools.IdentityResolver {
 	backend := strings.ToLower(strings.TrimSpace(cfg.Browser.Backend))
 	if backend != "" && backend != strings.ToLower(core.DefaultBrowserBackend) {
 		return nil
@@ -25,12 +26,12 @@ func identityResolverForConfig(cfg *core.Config, ks *core.Keystore) agenttools.I
 // prefixes BEFORE any keystore access, so it can never read wallet_passphrase, provider *_api_key, or
 // tokens — the agent emits a reference from a closed namespace, never a filesystem path or a raw
 // keystore handle.
-type keystoreIdentityResolver struct{ ks *core.Keystore }
+type keystoreIdentityResolver struct{ ks *keystore.Keystore }
 
 // newKeystoreIdentityResolver returns a resolver over ks, or nil when there is no unlocked keystore
 // (which disables identity_ref/credential_ref cleanly — the tool then reports "identity resolver
 // unavailable").
-func newKeystoreIdentityResolver(ks *core.Keystore) agenttools.IdentityResolver {
+func newKeystoreIdentityResolver(ks *keystore.Keystore) agenttools.IdentityResolver {
 	if ks == nil || !ks.IsUnlocked() {
 		return nil
 	}
@@ -66,20 +67,20 @@ func (r keystoreIdentityResolver) Resolve(ref string, destinationOrigin string) 
 // identityFieldCatalog returns the NAMES ONLY of identity references stored in the keystore
 // ("identity.email", "identity.full_name", ...) for the agent's prompt catalog. It never returns
 // values, and strips the "_api_key" storage suffix so the names match the reference the agent passes.
-func identityFieldCatalog(ks *core.Keystore) []string {
+func identityFieldCatalog(ks *keystore.Keystore) []string {
 	return refFieldCatalog(ks, agenttools.IdentityRefPrefix)
 }
 
 // credentialFieldCatalog returns the NAMES ONLY of credential references stored in the keystore
 // ("credential.portal_username", ...) for the agent's prompt catalog. Names only, never values.
-func credentialFieldCatalog(ks *core.Keystore) []string {
+func credentialFieldCatalog(ks *keystore.Keystore) []string {
 	return refFieldCatalog(ks, agenttools.CredentialRefPrefix)
 }
 
 // refFieldCatalog returns the names-only catalog of keystore references carrying prefix, stripping the
 // "_api_key" storage suffix so each name matches the reference the agent passes. Shared by the
 // identity and credential catalogs so both stay in lockstep with the storage-key canonicalization.
-func refFieldCatalog(ks *core.Keystore, prefix string) []string {
+func refFieldCatalog(ks *keystore.Keystore, prefix string) []string {
 	if ks == nil || !ks.IsUnlocked() {
 		return nil
 	}

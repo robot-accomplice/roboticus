@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
-func newTestKeystore(t *testing.T) *core.Keystore {
+func newTestKeystore(t *testing.T) *keystore.Keystore {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "keystore.enc"), Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "keystore.enc"), Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}

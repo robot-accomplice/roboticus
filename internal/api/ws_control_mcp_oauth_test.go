@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // The mcp.oauth.start control returns the authorization URL the dashboard opens, resolved
@@ -19,14 +20,14 @@ func TestWebSocketControl_MCPOAuthStart(t *testing.T) {
 
 	orig := mcpAuthorizeWithAuthURL
 	defer func() { mcpAuthorizeWithAuthURL = orig }()
-	mcpAuthorizeWithAuthURL = func(_ context.Context, entry core.MCPServerEntry, _ *core.Keystore, onAuthURL func(string)) (core.MCPServerEntry, error) {
+	mcpAuthorizeWithAuthURL = func(_ context.Context, entry core.MCPServerEntry, _ *keystore.Keystore, onAuthURL func(string)) (core.MCPServerEntry, error) {
 		onAuthURL("https://auth.example/authorize?client_id=cid&state=xyz")
 		return entry, nil
 	}
 
 	cfg := &core.Config{}
 	cfg.MCP.Servers = []core.MCPServerEntry{{Name: "notion", URL: "https://mcp.notion.example", Enabled: true}}
-	deps := WSHandlerDeps{Config: cfg, Keystore: &core.Keystore{}}
+	deps := WSHandlerDeps{Config: cfg, Keystore: &keystore.Keystore{}}
 
 	payload, _ := json.Marshal(ControlCommand{Command: "mcp.oauth.start", Patch: map[string]any{"request_id": "r1", "name": "notion"}})
 	msg := handleWebSocketControl(context.Background(), deps, payload)
@@ -49,7 +50,7 @@ func TestWebSocketControl_MCPOAuthStart_GuardPaths(t *testing.T) {
 	cfg.MCP.Servers = []core.MCPServerEntry{{Name: "notion", URL: "https://mcp.notion.example", Enabled: true}}
 
 	unknown, _ := json.Marshal(ControlCommand{Command: "mcp.oauth.start", Patch: map[string]any{"request_id": "r2", "name": "ghost"}})
-	if msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: cfg, Keystore: &core.Keystore{}}, unknown); msg.Type != "mcp.oauth.start.error" {
+	if msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: cfg, Keystore: &keystore.Keystore{}}, unknown); msg.Type != "mcp.oauth.start.error" {
 		t.Fatalf("unknown server: type = %q", msg.Type)
 	}
 

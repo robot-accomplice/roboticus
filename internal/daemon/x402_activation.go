@@ -9,6 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/wallet"
 )
@@ -21,7 +22,7 @@ import (
 // spend ledger), and minimum-reserve (via the USDC balance) — and recorded to
 // the spend ledger. The signing wallet is whatever is at wallet.path: a
 // user-imported self-custody key or the managed one.
-func activateX402Payments(cfg *core.Config, ks *core.Keystore, store *db.Store, llmSvc *llm.Service) {
+func activateX402Payments(cfg *core.Config, ks *keystore.Keystore, store *db.Store, llmSvc *llm.Service) {
 	if cfg.Wallet.RPCURL == "" || strings.TrimSpace(cfg.Wallet.Path) == "" {
 		return
 	}

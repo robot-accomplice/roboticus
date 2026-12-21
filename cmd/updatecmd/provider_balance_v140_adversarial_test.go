@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // v1.4.0 ADVERSARIAL: the provider API key must NEVER appear in any operator-visible
@@ -25,9 +26,9 @@ const sentinelAPIKey = "sk-SENTINEL-LEAKME-0xDEADBEEFCAFE"
 
 // newBalanceProviderConfig builds a provider whose balance endpoint points at srvURL and
 // whose key is stored under the provider's lookup name in a temp keystore.
-func newBalanceKeystore(t *testing.T, providerName, apiKeyRef string) *core.Keystore {
+func newBalanceKeystore(t *testing.T, providerName, apiKeyRef string) *keystore.Keystore {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Passphrase: "test"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Passphrase: "test"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}

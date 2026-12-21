@@ -11,6 +11,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
@@ -34,7 +35,7 @@ type AppState struct {
 	Config                   *core.Config
 	ConfigHolder             *core.ConfigHolder
 	ConfigPath               string
-	Keystore                 *core.Keystore
+	Keystore                 *keystore.Keystore
 	EventBus                 *EventBus
 	Approvals                routes.ApprovalService
 	Tools                    *tools.Registry

@@ -25,6 +25,7 @@ import (
 
 	"kopos/internal/configstate"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/netguard"
 )
 
@@ -64,7 +65,7 @@ func CountIssues(findings []Finding) int {
 // keystore the provider keys resolve from; pass nil when it cannot be opened, and
 // every non-local provider then reports its key as missing (fail loud, never a
 // believed-present key). Both `kopos security audit` and the mechanic share it.
-func AuditPosture(cfg core.Config, configPath string, ks *core.Keystore) []Finding {
+func AuditPosture(cfg core.Config, configPath string, ks *keystore.Keystore) []Finding {
 	var findings []Finding
 	add := func(level Level, check, detail string) {
 		findings = append(findings, Finding{Level: level, Check: check, Detail: detail})
@@ -221,7 +222,7 @@ func AuditPosture(cfg core.Config, configPath string, ks *core.Keystore) []Findi
 // providerKeyFinding reports whether every configured provider can authenticate. A
 // local provider needs no key. Any other provider whose key does not resolve in the
 // keystore is named in the warning, so the operator knows which one to fix.
-func providerKeyFinding(providers map[string]core.ProviderConfig, ks *core.Keystore) (Level, string, string) {
+func providerKeyFinding(providers map[string]core.ProviderConfig, ks *keystore.Keystore) (Level, string, string) {
 	const check = "Provider API keys"
 	if len(providers) == 0 {
 		return LevelWarn, check, "no providers configured"

@@ -17,6 +17,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 var providerBalanceTimeout time.Duration
@@ -35,7 +36,7 @@ var providerBalanceCmd = &cobra.Command{
 		if err != nil {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
-		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return err
 		}
@@ -51,7 +52,7 @@ var providerBalanceCmd = &cobra.Command{
 // fetchProviderBalanceReport resolves the provider's balance endpoint and its
 // in-process key, calls the endpoint, and renders a human report. HTTP-status
 // failures are surfaced (fail loud), not swallowed.
-func fetchProviderBalanceReport(ctx context.Context, cfg core.Config, ks *core.Keystore, providerName string, timeout time.Duration) (string, error) {
+func fetchProviderBalanceReport(ctx context.Context, cfg core.Config, ks *keystore.Keystore, providerName string, timeout time.Duration) (string, error) {
 	providerName = strings.TrimSpace(providerName)
 	if providerName == "" {
 		return "", fmt.Errorf("provider is required")

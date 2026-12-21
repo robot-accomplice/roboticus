@@ -6,6 +6,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mcp"
 
 	"github.com/spf13/cobra"
@@ -31,7 +32,7 @@ var mcpAuthCmd = &cobra.Command{
 		if idx < 0 {
 			return fmt.Errorf("no MCP server named %q; add it under [[mcp.servers]] first", name)
 		}
-		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return fmt.Errorf("open keystore: %w", err)
 		}

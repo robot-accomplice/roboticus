@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/testutil"
 )
 
@@ -302,7 +303,7 @@ func TestWebSocketControl_ConfigPatchUsesCentralConfigService(t *testing.T) {
 
 func TestWebSocketControl_ProviderKeySetDeleteUsesKeystore(t *testing.T) {
 	tmp := t.TempDir()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(tmp, "keystore.enc"),
 		Passphrase: "test-passphrase",
 	})
@@ -355,7 +356,7 @@ func TestWebSocketControl_ProviderKeySetDeleteUsesKeystore(t *testing.T) {
 // leaking the private key into the WS response.
 func TestWebSocketControl_WalletKeyImport(t *testing.T) {
 	tmp := t.TempDir()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(tmp, "keystore.enc"),
 		Passphrase: "test-passphrase",
 	})
@@ -399,7 +400,7 @@ func TestWebSocketControl_WalletKeyImport(t *testing.T) {
 
 	// Locked keystore -> fail loud (must never reach the import).
 	t.Setenv("KOPOS_MASTER_KEY", "")
-	locked, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(tmp, "locked.enc")})
+	locked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(tmp, "locked.enc")})
 	if err != nil {
 		t.Fatalf("open locked keystore: %v", err)
 	}

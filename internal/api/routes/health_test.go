@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/testutil"
 )
 
@@ -188,7 +189,7 @@ func TestTestChannel(t *testing.T) {
 
 func TestSetProviderKey(t *testing.T) {
 	t.Setenv("KOPOS_MASTER_KEY", "test-key-for-unit-tests")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "test.enc")})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "test.enc")})
 	if err != nil {
 		t.Fatal(err)
 	}

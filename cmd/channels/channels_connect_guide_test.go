@@ -13,6 +13,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // TestChannelGuides_AllSnippetsLoadWithZeroUnknownKeysAndValidate pins KOP-386:
@@ -113,7 +114,7 @@ func TestConnectAndDisconnect_Telegram(t *testing.T) {
 		t.Fatalf("operator_sender_ids = %v, want telegram:8086033392", loaded.Security.OperatorSenderIDs)
 	}
 
-	ks, err := core.OpenKeystoreMachineForConfig(&loaded)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&loaded)
 	if err != nil {
 		t.Fatalf("OpenKeystoreMachineForConfig: %v", err)
 	}
@@ -134,7 +135,7 @@ func TestConnectAndDisconnect_Telegram(t *testing.T) {
 	if reloaded.Channels.Telegram != nil {
 		t.Fatalf("expected telegram section removed after disconnect, got %+v", reloaded.Channels.Telegram)
 	}
-	ks2, err := core.OpenKeystoreMachineForConfig(&reloaded)
+	ks2, err := keystore.OpenKeystoreMachineForConfig(&reloaded)
 	if err != nil {
 		t.Fatalf("OpenKeystoreMachineForConfig after disconnect: %v", err)
 	}
@@ -182,7 +183,7 @@ func TestConnectChannel_SlackUserModeAndEmailAndCalendar(t *testing.T) {
 		t.Fatalf("calendar = %+v", loaded.Channels.Calendar)
 	}
 
-	ks, err := core.OpenKeystoreMachineForConfig(&loaded)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&loaded)
 	if err != nil {
 		t.Fatalf("OpenKeystoreMachineForConfig: %v", err)
 	}

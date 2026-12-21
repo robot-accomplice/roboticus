@@ -13,6 +13,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // ConnectChannel runs the interactive channel connection flow for platform,
@@ -28,7 +29,7 @@ func ConnectChannel(ctx context.Context, platform string, in io.Reader, out io.W
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		return fmt.Errorf("open keystore: %w", err)
 	}
@@ -124,7 +125,7 @@ func DisconnectChannel(platform string, assumeYes bool, in io.Reader, out io.Wri
 		return fmt.Errorf("write config: %w", err)
 	}
 
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		return fmt.Errorf("open keystore: %w", err)
 	}

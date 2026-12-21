@@ -68,8 +68,8 @@ func (r *recordingObserver) RecordEvent(eventType, status, _, _ string, details 
 func (r *recordingObserver) RecordTimedEvent(string, string, string, string, time.Time, string, map[string]any) string {
 	return ""
 }
-func (r *recordingObserver) SetSummaryField(string, any)          {}
-func (r *recordingObserver) IncrementSummaryCounter(string, int)  {}
+func (r *recordingObserver) SetSummaryField(string, any)         {}
+func (r *recordingObserver) IncrementSummaryCounter(string, int) {}
 
 // TestLoadStoredEmbeddings_RecordsDiagnosticWhenVersionFilterDropsAll verifies KOP-463:
 // when candidates exist but none match the requested embedding_version, a warn diagnostic

@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/oauth"
 )
 
@@ -32,7 +32,7 @@ var authStatusCmd = &cobra.Command{
 			return nil
 		}
 
-		ks, ksErr := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, ksErr := keystore.OpenKeystoreMachineForConfig(&cfg)
 		rows := make([][]string, 0, len(cfg.Providers))
 		names := make([]string, 0, len(cfg.Providers))
 		for name, provider := range cfg.Providers {

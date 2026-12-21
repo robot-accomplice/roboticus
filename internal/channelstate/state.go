@@ -10,6 +10,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/mailruntime"
 )
 
@@ -44,7 +45,7 @@ type DeadLetterSummary struct {
 	OldestCreatedAt string       `json:"oldest_created_at"`
 }
 
-func Channels(cfg *core.Config, ks *core.Keystore) []Channel {
+func Channels(cfg *core.Config, ks *keystore.Keystore) []Channel {
 	if cfg == nil {
 		return nil
 	}

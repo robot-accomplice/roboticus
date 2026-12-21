@@ -45,9 +45,9 @@ func TestLoopThink_CompactsAndRetriesOnceOnContextOverflow(t *testing.T) {
 
 	sess := NewSession("sess-overflow", "agent-1", "test")
 	sess.AddUserMessage("First long request " + strings.Repeat("alpha ", 120))
-	sess.AddAssistantMessage("First long reply " + strings.Repeat("beta ", 200), nil)
+	sess.AddAssistantMessage("First long reply "+strings.Repeat("beta ", 200), nil)
 	sess.AddUserMessage("Second long request " + strings.Repeat("gamma ", 120))
-	sess.AddAssistantMessage("Second long reply " + strings.Repeat("delta ", 200), nil)
+	sess.AddAssistantMessage("Second long reply "+strings.Repeat("delta ", 200), nil)
 	sess.AddUserMessage("Final question: what is the status?")
 
 	action, err := loop.think(context.Background(), sess)

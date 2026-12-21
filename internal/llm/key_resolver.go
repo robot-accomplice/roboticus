@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // KeyResolverFunc resolves an API key from the keystore by key name. Returning "" means "not found";
@@ -50,7 +51,7 @@ var keyResolver atomic.Pointer[KeyResolverFunc]
 // This is what a caller passes to ServiceConfig.KeyResolver so a service authenticates through its
 // OWN keystore (KOP-120 (#354)). InstallKeystoreResolver below sets the same function process-wide, and
 // remains for the paths that build providers outside a service.
-func KeystoreResolver(ks *core.Keystore) KeyResolverFunc {
+func KeystoreResolver(ks *keystore.Keystore) KeyResolverFunc {
 	if ks == nil || !ks.IsUnlocked() {
 		return nil
 	}
@@ -64,11 +65,11 @@ func KeystoreResolver(ks *core.Keystore) KeyResolverFunc {
 // starting up with no keystore must not blank the resolver the running service is using. That case
 // is exactly what the four scattered `ks != nil && ks.IsUnlocked()` guards were each expressing, and
 // having it in one place is why it can no longer be got wrong in one of them.
-// It takes the CONCRETE *core.Keystore rather than a narrow interface on purpose: several callers
-// hold a possibly-nil *core.Keystore, and passing one through an interface parameter produces a
+// It takes the CONCRETE *keystore.Keystore rather than a narrow interface on purpose: several callers
+// hold a possibly-nil *keystore.Keystore, and passing one through an interface parameter produces a
 // non-nil interface wrapping a nil pointer, so the nil check would pass and IsUnlocked would panic
 // on the nil receiver. A narrower parameter type would be tidier and wrong.
-func InstallKeystoreResolver(ks *core.Keystore) {
+func InstallKeystoreResolver(ks *keystore.Keystore) {
 	if fn := KeystoreResolver(ks); fn != nil {
 		SetKeyResolver(fn)
 	}

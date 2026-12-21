@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/mechanic"
 )
@@ -41,7 +42,7 @@ import (
 //
 // It reuses llm.ProvidersFromConfig and the same newMechanicWorkspaceJudge adapter
 // the daemon heartbeat uses, so the CLI and daemon judges are identical.
-func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) mechanic.WorkspaceJudge {
+func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *keystore.Keystore) mechanic.WorkspaceJudge {
 	if cfg == nil {
 		return nil
 	}

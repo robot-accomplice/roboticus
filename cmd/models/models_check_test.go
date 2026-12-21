@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -17,7 +18,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestEvaluateModelChain_DetectsMissingRateKeyAndOpenBreaker(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "ks.enc"),
 		Passphrase: "test-passphrase-kop322",
 	})

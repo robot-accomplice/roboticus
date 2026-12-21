@@ -14,11 +14,11 @@ import (
 )
 
 const (
-	phaseAgencyRulesName       = "agency_rule_extraction"
-	agencyRuleMessagesPerRun   = 10
-	agencyRulePromptMaxTokens  = 256
-	agencyRuleQuoteMaxRunes    = 400
-	agencyRuleMessageMaxRunes  = 1500
+	phaseAgencyRulesName      = "agency_rule_extraction"
+	agencyRuleMessagesPerRun  = 10
+	agencyRulePromptMaxTokens = 256
+	agencyRuleQuoteMaxRunes   = 400
+	agencyRuleMessageMaxRunes = 1500
 )
 
 // ParsedAgencyRule is one standing agency/autonomy rule decoded from a principal message.

@@ -1,6 +1,7 @@
-package core
+package keystore
 
 import (
+	"kopos/internal/core"
 	"os"
 	"path/filepath"
 	"testing"
@@ -107,7 +108,7 @@ func TestKeystore_SaveAndLoad(t *testing.T) {
 
 func TestOpenKeystoreMachineForConfigUsesInstanceRoot(t *testing.T) {
 	instance := t.TempDir()
-	cfg := DefaultConfig()
+	cfg := core.DefaultConfig()
 	cfg.Database.Path = filepath.Join(instance, "state.db")
 
 	ks, err := OpenKeystoreMachineForConfig(&cfg)
