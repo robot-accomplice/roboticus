@@ -3,6 +3,7 @@ package daemon
 import (
 	"testing"
 
+	"kopos/internal/hardware"
 	"kopos/internal/llm"
 )
 
@@ -65,5 +66,49 @@ func TestFitGPULayers_Semantics(t *testing.T) {
 	// Unreadable shape -> -1 (caller keeps its default), no fit invented.
 	if fit := fitGPULayers(qwen14bBytes, llm.GGUFModelShape{}, 16384, uint64(8)<<30); fit != -1 {
 		t.Errorf("an unreadable GGUF shape must yield -1, got %d", fit)
+	}
+}
+
+func TestHasMoEExpertOffloadExtraArg(t *testing.T) {
+	yes := [][]string{
+		{"-ot", ".ffn_.*_exps.=CPU"},
+		{"--override-tensor", ".ffn_.*_exps.=CPU"},
+		{"--override-tensor=.ffn_.*_exps.=CPU"},
+		{"-ot=.ffn_.*_exps.=CPU"},
+		{"--n-cpu-moe", "12"},
+		{"--n-cpu-moe=12"},
+		{"-ncmoe", "8"},
+		{"--cpu-moe"},
+	}
+	for _, args := range yes {
+		if !hasMoEExpertOffloadExtraArg(args) {
+			t.Errorf("hasMoEExpertOffloadExtraArg(%v) = false, want true", args)
+		}
+	}
+	no := [][]string{
+		nil,
+		{},
+		{"--cache-type-k", "q8_0"},
+		{"--no-mmap"},
+	}
+	for _, args := range no {
+		if hasMoEExpertOffloadExtraArg(args) {
+			t.Errorf("hasMoEExpertOffloadExtraArg(%v) = true, want false", args)
+		}
+	}
+}
+
+func TestResolveChatGpuLayers_SkipsPartialCapWhenMoEOffloadConfigured(t *testing.T) {
+	a := hardware.Assessment{
+		GPU:              hardware.GPUBackendVulkan,
+		GPUBinaryBundled: true,
+	}
+	got := resolveChatGpuLayers(0, a, 18<<30, "", 16384, []string{"-ot", ".ffn_.*_exps.=CPU"})
+	if got != fullGPUOffloadLayers {
+		t.Fatalf("resolveChatGpuLayers with -ot expert offload = %d, want %d (full non-expert offload)", got, fullGPUOffloadLayers)
+	}
+	// Explicit operator gpu_layers still wins even with -ot present.
+	if pinned := resolveChatGpuLayers(24, a, 18<<30, "", 16384, []string{"-ot", ".ffn_.*_exps.=CPU"}); pinned != 24 {
+		t.Fatalf("explicit gpu_layers must win, got %d, want 24", pinned)
 	}
 }

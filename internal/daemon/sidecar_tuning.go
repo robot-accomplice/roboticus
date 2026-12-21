@@ -50,7 +50,7 @@ func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTu
 		CtxSize:         ctxSize,
 		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
 		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
-		GpuLayers:       resolveChatGpuLayers(lh.GpuLayers, a, spec.Size, llm.BundledGGUFPath(cfg, spec), ctxSize), // AUTO: VRAM-fit partial offload on a measurable discrete GPU, else full offload where it happens
+		GpuLayers:       resolveChatGpuLayers(lh.GpuLayers, a, spec.Size, llm.BundledGGUFPath(cfg, spec), ctxSize, lh.ExtraArgs), // AUTO: VRAM-fit partial offload on a measurable discrete GPU, else full offload where it happens
 		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
 		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
 		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),

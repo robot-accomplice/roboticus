@@ -36,9 +36,11 @@ var chatModelReadyPollInterval = time.Second
 // serving means the restart only ever swaps a warm, model-loaded process; ProvisionGGUF then finds
 // the verified file already on disk and returns immediately, so the restart cannot re-race it.
 func (d *Daemon) waitForChatSidecarServing(ctx context.Context) bool {
-	served := func() bool { return d.llm != nil && d.llm.ChatHostBackend() != "" }
-	if served() {
-		return true // already serving (warm boot / model already present)
+	ready := func() bool {
+		return (d.llm != nil && d.llm.ChatHostBackend() != "") || d.chatSidecarStartFailed.Load()
+	}
+	if ready() {
+		return true // already serving (warm boot) or initial CPU start failed after GGUF download
 	}
 	ticker := time.NewTicker(chatModelReadyPollInterval)
 	defer ticker.Stop()
@@ -47,7 +49,7 @@ func (d *Daemon) waitForChatSidecarServing(ctx context.Context) bool {
 		case <-ctx.Done():
 			return false
 		case <-ticker.C:
-			if served() {
+			if ready() {
 				return true
 			}
 		}

@@ -290,6 +290,7 @@ func (d *Daemon) publishChatBackend(backend string) {
 // registered, so a failed probe just logs (the breaker handles the unhealthy
 // window). Blocks until ctx is cancelled.
 func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning, onServed, onStartErr func()) {
+	d.chatSidecarStartFailed.Store(false)
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
 	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
 		log.Info().Str("chat_host", "provision").Msg(msg)
@@ -298,9 +299,15 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 		return
 	}
 
+	startupSpec := spec
+	if startupSpec.Size == 0 {
+		startupSpec.Size = chatGGUFOnDiskSize(d.cfg, spec)
+	}
+	startupTimeout := chatGPUProbeWindowFor(startupSpec)
+
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
-	log.Info().Int("threads", tuning.Threads).Int("ctx_size", tuning.CtxSize).Int("gpu_layers", tuning.GpuLayers).Bool("flash_attn", tuning.FlashAttn).Int("port", port).
-		Msg("bundled chat host: resolved llama-server tuning (host-adaptive; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers,flash_attn})")
+	log.Info().Int("threads", tuning.Threads).Int("ctx_size", tuning.CtxSize).Int("gpu_layers", tuning.GpuLayers).Bool("flash_attn", tuning.FlashAttn).Dur("startup_timeout", startupTimeout).Int("port", port).
+		Msg("bundled chat host: resolved llama-server tuning (host-adaptive; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers,flash_attn,extra_args})")
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
@@ -311,8 +318,9 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 			Sandbox:     d.cfg.SandboxApplier(),
 		},
 		proc.SupervisorConfig{
-			Health:    func(hctx context.Context) error { return probeChatHealth(hctx, port) },
-			Preflight: proc.PortFree(port),
+			StartupTimeout: startupTimeout,
+			Health:         func(hctx context.Context) error { return probeChatHealth(hctx, port) },
+			Preflight:      proc.PortFree(port),
 			OnHealthy: func() {
 				// /health proves the process is up; before generation we confirm the
 				// model actually has a USABLE chat template. --jinja applies each GGUF's
@@ -397,6 +405,7 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 				// The model never reached healthy (failed to load / crashed on start).
 				// Surface llama-server's own output so "stuck at starting" is diagnosable
 				// instead of opaque — e.g. unsupported arch, bad GGUF, OOM.
+				d.chatSidecarStartFailed.Store(true)
 				log.Error().Str("model", spec.File).Str("llama_server", diagnostic).
 					Msg("bundled chat host failed to start; the model did not become healthy")
 				if onStartErr != nil {

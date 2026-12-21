@@ -2,6 +2,8 @@
 package daemon
 
 import (
+	"strings"
+
 	"kopos/internal/hardware"
 	"kopos/internal/llm"
 
@@ -27,13 +29,21 @@ const (
 // default. This is the framework owning the sidecar's optimal offload for the model+hardware, instead
 // of naively offloading all layers (which OOMs a large model on a small discrete GPU) or forcing the
 // operator to hand-tune gpu_layers.
-func resolveChatGpuLayers(knob int, a hardware.Assessment, modelBytes int64, ggufPath string, ctxSize int) int {
+func resolveChatGpuLayers(knob int, a hardware.Assessment, modelBytes int64, ggufPath string, ctxSize int, extraArgs []string) int {
 	if knob > 0 {
 		return knob
 	}
 	base := resolveGpuLayers(0, a.GPU, a.GPUBinaryBundled)
 	if base == 0 {
 		return 0 // this backend does not offload; nothing to fit
+	}
+	// When the operator configures MoE expert CPU offload in extra_args (-ot/--override-tensor,
+	// --n-cpu-moe/-ncmoe, --cpu-moe), whole-layer VRAM fitting overestimates per-layer GPU memory
+	// because expert weights already live in RAM. Offload all non-expert layers to GPU instead.
+	if hasMoEExpertOffloadExtraArg(extraArgs) {
+		log.Info().Int("gpu_layers", base).
+			Msg("chat host: skipping whole-layer VRAM partial fit because extra_args configures MoE expert offload")
+		return base
 	}
 	vram := hardware.DetectGPUVRAM()
 	if !vram.Ok || vram.FreeBytes == 0 {
@@ -96,4 +106,24 @@ func kvBytesPerLayer(shape llm.GGUFModelShape, ctxSize int) int64 {
 		return 0
 	}
 	return int64(2) * int64(ctxSize) * int64(nEmbdKV) * kvCacheElemBytes
+}
+
+// hasMoEExpertOffloadExtraArg reports whether extraArgs passes a llama-server MoE expert CPU
+// offload or tensor-override flag (-ot, --override-tensor, --n-cpu-moe, -ncmoe, --cpu-moe).
+func hasMoEExpertOffloadExtraArg(extraArgs []string) bool {
+	for _, raw := range extraArgs {
+		arg := strings.TrimSpace(raw)
+		if arg == "" {
+			continue
+		}
+		if arg == "-ot" || arg == "--override-tensor" ||
+			arg == "--n-cpu-moe" || arg == "-ncmoe" || arg == "--cpu-moe" ||
+			strings.HasPrefix(arg, "-ot=") ||
+			strings.HasPrefix(arg, "--override-tensor=") ||
+			strings.HasPrefix(arg, "--n-cpu-moe=") ||
+			strings.HasPrefix(arg, "-ncmoe=") {
+			return true
+		}
+	}
+	return false
 }
