@@ -72,6 +72,9 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 	if strings.Contains(msg, "empty choices") {
 		return ExerciseOutcomeParseEmptyChoices
 	}
+	if errors.Is(err, core.ErrPolicy) {
+		return ExerciseOutcomeQualityGateFailure
+	}
 	if strings.Contains(msg, "max turns exceeded") || strings.Contains(msg, "max turns") {
 		return ExerciseOutcomeMaxTurnsExceeded
 	}

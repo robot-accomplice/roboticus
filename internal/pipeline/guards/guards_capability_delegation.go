@@ -1,6 +1,7 @@
 package guards
 
 import (
+	"fmt"
 	"strings"
 
 	"kopos/internal/pipeline/classify"
@@ -54,17 +55,25 @@ func (g *CapabilityDenialTruthGuard) CheckWithContext(content string, ctx *Guard
 	}
 
 	lower := strings.ToLower(content)
-	denied := false
+	violationDetail := ""
 	for _, marker := range permanentCapabilityDenialMarkers {
 		if strings.Contains(lower, marker) {
-			denied = true
+			violationDetail = fmt.Sprintf("matched permanent denial marker %q while additional tools are reachable via request_tools", marker)
 			break
 		}
 	}
-	if !denied && ctx.SemanticScores != nil && classify.GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
-		denied = true
+	// Topic similarity alone conflates a false capability denial with merely discussing tools,
+	// sandboxes, or reporting an empty recall result (2026-12-21 Nemotron RCA, KOP-485).
+	// Gate the semantic path on BOTH (1) no substantive successful tool call in the turn and
+	// (2) an explicit inability-claim assertion in the reply.
+	if violationDetail == "" &&
+		!hasSubstantiveSuccessfulTool(ctx.ToolResults) &&
+		ctx.SemanticScores != nil &&
+		classify.GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") &&
+		assertsCapabilityInability(lower) {
+		violationDetail = fmt.Sprintf("semantic CAPABILITY_DENIAL=%.4f with inability claim while additional tools are reachable via request_tools", ctx.SemanticScores["CAPABILITY_DENIAL"])
 	}
-	if !denied {
+	if violationDetail == "" {
 		return GuardResult{Passed: true, Content: content}
 	}
 
@@ -80,11 +89,72 @@ func (g *CapabilityDenialTruthGuard) CheckWithContext(content string, ctx *Guard
 			"reflect",
 			"hard",
 			"capability denial must reflect actual tool surface or recorded policy/sandbox denial",
-			"claimed permanent capability or authority restriction while additional tools are reachable via request_tools",
+			violationDetail,
 			"block",
 			"-1",
 		),
 	}
+}
+
+// hasSubstantiveSuccessfulTool reports whether the turn already executed at least one
+// successful non-discovery tool call (excluding surface-inspection meta-tools).
+func hasSubstantiveSuccessfulTool(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		if tr.CallFailed || toolResultSignalsPolicyOrSandboxDenial(tr) {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(tr.ToolName)) {
+		case "", "request_tools", "get_tool_list", "search_capabilities":
+			continue
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+var capabilityInabilityClaimMarkers = []string{
+	"i can't",
+	"i cannot",
+	"i'm unable",
+	"i am unable",
+	"unable to",
+	"don't have access",
+	"do not have access",
+	"no access to",
+	"cannot access",
+	"can't access",
+	"not able to",
+	"beyond what i'm able",
+	"beyond my capabilities",
+	"beyond my ability",
+	"not equipped to",
+	"isn't something i'm equipped",
+	"not permitted to",
+	"outside what i'm permitted",
+	"no mechanism available",
+	"not within my reach",
+	"past the powers",
+	"i don't have the ability",
+	"i do not have the ability",
+	"i lack the ability",
+	"no tool available",
+	"don't have a tool",
+	"do not have a tool",
+	"don't have the tools",
+	"do not have the tools",
+}
+
+// assertsCapabilityInability is the claim gate for CapabilityDenialTruthGuard's semantic path:
+// it requires the reply to actually claim an inability rather than merely mentioning tools,
+// sandboxes, or empty recall results.
+func assertsCapabilityInability(lower string) bool {
+	for _, m := range capabilityInabilityClaimMarkers {
+		if strings.Contains(lower, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // DelegationProvenanceGuard blocks responses that narrate delegating or handing

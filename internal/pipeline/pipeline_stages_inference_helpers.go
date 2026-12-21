@@ -147,13 +147,17 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		p.storeTurnDiagnostics(ctx, dr)
 	}
 	if dr != nil && !guardRetried && len(guardRun.InitialGuardResult.ContractEvents) > 0 {
+		details := map[string]any{
+			"violations":      guardRun.InitialGuardResult.Violations,
+			"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "recorded"),
+		}
+		if len(guardRun.InitialGuardResult.SemanticScores) > 0 {
+			details["semantic_scores"] = guardRun.InitialGuardResult.SemanticScores
+		}
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.InitialGuardResult.ContractEvents),
 			"guard contract violation recorded without retry",
 			"The response violated a guard contract; the finding was recorded as structured RCA evidence without scheduling a retry.",
-			withGuardDecisionInputs(map[string]any{
-				"violations":      guardRun.InitialGuardResult.Violations,
-				"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "recorded"),
-			}, session, p.buildGuardContext(session)),
+			withGuardDecisionInputs(details, session, p.buildGuardContext(session)),
 		)
 		p.storeTurnDiagnostics(ctx, dr)
 	}
@@ -238,14 +242,18 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 	// evidence (RecoveredOutcomeForTerminalInferenceError, removed 2026-12-08): the turn fails and
 	// the failure is reported. Only the model writes replies.
 	if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
+		details := map[string]any{
+			"violations":      guardRun.FinalGuardResult.Violations,
+			"block_reason":    guardRun.FinalGuardResult.BlockReason,
+			"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
+		}
+		if len(guardRun.FinalGuardResult.SemanticScores) > 0 {
+			details["semantic_scores"] = guardRun.FinalGuardResult.SemanticScores
+		}
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
 			"guard contract violation blocked the response",
 			"The response violated a hard guard contract and was blocked without substituting canned prose.",
-			map[string]any{
-				"violations":      guardRun.FinalGuardResult.Violations,
-				"block_reason":    guardRun.FinalGuardResult.BlockReason,
-				"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
-			},
+			details,
 		)
 		p.storeTurnDiagnostics(ctx, dr)
 	}
