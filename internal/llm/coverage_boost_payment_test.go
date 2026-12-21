@@ -23,7 +23,7 @@ type testPaymentHandler struct {
 	err    error
 }
 
-func (m *testPaymentHandler) HandlePayment(_ []byte) (string, error) {
+func (m *testPaymentHandler) HandlePayment(_ context.Context, _ []byte) (string, error) {
 	return m.header, m.err
 }
 
