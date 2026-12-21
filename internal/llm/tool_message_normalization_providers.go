@@ -123,85 +123,70 @@ func (ollamaMessageNormalizer) Qualifies(input ProviderMessageNormalizationInput
 }
 
 func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput) ([]map[string]any, ToolMessageNormalizationFidelity, error) {
-	msgs := make([]map[string]any, 0, len(input.Messages))
-	fidelity := ToolMessageExact
-	downgradedToolCalls := make(map[string]string)
-	structuredToolCalls := make(map[string]struct{})
-	lastTranscript := -1
-	for i, m := range input.Messages {
-		msg := map[string]any{"role": m.Role}
-
-		if m.ToolCallID != "" {
-			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(toolName, m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			if _, structured := structuredToolCalls[m.ToolCallID]; !structured {
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			delete(structuredToolCalls, m.ToolCallID)
-			// FormatOllama is sent to the OpenAI-compatible /v1/chat/completions
-			// endpoint (client_url.go), whose tool-result message shape is
-			// {role:"tool", tool_call_id, name, content} — NOT the ollama-native
-			// {role:"tool", tool_name} shape, which that endpoint does not honor.
-			msg["tool_call_id"] = m.ToolCallID
-			msg["content"] = openAICompatibleMessageContent(m)
-			if m.Name != "" {
-				msg["name"] = m.Name
-			}
-			msgs = append(msgs, msg)
-			continue
-		}
-		if m.Role == "tool" {
-			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
-			fidelity = ToolMessageRepaired
-			continue
-		}
-
-		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			if input.DisableStructuredToolHistory || !assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
-				for _, tc := range m.ToolCalls {
-					if tc.ID == "" {
-						continue
-					}
-					downgradedToolCalls[tc.ID] = tc.Function.Name
-				}
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			msg["content"] = m.Content
-			toolCalls, transformed := ollamaToolCalls(m.ToolCalls)
-			if transformed {
-				fidelity = ToolMessageRepaired
-			}
-			msg["tool_calls"] = toolCalls
-			for _, tc := range m.ToolCalls {
-				if tc.ID != "" {
-					structuredToolCalls[tc.ID] = struct{}{}
-				}
-			}
-			msgs = append(msgs, msg)
-			continue
-		}
-
-		if m.Content != "" || len(m.ContentParts) > 0 {
-			msg["content"] = textOnlyMessageContent(m)
-		}
-		if len(m.ToolCalls) > 0 {
-			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
-			fidelity = ToolMessageRepaired
-			continue
-		}
-		if m.Name != "" {
-			msg["name"] = m.Name
-		}
-		msgs = append(msgs, msg)
+	st := openAINormalizeState{
+		msgs:                make([]map[string]any, 0, len(input.Messages)),
+		fidelity:            ToolMessageExact,
+		downgradedToolCalls: make(map[string]string),
+		structuredToolCalls: make(map[string]struct{}),
+		lastTranscript:      -1,
 	}
-	return msgs, fidelity, nil
+	for i, m := range input.Messages {
+		st.normalizeOllamaMessage(input, i, m)
+	}
+	return st.msgs, st.fidelity, nil
+}
+
+func (s *openAINormalizeState) normalizeOllamaMessage(input ProviderMessageNormalizationInput, idx int, m Message) {
+	if m.ToolCallID != "" {
+		s.normalizeToolResultMessage(m)
+		return
+	}
+	if m.Role == "tool" {
+		s.appendReplay(historicalToolResultTranscript(m.Name, m))
+		return
+	}
+	if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+		s.normalizeOllamaAssistantToolCalls(input, idx, m)
+		return
+	}
+	if len(m.ToolCalls) > 0 {
+		s.appendReplay(historicalToolCallTranscript(m))
+		return
+	}
+	msg := map[string]any{"role": m.Role}
+	if m.Content != "" || len(m.ContentParts) > 0 {
+		msg["content"] = textOnlyMessageContent(m)
+	}
+	if m.Name != "" {
+		msg["name"] = m.Name
+	}
+	s.msgs = append(s.msgs, msg)
+}
+
+func (s *openAINormalizeState) normalizeOllamaAssistantToolCalls(input ProviderMessageNormalizationInput, idx int, m Message) {
+	if input.DisableStructuredToolHistory || !assistantToolCallsImmediatelyPaired(input.Messages, idx, m.ToolCalls) {
+		for _, tc := range m.ToolCalls {
+			if tc.ID != "" {
+				s.downgradedToolCalls[tc.ID] = tc.Function.Name
+			}
+		}
+		s.appendReplay(historicalToolCallTranscript(m))
+		return
+	}
+	toolCalls, transformed := ollamaToolCalls(m.ToolCalls)
+	if transformed {
+		s.fidelity = ToolMessageRepaired
+	}
+	for _, tc := range m.ToolCalls {
+		if tc.ID != "" {
+			s.structuredToolCalls[tc.ID] = struct{}{}
+		}
+	}
+	s.msgs = append(s.msgs, map[string]any{
+		"role":       m.Role,
+		"content":    m.Content,
+		"tool_calls": toolCalls,
+	})
 }
 
 func openAICompatibleToolCalls(toolCalls []ToolCall) []map[string]any {

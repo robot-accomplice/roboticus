@@ -21,82 +21,107 @@ func (openAICompatibleMessageNormalizer) Qualifies(input ProviderMessageNormaliz
 }
 
 func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormalizationInput) ([]map[string]any, ToolMessageNormalizationFidelity, error) {
-	msgs := make([]map[string]any, 0, len(input.Messages))
-	fidelity := ToolMessageExact
-	downgradedToolCalls := make(map[string]string)
-	structuredToolCalls := make(map[string]struct{})
-	lastTranscript := -1
-	for i, m := range input.Messages {
-		msg := map[string]any{"role": m.Role}
-
-		if m.ToolCallID != "" {
-			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(toolName, m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			if _, structured := structuredToolCalls[m.ToolCallID]; !structured {
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			delete(structuredToolCalls, m.ToolCallID)
-			msg["tool_call_id"] = m.ToolCallID
-			msg["content"] = openAICompatibleMessageContent(m)
-			if m.Name != "" {
-				msg["name"] = m.Name
-			}
-			msgs = append(msgs, msg)
-			continue
-		}
-		if m.Role == "tool" {
-			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
-			fidelity = ToolMessageRepaired
-			continue
-		}
-
-		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			if input.DisableStructuredToolHistory ||
-				input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" ||
-				!assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
-				for _, tc := range m.ToolCalls {
-					if tc.ID == "" {
-						continue
-					}
-					downgradedToolCalls[tc.ID] = tc.Function.Name
-				}
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			msg["content"] = m.Content
-			if m.ReasoningContent != "" {
-				msg["reasoning_content"] = m.ReasoningContent
-			}
-			msg["tool_calls"] = openAICompatibleToolCalls(m.ToolCalls)
-			for _, tc := range m.ToolCalls {
-				if tc.ID != "" {
-					structuredToolCalls[tc.ID] = struct{}{}
-				}
-			}
-			msgs = append(msgs, msg)
-			continue
-		}
-
-		if m.Content != "" || len(m.ContentParts) > 0 {
-			msg["content"] = openAICompatibleMessageContent(m)
-		}
-		if len(m.ToolCalls) > 0 {
-			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
-			fidelity = ToolMessageRepaired
-			continue
-		}
-		if m.Name != "" {
-			msg["name"] = m.Name
-		}
-		msgs = append(msgs, msg)
+	st := openAINormalizeState{
+		msgs:                make([]map[string]any, 0, len(input.Messages)),
+		fidelity:            ToolMessageExact,
+		downgradedToolCalls: make(map[string]string),
+		structuredToolCalls: make(map[string]struct{}),
+		lastTranscript:      -1,
 	}
-	return msgs, fidelity, nil
+	for i, m := range input.Messages {
+		st.normalizeMessage(input, i, m)
+	}
+	return st.msgs, st.fidelity, nil
+}
+
+type openAINormalizeState struct {
+	msgs                []map[string]any
+	fidelity            ToolMessageNormalizationFidelity
+	downgradedToolCalls map[string]string
+	structuredToolCalls map[string]struct{}
+	lastTranscript      int
+}
+
+func (s *openAINormalizeState) appendReplay(transcript string) {
+	s.msgs = appendReplayTranscript(s.msgs, &s.lastTranscript, transcript)
+	s.fidelity = ToolMessageRepaired
+}
+
+func (s *openAINormalizeState) normalizeMessage(input ProviderMessageNormalizationInput, idx int, m Message) {
+	if m.ToolCallID != "" {
+		s.normalizeToolResultMessage(m)
+		return
+	}
+	if m.Role == "tool" {
+		s.appendReplay(historicalToolResultTranscript(m.Name, m))
+		return
+	}
+	if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+		s.normalizeAssistantToolCalls(input, idx, m)
+		return
+	}
+	if len(m.ToolCalls) > 0 {
+		s.appendReplay(historicalToolCallTranscript(m))
+		return
+	}
+	msg := map[string]any{"role": m.Role}
+	if m.Content != "" || len(m.ContentParts) > 0 {
+		msg["content"] = openAICompatibleMessageContent(m)
+	}
+	if m.Name != "" {
+		msg["name"] = m.Name
+	}
+	s.msgs = append(s.msgs, msg)
+}
+
+func (s *openAINormalizeState) normalizeToolResultMessage(m Message) {
+	if toolName, downgraded := s.downgradedToolCalls[m.ToolCallID]; downgraded {
+		s.appendReplay(historicalToolResultTranscript(toolName, m))
+		return
+	}
+	if _, structured := s.structuredToolCalls[m.ToolCallID]; !structured {
+		s.appendReplay(historicalToolResultTranscript(m.Name, m))
+		return
+	}
+	delete(s.structuredToolCalls, m.ToolCallID)
+	msg := map[string]any{
+		"role":         m.Role,
+		"tool_call_id": m.ToolCallID,
+		"content":      openAICompatibleMessageContent(m),
+	}
+	if m.Name != "" {
+		msg["name"] = m.Name
+	}
+	s.msgs = append(s.msgs, msg)
+}
+
+func (s *openAINormalizeState) normalizeAssistantToolCalls(input ProviderMessageNormalizationInput, idx int, m Message) {
+	mustDowngrade := input.DisableStructuredToolHistory ||
+		(input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "") ||
+		!assistantToolCallsImmediatelyPaired(input.Messages, idx, m.ToolCalls)
+	if mustDowngrade {
+		for _, tc := range m.ToolCalls {
+			if tc.ID != "" {
+				s.downgradedToolCalls[tc.ID] = tc.Function.Name
+			}
+		}
+		s.appendReplay(historicalToolCallTranscript(m))
+		return
+	}
+	msg := map[string]any{
+		"role":       m.Role,
+		"content":    m.Content,
+		"tool_calls": openAICompatibleToolCalls(m.ToolCalls),
+	}
+	if m.ReasoningContent != "" {
+		msg["reasoning_content"] = m.ReasoningContent
+	}
+	for _, tc := range m.ToolCalls {
+		if tc.ID != "" {
+			s.structuredToolCalls[tc.ID] = struct{}{}
+		}
+	}
+	s.msgs = append(s.msgs, msg)
 }
 
 func assistantToolCallsImmediatelyPaired(messages []Message, assistantIdx int, toolCalls []ToolCall) bool {

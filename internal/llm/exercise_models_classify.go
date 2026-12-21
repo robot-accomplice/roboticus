@@ -54,98 +54,86 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 	}
 	msg := strings.ToLower(err.Error())
 
-	// Framework-driving and precise provider failures FIRST — most specific, and
-	// each must beat a broader branch that would otherwise mislabel it (grader
-	// defect #6): a provider that RESPONDED is never transport_error, a 404
-	// wrong-model-id is not auth (its message says "permission denied"), and
-	// loop exhaustion is not a timeout (it burns the whole budget, tripping the
-	// latency heuristic below).
+	if cls, ok := classifyFrameworkOrContractFailure(err, msg); ok {
+		return cls
+	}
+	if cls, ok := classifyAuthCreditOrBreakerFailure(err, msg); ok {
+		return cls
+	}
+	if isTimeoutFailure(msg, latencyMs, promptTimeout) {
+		return ExerciseOutcomeProviderTimeout
+	}
+	return classifyInfraOrTransportFailure(msg, startState, endState)
+}
+
+func classifyFrameworkOrContractFailure(err error, msg string) (ExerciseOutcomeClass, bool) {
 	if strings.Contains(msg, "resource_not_found") ||
 		strings.Contains(msg, "model_not_found") ||
 		strings.Contains(msg, "not found the model") ||
-		strings.Contains(msg, "does not exist") && strings.Contains(msg, "model") {
-		return ExerciseOutcomeModelNotFound
+		(strings.Contains(msg, "does not exist") && strings.Contains(msg, "model")) {
+		return ExerciseOutcomeModelNotFound, true
 	}
 	if strings.Contains(msg, "ignored tool_choice") {
-		return ExerciseOutcomeForcedToolChoiceUnsupported
+		return ExerciseOutcomeForcedToolChoiceUnsupported, true
 	}
 	if strings.Contains(msg, "empty choices") {
-		return ExerciseOutcomeParseEmptyChoices
+		return ExerciseOutcomeParseEmptyChoices, true
 	}
 	if errors.Is(err, core.ErrPolicy) {
-		return ExerciseOutcomeQualityGateFailure
+		return ExerciseOutcomeQualityGateFailure, true
 	}
 	if strings.Contains(msg, "max turns exceeded") || strings.Contains(msg, "max turns") {
-		return ExerciseOutcomeMaxTurnsExceeded
+		return ExerciseOutcomeMaxTurnsExceeded, true
 	}
+	return "", false
+}
 
-	if errors.Is(err, core.ErrUnauthorized) ||
-		strings.Contains(msg, "unauthorized") ||
-		strings.Contains(msg, "authentication fails") ||
-		strings.Contains(msg, "authentication failed") ||
-		strings.Contains(msg, "invalid api key") ||
-		strings.Contains(msg, "invalid_api_key") ||
-		strings.Contains(msg, "permission denied") {
-		return ExerciseOutcomeAuthenticationFailure
+func classifyAuthCreditOrBreakerFailure(err error, msg string) (ExerciseOutcomeClass, bool) {
+	if errors.Is(err, core.ErrUnauthorized) || containsAny(msg, []string{
+		"unauthorized", "authentication fails", "authentication failed",
+		"invalid api key", "invalid_api_key", "permission denied",
+	}) {
+		return ExerciseOutcomeAuthenticationFailure, true
 	}
-	if errors.Is(err, core.ErrCreditExhausted) ||
-		strings.Contains(msg, "credit exhausted") ||
-		strings.Contains(msg, "credits exhausted") ||
-		strings.Contains(msg, "insufficient balance") ||
-		strings.Contains(msg, "insufficient_quota") ||
-		strings.Contains(msg, "exceeded_current_quota") ||
-		strings.Contains(msg, "exceeded quota") ||
-		strings.Contains(msg, "current quota") ||
-		strings.Contains(msg, "no tokens left") ||
-		strings.Contains(msg, "account_suspended") {
-		return ExerciseOutcomeCreditExhausted
+	if errors.Is(err, core.ErrCreditExhausted) || containsAny(msg, []string{
+		"credit exhausted", "credits exhausted", "insufficient balance",
+		"insufficient_quota", "exceeded_current_quota", "exceeded quota",
+		"current quota", "no tokens left", "account_suspended",
+	}) {
+		return ExerciseOutcomeCreditExhausted, true
 	}
-	if strings.Contains(msg, "circuit breaker open") ||
-		strings.Contains(msg, "circuit breaker force-opened") {
-		return ExerciseOutcomeCircuitOpen
+	if strings.Contains(msg, "circuit breaker open") || strings.Contains(msg, "circuit breaker force-opened") {
+		return ExerciseOutcomeCircuitOpen, true
 	}
-	if strings.Contains(msg, "timeout") ||
-		strings.Contains(msg, "deadline exceeded") ||
-		strings.Contains(msg, "client.timeout") ||
-		strings.Contains(msg, "awaiting headers") {
-		return ExerciseOutcomeProviderTimeout
+	return "", false
+}
+
+func isTimeoutFailure(msg string, latencyMs int64, promptTimeout time.Duration) bool {
+	if containsAny(msg, []string{"timeout", "deadline exceeded", "client.timeout", "awaiting headers"}) {
+		return true
 	}
-	if promptTimeout > 0 && latencyMs > 0 && latencyMs >= promptTimeout.Milliseconds()-500 {
-		return ExerciseOutcomeProviderTimeout
-	}
-	if strings.Contains(msg, "no providers available") ||
-		strings.Contains(msg, "no provider available") ||
-		strings.Contains(msg, "no eligible provider") ||
-		strings.Contains(msg, "no eligible model") {
+	return promptTimeout > 0 && latencyMs > 0 && latencyMs >= promptTimeout.Milliseconds()-500
+}
+
+func classifyInfraOrTransportFailure(msg string, startState, endState *modelstate.Snapshot) ExerciseOutcomeClass {
+	if containsAny(msg, []string{"no providers available", "no provider available", "no eligible provider", "no eligible model"}) {
 		return ExerciseOutcomeProviderSelection
 	}
 	if ProviderContractErrorSignature(msg) {
 		return ExerciseOutcomeInvalidRequest
 	}
 	if providerUnreachable(startState) || providerUnreachable(endState) ||
-		strings.Contains(msg, "connection refused") ||
-		strings.Contains(msg, "network is unreachable") ||
-		strings.Contains(msg, "no such host") {
+		containsAny(msg, []string{"connection refused", "network is unreachable", "no such host"}) {
 		return ExerciseOutcomeProviderUnreachable
 	}
 	if modelUnavailable(startState) || modelUnavailable(endState) {
 		return ExerciseOutcomeModelUnavailable
 	}
 	if runnerFailure(startState) || runnerFailure(endState) ||
-		strings.Contains(msg, "runner") ||
-		strings.Contains(msg, "process exited") ||
-		strings.Contains(msg, "signal: killed") ||
-		strings.Contains(msg, "out of memory") ||
-		strings.Contains(msg, "oom") ||
-		strings.Contains(msg, "panic") {
+		containsAny(msg, []string{"runner", "process exited", "signal: killed", "out of memory", "oom", "panic"}) {
 		return ExerciseOutcomeRunnerFailure
 	}
-	if strings.Contains(msg, "500") ||
-		strings.Contains(msg, "502") ||
-		strings.Contains(msg, "503") ||
-		strings.Contains(msg, "504") ||
-		strings.Contains(msg, "internal error") ||
-		strings.Contains(msg, "server error") {
+	if containsAny(msg, []string{"500", "502", "503", "504", "internal error", "server error"}) {
 		return ExerciseOutcomeProviderServerError
 	}
 	return ExerciseOutcomeTransportError
