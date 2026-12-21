@@ -46,3 +46,12 @@ func TestBuildToolContext_CarriesChildEnvAndProtectedPaths(t *testing.T) {
 		t.Errorf("ProtectedPaths = %v", tctx.ProtectedPaths)
 	}
 }
+
+func TestBuildToolContext_CarriesMemoryBudgets(t *testing.T) {
+	want := map[string]float64{"working_memory": 30, "episodic_memory": 25}
+	l := &Loop{config: LoopConfig{MemoryBudgets: want}}
+	tctx := l.buildToolContext(NewSession("s", "agent", "Agent"))
+	if tctx.MemoryBudgets["working_memory"] != 30 || tctx.MemoryBudgets["episodic_memory"] != 25 {
+		t.Errorf("MemoryBudgets = %v, want %v", tctx.MemoryBudgets, want)
+	}
+}

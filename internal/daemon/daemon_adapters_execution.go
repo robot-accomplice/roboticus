@@ -42,6 +42,7 @@ type executorAdapter struct {
 	toolSearchCfg   agenttools.ToolSearchConfig
 	promptConfig    agent.PromptConfig
 	budgetCfg       *core.ContextBudgetConfig
+	memoryBudgets   map[string]float64
 	cacheCfg        *core.CacheConfig
 	useDigest       bool
 	maxTurnDuration time.Duration
@@ -155,6 +156,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.BashEnvPassthrough = a.bashEnvPassthrough
 	loopCfg.ProtectedPaths = a.protectedPaths
 	loopCfg.UntrustedTaintOff = a.untrustedTaintOff
+	loopCfg.MemoryBudgets = a.memoryBudgets
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,
@@ -318,3 +320,15 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 // bashUnconfined maps sandbox.confine_bash onto the loop's opt-out flag. It is the one place the
 // negation lives, shared by every adapter construction site.
 func bashUnconfined(s core.SandboxCfg) bool { return !s.ConfineBash }
+
+// memoryBudgetsFromConfig builds the tier-keyed budget map consumed by the memory_stats tool
+// (KOP-183). Keys match the tier names queried in introspection_status.go.
+func memoryBudgetsFromConfig(m core.MemoryConfig) map[string]float64 {
+	return map[string]float64{
+		"working_memory":      m.WorkingBudget,
+		"episodic_memory":     m.EpisodicBudget,
+		"semantic_memory":     m.SemanticBudget,
+		"procedural_memory":   m.ProceduralBudget,
+		"relationship_memory": m.RelationshipBudget,
+	}
+}

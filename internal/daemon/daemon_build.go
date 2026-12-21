@@ -283,6 +283,7 @@ func (b *daemonBuilder) phasePipeline() error {
 			toolSearchCfg:            b.toolSearchCfg,
 			promptConfig:             b.basePromptCfg,
 			budgetCfg:                &b.cfg.ContextBudget,
+			memoryBudgets:            memoryBudgetsFromConfig(b.cfg.Memory),
 			bundledChatCtxSize:       resolveChatTuning(b.cfg).CtxSize,
 			cacheCfg:                 &b.cfg.Cache,
 			useDigest:                b.cfg.Compaction.UseDigest,

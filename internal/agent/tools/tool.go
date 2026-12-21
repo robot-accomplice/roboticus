@@ -126,7 +126,7 @@ type Context struct {
 	// it. The zero value is core.AuthorityExternal, so a caller that never sets it fails safe.
 	Authority core.AuthorityLevel
 
-	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
+	// MemoryBudgets holds configured budget percentages per tier (e.g., "working_memory" -> 30).
 	MemoryBudgets map[string]float64
 
 	// RequestTools hydrates catalog tools into the live per-turn surface. Set by

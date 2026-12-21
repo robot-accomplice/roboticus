@@ -330,6 +330,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			toolSearchCfg:            toolSearchCfg,
 			promptConfig:             p.basePromptCfg,
 			budgetCfg:                &cfg.ContextBudget,
+			memoryBudgets:            memoryBudgetsFromConfig(cfg.Memory),
 			bundledChatCtxSize:       resolveChatTuning(cfg).CtxSize,
 			cacheCfg:                 &cfg.Cache,
 			useDigest:                false,
