@@ -112,16 +112,17 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	}
 
 	// Post-turn ingest (background, tracked by worker pool).
-	if cfg.PostTurnIngest && p.ingestor != nil {
-		sess := session
-		p.bgWorker.Submit("ingestTurn", func(bgCtx context.Context) {
-			p.ingestor.IngestTurn(bgCtx, sess)
-		})
-		p.submitCompactionDigest("compactionDigest", sess)
+	if cfg.PostTurnIngest {
+		if p.ingestor != nil {
+			sess := session
+			p.bgWorker.Submit("ingestTurn", func(bgCtx context.Context) {
+				p.ingestor.IngestTurn(bgCtx, sess)
+			})
+			p.submitCompactionDigest("compactionDigest", sess)
+		}
+		// Post-turn embedding ingest + context checkpoint + reflection (background).
+		p.PostTurnIngest(ctx, session, turnID, result)
 	}
-
-	// Post-turn embedding ingest + context checkpoint (background).
-	p.PostTurnIngest(ctx, session, turnID, result)
 
 	// Post-turn work-output task capture (background): if this turn produced a
 	// work product (artifact/state-change/outbound action, by OperationClass),

@@ -59,6 +59,10 @@ func PresetBenchmark() Config {
 	// from different models as "duplicate request" (surfaced by parallel exercise),
 	// so it must be off here.
 	cfg.DedupTracking = false
+	// Benchmark turns must not persist episode mechanics, tool-output episodes,
+	// or turn summaries into durable memory, or later runs recall earlier runs'
+	// answers and contaminate benchmark scores (#235).
+	cfg.PostTurnIngest = false
 	return cfg
 }
 

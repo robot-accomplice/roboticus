@@ -219,13 +219,14 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	}
 	l.noteToolOutcome(session, tc, execToolName, result)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
-		TurnID:     core.TurnIDFromCtx(ctx),
-		ToolCallID: tc.ID,
-		ToolName:   execToolName,
-		Input:      execArgs,
-		Output:     result.Output,
-		Status:     toolExecutionStatus(result),
-		DurationMs: toolDuration,
+		TurnID:           core.TurnIDFromCtx(ctx),
+		ToolCallID:       tc.ID,
+		ToolName:         execToolName,
+		Input:            execArgs,
+		Output:           result.Output,
+		Status:           toolExecutionStatus(result),
+		DurationMs:       toolDuration,
+		RecalledMemories: agenttools.ParseRecalledMemoryOrigins(result.Metadata),
 	})
 }
 

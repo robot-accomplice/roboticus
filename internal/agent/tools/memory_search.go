@@ -29,6 +29,11 @@ type memResult struct {
 	// provenanceUnread marks a row whose provenance lookup failed. It limits the turn as an outside
 	// row does (fail closed) but carries no disclosure, which would state a source nobody read.
 	provenanceUnread bool
+	// SourceTurnID and SourceSessionID record the turn/session that produced this memory row
+	// (when known), carried into recall_memory diagnostic events for contamination tracing (#235).
+	SourceTurnID    string `json:"source_turn_id,omitempty"`
+	SourceSessionID string `json:"source_session_id,omitempty"`
+	sourceScopeKey  string
 }
 
 const memoryPreviewCap = 300 // ceiling for a single preview line
@@ -72,6 +77,7 @@ func searchMemories(ctx context.Context, store *db.Store, query string, limit in
 	// once, for whatever both legs produced. Doing it after the legs rather than inside them keeps
 	// it to one query per source table instead of one per hit.
 	backfillProvenance(ctx, store, results)
+	backfillMemoryOrigins(ctx, store, results)
 
 	reinforceMemoryConfidence(ctx, store, results)
 
@@ -313,7 +319,8 @@ func renderMemoryResults(query string, results []memResult) string {
 // (ParseInspectionProof / ParseArtifactProof / ReplayFingerprintForResult)
 // return not-ok on it.
 type memoryFactEnvelope struct {
-	Facts []memoryFact `json:"memory_facts"`
+	Facts    []memoryFact           `json:"memory_facts"`
+	Recalled []RecalledMemoryOrigin `json:"recalled_memories,omitempty"`
 }
 
 type memoryFact struct {
@@ -323,20 +330,28 @@ type memoryFact struct {
 }
 
 // buildMemoryFactEnvelope serializes up to 5 candidates into the machine-only
-// fact envelope. Returns nil when there is nothing to carry.
+// fact envelope, along with the source turn/session origin of every recalled
+// memory for turn diagnostics (#235). Returns nil when there is nothing to carry.
 func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 	if len(results) == 0 {
 		return nil
 	}
-	env := memoryFactEnvelope{}
+	env := memoryFactEnvelope{
+		Recalled: make([]RecalledMemoryOrigin, 0, len(results)),
+	}
 	for _, r := range results {
-		subj := r.Category
-		if subj == "" {
-			subj = r.SourceTable
-		}
-		env.Facts = append(env.Facts, memoryFact{Subject: subj, Value: r.Content, Source: r.SourceTable})
-		if len(env.Facts) >= 5 {
-			break
+		env.Recalled = append(env.Recalled, RecalledMemoryOrigin{
+			MemoryID:        r.SourceID,
+			SourceTable:     r.SourceTable,
+			SourceTurnID:    r.SourceTurnID,
+			SourceSessionID: r.SourceSessionID,
+		})
+		if len(env.Facts) < 5 {
+			subj := r.Category
+			if subj == "" {
+				subj = r.SourceTable
+			}
+			env.Facts = append(env.Facts, memoryFact{Subject: subj, Value: r.Content, Source: r.SourceTable})
 		}
 	}
 	b, err := json.Marshal(env)

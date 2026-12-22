@@ -66,8 +66,9 @@ func (r *AgencyRuleProposalsRepository) PendingMessages(ctx context.Context, lim
 	rows, err := r.store.QueryContext(ctx, `
 		SELECT m.id, m.session_id, m.content
 		  FROM session_messages m
+		  JOIN sessions s ON s.id = m.session_id
 		  LEFT JOIN agency_rule_extraction_log l ON l.message_id = m.id
-		 WHERE m.role = 'user'
+		 WHERE m.role = 'user'`+nonBenchmarkScopeSQL("s")+`
 		   AND TRIM(COALESCE(m.content, '')) != ''
 		   AND l.message_id IS NULL
 		 ORDER BY m.created_at DESC

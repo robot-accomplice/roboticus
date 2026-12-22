@@ -4,8 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
+
+// IsBenchmarkScopeKey reports whether a session scope_key belongs to a benchmark exercise
+// session ("benchmark" or "benchmark:<id>").
+func IsBenchmarkScopeKey(scopeKey string) bool {
+	s := strings.TrimSpace(scopeKey)
+	return s == "benchmark" || strings.HasPrefix(s, "benchmark:")
+}
+
+// nonBenchmarkScopeSQL returns a SQL AND clause excluding benchmark sessions from background
+// memory curation queries (episode summaries, fact extraction, image description, correction
+// capture, and agency rule extraction). alias is a fixed table alias written in code.
+func nonBenchmarkScopeSQL(alias string) string {
+	return " AND (" + alias + ".scope_key IS NULL OR (" + alias + ".scope_key <> 'benchmark' AND " + alias + ".scope_key NOT LIKE 'benchmark:%'))"
+}
 
 // DefaultBenchmarkStaleAfter bounds how long a 'running' baseline_run is treated as
 // genuinely in-flight. There is no heartbeat yet, so a crashed process can leave a
