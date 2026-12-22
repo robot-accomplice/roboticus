@@ -291,3 +291,21 @@ func IsParallelSafe(tool Tool) bool {
 	d, ok := tool.(ParallelSafeDeclarer)
 	return ok && d.ParallelSafe()
 }
+
+// SupersessionCompactor marks a tool whose newer successful result can supersede
+// an older result of the same tool in the conversation history (KOP-178).
+//
+// SupersessionKey derives the scope key from the tool call's JSON arguments:
+//   - ("*", true) means global supersession (one shared live state such as the
+//     managed browser page).
+//   - (key, true) means key-scoped supersession (such as a normalized path for
+//     list_directory or read_file).
+//   - ("", false) means this call never supersedes older results.
+//
+// CompactSuperseded returns the compacted replacement body for an older tool
+// result, respecting the loop's keepText policy for large context windows.
+// Returning ("", false) leaves the message untouched (and guarantees idempotency).
+type SupersessionCompactor interface {
+	SupersessionKey(argsJSON string) (key string, ok bool)
+	CompactSuperseded(content string, metadata json.RawMessage, keepText bool) (compacted string, ok bool)
+}
