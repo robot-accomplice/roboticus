@@ -45,8 +45,8 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 				return ActionFinish, nil
 			}
 		}
-		if l.shouldTerminateReadOnlyExploration(session, tc) {
-			return l.stopReadOnlyExploration(ctx, session, pending[i:]), nil
+		if trigger := l.readOnlyExplorationTrigger(session, tc); trigger.fired {
+			return l.stopReadOnlyExploration(ctx, session, pending[i:], trigger), nil
 		}
 		if action, stop := l.dispatchPendingToolCall(ctx, session, tc, batch); stop {
 			return action, nil

@@ -194,7 +194,8 @@ type Loop struct {
 	avoidedRoutes             map[string]bool // per-turn: "provider/model" routes excluded after a no-progress churn so the next inference advances to a fallback (F-A5)
 	readOnlyExplorationStreak int
 	unchangedReadOnlyStreak   int
-	unchangedReadOnlyByTool   map[string]int // per-tool unchanged read-only result streak (#210)
+	unchangedReadOnlyByTool   map[string]int             // per-tool unchanged read-only result streak (#210)
+	seenReadOnlyArgs          map[string]map[string]bool // tool -> canonical args seen in this turn (#243)
 	readOnlyExplorationStops  int               // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
 	truncatedToolRetries      int               // per-turn count of finish_reason=length truncated tool-call recoveries (#221)
