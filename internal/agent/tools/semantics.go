@@ -333,6 +333,28 @@ func RequiresReplayProtection(name string) bool {
 	return ReplayClassForName(name) == ReplayProtected
 }
 
+// RequiresReplayProtectionForCall refines RequiresReplayProtection using the
+// call's arguments for multi-action tools whose read-only actions (such as
+// cron list and cron history) must never be blocked as side-effecting replays (#241).
+func RequiresReplayProtectionForCall(name, normalizedArgs string) bool {
+	if !RequiresReplayProtection(name) {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(name), "cron") {
+		var args struct {
+			Action     string `json:"action"`
+			Subcommand string `json:"subcommand"`
+		}
+		if json.Unmarshal([]byte(normalizedArgs), &args) == nil {
+			action := normalizeCronAction(args.Action, args.Subcommand)
+			if action == cronActionList || action == cronActionHistory {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 type ReplayFingerprint struct {
 	Key      string
 	Resource string

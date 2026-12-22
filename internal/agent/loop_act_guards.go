@@ -290,7 +290,7 @@ func (l *Loop) suppressDuplicateReplay(ctx context.Context, session *Session, tc
 	if historyCount := successfulReplayCount(session, execToolName, replayFingerprint); historyCount > successCount {
 		successCount = historyCount
 	}
-	if successCount == 0 || !agenttools.RequiresReplayProtection(execToolName) {
+	if successCount == 0 || !agenttools.RequiresReplayProtectionForCall(execToolName, execArgs) {
 		return false
 	}
 	output := fmt.Sprintf("[Tool %s suppressed]: duplicate replay of a successful side-effecting call was blocked to avoid repeating non-idempotent work", execToolName)
