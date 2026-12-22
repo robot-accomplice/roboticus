@@ -133,19 +133,31 @@ func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, 
 // It resolves names against the full registry, appends matching defs to the
 // session's selected set (dedup, no drop), and reports unknown names. The next
 // BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
-func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
+func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegistry, ec *llm.EmbeddingClient) func([]string) ([]string, []string) {
 	return func(names []string) (loaded, unknown []string) {
 		current := slices.Clone(session.SelectedToolDefs())
 		have := make(map[string]struct{}, len(current))
 		for _, d := range current {
 			have[d.Function.Name] = struct{}{}
 		}
+		var semanticResolved map[string]string
 		for _, name := range names {
 			name = strings.TrimSpace(name)
 			// Resolve bare names (e.g. browser_navigate) to the unique registered
 			// namespaced MCP tool (mcp__playwright__browser_navigate). Returns ""
 			// when unknown or ambiguous, so we never hydrate the wrong tool.
 			canonical := reg.ResolveName(name)
+			if canonical == "" {
+				// KOP-199: resolve capability descriptions semantically via the
+				// embedder so the model gets the right tool in one step.
+				if resolved, _, ok := agenttools.ResolveSemanticToolName(ctx, reg, ec, name); ok {
+					canonical = resolved
+					if semanticResolved == nil {
+						semanticResolved = map[string]string{}
+					}
+					semanticResolved[name] = resolved
+				}
+			}
 			if canonical == "" {
 				unknown = append(unknown, name)
 				continue
@@ -191,10 +203,14 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 		// state instead of being a guess — the discover->hydrate chain was previously
 		// invisible to turn_diagnostics.
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			details := map[string]any{"requested": names, "loaded": loaded, "unknown": unknown}
+			if len(semanticResolved) > 0 {
+				details["semantic_resolved"] = semanticResolved
+			}
 			obs.RecordEvent("tools_hydrated", "ok",
 				"request_tools hydrated tools onto the surface",
 				"The model widened its tool surface via request_tools.",
-				map[string]any{"requested": names, "loaded": loaded, "unknown": unknown})
+				details)
 		}
 		return loaded, unknown
 	}

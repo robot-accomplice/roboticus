@@ -135,7 +135,7 @@ func (l *Loop) blockToolBeforeLookup(ctx context.Context, session *Session, tc l
 func (l *Loop) prepareToolContext(ctx context.Context, session *Session, toolCallID string) *ToolContext {
 	tctx := l.buildToolContext(session)
 	tctx.ToolCallID = toolCallID
-	tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
+	tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, l.embedder)
 	tctx.ListTools = buildListToolsHook(ctx, l.tools, l.embedder)
 	tctx.SearchCapabilities = buildSearchCapabilitiesHook(session, l.tools, l.embedder)
 	tctx.FetchAsset = l.fetchAsset
