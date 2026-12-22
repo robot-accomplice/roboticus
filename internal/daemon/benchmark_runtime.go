@@ -24,6 +24,7 @@ import (
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turnsettings"
+	"kopos/internal/security"
 )
 
 // LocalPipelineRuntime is the local, non-HTTP runtime used by CLI commands that
@@ -391,7 +392,9 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 func benchmarkToolRegistry(ctx context.Context, cfg *core.Config, store *db.Store, ec *llm.EmbeddingClient) (*agent.ToolRegistry, error) {
 	tools := agent.NewToolRegistry()
 	tools.Register(&agenttools.EchoTool{})
-	tools.Register(&agenttools.BashTool{})
+	if security.BashAvailable(cfg.Sandbox.ConfineBash) {
+		tools.Register(&agenttools.BashTool{})
+	}
 	tools.Register(&agenttools.ReadFileTool{})
 	tools.Register(&agenttools.WriteFileTool{})
 	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {

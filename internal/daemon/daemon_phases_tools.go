@@ -17,6 +17,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/keystore"
+	"kopos/internal/security"
 )
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
@@ -26,7 +27,9 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Register builtin tools (matching Rust's tool_registry setup).
 	// Execution tools.
 	tools.Register(&agenttools.EchoTool{})
-	tools.Register(&agenttools.BashTool{})
+	if security.BashAvailable(cfg.Sandbox.ConfineBash) {
+		tools.Register(&agenttools.BashTool{})
+	}
 	tools.Register(agenttools.NewScopedCLITool())
 
 	// Filesystem tools.

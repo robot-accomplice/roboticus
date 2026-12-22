@@ -14,6 +14,8 @@ import (
 // ships and still enforces; it is the only unprivileged way to confine a child on macOS.
 const sandboxExecPath = "/usr/bin/sandbox-exec"
 
+func commandConfinementSupportedOS() bool { return true }
+
 // ConfineCommand wraps the command in sandbox-exec with a profile that denies every file write
 // except beneath the resolved writable roots and the few device nodes a shell needs, and denies
 // every read and write of the protected paths (the keystore and the database, KOP-313).
