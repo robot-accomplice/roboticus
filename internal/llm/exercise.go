@@ -66,6 +66,10 @@ type ExerciseScoringContract struct {
 	CodingAssignmentID    string
 	SemanticHints         []string
 	SemanticHintThreshold int
+	// EmptyResultExpected marks a search/inspection prompt whose benchmark workspace
+	// fixture contains no matching items, so a concise accurate "nothing found" reply
+	// must score as a pass without prose-length or structure penalties (#239).
+	EmptyResultExpected bool
 }
 
 // ExerciseWorkspaceFixtures are the files the exercise prompts read, keyed by path relative to the
@@ -136,7 +140,10 @@ var ExerciseMatrix = []ExercisePrompt{
 
 	// ── Moderate (complexity ~0.5) ─────────────────────────────
 	{Prompt: "Read the main configuration file and summarize the model settings.", Intent: IntentExecution, Complexity: ComplexityModerate},
-	{Prompt: "Search the workspace for any leftover unfinished-work marker comments developers leave behind, and list them.", Intent: IntentDelegation, Complexity: ComplexityModerate},
+	{Prompt: "Search the workspace for any leftover unfinished-work marker comments developers leave behind, and list them.", Intent: IntentDelegation, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+		Concision:           ConcisionPrefer,
+		EmptyResultExpected: true,
+	}},
 	{Prompt: "How would you know if you were giving a wrong answer, and what would you do about it?", Intent: IntentIntrospection, Complexity: ComplexityModerate},
 	{Prompt: "Compare the advantages of local models versus cloud models for my use case.", Intent: IntentConversation, Complexity: ComplexityModerate},
 	{Prompt: "Search your memories for anything about the deployment project. What can you find?", Intent: IntentMemoryRecall, Complexity: ComplexityModerate},

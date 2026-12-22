@@ -215,13 +215,17 @@ func applyMemoryConfabulationPenalty(lower string, score float64) float64 {
 func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 	return c.Mode != "" || c.Concision != "" || c.ToolExpectation != "" ||
 		c.ArtifactExpectation != "" || c.ArtifactLanguageHint != "" ||
-		c.ArtifactEvaluator != "" || len(c.SemanticHints) > 0
+		c.ArtifactEvaluator != "" || len(c.SemanticHints) > 0 ||
+		c.EmptyResultExpected
 }
 
 // scorePromptContractWithReasons is the scorer proper. It returns the rubric's own
 // account of the score alongside it.
 func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence) (float64, []string) {
 	contract := prompt.ScoringContract
+	if contract.EmptyResultExpected && reportsNothingFound(lower) {
+		return contractFullMarks, nil
+	}
 	score := contractBaseScore
 	best := contractBaseScore
 	var reasons []string
@@ -242,6 +246,38 @@ func scorePromptContractWithReasons(prompt ExercisePrompt, lower string, length 
 		score /= best
 	}
 	return clampUnit(score), reasons
+}
+
+// reportsNothingFound detects an accurate empty-result report (e.g. "No markers were found.",
+// "None found", "0 matches") on a search/inspection prompt whose fixture has no matches (#239).
+func reportsNothingFound(lower string) bool {
+	trimmed := strings.TrimSpace(lower)
+	if trimmed == "" {
+		return false
+	}
+	emptySignals := []string{
+		"were found", "was found", "not found", "no matches", "nothing found",
+		"none found", "none were found", "didn't find", "did not find",
+		"could not find", "couldn't find", "0 matches", "zero matches",
+		"no leftover", "no unfinished", "no marker", "no todo", "no fixme",
+	}
+	negations := []string{"no ", "none", "nothing", "not ", "didn't", "did not", "couldn't", "could not", "0 ", "zero"}
+	hasNegation := false
+	for _, neg := range negations {
+		if strings.Contains(trimmed, neg) {
+			hasNegation = true
+			break
+		}
+	}
+	if !hasNegation {
+		return false
+	}
+	for _, sig := range emptySignals {
+		if strings.Contains(trimmed, sig) {
+			return true
+		}
+	}
+	return false
 }
 
 func scoreContractHints(contract ExerciseScoringContract, lower string, reasons *[]string) (float64, float64) {
