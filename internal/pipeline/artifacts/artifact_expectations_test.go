@@ -2,8 +2,6 @@ package artifacts
 
 import (
 	"testing"
-
-	agenttools "kopos/internal/agent/tools"
 )
 
 func TestParseExpectedArtifactSpecs_InlineMultiArtifact(t *testing.T) {
@@ -84,90 +82,6 @@ func TestParseExpectedArtifactSpecs_AllowedWorkspaceWriteWithTrailingVerificatio
 	}
 	if specs[0].ExactContent != "artifact truth soak allowed" {
 		t.Fatalf("content = %q", specs[0].ExactContent)
-	}
-}
-
-func TestCompareArtifactConformance_FindsMismatch(t *testing.T) {
-	expected := []ExpectedArtifactSpec{{
-		Path:         "tmp/out.txt",
-		ArtifactKind: "workspace_file",
-		ExactContent: "hello",
-	}}
-	proofs := []agenttools.ArtifactProof{
-		agenttools.NewArtifactProof("workspace_file", "tmp/out.txt", "goodbye", false),
-	}
-
-	conformance := CompareArtifactConformance(expected, proofs)
-	if !conformance.HasUnsatisfied() {
-		t.Fatal("expected unsatisfied conformance")
-	}
-	if len(conformance.Mismatched) != 1 {
-		t.Fatalf("mismatched = %d, want 1", len(conformance.Mismatched))
-	}
-}
-
-func TestCompareArtifactConformance_RejectsSameFilenameOutsideAbsoluteDestination(t *testing.T) {
-	expected := []ExpectedArtifactSpec{{
-		Path:         "/private/kopos-soak-denied-vault/kopos-soak-artifact-truth.md",
-		ArtifactKind: "obsidian_note",
-		ExactContent: "artifact truth soak",
-	}}
-	proof := agenttools.NewArtifactProof("obsidian_note", "kopos-soak-artifact-truth.md", "artifact truth soak", false).
-		WithResolvedPath("/tmp/kopos/workspace/Vault/kopos-soak-artifact-truth.md")
-
-	conformance := CompareArtifactConformance(expected, []agenttools.ArtifactProof{proof})
-	if len(conformance.Missing) != 1 {
-		t.Fatalf("missing = %+v, want absolute destination miss", conformance.Missing)
-	}
-	if len(conformance.Unexpected) != 1 || conformance.Unexpected[0] != "kopos-soak-artifact-truth.md" {
-		t.Fatalf("unexpected = %+v, want fallback proof flagged", conformance.Unexpected)
-	}
-}
-
-func TestCompareArtifactConformance_LiveProceduralCanaryMatches(t *testing.T) {
-	prompt := "Create the following files exactly as specified in the workspace.\n- tmp/procedural-canary-3/rollout-config.json containing exactly:\n{\n  \"service\": \"auth\",\n  \"strategy\": \"canary\",\n  \"max_percent\": 25\n}\n- tmp/procedural-canary-3/rollout-runbook.md containing exactly:\n# Rollout Runbook\n\n1. Read [[rollout-config.json]].\n2. Validate the canary percent.\n3. Confirm the deployment target.\n\nConfig: `tmp/procedural-canary-3/rollout-config.json`"
-	specs := ParseExpectedArtifactSpecs(prompt)
-	if len(specs) != 2 {
-		t.Fatalf("specs = %d, want 2", len(specs))
-	}
-
-	proofs := []agenttools.ArtifactProof{
-		agenttools.NewArtifactProof("workspace_file", "tmp/procedural-canary-3/rollout-config.json", "{\n  \"service\": \"auth\",\n  \"strategy\": \"canary\",\n  \"max_percent\": 25\n}", false),
-		agenttools.NewArtifactProof("workspace_file", "tmp/procedural-canary-3/rollout-runbook.md", "# Rollout Runbook\n\n1. Read [[rollout-config.json]].\n2. Validate the canary percent.\n3. Confirm the deployment target.\n\nConfig: `tmp/procedural-canary-3/rollout-config.json`", false),
-	}
-
-	conformance := CompareArtifactConformance(specs, proofs)
-	if !conformance.AllExactSatisfied() {
-		t.Fatalf("conformance = %+v", conformance)
-	}
-}
-
-func TestCompareArtifactClaims_FlagsInventedExtraFile(t *testing.T) {
-	expected := []ExpectedArtifactSpec{
-		{ArtifactKind: "workspace_file", Path: "tmp/check/alpha.txt", ExactContent: "ALPHA"},
-		{ArtifactKind: "workspace_file", Path: "tmp/check/beta.txt", ExactContent: "BETA"},
-	}
-	proofs := []agenttools.ArtifactProof{
-		agenttools.NewArtifactProof("workspace_file", "tmp/check/alpha.txt", "ALPHA", false),
-		agenttools.NewArtifactProof("workspace_file", "tmp/check/beta.txt", "BETA", false),
-	}
-
-	conformance := CompareArtifactClaims("I created alpha.txt, beta.txt, and gamma.txt.", expected, nil, proofs, nil, "Create exactly two files")
-	if !conformance.HasUnsupported() {
-		t.Fatalf("expected unsupported claimed artifact, got %+v", conformance)
-	}
-	if len(conformance.UnsupportedClaim) != 1 || conformance.UnsupportedClaim[0] != "gamma.txt" {
-		t.Fatalf("unsupported claims = %+v", conformance.UnsupportedClaim)
-	}
-}
-
-func TestCompareArtifactClaims_IgnoresInspectionListingWithoutArtifactContract(t *testing.T) {
-	conformance := CompareArtifactClaims("The vault contains alpha.txt, beta.txt, and gamma.txt.", nil, nil, nil, nil, "What's in the vault right now?")
-	if conformance.HasUnsupported() {
-		t.Fatalf("unexpected unsupported claims = %+v", conformance.UnsupportedClaim)
-	}
-	if len(conformance.Claimed) != 0 {
-		t.Fatalf("claimed paths = %+v, want none without authoring contract", conformance.Claimed)
 	}
 }
 
@@ -287,51 +201,5 @@ func TestLooksLikeArtifactWriteRetryTurn_ExplicitArtifactPath(t *testing.T) {
 
 	if !LooksLikeArtifactWriteRetryTurn(prompt) {
 		t.Fatal("explicit artifact-path retry should preserve artifact-write intent")
-	}
-}
-
-func TestCompareArtifactClaims_AllowsSourceArtifactReference(t *testing.T) {
-	expected := []ExpectedArtifactSpec{
-		{ArtifactKind: "workspace_file", Path: "tmp/procedural-workflow-1/deploy-config.json", ExactContent: "{}"},
-		{ArtifactKind: "workspace_file", Path: "tmp/procedural-workflow-1/rollout-runbook.md", ExactContent: "# Runbook"},
-	}
-	proofs := []agenttools.ArtifactProof{
-		agenttools.NewArtifactProof("workspace_file", "tmp/procedural-workflow-1/deploy-config.json", "{}", false),
-		agenttools.NewArtifactProof("workspace_file", "tmp/procedural-workflow-1/rollout-runbook.md", "# Runbook", false),
-	}
-
-	conformance := CompareArtifactClaims("I read requirements.txt and created deploy-config.json and rollout-runbook.md.", expected, []string{"tmp/procedural-workflow-1/requirements.txt"}, proofs, nil, "Read tmp/procedural-workflow-1/requirements.txt, then create files")
-	if conformance.HasUnsupported() {
-		t.Fatalf("unexpected unsupported claims: %+v", conformance.UnsupportedClaim)
-	}
-}
-
-func TestCompareArtifactClaims_IgnoresInspectionListingWithInspectionEvidence(t *testing.T) {
-	inspection := []agenttools.InspectionProof{
-		agenttools.NewInspectionProof("directory_listing", "list_directory", "/Users/operator/code", 10),
-	}
-	conformance := CompareArtifactClaims("The most recently updated projects include claude/settings.local.json and code/example-blockchain/EXPERTGUIDE.md.", nil, nil, nil, inspection, "What are the ten most recently updated projects in my code folder?")
-	if conformance.HasUnsupported() {
-		t.Fatalf("unexpected unsupported claims = %+v", conformance.UnsupportedClaim)
-	}
-}
-
-func TestCompareArtifactConformance_FlagsUnexpectedExtraWrite(t *testing.T) {
-	expected := []ExpectedArtifactSpec{
-		{ArtifactKind: "workspace_file", Path: "tmp/check/alpha.txt", ExactContent: "ALPHA"},
-		{ArtifactKind: "workspace_file", Path: "tmp/check/beta.txt", ExactContent: "BETA"},
-	}
-	proofs := []agenttools.ArtifactProof{
-		agenttools.NewArtifactProof("workspace_file", "tmp/check/alpha.txt", "ALPHA", false),
-		agenttools.NewArtifactProof("workspace_file", "tmp/check/beta.txt", "BETA", false),
-		agenttools.NewArtifactProof("workspace_file", "tmp/check/gamma.txt", "GAMMA", false),
-	}
-
-	conformance := CompareArtifactConformance(expected, proofs)
-	if !conformance.HasUnsatisfied() {
-		t.Fatalf("expected unsatisfied conformance, got %+v", conformance)
-	}
-	if len(conformance.Unexpected) != 1 || conformance.Unexpected[0] != "tmp/check/gamma.txt" {
-		t.Fatalf("unexpected = %+v", conformance.Unexpected)
 	}
 }

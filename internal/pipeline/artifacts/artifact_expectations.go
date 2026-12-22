@@ -17,38 +17,6 @@ type ArtifactPromptContract struct {
 	SourceInputs    []string
 }
 
-type ArtifactContentMismatch struct {
-	Path     string
-	Expected string
-	Actual   string
-	Reason   string
-}
-
-type ArtifactConformance struct {
-	Expected    []ExpectedArtifactSpec
-	Missing     []ExpectedArtifactSpec
-	Mismatched  []ArtifactContentMismatch
-	Unexpected  []string
-	MatchedPath []string
-}
-
-func (c ArtifactConformance) AllExactSatisfied() bool {
-	return len(c.Expected) > 0 && len(c.Missing) == 0 && len(c.Mismatched) == 0
-}
-
-func (c ArtifactConformance) HasUnsatisfied() bool {
-	return len(c.Missing) > 0 || len(c.Mismatched) > 0 || len(c.Unexpected) > 0
-}
-
-type ArtifactClaimConformance struct {
-	Claimed          []string
-	UnsupportedClaim []string
-}
-
-func (c ArtifactClaimConformance) HasUnsupported() bool {
-	return len(c.UnsupportedClaim) > 0
-}
-
 type artifactTargetMatch struct {
 	Path  string
 	Start int
