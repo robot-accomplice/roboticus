@@ -741,6 +741,27 @@
       }
     },
     {
+      "id": "accuracy-beats-latency",
+      "title": "Accuracy, truthfulness, and correctness always outweigh latency",
+      "category": "Design",
+      "criticality": "critical",
+      "order": 335,
+      "source": "maintainer",
+      "summary": "Latency matters, but it is never as important as the accuracy, truthfulness, and correctness of an answer. A wrong answer that arrives quickly is always worse than a correct answer that arrives slowly. Never trade away grounding, verification, or answer correctness to shave response time or model-selection scores.",
+      "rationale": "Operator design philosophy (2026-12-22): speed optimizations, model ranking weights, timeout/budget heuristics, and prompt compaction must preserve truthfulness and correctness first.",
+      "appliesTo": [
+        "model selection and routing",
+        "benchmark scoring",
+        "context compaction and budgeting",
+        "pipeline execution",
+        "latency optimization"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "architecture-docs-before-code",
       "title": "Architecture and docs before code",
       "summary": "Start substantial work with architecture analysis and documentation, then implement code after the intended boundary or behavior is explicit.",
