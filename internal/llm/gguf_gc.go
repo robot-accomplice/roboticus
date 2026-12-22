@@ -111,6 +111,11 @@ func resolvesToWeights(path string) bool {
 // weights, so routine cleanup could never touch a 55-byte dangling pointer and
 // two of them sat unreclaimed on a dev instance indefinitely.
 func OrphanedGGUFs(cfg *core.Config) ([]GGUFFileInfo, error) {
+	// A non-primary instance using a read-only shared GGUF cache must never
+	// propose deleting weights owned by the primary or other instances (KOP-173).
+	if GGUFCacheReadOnly(cfg) {
+		return nil, nil
+	}
 	dir, entries, err := ggufEntries(cfg)
 	if err != nil {
 		return nil, err
@@ -209,11 +214,16 @@ func ggufEntries(cfg *core.Config) (string, []os.DirEntry, error) {
 	// referenced, so every real weight read as an orphan. Returning nothing is the
 	// only safe answer to "which instance's weights should I delete?" when the
 	// answer is a guess.
-	instanceDir, explicit := core.InstanceDirExplicit(cfg)
-	if !explicit {
-		return "", nil, nil
+	var dir string
+	if cfg != nil && strings.TrimSpace(cfg.Models.GGUFCacheDir) != "" {
+		dir = GGUFCacheDir(cfg)
+	} else {
+		instanceDir, explicit := core.InstanceDirExplicit(cfg)
+		if !explicit {
+			return "", nil, nil
+		}
+		dir = filepath.Join(instanceDir, embedderDirName)
 	}
-	dir := filepath.Join(instanceDir, embedderDirName)
 	all, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {

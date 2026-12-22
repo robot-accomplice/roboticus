@@ -25,6 +25,14 @@ type ModelsConfig struct {
 	// ToolAllowlist is global tool allowlist.
 	ToolAllowlist []string            `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
 	LocalChatHost LocalChatHostConfig `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+	// GGUFCacheDir optionally points multiple instances at one shared GGUF weight
+	// cache directory instead of duplicating multi-GB weights per instance (KOP-173).
+	// Empty (default) keeps the instance-local <instanceDir>/embedder directory.
+	GGUFCacheDir string `json:"gguf_cache_dir,omitempty" toml:"gguf_cache_dir" mapstructure:"gguf_cache_dir"`
+	// GGUFCacheReadOnly marks this instance as a non-primary consumer of GGUFCacheDir:
+	// it may read and SHA-verify cached weights, but never writes, downloads into, or
+	// garbage-collects the shared cache (KOP-173).
+	GGUFCacheReadOnly bool `json:"gguf_cache_read_only,omitempty" toml:"gguf_cache_read_only" mapstructure:"gguf_cache_read_only"`
 	// BenchmarkWorkspaceRetentionRuns bounds how many `models exercise` scratch
 	// workspaces are kept for triage before the oldest are pruned. A benchmark turn
 	// writes into a temporary workspace (never the operator's live one), so a model
