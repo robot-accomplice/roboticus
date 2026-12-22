@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"kopos/internal/security"
 )
 
 // GetToolListTool lets the model actively query the full tool catalog on demand. The
@@ -48,6 +50,9 @@ func (t *GetToolListTool) Execute(_ context.Context, params string, tctx *Contex
 	}
 	for _, e := range entries {
 		fmt.Fprintf(&b, "- %s: %s\n", e.Name, e.Description)
+	}
+	if !security.BashAvailable(!tctx.BashUnconfined) {
+		b.WriteString("\nNote: bash is unavailable on this host because OS command confinement is not supported on this platform.\n")
 	}
 	return &Result{Output: b.String()}, nil
 }

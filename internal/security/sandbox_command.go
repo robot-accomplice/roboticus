@@ -20,6 +20,22 @@ import (
 // `rm -rf /tmp/* /var/tmp/*` on the host. The bash tool confined only its cwd argument, never the
 // command text.
 
+// ErrConfinementUnsupported is returned by ConfineCommand on platforms that lack
+// OS-level command confinement (such as Windows).
+var ErrConfinementUnsupported = errors.New("command confinement is not supported on this platform")
+
+// CommandConfinementSupported reports whether the host OS supports command
+// confinement for model-written shell commands. Exposed as a var so cross-platform
+// tests can simulate unsupported hosts without weakenings in production (#245).
+var CommandConfinementSupported = commandConfinementSupportedOS
+
+// BashAvailable reports whether the bash tool can run under the current sandbox
+// posture without weakening confinement: true when confinement is supported on
+// this OS or the operator explicitly opted out (confine_bash = false).
+func BashAvailable(confineBash bool) bool {
+	return !confineBash || CommandConfinementSupported()
+}
+
 // errNoWritableRoots refuses a confinement that would allow nothing. An empty allowlist either
 // denies every write (so bash breaks in a way that looks like a bug) or, on a lax implementation,
 // allows every write; neither is a policy anyone chose.

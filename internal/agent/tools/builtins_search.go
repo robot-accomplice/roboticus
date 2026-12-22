@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -287,6 +288,9 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	if !tctx.BashUnconfined {
 		shellName, shellArgs, env, err = confineBash(tctx, shellName, shellArgs)
 		if err != nil {
+			if errors.Is(err, security.ErrConfinementUnsupported) {
+				return nil, fmt.Errorf("bash cannot run on this host: %w", err)
+			}
 			return nil, fmt.Errorf("bash refused: the command could not be confined, so it was not run: %w", err)
 		}
 	}

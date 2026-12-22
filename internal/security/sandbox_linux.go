@@ -257,6 +257,8 @@ func ApplyLandlock(workspace string, allowedPaths []string) error {
 	return applyLandlockWritable(writable, nil)
 }
 
+func commandConfinementSupportedOS() bool { return true }
+
 // ConfineCommand runs the command under the Landlock re-exec shim with exactly writableRoots
 // writable (no /tmp). Unlike Apply it refuses on a kernel without Landlock rather than letting the
 // shim degrade to an unconfined exec.
