@@ -32,11 +32,10 @@ func setupIsolatedSetupDir(t *testing.T) (string, string) {
 	if err := os.WriteFile(cfgPath, raw, 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	prev := core.ConfigFilePath()
 	core.SetConfigFilePathOverride(cfgPath)
 	viper.SetConfigFile(cfgPath)
 	t.Cleanup(func() {
-		core.SetConfigFilePathOverride(prev)
+		core.SetConfigFilePathOverride("")
 		viper.Reset()
 	})
 	t.Setenv("KOPOS_CONFIG", cfgPath)
