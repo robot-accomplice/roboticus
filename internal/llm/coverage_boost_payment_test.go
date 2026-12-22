@@ -313,8 +313,13 @@ func TestMarshalAnthropic_WithTools(t *testing.T) {
 	if err := json.Unmarshal(data, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload["system"] != "be helpful" {
-		t.Errorf("system = %v", payload["system"])
+	sysBlocks, ok := payload["system"].([]any)
+	if !ok || len(sysBlocks) != 1 {
+		t.Fatalf("system = %T (%v), want 1 cached text block", payload["system"], payload["system"])
+	}
+	block, ok := sysBlocks[0].(map[string]any)
+	if !ok || block["type"] != "text" || block["text"] != "be helpful" {
+		t.Errorf("system[0] = %v, want text block \"be helpful\"", sysBlocks[0])
 	}
 	if payload["tools"] == nil {
 		t.Error("missing tools")
