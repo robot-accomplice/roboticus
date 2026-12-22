@@ -200,15 +200,37 @@ func compactRequestOnOverflow(msgs []llm.Message) ([]llm.Message, int, int) {
 
 	// Pass 2: if assistant compression did not shrink (e.g. long older user/tool turns),
 	// drop the oldest half of non-system messages before the latest user message.
-	lastUser := -1
-	for i := len(out) - 1; i >= 0; i-- {
-		if out[i].Role == "user" {
-			lastUser = i
-			break
+	lastUser := lastUserMessageIndex(out)
+	if trimmed := dropOldestPreUserMessages(out, lastUser); trimmed != nil {
+		if after = estimateAll(trimmed); after < before {
+			return trimmed, before, after
 		}
 	}
+
+	// Pass 3 (KOP-488): on a single-turn tool loop there is no prior history before
+	// lastUser, so Pass 2 has nothing to drop. Compact current-turn tool results
+	// (stubbing older results first and preserving the newest) so the retry fits
+	// inside n_ctx instead of failing with HTTP 400 exceed_context_size_error.
+	if compacted := compactCurrentTurnToolResults(out, lastUser); compacted != nil {
+		if after = estimateAll(compacted); after < before {
+			return compacted, before, after
+		}
+	}
+	return nil, before, before
+}
+
+func lastUserMessageIndex(msgs []llm.Message) int {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			return i
+		}
+	}
+	return -1
+}
+
+func dropOldestPreUserMessages(out []llm.Message, lastUser int) []llm.Message {
 	if lastUser <= 1 {
-		return nil, before, before
+		return nil
 	}
 	var nonSysIdx []int
 	for i := 0; i < lastUser; i++ {
@@ -216,13 +238,10 @@ func compactRequestOnOverflow(msgs []llm.Message) ([]llm.Message, int, int) {
 			nonSysIdx = append(nonSysIdx, i)
 		}
 	}
-	dropCount := len(nonSysIdx) / 2
-	if dropCount == 0 && len(nonSysIdx) > 0 {
-		dropCount = 1
+	if len(nonSysIdx) == 0 {
+		return nil
 	}
-	if dropCount == 0 {
-		return nil, before, before
-	}
+	dropCount := max(len(nonSysIdx)/2, 1)
 	dropSet := make(map[int]bool, dropCount)
 	for _, idx := range nonSysIdx[:dropCount] {
 		dropSet[idx] = true
@@ -233,11 +252,37 @@ func compactRequestOnOverflow(msgs []llm.Message) ([]llm.Message, int, int) {
 			trimmed = append(trimmed, m)
 		}
 	}
-	after = estimateAll(trimmed)
-	if after >= before {
-		return nil, before, after
+	return trimmed
+}
+
+const overflowCompactedToolStub = "[tool output compacted due to context window limit]"
+
+func compactCurrentTurnToolResults(out []llm.Message, lastUser int) []llm.Message {
+	start := max(lastUser+1, 0)
+	var toolIdxs []int
+	for i := start; i < len(out); i++ {
+		if out[i].Role == "tool" && len(out[i].Content) > len(overflowCompactedToolStub) {
+			toolIdxs = append(toolIdxs, i)
+		}
 	}
-	return trimmed, before, after
+	if len(toolIdxs) == 0 {
+		return nil
+	}
+	compacted := make([]llm.Message, len(out))
+	copy(compacted, out)
+	// Stub all older current-turn tool results first, keeping the newest intact.
+	if len(toolIdxs) > 1 {
+		for _, idx := range toolIdxs[:len(toolIdxs)-1] {
+			compacted[idx].Content = overflowCompactedToolStub
+		}
+		return compacted
+	}
+	// Only one oversized tool result: keep its head (half its runes) so the retry fits.
+	idx := toolIdxs[0]
+	runes := []rune(compacted[idx].Content)
+	half := max(len(runes)/2, 1)
+	compacted[idx].Content = string(runes[:half]) + "\n" + overflowCompactedToolStub
+	return compacted
 }
 
 // buildThinkRequest constructs the think-phase LLM request, layering a

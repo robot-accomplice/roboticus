@@ -167,6 +167,13 @@ func (s *Session) AssistantContentForCurrentTurn() string {
 	}
 	for i := len(s.messages) - 1; i >= start; i-- {
 		if s.messages[i].Role == "assistant" {
+			// An assistant message that carries tool calls is mid-loop planning
+			// narration (e.g. "I'll inspect the workspace..."), not a final answer
+			// (KOP-488). Return "" so finalizeContent asks the model once with
+			// tools off to write a real reply from the turn's tool results.
+			if len(s.messages[i].ToolCalls) > 0 {
+				return ""
+			}
 			return s.messages[i].Content
 		}
 	}
