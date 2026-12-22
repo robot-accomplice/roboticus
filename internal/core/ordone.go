@@ -32,18 +32,3 @@ func OrDone[T any](done <-chan struct{}, c <-chan T) <-chan T {
 	}()
 	return out
 }
-
-// OrDoneFunc runs fn in a goroutine and returns when either fn completes
-// or done is closed. Returns fn's error, or nil if done closed first.
-func OrDoneFunc(done <-chan struct{}, fn func() error) error {
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- fn()
-	}()
-	select {
-	case <-done:
-		return nil
-	case err := <-errCh:
-		return err
-	}
-}

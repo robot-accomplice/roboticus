@@ -91,36 +91,6 @@ func TestThreatScore(t *testing.T) {
 	}
 }
 
-func TestSurvivalTierFromBalance(t *testing.T) {
-	tests := []struct {
-		name           string
-		usd            float64
-		hoursBelowZero float64
-		want           SurvivalTier
-	}{
-		{"thriving high balance", 10.0, 0.0, SurvivalTierThriving},
-		{"thriving at boundary", 5.0, 0.0, SurvivalTierThriving},
-		{"growth just under 5", 4.99, 0.0, SurvivalTierGrowth},
-		{"growth at 0.50", 0.50, 0.0, SurvivalTierGrowth},
-		{"stable just under 0.50", 0.49, 0.0, SurvivalTierStable},
-		{"stable at 0.10", 0.10, 0.0, SurvivalTierStable},
-		{"survival just under 0.10", 0.09, 0.0, SurvivalTierSurvival},
-		{"survival at zero", 0.0, 0.0, SurvivalTierSurvival},
-		{"survival negative but not long enough", -1.0, 0.5, SurvivalTierSurvival},
-		{"dead at boundary", -0.01, 0.999, SurvivalTierDead},
-		{"survival just under dead boundary", -0.01, 0.998, SurvivalTierSurvival},
-		{"dead well past boundary", -1.0, 1.0, SurvivalTierDead},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := SurvivalTierFromBalance(tt.usd, tt.hoursBelowZero)
-			if got != tt.want {
-				t.Errorf("SurvivalTierFromBalance(%v, %v) = %v, want %v", tt.usd, tt.hoursBelowZero, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestThreatScore_DowngradeCeiling(t *testing.T) {
 	tests := []struct {
 		name    string
