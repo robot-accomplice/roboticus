@@ -22,13 +22,21 @@ import (
 // The entry and its memory_index row go in one transaction too (KOP-435): an entry without its
 // index row is invisible to retrieval. The embedding is a network call, so it runs after the
 // commit; a miss there is backfilled later.
+func operatingAgeArg(ctx context.Context, store *db.Store) any {
+	if sec := db.OperatingTimeSeconds(ctx, store); sec > 0 {
+		return sec
+	}
+	return nil
+}
+
 func (mm *Manager) storeEpisodicMemoryMarked(ctx context.Context, classification, content string, importance int, untrustedSource string) {
 	entryID := db.NewID()
+	opSec := operatingAgeArg(ctx, mm.store)
 	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO episodic_memory (id, classification, content, importance)
-			 VALUES (?, ?, ?, ?)`,
-			entryID, classification, content, importance,
+			`INSERT INTO episodic_memory (id, classification, content, importance, operating_age_sec)
+			 VALUES (?, ?, ?, ?, ?)`,
+			entryID, classification, content, importance, opSec,
 		); err != nil {
 			return err
 		}
@@ -81,14 +89,16 @@ func (mm *Manager) writeSemanticMemory(ctx context.Context, category, key, value
 	// (KOP-435). The embedding runs after the commit, as in the episodic path.
 	entryID := db.NewID()
 	actualID := entryID
+	opSec := operatingAgeArg(ctx, mm.store)
 	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date)
-		 VALUES (?, ?, ?, ?, ?, 1, datetime('now'))
+			`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date, operating_age_sec)
+		 VALUES (?, ?, ?, ?, ?, 1, datetime('now'), ?)
 		 ON CONFLICT(category, key) DO UPDATE SET
 		     value = excluded.value,
 		     provenance = excluded.provenance,
 		     updated_at = datetime('now'),
+		     operating_age_sec = excluded.operating_age_sec,
 		     memory_state = 'active',
 		     state_reason = NULL,
 		     superseded_by = NULL,
@@ -100,7 +110,7 @@ func (mm *Manager) writeSemanticMemory(ctx context.Context, category, key, value
 		         WHEN semantic_memory.value = excluded.value THEN semantic_memory.effective_date
 		         ELSE datetime('now')
 		     END`,
-			entryID, category, key, value, string(provenance),
+			entryID, category, key, value, string(provenance), opSec,
 		); err != nil {
 			return err
 		}

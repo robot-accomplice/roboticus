@@ -188,6 +188,15 @@ func (d *Daemon) run(ctx context.Context) {
 		d.runConsolidationHeartbeat(ctx)
 	}()
 
+	// Persistent monotonic operating-time clock (KOP-198): advances while the
+	// daemon runs and flushes on shutdown so memory relevance decay measures
+	// lived operating time rather than calendar time spent powered off.
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		db.RunOperatingClock(ctx, d.store, db.DefaultOperatingClockTick)
+	}()
+
 	// Maintenance heartbeat — runs cache and lease cleanup on a shared
 	// heartbeat runtime instead of a bespoke maintenance loop.
 	if d.maintenanceHeartbeatEnabled() {

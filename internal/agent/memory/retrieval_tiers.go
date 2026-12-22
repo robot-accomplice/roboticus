@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+
+	"kopos/internal/db"
 )
 
 // semanticAuthority returns the (is_canonical, authority_score) pair for a
@@ -117,9 +119,10 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 		ftsQuery := mr.ftsQuery(ctx, query)
 		if ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "sm")
+			ageSQL := db.OperatingAgeDaysSQL("sm.operating_age_sec", "sm.updated_at", db.OperatingTimeSeconds(ctx, mr.store))
 			rows, err = mr.store.QueryContext(ctx,
 				`SELECT sm.id, sm.category, sm.key, sm.value, sm.confidence,
-				        julianday('now') - julianday(sm.updated_at) AS age_days,
+				        `+ageSQL+` AS age_days,
 				        sm.is_canonical, sm.source_label
 				   FROM memory_fts fts
 				   JOIN semantic_memory sm ON sm.id = fts.source_id
@@ -133,9 +136,10 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 	}
 	if err != nil || rows == nil {
 		scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
+		ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "updated_at", db.OperatingTimeSeconds(ctx, mr.store))
 		rows, err = mr.store.QueryContext(ctx,
 			`SELECT id, category, key, value, confidence,
-			        julianday('now') - julianday(updated_at) AS age_days,
+			        `+ageSQL+` AS age_days,
 			        is_canonical, source_label
 			   FROM semantic_memory
 			  WHERE memory_state = 'active'`+scopeSQL+`
@@ -195,9 +199,10 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 			sourceLabelCol sql.NullString
 		)
 		scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
+		ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "updated_at", db.OperatingTimeSeconds(ctx, mr.store))
 		err := mr.store.QueryRowContext(ctx,
 			`SELECT id, category, key, value, confidence,
-			        julianday('now') - julianday(updated_at),
+			        `+ageSQL+`,
 			        is_canonical, source_label
 			   FROM semantic_memory
 			  WHERE id = ? AND memory_state = 'active'`+scopeSQL,

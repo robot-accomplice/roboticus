@@ -180,8 +180,10 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 		}
 		return ret.DecayFactor, ret.DecayFloor
 	}
+	nowOpSec := db.OperatingTimeSeconds(ctx, store)
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "updated_at", nowOpSec)
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, category, confidence, julianday('now') - julianday(updated_at) as days_stale
+		`SELECT id, category, confidence, `+ageSQL+` as days_stale
 		 FROM semantic_memory
 		 WHERE memory_state = 'active' AND `+db.SemanticNotDurable)
 	if err != nil {
@@ -229,8 +231,10 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 
 // Phase 5: Importance decay on episodic entries older than 7 days.
 func (p *ConsolidationPipeline) phaseImportanceDecay(ctx context.Context, store *db.Store) int {
+	nowOpSec := db.OperatingTimeSeconds(ctx, store)
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", nowOpSec)
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, importance, julianday('now') - julianday(created_at) as age_days
+		`SELECT id, importance, `+ageSQL+` as age_days
 		 FROM episodic_memory
 		 WHERE memory_state = 'active' AND importance > 1`)
 	if err != nil {
@@ -289,11 +293,13 @@ func (p *ConsolidationPipeline) phasePruning(ctx context.Context, store *db.Stor
 		pruned += int(n)
 	}
 
-	// Prune episodic entries with importance <= 1 AND age > 30 days.
+	// Prune episodic entries with importance <= 1 AND operating age > 30 days (KOP-198).
+	nowOpSec := db.OperatingTimeSeconds(ctx, store)
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", nowOpSec)
 	res, err = store.ExecContext(ctx,
 		`UPDATE episodic_memory SET memory_state = 'pruned', state_reason = 'low importance and old'
 		 WHERE memory_state = 'active' AND importance <= 1
-		 AND julianday('now') - julianday(created_at) > 30`)
+		 AND `+ageSQL+` > 30`)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		pruned += int(n)
