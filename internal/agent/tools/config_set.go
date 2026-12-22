@@ -67,6 +67,8 @@ var agentProtectedConfigSections = map[string]bool{
 	"devices":   true, // pairing, i.e. which principals are trusted
 	"update":    true, // self-update is code replacement
 	"retention": true, // the audit-evidence window
+	"budget":    true, // inference spend ceilings by source (KOP-320, KOP-492)
+	"subagents": true, // isolated child-loop execution bounds (KOP-314, KOP-492)
 }
 
 // agentMapTypedSections are top-level config sections backed by a Go map (not a struct).
