@@ -46,14 +46,16 @@ func TestSchemaVersion_SecondInsertOfAVersionAddsNoRow(t *testing.T) {
 func TestSchemaVersion_DedupeOfExistingDuplicatesIsIdempotent(t *testing.T) {
 	s := testStore(t)
 	mustExec(t, s, "DROP INDEX IF EXISTS "+schemaVersionUniqueIndex)
-	mustExec(t, s, "INSERT INTO schema_version (version) VALUES (9503), (9503), (9503)")
+	// Use an in-range migration version so the newer-schema guard (KOP-319) does not reject the DB.
+	const dupVersion = 40
+	mustExec(t, s, "INSERT INTO schema_version (version) VALUES (40), (40), (40)")
 
 	for i := 0; i < 2; i++ {
 		if err := s.runMigrations(); err != nil {
 			t.Fatalf("boot %d on a database with duplicate versions: %v", i+1, err)
 		}
-		if n := versionRows(t, s, 9503); n != 1 {
-			t.Errorf("boot %d: version 9503 recorded %d times, want 1", i+1, n)
+		if n := versionRows(t, s, dupVersion); n != 1 {
+			t.Errorf("boot %d: version %d recorded %d times, want 1", i+1, dupVersion, n)
 		}
 	}
 	var dupes int
