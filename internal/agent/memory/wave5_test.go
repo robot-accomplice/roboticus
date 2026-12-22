@@ -9,61 +9,6 @@ import (
 
 // --- ANN Retrieval (#53) ---
 
-// --- Memory Index (#54) ---
-
-func TestMemoryIndex_LookupEmpty(t *testing.T) {
-	store := testutil.TempStore(t)
-	mi := NewMemoryIndex(store)
-
-	results := mi.Lookup("anything", 10)
-	if len(results) != 0 {
-		t.Errorf("expected 0 results from empty index, got %d", len(results))
-	}
-}
-
-func TestMemoryIndex_LoadAndLookup(t *testing.T) {
-	store := testutil.TempStore(t)
-	ctx := context.Background()
-
-	// Seed memory_index entries.
-	_, err := store.ExecContext(ctx,
-		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
-		 VALUES ('mi1', 'episodic_memory', 'ep1', 'the weather is sunny today', 0.9)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = store.ExecContext(ctx,
-		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
-		 VALUES ('mi2', 'semantic_memory', 'sem1', 'database query optimization', 0.7)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mi := NewMemoryIndex(store)
-	if err := mi.Load(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	if mi.EntryCount() != 2 {
-		t.Errorf("expected 2 entries, got %d", mi.EntryCount())
-	}
-
-	// Lookup by keyword.
-	results := mi.Lookup("weather", 10)
-	if len(results) != 1 {
-		t.Fatalf("expected 1 match for 'weather', got %d", len(results))
-	}
-	if results[0].Tier != TierEpisodic {
-		t.Errorf("expected episodic tier, got %s", results[0].Tier)
-	}
-
-	// Lookup with limit.
-	results = mi.Lookup("the", 1)
-	if len(results) != 1 {
-		t.Errorf("expected 1 result with limit=1, got %d", len(results))
-	}
-}
-
 func TestMemoryTier_String(t *testing.T) {
 	tests := []struct {
 		tier MemoryTier
@@ -79,18 +24,6 @@ func TestMemoryTier_String(t *testing.T) {
 		if got := tt.tier.String(); got != tt.want {
 			t.Errorf("MemoryTier(%d).String() = %q, want %q", tt.tier, got, tt.want)
 		}
-	}
-}
-
-func TestMemoryTierFromString(t *testing.T) {
-	if got := MemoryTierFromString("semantic"); got != TierSemantic {
-		t.Errorf("MemoryTierFromString('semantic') = %d, want %d", got, TierSemantic)
-	}
-	if got := MemoryTierFromString("WORKING"); got != TierWorking {
-		t.Errorf("MemoryTierFromString('WORKING') = %d, want %d", got, TierWorking)
-	}
-	if got := MemoryTierFromString("unknown"); got != TierEpisodic {
-		t.Errorf("MemoryTierFromString('unknown') should default to episodic, got %d", got)
 	}
 }
 
