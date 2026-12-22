@@ -19,7 +19,9 @@ func TestRepairColdMemory_DemotesUncontactedNotRecalled(t *testing.T) {
 	ctx := context.Background()
 
 	for _, id := range []string{"cold", "warm", "fresh"} {
-		if err := repo.StoreEpisodic(ctx, id, "observation", "note "+id, 5); err != nil {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO episodic_memory (id, classification, content, importance) VALUES (?, ?, ?, ?)`,
+			id, "observation", "note "+id, 5); err != nil {
 			t.Fatalf("store %s: %v", id, err)
 		}
 	}

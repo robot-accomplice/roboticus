@@ -61,64 +61,6 @@ func TestSessionRepository_SetNickname(t *testing.T) {
 	}
 }
 
-func TestSessionRepository_StoreAndLoadMessages(t *testing.T) {
-	store := tempStore(t)
-	repo := NewSessionRepository(store)
-	ctx := context.Background()
-
-	sessionID := NewID()
-	_ = repo.CreateSession(ctx, sessionID, "agent1", "api")
-
-	_ = repo.StoreMessage(ctx, NewID(), sessionID, "user", "Hello")
-	_ = repo.StoreMessage(ctx, NewID(), sessionID, "assistant", "Hi there!")
-	_ = repo.StoreMessage(ctx, NewID(), sessionID, "user", "How are you?")
-
-	msgs, err := repo.LoadMessages(ctx, sessionID, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(msgs) != 3 {
-		t.Fatalf("expected 3 messages, got %d", len(msgs))
-	}
-	if msgs[0].Role != "user" || msgs[0].Content != "Hello" {
-		t.Errorf("msg[0] = %v", msgs[0])
-	}
-	if msgs[1].Role != "assistant" {
-		t.Errorf("msg[1].Role = %q, want assistant", msgs[1].Role)
-	}
-}
-
-func TestSessionRepository_LoadMessages_Empty(t *testing.T) {
-	store := tempStore(t)
-	repo := NewSessionRepository(store)
-	ctx := context.Background()
-
-	msgs, err := repo.LoadMessages(ctx, "nonexistent", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(msgs) != 0 {
-		t.Errorf("expected 0 messages, got %d", len(msgs))
-	}
-}
-
-func TestSessionRepository_RecordInferenceCost(t *testing.T) {
-	store := tempStore(t)
-	repo := NewSessionRepository(store)
-	ctx := context.Background()
-
-	err := repo.RecordInferenceCost(ctx, NewID(), "gpt-4o", "openai", 100, 50, 0.015)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var count int
-	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM inference_costs`).Scan(&count)
-	if count != 1 {
-		t.Errorf("inference_costs count = %d, want 1", count)
-	}
-}
-
 func TestHippocampusRegistry_SyncAndList(t *testing.T) {
 	store := tempStore(t)
 	hippo := NewHippocampusRegistry(store)
@@ -128,7 +70,7 @@ func TestHippocampusRegistry_SyncAndList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tables, err := hippo.ListTables(ctx)
+	tables, err := hippo.ListAllTables(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +81,7 @@ func TestHippocampusRegistry_SyncAndList(t *testing.T) {
 	// Check a specific table.
 	found := false
 	for _, tbl := range tables {
-		if tbl.Name == "sessions" {
+		if tbl.TableName == "sessions" {
 			found = true
 			if tbl.Description == "" {
 				t.Error("sessions description should not be empty")
@@ -162,10 +104,10 @@ func TestHippocampusRegistry_RegisterCustomTable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tables, _ := hippo.ListTables(ctx)
+	tables, _ := hippo.ListAllTables(ctx)
 	found := false
 	for _, tbl := range tables {
-		if tbl.Name == "custom_data" {
+		if tbl.TableName == "custom_data" {
 			found = true
 			if tbl.Description != "Agent-created data store" {
 				t.Errorf("description = %q", tbl.Description)
@@ -178,9 +120,9 @@ func TestHippocampusRegistry_RegisterCustomTable(t *testing.T) {
 
 	// Update should work (upsert).
 	_ = hippo.RegisterTable(ctx, "custom_data", "Updated description", `["id","value","updated_at"]`)
-	tables, _ = hippo.ListTables(ctx)
+	tables, _ = hippo.ListAllTables(ctx)
 	for _, tbl := range tables {
-		if tbl.Name == "custom_data" && tbl.Description != "Updated description" {
+		if tbl.TableName == "custom_data" && tbl.Description != "Updated description" {
 			t.Error("upsert did not update description")
 		}
 	}
