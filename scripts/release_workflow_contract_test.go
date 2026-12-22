@@ -151,7 +151,7 @@ func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
 
 	required := []string{
 		"Build bundled embedder sidecar runtime",
-		"LLAMA_TAG=\"b9632\"",
+		"LLAMA_TAG=\"b13603\"",
 		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
@@ -259,7 +259,6 @@ func TestReleaseWorkflowVerifiesLlamaAssetChecksums(t *testing.T) {
 	pinnedAssets := []string{
 		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz",
-		"llama-${LLAMA_TAG}-bin-macos-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
 		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz",

@@ -411,7 +411,7 @@ jobs:
           # Pinned llama.cpp build tag. Bumping it is a deliberate, tested change
           # (the bundled embedder's vector output must stay calibrated), never a
           # float — same discipline as the Piper tag above.
-          LLAMA_TAG="b9632"
+          LLAMA_TAG="b13603"
           LLAMA_BASE_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}"
 
           # Supply-chain integrity: each fetched llama.cpp asset is pinned to the
@@ -425,21 +425,21 @@ jobs:
           # A stale or missing pin fails the build rather than shipping unverified.
           llama_asset_sha256() {
             case "$1" in
-              llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz)          echo "6453261957c3665617d4d58be4749e2e09fd1f8a5b25b497f4c9c55d273ee38c" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz)        echo "6ad93855bce7a74d701706e47f68c6edbdb35d6d74d3786ef4eea66390676106" ;;
-              llama-${LLAMA_TAG}-bin-macos-x64.tar.gz)           echo "7c40760ec7a1c9b843b2d197d60aa50a22f4826406cf6271c2cc910409856a5f" ;;
-              llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz)         echo "dcdc393cb2cca4a23423f3eeed9f2dba4462c98c58191c6ce6a2c65d4bdd4d92" ;;
-              llama-${LLAMA_TAG}-bin-win-cpu-x64.zip)            echo "b835d5c5155dd2a5ed748a0351debf2ede0dc9f808757e0429f8700a11832dcd" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz)   echo "c87a0508dbd87ef8eb5f3841f0a4d85a5ee3a6e716b4c208d20a08def8f79fb9" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz) echo "56be780d59e24ddd28328d9dcd432e02d9620fe731d95f85e188933acd58381d" ;;
-              llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip)         echo "90b914ff48167370190477ff3f54fd2c4eb034a305b943913eaa310eda78793d" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz)               echo "6d45bc2528480e48b12708ca6432321987ffa984f7dbecbe53376ee93987e715" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz)             echo "762e8cc7107cc3d9a0714d8ea8be648cadf69b14c2290878d040c9b31c70b15e" ;;
+              llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz)              echo "31e72f2d28112a66f9e74eba0fee6a46d84c58bcd55a7d61022d164d59a79287" ;;
+              llama-${LLAMA_TAG}-bin-win-cpu-x64.zip)                 echo "e6fe60f28035115261acb700709151f354750a941258ba544184abfe185f8aee" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz)        echo "06a00889d3c78ba3420eb9923051837fb66951243c4786eff6c7991521511d7d" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz)      echo "22e6ce8e3e03c31a77fef9987885f400a1122e84293fc2b446a0cefe86db96e5" ;;
+              llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip)              echo "a29d9bf366af4c9f0c4d712990ebe2f867567b616746e66c341cc75465271b70" ;;
               # Vendor-native GPU backends (provisioned on demand per detected vendor — never bundled).
-              llama-${LLAMA_TAG}-bin-ubuntu-rocm-7.2-x64.tar.gz) echo "e740af074cf3c64c48e4e69c8b9f1c673c3fcf54bebe5d3f3a34706062f25203" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-sycl-fp16-x64.tar.gz) echo "d171ddf5dd224713f9ba3dc2e6a50fe3281c3353db861e66a1e8bf2f6fb2854a" ;;
-              llama-${LLAMA_TAG}-bin-win-cuda-12.4-x64.zip)      echo "0eb3bb780d99d19dca3d438a8b841abfd932d25f5dfe4d9e30e4e9e3dc4b2c78" ;;
-              cudart-llama-bin-win-cuda-12.4-x64.zip)            echo "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6" ;;
-              llama-${LLAMA_TAG}-bin-win-hip-radeon-x64.zip)     echo "86955004c294db609b5a80b4a56e20355d3dc4d6ed9d2844bffe6c0751005c08" ;;
-              llama-${LLAMA_TAG}-bin-win-sycl-x64.zip)           echo "89fbf62692601df25c7b56215dc0e75728be93e4d08ec4c59badaaebdbfa4e09" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz)     echo "5d0b6fbadda08ef57338fc03775922fb560d9c5dff59cafeb8c157e709eb0827" ;;
+              cudart-llama-${LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz) echo "9f80dac6f196780cc5eb58780275e250aabd0b6710108cd2e6f7af7201257f3b" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-sycl-fp16-x64.tar.gz)     echo "0f8f2e13ed971f468fa9ddba3679b5a7997164f01cc388d55342570b7ac6c19d" ;;
+              llama-${LLAMA_TAG}-bin-win-cuda-12.4-x64.zip)           echo "a4233b55ba70efcdc54b57880601374696dca3e9b6cc47f040b7233011004139" ;;
+              cudart-llama-bin-win-cuda-12.4-x64.zip)                 echo "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6" ;;
+              llama-${LLAMA_TAG}-bin-win-rocm-10.0-x64.zip)           echo "a9e1a0c86aac0cef1af1cd528be65b8f00ad2c76699a6414d3f5c5efd723c261" ;;
+              llama-${LLAMA_TAG}-bin-win-sycl-x64.zip)                echo "df17444186eee26311c6723a1e04b00acdeb324124bc18b5ac411050675b2395" ;;
               *) echo "" ;;
             esac
           }
@@ -467,7 +467,10 @@ jobs:
           case "${GOOS}/${GOARCH}" in
             linux/amd64)   LLAMA_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz" ;;
             linux/arm64)   LLAMA_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz" ;;
-            darwin/amd64)  LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-x64.tar.gz" ;;
+            darwin/amd64)
+              echo "Skipping bundled llama.cpp embedder for darwin/amd64: upstream llama.cpp ${LLAMA_TAG} no longer publishes macos-x64 binaries."
+              exit 0
+              ;;
             darwin/arm64)  LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz" ;;
             windows/amd64) LLAMA_ASSET="llama-${LLAMA_TAG}-bin-win-cpu-x64.zip" ;;
             *)
