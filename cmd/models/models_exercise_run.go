@@ -30,7 +30,7 @@ func exerciseConfigFingerprint(config map[string]any) string {
 }
 
 func currentGitRevision() string {
-	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	out, err := exec.Command(core.ResolveSystemBinary("git"), "rev-parse", "HEAD").Output()
 	if err != nil {
 		return ""
 	}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"kopos/internal/core"
 )
 
 const systemProfilerBinary = "system_profiler"
@@ -13,7 +15,7 @@ const systemProfilerBinary = "system_profiler"
 type MacOSAudioDiscoverer struct{}
 
 func (d MacOSAudioDiscoverer) ListDevices(ctx context.Context, opts Options) ([]Device, error) {
-	cmd := exec.CommandContext(ctx, systemProfilerBinary, "SPAudioDataType", "-json")
+	cmd := exec.CommandContext(ctx, core.ResolveSystemBinary(systemProfilerBinary), "SPAudioDataType", "-json")
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("list macOS audio devices: %w", err)
