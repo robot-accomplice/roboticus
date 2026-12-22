@@ -5,6 +5,15 @@ import (
 	"testing"
 )
 
+func ContextualizeShortFollowup(session *Session, content string) (string, bool) {
+	return contextualizeShortFollowup(session, content, nil)
+}
+
+func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
+	e := expandShortFollowup(session, content, topicDiverges)
+	return e.content, e.correction
+}
+
 func TestIsShortFollowupForPreviousReply(t *testing.T) {
 	tests := []struct {
 		input string

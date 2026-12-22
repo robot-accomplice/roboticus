@@ -187,11 +187,26 @@ func TestRetrieveRelationshipMemory_FallsBackWhenQueryFilterMisses(t *testing.T)
 	}
 
 	mr := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
-	result := mr.retrieveRelationshipMemory(ctx, "who handles login incidents?", RetrievalKeyword, 200)
+	evidence := mr.retrieveRelationshipEvidence(ctx, "who handles login incidents?", RetrievalKeyword, 200)
+	var b strings.Builder
+	for _, ev := range evidence {
+		b.WriteString(ev.Content)
+	}
+	result := b.String()
 
 	if !strings.Contains(result, "Auth Service") {
 		t.Fatalf("expected fallback relationship retrieval to include Auth Service, got %q", result)
 	}
+}
+
+func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) string {
+	text, _ := mr.retrieveEpisodicRefs(ctx, query, queryEmbed, budgetTokens, corpusSize)
+	return text
+}
+
+func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []episodicCandidate, queryEmbed []float32, hybridWeight float64, maxChars int) string {
+	text, _ := mr.rankAndRenderEpisodicIDs(ctx, candidates, queryEmbed, hybridWeight, maxChars)
+	return text
 }
 
 func TestRetrieveRelationshipEvidence_PreservesSourceAndAge(t *testing.T) {

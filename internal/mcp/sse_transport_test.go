@@ -14,6 +14,14 @@ import (
 	"time"
 )
 
+func NewSSETransport(ctx context.Context, url string) (*SSETransport, error) {
+	return NewSSETransportWithConfig(ctx, McpServerConfig{URL: url})
+}
+
+func ConnectSSE(ctx context.Context, name, url string) (*Connection, error) {
+	return ConnectSSEWithConfig(ctx, McpServerConfig{Name: name, URL: url, Transport: "sse"})
+}
+
 func TestSSETransport_SendAndReceive(t *testing.T) {
 	// Create a server that accepts POST for sends and GET for SSE stream.
 	var (

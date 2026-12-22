@@ -76,11 +76,6 @@ func sseTransport(connect time.Duration) *http.Transport {
 	}
 }
 
-// NewSSETransport connects to an MCP SSE server at the given URL.
-func NewSSETransport(ctx context.Context, url string) (*SSETransport, error) {
-	return NewSSETransportWithConfig(ctx, McpServerConfig{URL: url})
-}
-
 // NewSSETransportWithConfig connects to an MCP SSE server using the runtime
 // configuration contract, including auth-bearing headers when configured.
 func NewSSETransportWithConfig(ctx context.Context, cfg McpServerConfig) (*SSETransport, error) {
@@ -345,11 +340,6 @@ func (t *SSETransport) markStreamReady() {
 	t.streamReadyOnce.Do(func() {
 		close(t.streamReady)
 	})
-}
-
-// ConnectSSE connects to an MCP server via SSE transport.
-func ConnectSSE(ctx context.Context, name, url string) (*Connection, error) {
-	return ConnectSSEWithConfig(ctx, McpServerConfig{Name: name, URL: url, Transport: "sse"})
 }
 
 // ConnectSSEWithConfig connects to an MCP server via the runtime SSE config

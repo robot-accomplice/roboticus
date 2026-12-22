@@ -25,12 +25,8 @@ type episodicCandidate struct {
 	vec     float64 // cosine to the query (vector leg); 0 = no vector leg found it
 }
 
-func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) string {
-	text, _ := mr.retrieveEpisodicRefs(ctx, query, queryEmbed, budgetTokens, corpusSize)
-	return text
-}
-
-// retrieveEpisodicRefs is retrieveEpisodic plus the row ids of the rendered lines, in order.
+// retrieveEpisodicRefs fetches from episodic_memory and returns the rendered text
+// plus the row ids of the rendered lines, in order.
 func (mr *Retriever) retrieveEpisodicRefs(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) (string, []string) {
 	maxChars := budgetTokens * mr.charsPerToken
 
@@ -176,16 +172,9 @@ func (mr *Retriever) appendRecentEpisodicCandidates(ctx context.Context, memoryS
 	return candidates
 }
 
-// rankAndRenderEpisodic scores candidates by blending temporal decay, FTS
-// relevance, and precomputed embedding similarity, then renders the
-// budget-bounded result.
-func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []episodicCandidate, queryEmbed []float32, hybridWeight float64, maxChars int) string {
-	text, _ := mr.rankAndRenderEpisodicIDs(ctx, candidates, queryEmbed, hybridWeight, maxChars)
-	return text
-}
-
-// rankAndRenderEpisodicIDs is rankAndRenderEpisodic plus the row id of each emitted line, in
-// emitted order, so the scope boost can find the row behind each line.
+// rankAndRenderEpisodicIDs scores candidates by blending temporal decay, FTS
+// relevance, and precomputed embedding similarity, returning the rendered text
+// plus the row id of each emitted line in emitted order.
 func (mr *Retriever) rankAndRenderEpisodicIDs(ctx context.Context, candidates []episodicCandidate, queryEmbed []float32, hybridWeight float64, maxChars int) (string, []string) {
 	// Pre-load stored embeddings for re-ranking (single bulk query). Only vectors from the
 	// query's embedding model may rank against it (KOP-417).

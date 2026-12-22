@@ -21,14 +21,6 @@ func NewQualityGate() *QualityGate {
 	}
 }
 
-// NewQualityGateCustom creates a quality gate with custom thresholds.
-func NewQualityGateCustom(minLen int, maxRep float64) *QualityGate {
-	return &QualityGate{
-		minLength:     minLen,
-		maxRepetition: maxRep,
-	}
-}
-
 // Check validates content against the quality gate thresholds.
 // Returns nil if the content passes, or an error describing the failure.
 func (qg *QualityGate) Check(content string) error {
