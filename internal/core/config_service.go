@@ -364,7 +364,7 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	// config must be REJECTED, never written exit-0 and left to brick the next load.
 	// safeUnmarshalConfig also recovers a decoder panic (a table where a scalar
 	// belongs, which a dotted `config set` can produce) into an error.
-	parsed, err := safeUnmarshalConfig(content)
+	parsed, err := safeUnmarshalConfigForDir(content, instanceDirForConfigPath(path))
 	if err != nil {
 		return path, &ConfigValidationError{Message: fmt.Sprintf("invalid config: %v", err), Err: err}
 	}

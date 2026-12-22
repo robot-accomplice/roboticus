@@ -1,6 +1,9 @@
 package core
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // DefaultAgencyMaxCandidateAttempts is the executed-attempt budget after which
 // an agency candidate is parked (service gate) and its working-memory source
@@ -85,10 +88,20 @@ const AgencyVaultNotesPerLoop = 1
 // (contradiction-detection-soak-calibration).
 const AgencyVaultCandidateLimit = 20
 
-// DefaultConfig returns a Config with sensible defaults.
+// DefaultConfig returns a Config with sensible defaults anchored to the active
+// instance directory (ConfigDir(), which follows --config / KOPOS_CONFIG /
+// --profile and falls back to ~/.kopos when unset).
 func DefaultConfig() Config {
-	home := homeDir()
-	dataDir := filepath.Join(home, ".kopos")
+	return DefaultConfigForDir(ConfigDir())
+}
+
+// DefaultConfigForDir returns a Config with sensible defaults whose
+// instance-owned paths (workspace, logs, database, providers_file, wallet,
+// plugins) are anchored to dataDir rather than hardcoded to ~/.kopos (KOP-490).
+func DefaultConfigForDir(dataDir string) Config {
+	if strings.TrimSpace(dataDir) == "" {
+		dataDir = ConfigDir()
+	}
 
 	return Config{
 		Agent:         defaultAgentConfig(dataDir),
