@@ -173,6 +173,9 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
 	// The model sees the notice; the tool execution record below keeps the raw output.
 	// Bound first: a successful result is the one that is large, and the error path alone bounded it.
+	if agenttools.IsReadOnlyExploration(execToolName) {
+		l.recordReadOnlyArgs(execToolName, execArgs)
+	}
 	modelOutput := l.noticeUnchangedResult(ctx, execToolName,
 		l.boundToolResultForContext(ctx, session, execToolName, result.Output, false))
 	// A tool that reports its own failure ran without a Go error, but its output is no evidence. It

@@ -87,3 +87,63 @@ func TestShouldTerminateReadOnlyExploration_AllowsNeverRunReadOnlyToolAfterAnoth
 		t.Fatal("never-run read-only tool read_mail must NOT be blocked because a different tool churned")
 	}
 }
+
+func TestLoop_UnchangedGlobAllowsNewPatternAndRecordsGuardDetails(t *testing.T) {
+	// Directly exercise the loop state: 1 initial + 3 unchanged repeats for pattern "*.go",
+	// then a new pattern "*.md" must be allowed to run, while repeating "*.go" again triggers
+	// stopReadOnlyExploration with guard="unchanged_result", tool_name, counter, and limit.
+	l := &Loop{
+		config:          DefaultLoopConfig(),
+		successfulCalls: map[string]int{},
+	}
+	sess := NewSession("sess-glob-243", "agent-1", "TestBot")
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+	sameArgs := `{"pattern":"*.go"}`
+	for i := 0; i <= unchangedReadOnlyChurnLimit; i++ {
+		tc := llm.ToolCall{ID: "c-go", Function: llm.ToolCallFunc{Name: "glob_files", Arguments: sameArgs}}
+		res := &agenttools.Result{Output: "main.go", Source: "builtin", Outcome: agenttools.OutcomeSuccess}
+		l.recordToolSuccess(ctx, sess, tc, "glob_files", sameArgs, res, agenttools.ReplayFingerprint{}, 1)
+	}
+
+	// New pattern not seen before in this turn MUST be allowed to run once.
+	newPatternCall := llm.ToolCall{ID: "c-md", Function: llm.ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"*.md"}`}}
+	if trig := l.readOnlyExplorationTrigger(sess, newPatternCall); trig.fired {
+		t.Fatalf("new pattern call must NOT be blocked by prior pattern's unchanged-result streak: %+v", trig)
+	}
+
+	// Repeated pattern MUST trigger unchanged_result and record guard, tool_name, counter, limit.
+	repeatCall := llm.ToolCall{ID: "c-go-again", Function: llm.ToolCallFunc{Name: "glob_files", Arguments: sameArgs}}
+	trig := l.readOnlyExplorationTrigger(sess, repeatCall)
+	if !trig.fired {
+		t.Fatal("expected repeated unchanged pattern call to trigger churn guard")
+	}
+	l.stopReadOnlyExploration(ctx, sess, []llm.ToolCall{repeatCall}, trig)
+
+	found := false
+	for _, ev := range obs.events {
+		if ev.eventType == "read_only_exploration_stopped" {
+			found = true
+			if ev.details["guard"] != "unchanged_result" {
+				t.Fatalf("guard = %v, want unchanged_result", ev.details["guard"])
+			}
+			if ev.details["tool_name"] != "glob_files" {
+				t.Fatalf("tool_name = %v, want glob_files", ev.details["tool_name"])
+			}
+			if ev.details["counter"] != unchangedReadOnlyChurnLimit {
+				t.Fatalf("counter = %v, want %d", ev.details["counter"], unchangedReadOnlyChurnLimit)
+			}
+			if ev.details["limit"] != unchangedReadOnlyChurnLimit {
+				t.Fatalf("limit = %v, want %d", ev.details["limit"], unchangedReadOnlyChurnLimit)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected read_only_exploration_stopped event")
+	}
+}
+
+func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, tc llm.ToolCall) bool {
+	return l.readOnlyExplorationTrigger(session, tc).fired
+}

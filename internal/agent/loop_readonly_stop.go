@@ -27,7 +27,7 @@ const readOnlyExplorationNotRun = "Not run. This turn has made %d read-only call
 //  2. Second stop: reflect, where tools are off and the model must write the reply.
 //  3. Third stop (reflect asked for more exploration): the turn ends. finalizeContent ships the
 //     model's own reflect text; nothing is added here.
-func (l *Loop) stopReadOnlyExploration(ctx context.Context, session *Session, blocked []llm.ToolCall) Action {
+func (l *Loop) stopReadOnlyExploration(ctx context.Context, session *Session, blocked []llm.ToolCall, trigger readOnlyGuardTrigger) Action {
 	tc := blocked[0]
 	streak := l.currentReadOnlyExplorationStreak()
 	l.mu.Lock()
@@ -35,8 +35,21 @@ func (l *Loop) stopReadOnlyExploration(ctx context.Context, session *Session, bl
 	stop := l.readOnlyExplorationStops
 	l.mu.Unlock()
 
+	guardName := trigger.guard
+	if guardName == "" {
+		guardName = "exploration_streak"
+	}
+	counter := trigger.counter
+	limit := trigger.limit
+	if limit <= 0 {
+		limit = max(1, l.config.MaxReadOnlyExploration)
+	}
+
 	details := map[string]any{
 		"reason_code":         "exploratory_tool_churn",
+		"guard":               guardName,
+		"counter":             counter,
+		"limit":               limit,
 		"stop":                stop,
 		"blocked_calls":       len(blocked),
 		"tool_name":           tc.Function.Name,

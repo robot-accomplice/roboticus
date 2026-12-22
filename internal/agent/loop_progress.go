@@ -144,25 +144,67 @@ func (l *Loop) recordSameRouteStreakRecovered(ctx context.Context, route string,
 		})
 }
 
-func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, tc llm.ToolCall) bool {
-	if !agenttools.IsReadOnlyExploration(tc.Function.Name) || recallsGatheredEvidence(session, tc) {
-		return false
+type readOnlyGuardTrigger struct {
+	fired   bool
+	guard   string
+	counter int
+	limit   int
+}
+
+func (l *Loop) recordReadOnlyArgs(toolName, args string) {
+	key := agenttools.ReplayFingerprintForCall(toolName, args).Key
+	l.mu.Lock()
+	if l.seenReadOnlyArgs == nil {
+		l.seenReadOnlyArgs = make(map[string]map[string]bool)
 	}
+	if l.seenReadOnlyArgs[toolName] == nil {
+		l.seenReadOnlyArgs[toolName] = make(map[string]bool)
+	}
+	l.seenReadOnlyArgs[toolName][key] = true
+	l.mu.Unlock()
+}
+
+func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) readOnlyGuardTrigger {
+	if !agenttools.IsReadOnlyExploration(tc.Function.Name) || recallsGatheredEvidence(session, tc) {
+		return readOnlyGuardTrigger{}
+	}
+	argKey := agenttools.ReplayFingerprintForCall(tc.Function.Name, tc.Function.Arguments).Key
 	l.mu.Lock()
 	unchangedForTool := l.unchangedReadOnlyByTool[tc.Function.Name]
+	seenForTool := l.seenReadOnlyArgs[tc.Function.Name]
+	hasSeenArgs := len(seenForTool) > 0
+	argAlreadySeen := seenForTool[argKey]
 	explorationStreak := l.readOnlyExplorationStreak
 	l.mu.Unlock()
 	if unchangedForTool >= unchangedReadOnlyChurnLimit {
-		return true
+		// Allow a call with arguments never seen in this turn to run once so a
+		// new query/pattern is not permanently blocked by an earlier pattern's
+		// unchanged-result streak (#243).
+		if !hasSeenArgs || argAlreadySeen {
+			return readOnlyGuardTrigger{
+				fired:   true,
+				guard:   "unchanged_result",
+				counter: unchangedForTool,
+				limit:   unchangedReadOnlyChurnLimit,
+			}
+		}
 	}
 	if !isDirectExecutionTurn(session) || isReadOnlyInspectionRequest(session) {
-		return false
+		return readOnlyGuardTrigger{}
 	}
 	threshold := l.config.MaxReadOnlyExploration
 	if threshold <= 0 {
-		return false
+		return readOnlyGuardTrigger{}
 	}
-	return explorationStreak >= threshold
+	if explorationStreak >= threshold {
+		return readOnlyGuardTrigger{
+			fired:   true,
+			guard:   "exploration_streak",
+			counter: explorationStreak,
+			limit:   threshold,
+		}
+	}
+	return readOnlyGuardTrigger{}
 }
 
 func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName string, result *agenttools.Result) {
