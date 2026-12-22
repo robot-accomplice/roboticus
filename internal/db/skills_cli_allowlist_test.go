@@ -137,6 +137,108 @@ func TestSkillsRepository_EnabledCLIAllowlist_NeedsAGrantAndHonoursRevoke(t *tes
 	}
 }
 
+// KOP-412 falsifiable check: editing a skill's body (changing content_hash) must
+// invalidate its CLI grants and append a revoked event to the audit trail.
+func TestSkillsRepository_EnabledCLIAllowlist_RevokesGrantWhenBodyChanges(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewSkillsRepository(store)
+	grants := NewSkillCLIGrantRepository(store)
+	ctx := context.Background()
+
+	v1 := makeTestSkill("sk-ship", "shipper", "instruction")
+	v1.ContentHash = "hash-v1"
+	v1.CLIAllowlistJSON = `["kubectl"]`
+	mustUpsert(t, repo, v1)
+	mustGrant(t, store, "shipper", "kubectl")
+
+	allow, err := repo.EnabledCLIAllowlist(ctx)
+	if err != nil {
+		t.Fatalf("EnabledCLIAllowlist (v1): %v", err)
+	}
+	if _, ok := allow["kubectl"]; !ok {
+		t.Fatalf("v1 grant must authorize kubectl, got %v", keys(allow))
+	}
+
+	// Upsert the same skill name with a different body (new content hash).
+	v2 := v1
+	v2.ContentHash = "hash-v2"
+	mustUpsert(t, repo, v2)
+
+	allow, err = repo.EnabledCLIAllowlist(ctx)
+	if err != nil {
+		t.Fatalf("EnabledCLIAllowlist (v2): %v", err)
+	}
+	if _, ok := allow["kubectl"]; ok {
+		t.Fatal("kubectl remained authorized after skill content hash changed (confused deputy)")
+	}
+
+	history, err := grants.History(ctx, "shipper", 0)
+	if err != nil {
+		t.Fatalf("History: %v", err)
+	}
+	if len(history) < 2 || history[len(history)-1].Decision != SkillCLIGrantRevoked {
+		t.Fatalf("expected trailing revoked audit event after content change, got %+v", history)
+	}
+}
+
+// KOP-412 case 2: deleting a skill and creating a new skill with the same name
+// must not let the new skill inherit the old grant.
+func TestSkillsRepository_EnabledCLIAllowlist_DeleteRevokesGrantSoNewSkillCannotInherit(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewSkillsRepository(store)
+	ctx := context.Background()
+
+	old := makeTestSkill("sk-ship-1", "shipper", "instruction")
+	old.ContentHash = "hash-old"
+	old.CLIAllowlistJSON = `["kubectl"]`
+	mustUpsert(t, repo, old)
+	mustGrant(t, store, "shipper", "kubectl")
+
+	if n, err := repo.DeleteByID(ctx, "sk-ship-1"); err != nil || n != 1 {
+		t.Fatalf("DeleteByID = (%d, %v), want (1, nil)", n, err)
+	}
+
+	replacement := makeTestSkill("sk-ship-2", "shipper", "instruction")
+	replacement.ContentHash = "hash-new"
+	replacement.CLIAllowlistJSON = `["kubectl"]`
+	mustUpsert(t, repo, replacement)
+
+	allow, err := repo.EnabledCLIAllowlist(ctx)
+	if err != nil {
+		t.Fatalf("EnabledCLIAllowlist: %v", err)
+	}
+	if _, ok := allow["kubectl"]; ok {
+		t.Fatal("replacement skill inherited CLI grant from deleted skill with the same name")
+	}
+}
+
+// KOP-412 read-time defense-in-depth: even if skills.content_hash changes out of
+// band (bypassing SkillsRepository.Upsert), GrantedBinaries rejects hash mismatches.
+func TestSkillCLIGrantRepository_GrantedBinariesRejectsHashMismatchDirectly(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewSkillsRepository(store)
+	grants := NewSkillCLIGrantRepository(store)
+	ctx := context.Background()
+
+	row := makeTestSkill("sk-direct", "shipper", "instruction")
+	row.ContentHash = "hash-approved"
+	row.CLIAllowlistJSON = `["kubectl"]`
+	mustUpsert(t, repo, row)
+	mustGrant(t, store, "shipper", "kubectl")
+
+	if _, err := store.ExecContext(ctx, `UPDATE skills SET content_hash = 'hash-tampered' WHERE name = 'shipper'`); err != nil {
+		t.Fatalf("out-of-band update: %v", err)
+	}
+
+	got, err := grants.GrantedBinaries(ctx, "shipper")
+	if err != nil {
+		t.Fatalf("GrantedBinaries: %v", err)
+	}
+	if got["kubectl"] {
+		t.Fatal("GrantedBinaries must treat a content_hash mismatch as not granted")
+	}
+}
+
 func mustGrant(t *testing.T, store Querier, skill string, binaries ...string) {
 	t.Helper()
 	if err := NewSkillCLIGrantRepository(store).Grant(
