@@ -227,17 +227,36 @@ func TestCronTool_CreateRejectsInvalidSchedule(t *testing.T) {
 func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
 	tool := &CronTool{}
 	schema := string(tool.ParameterSchema())
-	var top map[string]json.RawMessage
+	var top struct {
+		AllOf      json.RawMessage `json:"allOf"`
+		Properties map[string]struct {
+			Type        string `json:"type"`
+			Description string `json:"description"`
+		} `json:"properties"`
+	}
 	if err := json.Unmarshal(tool.ParameterSchema(), &top); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := top["allOf"]; ok {
+	if len(top.AllOf) > 0 {
 		t.Fatal("cron schema has a top-level allOf: the wire drops it, but the budget charges for it")
 	}
+	for field, wantPrefix := range map[string]string{
+		"schedule": "Required for create.",
+		"task":     "Required for create.",
+		"id":       "Required for update/run/delete.",
+	} {
+		prop, ok := top.Properties[field]
+		if !ok {
+			t.Fatalf("cron schema missing property %q", field)
+		}
+		if prop.Type != "string" {
+			t.Fatalf("cron schema property %q type = %q, want string", field, prop.Type)
+		}
+		if !strings.HasPrefix(prop.Description, wantPrefix) {
+			t.Fatalf("cron schema property %q description = %q, want prefix %q", field, prop.Description, wantPrefix)
+		}
+	}
 	for _, want := range []string{
-		`"schedule": {"type": "string", "description": "Required for create.`,
-		`"task":     {"type": "string", "description": "Required for create.`,
-		`"id":       {"type": "string", "description": "Required for update/run/delete.`,
 		"History returns recent run evidence",
 		"immediate scheduler pickup",
 		"ask for missing create inputs before calling",
