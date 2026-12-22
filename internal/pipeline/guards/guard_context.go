@@ -41,16 +41,6 @@ type GuardContext struct {
 	// execution outcome.
 	SelectedToolNames []string
 
-	// FullToolNames is the FULL tool surface reachable this turn: the selected
-	// names plus the catalog tools the model can load on demand via request_tools.
-	// SelectedToolNames is the per-turn lightweight band (which a focused/light
-	// envelope may narrow to a handful of tools); FullToolNames is the complete
-	// capability the agent actually has. A capability/authority denial framed as a
-	// PERMANENT boundary is FALSE when this full surface supports the denied action
-	// — the lightweight band is a per-turn budget, not a capability limit. Empty
-	// when the catalog was not populated (no false-permanence grounding then).
-	FullToolNames []string
-
 	// RequiredActionEvidence is the pipeline-owned operation-class proof
 	// obligation for this turn. Guards consume this before lexical fallbacks so
 	// finalization follows structured pipeline state rather than re-parsing
@@ -85,9 +75,6 @@ type GuardContext struct {
 	// it abstains (low margin / no embedder) the intent is chat with zero
 	// confidence; there is no keyword fallback (KOP-428).
 	intentClassifier *classify.SemanticIntentClassifier
-
-	// DelegationProvenance tracks subagent lifecycle events in this turn.
-	DelegationProvenance DelegationProvenance
 
 	// TurnLeansInspection is the embedder inspection head's decision for this
 	// turn, recorded at decomposition. Guards use it so they judge the turn the
@@ -188,13 +175,6 @@ func toolOutputHTTPStatusSignalsFailure(output string) bool {
 	return false
 }
 
-// DelegationProvenance tracks whether subagent delegation steps completed.
-type DelegationProvenance struct {
-	SubagentTaskStarted    bool
-	SubagentTaskCompleted  bool
-	SubagentResultAttached bool
-}
-
 // HasIntent returns true if any classified intent matches the given label.
 func (gc *GuardContext) HasIntent(label string) bool {
 	for _, intent := range gc.Intents {
@@ -209,17 +189,6 @@ func (gc *GuardContext) HasIntent(label string) bool {
 func (gc *GuardContext) HasToolResult(toolName string) bool {
 	for _, tr := range gc.ToolResults {
 		if tr.ToolName == toolName {
-			return true
-		}
-	}
-	return false
-}
-
-// HasSelectedTool returns true if the current request surface included the
-// named tool before model inference.
-func (gc *GuardContext) HasSelectedTool(toolName string) bool {
-	for _, name := range gc.SelectedToolNames {
-		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(toolName)) {
 			return true
 		}
 	}

@@ -722,6 +722,25 @@
       }
     },
     {
+      "id": "prefer-shaping-to-guards",
+      "title": "Always prefer shaping to guards; any surviving guard is a shaping failure",
+      "category": "Design",
+      "criticality": "high",
+      "order": 334,
+      "source": "maintainer",
+      "summary": "Always prefer preemptive shaping (prompt construction, tool surface, structured execution policy, and runtime design) over post-response output guards. Treat every surviving guard as a shaping failure and technical debt to eliminate once shaping handles the failure mode reliably.",
+      "rationale": "Operator directive (2026-12-22) following the KOP-491 guard cull (removing capability_denial_truth, config_protection, and delegation_provenance, leaving 4 guards). Even surviving guards represent places where preemptive shaping has not yet prevented the failure.",
+      "appliesTo": [
+        "internal/pipeline/guards",
+        "internal/agent/prompt",
+        "behavioral correctness"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "architecture-docs-before-code",
       "title": "Architecture and docs before code",
       "summary": "Start substantial work with architecture analysis and documentation, then implement code after the intended boundary or behavior is explicit.",
