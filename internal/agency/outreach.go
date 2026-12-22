@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/internal/textutil"
 )
 
 // OutreachState is what the store knows about past unasked messages.
@@ -93,11 +92,6 @@ func OutreachMessage(idea core.AgencyInspirationRow) string {
 	}
 	b.WriteString("Let me know in plain English if you want me to go ahead or skip it.")
 	return b.String()
-}
-
-// ShortIdeaID is the leading part of an idea id that commands accept.
-func ShortIdeaID(id string) string {
-	return textutil.TruncateBytes(id, OutreachIDLength)
 }
 
 // RuleProposalMessage formats a plain-English deterministic fallback for a conversational
