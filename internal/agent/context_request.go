@@ -198,8 +198,9 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 
 	// Per-turn dynamic grounding tail: token-accounted HERE (so the budget is unchanged) but
 	// the MESSAGE is injected LAST, after the conversation history, in assembleRequest, NOT in
-	// this leading preamble.
-	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - st.overlayTokCount
+	// this leading preamble. Subtract any provider-measured unestimated prompt overhead so
+	// history selection enforces the budget against the real prompt size (KOP-498).
+	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - st.overlayTokCount - cb.measuredOverhead()
 	cb.operativeBudget.Store(int64(st.budget))
 	logPromptCacheFingerprints(st.result)
 	return st

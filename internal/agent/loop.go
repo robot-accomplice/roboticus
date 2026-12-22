@@ -196,6 +196,8 @@ type Loop struct {
 	unchangedReadOnlyStreak   int
 	readOnlyExplorationStops  int               // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
+	compactNextThink          bool              // set after finish_reason=length so the retry compacts before sending (KOP-498)
+	lastTruncatedPromptTok    int               // estimated tokens of the request that hit finish_reason=length
 	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn

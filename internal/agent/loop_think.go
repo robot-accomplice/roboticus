@@ -34,6 +34,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Build context-aware request (continuation trailing-overlay layering
 	// is documented on buildThinkRequest).
 	req := l.buildThinkRequest(ctx, session)
+	l.compactRequestBeforeCall(ctx, session, turn, req)
 	logThinkRequest(turn, session, req)
 	l.recordPromptInventory(ctx, req)
 	l.recordPromptPrefix(ctx, req)
@@ -49,11 +50,15 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 				Int("after_tokens", afterTok).
 				Msg("context window overflow; retrying once with compacted history")
 			req.Messages = compacted
+			invalidatePromptLedger(session.ID)
 			resp, err = l.llm.Complete(ctx, req)
 		}
 	}
 	if err != nil {
 		return ActionFinish, core.WrapError(core.ErrLLM, "thinking failed", err)
+	}
+	if resp != nil && resp.Usage.InputTokens > 0 && l.context != nil {
+		l.context.RecordMeasuredPrompt(req, resp.Usage.InputTokens)
 	}
 
 	// Sanitize model output: HMAC boundary verification + L4 injection scan.
@@ -81,7 +86,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// A finish_reason=length overrun with NO answer (typically a thinking model that spent
 	// the window on reasoning_content) must be handled as a budget overrun BEFORE the
 	// no-progress detector, or the empty pass is mistaken for churn (#32).
-	if handled, action := l.handleLengthTruncation(ctx, session, route, resp); handled {
+	if handled, action := l.handleLengthTruncation(ctx, session, route, req, resp); handled {
 		return action, nil
 	}
 
@@ -170,6 +175,81 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// token never reaches user-visible chat (R-AGENT-198).
 	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
 	return ActionFinish, nil
+}
+
+const maxPreCallCompactionPasses = 8
+
+// compactRequestBeforeCall enforces the calibrated input budget and context-window
+// output reserve BEFORE calling the provider, and compacts any retry scheduled after
+// a finish_reason=length truncation so the same oversized prompt is never resent (KOP-498).
+func (l *Loop) compactRequestBeforeCall(ctx context.Context, session *Session, turn int, req *llm.Request) {
+	if req == nil || l.context == nil {
+		return
+	}
+	l.mu.Lock()
+	forceCompact := l.compactNextThink
+	truncTok := l.lastTruncatedPromptTok
+	l.compactNextThink = false
+	l.lastTruncatedPromptTok = 0
+	l.mu.Unlock()
+
+	maxAllowed := l.context.MaxAllowedPromptTokens()
+	predictedBefore := l.context.PredictedPromptTokens(req)
+	estBefore := l.context.estimateRequestTokens(req.Messages, req.Tools)
+	needCompact := func() bool {
+		if forceCompact && (truncTok <= 0 || l.context.estimateRequestTokens(req.Messages, req.Tools) >= truncTok) {
+			return true
+		}
+		return maxAllowed > 0 && l.context.PredictedPromptTokens(req) > maxAllowed
+	}
+	if !needCompact() {
+		return
+	}
+
+	passes := 0
+	for passes < maxPreCallCompactionPasses && needCompact() {
+		compacted, beforeTok, afterTok := compactRequestOnOverflow(req.Messages)
+		if compacted == nil || afterTok >= beforeTok {
+			break
+		}
+		req.Messages = compacted
+		passes++
+		if forceCompact && truncTok <= 0 {
+			forceCompact = false
+		}
+	}
+	if passes == 0 {
+		return
+	}
+	if session != nil {
+		invalidatePromptLedger(session.ID)
+	}
+	predictedAfter := l.context.PredictedPromptTokens(req)
+	estAfter := l.context.estimateRequestTokens(req.Messages, req.Tools)
+	log.Warn().
+		Str("event", "pre_call_prompt_compacted").
+		Str("session", session.ID).
+		Int("turn", turn).
+		Int("before_tokens", estBefore).
+		Int("after_tokens", estAfter).
+		Int("predicted_before", predictedBefore).
+		Int("predicted_after", predictedAfter).
+		Int("max_allowed", maxAllowed).
+		Int("passes", passes).
+		Msg("compacted prompt before LLM call to stay within input budget and output reserve")
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("pre_call_prompt_compacted", "warning",
+			"compacted prompt before LLM call to honor input budget and output reserve",
+			"Reduced prompt history/tool results before inference because the calibrated prompt size exceeded input_budget or model_context_window - reserved_output, or followed a length truncation.",
+			map[string]any{
+				"before_tokens":    estBefore,
+				"after_tokens":     estAfter,
+				"predicted_before": predictedBefore,
+				"predicted_after":  predictedAfter,
+				"max_allowed":      maxAllowed,
+				"passes":           passes,
+			})
+	}
 }
 
 // compactRequestOnOverflow aggressively compacts history messages in a copy of msgs
@@ -486,7 +566,7 @@ const (
 // terminate honestly (finalizeContent presents the fallback) rather than churn or fabricate.
 // Returns handled=false for the normal paths (a non-empty truncated answer, a truncated tool
 // call, or any non-length finish) so this only nets the answerless overrun.
-func (l *Loop) handleLengthTruncation(ctx context.Context, session *Session, route string, resp *llm.Response) (bool, Action) {
+func (l *Loop) handleLengthTruncation(ctx context.Context, session *Session, route string, req *llm.Request, resp *llm.Response) (bool, Action) {
 	if resp == nil || resp.FinishReason != llm.FinishReasonLength {
 		return false, ActionNoOp
 	}
@@ -510,6 +590,18 @@ func (l *Loop) handleLengthTruncation(ctx context.Context, session *Session, rou
 		// looping. finalizeContent presents the honest no-answer fallback.
 		l.terminate("loop terminated: generation truncated before an answer")
 		return true, ActionFinish
+	}
+	// Compact before retrying so the continuation never resends the same oversized prompt (KOP-498).
+	promptEst := 0
+	if req != nil && l.context != nil {
+		promptEst = l.context.estimateRequestTokens(req.Messages, req.Tools)
+	}
+	l.mu.Lock()
+	l.compactNextThink = true
+	l.lastTruncatedPromptTok = promptEst
+	l.mu.Unlock()
+	if session != nil {
+		invalidatePromptLedger(session.ID)
 	}
 	// One bounded continuation forcing a direct, concise answer with fresh budget.
 	artifact := session.BuildContinuationArtifact(lengthTruncationContinuation, continuationInstruction)
