@@ -236,10 +236,10 @@ func imapAppend(c *imapConn, quotedFolder, flags, message string) (int, error) {
 		return 0, err
 	}
 	for {
-		if !c.scanner.Scan() {
+		text, err := c.readLine()
+		if err != nil {
 			return 0, fmt.Errorf("imap: connection closed before the literal was accepted")
 		}
-		text := c.scanner.Text()
 		if strings.HasPrefix(text, "+") {
 			break
 		}
@@ -250,8 +250,11 @@ func imapAppend(c *imapConn, quotedFolder, flags, message string) (int, error) {
 	if err := imapWrite(c, message+"\r\n"); err != nil {
 		return 0, err
 	}
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
+	for {
+		text, err := c.readLine()
+		if err != nil {
+			break
+		}
 		if strings.HasPrefix(text, tag+" OK") {
 			return appendUID(text), nil
 		}

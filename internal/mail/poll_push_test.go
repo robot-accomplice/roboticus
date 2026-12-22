@@ -30,7 +30,7 @@ func imapSessionReplay(header, body []string) *imapConn {
 	lines = append(lines, "* 4 FETCH (BODY[] {"+strconv.Itoa(size)+"}")
 	lines = append(lines, msg...)
 	lines = append(lines, ")", "A003 OK fetch completed", "A004 OK logout completed")
-	return &imapConn{conn: fakeIMAPCloser{}, scanner: &fakeIMAPScanner{lines: lines}, writer: &fakeIMAPWriter{}}
+	return &imapConn{conn: fakeIMAPCloser{}, reader: fakeIMAPReader(lines), writer: &fakeIMAPWriter{}}
 }
 
 // pop3SessionReplay is one poll session: LIST with one message, RETR of it,

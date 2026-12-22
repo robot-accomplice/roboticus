@@ -2,10 +2,12 @@ package mail
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -134,16 +136,59 @@ func imapMarkSeen(conn *imapConn, uid int, opts PollOptions) {
 }
 
 type imapConn struct {
-	conn    interface{ Close() error }
-	scanner interface {
-		Scan() bool
-		Text() string
-	}
+	conn   interface{ Close() error }
+	reader *bufio.Reader
 	writer interface {
 		WriteString(string) (int, error)
 		Flush() error
 	}
 	tag int
+}
+
+// readLine reads one CRLF- or LF-terminated line bounded by MaxIMAPLineBytes,
+// returning the line without its terminator.
+func (c *imapConn) readLine() (string, error) {
+	var line []byte
+	for {
+		frag, err := c.reader.ReadSlice('\n')
+		if len(line)+len(frag) > MaxIMAPLineBytes {
+			return "", fmt.Errorf("imap: line exceeds %d bytes", MaxIMAPLineBytes)
+		}
+		line = append(line, frag...)
+		if err == nil {
+			break
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err == io.EOF && len(line) > 0 {
+			break
+		}
+		return "", err
+	}
+	line = bytes.TrimSuffix(line, []byte("\n"))
+	line = bytes.TrimSuffix(line, []byte("\r"))
+	return string(line), nil
+}
+
+// readLiteral reads exactly n octets from the buffered IMAP stream (KOP-410).
+// When n exceeds MaxRawMessageBytes it drains all n octets to keep the
+// connection in sync and returns (nil, true, nil) so the caller fails closed.
+func (c *imapConn) readLiteral(n int) ([]byte, bool, error) {
+	if n == 0 {
+		return nil, false, nil
+	}
+	if n > MaxRawMessageBytes {
+		if _, err := io.CopyN(io.Discard, c.reader, int64(n)); err != nil {
+			return nil, true, fmt.Errorf("imap: connection closed while draining %d-byte literal: %w", n, err)
+		}
+		return nil, true, nil
+	}
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(c.reader, buf); err != nil {
+		return nil, false, fmt.Errorf("imap: short literal (expected %d bytes): %w", n, err)
+	}
+	return buf, false, nil
 }
 
 func imapDial(ctx context.Context, host string, port int, security string) (*imapConn, error) {
@@ -155,17 +200,16 @@ func imapDial(ctx context.Context, host string, port int, security string) (*ima
 	if err != nil {
 		return nil, err
 	}
-	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 4096), MaxIMAPLineBytes)
+	reader := bufio.NewReaderSize(conn, 4096)
 	writer := bufio.NewWriter(conn)
-	if scanner.Scan() {
-		log.Trace().Str("greeting", scanner.Text()).Msg("imap")
+	c := &imapConn{conn: conn, reader: reader, writer: writer}
+	if greeting, gerr := c.readLine(); gerr == nil {
+		log.Trace().Str("greeting", greeting).Msg("imap")
 	}
-	c := &imapConn{conn: conn, scanner: scanner, writer: writer}
 
 	// STARTTLS: upgrade the plain connection in-protocol. The server sends
 	// nothing between the tagged STARTTLS OK and the client's TLS handshake, so
-	// the buffered scanner does not over-read past the OK line.
+	// the buffered reader does not over-read past the OK line.
 	if transport == transportStartTLS {
 		if err := imapCommand(c, "STARTTLS"); err != nil {
 			_ = conn.Close()
@@ -176,10 +220,8 @@ func imapDial(ctx context.Context, host string, port int, security string) (*ima
 			_ = conn.Close()
 			return nil, fmt.Errorf("imap: TLS handshake after STARTTLS failed: %w", err)
 		}
-		tlsScanner := bufio.NewScanner(tlsConn)
-		tlsScanner.Buffer(make([]byte, 4096), MaxIMAPLineBytes)
 		c.conn = tlsConn
-		c.scanner = tlsScanner
+		c.reader = bufio.NewReaderSize(tlsConn, 4096)
 		c.writer = bufio.NewWriter(tlsConn)
 	}
 	return c, nil
@@ -199,8 +241,11 @@ func imapCommand(c *imapConn, cmd string) error {
 	if err := c.writer.Flush(); err != nil {
 		return fmt.Errorf("imap: flush failed: %w", err)
 	}
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
+	for {
+		text, err := c.readLine()
+		if err != nil {
+			break
+		}
 		if strings.HasPrefix(text, tag+" OK") {
 			return nil
 		}
@@ -225,8 +270,11 @@ func imapAuthenticateXOAuth2(c *imapConn, initial string) error {
 		return fmt.Errorf("imap: flush failed: %w", err)
 	}
 	var challenge string
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
+	for {
+		text, err := c.readLine()
+		if err != nil {
+			break
+		}
 		switch {
 		case strings.HasPrefix(text, "+"):
 			challenge = strings.TrimSpace(strings.TrimPrefix(text, "+"))
@@ -304,8 +352,11 @@ func imapCommandUntagged(c *imapConn, cmd string) ([]string, error) {
 		return nil, fmt.Errorf("imap: flush failed: %w", err)
 	}
 	var lines []string
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
+	for {
+		text, err := c.readLine()
+		if err != nil {
+			break
+		}
 		switch {
 		case strings.HasPrefix(text, tag+" OK"):
 			return lines, nil

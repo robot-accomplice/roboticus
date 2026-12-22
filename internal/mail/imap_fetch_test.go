@@ -1,28 +1,15 @@
 package mail
 
 import (
+	"bufio"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// fakeIMAPScanner replays a canned server response line by line.
-type fakeIMAPScanner struct {
-	lines []string
-	i     int
-	text  string
+func fakeIMAPReader(lines []string) *bufio.Reader {
+	return bufio.NewReader(strings.NewReader(strings.Join(lines, "\r\n") + "\r\n"))
 }
-
-func (s *fakeIMAPScanner) Scan() bool {
-	if s.i >= len(s.lines) {
-		return false
-	}
-	s.text = s.lines[s.i]
-	s.i++
-	return true
-}
-
-func (s *fakeIMAPScanner) Text() string { return s.text }
 
 // fakeIMAPWriter records what the client sent. strings.Builder already has the
 // WriteString signature imapConn wants, so only Flush is added.
@@ -44,9 +31,9 @@ func fakeIMAP(header, body []string) (*imapConn, *fakeIMAPWriter) {
 
 	w := &fakeIMAPWriter{}
 	return &imapConn{
-		conn:    fakeIMAPCloser{},
-		scanner: &fakeIMAPScanner{lines: lines},
-		writer:  w,
+		conn:   fakeIMAPCloser{},
+		reader: fakeIMAPReader(lines),
+		writer: w,
 	}, w
 }
 
@@ -69,9 +56,9 @@ func fakeIMAPWhole(header, body []string) (*imapConn, *fakeIMAPWriter) {
 
 	w := &fakeIMAPWriter{}
 	return &imapConn{
-		conn:    fakeIMAPCloser{},
-		scanner: &fakeIMAPScanner{lines: lines},
-		writer:  w,
+		conn:   fakeIMAPCloser{},
+		reader: fakeIMAPReader(lines),
+		writer: w,
 	}, w
 }
 
