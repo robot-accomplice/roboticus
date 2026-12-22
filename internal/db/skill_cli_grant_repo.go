@@ -71,11 +71,12 @@ func (r *SkillCLIGrantRepository) Grant(ctx context.Context, skill string, binar
 		return fmt.Errorf("database store not available")
 	}
 	wctx := core.WithDBWriter(ctx, core.DBWriterHygiene)
+	contentHash, _ := r.currentSkillHash(ctx, name)
 	for _, b := range clean {
 		if _, err := r.q.ExecContext(wctx,
-			`INSERT OR REPLACE INTO skill_cli_grants (skill, binary, actor, reason)
-			 VALUES (?, ?, ?, ?)`,
-			name, b, nullIfEmpty(strings.TrimSpace(actor)), nullIfEmpty(strings.TrimSpace(reason))); err != nil {
+			`INSERT OR REPLACE INTO skill_cli_grants (skill, binary, actor, reason, content_hash)
+			 VALUES (?, ?, ?, ?, ?)`,
+			name, b, nullIfEmpty(strings.TrimSpace(actor)), nullIfEmpty(strings.TrimSpace(reason)), contentHash); err != nil {
 			return err
 		}
 	}
@@ -124,15 +125,64 @@ func (r *SkillCLIGrantRepository) append(ctx context.Context, skill string, bina
 	return err
 }
 
+// revokeIfPresent revokes active grants for skill and appends a revoked audit
+// event only when at least one grant row existed (KOP-412).
+func (r *SkillCLIGrantRepository) revokeIfPresent(ctx context.Context, skill, actor, reason string) error {
+	name := strings.TrimSpace(skill)
+	if name == "" || r.q == nil {
+		return nil
+	}
+	res, err := r.q.ExecContext(core.WithDBWriter(ctx, core.DBWriterHygiene),
+		`DELETE FROM skill_cli_grants WHERE skill = ?`, name)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil
+	}
+	return r.append(ctx, name, nil, SkillCLIGrantRevoked, actor, reason)
+}
+
+// bindUnboundGrants attaches contentHash to any pre-creation grant rows for
+// skill whose content_hash is still empty (KOP-412).
+func (r *SkillCLIGrantRepository) bindUnboundGrants(ctx context.Context, skill, contentHash string) error {
+	name := strings.TrimSpace(skill)
+	if name == "" || contentHash == "" || r.q == nil {
+		return nil
+	}
+	_, err := r.q.ExecContext(core.WithDBWriter(ctx, core.DBWriterHygiene),
+		`UPDATE skill_cli_grants SET content_hash = ? WHERE skill = ? AND content_hash = ''`,
+		contentHash, name)
+	return err
+}
+
+func (r *SkillCLIGrantRepository) currentSkillHash(ctx context.Context, skill string) (string, bool) {
+	if r.q == nil {
+		return "", false
+	}
+	var hash string
+	err := r.q.QueryRowContext(ctx,
+		`SELECT COALESCE(content_hash, '') FROM skills WHERE name = ?`, strings.TrimSpace(skill)).Scan(&hash)
+	if err != nil {
+		return "", false
+	}
+	return hash, true
+}
+
 // GrantedBinaries returns the binaries an operator currently allows for skill. It reads the grant
 // of record, never the trail: the trail is evidence of how the state was reached, and reclaiming
-// old evidence must not change what is allowed today.
+// old evidence must not change what is allowed today. A grant whose recorded content_hash does
+// not match the skill's current content_hash is treated as not granted (KOP-412).
 func (r *SkillCLIGrantRepository) GrantedBinaries(ctx context.Context, skill string) (map[string]bool, error) {
 	if r.q == nil {
 		return nil, fmt.Errorf("database store not available")
 	}
+	name := strings.TrimSpace(skill)
+	currentHash, skillExists := r.currentSkillHash(ctx, name)
+
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT binary FROM skill_cli_grants WHERE skill = ?`, strings.TrimSpace(skill))
+		`SELECT binary, COALESCE(content_hash, '') FROM skill_cli_grants WHERE skill = ?`, name)
 	if err != nil {
 		return nil, err
 	}
@@ -140,9 +190,12 @@ func (r *SkillCLIGrantRepository) GrantedBinaries(ctx context.Context, skill str
 
 	granted := map[string]bool{}
 	for rows.Next() {
-		var b string
-		if err := rows.Scan(&b); err != nil {
+		var b, grantHash string
+		if err := rows.Scan(&b, &grantHash); err != nil {
 			return nil, err
+		}
+		if skillExists && grantHash != "" && grantHash != currentHash {
+			continue
 		}
 		granted[b] = true
 	}
