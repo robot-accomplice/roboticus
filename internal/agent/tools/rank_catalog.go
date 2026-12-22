@@ -11,6 +11,36 @@ import (
 // for a query, and the pool request_tools draws its "Did you mean" names from.
 const ToolCatalogRankLimit = 10
 
+// semanticToolResolveFloor is the minimum cosine similarity required to
+// auto-hydrate an unknown request_tools guess onto the turn surface (KOP-199).
+// High enough that unrelated garbage guesses stay in unknown rather than
+// hydrating a random tool.
+const semanticToolResolveFloor = 0.55
+
+// ResolveSemanticToolName resolves an unknown tool guess (such as a capability
+// description like "web-interaction-method") against the registry's embedded
+// tool descriptors and returns the best match when its cosine similarity clears
+// semanticToolResolveFloor (KOP-199). Abstains when no real embedder is active.
+func ResolveSemanticToolName(ctx context.Context, reg *Registry, ec *llm.EmbeddingClient, query string) (string, float64, bool) {
+	query = strings.TrimSpace(query)
+	if reg == nil || query == "" || ec == nil || ec.Mode() == llm.EmbedModeFallback {
+		return "", 0, false
+	}
+	descriptors := reg.Descriptors()
+	if !anyDescriptorEmbedded(descriptors) {
+		return "", 0, false
+	}
+	queryEmbedding, _ := embedQuery(ctx, ec, query)
+	if len(queryEmbedding) == 0 || ec.Mode() == llm.EmbedModeFallback {
+		return "", 0, false
+	}
+	ranked := RankTools(descriptors, queryEmbedding, ToolSearchConfig{})
+	if len(ranked) == 0 || ranked[0].RawScore < semanticToolResolveFloor {
+		return "", 0, false
+	}
+	return ranked[0].Descriptor.Name, ranked[0].RawScore, true
+}
+
 // RankCatalog ranks the registry's tools against query by embedding meaning and
 // returns the top limit entries with ranked=true. The words in a tool's name
 // never decide whether it is shown: on loyd (2026-11-18) a substring filter for

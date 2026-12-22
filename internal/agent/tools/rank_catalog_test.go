@@ -116,3 +116,26 @@ func TestRankCatalog_NoDescriptorEmbeddingsAbstains(t *testing.T) {
 		t.Fatalf("no descriptor embeddings must abstain with full catalog, got ranked=%v %+v", ranked, got)
 	}
 }
+
+// KOP-199: ResolveSemanticToolName resolves capability descriptions to the nearest
+// embedded tool when similarity clears semanticToolResolveFloor, and abstains below floor.
+func TestResolveSemanticToolName(t *testing.T) {
+	reg := slackCatalog(t)
+	ec := fixedQueryEmbedder(t, []float32{1, 0, 0})
+
+	name, score, ok := ResolveSemanticToolName(context.Background(), reg, ec, "send a slack message")
+	if !ok || name != "slack_post_message" || score < semanticToolResolveFloor {
+		t.Fatalf("ResolveSemanticToolName = (%q, %.2f, %v), want slack_post_message >= %.2f", name, score, ok, semanticToolResolveFloor)
+	}
+
+	// Orthogonal vector: similarity 0 < floor -> must abstain.
+	ecLow := fixedQueryEmbedder(t, []float32{0, 1, 0})
+	// read_mail=(0,0,1), slack_post_message=(1,0,0), slack_search_messages=(0.6,0.8,0) -> dot 0.8 >= 0.55.
+	// Use a 4th orthogonal axis via a 2-tool registry so max cosine is 0.
+	reg2 := NewRegistry()
+	reg2.Register(rankFakeTool{name: "http_fetch", desc: "fetch web page"})
+	reg2.Descriptors()[0].Embedding = []float32{1, 0, 0}
+	if got, s, matched := ResolveSemanticToolName(context.Background(), reg2, ecLow, "totally unrelated"); matched {
+		t.Fatalf("unrelated query should abstain, got (%q, %.2f)", got, s)
+	}
+}
