@@ -222,6 +222,14 @@ func formatPercent(fraction float64) string {
 	return fmt.Sprintf("%.0f%%", fraction*100)
 }
 
+func formatIntentPercent(intents map[string]float64, intent string) string {
+	val, ok := intents[intent]
+	if !ok {
+		return "--"
+	}
+	return formatPercent(val)
+}
+
 func formatBenchmarkAverageDuration(ms int64) string {
 	if ms <= 0 {
 		return "--"
@@ -377,6 +385,14 @@ func buildComparisonRowsFromScorecard(report llm.ExerciseReport, entries []db.Ex
 
 func sortComparisonRows(rows []comparisonRow) {
 	sort.SliceStable(rows, func(i, j int) bool {
+		iMeasured := rows[i].ObservedIntents > 0
+		jMeasured := rows[j].ObservedIntents > 0
+		if iMeasured != jMeasured {
+			return iMeasured
+		}
+		if !iMeasured {
+			return rows[i].Model < rows[j].Model
+		}
 		if rows[i].AvgQuality != rows[j].AvgQuality {
 			return rows[i].AvgQuality > rows[j].AvgQuality
 		}
