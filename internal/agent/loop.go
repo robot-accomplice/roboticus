@@ -197,6 +197,7 @@ type Loop struct {
 	unchangedReadOnlyByTool   map[string]int // per-tool unchanged read-only result streak (#210)
 	readOnlyExplorationStops  int               // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
+	truncatedToolRetries      int               // per-turn count of finish_reason=length truncated tool-call recoveries (#221)
 	compactNextThink          bool              // set after finish_reason=length so the retry compacts before sending (KOP-498)
 	lastTruncatedPromptTok    int               // estimated tokens of the request that hit finish_reason=length
 	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
@@ -389,7 +390,8 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	// effectiveLoopDuration, which never yields a non-positive value.
 	ctx, dl := l.newLoopDeadline(ctx, loopDuration)
 	l.mu.Lock()
-	l.lengthRetries = 0 // per-turn: length-overrun continuations are bounded within a single Run
+	l.lengthRetries = 0        // per-turn: length-overrun continuations are bounded within a single Run
+	l.truncatedToolRetries = 0 // per-turn: truncated tool-call recoveries are bounded within a single Run
 	l.readOnlyExplorationStops = 0
 	l.finalReplyRequested = false
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)

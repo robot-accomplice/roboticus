@@ -475,9 +475,12 @@ func toolFinishedEventDetails(rec ToolExecutionRecord) map[string]any {
 		"status":       rec.Status,
 		"duration_ms":  rec.DurationMs,
 	}
-	if rec.Status == "error" {
+	if rec.Status == "error" || rec.Status == "denied" || strings.HasPrefix(rec.Status, "denied_") {
 		details["tool_input"] = rec.Input
 		details["error"] = rec.Output
+		if rec.Status != "error" {
+			details["reason"] = rec.Output
+		}
 	}
 	return details
 }
