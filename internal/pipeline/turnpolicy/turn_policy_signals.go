@@ -54,7 +54,8 @@ func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifa
 	requiresScheduling := cl.LeansScheduling() && !cl.LeansSocial() && !turntext.IsContextSettingOnlyTurn(lower) &&
 		!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring &&
 		!turntext.ReturnToPriorTopicPrompt(lower) && !turntext.RecallsPriorObservationTurn(lower)
-	requiresWebRead := percept.SourceOfTruth == perception.SourceExternal && (cl.LeansLiveWeb() || containsExplicitURL(lower))
+	requiresWebRead := percept.SourceOfTruth == perception.SourceExternal &&
+		(containsExplicitURL(lower) || (cl.LeansLiveWeb() && !turntext.LooksLikeLocalSystemStatusTurn(lower)))
 	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
 	// the live-verified misroute for scheduler questions that also smell like
 	// live info. A decisive scheduling margin flips the tie — except for turns

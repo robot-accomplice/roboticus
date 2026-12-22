@@ -99,6 +99,9 @@ func focusedWebReadExecutionNote(session *Session) string {
 	if len(selectedToolsByOperation(session, agenttools.OperationWebRead)) > 0 {
 		return "This turn requires live public web evidence: prefer direct source/API fetches before generic browser search, treat CAPTCHA/search-shell pages as failures, and ground the answer in observed source values or concrete source failures."
 	}
+	if session != nil && len(session.SelectedToolDefs()) > 0 {
+		return "Public web data is not available because no web-read tool is selected. If the request can be answered with the other available tools on the surface, use them instead of refusing; otherwise state that you cannot verify current external information from the available tool surface."
+	}
 	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
 }
 
