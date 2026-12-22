@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS episodic_memory (
     owner_id TEXT,
     memory_state TEXT NOT NULL DEFAULT 'active',
     state_reason TEXT,
+    operating_age_sec REAL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_episodic_importance ON episodic_memory(importance DESC, created_at DESC);
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS semantic_memory (
     key TEXT NOT NULL,
     value TEXT NOT NULL,
     confidence REAL NOT NULL DEFAULT 0.8,
+    operating_age_sec REAL,
     memory_state TEXT NOT NULL DEFAULT 'active',
     state_reason TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),

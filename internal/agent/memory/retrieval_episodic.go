@@ -119,8 +119,9 @@ func (mr *Retriever) appendFTSEpisodicCandidates(ctx context.Context, query, mem
 		return candidates
 	}
 	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "em")
+	ageSQL := db.OperatingAgeDaysSQL("em.operating_age_sec", "em.created_at", db.OperatingTimeSeconds(ctx, mr.store))
 	rows, err := mr.store.QueryContext(ctx,
-		`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days, bm25(memory_fts)
+		`SELECT em.id, em.content, `+ageSQL+` as age_days, bm25(memory_fts)
 		 FROM memory_fts fts
 		 JOIN episodic_memory em ON em.id = fts.source_id
 		 WHERE fts.source_table = 'episodic_memory'
@@ -150,8 +151,9 @@ func (mr *Retriever) appendFTSEpisodicCandidates(ctx context.Context, query, mem
 
 func (mr *Retriever) appendRecentEpisodicCandidates(ctx context.Context, memoryState string, seen map[string]struct{}, candidates []episodicCandidate) []episodicCandidate {
 	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", db.OperatingTimeSeconds(ctx, mr.store))
 	rows, err := mr.store.QueryContext(ctx,
-		`SELECT id, content, julianday('now') - julianday(created_at) as age_days
+		`SELECT id, content, `+ageSQL+` as age_days
 		 FROM episodic_memory WHERE memory_state = ?`+scopeSQL+`
 		 ORDER BY created_at DESC LIMIT ?`, withLimit(append([]any{memoryState}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
 	if err != nil {
@@ -320,10 +322,11 @@ func (mr *Retriever) loadEpisodicContentAges(ctx context.Context, ids []string, 
 
 	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
 	args = append(args, scopeArgs...)
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", db.OperatingTimeSeconds(ctx, mr.store))
 	q := fmt.Sprintf(
-		`SELECT id, content, julianday('now') - julianday(created_at)
+		`SELECT id, content, %s
 		 FROM episodic_memory WHERE id IN (%s) AND memory_state IN ('%s')`,
-		strings.Join(placeholders, ","), strings.Join(states, "','")) + scopeSQL
+		ageSQL, strings.Join(placeholders, ","), strings.Join(states, "','")) + scopeSQL
 
 	rows, err := mr.store.QueryContext(ctx, q, args...)
 	if err != nil {
