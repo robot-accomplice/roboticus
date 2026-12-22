@@ -10,7 +10,7 @@ import (
 // selected provider, so tests can assert the reported tier never diverges from
 // the live client the daemon would actually construct.
 func clientForConfig(cfg *core.Config) *EmbeddingClient {
-	return newEmbeddingClientForProvider(cfg, SelectEmbeddingProvider(cfg))
+	return NewEmbeddingClient(providerFromConfig(cfg, SelectEmbeddingProvider(cfg)))
 }
 
 // The reported tier must equal what the daemon-constructed client reports.

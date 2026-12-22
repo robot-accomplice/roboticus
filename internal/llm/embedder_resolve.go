@@ -147,13 +147,6 @@ func providerFromConfig(cfg *core.Config, name string) *Provider {
 	}
 }
 
-// newEmbeddingClientForProvider builds a client from the named provider's
-// config, mirroring the daemon's construction. Returns the n-gram client when
-// the name is empty or the provider is unknown.
-func newEmbeddingClientForProvider(cfg *core.Config, name string) *EmbeddingClient {
-	return NewEmbeddingClient(providerFromConfig(cfg, name))
-}
-
 // IsLocal reports whether the client targets a local (offline) provider.
 func (ec *EmbeddingClient) IsLocal() bool {
 	if ec == nil {

@@ -19,13 +19,6 @@ type CostMetadata struct {
 	Tier      string // routing tier (e.g., "local", "cloud", "premium")
 }
 
-// recordCost logs inference cost to the database for analytics.
-// Populates all Rust-parity fields: model, provider, tokens, cost,
-// latency_ms, quality_score, escalation, turn_id, cached.
-func (s *Service) recordCost(ctx context.Context, providerName string, resp *Response) {
-	s.recordCostWithMeta(ctx, providerName, resp, CostMetadata{})
-}
-
 // recordCostWithMeta logs inference cost with full metadata (Rust parity).
 func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, resp *Response, meta CostMetadata) {
 	if s.store == nil {
@@ -94,13 +87,4 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 			Metadata:  map[string]string{"provider": providerName, "turn_id": meta.TurnID},
 		})
 	}
-}
-
-func contains(slice []string, s string) bool {
-	for _, v := range slice {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

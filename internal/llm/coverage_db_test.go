@@ -42,7 +42,7 @@ func TestService_RecordCost_WithStore(t *testing.T) {
 		Usage: Usage{InputTokens: 100, OutputTokens: 50},
 	}
 
-	svc.recordCost(context.Background(), "cost-p", resp)
+	svc.recordCostWithMeta(context.Background(), "cost-p", resp, CostMetadata{})
 
 	// Verify the cost was recorded.
 	var count int
