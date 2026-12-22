@@ -16,6 +16,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/cmd/updatecmd"
+	"kopos/internal/core"
 	"kopos/internal/pkgfetch"
 	"kopos/internal/plugin"
 	"kopos/internal/pluginstate"
@@ -187,11 +188,7 @@ var pluginsUninstallCmd = &cobra.Command{
 
 		// Remove the plugin directory. Runtime disable requires the future
 		// non-REST plugin-control seam; do not call the Kopos API here.
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return fmt.Errorf("failed to determine home directory: %w", err)
-		}
-		pluginDir := filepath.Join(home, ".kopos", "plugins", name)
+		pluginDir := filepath.Join(core.ConfigDir(), "plugins", name)
 		if _, statErr := os.Stat(pluginDir); os.IsNotExist(statErr) {
 			fmt.Printf("Plugin directory %q does not exist; nothing to remove.\n", pluginDir)
 			return nil
@@ -217,7 +214,7 @@ var pluginsUninstallCmd = &cobra.Command{
 		}
 
 		// Check for companion skills that reference this plugin.
-		skillsDir := filepath.Join(home, ".kopos", "skills")
+		skillsDir := filepath.Join(core.ConfigDir(), "skills")
 		entries, _ := os.ReadDir(skillsDir)
 		var companions []string
 		for _, e := range entries {
