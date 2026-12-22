@@ -186,7 +186,11 @@ func (cc ContextConfig) windowBudget() int {
 	if frac <= 0 || frac > 1 {
 		frac = defaultInputBudgetFraction
 	}
-	return int(float64(cc.ModelContextWindow) * frac)
+	budget := int(float64(cc.ModelContextWindow) * frac)
+	if maxForOutput := cc.ModelContextWindow - llm.ReservedOutputTokens(cc.ModelContextWindow); maxForOutput > 0 && budget > maxForOutput {
+		budget = maxForOutput
+	}
+	return budget
 }
 
 // ContextBuilder constructs LLM requests from session state with progressive
@@ -234,7 +238,14 @@ type ContextBuilder struct {
 	// build and read by the turn's diagnostics; see InputBudget for why the nominal budget was
 	// not good enough to record.
 	operativeBudget atomic.Int64
-	memory          string // current memory block
+
+	// promptCalibMu guards measuredPromptOverhead: the gap (actual - estimated) between the
+	// provider's reported prompt_tokens on the previous call and estimateRequestTokens for
+	// that request (KOP-498). Adding it to subsequent estimates yields measured_base + delta
+	// so input_budget and model_context_window - reserved_output bind the real prompt size.
+	promptCalibMu          sync.Mutex
+	measuredPromptOverhead int
+	memory                 string // current memory block
 	memoryIndex     string // lightweight memory index for recall_memory
 	toolCatalog     string // thin tool catalog injected so the model can call request_tools
 	lessons         string // lessons from the principal's corrections (S1); part of the fixed head

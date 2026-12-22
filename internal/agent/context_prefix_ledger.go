@@ -180,11 +180,7 @@ func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.
 	}
 	messages := append(slices.Clone(prev.messages[:bodyEnd]), delta...)
 
-	schemaTokens := 0
-	for _, td := range fresh.Tools {
-		schemaTokens += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
-	}
-	if st.budget > 0 && cb.sumMessageTokens(messages)+schemaTokens > st.budget {
+	if st.budget > 0 && cb.estimateRequestTokens(messages, fresh.Tools)+cb.measuredOverhead() > st.budget {
 		return nil, "keeping the previous request would exceed the budget"
 	}
 	entry := ledgerEntryFor(messages, history, head, tools, retrievedDigest)
@@ -309,6 +305,15 @@ func lastSessionIndex(msgs []llm.Message) int {
 func digestOf(v any) [32]byte {
 	b, _ := json.Marshal(v)
 	return sha256.Sum256(b)
+}
+
+func invalidatePromptLedger(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	promptLedgerMu.Lock()
+	delete(promptLedger, sessionID)
+	promptLedgerMu.Unlock()
 }
 
 func evictPromptLedger() {
