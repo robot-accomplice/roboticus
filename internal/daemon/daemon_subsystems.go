@@ -372,10 +372,30 @@ func (d *Daemon) embedToolDescriptors(ctx context.Context) {
 }
 
 func (d *Daemon) goEmbedToolDescriptors(ctx context.Context) {
+	d.toolEmbedMu.Lock()
+	if d.toolEmbedRunning {
+		d.toolEmbedPending = true
+		d.toolEmbedMu.Unlock()
+		return
+	}
+	d.toolEmbedRunning = true
+	d.toolEmbedMu.Unlock()
+
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.embedToolDescriptorsOnce(ctx)
+		for {
+			d.embedToolDescriptorsOnce(ctx)
+			d.toolEmbedMu.Lock()
+			if !d.toolEmbedPending || ctx.Err() != nil {
+				d.toolEmbedRunning = false
+				d.toolEmbedPending = false
+				d.toolEmbedMu.Unlock()
+				return
+			}
+			d.toolEmbedPending = false
+			d.toolEmbedMu.Unlock()
+		}
 	}()
 }
 

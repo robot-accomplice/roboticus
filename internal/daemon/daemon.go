@@ -87,6 +87,11 @@ type Daemon struct {
 	embedderSidecarMu   sync.Mutex
 	embedderSidecarStop context.CancelFunc
 	embedderSidecarDone chan struct{}
+	// toolEmbedMu coalesces overlapping tool-descriptor embedding passes into one
+	// in-flight pass plus at most one queued follow-up pass (#40).
+	toolEmbedMu      sync.Mutex
+	toolEmbedRunning bool
+	toolEmbedPending bool
 	// runtimeSignOnce guards the pre-spawn macOS self-heal that ad-hoc re-signs the
 	// bundled llama.cpp runtime binaries (shared by both sidecars). Once per daemon
 	// lifetime is enough — both sidecars resolve the same bin dir. See
