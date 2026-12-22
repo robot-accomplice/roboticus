@@ -323,19 +323,3 @@ func TestMarshalAnthropic_WithTools(t *testing.T) {
 		t.Errorf("temperature = %v", payload["temperature"])
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Cascade: NewCascadeOptimizer low-count branch (cascade.go:38 — 66.7%)
-// ---------------------------------------------------------------------------
-
-func TestCascadeOptimizer_NewWithNegativeWindow(t *testing.T) {
-	co := NewCascadeOptimizer(0)
-	if co == nil {
-		t.Fatal("should not be nil")
-	}
-	// Should use default window. Stats returns (rate, count) for a query class.
-	rate, count := co.Stats("test-class")
-	if rate != 0 || count != 0 {
-		t.Errorf("empty stats: rate=%f, count=%d", rate, count)
-	}
-}

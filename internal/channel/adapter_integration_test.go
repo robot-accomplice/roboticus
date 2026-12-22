@@ -16,7 +16,6 @@ func TestAdapterRegistry_AllPlatformsRegisterable(t *testing.T) {
 		NewDiscordAdapter(DiscordConfig{Token: "test"}),
 		NewWhatsAppAdapter(WhatsAppConfig{Token: "test"}),
 		NewSignalAdapter(SignalConfig{DaemonURL: "http://localhost:1234"}),
-		NewWebAdapter(WebConfig{}),
 		NewEmailAdapter(EmailConfig{SMTPHost: "localhost", IMAPHost: "localhost"}),
 	}
 
@@ -27,38 +26,6 @@ func TestAdapterRegistry_AllPlatformsRegisterable(t *testing.T) {
 	names := router.ChannelNames()
 	if len(names) != len(adapters) {
 		t.Errorf("registered %d adapters, got %d names", len(adapters), len(names))
-	}
-}
-
-// TestWebAdapter_SendRecvRoundtrip exercises the Web adapter's in-memory message queue.
-func TestWebAdapter_SendRecvRoundtrip(t *testing.T) {
-	adapter := NewWebAdapter(WebConfig{})
-	ctx := context.Background()
-
-	adapter.PushMessage(InboundMessage{
-		SenderID: "web-user",
-		Content:  "hello from web",
-		Platform: "web",
-	})
-
-	msg, err := adapter.Recv(ctx)
-	if err != nil {
-		t.Fatalf("Recv: %v", err)
-	}
-	if msg == nil {
-		t.Fatal("Recv returned nil")
-	}
-	if msg.Content != "hello from web" {
-		t.Errorf("content = %q", msg.Content)
-	}
-
-	err = adapter.Send(ctx, OutboundMessage{
-		RecipientID: "web-user",
-		Content:     "response",
-		Platform:    "web",
-	})
-	if err != nil {
-		t.Errorf("Send: %v", err)
 	}
 }
 

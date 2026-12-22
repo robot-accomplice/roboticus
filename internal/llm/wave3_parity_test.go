@@ -142,44 +142,6 @@ func TestIntentQualityTracker_CanonicalizesModelKeysAndKeepsPriorsSeparateFromOb
 	}
 }
 
-// ─── 4. Cascade utility formula ───
-
-func TestCascadeOptimizer_HighSuccessRatePrefersCascade(t *testing.T) {
-	co := NewCascadeOptimizer(50)
-	for i := 0; i < 20; i++ {
-		co.Record(CascadeOutcome{
-			QueryClass:    "simple",
-			WeakModelUsed: true,
-			WeakSucceeded: true,
-			WeakLatency:   50 * time.Millisecond,
-			StrongLatency: 500 * time.Millisecond,
-		})
-	}
-
-	strategy := co.ShouldCascade("simple")
-	if strategy != StrategyCascade {
-		t.Error("high success rate should prefer cascade")
-	}
-}
-
-func TestCascadeOptimizer_LowSuccessRatePrefersDirect(t *testing.T) {
-	co := NewCascadeOptimizer(50)
-	for i := 0; i < 20; i++ {
-		co.Record(CascadeOutcome{
-			QueryClass:    "hard",
-			WeakModelUsed: true,
-			WeakSucceeded: false,
-			WeakLatency:   200 * time.Millisecond,
-			StrongLatency: 300 * time.Millisecond,
-		})
-	}
-
-	strategy := co.ShouldCascade("hard")
-	if strategy != StrategyDirect {
-		t.Error("low success rate should prefer direct")
-	}
-}
-
 // ─── 5. Confidence scoring ───
 
 func TestConfidenceEvaluator_FastLatencyBoost(t *testing.T) {
