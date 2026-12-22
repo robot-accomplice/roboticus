@@ -84,22 +84,3 @@ func replyOnlyLiteral(prompt string) string {
 		return literal
 	}
 }
-
-// Lifted verbatim from guards_behavioral.go (deleted with the guards/verifier).
-func dedupeStringsPreserveOrder(values []string) []string {
-	seen := make(map[string]bool, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		trimmed := strings.TrimSpace(value)
-		if trimmed == "" {
-			continue
-		}
-		key := strings.ToLower(trimmed)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, trimmed)
-	}
-	return out
-}

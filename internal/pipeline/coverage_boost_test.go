@@ -115,17 +115,6 @@ func TestGuardRegistry_ChainUnknown(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// guards_config_protection.go — Name coverage
-// ---------------------------------------------------------------------------
-
-func TestConfigProtectionGuard_Name(t *testing.T) {
-	g := &guards.ConfigProtectionGuard{}
-	if g.Name() != "config_protection" {
-		t.Errorf("Name() = %q", g.Name())
-	}
-}
-
-// ---------------------------------------------------------------------------
 // guards_financial_truth.go — Name coverage
 // ---------------------------------------------------------------------------
 

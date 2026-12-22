@@ -56,10 +56,8 @@ func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing
 	if len(ctx.SelectedToolNames) != 1 || ctx.SelectedToolNames[0] != "browser_snapshot" {
 		t.Fatalf("SelectedToolNames = %v, want [browser_snapshot]", ctx.SelectedToolNames)
 	}
-	if !ctx.DelegationProvenance.SubagentTaskStarted ||
-		!ctx.DelegationProvenance.SubagentTaskCompleted ||
-		!ctx.DelegationProvenance.SubagentResultAttached {
-		t.Fatalf("DelegationProvenance = %+v, want all true", ctx.DelegationProvenance)
+	if len(ctx.ToolResults) != 1 || ctx.ToolResults[0].ToolName != "delegate_task" {
+		t.Fatalf("ToolResults = %+v, want [delegate_task]", ctx.ToolResults)
 	}
 }
 

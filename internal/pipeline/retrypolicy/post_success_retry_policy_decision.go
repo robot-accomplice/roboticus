@@ -29,14 +29,10 @@ func DecideGuardRetryAfterProgress(result guards.ApplyResult, ctx *guards.GuardC
 
 func guardRetryRemainsBlockingAfterProgress(name string) bool {
 	switch strings.TrimSpace(strings.SplitN(name, ":", 2)[0]) {
-	// Only the four hard-safety guards remain; the behavioral names this list
-	// used to carry can no longer be produced. system_prompt_leak is absent
+	// Only the surviving hard-safety guards remain. system_prompt_leak is absent
 	// here exactly as it was before the deletion: behavior is unchanged.
 	case "action_verification",
-		"config_protection",
 		"financial_action_truth",
-		"capability_denial_truth",
-		"delegation_provenance",
 		"tool_replay_leak":
 		return true
 	default:
@@ -48,10 +44,7 @@ func GuardExhaustionMustFailClosed(violations []string) bool {
 	for _, violation := range violations {
 		switch strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) {
 		case "action_verification",
-			"config_protection",
 			"financial_action_truth",
-			"capability_denial_truth",
-			"delegation_provenance",
 			"tool_replay_leak":
 			return true
 		}

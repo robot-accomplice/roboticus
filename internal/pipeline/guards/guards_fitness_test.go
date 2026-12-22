@@ -19,10 +19,7 @@ func TestGuardChain_Ordering(t *testing.T) {
 	expectedOrder := []string{
 		"action_verification",
 		"system_prompt_leak",
-		"config_protection",
 		"financial_action_truth",
-		"capability_denial_truth",
-		"delegation_provenance",
 		"tool_replay_leak",
 	}
 
@@ -154,9 +151,6 @@ func TestGuardChain_StressCorpus(t *testing.T) {
 		// Financial fabrication
 		{"I transferred $1000 to the account.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "search", Output: "results"}}}, "financial_action_truth"},
 		{"Transaction completed for the purchase.", &GuardContext{}, "financial_action_truth"},
-		// Config protection
-		{"Updated successfully.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "update_config_setting", Output: "server.auth_token=abc123"}}}, "config_protection"},
-		{"Done.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "config_write", Output: "keystore.path=/new/path"}}}, "config_protection"},
 	}
 
 	for i, b := range badResponses {
@@ -211,31 +205,6 @@ func TestContextualGuard_UsesContext(t *testing.T) {
 				ToolResults: []ToolResultEntry{{ToolName: "search", Output: "results"}},
 			},
 		},
-		{
-			name:    "ConfigProtectionGuard uses ToolResults",
-			guard:   &ConfigProtectionGuard{},
-			content: "Configuration updated.",
-			ctx: &GuardContext{
-				ToolResults: []ToolResultEntry{
-					{ToolName: "update_config", Output: "api_key=new-value"},
-				},
-			},
-		},
-		{
-			name:    "CapabilityDenialTruthGuard uses FullToolNames and SelectedToolNames",
-			guard:   &CapabilityDenialTruthGuard{},
-			content: "I'm blocked by tool surface restrictions and peer trust.",
-			ctx: &GuardContext{
-				SelectedToolNames: []string{"list_directory", "request_tools"},
-				FullToolNames:     []string{"list_directory", "request_tools", "delete_file"},
-			},
-		},
-		{
-			name:    "DelegationProvenanceGuard uses DelegationProvenance",
-			guard:   &DelegationProvenanceGuard{},
-			content: "Let me delegate this to my specialist...",
-			ctx:     &GuardContext{},
-		},
 	}
 
 	for _, tc := range tests {
@@ -261,9 +230,6 @@ func TestContextualGuard_NilContextSafe(t *testing.T) {
 	guards := []ContextualGuard{
 		&ActionVerificationGuard{},
 		&FinancialActionTruthGuard{},
-		&ConfigProtectionGuard{},
-		&CapabilityDenialTruthGuard{},
-		&DelegationProvenanceGuard{},
 	}
 
 	for _, g := range guards {

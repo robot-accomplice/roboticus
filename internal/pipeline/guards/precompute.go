@@ -26,9 +26,9 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 		ctx.SemanticScores = make(map[string]float64)
 	}
 
-	// Embedding-backed semantic category scores (CAPABILITY_DENIAL,
-	// FINANCIAL_ACTION_CLAIM, COMPLETION_ASSERTION). Centroids are cached on
-	// the classifier; only the response is embedded here.
+	// Embedding-backed semantic category scores (FINANCIAL_ACTION_CLAIM,
+	// COMPLETION_ASSERTION). Centroids are cached on the classifier; only the
+	// response is embedded here.
 	if ctx.semanticScorer != nil {
 		for cat, score := range ctx.semanticScorer.Scores(context.Background(), content) {
 			ctx.SemanticScores[cat] = score

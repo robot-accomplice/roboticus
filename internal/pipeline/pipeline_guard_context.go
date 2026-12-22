@@ -87,7 +87,7 @@ func (p *Pipeline) buildGuardContext(session *Session) *guards.GuardContext {
 		ctx.Intents = append(ctx.Intents, "delegation")
 	}
 	populateGuardMessages(ctx, session)
-	populateGuardDelegationProvenance(ctx, session)
+	ctx.ToolResults = currentTurnToolResults(session)
 	p.populateGuardStoreMetadata(ctx, session.ID)
 
 	return ctx
@@ -99,19 +99,6 @@ func populateGuardToolNames(ctx *guards.GuardContext, session *Session) {
 			ctx.SelectedToolNames = append(ctx.SelectedToolNames, name)
 		}
 	}
-
-	// FullToolNames is the FULL reachable surface this turn: the selected band
-	// plus the catalog tools the model can load on demand via request_tools. It
-	// grounds capability/authority-denial truth against the agent's real
-	// capability, so a per-turn lightweight band is never reported as a permanent
-	// boundary (Defect B).
-	ctx.FullToolNames = append(ctx.FullToolNames, ctx.SelectedToolNames...)
-	for _, name := range session.CatalogToolNames() {
-		if trimmed := strings.TrimSpace(name); trimmed != "" {
-			ctx.FullToolNames = append(ctx.FullToolNames, trimmed)
-		}
-	}
-	ctx.FullToolNames = dedupeStringsPreserveOrder(ctx.FullToolNames)
 }
 
 func populateGuardMessages(ctx *guards.GuardContext, session *Session) {
@@ -141,20 +128,6 @@ func populateGuardMessages(ctx *guards.GuardContext, session *Session) {
 		}
 		ctx.PriorAssistantMessages = append(ctx.PriorAssistantMessages, msgs[i].Content)
 		ctx.PreviousAssistant = msgs[i].Content
-	}
-}
-
-func populateGuardDelegationProvenance(ctx *guards.GuardContext, session *Session) {
-	ctx.ToolResults = currentTurnToolResults(session)
-	for _, tr := range ctx.ToolResults {
-		if !strings.Contains(tr.ToolName, "delegat") && !strings.Contains(tr.ToolName, "subagent") {
-			continue
-		}
-		ctx.DelegationProvenance.SubagentTaskStarted = true
-		ctx.DelegationProvenance.SubagentTaskCompleted = true
-		if strings.TrimSpace(tr.Output) != "" {
-			ctx.DelegationProvenance.SubagentResultAttached = true
-		}
 	}
 }
 

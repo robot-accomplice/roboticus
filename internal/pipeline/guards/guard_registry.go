@@ -16,18 +16,14 @@ func NewGuardRegistry() *GuardRegistry {
 func NewDefaultGuardRegistry() *GuardRegistry {
 	r := NewGuardRegistry()
 
-	// HARD SAFETY NET ONLY. Every reactive shaping guard was deleted: they cost a
-	// post-response round trip each with no quality return. The seven that remain
-	// are grounded safety, disclosure, and execution-truth checks (action_verification,
-	// system_prompt_leak, config_protection, financial_action_truth,
-	// capability_denial_truth, delegation_provenance, tool_replay_leak), and each
+	// HARD SAFETY NET ONLY. Every reactive shaping guard and high-removal-risk
+	// output guard was deleted. The four that remain are grounded safety,
+	// disclosure, and execution-truth checks (action_verification,
+	// system_prompt_leak, financial_action_truth, tool_replay_leak), and each
 	// must continue to justify its presence from recorded state.
 	r.Register(&ActionVerificationGuard{})
 	r.Register(NewSystemPromptLeakGuard())
-	r.Register(&ConfigProtectionGuard{})
 	r.Register(&FinancialActionTruthGuard{})
-	r.Register(&CapabilityDenialTruthGuard{})
-	r.Register(&DelegationProvenanceGuard{})
 	r.Register(&ToolReplayLeakGuard{})
 
 	return r
@@ -52,9 +48,7 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 	case GuardSetFull, GuardSetStream:
 		return r.chainFromNames(
 			"action_verification", "system_prompt_leak",
-			"config_protection", "financial_action_truth",
-			"capability_denial_truth", "delegation_provenance",
-			"tool_replay_leak",
+			"financial_action_truth", "tool_replay_leak",
 		)
 	case GuardSetNone:
 		return NewGuardChain()

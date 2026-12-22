@@ -59,8 +59,8 @@ func TestFitness_DefaultGuardChain_ContainsRequiredGuards(t *testing.T) {
 	required := []string{
 		"action_verification",
 		"system_prompt_leak",
-		"config_protection",
 		"financial_action_truth",
+		"tool_replay_leak",
 	}
 	for _, guard := range required {
 		if !names[guard] {
@@ -214,8 +214,8 @@ func TestFitness_GuardRegistry_CoversRequiredGuards(t *testing.T) {
 	required := []string{
 		"ActionVerificationGuard",
 		"SystemPromptLeakGuard",
-		"ConfigProtectionGuard",
 		"FinancialActionTruthGuard",
+		"ToolReplayLeakGuard",
 	}
 	for _, guard := range required {
 		if !strings.Contains(src, guard) {
