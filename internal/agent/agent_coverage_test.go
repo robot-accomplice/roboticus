@@ -159,21 +159,3 @@ func TestCountNonSystem(t *testing.T) {
 		t.Errorf("countNonSystem(nil) = %d, want 0", got)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Helper
-// ---------------------------------------------------------------------------
-
-func strContains(s, substr string) bool {
-	return len(s) >= len(substr) && len(substr) > 0 &&
-		strHas(s, substr)
-}
-
-func strHas(s, sub string) bool {
-	for i := 0; i <= len(s)-len(sub); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
-}

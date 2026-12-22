@@ -90,28 +90,6 @@ func orderedArtifactTargets(prompt string) []artifactTargetMatch {
 	return targets
 }
 
-func extractClaimedArtifactPaths(content string) []string {
-	matches := artifactTargetPattern.FindAllStringIndex(content, -1)
-	if len(matches) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(matches))
-	var claims []string
-	for _, idx := range matches {
-		path := strings.TrimSpace(content[idx[0]:idx[1]])
-		key := normalizeArtifactPath(path)
-		if key == "" {
-			continue
-		}
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		claims = append(claims, path)
-	}
-	return claims
-}
-
 func classifyArtifactKind(prompt, path string) string {
 	lower := strings.ToLower(prompt)
 	if strings.Contains(lower, "obsidian") || strings.Contains(lower, "vault") {
@@ -178,14 +156,6 @@ func normalizeArtifactPath(path string) string {
 	return strings.ToLower(trimmed)
 }
 
-func normalizeArtifactPathForExactMatch(path string) string {
-	trimmed := strings.TrimSpace(path)
-	if filepath.IsAbs(trimmed) {
-		trimmed = filepath.Clean(trimmed)
-	}
-	return normalizeArtifactPath(trimmed)
-}
-
 func ArtifactBaseName(path string) string {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" {
@@ -221,20 +191,4 @@ func preferredArtifactSeparator(path string) rune {
 		return '\\'
 	}
 	return '/'
-}
-
-func recordArtifactSupport(path string, supported, supportedBase map[string]struct{}) {
-	key := normalizeArtifactPath(path)
-	if key == "" {
-		return
-	}
-	supported[key] = struct{}{}
-	base := ArtifactBaseName(key)
-	if base != "" {
-		supportedBase[base] = struct{}{}
-	}
-}
-
-func normalizeArtifactContent(content string) string {
-	return strings.ReplaceAll(strings.TrimSpace(content), "\r\n", "\n")
 }

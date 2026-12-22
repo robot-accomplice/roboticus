@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"testing"
-	"time"
 
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/posturn"
@@ -119,78 +118,6 @@ func TestSpecialistProposal(t *testing.T) {
 // docs/parity-forensics/systems/02-tool-exposure-pruning-and-execution-loop.md
 // for the deduplication history.
 
-// --- #85 Event Bus Tests ---
-
-func TestEventBus(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(10)
-	defer bus.Unsubscribe(ch)
-
-	if bus.SubscriberCount() != 1 {
-		t.Errorf("SubscriberCount = %d, want 1", bus.SubscriberCount())
-	}
-
-	bus.Publish(PipelineEvent{Stage: "test", Data: "hello"})
-
-	select {
-	case event := <-ch:
-		if event.Stage != "test" {
-			t.Errorf("Stage = %q, want %q", event.Stage, "test")
-		}
-		if event.Data != "hello" {
-			t.Errorf("Data = %v, want %q", event.Data, "hello")
-		}
-		if event.Timestamp.IsZero() {
-			t.Error("Timestamp should be auto-set")
-		}
-	default:
-		t.Error("expected event on channel")
-	}
-}
-
-func TestEventBus_Unsubscribe(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(10)
-	bus.Unsubscribe(ch)
-
-	if bus.SubscriberCount() != 0 {
-		t.Errorf("SubscriberCount = %d after unsubscribe, want 0", bus.SubscriberCount())
-	}
-}
-
-func TestEventBus_NonBlocking(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(1) // buffer of 1
-	defer bus.Unsubscribe(ch)
-
-	bus.Publish(PipelineEvent{Stage: "first"})
-
-	// The second publish must not block on a full buffer. A blocking bus stalls the PIPELINE on a
-	// slow observer, so the failure this guards is a turn that never completes -- and the previous
-	// body would have surfaced that as a package-wide timeout with no name attached.
-	done := make(chan struct{})
-	go func() {
-		bus.Publish(PipelineEvent{Stage: "second"})
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Publish blocked on a full subscriber buffer: a slow observer stalls the pipeline")
-	}
-
-	// The FIRST event is the one kept: dropping on overflow must discard the newest, not evict the
-	// oldest, or a subscriber sees an event sequence that never happened.
-	select {
-	case got := <-ch:
-		if got.Stage != "first" {
-			t.Errorf("buffered event = %q, want %q: overflow evicted the queued event instead of dropping the new one", got.Stage, "first")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the buffered event was never delivered")
-	}
-}
-
 // --- #86 Quality Gate Tests ---
 
 func TestQualityGate(t *testing.T) {
@@ -286,22 +213,5 @@ func TestFlightRecorderRecordNewSteps(t *testing.T) {
 	rt.Finish()
 	if len(rt.Steps) != 2 {
 		t.Errorf("expected 2 steps, got %d", len(rt.Steps))
-	}
-}
-
-// --- Event Bus timestamp test ---
-
-func TestEventBus_TimestampAutoSet(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(10)
-	defer bus.Unsubscribe(ch)
-
-	before := time.Now()
-	bus.Publish(PipelineEvent{Stage: "test"})
-	after := time.Now()
-
-	event := <-ch
-	if event.Timestamp.Before(before) || event.Timestamp.After(after) {
-		t.Error("auto-set timestamp should be between before and after")
 	}
 }

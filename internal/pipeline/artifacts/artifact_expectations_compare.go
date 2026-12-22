@@ -1,163 +1,9 @@
-// Code organization: part of package pipeline, split from artifact_expectations.go (~500-line cap).
+// Code organization: part of package artifacts, split from artifact_expectations.go (~500-line cap).
 package artifacts
 
 import (
-	agenttools "kopos/internal/agent/tools"
 	"strings"
 )
-
-func CompareArtifactConformance(expected []ExpectedArtifactSpec, proofs []agenttools.ArtifactProof) ArtifactConformance {
-	conformance := ArtifactConformance{
-		Expected: append([]ExpectedArtifactSpec(nil), expected...),
-	}
-	if len(expected) == 0 {
-		return conformance
-	}
-
-	matchedProofs := make(map[int]struct{}, len(proofs))
-
-	for _, spec := range expected {
-		proof, proofIndex, ok := artifactProofForSpec(spec, proofs)
-		if !ok {
-			conformance.Missing = append(conformance.Missing, spec)
-			continue
-		}
-		matchedProofs[proofIndex] = struct{}{}
-		if !proof.ExactContentIncluded {
-			conformance.Mismatched = append(conformance.Mismatched, ArtifactContentMismatch{
-				Path:     spec.Path,
-				Expected: spec.ExactContent,
-				Actual:   proof.ContentPreview,
-				Reason:   "exact_content_unavailable",
-			})
-			continue
-		}
-		if normalizeArtifactContent(proof.Content) != normalizeArtifactContent(spec.ExactContent) {
-			conformance.Mismatched = append(conformance.Mismatched, ArtifactContentMismatch{
-				Path:     spec.Path,
-				Expected: spec.ExactContent,
-				Actual:   proof.Content,
-				Reason:   "content_mismatch",
-			})
-			continue
-		}
-		conformance.MatchedPath = append(conformance.MatchedPath, spec.Path)
-	}
-
-	expectedSet := make(map[string]struct{}, len(expected))
-	expectedBaseSet := make(map[string]struct{}, len(expected))
-	for _, spec := range expected {
-		recordArtifactSupport(spec.Path, expectedSet, expectedBaseSet)
-	}
-	for i, proof := range proofs {
-		key := normalizeArtifactPath(proof.Path)
-		if _, ok := matchedProofs[i]; ok {
-			continue
-		}
-		base := ArtifactBaseName(key)
-		if _, ok := expectedSet[key]; ok {
-			continue
-		}
-		if base != "" && !requiresAbsoluteArtifactMatch(expected) {
-			if _, ok := expectedBaseSet[base]; ok {
-				continue
-			}
-		}
-		conformance.Unexpected = append(conformance.Unexpected, proof.Path)
-	}
-
-	return conformance
-}
-
-func artifactProofForSpec(spec ExpectedArtifactSpec, proofs []agenttools.ArtifactProof) (agenttools.ArtifactProof, int, bool) {
-	if isRootedArtifactPath(spec.Path) {
-		expected := normalizeArtifactPathForExactMatch(spec.Path)
-		for i, proof := range proofs {
-			for _, candidate := range []string{proof.ResolvedPath, proof.Path} {
-				candidate = strings.TrimSpace(candidate)
-				if candidate == "" || !isRootedArtifactPath(candidate) {
-					continue
-				}
-				if strings.EqualFold(normalizeArtifactPathForExactMatch(candidate), expected) {
-					return proof, i, true
-				}
-			}
-		}
-		return agenttools.ArtifactProof{}, -1, false
-	}
-	key := normalizeArtifactPath(spec.Path)
-	for i, proof := range proofs {
-		if normalizeArtifactPath(proof.Path) == key {
-			return proof, i, true
-		}
-	}
-	return agenttools.ArtifactProof{}, -1, false
-}
-
-func requiresAbsoluteArtifactMatch(expected []ExpectedArtifactSpec) bool {
-	for _, spec := range expected {
-		if isRootedArtifactPath(spec.Path) {
-			return true
-		}
-	}
-	return false
-}
-
-func CompareArtifactClaims(content string, expected []ExpectedArtifactSpec, sourceInputs []string, proofs []agenttools.ArtifactProof, inspection []agenttools.InspectionProof, prompt string) ArtifactClaimConformance {
-	conformance := ArtifactClaimConformance{}
-	if shouldSkipArtifactClaimChecks(expected, proofs, inspection, prompt) {
-		return conformance
-	}
-	claims := extractClaimedArtifactPaths(content)
-	conformance.Claimed = append([]string(nil), claims...)
-	if len(claims) == 0 {
-		return conformance
-	}
-
-	supported := make(map[string]struct{}, len(expected)+len(proofs))
-	supportedBase := make(map[string]struct{}, len(expected)+len(proofs))
-	for _, spec := range expected {
-		recordArtifactSupport(spec.Path, supported, supportedBase)
-	}
-	for _, source := range sourceInputs {
-		recordArtifactSupport(source, supported, supportedBase)
-	}
-	for _, proof := range proofs {
-		recordArtifactSupport(proof.Path, supported, supportedBase)
-	}
-
-	for _, claim := range claims {
-		key := normalizeArtifactPath(claim)
-		base := ArtifactBaseName(key)
-		if _, ok := supported[key]; ok {
-			continue
-		}
-		if base != "" {
-			if _, ok := supportedBase[base]; ok {
-				continue
-			}
-		}
-		conformance.UnsupportedClaim = append(conformance.UnsupportedClaim, claim)
-	}
-
-	return conformance
-}
-
-func shouldSkipArtifactClaimChecks(expected []ExpectedArtifactSpec, proofs []agenttools.ArtifactProof, inspection []agenttools.InspectionProof, prompt string) bool {
-	if len(expected) > 0 {
-		return false
-	}
-	if len(proofs) > 0 {
-		return false
-	}
-	if len(sourceArtifactRefPattern.FindAllStringSubmatch(prompt, -1)) > 0 {
-		return false
-	}
-	if len(inspection) > 0 {
-		return true
-	}
-	return true
-}
 
 func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) []string {
 	if strings.TrimSpace(prompt) == "" {
@@ -195,6 +41,18 @@ func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) 
 		refs = append(refs, path)
 	}
 	return refs
+}
+
+func recordArtifactSupport(path string, supported, supportedBase map[string]struct{}) {
+	key := normalizeArtifactPath(path)
+	if key == "" {
+		return
+	}
+	supported[key] = struct{}{}
+	base := ArtifactBaseName(key)
+	if base != "" {
+		supportedBase[base] = struct{}{}
+	}
 }
 
 func parseInlineExpectedArtifactSpecs(prompt, baseDir string) []ExpectedArtifactSpec {
