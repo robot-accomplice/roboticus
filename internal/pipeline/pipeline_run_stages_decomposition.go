@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/db"
 	"kopos/internal/pipeline/artifacts"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/inflight"
@@ -70,6 +71,11 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.session.SetTurnLeansLiveWeb(turnCl.LeansLiveWeb())
+	if turnCl.Classified && p.store != nil && pc.msgID != "" {
+		if err := db.SetSessionMessageLiveWeb(ctx, p.store, pc.msgID, turnCl.LeansLiveWeb()); err != nil {
+			log.Debug().Err(err).Str("msg", pc.msgID).Msg("failed to persist live-web classification on user message")
+		}
+	}
 	pc.synthesis = tasksynth.SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
 	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
@@ -87,7 +93,8 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// included, so a value never carries over from the previous turn.
 	priorLiveWeb := ""
 	if shouldInheritPriorLiveWeb(pc.content, pc.session) {
-		priorLiveWeb = resolvePriorLiveWebTurn(
+		priorLiveWeb = resolvePriorLiveWebTurnWithStore(
+			ctx, p.store, pc.session.ID, pc.msgID,
 			func(turn string) bool { return p.classifiers.Turn.Classify(ctx, turn).LeansLiveWeb() },
 			pc.content, pc.session.Messages())
 	}

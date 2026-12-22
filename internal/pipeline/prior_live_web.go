@@ -2,8 +2,12 @@
 package pipeline
 
 import (
+	"context"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turntext"
@@ -78,4 +82,19 @@ func resolvePriorLiveWebTurn(leans liveWebLean, content string, messages []llm.M
 		}
 	}
 	return ""
+}
+
+// resolvePriorLiveWebTurnWithStore prefers persisted per-message live-web
+// verdicts (KOP-467), falling back to the bounded classifier walk only when
+// store is unavailable or encounters a legacy/unclassified NULL row.
+func resolvePriorLiveWebTurnWithStore(ctx context.Context, store *db.Store, sessionID, currentMsgID string, leans liveWebLean, content string, messages []llm.Message) string {
+	if store != nil && strings.TrimSpace(sessionID) != "" {
+		prior, resolved, err := db.FindPriorLiveWebMessage(ctx, store, sessionID, currentMsgID, maxPriorLiveWebLookback)
+		if err != nil {
+			log.Debug().Err(err).Str("session", sessionID).Msg("live-web lookback read failed; falling back to classifier walk")
+		} else if resolved {
+			return prior
+		}
+	}
+	return resolvePriorLiveWebTurn(leans, content, messages)
 }
