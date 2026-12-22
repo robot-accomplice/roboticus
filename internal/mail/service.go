@@ -197,6 +197,95 @@ const (
 	smtpAccepted
 )
 
+// SMTPCheckResult is the outcome of CheckSMTP: the resolved endpoint, security
+// mode, and whether dial + TLS + authentication + QUIT succeeded (KOP-406).
+type SMTPCheckResult struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security"`
+	OK       bool   `json:"ok"`
+	Error    string `json:"error,omitempty"`
+}
+
+// CheckSMTP dials the configured SMTP host, upgrades TLS when required,
+// authenticates when credentials are configured, and sends QUIT. It sends no
+// mail and writes no send-ledger/outbox row (KOP-406).
+func (s *Service) CheckSMTP(ctx context.Context) (SMTPCheckResult, error) {
+	res := SMTPCheckResult{
+		Host:     s.cfg.SMTPHost,
+		Port:     s.cfg.SMTPPort,
+		Security: strings.TrimSpace(s.cfg.SMTPSecurity),
+	}
+	if strings.TrimSpace(s.cfg.SMTPHost) == "" {
+		err := fmt.Errorf("smtp host is not configured")
+		res.Error = err.Error()
+		return res, err
+	}
+	client, transport, err := s.smtpDialAndAuth(ctx)
+	if transport != 0 || err == nil || strings.TrimSpace(res.Security) == "" || strings.EqualFold(res.Security, SecurityAuto) {
+		if t, terr := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity); terr == nil {
+			res.Security = t.String()
+		}
+	}
+	if err != nil {
+		res.Error = err.Error()
+		return res, err
+	}
+	defer func() { _ = client.Close() }()
+	res.Security = transport.String()
+	if err := client.Quit(); err != nil {
+		qerr := fmt.Errorf("quit: %w", err)
+		res.Error = qerr.Error()
+		return res, qerr
+	}
+	res.OK = true
+	return res, nil
+}
+
+// smtpDialAndAuth connects to the configured SMTP server, upgrades STARTTLS
+// when required, and authenticates. Shared by smtpSend and CheckSMTP so live
+// sends and connectivity checks exercise the exact same transport path.
+func (s *Service) smtpDialAndAuth(ctx context.Context) (*smtp.Client, mailTransport, error) {
+	transport, err := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	if err != nil {
+		return nil, transport, settingsFailure{err}
+	}
+	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, transport)
+	if err != nil {
+		return nil, transport, fmt.Errorf("dial: %w", err)
+	}
+	client, err := smtp.NewClient(conn, s.cfg.SMTPHost)
+	if err != nil {
+		_ = conn.Close()
+		return nil, transport, fmt.Errorf("client: %w", err)
+	}
+	if transport == transportStartTLS {
+		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
+			_ = client.Close()
+			return nil, transport, fmt.Errorf("starttls: %w", err)
+		}
+	}
+	if s.cfg.Username != "" {
+		auth := smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)
+		if s.usesOAuth() {
+			token, err := s.oauthToken(ctx)
+			if err != nil {
+				_ = client.Close()
+				return nil, transport, err
+			}
+			auth = &xoauth2Auth{username: s.cfg.Username, token: token, host: s.cfg.SMTPHost}
+		}
+		if err := client.Auth(auth); err != nil {
+			if s.usesOAuth() {
+				s.invalidateOAuthToken()
+			}
+			_ = client.Close()
+			return nil, transport, fmt.Errorf("auth: %w", clientAuthRefusal(err))
+		}
+	}
+	return client, transport, nil
+}
+
 // smtpSend delivers one message over a connection dialed with the configured
 // SMTP transport security. STARTTLS (a local bridge such as Proton Bridge)
 // connects plain and upgrades in-protocol; implicit-TLS and plain are dialed
@@ -205,42 +294,11 @@ const (
 //
 // The returned stage classifies the failure by how far the conversation got; see smtpStage.
 func (s *Service) smtpSend(ctx context.Context, recipients []string, payload string) (smtpStage, error) {
-	transport, err := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	client, _, err := s.smtpDialAndAuth(ctx)
 	if err != nil {
-		return smtpNotAccepted, settingsFailure{err}
-	}
-	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, transport)
-	if err != nil {
-		return smtpNotAccepted, fmt.Errorf("dial: %w", err)
-	}
-	client, err := smtp.NewClient(conn, s.cfg.SMTPHost)
-	if err != nil {
-		_ = conn.Close()
-		return smtpNotAccepted, fmt.Errorf("client: %w", err)
+		return smtpNotAccepted, err
 	}
 	defer func() { _ = client.Close() }()
-
-	if transport == transportStartTLS {
-		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
-			return smtpNotAccepted, fmt.Errorf("starttls: %w", err)
-		}
-	}
-	if s.cfg.Username != "" {
-		auth := smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)
-		if s.usesOAuth() {
-			token, err := s.oauthToken(ctx)
-			if err != nil {
-				return smtpNotAccepted, err
-			}
-			auth = &xoauth2Auth{username: s.cfg.Username, token: token, host: s.cfg.SMTPHost}
-		}
-		if err := client.Auth(auth); err != nil {
-			if s.usesOAuth() {
-				s.invalidateOAuthToken()
-			}
-			return smtpNotAccepted, fmt.Errorf("auth: %w", clientAuthRefusal(err))
-		}
-	}
 	if err := client.Mail(s.cfg.FromAddress); err != nil {
 		return smtpNotAccepted, fmt.Errorf("mail from: %w", err)
 	}
