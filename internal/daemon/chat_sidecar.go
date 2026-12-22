@@ -154,11 +154,16 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 	// provision on the GPU path. Downloading here on ctx (cancelled only by daemon shutdown) means the
 	// probe-timed serve times only the load; the inner ProvisionGGUF calls are then fast idempotent
 	// no-ops (sha256 already matches). The download stays interruptible by shutdown via ctx.
-	if err := llm.ProvisionGGUF(ctx, spec, llm.BundledGGUFPath(d.cfg, spec), provisionHTTPClient(), func(msg string) {
-		log.Info().Str("chat_host", "provision").Msg(msg)
-	}, nil); err != nil {
-		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+	if valid, roErr := llm.EnsureGGUFCacheWritable(d.cfg, spec); roErr != nil {
+		log.Error().Err(roErr).Msg("chat host GGUF provisioning refused (read-only shared cache); local chat route stays unavailable")
 		return
+	} else if !valid {
+		if err := llm.ProvisionGGUF(ctx, spec, llm.BundledGGUFPath(d.cfg, spec), provisionHTTPClient(), func(msg string) {
+			log.Info().Str("chat_host", "provision").Msg(msg)
+		}, nil); err != nil {
+			log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+			return
+		}
 	}
 	if gpuBin := llm.ChatSidecarGPUBinaryPath(d.cfg); gpuBin != "" {
 		// The ACTUAL deployed backend (cuda/rocm/sycl/vulkan), so fallback logs name the real
@@ -292,11 +297,16 @@ func (d *Daemon) publishChatBackend(backend string) {
 func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning, onServed, onStartErr func()) {
 	d.chatSidecarStartFailed.Store(false)
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
-	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
-		log.Info().Str("chat_host", "provision").Msg(msg)
-	}, nil); err != nil {
-		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+	if valid, roErr := llm.EnsureGGUFCacheWritable(d.cfg, spec); roErr != nil {
+		log.Error().Err(roErr).Msg("chat host GGUF provisioning refused (read-only shared cache); local chat route stays unavailable")
 		return
+	} else if !valid {
+		if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
+			log.Info().Str("chat_host", "provision").Msg(msg)
+		}, nil); err != nil {
+			log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+			return
+		}
 	}
 
 	startupSpec := spec

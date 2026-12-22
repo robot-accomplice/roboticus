@@ -75,12 +75,18 @@ func (d *Daemon) launchEmbedderSidecar(parentCtx context.Context, binPath string
 func (d *Daemon) runEmbedderSidecar(daemonCtx, ctx context.Context, binPath string) {
 	spec := llm.BundledNomicGGUF
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
-	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
-		log.Info().Str("embedder", "provision").Msg(msg)
-	}, nil); err != nil {
-		log.Error().Err(err).Msg("embedder GGUF provisioning failed; staying on the config-resolved embedder")
-		d.embedClient.MarkStartFailed("GGUF provisioning failed")
+	if valid, roErr := llm.EnsureGGUFCacheWritable(d.cfg, spec); roErr != nil {
+		log.Error().Err(roErr).Msg("embedder GGUF provisioning refused (read-only shared cache); staying on the config-resolved embedder")
+		d.embedClient.MarkStartFailed("read-only shared GGUF cache missing weight")
 		return
+	} else if !valid {
+		if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
+			log.Info().Str("embedder", "provision").Msg(msg)
+		}, nil); err != nil {
+			log.Error().Err(err).Msg("embedder GGUF provisioning failed; staying on the config-resolved embedder")
+			d.embedClient.MarkStartFailed("GGUF provisioning failed")
+			return
+		}
 	}
 
 	port := llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)

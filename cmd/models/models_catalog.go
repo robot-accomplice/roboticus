@@ -169,12 +169,16 @@ var modelsCatalogInstallCmd = &cobra.Command{
 
 		spec := llm.GGUFSpec{Repo: resolved.Repo, Revision: resolved.Revision, File: resolved.File, SHA256: resolved.SHA256, Size: resolved.Size, URL: resolved.URL}
 		dest := llm.BundledGGUFPath(&cfg, spec)
-		// Timeout-free client: a multi-GB body read must not be aborted by a fixed
-		// client timeout; cancellation rides on ctx (same contract as ProvisionGGUF).
-		if err := llm.ProvisionGGUF(ctx, spec, dest, &http.Client{}, func(s string) {
-			_ = printBenchmarkField(os.Stdout, "Download", s)
-		}, nil); err != nil {
-			return fmt.Errorf("download %s: %w", resolved.File, err)
+		if valid, roErr := llm.EnsureGGUFCacheWritable(&cfg, spec); roErr != nil {
+			return fmt.Errorf("download %s: %w", resolved.File, roErr)
+		} else if !valid {
+			// Timeout-free client: a multi-GB body read must not be aborted by a fixed
+			// client timeout; cancellation rides on ctx (same contract as ProvisionGGUF).
+			if err := llm.ProvisionGGUF(ctx, spec, dest, &http.Client{}, func(s string) {
+				_ = printBenchmarkField(os.Stdout, "Download", s)
+			}, nil); err != nil {
+				return fmt.Errorf("download %s: %w", resolved.File, err)
+			}
 		}
 
 		store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
