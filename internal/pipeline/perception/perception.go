@@ -74,30 +74,33 @@ func BuildPerceptionClassified(content string, synthesis tasksynth.TaskSynthesis
 		Confidence:            synthesis.Confidence,
 	}
 
-	liveWeb := turntext.HasExplicitWebURL(content) || cl.LeansLiveWeb()
-	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb)
+	localStatus := turntext.LooksLikeLocalSystemStatusTurn(lower)
+	liveWeb := turntext.HasExplicitWebURL(content) || (cl.LeansLiveWeb() && !localStatus)
+	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb, localStatus)
 	art.FreshnessRequired = classifyFreshness(lower, synthesis, liveWeb)
 	art.RequiredMemoryTiers = classifyRequiredTiers(art, lower)
 
 	return art
 }
 
-func classifySourceOfTruth(lower string, synthesis tasksynth.TaskSynthesis, liveWeb bool) SourceOfTruth {
+func classifySourceOfTruth(lower string, synthesis tasksynth.TaskSynthesis, liveWeb, localStatus bool) SourceOfTruth {
 	if liveWeb {
 		return SourceExternal
 	}
 
-	// External / current-state queries first: these carry strong freshness
-	// cues ("current", "price of", "real-time") that outrank semantic
-	// lookups even when the sentence also contains semantic markers like
-	// "what is".
-	externalMarkers := []string{
-		"current ", "latest ", "real-time", "right now",
-		"what's happening", "price of", "status of",
-	}
-	for _, marker := range externalMarkers {
-		if strings.Contains(lower, marker) {
-			return SourceExternal
+	if !localStatus {
+		// External / current-state queries first: these carry strong freshness
+		// cues ("current", "price of", "real-time") that outrank semantic
+		// lookups even when the sentence also contains semantic markers like
+		// "what is".
+		externalMarkers := []string{
+			"current ", "latest ", "real-time", "right now",
+			"what's happening", "price of", "status of",
+		}
+		for _, marker := range externalMarkers {
+			if strings.Contains(lower, marker) {
+				return SourceExternal
+			}
 		}
 	}
 

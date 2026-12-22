@@ -96,6 +96,19 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	percept := perception.BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
 	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl, p.settings.TurnEnvelopes)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
+	if pc.dr != nil {
+		pc.dr.RecordEvent("turn_policy_resolved", "ok",
+			"turn envelope policy resolved",
+			"The system chose the tool profile for this turn.",
+			map[string]any{
+				"tool_profile":    string(pc.policy.ToolProfile),
+				"weight":          string(pc.policy.Weight),
+				"reason":          pc.policy.Reason,
+				"source_of_truth": string(percept.SourceOfTruth),
+				"leans_live_web":  turnCl.LeansLiveWeb(),
+			},
+		)
+	}
 	trace.AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
 	pc.tr.Annotate("turn_policy_reason", pc.policy.Reason)
