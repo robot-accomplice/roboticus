@@ -225,54 +225,6 @@ func TestCreateSessionWithScope(t *testing.T) {
 	}
 }
 
-func TestExpandShortFollowup_Short(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	sess.AddUserMessage("What is Go?")
-	sess.AddAssistantMessage("Go is a programming language.", nil)
-
-	got := pipe.expandShortFollowup(sess, "ok")
-	if got == "ok" {
-		t.Error("short followup should be expanded when prior context exists")
-	}
-}
-
-func TestExpandShortFollowup_Long(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	got := pipe.expandShortFollowup(sess, "This is a much longer message that should not be expanded")
-	if got != "This is a much longer message that should not be expanded" {
-		t.Error("long message should not be expanded")
-	}
-}
-
-func TestExpandShortFollowup_NoPrior(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	got := pipe.expandShortFollowup(sess, "ok")
-	// No prior assistant content, TurnCount() is 0 => no expansion.
-	if got != "ok" {
-		t.Errorf("should not expand when no turns, got %q", got)
-	}
-}
-
-func TestExpandShortFollowup_LongPriorTruncated(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	sess.AddUserMessage("test")
-	// Build a prior message longer than 200 chars.
-	longPrior := ""
-	for len(longPrior) < 250 {
-		longPrior += "abcdefghijklmnop "
-	}
-	sess.AddAssistantMessage(longPrior, nil)
-
-	got := pipe.expandShortFollowup(sess, "yes")
-	if got == "yes" {
-		t.Error("should expand short followup with truncated prior")
-	}
-}
-
 func TestTryShortcut_WhoAreYou(t *testing.T) {
 	pipe := &Pipeline{}
 	sess := NewSession("s1", "a1", "TestBot")

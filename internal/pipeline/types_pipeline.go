@@ -1,8 +1,6 @@
 package pipeline
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/llm"
 	"kopos/internal/session"
 )
 
@@ -20,23 +18,4 @@ type LoopConfig struct {
 	MaxTurns      int
 	IdleThreshold int
 	LoopWindow    int
-}
-
-// DefaultLoopConfig returns sensible defaults.
-func DefaultLoopConfig() LoopConfig {
-	return LoopConfig{MaxTurns: 10, IdleThreshold: 3, LoopWindow: 3} // Rust parity: 10 turns
-}
-
-// ToolDef describes a tool for token budgeting in tool pruning.
-type ToolDef struct {
-	Name           string         `json:"name"`
-	Description    string         `json:"description"`
-	ParametersJSON string         `json:"parameters_json"`
-	RiskLevel      core.RiskLevel `json:"risk_level"`
-	Embedding      []float64      `json:"-"` // Pre-computed embedding for relevance pruning (Wave 8, #84)
-}
-
-// EstimateTokens returns a rough token count for this tool definition.
-func (td ToolDef) EstimateTokens() int {
-	return llm.EstimateTokens(td.Name + td.Description + td.ParametersJSON)
 }

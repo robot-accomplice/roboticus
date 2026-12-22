@@ -3,7 +3,6 @@ package routes
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -20,28 +19,6 @@ func parseIntParam(r *http.Request, key string, fallback int) int {
 	return n
 }
 
-// parsePeriodHours parses a period string like "24h" or "7d" into hours.
-func parsePeriodHours(period string, fallback int) int {
-	if period == "" {
-		return fallback
-	}
-	period = strings.TrimSpace(period)
-	if strings.HasSuffix(period, "d") {
-		if d, err := strconv.Atoi(strings.TrimSuffix(period, "d")); err == nil && d > 0 {
-			return d * 24
-		}
-	}
-	if strings.HasSuffix(period, "h") {
-		if h, err := strconv.Atoi(strings.TrimSuffix(period, "h")); err == nil && h > 0 {
-			return h
-		}
-	}
-	if h, err := strconv.Atoi(period); err == nil && h > 0 {
-		return h
-	}
-	return fallback
-}
-
 // processStartTime records when the process started, used for uptime reporting.
 var processStartTime = time.Now()
 
@@ -49,18 +26,4 @@ var processStartTime = time.Now()
 // producers that need route-compatible uptime.
 func ProcessStartTime() time.Time {
 	return processStartTime
-}
-
-// htmlReplacer replaces characters that are special in HTML.
-var htmlReplacer = strings.NewReplacer(
-	"&", "&amp;",
-	"<", "&lt;",
-	">", "&gt;",
-	`"`, "&quot;",
-	"'", "&#39;",
-)
-
-// SanitizeHTML replaces <, >, &, ", and ' with their HTML entity equivalents.
-func SanitizeHTML(input string) string {
-	return htmlReplacer.Replace(input)
 }

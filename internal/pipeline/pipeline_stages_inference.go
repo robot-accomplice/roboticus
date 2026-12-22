@@ -12,12 +12,7 @@ import (
 	"kopos/internal/pipeline/turndiag"
 )
 
-// runStandardInference executes the full ReAct loop via the ToolExecutor interface.
-func (p *Pipeline) runStandardInference(ctx context.Context, cfg Config, session *Session, msgID, turnID string) (*Outcome, error) {
-	return p.runStandardInferenceWithTrace(ctx, cfg, session, msgID, turnID, nil)
-}
-
-// runStandardInferenceWithTrace is the trace-aware variant of runStandardInference.
+// runStandardInferenceWithTrace executes the full ReAct loop via the ToolExecutor interface.
 // When tr is non-nil, guard evaluation results are annotated to the trace.
 func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config, session *Session, msgID, turnID string, tr *trace.TraceRecorder) (*Outcome, error) {
 	if p.executor == nil {

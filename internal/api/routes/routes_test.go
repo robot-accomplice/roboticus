@@ -48,22 +48,3 @@ func TestParseIntParam(t *testing.T) {
 		}
 	}
 }
-
-func TestParsePeriodHours(t *testing.T) {
-	tests := []struct {
-		input string
-		want  int
-	}{
-		{"", 24},
-		{"24h", 24},
-		{"7d", 168},
-		{"48", 48},
-		{"abc", 24},
-	}
-	for _, tt := range tests {
-		got := parsePeriodHours(tt.input, 24)
-		if got != tt.want {
-			t.Errorf("parsePeriodHours(%q) = %d, want %d", tt.input, got, tt.want)
-		}
-	}
-}
