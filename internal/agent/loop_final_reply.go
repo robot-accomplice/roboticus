@@ -51,6 +51,16 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 	}
 
 	req := l.buildToolsOffRequest(ctx, session, finalReplyInstruction, session.BuildTOTOF(finalReplyInstruction))
+	if l.context != nil {
+		maxAllowed := l.context.MaxAllowedPromptTokens()
+		for i := 0; maxAllowed > 0 && i < maxPreCallCompactionPasses && l.context.PredictedPromptTokens(req) > maxAllowed; i++ {
+			compacted, beforeTok, afterTok := compactRequestOnOverflow(req.Messages)
+			if compacted == nil || afterTok >= beforeTok {
+				break
+			}
+			req.Messages = compacted
+		}
+	}
 	start := time.Now()
 	resp, err := l.llm.Complete(ctx, req)
 	text := extractText(resp, err)

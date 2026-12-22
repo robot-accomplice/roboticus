@@ -61,7 +61,16 @@ func (cb *ContextBuilder) compact(m llm.Message, stage CompactionStage) string {
 func (cb *ContextBuilder) renderChunk(chunk conversationChunk, idx, latestUserChunkIdx int, stage CompactionStage) ([]llm.Message, int) {
 	messages := make([]llm.Message, 0, len(chunk.Messages))
 	tokens := 0
-	for _, m := range chunk.Messages {
+	latestAssistantInChunk := -1
+	if idx >= latestUserChunkIdx {
+		for i := len(chunk.Messages) - 1; i >= 0; i-- {
+			if chunk.Messages[i].Role == "assistant" {
+				latestAssistantInChunk = i
+				break
+			}
+		}
+	}
+	for msgIdx, m := range chunk.Messages {
 		isLatestUser := idx == latestUserChunkIdx && m.Role == "user"
 		content := cb.compact(m, stage)
 		if isLatestUser {
@@ -74,11 +83,15 @@ func (cb *ContextBuilder) renderChunk(chunk conversationChunk, idx, latestUserCh
 		if isLatestUser {
 			contextKind = llm.ContextKindCurrentUser
 		}
+		reasoning := ""
+		if m.Role == "assistant" && msgIdx == latestAssistantInChunk {
+			reasoning = m.ReasoningContent
+		}
 		messages = append(messages, llm.Message{
 			Role:             m.Role,
 			Content:          content,
 			ContentParts:     m.ContentParts,
-			ReasoningContent: m.ReasoningContent,
+			ReasoningContent: reasoning,
 			ToolCalls:        m.ToolCalls,
 			ToolCallID:       m.ToolCallID,
 			Name:             m.Name,
