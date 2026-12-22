@@ -105,6 +105,62 @@ func TestFinalizeContent_AsksForTheFinalReplyAtMostOncePerTurn(t *testing.T) {
 	}
 }
 
+// KOP-488: mid-loop planning narration attached to a tool-call message ("I'll inspect the
+// workspace...") is not an answer. When the loop terminates early (repeat detector or length
+// truncation), finalizeContent must not ship that narration — it must ask the model once with
+// tools off to write a real reply from the turn's tool results.
+func TestFinalizeContent_DoesNotShipMidLoopToolCallNarration(t *testing.T) {
+	const finalReply = "I created the daily cron job and verified the workspace status."
+	l, llmc := finalReplyLoop(&llm.Response{Content: finalReply})
+
+	s := NewSession("sess-kop-488", "agent-1", "TestBot")
+	s.AddUserMessage("Create the daily cron job and report back.")
+	s.AddAssistantMessage("I'll inspect the workspace and check the existing tools first.", []llm.ToolCall{
+		{ID: "call-1", Type: "function", Function: llm.ToolCallFunc{Name: "cron", Arguments: `{"action":"create"}`}},
+	})
+	s.AddToolResult("call-1", "cron", `{"id":"job-1","status":"created"}`, false)
+
+	got := l.finalizeContent(context.Background(), s)
+	if got != finalReply {
+		t.Fatalf("reply = %q, want %q (mid-loop tool-call narration must not ship as final answer)", got, finalReply)
+	}
+	if len(llmc.requests) != 1 {
+		t.Fatalf("model calls = %d, want 1 tools-off final-reply call", len(llmc.requests))
+	}
+	if len(llmc.requests[0].Tools) != 0 {
+		t.Errorf("final-reply call offered %d tools, want 0", len(llmc.requests[0].Tools))
+	}
+}
+
+// KOP-488: on a single-turn tool loop that overflows n_ctx, compactRequestOnOverflow must
+// compact older current-turn tool results while preserving the newest tool result.
+func TestCompactRequestOnOverflow_CompactsSingleTurnToolResults(t *testing.T) {
+	bigOld := strings.Repeat("old workspace discovery output line\n", 200)
+	bigNew := strings.Repeat("newest tool output line\n", 100)
+	msgs := []llm.Message{
+		{Role: "system", Content: "System prompt."},
+		{Role: "user", Content: "Inspect the workspace and summarize."},
+		{Role: "assistant", Content: "Checking.", ToolCalls: []llm.ToolCall{{ID: "c1"}}},
+		{Role: "tool", Name: "list_directory", Content: bigOld},
+		{Role: "assistant", Content: "Reading file.", ToolCalls: []llm.ToolCall{{ID: "c2"}}},
+		{Role: "tool", Name: "read_file", Content: bigNew},
+	}
+
+	compacted, before, after := compactRequestOnOverflow(msgs)
+	if compacted == nil {
+		t.Fatal("expected single-turn tool loop overflow to compact, got nil")
+	}
+	if after >= before {
+		t.Fatalf("expected token count to shrink: before=%d after=%d", before, after)
+	}
+	if compacted[3].Content != overflowCompactedToolStub {
+		t.Errorf("older tool result should be stubbed, got len=%d", len(compacted[3].Content))
+	}
+	if compacted[5].Content != bigNew {
+		t.Errorf("newest tool result should be preserved intact")
+	}
+}
+
 func requestCarries(req *llm.Request, text string) bool {
 	for _, m := range req.Messages {
 		if strings.Contains(m.Content, text) {
