@@ -169,3 +169,131 @@ func requestCarries(req *llm.Request, text string) bool {
 	}
 	return false
 }
+
+// Required test 1 (KOP-499): A tools-off final-reply request for a session with tool calls
+// must not contain "Assistant requested tool " or "Tool result from " as conversation turns,
+// even after OpenAI provider message normalization with DisableStructuredToolHistory=true.
+func TestBuildToolsOffRequest_NoReplayTranscriptInConversationTurns(t *testing.T) {
+	l, _ := finalReplyLoop()
+	s := NewSession("sess-kop-499-wire", "agent-1", "TestBot")
+	s.AddUserMessage("Refactor the configuration parser.")
+	s.AddAssistantMessage("Checking tools.", []llm.ToolCall{{
+		ID: "call-1", Type: "function", Function: llm.ToolCallFunc{Name: "get_tool_list", Arguments: `{}`},
+	}})
+	s.AddToolResult("call-1", "get_tool_list", "Available tools (39): read_file, write_file", false)
+
+	req := l.buildToolsOffRequest(context.Background(), s, finalReplyInstruction, s.BuildTOTOF(finalReplyInstruction))
+	if len(req.Tools) != 0 {
+		t.Fatalf("tools-off request must have 0 tools, got %d", len(req.Tools))
+	}
+	norm := llm.NewToolMessageNormalizationFactory().NormalizeProviderMessages(llm.ProviderMessageNormalizationInput{
+		Format:                       llm.FormatOpenAI,
+		Messages:                     req.Messages,
+		DisableStructuredToolHistory: true,
+	})
+	for i, m := range norm.Messages {
+		content, _ := m["content"].(string)
+		if strings.Contains(content, "Assistant requested tool ") || strings.Contains(content, "Tool result from ") {
+			t.Errorf("wire message %d (%v) contains replay transcript grammar: %q", i, m["role"], content)
+		}
+	}
+	if !requestCarries(req, "Available tools (39)") {
+		t.Error("collapsed evidence block must still carry the tool result content for the model")
+	}
+}
+
+// Required test 2 (KOP-499): Replay the recorded turn (get_tool_list x3, then repeat stop)
+// against a stub model that copies the transcript format on its first final reply. Assert
+// that the turn ends with a readable answer and records the recovery, not turn_failed.
+func TestLoop_RepeatStopFinalReplyRecoversFromReplayTranscript(t *testing.T) {
+	reg := NewToolRegistry()
+	reg.Register(&namedTestTool{name: "get_tool_list", output: "Available tools (39): read_file, write_file"})
+
+	repeatCall := func(id string) *llm.Response {
+		return &llm.Response{
+			Model:        "nemotron-3-30b",
+			Provider:     "bundled-llama.cpp",
+			FinishReason: llm.FinishReasonToolCalls,
+			ToolCalls: []llm.ToolCall{{
+				ID: id, Type: "function", Function: llm.ToolCallFunc{Name: "get_tool_list", Arguments: `{}`},
+			}},
+		}
+	}
+
+	t.Run("pure transcript triggers recorded retry", func(t *testing.T) {
+		llmc := &requestCapturingCompleter{
+			responses: []*llm.Response{
+				repeatCall("c1"),
+				repeatCall("c2"),
+				repeatCall("c3"),
+				// First final-reply call copies the replay transcript format verbatim.
+				{Content: "Assistant requested tool get_tool_list with arguments {}.\nTool result from get_tool_list: Available tools (39)"},
+				// Retry with stricter instruction produces a readable plain-language answer.
+				{Content: "I checked the available tools, and I need the parser file path before I can refactor it."},
+			},
+		}
+		cfg := DefaultLoopConfig()
+		loop := NewLoop(cfg, LoopDeps{
+			LLM: llmc, Tools: reg, Context: NewContextBuilder(DefaultContextConfig()),
+		})
+		s := NewSession("sess-kop-499-retry", "agent-1", "TestBot")
+		s.AddUserMessage("Refactor the configuration parser to support hot-reload.")
+		obs := &recordingObserver{}
+		ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+		got, err := loop.Run(ctx, s)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(got, "parser file path") {
+			t.Fatalf("expected readable recovered answer, got %q", got)
+		}
+		var ev *observerEvent
+		for i := range obs.events {
+			if obs.events[i].eventType == "final_reply_requested" {
+				ev = &obs.events[i]
+			}
+		}
+		if ev == nil {
+			t.Fatal("expected final_reply_requested event")
+		}
+		if ev.details["recovery"] != "retried_replay_transcript" {
+			t.Errorf("recovery = %v, want retried_replay_transcript", ev.details["recovery"])
+		}
+	})
+
+	t.Run("mixed prose and transcript strips transcript lines", func(t *testing.T) {
+		llmc := &requestCapturingCompleter{
+			responses: []*llm.Response{
+				repeatCall("c1"),
+				repeatCall("c2"),
+				repeatCall("c3"),
+				{Content: "Assistant requested tool get_tool_list with arguments {}.\nTool result from get_tool_list: Available tools (39)\nTo refactor the config parser, point me to the target file."},
+			},
+		}
+		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+			LLM: llmc, Tools: reg, Context: NewContextBuilder(DefaultContextConfig()),
+		})
+		s := NewSession("sess-kop-499-strip", "agent-1", "TestBot")
+		s.AddUserMessage("Refactor the configuration parser to support hot-reload.")
+		obs := &recordingObserver{}
+		ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+		got, err := loop.Run(ctx, s)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if got != "To refactor the config parser, point me to the target file." {
+			t.Fatalf("stripped answer = %q, want plain prose only", got)
+		}
+		var ev *observerEvent
+		for i := range obs.events {
+			if obs.events[i].eventType == "final_reply_requested" {
+				ev = &obs.events[i]
+			}
+		}
+		if ev == nil || ev.details["recovery"] != "stripped_replay_transcript" {
+			t.Errorf("expected recovery=stripped_replay_transcript, got %+v", ev)
+		}
+	})
+}
