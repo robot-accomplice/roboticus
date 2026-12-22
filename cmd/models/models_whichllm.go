@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"kopos/internal/core"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -46,7 +48,7 @@ func runWhichLLMDiscovery(cmd *cobra.Command, vramGB int, passthrough []string) 
 		budget = availableRAMGiB()
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Budgeting whichllm to this host's measured available RAM: ~%dGB (override with --vram).\n", budget)
 	}
-	run := exec.CommandContext(cmd.Context(), "uvx", whichllmArgs(budget, passthrough)...)
+	run := exec.CommandContext(cmd.Context(), core.ResolveSystemBinary("uvx"), whichllmArgs(budget, passthrough)...)
 	run.Stdout, run.Stderr, run.Stdin = os.Stdout, os.Stderr, os.Stdin
 	if err := run.Run(); err != nil {
 		return fmt.Errorf("whichllm run failed: %w", err)

@@ -5,6 +5,8 @@ package updatecmd
 import (
 	"os"
 	"os/exec"
+
+	"kopos/internal/core"
 	"runtime"
 	"strings"
 
@@ -42,7 +44,7 @@ func replaceRunningBinary(stagePath, execPath string) error {
 func ensureBinaryLaunchable(path string) {
 	switch runtime.GOOS {
 	case "darwin":
-		if out, err := exec.Command("codesign", "--force", "--sign", "-", path).CombinedOutput(); err != nil {
+		if out, err := exec.Command(core.ResolveSystemBinary("codesign"), "--force", "--sign", "-", path).CombinedOutput(); err != nil {
 			log.Warn().Err(err).Str("path", path).Str("out", strings.TrimSpace(string(out))).
 				Msg("post-update ad-hoc re-sign failed; the binary may still launch via the fresh-inode rename")
 		}
@@ -50,7 +52,7 @@ func ensureBinaryLaunchable(path string) {
 		if _, err := exec.LookPath("restorecon"); err != nil {
 			return // no SELinux tooling; nothing to relabel
 		}
-		if out, err := exec.Command("restorecon", path).CombinedOutput(); err != nil {
+		if out, err := exec.Command(core.ResolveSystemBinary("restorecon"), path).CombinedOutput(); err != nil {
 			log.Warn().Err(err).Str("path", path).Str("out", strings.TrimSpace(string(out))).
 				Msg("post-update SELinux restorecon failed; the binary may fail to exec under a confined systemd unit (203/EXEC)")
 		}

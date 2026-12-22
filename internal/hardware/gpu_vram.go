@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"os/exec"
+
+	"kopos/internal/core"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +40,7 @@ func DetectGPUVRAM() GPUVRAM {
 func detectNVIDIAVRAM() GPUVRAM {
 	ctx, cancel := context.WithTimeout(context.Background(), vramProbeTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "nvidia-smi",
+	out, err := exec.CommandContext(ctx, core.ResolveSystemBinary("nvidia-smi"),
 		"--query-gpu=memory.total,memory.free", "--format=csv,noheader,nounits").Output()
 	if err != nil {
 		return GPUVRAM{}
