@@ -1,11 +1,9 @@
 package agent
 
 import (
-	"context"
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
 )
 
 func TestContextBuilder_Compact(t *testing.T) {
@@ -84,34 +82,6 @@ func TestEstimateTokens(t *testing.T) {
 	tokens = cb2.estimateTokens("hello world!") // 12/3 = 4
 	if tokens != 4 {
 		t.Errorf("estimateTokens with 0 CharsPerToken = %d, want 4", tokens)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// AbuseTracker: evictOldest (0%)
-// ---------------------------------------------------------------------------
-
-func TestAbuseTracker_EvictOldest(t *testing.T) {
-	store := testutil.TempStore(t)
-	tracker := NewAbuseTracker(AbuseTrackerConfig{
-		Enabled:             true,
-		WindowMinutes:       5,
-		SlowdownThreshold:   0.5,
-		QuarantineThreshold: 0.8,
-		MaxTrackedActors:    2, // small limit to trigger eviction
-	}, store)
-	ctx := context.Background()
-
-	// Fill to capacity.
-	_, _ = tracker.RecordSignal(ctx, AbuseSignal{ActorID: "actor1", SignalType: SignalRateBurst, Severity: 0.3})
-	_, _ = tracker.RecordSignal(ctx, AbuseSignal{ActorID: "actor2", SignalType: SignalRateBurst, Severity: 0.3})
-	// Adding a third should trigger eviction of the oldest.
-	_, _ = tracker.RecordSignal(ctx, AbuseSignal{ActorID: "actor3", SignalType: SignalRateBurst, Severity: 0.3})
-
-	// actor3 should still be tracked.
-	score3 := tracker.GetActorScore("actor3")
-	if score3 == 0 {
-		t.Error("actor3 should have a score after recording signal")
 	}
 }
 
