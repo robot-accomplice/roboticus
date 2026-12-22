@@ -305,6 +305,9 @@ type ProviderConfig struct {
 	Tier string `json:"tier" toml:"tier" mapstructure:"tier"`
 	// Format is wire-format id (e.g. openai-compat).
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
+	// DefaultModel is the default chat model spec for this provider, sourced from
+	// bundled_providers.toml / providers.toml rather than hardcoded in Go (KOP-216).
+	DefaultModel string `json:"default_model,omitempty" toml:"default_model" mapstructure:"default_model"`
 	// APIKeyEnv removed: keys must come from the keystore, not environment variables.
 
 	// ChatPath is the provider-relative chat-completions endpoint path.

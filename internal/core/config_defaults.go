@@ -211,7 +211,7 @@ func defaultServerConfig(dataDir string) ServerConfig {
 // defaultModelsConfig returns the default ModelsConfig sub-struct.
 func defaultModelsConfig() ModelsConfig {
 	return ModelsConfig{
-		Primary:         "claude-sonnet-4-20250514",
+		Primary:         DefaultPrimaryModel(),
 		Policy:          map[string]ModelPolicyConfig{},
 		RoleEligibility: map[string]ModelRoleConfig{},
 		Routing: RoutingConfig{

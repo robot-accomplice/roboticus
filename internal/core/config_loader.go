@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/rs/zerolog"
@@ -228,6 +229,31 @@ func mergeFixedTemperatureModels(existing, defaults map[string]float64) map[stri
 // parseBundledProviders decodes the embedded bundled_providers.toml.
 func parseBundledProviders() map[string]ProviderConfig {
 	return parseProvidersTOML(bundledProvidersTOML)
+}
+
+var (
+	bundledProvidersOnce   sync.Once
+	bundledProvidersCached map[string]ProviderConfig
+)
+
+// DefaultModelForProvider returns the default model declared for provider in
+// bundled_providers.toml (KOP-216). Returns "" when the provider has no
+// declared default model.
+func DefaultModelForProvider(provider string) string {
+	bundledProvidersOnce.Do(func() {
+		bundledProvidersCached = parseBundledProviders()
+	})
+	p, ok := bundledProvidersCached[strings.ToLower(strings.TrimSpace(provider))]
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(p.DefaultModel)
+}
+
+// DefaultPrimaryModel returns the default primary model declared in
+// bundled_providers.toml (KOP-216).
+func DefaultPrimaryModel() string {
+	return DefaultModelForProvider("anthropic")
 }
 
 // parseProvidersTOML decodes the simple provider pack shape used by bundled
