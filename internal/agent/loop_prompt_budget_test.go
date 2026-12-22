@@ -254,3 +254,46 @@ func (d *dynamicBudgetCompleter) Stream(_ context.Context, _ *llm.Request) (<-ch
 	close(errs)
 	return ch, errs
 }
+
+// KOP-401: request_approx_tokens recorded on turn diagnostics must reflect the full
+// assembled request (system prompt, history, and tool schemas), not just session messages.
+func TestLoop_RecordsFullAssembledRequestApproxTokens(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.ModelContextWindow = 16384
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt(strings.Repeat("system instruction ", 300)) // ~1,900 tokens
+	cb.SetTools([]llm.ToolDef{{
+		Type: "function",
+		Function: llm.ToolFuncDef{
+			Name:        "lookup",
+			Description: strings.Repeat("detailed tool description ", 80), // ~700 tokens
+			Parameters:  []byte(`{"type":"object","properties":{"q":{"type":"string"}}}`),
+		},
+	}})
+
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Model:        "nemotron-3-30b",
+			Provider:     "bundled-llama.cpp",
+			Content:      "Done.",
+			FinishReason: llm.FinishReasonStop,
+			Usage:        llm.Usage{InputTokens: 2700, OutputTokens: 10},
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: cb})
+	sess := NewSession("sess-kop401-metering", "agent-1", "TestBot")
+	sess.AddUserMessage("hi")
+	obs := &recordingObserver{}
+
+	if _, err := loop.Run(llm.WithInferenceObserver(context.Background(), obs), sess); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got, ok := obs.summary["request_approx_tokens"].(int)
+	if !ok {
+		t.Fatalf("request_approx_tokens summary field missing or wrong type: %T (%v)", obs.summary["request_approx_tokens"], obs.summary["request_approx_tokens"])
+	}
+	sessionOnly := cb.sumMessageTokens(sess.Messages())
+	if got <= sessionOnly+1500 {
+		t.Fatalf("request_approx_tokens = %d, want full request estimate including system prompt and tool schemas (session-only = %d)", got, sessionOnly)
+	}
+}
