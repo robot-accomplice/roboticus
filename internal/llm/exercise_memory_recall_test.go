@@ -142,8 +142,8 @@ func TestBaselines_MeasuredOnly_NoFolkloreNoZeros(t *testing.T) {
 			t.Errorf("unmeasured model must not ship a baseline row; found %s/%s", b.Model, b.IntentClass)
 		}
 	}
-	if info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview"); info.Known {
-		t.Errorf("unmeasured model must have no baseline prior; got Known=true for kimi-k2-turbo")
+	if _, ok := LookupBaseline("moonshot/kimi-k2-turbo-preview"); ok {
+		t.Errorf("unmeasured model must have no baseline prior; got ok=true for kimi-k2-turbo")
 	}
 	// A measured model surfaces its prior -- but ONLY when the shipped numbers were measured
 	// under the grading regime this build uses. v1.6.0 rewrote the CODING and TOOL_USE graders
@@ -151,8 +151,8 @@ func TestBaselines_MeasuredOnly_NoFolkloreNoZeros(t *testing.T) {
 	// deliberately refused (see TestStaleRegimeBaselinesAreRefusedAsPriors). When a fresh
 	// measurement stamps the current regime, this assertion becomes live again.
 	if CommonIntentBaselinesRegime == ExerciseGradingRegime {
-		if info := LookupBaselineQuality("deepseek/deepseek-v4-flash"); !info.Known {
-			t.Errorf("measured model should have a baseline prior; got Known=false for deepseek-v4-flash")
+		if _, ok := LookupBaseline("deepseek/deepseek-v4-flash"); !ok {
+			t.Errorf("measured model should have a baseline prior; got ok=false for deepseek-v4-flash")
 		}
 	}
 }

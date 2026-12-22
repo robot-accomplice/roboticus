@@ -97,81 +97,15 @@ var CommonIntentBaselines = []IntentBaseline{
 // Derived from CommonIntentBaselines by averaging intent-class quality scores.
 var CommonModelBaselines = buildLegacyBaselines()
 
-// BaselineQualityInfo holds aggregated quality data for a model from baselines.
-type BaselineQualityInfo struct {
-	Known       bool               // true if model has baseline data
-	AvgQuality  float64            // average across all intent classes
-	ByIntent    map[string]float64 // per-intent quality scores
-	BestIntent  string             // intent class with highest quality
-	WorstIntent string             // intent class with lowest quality
-}
-
 // bareModelName strips the provider prefix from a model spec, returning the
 // model after the LAST '/' (e.g. "ollama/gemma3:13b" -> "gemma3:13b",
 // "openrouter/anthropic/claude" -> "claude"). Shared by every baseline lookup so
-// they agree: LookupBaselineQuality previously used strings.Index (first '/') and
-// disagreed with the LastIndex-based lookups on a provider/org/model spec.
+// they agree.
 func bareModelName(model string) string {
 	if idx := strings.LastIndex(model, "/"); idx >= 0 {
 		return model[idx+1:]
 	}
 	return model
-}
-
-// LookupBaselineQuality returns aggregated quality info for a model from
-// CommonIntentBaselines. Tries exact match first, then bare model name
-// (without provider prefix). Returns Known=false if no baseline data exists.
-func LookupBaselineQuality(model string) BaselineQualityInfo {
-	// A baseline measured under a DIFFERENT grading regime is not evidence about this
-	// build's models -- it is a number produced by a grader that no longer exists. Using
-	// one is worse than having none: an absent prior falls back to the neutral no-evidence
-	// default, whereas a stale prior actively misroutes with the authority of a measurement.
-	// Concretely, the shipped CODING numbers were produced by the grader v1.6.0 REPAIRED --
-	// the one that scored correct file-written code near zero -- so the bundled local model
-	// carried a 0.0333 coding prior while any model with no data at all got 0.5.
-	if !baselineRegimeCurrent() {
-		return BaselineQualityInfo{Known: false, AvgQuality: 0}
-	}
-	byIntent := make(map[string]float64)
-	for _, b := range CommonIntentBaselines {
-		if b.Model == model {
-			byIntent[b.IntentClass] = b.Quality
-		}
-	}
-	// Fallback: try bare model name (strip provider prefix).
-	if len(byIntent) == 0 {
-		bare := bareModelName(model)
-		for _, b := range CommonIntentBaselines {
-			if bareModelName(b.Model) == bare {
-				byIntent[b.IntentClass] = b.Quality
-			}
-		}
-	}
-	if len(byIntent) == 0 {
-		return BaselineQualityInfo{Known: false, AvgQuality: 0}
-	}
-
-	sum := 0.0
-	bestQ, worstQ := 0.0, 1.0
-	var bestI, worstI string
-	for intent, q := range byIntent {
-		sum += q
-		if q >= bestQ {
-			bestQ = q
-			bestI = intent
-		}
-		if q <= worstQ {
-			worstQ = q
-			worstI = intent
-		}
-	}
-	return BaselineQualityInfo{
-		Known:       true,
-		AvgQuality:  sum / float64(len(byIntent)),
-		ByIntent:    byIntent,
-		BestIntent:  bestI,
-		WorstIntent: worstI,
-	}
 }
 
 // ExerciseResult holds the outcome of a single exercise prompt.
