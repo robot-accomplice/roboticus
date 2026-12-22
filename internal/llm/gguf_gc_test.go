@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"kopos/internal/core"
 )
@@ -189,5 +190,71 @@ func TestBrokenGGUFs_IntactLinkIsNotBroken(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("broken = %v, want none: an intact link resolves to real weights", got)
+	}
+}
+
+// KOP-58: a pinned multipart GGUF must protect all sibling shards from GC, while
+// an unreferenced/abandoned multipart shard (e.g. only part 3/3) is reclaimable.
+func TestOrphanedGGUFs_ProtectsPinnedMultipartShardsAndReclaimsAbandonedMultipart(t *testing.T) {
+	dir := t.TempDir()
+	embedDir := filepath.Join(dir, "embedder")
+	if err := os.MkdirAll(embedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{
+		BundledNomicGGUF.File,
+		"qwen3-30b-q4_k_m-00001-of-00003.gguf",
+		"qwen3-30b-q4_k_m-00002-of-00003.gguf",
+		"qwen3-30b-q4_k_m-00003-of-00003.gguf",
+		"qwen2.5-coder-32b-q4_0-00003-of-00003.gguf",
+	}
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(embedDir, f), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &core.Config{}
+	cfg.Database.Path = filepath.Join(dir, "state.db")
+	cfg.Models.LocalChatHost.Enable = true
+	cfg.Models.LocalChatHost.GGUF.File = "qwen3-30b-q4_k_m-00001-of-00003.gguf"
+
+	got, err := OrphanedGGUFs(cfg)
+	if err != nil {
+		t.Fatalf("OrphanedGGUFs: %v", err)
+	}
+	if len(got) != 1 || got[0].Name != "qwen2.5-coder-32b-q4_0-00003-of-00003.gguf" {
+		t.Fatalf("orphans = %+v, want only the abandoned multipart shard", got)
+	}
+}
+
+// KOP-58: stale *.gguf.part files from aborted downloads are reclaimable, while
+// freshly-modified *.gguf.part files (active downloads) are left untouched.
+func TestOrphanedGGUFs_ReclaimsStalePartFilesAndSkipsFreshPartFiles(t *testing.T) {
+	dir := t.TempDir()
+	embedDir := filepath.Join(dir, "embedder")
+	if err := os.MkdirAll(embedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stalePart := filepath.Join(embedDir, "abandoned-model.gguf.part")
+	freshPart := filepath.Join(embedDir, "downloading-now.gguf.part")
+	for _, p := range []string{stalePart, freshPart} {
+		if err := os.WriteFile(p, []byte("partial"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := time.Now().Add(-2 * ggufPartStaleAfter)
+	if err := os.Chtimes(stalePart, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &core.Config{}
+	cfg.Database.Path = filepath.Join(dir, "state.db")
+
+	got, err := OrphanedGGUFs(cfg)
+	if err != nil {
+		t.Fatalf("OrphanedGGUFs: %v", err)
+	}
+	if len(got) != 1 || got[0].Name != "abandoned-model.gguf.part" {
+		t.Fatalf("orphans = %+v, want only stale abandoned-model.gguf.part", got)
 	}
 }

@@ -4,10 +4,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"kopos/internal/core"
 )
+
+// ggufPartStaleAfter bounds how old an abandoned *.gguf.part download file must
+// be before OrphanedGGUFs includes it for cleanup. Fresh .part files are skipped
+// so an in-progress download is never deleted.
+const ggufPartStaleAfter = 30 * time.Minute
+
+// ggufShardRe matches llama.cpp multipart GGUF filenames such as
+// "model-q4_k_m-00001-of-00003.gguf".
+var ggufShardRe = regexp.MustCompile(`^(.*)-(\d{5})-of-(\d{5})\.gguf$`)
 
 // GGUFFileInfo describes a provisioned model-weight file on disk.
 type GGUFFileInfo struct {
@@ -18,7 +30,8 @@ type GGUFFileInfo struct {
 
 // referencedGGUFFiles returns the GGUF filenames that are in active use and must
 // never be garbage-collected: the bundled embedder, plus the local chat host
-// model when the bundled chat host is enabled.
+// model (and all sibling shards when the pinned file is a split/multipart GGUF)
+// when the bundled chat host is enabled.
 func referencedGGUFFiles(cfg *core.Config) map[string]struct{} {
 	ref := map[string]struct{}{
 		BundledNomicGGUF.File: {},
@@ -26,9 +39,32 @@ func referencedGGUFFiles(cfg *core.Config) map[string]struct{} {
 	if cfg != nil && cfg.Models.LocalChatHost.Enable {
 		if f := strings.TrimSpace(cfg.Models.LocalChatHost.GGUF.File); f != "" {
 			ref[f] = struct{}{}
+			for _, shard := range multipartSiblingShards(f) {
+				ref[shard] = struct{}{}
+			}
 		}
 	}
 	return ref
+}
+
+// multipartSiblingShards expands a split GGUF filename (e.g. foo-00001-of-00003.gguf)
+// into all shard filenames (00001..00003) so GC never deletes sibling shards of an
+// active pinned multipart model (KOP-58).
+func multipartSiblingShards(name string) []string {
+	m := ggufShardRe.FindStringSubmatch(name)
+	if len(m) != 4 {
+		return nil
+	}
+	total, err := strconv.Atoi(m[3])
+	if err != nil || total <= 1 || total > 999 {
+		return nil
+	}
+	prefix := m[1]
+	shards := make([]string, 0, total)
+	for i := 1; i <= total; i++ {
+		shards = append(shards, fmt.Sprintf("%s-%05d-of-%05d.gguf", prefix, i, total))
+	}
+	return shards
 }
 
 // BrokenGGUF describes a *.gguf entry that is present by NAME in the embedder
@@ -98,6 +134,30 @@ func OrphanedGGUFs(cfg *core.Config) ([]GGUFFileInfo, error) {
 			Name:      e.Name(),
 			SizeBytes: info.Size(),
 		})
+	}
+	// Also include stale *.gguf.part files left behind by failed or aborted downloads (KOP-58).
+	if dir != "" {
+		if all, readErr := os.ReadDir(dir); readErr == nil {
+			cutoff := time.Now().Add(-ggufPartStaleAfter)
+			for _, e := range all {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".gguf.part") {
+					continue
+				}
+				path := filepath.Join(dir, e.Name())
+				info, statErr := os.Stat(path)
+				if statErr != nil || !info.Mode().IsRegular() {
+					continue
+				}
+				if info.ModTime().After(cutoff) {
+					continue // active or recently-touched download
+				}
+				orphans = append(orphans, GGUFFileInfo{
+					Path:      path,
+					Name:      e.Name(),
+					SizeBytes: info.Size(),
+				})
+			}
+		}
 	}
 	return orphans, nil
 }
