@@ -96,17 +96,20 @@ func TestLoop_ReadOnlyChurnMakesTheModelAnswer(t *testing.T) {
 }
 
 // When the model keeps exploring even after reflect, the turn ends. It still ships nothing the
-// framework wrote: the reply is the model's reflect text.
+// framework wrote: mid-loop narration attached to a tool call is not treated as the final answer
+// (KOP-488), so finalizeContent issues a final tools-off request and returns that model reply.
 func TestLoop_ReadOnlyChurnAfterReflectEndsWithTheModelsText(t *testing.T) {
-	said := "The draft is ready; checking the sent folder first."
+	narration := "The draft is ready; checking the sent folder first."
+	finalReply := "Here is the final answer without further tool calls."
 	reflect := recallCall("call-5", `{"query":"deploy canary token=abcdefghijklmnop1234"}`)
-	reflect.Content = said
+	reflect.Content = narration
 	loop, tool, _ := churnLoop(t, []*llm.Response{
 		recallCall("call-1", `{"query":"a"}`),
 		recallCall("call-2", `{"query":"b"}`),
 		recallCall("call-3", `{"query":"c"}`),
 		recallCall("call-4", `{"query":"d"}`),
 		reflect, // stop 3: terminate
+		{Content: finalReply},
 	})
 	session := churnSession()
 	obs := &recordingObserver{}
@@ -115,8 +118,8 @@ func TestLoop_ReadOnlyChurnAfterReflectEndsWithTheModelsText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result != said {
-		t.Fatalf("result = %q, want the model's reflect text %q", result, said)
+	if result != finalReply {
+		t.Fatalf("result = %q, want final tools-off reply %q (not mid-loop tool-call narration)", result, finalReply)
 	}
 	if got := loop.DoneReason(); got != "loop terminated: exploratory read-only tool churn" {
 		t.Fatalf("done reason = %q", got)

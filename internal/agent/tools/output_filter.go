@@ -6,17 +6,12 @@ import (
 	"unicode"
 )
 
-// FilterToolOutput applies the canonical tool-output filter chain:
+// FilterToolOutputWithRedactions applies the canonical tool-output filter chain:
 //  1. ANSI escape stripping
 //  2. hidden implementation-artifact line removal
 //  3. progress-line removal
 //  4. consecutive duplicate-line dedup
 //  5. whitespace normalization
-func FilterToolOutput(raw string) string {
-	out, _ := FilterToolOutputWithRedactions(raw)
-	return out
-}
-
 func FilterToolOutputWithRedactions(raw string) (string, []string) {
 	s := stripANSI(raw)
 	var redactions []string
