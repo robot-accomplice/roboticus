@@ -14,13 +14,13 @@ import (
 // decoder panic (e.g. a table where a scalar is expected) into an error. It is the
 // only safe way to turn untrusted raw config bytes into a Config: a malformed or
 // type-invalid file is rejected, never crashing the process or being written blind.
-func safeUnmarshalConfig(content []byte) (cfg Config, err error) {
+func safeUnmarshalConfigForDir(content []byte, dir string) (cfg Config, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("config parse error: %v", r)
 		}
 	}()
-	cfg = DefaultConfig()
+	cfg = DefaultConfigForDir(dir)
 	if e := tomlUnmarshal(content, &cfg); e != nil {
 		return cfg, e
 	}

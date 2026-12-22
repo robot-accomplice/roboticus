@@ -272,13 +272,14 @@ func authorityCheck(before, after Config, beforeSurface map[string]string, opts 
 // Both are read the same way, from DefaultConfig: a key removed from the file takes its default,
 // which is the value the daemon will run on. A missing file is the defaults.
 func authorityCheckRawAtPath(path string, content []byte, opts ConfigPatchOptions) error {
-	after, err := safeUnmarshalConfig(content)
+	dir := instanceDirForConfigPath(path)
+	after, err := safeUnmarshalConfigForDir(content, dir)
 	if err != nil {
 		return &AuthorityConfigChangeError{Warnings: []string{"the new config cannot be read, so its authority change is unknown"}}
 	}
-	before := DefaultConfig()
+	before := DefaultConfigForDir(dir)
 	if old, readErr := os.ReadFile(path); readErr == nil {
-		if before, err = safeUnmarshalConfig(old); err != nil {
+		if before, err = safeUnmarshalConfigForDir(old, dir); err != nil {
 			return &AuthorityConfigChangeError{Warnings: []string{"the current config cannot be read, so the authority change is unknown"}}
 		}
 	}
