@@ -79,9 +79,9 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 	// case from "silently create something undeliverable" to "fail honestly". The
 	// agent/pipeline callers surface this gracefully (an honest blocker, not a
 	// 500); the operator surfaces return it as a 400.
-	if db.CronPayloadGeneratesOutput(input.PayloadJSON) &&
+	if !input.Silent && db.CronPayloadGeneratesOutput(input.PayloadJSON) &&
 		strings.EqualFold(strings.TrimSpace(input.DeliveryMode), "none") {
-		return "", fmt.Errorf("%w: this job produces output but has no delivery channel, so its report would be silently dropped; give it a delivery channel and recipient", ErrInvalidDeliveryTarget)
+		return "", fmt.Errorf("%w: this job produces output but this conversation has no delivery channel; set silent=true to store run results without pushing messages, or tell the user that delivery requires a messaging channel", ErrInvalidDeliveryTarget)
 	}
 	if issue := ValidateDeliveryTarget(input.DeliveryMode, input.DeliveryChannel, input.DeliveryRecipient); issue != "" {
 		return "", fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)
