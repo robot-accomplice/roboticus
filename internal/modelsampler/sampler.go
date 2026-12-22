@@ -231,6 +231,8 @@ func sampleBundledChat(ctx context.Context, cfg *core.Config, snapshot modelstat
 	}
 	snapshot.ProviderReachable = true
 	snapshot.ProviderHTTPStatus = resp.status
+	snapshot.ModelAvailable = true
+	snapshot.ModelLoaded = true
 	snapshot.StateClass = "ready"
 	// Health says the sidecar is up, not what it serves. Record the served file when the sidecar
 	// reports it, and flag a label it does not serve. The exercise preflight
@@ -239,6 +241,8 @@ func sampleBundledChat(ctx context.Context, cfg *core.Config, snapshot modelstat
 	if served, ok := llm.ProbeLocalServedModel(sampleCtx, cfg, snapshot.Model, servedModelSampleTimeout); ok {
 		snapshot.ServedModel = served
 		if !llm.ServedModelMatchesLabel(cfg, snapshot.Model, served) {
+			snapshot.ModelAvailable = false
+			snapshot.ModelLoaded = false
 			snapshot.StateClass = "served_model_mismatch"
 			snapshot.Errors = append(snapshot.Errors, "sidecar is serving "+served+", not "+snapshot.Model)
 		}

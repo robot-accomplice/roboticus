@@ -3,6 +3,7 @@ package llm
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -480,5 +481,40 @@ func TestExerciseModels_ProviderBoundaryFailuresUseActionableOutcomeClasses(t *t
 				t.Fatalf("%q should be validity/classification evidence, not efficacy evidence", got)
 			}
 		})
+	}
+}
+
+// KOP-500: An empty model response from a healthy, serving model is a quality failure
+// (not model_unavailable), and two consecutive empty-response rows must not abort the run.
+func TestClassifyExerciseFailure_EmptyResponseIsQualityFailureAndDoesNotAbortRun(t *testing.T) {
+	healthy := &modelstate.Snapshot{
+		Provider:          "bundled-llama.cpp",
+		Model:             "bundled-llama.cpp/nemotron.gguf",
+		IsLocal:           true,
+		ProviderReachable: true,
+		ModelAvailable:    true,
+		ModelLoaded:       true,
+		StateClass:        "ready",
+	}
+
+	got := classifyExerciseFailure(errString("model returned an empty response"), 1200, 5*time.Minute, healthy, healthy)
+	if got != ExerciseOutcomeQualityGateFailure {
+		t.Fatalf("classifyExerciseFailure(empty response, healthy) = %q, want %q", got, ExerciseOutcomeQualityGateFailure)
+	}
+	if !exerciseOutcomeCountsAsEfficacyEvidence(got) {
+		t.Fatalf("%q must count as model-quality evidence", got)
+	}
+
+	req := ExerciseRequest{Progress: &strings.Builder{}}
+	mr := newModelExerciseResult("bundled-llama.cpp/nemotron.gguf")
+	consecutiveUnreachable, consecutiveSlow := 0, 0
+	unreachableProviders := map[string]struct{}{}
+	for row := 1; row <= 2; row++ {
+		if stop := checkLocalExerciseStop(req, true, "bundled-llama.cpp", got, &consecutiveUnreachable, &consecutiveSlow, unreachableProviders, &mr); stop {
+			t.Fatalf("row %d: two empty-response quality failures must not abort the benchmark run (skip_reason=%q)", row, mr.SkipReason)
+		}
+	}
+	if mr.Skipped {
+		t.Fatalf("expected run not to be skipped, got skip_reason=%q", mr.SkipReason)
 	}
 }
