@@ -216,6 +216,7 @@ func (p *ConsolidationPipeline) decideDurability(ctx context.Context, repo *db.F
 	byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
 			System: FactDurabilityPrompt, User: numberedFacts(sentences), MaxTokens: cfg.MaxTokens,
+			Caller: "memory_fact_durability",
 		})
 	})
 	millis := time.Since(start).Milliseconds()
@@ -286,6 +287,7 @@ func (p *ConsolidationPipeline) supersedeOlder(ctx context.Context, repo *db.Fac
 	byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
 			System: FactSupersessionPrompt, User: user, MaxTokens: cfg.MaxTokens,
+			Caller: "memory_fact_supersession",
 		})
 	})
 	candidates, _ := json.Marshal(ids)

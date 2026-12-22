@@ -339,7 +339,7 @@ func (p *ConsolidationPipeline) correctionCall(ctx context.Context, system, user
 	var call FactCall
 	var err error
 	byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
-		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{System: system, User: user, MaxTokens: p.CorrectionCapture.MaxTokens})
+		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{System: system, User: user, MaxTokens: p.CorrectionCapture.MaxTokens, Caller: "memory_correction_capture"})
 	})
 	return call, byTurn, err
 }

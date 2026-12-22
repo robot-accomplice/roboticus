@@ -54,6 +54,75 @@ func TestServiceDistiller_IntegrationWithMockLLM(t *testing.T) {
 	}
 }
 
+func TestBackgroundCurationCallersTagLLMCaller(t *testing.T) {
+	store := testutil.TempStore(t)
+	mockLLM := testutil.MockLLMServer(t, func(body map[string]any) (int, any) {
+		return 200, map[string]any{
+			"id":    "mock-caller",
+			"model": "test-model",
+			"choices": []map[string]any{{
+				"message":       map[string]any{"role": "assistant", "content": "Fact: test."},
+				"finish_reason": "stop",
+			}},
+			"usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+		}
+	})
+
+	llmSvc, err := llm.NewService(llm.ServiceConfig{
+		Providers: []llm.Provider{{
+			Name: "mock", URL: mockLLM.URL, Format: llm.FormatOpenAI,
+			IsLocal: true, ChatPath: "/v1/chat/completions", AuthHeader: "Bearer",
+		}},
+		Primary: "mock/test-model",
+	}, store)
+	if err != nil {
+		t.Fatalf("create llm service: %v", err)
+	}
+
+	var callers []string
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+	distiller := &ServiceDistiller{LLMSvc: llmSvc}
+	if _, err := distiller.Distill(ctx, []string{"event 1", "event 2"}); err != nil {
+		t.Fatalf("Distill: %v", err)
+	}
+	extractor := &ServiceFactExtractor{LLMSvc: llmSvc}
+	if _, err := extractor.ExtractFacts(ctx, FactRequest{
+		System: "sys", User: "user", MaxTokens: 32, Caller: "memory_idle_review",
+	}); err != nil {
+		t.Fatalf("ExtractFacts explicit caller: %v", err)
+	}
+	if _, err := extractor.ExtractFacts(ctx, FactRequest{
+		System: "sys", User: "user", MaxTokens: 32,
+	}); err != nil {
+		t.Fatalf("ExtractFacts fallback caller: %v", err)
+	}
+
+	for _, ev := range obs.events {
+		if c, ok := ev.details["llm_caller"].(string); ok {
+			callers = append(callers, c)
+		}
+	}
+	for _, want := range []string{"memory_distillation", "memory_idle_review", "memory_curation"} {
+		found := false
+		for _, got := range callers {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("expected llm_caller %q in recorded events; got %v", want, callers)
+		}
+	}
+	for _, got := range callers {
+		if got == "" || got == "untagged" {
+			t.Fatalf("background curation call must never be untagged; got %v", callers)
+		}
+	}
+}
+
 func TestServiceDistiller_LLMError_ReturnsError(t *testing.T) {
 	store := testutil.TempStore(t)
 

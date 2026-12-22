@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -160,6 +161,9 @@ type FactRequest struct {
 	System    string
 	User      string
 	MaxTokens int
+	// Caller tags the llm_caller diagnostic attribute for this curation call (#222).
+	// When empty, ServiceFactExtractor falls back to any caller on ctx or "memory_curation".
+	Caller string
 }
 
 // FactCall is what one extraction request sent and got back, as exact text, for the record.
@@ -200,9 +204,17 @@ func (e *ServiceFactExtractor) ExtractFacts(ctx context.Context, req FactRequest
 		NoReasoning: true,
 		NoEscalate:  true,
 	}
+	caller := strings.TrimSpace(req.Caller)
+	if caller == "" {
+		caller = strings.TrimSpace(core.LLMCallerFromCtx(ctx))
+	}
+	if caller == "" {
+		caller = "memory_curation"
+	}
+	callCtx := core.WithLLMCaller(ctx, caller)
 	sent, _ := json.Marshal(r)
 	call := FactCall{Model: r.Model, Request: string(sent)}
-	resp, err := e.LLMSvc.Complete(ctx, r)
+	resp, err := e.LLMSvc.Complete(callCtx, r)
 	if err != nil {
 		return call, fmt.Errorf("fact extraction inference failed: %w", err)
 	}

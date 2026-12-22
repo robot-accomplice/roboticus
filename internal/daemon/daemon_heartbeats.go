@@ -61,13 +61,12 @@ func (d *Daemon) consolidationHeartbeatInterval() time.Duration {
 func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
 	task := &schedule.MemoryLoopTask{
 		Consolidate: func(ctx context.Context, force bool) string {
-			// Defer LLM memory curation while a user turn is in flight: on a single-slot
-			// local host it serializes behind the live turn on the one inference slot
-			// (recorded: distillation ran mid-turn, ~60s each). force bypasses the
-			// interval gate, NOT this quiescence safety — a live turn's latency wins.
-			if pipeline.TurnsInFlight() > 0 {
-				log.Debug().Msg("memory curation: deferred (user turn in flight)")
-				return "deferred: user turn in flight"
+			// Defer LLM memory curation while a user turn or model exercise benchmark is in flight:
+			// on a single-slot local host it serializes behind live/timed calls on the one inference
+			// slot (#222). force bypasses the interval gate, NOT this quiescence safety.
+			if deferred, reason := d.backgroundInferenceDeferred(ctx); deferred {
+				log.Debug().Str("reason", reason).Msg("memory curation: deferred")
+				return "deferred: " + reason
 			}
 			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, d.consolidationOpts(ctx))
 			d.triggerAgencyAfterDreaming(report)

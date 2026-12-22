@@ -52,9 +52,11 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 	// inference path so consolidation can never stall a turn (per-subsystem fairness).
 	ctx = core.WithDBWriter(ctx, core.DBWriterMemoryConsolidation)
 	pipe := agentmemory.NewConsolidationPipeline()
-	// Steps that call a model yield to turns: on a single-slot local server they would otherwise
-	// take the slot between a turn's calls (turns_in_flight.go).
-	pipe.TurnBusy = func() bool { return TurnsInFlight() > 0 }
+	// Steps that call a model yield to turns and active model-exercise benchmarks: on a
+	// single-slot local server they would otherwise take the slot between timed calls (#222).
+	pipe.TurnBusy = func() bool {
+		return TurnsInFlight() > 0 || db.HasRunningBenchmark(ctx, store, db.DefaultBenchmarkStaleAfter)
+	}
 	pipe.FactExtraction = core.MemoryFactExtractionConfig{}.Settings()
 	pipe.EpisodeSummary = core.MemoryEpisodeSummaryConfig{}.Settings()
 	pipe.FactDurability = core.MemoryFactDurabilityConfig{}.Settings()

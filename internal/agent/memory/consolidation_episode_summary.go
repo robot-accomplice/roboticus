@@ -183,6 +183,7 @@ func (p *ConsolidationPipeline) summarizeEpisode(ctx context.Context, repo *db.E
 	byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
 			System: EpisodeSummaryPrompt, User: EpisodeSummaryText(at, earlier, e.Text, e.Reply, cfg.ContextRunes), MaxTokens: cfg.MaxTokens,
+			Caller: "memory_episode_summary",
 		})
 	})
 	rec := db.EpisodeSummaryRecord{

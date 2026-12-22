@@ -100,6 +100,7 @@ func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactR
 	byTurn := p.yieldingCall(ctx, cfg.TurnPoll, func(reqCtx context.Context) {
 		call, err = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
 			System: EntityTypingPrompt, User: EntityTypingText(facts, p.PrincipalNames) + knownBlock(known), MaxTokens: cfg.MaxTokens,
+			Caller: "memory_entity_typing",
 		})
 	})
 	millis := time.Since(start).Milliseconds()

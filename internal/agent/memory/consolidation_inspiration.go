@@ -151,6 +151,7 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 			System:    inspirationPrompt(p.Inspiration.IdeasPerRun),
 			User:      userPrompt,
 			MaxTokens: p.Inspiration.MaxTokens,
+			Caller:    "memory_idle_review",
 		})
 	})
 

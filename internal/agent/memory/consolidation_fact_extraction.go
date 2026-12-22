@@ -58,6 +58,10 @@ func (p *ConsolidationPipeline) phaseFactExtraction(ctx context.Context, store *
 		notePhase(ctx, phaseFactExtractionName, 0, "no model service: fact extraction needs the maintenance model")
 		return 0
 	}
+	if p.turnBusy() {
+		notePhase(ctx, phaseFactExtractionName, 0, consolidationYieldedRestReason)
+		return 0
+	}
 	units, err := pendingFactUnits(ctx, store, cfg.UnitsPerRun, cfg.MaxAttempts, cfg.ContextRunes, p.describesImages(ctx))
 	if err != nil {
 		log.Warn().Err(err).Msg("fact extraction: could not read pending messages")
@@ -107,6 +111,7 @@ func (p *ConsolidationPipeline) extractUnit(ctx context.Context, store *db.Store
 			System:    factPrompt(u),
 			User:      FactUnitText(u.at, u.before, u.text, u.after) + PhotoBlock(u.photo),
 			MaxTokens: cfg.MaxTokens,
+			Caller:    "memory_fact_extraction",
 		})
 	})
 	rec := factLogRow{unit: u, call: call, millis: time.Since(start).Milliseconds(), attempts: u.attempts + 1}
@@ -185,7 +190,7 @@ type factLogRow struct {
 
 // describesImages is whether photo description runs, so fact extraction waits for it.
 func (p *ConsolidationPipeline) describesImages(ctx context.Context) bool {
-	if !p.FactExtraction.Images || p.ImageDescriber == nil {
+	if !p.FactExtraction.Images || p.ImageDescriber == nil || p.turnBusy() {
 		return false
 	}
 	_, ok, _ := p.ImageDescriber.Model(ctx)

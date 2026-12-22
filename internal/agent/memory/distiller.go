@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -38,7 +39,11 @@ func (d *ServiceDistiller) Distill(ctx context.Context, entries []string) (strin
 	// over already-captured data, and this context-free Complete would otherwise let the
 	// complexity router re-decide onto a cloud fallback (foundation RCA CC-4). An empty primary
 	// (unconfigured/test) leaves Model empty, preserving prior behavior.
-	resp, err := d.LLMSvc.Complete(ctx, &llm.Request{
+	callCtx := ctx
+	if strings.TrimSpace(core.LLMCallerFromCtx(callCtx)) == "" {
+		callCtx = core.WithLLMCaller(callCtx, "memory_distillation")
+	}
+	resp, err := d.LLMSvc.Complete(callCtx, &llm.Request{
 		Model:     d.LLMSvc.MaintenanceModel(),
 		AgentRole: "subagent",
 		Messages:  []llm.Message{{Role: "user", Content: prompt.String()}},

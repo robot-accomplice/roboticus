@@ -7,6 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/db"
 	"kopos/internal/pipeline"
 )
 
@@ -62,9 +63,22 @@ func (d *Daemon) triggerAgencyAfterDreaming(report agentmemory.ConsolidationRepo
 	}
 }
 
-func (d *Daemon) runPostDreamingAgencyEvaluation(ctx context.Context) {
+// backgroundInferenceDeferred reports whether daemon-initiated background LLM work
+// (memory curation, idle review, agency evaluation) must yield to a live user turn
+// or an in-flight `models exercise` benchmark run (#222).
+func (d *Daemon) backgroundInferenceDeferred(ctx context.Context) (bool, string) {
 	if pipeline.TurnsInFlight() > 0 {
-		log.Debug().Msg("agency: post-dreaming initiative evaluation deferred (user turn in flight)")
+		return true, "user turn in flight"
+	}
+	if d != nil && d.store != nil && db.HasRunningBenchmark(ctx, d.store, db.DefaultBenchmarkStaleAfter) {
+		return true, "model exercise in progress"
+	}
+	return false, ""
+}
+
+func (d *Daemon) runPostDreamingAgencyEvaluation(ctx context.Context) {
+	if deferred, reason := d.backgroundInferenceDeferred(ctx); deferred {
+		log.Debug().Str("reason", reason).Msg("agency: post-dreaming initiative evaluation deferred")
 		return
 	}
 	d.runAgencyEvaluation(ctx)
