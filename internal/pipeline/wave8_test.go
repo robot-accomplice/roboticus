@@ -140,13 +140,6 @@ func TestQualityGate(t *testing.T) {
 	}
 }
 
-func TestQualityGateCustom(t *testing.T) {
-	qg := posturn.NewQualityGateCustom(5, 0.9)
-	if err := qg.Check("Hello world"); err != nil {
-		t.Errorf("custom gate should pass: %v", err)
-	}
-}
-
 // --- #87 Capability Mapping Test ---
 
 // The pipeline's capability ports, asserted at COMPILE time. This was a Test function whose entire

@@ -79,7 +79,7 @@ func TestSemantic_ActivatesOnParaphrase(t *testing.T) {
 		set(gholaDesc, descAxis).
 		set(turn, onTopicAxis)
 
-	m := NewSemanticMatcher([]*Skill{skill}, emb)
+	m := newSemanticMatcherForTest([]*Skill{skill}, emb)
 	if got := m.Match(turn); got == nil {
 		t.Fatalf("semantically on-topic turn %q should activate ghola", turn)
 	}
@@ -98,7 +98,7 @@ func TestSemantic_RejectsLexicalButOffTopic(t *testing.T) {
 		set(gholaDesc, descAxis).
 		set(turn, offTopicVec)
 
-	m := NewSemanticMatcher([]*Skill{skill}, emb)
+	m := newSemanticMatcherForTest([]*Skill{skill}, emb)
 	if got := m.Match(turn); got != nil {
 		t.Fatalf("lexically-incidental, off-topic turn %q must NOT activate ghola, got %q", turn, got.Name())
 	}
@@ -112,11 +112,11 @@ func TestSemantic_RejectsLexicalButOffTopic(t *testing.T) {
 
 // TestSemantic_GracefulDegradation_NilEmbedder: with no embedder, activation is
 // exactly the lexical result. Re-runs the headline Iran regression and the
-// multi-trigger activation under NewSemanticMatcher(nil) to prove the nil path
+// multi-trigger activation under newSemanticMatcherForTest(nil) to prove the nil path
 // == the lexical gate.
 func TestSemantic_GracefulDegradation_NilEmbedder(t *testing.T) {
 	skill := gholaSemanticSkill()
-	m := NewSemanticMatcher([]*Skill{skill}, nil)
+	m := newSemanticMatcherForTest([]*Skill{skill}, nil)
 
 	// Iran regression: single common-word ("fetch") must not activate.
 	if got := m.Match("Why don't you fetch up to date headlines on the subject"); got != nil {
@@ -136,7 +136,7 @@ func TestSemantic_GracefulDegradation_EmbedError(t *testing.T) {
 	emb := newStubEmbedder().set(gholaDesc, descAxis)
 	emb.errText = turn // turn embedding fails
 
-	m := NewSemanticMatcher([]*Skill{skill}, emb)
+	m := newSemanticMatcherForTest([]*Skill{skill}, emb)
 	if got := m.Match(turn); got == nil {
 		t.Fatalf("embed error must degrade to the lexical pass, not drop the candidate (turn %q)", turn)
 	}
@@ -157,7 +157,7 @@ func TestSemantic_ThresholdBoundary(t *testing.T) {
 
 	t.Run("below rejects", func(t *testing.T) {
 		emb := newStubEmbedder().set(gholaDesc, []float32{1, 0}).set(turn, below)
-		m := NewSemanticMatcher([]*Skill{skill}, emb)
+		m := newSemanticMatcherForTest([]*Skill{skill}, emb)
 		if got := m.Match(turn); got != nil {
 			sim := cosineSimilarity(below, []float32{1, 0})
 			t.Fatalf("cosine %.4f < threshold %.4f must reject, got %q", sim, SkillActivationSimilarityThreshold, got.Name())
@@ -165,12 +165,18 @@ func TestSemantic_ThresholdBoundary(t *testing.T) {
 	})
 	t.Run("at threshold accepts", func(t *testing.T) {
 		emb := newStubEmbedder().set(gholaDesc, []float32{1, 0}).set(turn, atThresh)
-		m := NewSemanticMatcher([]*Skill{skill}, emb)
+		m := newSemanticMatcherForTest([]*Skill{skill}, emb)
 		if got := m.Match(turn); got == nil {
 			sim := cosineSimilarity(atThresh, []float32{1, 0})
 			t.Fatalf("cosine %.4f >= threshold %.4f must accept", sim, SkillActivationSimilarityThreshold)
 		}
 	})
+}
+
+func newSemanticMatcherForTest(skills []*Skill, embedder RelevanceEmbedder) *Matcher {
+	m := NewMatcher(skills)
+	m.SetEmbedder(embedder)
+	return m
 }
 
 // unitAtCosine returns a 2-D unit vector whose cosine similarity to [1,0] equals

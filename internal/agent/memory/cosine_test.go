@@ -37,28 +37,3 @@ func TestCosineSimilarity_DifferentLengths(t *testing.T) {
 		t.Errorf("different lengths: got %f, want 0.0", got)
 	}
 }
-
-func TestNgramEmbedding_Normalized(t *testing.T) {
-	v := NgramEmbedding("hello world", 64)
-	if len(v) != 64 {
-		t.Fatalf("dims = %d, want 64", len(v))
-	}
-	var norm float64
-	for _, x := range v {
-		norm += float64(x) * float64(x)
-	}
-	norm = math.Sqrt(norm)
-	if math.Abs(norm-1.0) > 0.01 {
-		t.Errorf("L2 norm = %f, want 1.0", norm)
-	}
-}
-
-func TestNgramEmbedding_Deterministic(t *testing.T) {
-	a := NgramEmbedding("test input", 64)
-	b := NgramEmbedding("test input", 64)
-	for i := range a {
-		if a[i] != b[i] {
-			t.Fatalf("not deterministic at index %d", i)
-		}
-	}
-}

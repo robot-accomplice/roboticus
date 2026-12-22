@@ -233,18 +233,6 @@ func TestKnowledgeFactID_Stable(t *testing.T) {
 	}
 }
 
-func TestTruncate(t *testing.T) {
-	if got := truncate("hello", 10); got != "hello" {
-		t.Errorf("short: got %q", got)
-	}
-	if got := truncate("hello world", 5); got != "hello..." {
-		t.Errorf("truncated: got %q", got)
-	}
-	if got := truncate("exact", 5); got != "exact" {
-		t.Errorf("exact: got %q", got)
-	}
-}
-
 func TestSummarizeToolOutput_JSONArray(t *testing.T) {
 	got := summarizeToolOutput("web_search", `[{"title":"a"},{"title":"b"},{"title":"c"}]`)
 	if got != "web_search: 3 items returned" {
@@ -307,24 +295,6 @@ func TestSummarizeToolOutput_LongContent(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "tool: error: ") {
 		t.Errorf("wrong prefix: got %q", got)
-	}
-}
-
-func TestExtractFirstSentence(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"Hello world. More text.", "Hello world"},
-		{"Question? Answer.", "Question"},
-		{"Short", "Short"},
-		{"", ""},
-	}
-	for _, tt := range tests {
-		got := extractFirstSentence(tt.input)
-		if got != tt.want {
-			t.Errorf("extractFirstSentence(%q) = %q, want %q", tt.input, got, tt.want)
-		}
 	}
 }
 

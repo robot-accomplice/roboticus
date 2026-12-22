@@ -5,18 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 )
-
-func (mr *Retriever) retrieveRelationshipMemory(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) string {
-	var b strings.Builder
-	for _, ev := range mr.retrieveRelationshipEvidence(ctx, query, mode, budgetTokens) {
-		b.WriteString("- ")
-		b.WriteString(ev.Content)
-		b.WriteString("\n")
-	}
-	return b.String()
-}
 
 // retrieveRelationshipEvidence returns relationship evidence using the
 // HybridSearch primary path with a LIKE safety net.

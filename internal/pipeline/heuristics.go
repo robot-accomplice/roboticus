@@ -236,20 +236,6 @@ func isShortContradictionFollowup(content string) bool {
 	return false
 }
 
-// ContextualizeShortFollowup expands a short user reaction by prepending the
-// previous assistant reply for context. Returns (expanded_content, is_correction_turn).
-//
-// When sarcasm or contradiction is detected, the expanded content includes
-// coaching instructions for the LLM to handle the reaction appropriately.
-func ContextualizeShortFollowup(session *Session, content string) (string, bool) {
-	return contextualizeShortFollowup(session, content, nil)
-}
-
-func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
-	e := expandShortFollowup(session, content, topicDiverges)
-	return e.content, e.correction
-}
-
 // followupExpansion is the result of classifying a short follow-up.
 // rankingFocus carries only the resolved action and the original task, so tool
 // ranking does not embed the wrapper's execution boilerplate (A(c),
