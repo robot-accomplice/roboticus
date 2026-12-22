@@ -116,16 +116,6 @@ func (r *ProfileRegistry) Delete(id string) error {
 	return nil
 }
 
-// Active returns the currently active profile, or the default.
-func (r *ProfileRegistry) Active() *ProfileEntry {
-	for _, p := range r.profiles {
-		if p.Active {
-			return p
-		}
-	}
-	return r.profiles["default"]
-}
-
 // ConfigDir returns the config directory for the given profile.
 func (r *ProfileRegistry) ConfigDir(id string) string {
 	entry, exists := r.profiles[id]

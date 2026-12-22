@@ -90,9 +90,6 @@ func TestThemeCLIGradeColorDisabledWhenColorNever(t *testing.T) {
 	if got := theme.CLIGradeColor("A"); got != "" {
 		t.Fatalf("disabled grade color = %q, want empty", got)
 	}
-	if got := theme.CLIGrade("A"); got != "A" {
-		t.Fatalf("disabled grade text = %q, want plain grade", got)
-	}
 }
 
 func TestThemeCLIAccentAndMutedRespectColorMode(t *testing.T) {

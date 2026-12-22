@@ -12,12 +12,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// ApplyConfigSection applies one mutable config section through the canonical
-// patch path. Section ownership lives here rather than in HTTP/CLI connectors.
-func ApplyConfigSection(ctx context.Context, store DBExecer, section string, values map[string]any, opts ConfigPatchOptions) (string, error) {
-	return ApplyConfigSectionAtPath(ctx, store, ConfigFilePath(), section, values, opts)
-}
-
 // ApplyConfigSectionAtPath applies one mutable config section to the selected
 // runtime config file. First-party runtime surfaces must pass the effective
 // config path so isolated/test instances cannot mutate the operator default.

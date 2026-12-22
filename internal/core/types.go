@@ -16,29 +16,6 @@ const (
 	SurvivalTierThriving
 )
 
-// SurvivalTierFromBalance computes the survival tier from the agent's USD balance
-// and how long it has been below zero. Matches the Rust reference thresholds:
-// Dead: balance < 0 AND hours_below_zero >= 0.999
-// Survival: balance < $0.10
-// Stable: balance < $0.50
-// Growth: balance < $5.00
-// Thriving: balance >= $5.00
-func SurvivalTierFromBalance(usd float64, hoursBelowZero float64) SurvivalTier {
-	if usd < 0 && hoursBelowZero >= 0.999 {
-		return SurvivalTierDead
-	}
-	if usd < 0.10 {
-		return SurvivalTierSurvival
-	}
-	if usd < 0.50 {
-		return SurvivalTierStable
-	}
-	if usd < 5.00 {
-		return SurvivalTierGrowth
-	}
-	return SurvivalTierThriving
-}
-
 func (s SurvivalTier) String() string {
 	switch s {
 	case SurvivalTierDead:

@@ -184,7 +184,7 @@ func TestApplyConfigSectionRejectsUnknownSection(t *testing.T) {
 	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
-	_, err := ApplyConfigSection(context.Background(), nil, "unknown_section", map[string]any{}, ConfigPatchOptions{})
+	_, err := ApplyConfigSectionAtPath(context.Background(), nil, ConfigFilePath(), "unknown_section", map[string]any{}, ConfigPatchOptions{})
 	var sectionErr *InvalidConfigSectionError
 	if !errors.As(err, &sectionErr) {
 		t.Fatalf("err = %v, want InvalidConfigSectionError", err)

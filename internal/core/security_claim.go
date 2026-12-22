@@ -372,20 +372,6 @@ func ResolveAPIClaim(threatIsCaution bool, channel string, sec ClaimSecurityConf
 	return composeClaim(grants, sources, ceilings, threatIsCaution, "api", channel)
 }
 
-// ResolveA2AClaim resolves a SecurityClaim for an A2A (agent-to-agent) session.
-// A2A peers receive Peer authority — never Operator.
-func ResolveA2AClaim(threatIsCaution bool, senderID string, sec ClaimSecurityConfig) SecurityClaim {
-	grants := []AuthorityLevel{AuthorityPeer}
-	sources := []ClaimSource{ClaimSourceA2ASession}
-	var ceilings []AuthorityLevel
-
-	if threatIsCaution {
-		ceilings = append(ceilings, sec.ThreatCautionCeiling)
-	}
-
-	return composeClaim(grants, sources, ceilings, threatIsCaution, senderID, "a2a")
-}
-
 // composeClaim applies the claim composition algorithm:
 // effective = min(max(grants...), min(ceilings...))
 func composeClaim(

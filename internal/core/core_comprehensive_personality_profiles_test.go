@@ -231,18 +231,6 @@ func TestProfileRegistry_ConfigDir(t *testing.T) {
 	}
 }
 
-func TestProfileRegistry_ActiveFallsBackToDefault(t *testing.T) {
-	base := t.TempDir()
-	reg := NewProfileRegistry(base)
-	// Manually deactivate default (edge case).
-	reg.profiles["default"].Active = false
-
-	active := reg.Active()
-	if active.Name != "Default" {
-		t.Errorf("should fall back to default, got %q", active.Name)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // personality.go — DefaultOsConfig, DefaultFirmwareConfig
 // ---------------------------------------------------------------------------
