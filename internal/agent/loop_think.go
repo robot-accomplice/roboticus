@@ -34,7 +34,10 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Build context-aware request (continuation trailing-overlay layering
 	// is documented on buildThinkRequest).
 	req := l.buildThinkRequest(ctx, session)
-	l.compactRequestBeforeCall(ctx, session, turn, req)
+	if overBudget := l.compactRequestBeforeCall(ctx, session, turn, req); overBudget {
+		l.terminate("loop terminated: prompt exceeds input budget after compaction")
+		return ActionFinish, nil
+	}
 	logThinkRequest(turn, session, req)
 	l.recordPromptInventory(ctx, req)
 	l.recordPromptPrefix(ctx, req)
@@ -182,9 +185,11 @@ const maxPreCallCompactionPasses = 8
 // compactRequestBeforeCall enforces the calibrated input budget and context-window
 // output reserve BEFORE calling the provider, and compacts any retry scheduled after
 // a finish_reason=length truncation so the same oversized prompt is never resent (KOP-498).
-func (l *Loop) compactRequestBeforeCall(ctx context.Context, session *Session, turn int, req *llm.Request) {
+// Returns true when the request STILL exceeds max_allowed after all compaction passes
+// so the caller stops the loop instead of sending an over-budget request (#251).
+func (l *Loop) compactRequestBeforeCall(ctx context.Context, session *Session, turn int, req *llm.Request) bool {
 	if req == nil || l.context == nil {
-		return
+		return false
 	}
 	l.mu.Lock()
 	forceCompact := l.compactNextThink
@@ -196,6 +201,7 @@ func (l *Loop) compactRequestBeforeCall(ctx context.Context, session *Session, t
 	maxAllowed := l.context.MaxAllowedPromptTokens()
 	predictedBefore := l.context.PredictedPromptTokens(req)
 	estBefore := l.context.estimateRequestTokens(req.Messages, req.Tools)
+	partsBefore := requestTokenBreakdown(l.context, req)
 	needCompact := func() bool {
 		if forceCompact && (truncTok <= 0 || l.context.estimateRequestTokens(req.Messages, req.Tools) >= truncTok) {
 			return true
@@ -203,7 +209,7 @@ func (l *Loop) compactRequestBeforeCall(ctx context.Context, session *Session, t
 		return maxAllowed > 0 && l.context.PredictedPromptTokens(req) > maxAllowed
 	}
 	if !needCompact() {
-		return
+		return false
 	}
 
 	passes := 0
@@ -218,42 +224,116 @@ func (l *Loop) compactRequestBeforeCall(ctx context.Context, session *Session, t
 			forceCompact = false
 		}
 	}
-	if passes == 0 {
-		return
-	}
-	if session != nil {
-		invalidatePromptLedger(session.ID)
-	}
 	predictedAfter := l.context.PredictedPromptTokens(req)
 	estAfter := l.context.estimateRequestTokens(req.Messages, req.Tools)
-	log.Warn().
-		Str("event", "pre_call_prompt_compacted").
-		Str("session", session.ID).
-		Int("turn", turn).
-		Int("before_tokens", estBefore).
-		Int("after_tokens", estAfter).
-		Int("predicted_before", predictedBefore).
-		Int("predicted_after", predictedAfter).
-		Int("max_allowed", maxAllowed).
-		Int("passes", passes).
-		Msg("compacted prompt before LLM call to stay within input budget and output reserve")
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("pre_call_prompt_compacted", "warning",
-			"compacted prompt before LLM call to honor input budget and output reserve",
-			"Reduced prompt history/tool results before inference because the calibrated prompt size exceeded input_budget or model_context_window - reserved_output, or followed a length truncation.",
-			map[string]any{
-				"before_tokens":    estBefore,
-				"after_tokens":     estAfter,
-				"predicted_before": predictedBefore,
-				"predicted_after":  predictedAfter,
-				"max_allowed":      maxAllowed,
-				"passes":           passes,
-			})
+	partsAfter := requestTokenBreakdown(l.context, req)
+	stillOverBudget := maxAllowed > 0 && (estAfter > maxAllowed || (predictedAfter > maxAllowed && estAfter > maxAllowed/2))
+
+	if passes > 0 {
+		if session != nil {
+			invalidatePromptLedger(session.ID)
+		}
+		log.Warn().
+			Str("event", "pre_call_prompt_compacted").
+			Str("session", session.ID).
+			Int("turn", turn).
+			Int("before_tokens", estBefore).
+			Int("after_tokens", estAfter).
+			Int("predicted_before", predictedBefore).
+			Int("predicted_after", predictedAfter).
+			Int("max_allowed", maxAllowed).
+			Int("passes", passes).
+			Msg("compacted prompt before LLM call to stay within input budget and output reserve")
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("pre_call_prompt_compacted", "warning",
+				"compacted prompt before LLM call to honor input budget and output reserve",
+				"Reduced prompt history/tool results before inference because the calibrated prompt size exceeded input_budget or model_context_window - reserved_output, or followed a length truncation.",
+				map[string]any{
+					"before_tokens":    estBefore,
+					"after_tokens":     estAfter,
+					"predicted_before": predictedBefore,
+					"predicted_after":  predictedAfter,
+					"max_allowed":      maxAllowed,
+					"passes":           passes,
+					"parts_before":     partsBefore,
+					"parts_after":      partsAfter,
+				})
+		}
 	}
+	if stillOverBudget {
+		log.Warn().
+			Str("event", "pre_call_budget_exceeded").
+			Str("session", session.ID).
+			Int("turn", turn).
+			Int("predicted_after", predictedAfter).
+			Int("max_allowed", maxAllowed).
+			Int("passes", passes).
+			Msg("prompt still exceeds input budget after compaction; stopping loop for final reply")
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("pre_call_budget_exceeded", "error",
+				"prompt exceeded input budget even after compaction",
+				"Compaction could not bring the request within max_allowed, so the over-budget request was not sent.",
+				map[string]any{
+					"before_tokens":    estBefore,
+					"after_tokens":     estAfter,
+					"predicted_before": predictedBefore,
+					"predicted_after":  predictedAfter,
+					"max_allowed":      maxAllowed,
+					"passes":           passes,
+					"parts_before":     partsBefore,
+					"parts_after":      partsAfter,
+				})
+		}
+		return true
+	}
+	return false
+}
+
+// requestTokenBreakdown attributes estimated prompt tokens by request part so
+// pre_call_prompt_compacted and pre_call_budget_exceeded show which band drove growth (#251).
+func requestTokenBreakdown(cb *ContextBuilder, req *llm.Request) map[string]int {
+	parts := map[string]int{
+		"system":              0,
+		"memory":              0,
+		"tool_schemas":        0,
+		"tool_results":        0,
+		"assistant_text":      0,
+		"assistant_reasoning": 0,
+		"user":                0,
+	}
+	if cb == nil || req == nil {
+		return parts
+	}
+	for _, m := range req.Messages {
+		toks := cb.estimateTokens(m.Content)
+		switch {
+		case m.ContextKind == llm.ContextKindMemory:
+			parts["memory"] += toks
+		case m.Role == "system":
+			parts["system"] += toks
+		case m.Role == "tool":
+			parts["tool_results"] += toks
+		case m.Role == "assistant":
+			parts["assistant_text"] += toks
+			for _, tc := range m.ToolCalls {
+				parts["assistant_text"] += cb.estimateTokens(tc.Function.Name) + cb.estimateTokens(tc.Function.Arguments)
+			}
+			if m.ReasoningContent != "" {
+				parts["assistant_reasoning"] += cb.estimateTokens(m.ReasoningContent)
+			}
+		default:
+			parts["user"] += toks
+		}
+	}
+	if len(req.Tools) > 0 {
+		parts["tool_schemas"] = cb.estimateRequestTokens(nil, req.Tools)
+	}
+	return parts
 }
 
 // compactRequestOnOverflow aggressively compacts history messages in a copy of msgs
-// when the provider rejects a turn with core.ErrContextCapacity (KOP-298).
+// when the provider rejects a turn with core.ErrContextCapacity (KOP-298) or when
+// pre-call budget enforcement needs to shrink the prompt (#251).
 // Always preserves system messages and the latest user turn. Returns nil when
 // nothing could be reduced.
 func compactRequestOnOverflow(msgs []llm.Message) ([]llm.Message, int, int) {
@@ -264,12 +344,34 @@ func compactRequestOnOverflow(msgs []llm.Message) ([]llm.Message, int, int) {
 		total := 0
 		for _, m := range ms {
 			total += 4 + llm.EstimateTokens(m.Content)
+			if m.ReasoningContent != "" {
+				total += llm.EstimateTokens(m.ReasoningContent)
+			}
+			for _, tc := range m.ToolCalls {
+				total += llm.EstimateTokens(tc.Function.Name) + llm.EstimateTokens(tc.Function.Arguments)
+			}
 		}
 		return total
 	}
 	before := estimateAll(msgs)
 	out := make([]llm.Message, len(msgs))
 	copy(out, msgs)
+
+	// Pass 0 (#251): strip assistant ReasoningContent first. Reasoning traces
+	// can be thousands of tokens per call and are never required to answer from
+	// recorded tool results.
+	strippedReasoning := false
+	for i := range out {
+		if out[i].Role == "assistant" && out[i].ReasoningContent != "" {
+			out[i].ReasoningContent = ""
+			strippedReasoning = true
+		}
+	}
+	if strippedReasoning {
+		if after := estimateAll(out); after < before {
+			return out, before, after
+		}
+	}
 
 	// Pass 1: compress older assistant history prose aggressively.
 	CompressContextMessages(out, 0.35)
@@ -296,7 +398,37 @@ func compactRequestOnOverflow(msgs []llm.Message) ([]llm.Message, int, int) {
 			return compacted, before, after
 		}
 	}
+
+	// Pass 4 (#251): if the current turn still exceeds budget after stubbing tool
+	// results (e.g. 20 small tool-call rounds), drop the oldest complete
+	// (assistant + its tool results) round after lastUser while keeping at least
+	// the newest round.
+	if trimmed := dropOldestCurrentTurnToolRound(out, lastUser); trimmed != nil {
+		if after = estimateAll(trimmed); after < before {
+			return trimmed, before, after
+		}
+	}
 	return nil, before, before
+}
+
+func dropOldestCurrentTurnToolRound(out []llm.Message, lastUser int) []llm.Message {
+	start := max(lastUser+1, 0)
+	var roundStarts []int
+	for i := start; i < len(out); i++ {
+		if out[i].Role == "assistant" {
+			roundStarts = append(roundStarts, i)
+		}
+	}
+	// Preserve at least the most recent assistant round.
+	if len(roundStarts) <= 1 {
+		return nil
+	}
+	dropFrom := roundStarts[0]
+	dropTo := roundStarts[1]
+	trimmed := make([]llm.Message, 0, len(out)-(dropTo-dropFrom))
+	trimmed = append(trimmed, out[:dropFrom]...)
+	trimmed = append(trimmed, out[dropTo:]...)
+	return trimmed
 }
 
 func lastUserMessageIndex(msgs []llm.Message) int {
