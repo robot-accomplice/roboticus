@@ -214,12 +214,10 @@ func inferRouteTargetTier(model string) ModelTier {
 		return tierForParameterCount(size)
 	}
 
-	switch {
-	case strings.Contains(lower, "gemma4"), strings.Contains(lower, "gpt-4"), strings.Contains(lower, "kimi-k2"):
-		return TierLarge
-	default:
-		return TierMedium
+	if tier, ok := catalogTierForModel(model); ok {
+		return tier
 	}
+	return TierMedium
 }
 
 func extractModelSizeToken(model string) string {

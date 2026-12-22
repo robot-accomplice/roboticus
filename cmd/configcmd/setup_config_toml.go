@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -45,21 +46,21 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		// it in sync if the operator later pins a different local model.
 		fmt.Fprintf(&sb, "primary = %q\n\n", llm.SidecarChatRoutingSpecForSpec(llm.BundledChatGGUF))
 	case "openai":
-		sb.WriteString("primary = \"gpt-4o\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("openai"))
 		sb.WriteString("[providers.openai]\n")
 		sb.WriteString("url = \"https://api.openai.com\"\n")
 		sb.WriteString("tier = \"flagship\"\n")
 		sb.WriteString("format = \"openai\"\n")
 		sb.WriteString("api_key_ref = \"openai_api_key\"\n")
 	case "anthropic":
-		sb.WriteString("primary = \"claude-sonnet-4-20250514\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("anthropic"))
 		sb.WriteString("[providers.anthropic]\n")
 		sb.WriteString("url = \"https://api.anthropic.com\"\n")
 		sb.WriteString("tier = \"flagship\"\n")
 		sb.WriteString("format = \"anthropic\"\n")
 		sb.WriteString("api_key_ref = \"anthropic_api_key\"\n")
 	case "google":
-		sb.WriteString("primary = \"google/gemini-3.1-pro-preview\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("google"))
 		sb.WriteString("[providers.google]\n")
 		sb.WriteString("url = \"https://generativelanguage.googleapis.com\"\n")
 		sb.WriteString("tier = \"T3\"\n")
@@ -67,7 +68,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("auth_header = \"x-goog-api-key\"\n")
 		sb.WriteString("api_key_ref = \"google_api_key\"\n")
 	case "moonshot":
-		sb.WriteString("primary = \"moonshot/kimi-k2.5\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("moonshot"))
 		sb.WriteString("[providers.moonshot]\n")
 		sb.WriteString("url = \"https://api.moonshot.ai\"\n")
 		sb.WriteString("tier = \"T2\"\n")
@@ -75,7 +76,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("chat_path = \"/v1/chat/completions\"\n")
 		sb.WriteString("api_key_ref = \"moonshot_api_key\"\n")
 	case "openrouter":
-		sb.WriteString("primary = \"openrouter/google/gemini-3.1-pro-preview\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("openrouter"))
 		sb.WriteString("[providers.openrouter]\n")
 		sb.WriteString("url = \"https://openrouter.ai/api\"\n")
 		sb.WriteString("tier = \"T2\"\n")
@@ -85,7 +86,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("api_key_ref = \"openrouter_api_key\"\n")
 	case "deepseek":
 		sb.WriteString("# Provider/model drift belongs in providers.toml; pin the model you intend to route here.\n")
-		sb.WriteString("primary = \"deepseek/deepseek-v4-flash\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("deepseek"))
 		sb.WriteString("[providers.deepseek]\n")
 		sb.WriteString("url = \"https://api.deepseek.com\"\n")
 		sb.WriteString("tier = \"T3\"\n")
@@ -97,7 +98,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("reject_required_tool_choice = true\n")
 	case "venice":
 		sb.WriteString("# Provider/model drift belongs in providers.toml; pin the Venice model you intend to route here.\n")
-		sb.WriteString("primary = \"venice/zai-org-glm-5.1\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("venice"))
 		sb.WriteString("[providers.venice]\n")
 		sb.WriteString("url = \"https://api.venice.ai/api/v1\"\n")
 		sb.WriteString("tier = \"T3\"\n")
@@ -105,7 +106,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("chat_path = \"/chat/completions\"\n")
 		sb.WriteString("api_key_ref = \"venice_api_key\"\n")
 	default:
-		sb.WriteString("primary = \"llama3.2\"\n\n")
+		fmt.Fprintf(&sb, "primary = %q\n\n", core.DefaultModelForProvider("ollama"))
 		sb.WriteString("[providers.ollama]\n")
 		sb.WriteString("url = \"http://localhost:11434\"\n")
 		sb.WriteString("tier = \"local\"\n")
