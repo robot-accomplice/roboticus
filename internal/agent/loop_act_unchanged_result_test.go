@@ -64,3 +64,26 @@ func TestRecordToolSuccess_NoticesAnUnchangedResult(t *testing.T) {
 		t.Fatal("an unchanged-result notice must record a tool_result_unchanged event")
 	}
 }
+
+// #210: When one read-only tool hits unchangedReadOnlyChurnLimit, the churn guard must
+// still block THAT tool, but must NOT block a different read-only tool that has never run.
+func TestShouldTerminateReadOnlyExploration_AllowsNeverRunReadOnlyToolAfterAnotherToolChurned(t *testing.T) {
+	l := &Loop{successfulCalls: map[string]int{}}
+	sess := NewSession("sess-churn-210", "agent-1", "TestBot")
+	ctx := context.Background()
+	const sameOutput = "Drafts: 1 message."
+
+	for i := 0; i <= unchangedReadOnlyChurnLimit; i++ {
+		l.noticeUnchangedResult(ctx, "search_mail", sameOutput)
+	}
+
+	churningCall := llm.ToolCall{ID: "c-repeat", Function: llm.ToolCallFunc{Name: "search_mail", Arguments: `{"query":"x"}`}}
+	if !l.shouldTerminateReadOnlyExploration(sess, churningCall) {
+		t.Fatal("expected churning tool search_mail to be blocked after hitting unchangedReadOnlyChurnLimit")
+	}
+
+	neverRunCall := llm.ToolCall{ID: "c-new", Function: llm.ToolCallFunc{Name: "read_mail", Arguments: `{"uid":1}`}}
+	if l.shouldTerminateReadOnlyExploration(sess, neverRunCall) {
+		t.Fatal("never-run read-only tool read_mail must NOT be blocked because a different tool churned")
+	}
+}
