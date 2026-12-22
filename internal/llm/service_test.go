@@ -66,34 +66,6 @@ func TestService_Confidence_Init(t *testing.T) {
 	}
 }
 
-func TestResolveProviderChain_IncludesPrimaryAndFallbacks(t *testing.T) {
-	svc, _ := NewService(ServiceConfig{
-		Primary:   "openai",
-		Fallbacks: []string{"anthropic", "ollama"},
-		Providers: []Provider{
-			{Name: "openai", URL: "http://test", Format: FormatOpenAI},
-			{Name: "anthropic", URL: "http://test", Format: FormatAnthropic},
-			{Name: "ollama", URL: "http://test", Format: FormatOpenAI, IsLocal: true},
-		},
-	}, nil)
-	chain := svc.resolveProviderChain("openai")
-	hasPrimary, hasFallback := false, false
-	for _, p := range chain {
-		if p == "openai" {
-			hasPrimary = true
-		}
-		if p == "anthropic" {
-			hasFallback = true
-		}
-	}
-	if !hasPrimary {
-		t.Error("chain should include primary")
-	}
-	if !hasFallback {
-		t.Error("chain should include fallbacks")
-	}
-}
-
 func TestSplitModelSpec(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -110,15 +82,6 @@ func TestSplitModelSpec(t *testing.T) {
 		if p != tc.provider || m != tc.model {
 			t.Errorf("splitModelSpec(%q) = (%q, %q), want (%q, %q)", tc.input, p, m, tc.provider, tc.model)
 		}
-	}
-}
-
-func TestContains_Util(t *testing.T) {
-	if !contains([]string{"a", "b", "c"}, "b") {
-		t.Error("should find b")
-	}
-	if contains([]string{"a"}, "z") {
-		t.Error("should not find z")
 	}
 }
 

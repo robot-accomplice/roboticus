@@ -142,7 +142,7 @@ func TestService_RecordCost_NilStore(t *testing.T) {
 	// accounting must never take down a completion. On its own that is unobservable, so the test
 	// pairs it with the SAME call against a real store -- which must write. Without the contrast, a
 	// recordCost that had stopped writing entirely would pass the nil-store case forever.
-	svc.recordCost(context.Background(), "p", resp)
+	svc.recordCostWithMeta(context.Background(), "p", resp, CostMetadata{})
 
 	store := openCostStore(t)
 	withStore, err := NewService(ServiceConfig{
@@ -151,7 +151,7 @@ func TestService_RecordCost_NilStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("service: %v", err)
 	}
-	withStore.recordCost(context.Background(), "p", resp)
+	withStore.recordCostWithMeta(context.Background(), "p", resp, CostMetadata{})
 
 	var n int
 	if err := store.QueryRowContext(context.Background(),
@@ -173,7 +173,7 @@ func TestService_RecordCost_UnknownProvider(t *testing.T) {
 
 	// An unknown provider has no pricing, so the honest outcome is NO row -- not a zero-priced entry
 	// that later reads as "this provider is free" in every cost report.
-	svc.recordCost(context.Background(), "nonexistent", &Response{ID: "x", Model: "m"})
+	svc.recordCostWithMeta(context.Background(), "nonexistent", &Response{ID: "x", Model: "m"}, CostMetadata{})
 
 	var n int
 	if err := store.QueryRowContext(context.Background(),

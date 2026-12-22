@@ -1,8 +1,6 @@
 package llm
 
 import (
-	"context"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -215,60 +213,6 @@ func TestFaultInjection_BreakerRegistry_IsolatesProviders(t *testing.T) {
 	if !b.Allow() {
 		t.Fatal("provider-b should allow requests")
 	}
-}
-
-func TestFaultInjection_BreakerWrappedCompleter_BlocksWhenOpen(t *testing.T) {
-	// WithBreaker wrapper should return an error when the breaker is open.
-	cfg := CircuitBreakerConfig{Threshold: 1, Window: time.Minute, Cooldown: time.Minute, MaxCooldown: time.Minute, HalfOpenProbes: 1}
-	cb := NewCircuitBreaker(cfg)
-
-	inner := &stubCompleter{response: &Response{Content: "ok"}}
-	wrapped := WithBreaker(inner, cb)
-
-	// First call should succeed.
-	resp, err := wrapped.Complete(context.Background(), &Request{})
-	if err != nil {
-		t.Fatalf("first call should succeed: %v", err)
-	}
-	if resp.Content != "ok" {
-		t.Fatal("unexpected response")
-	}
-
-	// Trip the breaker.
-	cb.RecordFailure()
-	if cb.State() != CircuitOpen {
-		t.Fatal("should be open after 1 failure with threshold=1")
-	}
-
-	// Second call should be blocked by the breaker.
-	_, err = wrapped.Complete(context.Background(), &Request{})
-	if err == nil {
-		t.Fatal("should return error when breaker is open")
-	}
-	if !strings.Contains(err.Error(), "circuit breaker open") {
-		t.Fatalf("expected circuit breaker error, got: %v", err)
-	}
-}
-
-// stubCompleter is a minimal Completer for testing.
-type stubCompleter struct {
-	response *Response
-	err      error
-}
-
-func (s *stubCompleter) Complete(_ context.Context, _ *Request) (*Response, error) {
-	return s.response, s.err
-}
-
-func (s *stubCompleter) Stream(_ context.Context, _ *Request) (<-chan StreamChunk, <-chan error) {
-	ch := make(chan StreamChunk)
-	errs := make(chan error, 1)
-	close(ch)
-	if s.err != nil {
-		errs <- s.err
-	}
-	close(errs)
-	return ch, errs
 }
 
 func TestFaultInjection_CapacityPressure_ReducesThroughput(t *testing.T) {

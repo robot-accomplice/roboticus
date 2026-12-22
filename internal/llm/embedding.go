@@ -327,15 +327,6 @@ func ngramHash(text string, dim int) []float32 {
 	return vec
 }
 
-// rollingHash produces a deterministic hash matching Rust's (acc * 31) + char_as_u32.
-func rollingHash(s string) uint32 {
-	var acc uint32
-	for _, c := range s {
-		acc = acc*31 + uint32(c)
-	}
-	return acc
-}
-
 // CosineSimilarity computes the cosine similarity between two vectors.
 func CosineSimilarity(a, b []float32) float64 {
 	return vecmath.CosineSimilarity(a, b)
