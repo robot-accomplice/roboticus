@@ -111,7 +111,7 @@ func rebuildLogger() {
 func ResolveDaemonLogFilePath(logDir string) string {
 	dir := strings.TrimSpace(logDir)
 	if dir == "" {
-		dir = filepath.Join(homeDir(), ".kopos", "logs")
+		dir = filepath.Join(ConfigDir(), "logs")
 	} else {
 		dir = expandTilde(dir)
 	}
