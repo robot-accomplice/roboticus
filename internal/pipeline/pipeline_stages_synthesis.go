@@ -3,10 +3,8 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/internal/textutil"
 )
 
 func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input Input) (*Session, error) {
@@ -55,21 +53,6 @@ func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
 	sess.SetAutonomous(input.Autonomous)
 	sess.SetSharedChat(input.SharedChat)
-}
-
-// expandShortFollowup detects short reactions and prepends prior context.
-func (p *Pipeline) expandShortFollowup(session *Session, content string) string {
-	if len(content) < 20 && session.TurnCount() > 0 {
-		prior := session.LastAssistantContent()
-		if prior != "" {
-			prefix := prior
-			if len(prefix) > 200 {
-				prefix = textutil.TruncateBytes(prefix, 200) + "..."
-			}
-			return fmt.Sprintf("[Regarding your previous response: %q]\n\n%s", prefix, content)
-		}
-	}
-	return content
 }
 
 // tryShortcut dispatches shortcuts via the ShortcutHandler system.

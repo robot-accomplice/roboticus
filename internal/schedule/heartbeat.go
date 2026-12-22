@@ -59,11 +59,8 @@ func NewHeartbeatDaemon(interval time.Duration, tasks []HeartbeatTask) *Heartbea
 	}
 }
 
-// Tasks returns a snapshot of the configured heartbeat tasks.
+// Tasks returns a shallow copy of the registered heartbeat tasks.
 func (d *HeartbeatDaemon) Tasks() []HeartbeatTask {
-	if len(d.tasks) == 0 {
-		return nil
-	}
 	out := make([]HeartbeatTask, len(d.tasks))
 	copy(out, d.tasks)
 	return out
@@ -82,51 +79,6 @@ func drainPendingTick(c <-chan time.Time) {
 	select {
 	case <-c:
 	default:
-	}
-}
-
-// Run starts the heartbeat loop. Blocks until context is cancelled.
-func (d *HeartbeatDaemon) Run(ctx context.Context, tickCtxFn func() *TickContext) {
-	ticker := time.NewTicker(d.interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			log.Info().Msg("heartbeat daemon stopping")
-			return
-		case <-ticker.C:
-			tctx := tickCtxFn()
-			d.adjustInterval(tctx.SurvivalTier)
-			ticker.Reset(d.interval)
-
-			var shouldWake bool
-			for _, task := range d.tasks {
-				result := task.Run(ctx, tctx)
-				if !result.Success {
-					log.Warn().
-						Str("task", string(task.Kind())).
-						Str("error", result.Message).
-						Msg("heartbeat task failed")
-				}
-				if result.ShouldWake {
-					shouldWake = true
-				}
-			}
-
-			if shouldWake {
-				log.Debug().Msg("heartbeat: wake triggered, running immediate tick")
-				// Re-run tasks on wake.
-				tctx = tickCtxFn()
-				for _, task := range d.tasks {
-					task.Run(ctx, tctx)
-				}
-			}
-
-			// Single-flight: an overrunning pass resumes at the next interval, not
-			// back-to-back. See drainPendingTick.
-			drainPendingTick(ticker.C)
-		}
 	}
 }
 
@@ -242,11 +194,6 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 
 // adjustInterval changes the tick interval based on survival tier.
 // LowCompute/Critical: 2x slower. Dead: 10x slower.
-// Clamps to [10s, 5min] (or [10s, 1h] for Dead).
-func (d *HeartbeatDaemon) adjustInterval(tier core.SurvivalTier) {
-	d.interval = adjustedIntervalForTier(d.originalInterval, tier)
-}
-
 // adjustedIntervalForTier computes the survival-tier-adjusted tick interval without
 // mutating shared daemon state, safe for per-domain goroutines in RunDistributed.
 func adjustedIntervalForTier(base time.Duration, tier core.SurvivalTier) time.Duration {

@@ -45,21 +45,3 @@ func CosineSimilarity(a, b []float32) float64 {
 	}
 	return dot / denom
 }
-
-// CosineSimilarityF64 is CosineSimilarity for vectors already in float64.
-func CosineSimilarityF64(a, b []float64) float64 {
-	if len(a) != len(b) || len(a) == 0 {
-		return 0
-	}
-	var dot, normA, normB float64
-	for i := range a {
-		dot += a[i] * b[i]
-		normA += a[i] * a[i]
-		normB += b[i] * b[i]
-	}
-	denom := math.Sqrt(normA) * math.Sqrt(normB)
-	if denom == 0 {
-		return 0
-	}
-	return dot / denom
-}

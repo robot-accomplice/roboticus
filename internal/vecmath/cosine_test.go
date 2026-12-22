@@ -69,17 +69,3 @@ func TestCosineSimilarity_UnderflowingDenominatorDoesNotProduceInf(t *testing.T)
 		t.Errorf("CosineSimilarity = %v, want a value in [-1, 1]", got)
 	}
 }
-
-func TestCosineSimilarityF64_MatchesTheFloat32Form(t *testing.T) {
-	a32, b32 := []float32{0.5, -1.25, 3}, []float32{2, 0.75, -1}
-	a64, b64 := []float64{0.5, -1.25, 3}, []float64{2, 0.75, -1}
-
-	g32, g64 := CosineSimilarity(a32, b32), CosineSimilarityF64(a64, b64)
-	if math.Abs(g32-g64) > 1e-9 {
-		t.Errorf("float32 form = %v, float64 form = %v: the two must agree on values exactly "+
-			"representable in both", g32, g64)
-	}
-	if CosineSimilarityF64([]float64{1}, []float64{1, 2}) != 0 {
-		t.Error("mismatched lengths must be 0 in the float64 form too")
-	}
-}

@@ -7,35 +7,6 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// types_pipeline.go
-// ---------------------------------------------------------------------------
-
-func TestDefaultLoopConfig(t *testing.T) {
-	lc := DefaultLoopConfig()
-	if lc.MaxTurns != 10 { // Rust parity: 10 turns
-		t.Errorf("MaxTurns = %d, want 10", lc.MaxTurns)
-	}
-	if lc.IdleThreshold != 3 {
-		t.Errorf("IdleThreshold = %d, want 3", lc.IdleThreshold)
-	}
-	if lc.LoopWindow != 3 {
-		t.Errorf("LoopWindow = %d, want 3", lc.LoopWindow)
-	}
-}
-
-func TestToolDef_EstimateTokens(t *testing.T) {
-	td := ToolDef{
-		Name:           "search",     // 6 chars
-		Description:    "Search web", // 10 chars
-		ParametersJSON: `{"q":"s"}`,  // 9 chars => total 25 / 4 = 6
-	}
-	got := td.EstimateTokens()
-	if got != 6 {
-		t.Errorf("EstimateTokens() = %d, want 6", got)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // trace.go — Annotate on nil span, Finish with active span, EndSpan no-op
 // ---------------------------------------------------------------------------
 

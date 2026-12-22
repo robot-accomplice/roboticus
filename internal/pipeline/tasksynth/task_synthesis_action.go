@@ -11,21 +11,6 @@ const (
 	PlannedActionComposeSubagent                               // Create a new subagent on the fly
 )
 
-// FormatPlannedAction converts a PlannedAction string (from SynthesizeTaskState) to
-// a human-readable label. Matches Rust's format_planned_action().
-func FormatPlannedAction(action string) string {
-	switch action {
-	case "execute_directly":
-		return "Execute Directly"
-	case "delegate_to_specialist":
-		return "Delegate to Specialist"
-	case "compose_subagent":
-		return "Compose Sub-Agent"
-	default:
-		return "Execute Directly"
-	}
-}
-
 // PlannedActionToKind parses a planned action string into a typed enum.
 func PlannedActionToKind(action string) PlannedActionKind {
 	switch action {

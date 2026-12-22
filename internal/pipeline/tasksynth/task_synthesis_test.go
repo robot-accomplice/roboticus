@@ -6,24 +6,6 @@ import (
 	"testing"
 )
 
-func TestFormatPlannedAction(t *testing.T) {
-	tests := []struct {
-		action string
-		want   string
-	}{
-		{"execute_directly", "Execute Directly"},
-		{"delegate_to_specialist", "Delegate to Specialist"},
-		{"compose_subagent", "Compose Sub-Agent"},
-		{"unknown", "Execute Directly"},
-	}
-	for _, tt := range tests {
-		got := FormatPlannedAction(tt.action)
-		if got != tt.want {
-			t.Errorf("FormatPlannedAction(%q) = %q, want %q", tt.action, got, tt.want)
-		}
-	}
-}
-
 func TestSynthesizeTaskState_TreatsColloquialGreetingAsConversational(t *testing.T) {
 	result := SynthesizeTaskStateClassified("What's the good word?", 2, nil, socialLeaningTurn)
 	if result.Intent != "conversational" {

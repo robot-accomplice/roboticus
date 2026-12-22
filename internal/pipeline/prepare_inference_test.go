@@ -80,8 +80,8 @@ func TestPipeline_DoesNotPrecompactSessionBeforeExecutor(t *testing.T) {
 		t.Fatalf("test setup invalid: before=%d", before)
 	}
 
-	if _, err := pipe.runStandardInference(context.Background(), Config{}, sess, "m1", "t1"); err != nil {
-		t.Fatalf("runStandardInference: %v", err)
+	if _, err := pipe.runStandardInferenceWithTrace(context.Background(), Config{}, sess, "m1", "t1", nil); err != nil {
+		t.Fatalf("runStandardInferenceWithTrace: %v", err)
 	}
 
 	after := len(sess.Messages())
