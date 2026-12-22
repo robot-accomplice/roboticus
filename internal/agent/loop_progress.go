@@ -149,10 +149,10 @@ func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, tc llm.ToolC
 		return false
 	}
 	l.mu.Lock()
-	unchangedStreak := l.unchangedReadOnlyStreak
+	unchangedForTool := l.unchangedReadOnlyByTool[tc.Function.Name]
 	explorationStreak := l.readOnlyExplorationStreak
 	l.mu.Unlock()
-	if unchangedStreak >= unchangedReadOnlyChurnLimit {
+	if unchangedForTool >= unchangedReadOnlyChurnLimit {
 		return true
 	}
 	if !isDirectExecutionTurn(session) {

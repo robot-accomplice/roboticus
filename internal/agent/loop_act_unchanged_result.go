@@ -30,12 +30,17 @@ func (l *Loop) noticeUnchangedResult(ctx context.Context, toolName, output strin
 	if l.seenToolResults == nil {
 		l.seenToolResults = make(map[string]int)
 	}
+	if l.unchangedReadOnlyByTool == nil {
+		l.unchangedReadOnlyByTool = make(map[string]int)
+	}
 	l.seenToolResults[key]++
 	repeats := l.seenToolResults[key] - 1
 	if repeats > 0 && agenttools.IsReadOnlyExploration(toolName) {
 		l.unchangedReadOnlyStreak++
+		l.unchangedReadOnlyByTool[toolName]++
 	} else if repeats == 0 {
 		l.unchangedReadOnlyStreak = 0
+		delete(l.unchangedReadOnlyByTool, toolName)
 	}
 	l.mu.Unlock()
 	if repeats == 0 {
