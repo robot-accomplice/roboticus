@@ -76,13 +76,13 @@ func TestHippocampusRegistry_Coverage(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	tables, err := hippo.ListTables(context.Background())
+	tables, err := hippo.ListAllTables(context.Background())
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
 	found := false
 	for _, tbl := range tables {
-		if tbl.Name == "test_table" {
+		if tbl.TableName == "test_table" {
 			found = true
 		}
 	}

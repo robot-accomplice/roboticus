@@ -155,19 +155,3 @@ func TestSkillsRepository_TouchSkillUsage(t *testing.T) {
 		t.Errorf("TouchSkillUsage(unknown) err = %v, want ErrNoRowsAffected", err)
 	}
 }
-
-func TestSkillsRepository_Delete(t *testing.T) {
-	store := testTempStore(t)
-	repo := NewSkillsRepository(store)
-	ctx := context.Background()
-
-	_ = repo.Upsert(ctx, makeTestSkill("sk-1", "to_delete", "instruction"))
-	if err := repo.Delete(ctx, "to_delete"); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-
-	got, _ := repo.GetByName(ctx, "to_delete")
-	if got != nil {
-		t.Error("expected nil after delete")
-	}
-}

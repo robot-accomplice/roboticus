@@ -10,66 +10,6 @@ import (
 
 // --- Checkpoint Repository ---
 
-func TestCheckpointRepository_SaveAndLoad(t *testing.T) {
-	store := openTestStore(t)
-	repo := NewCheckpointRepository(store)
-	ctx := context.Background()
-
-	// Create a session for the FK constraint.
-	sess, err := store.FindOrCreateSession(ctx, "agent-ckpt", "scope1")
-	if err != nil {
-		t.Fatalf("create session: %v", err)
-	}
-
-	err = repo.SaveCheckpoint(ctx, sess.ID, "checkpoint data v1")
-	if err != nil {
-		t.Fatalf("SaveCheckpoint: %v", err)
-	}
-
-	data, err := repo.LoadCheckpoint(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("LoadCheckpoint: %v", err)
-	}
-	if data != "checkpoint data v1" {
-		t.Errorf("expected 'checkpoint data v1', got %q", data)
-	}
-}
-
-func TestCheckpointRepository_LoadEmpty(t *testing.T) {
-	store := openTestStore(t)
-	repo := NewCheckpointRepository(store)
-	ctx := context.Background()
-
-	data, err := repo.LoadCheckpoint(ctx, "nonexistent-session")
-	if err != nil {
-		t.Fatalf("LoadCheckpoint: %v", err)
-	}
-	if data != "" {
-		t.Errorf("expected empty string for missing checkpoint, got %q", data)
-	}
-}
-
-func TestCheckpointRepository_MultipleCheckpoints(t *testing.T) {
-	store := openTestStore(t)
-	repo := NewCheckpointRepository(store)
-	ctx := context.Background()
-
-	sess, _ := store.FindOrCreateSession(ctx, "agent-ckpt2", "scope1")
-
-	_ = repo.SaveCheckpoint(ctx, sess.ID, "first")
-	_ = repo.SaveCheckpoint(ctx, sess.ID, "second")
-
-	// LoadCheckpoint returns the latest by created_at. With same-second timestamps,
-	// the ordering depends on insertion order. Verify we get one of the two.
-	data, err := repo.LoadCheckpoint(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("LoadCheckpoint: %v", err)
-	}
-	if data != "first" && data != "second" {
-		t.Errorf("expected 'first' or 'second', got %q", data)
-	}
-}
-
 func TestCheckpointRepository_DeleteOld(t *testing.T) {
 	store := openTestStore(t)
 	repo := NewCheckpointRepository(store)
@@ -79,7 +19,7 @@ func TestCheckpointRepository_DeleteOld(t *testing.T) {
 
 	// Insert 5 checkpoints.
 	for i := 0; i < 5; i++ {
-		_ = repo.SaveCheckpoint(ctx, sess.ID, "data")
+		_ = repo.SaveRecord(ctx, CheckpointRecord{SessionID: sess.ID, MemorySummary: "data"})
 		time.Sleep(5 * time.Millisecond)
 	}
 

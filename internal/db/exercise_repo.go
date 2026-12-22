@@ -170,26 +170,6 @@ func ListBaselineRuns(ctx context.Context, store *Store, limit int) []BaselineRu
 	return out
 }
 
-// ExerciseResultCountByModel returns a map of model → number of exercise results.
-func ExerciseResultCountByModel(ctx context.Context, store *Store) map[string]int {
-	rows, err := store.QueryContext(ctx,
-		`SELECT model, COUNT(*) FROM exercise_results GROUP BY model`)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	counts := make(map[string]int)
-	for rows.Next() {
-		var m string
-		var c int
-		if err := rows.Scan(&m, &c); err == nil {
-			counts[m] = c
-		}
-	}
-	return counts
-}
-
 // ExerciseEvidenceCountByModel returns a map of model -> canonical intent slices
 // with usable benchmark evidence. Placeholder rows created by interrupted or
 // recovered runs do not count as baseline evidence.

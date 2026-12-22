@@ -277,12 +277,6 @@ func (r *SkillsRepository) SetEnabled(ctx context.Context, name string, enabled 
 	return nil
 }
 
-// Delete removes a skill by name.
-func (r *SkillsRepository) Delete(ctx context.Context, name string) error {
-	_, err := r.q.ExecContext(ctx, `DELETE FROM skills WHERE name = ?`, name)
-	return err
-}
-
 // DeleteByID removes a skill by ID. Returns the number of rows affected.
 func (r *SkillsRepository) DeleteByID(ctx context.Context, id string) (int64, error) {
 	res, err := r.q.ExecContext(ctx, `DELETE FROM skills WHERE id = ?`, id)

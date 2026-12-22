@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"errors"
 )
 
 type TaskRow struct {
@@ -22,38 +21,6 @@ type TasksRepository struct {
 
 func NewTasksRepository(q Querier) *TasksRepository {
 	return &TasksRepository{q: q}
-}
-
-func (r *TasksRepository) Create(ctx context.Context, row TaskRow) error {
-	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO agent_tasks (id, phase, parent_id, goal) VALUES (?, ?, ?, ?)`,
-		row.ID, row.Phase, row.ParentID, row.Goal,
-	)
-	return err
-}
-
-func (r *TasksRepository) UpdatePhase(ctx context.Context, id, phase string) error {
-	_, err := r.q.ExecContext(ctx,
-		`UPDATE agent_tasks SET phase = ?, updated_at = datetime('now') WHERE id = ?`,
-		phase, id,
-	)
-	return err
-}
-
-func (r *TasksRepository) Get(ctx context.Context, id string) (*TaskRow, error) {
-	row := r.q.QueryRowContext(ctx,
-		`SELECT id, phase, parent_id, goal, current_step, created_at, updated_at FROM agent_tasks WHERE id = ?`, id)
-	var tr TaskRow
-	var parentID sql.NullString
-	err := row.Scan(&tr.ID, &tr.Phase, &parentID, &tr.Goal, &tr.CurrentStep, &tr.CreatedAt, &tr.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	tr.ParentID = parentID.String
-	return &tr, nil
 }
 
 func (r *TasksRepository) List(ctx context.Context, phase string) ([]TaskRow, error) {

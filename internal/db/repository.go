@@ -312,49 +312,12 @@ func (r *SessionRepository) StoreMessage(ctx context.Context, id, sessionID, rol
 	return err
 }
 
-// LoadMessages loads recent messages for a session.
-func (r *SessionRepository) LoadMessages(ctx context.Context, sessionID string, limit int) ([]SessionMessage, error) {
-	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, role, content, created_at FROM session_messages
-		 WHERE session_id = ? ORDER BY created_at ASC LIMIT ?`,
-		sessionID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var msgs []SessionMessage
-	for rows.Next() {
-		var m SessionMessage
-		var createdAt int64
-		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &createdAt); err != nil {
-			continue
-		}
-		m.CreatedAt = TimeFromEpochMs(createdAt)
-		msgs = append(msgs, m)
-	}
-	return msgs, nil
-}
-
 // SessionMessage represents a stored message.
-//
-// CreatedAt is a time.Time, not the column's raw epoch ms: session_messages.created_at is
-// INTEGER (KOP-434), and a string field would hold the digits "1764..." that modernc's driver
-// hands over without an error, which time.Parse then turns into the zero time in silence.
 type SessionMessage struct {
 	ID        string
 	Role      string
 	Content   string
 	CreatedAt time.Time
-}
-
-// RecordInferenceCost stores inference cost data.
-func (r *SessionRepository) RecordInferenceCost(ctx context.Context, id, model, provider string, tokensIn, tokensOut int, cost float64) error {
-	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		id, model, provider, tokensIn, tokensOut, cost)
-	return err
 }
 
 // HippocampusRegistry manages the schema-on-write table registry.
@@ -378,26 +341,6 @@ func (h *HippocampusRegistry) RegisterTable(ctx context.Context, tableName, desc
 		   updated_at = datetime('now')`,
 		tableName, description, columnsJSON)
 	return err
-}
-
-// ListTables returns all registered tables.
-func (h *HippocampusRegistry) ListTables(ctx context.Context) ([]TableEntry, error) {
-	rows, err := h.q.QueryContext(ctx,
-		`SELECT table_name, description, columns_json, agent_owned FROM hippocampus ORDER BY table_name`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var entries []TableEntry
-	for rows.Next() {
-		var e TableEntry
-		if err := rows.Scan(&e.Name, &e.Description, &e.ColumnsJSON, &e.AgentOwned); err != nil {
-			continue
-		}
-		entries = append(entries, e)
-	}
-	return entries, nil
 }
 
 // SyncBuiltinTables registers all known schema tables in the hippocampus.

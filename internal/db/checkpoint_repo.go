@@ -29,15 +29,6 @@ func NewCheckpointRepository(q Querier) *CheckpointRepository {
 	return &CheckpointRepository{q: q}
 }
 
-// SaveCheckpoint inserts a new context checkpoint for a session.
-// The data parameter is stored in the memory_summary column.
-func (r *CheckpointRepository) SaveCheckpoint(ctx context.Context, sessionID, data string) error {
-	return r.SaveRecord(ctx, CheckpointRecord{
-		SessionID:     sessionID,
-		MemorySummary: data,
-	})
-}
-
 // SaveRecord inserts a full context checkpoint row for a session.
 func (r *CheckpointRepository) SaveRecord(ctx context.Context, rec CheckpointRecord) error {
 	id := fmt.Sprintf("ckpt-%d", time.Now().UnixNano())
@@ -90,18 +81,6 @@ func (r *CheckpointRepository) LoadLatestRecord(ctx context.Context, sessionID s
 	rec.ActiveTasks = activeTasks.String
 	rec.ConversationDigest = digest.String
 	return &rec, nil
-}
-
-// LoadCheckpoint returns the latest checkpoint data (memory_summary) for a session.
-func (r *CheckpointRepository) LoadCheckpoint(ctx context.Context, sessionID string) (string, error) {
-	rec, err := r.LoadLatestRecord(ctx, sessionID)
-	if rec == nil || errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return rec.MemorySummary, nil
 }
 
 // DeleteOld deletes old checkpoints, keeping only the most recent keepCount per session.
