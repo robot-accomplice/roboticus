@@ -4,7 +4,14 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/llm"
 )
+
+func compactSupersededReadPages(session *Session, keepText bool) int {
+	return compactSupersededToolResults(session, readPageToolName, &agenttools.BrowserReadPageTool{}, keepText)
+}
 
 // readPagePayload builds a read_page result shaped like the real one.
 func readPagePayload(url, text string, elements int) string {
@@ -121,18 +128,58 @@ func TestCompactSupersededReadPages_LeavesOtherToolsAlone(t *testing.T) {
 // TestStripReadPageElements_RefusesWhatItCannotParse: an unparseable or already-compacted payload
 // must be left alone rather than mangled.
 func TestStripReadPageElements_RefusesWhatItCannotParse(t *testing.T) {
-	if _, ok := stripReadPageElements("not json at all", false); ok {
+	rp := &agenttools.BrowserReadPageTool{}
+	if _, ok := rp.CompactSuperseded("not json at all", nil, false); ok {
 		t.Error("must refuse to rewrite a payload it cannot parse")
 	}
 	// Idempotent on the CURRENT compacted shape: no elements AND no text left to reclaim, so a
 	// compaction pass running every turn must not thrash it.
-	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","title":"t","elements_omitted":12,"note":"[superseded: ...]"}}}`, false); ok {
+	if _, ok := rp.CompactSuperseded(`{"result":{"value":{"url":"u","title":"t","elements_omitted":12,"note":"[superseded: ...]"}}}`, nil, false); ok {
 		t.Error("an already-compacted read has nothing to reclaim; leave it be")
 	}
 	// The OLD compacted shape (text kept, elements dropped) still HAS prose to reclaim, so it is
 	// correctly compacted again rather than treated as done -- a session carried across the change
 	// converges instead of paying for the old shape forever.
-	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","text":"stale prose","elements":[]}}}`, false); !ok {
+	if _, ok := rp.CompactSuperseded(`{"result":{"value":{"url":"u","text":"stale prose","elements":[]}}}`, nil, false); !ok {
 		t.Error("a read compacted under the old contract still carries prose; it must be reclaimed")
+	}
+}
+
+// KOP-178: key-scoped supersession compacts only older results for the same path.
+func TestCompactSupersededToolResults_PathScopedListDirectory(t *testing.T) {
+	session := NewSession("s-list", "a", "n")
+	session.AddUserMessage("inspect directories")
+
+	session.AddAssistantMessage("", []llm.ToolCall{
+		{ID: "call-a1", Type: "function", Function: llm.ToolCallFunc{Name: "list_directory", Arguments: `{"path":"dirA"}`}},
+		{ID: "call-b1", Type: "function", Function: llm.ToolCallFunc{Name: "list_directory", Arguments: `{"path":"dirB"}`}},
+	})
+	session.AddToolResult("call-a1", "list_directory", "dirA old listing", false)
+	session.AddToolResult("call-b1", "list_directory", "dirB listing", false)
+
+	session.AddAssistantMessage("", []llm.ToolCall{
+		{ID: "call-a2", Type: "function", Function: llm.ToolCallFunc{Name: "list_directory", Arguments: `{"path":"./dirA"}`}},
+	})
+	session.AddToolResult("call-a2", "list_directory", "dirA new listing", false)
+
+	n := compactSupersededToolResults(session, "list_directory", &agenttools.ListDirectoryTool{}, false)
+	if n != 1 {
+		t.Fatalf("compacted = %d, want 1 (only dirA old listing)", n)
+	}
+
+	got := map[string]string{}
+	for _, m := range session.Messages() {
+		if m.Role == "tool" {
+			got[m.ToolCallID] = m.Content
+		}
+	}
+	if !strings.HasPrefix(got["call-a1"], "[superseded:") {
+		t.Fatalf("call-a1 (same path) must be compacted; got %q", got["call-a1"])
+	}
+	if got["call-b1"] != "dirB listing" {
+		t.Fatalf("call-b1 (different path) must stay intact; got %q", got["call-b1"])
+	}
+	if got["call-a2"] != "dirA new listing" {
+		t.Fatalf("call-a2 (newest) must stay intact; got %q", got["call-a2"])
 	}
 }
