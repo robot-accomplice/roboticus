@@ -216,3 +216,12 @@ uv run python scripts/release_gates.py --check-release-notes-anchor --version {v
 ```
 
 The notes are go:embed'd and served to operators as source-backed fact, so a stale gate claim is the agent lying about its own release. This block has now drifted twice; ccce9d68 fixed it as prose with no gate and it rotted again in five days. The gate asserts the anchor resolves, is an ancestor of HEAD, and that only documentation has changed since -- gate results may lag HEAD, never past a code change.
+
+### `telemetry-report` — self-contained HTML telemetry report (KOP-211)
+*needs `--version`*
+
+```
+python3 scripts/release_telemetry_report.py --version v{version} --db <state.db> --scorecard <soak-scorecard.json> --baseline-json <prev-summary.json> --out docs/releases/v{version}-telemetry.html --summary-out docs/releases/v{version}-telemetry-summary.json
+```
+
+Generates an offline, deterministic HTML report (inline CSS and SVG charts, zero external network calls) with percentile latency decomposition, residual reconciliation (exits non-zero if p95 residual exceeds threshold), framework-share outliers, soak scorecard, and signed deltas against the previous release.

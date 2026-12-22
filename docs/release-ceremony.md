@@ -269,6 +269,7 @@ The release lead must explicitly confirm:
 
 - parity or planned feature scope is accurate
 - tests and soak gates passed
+- self-contained HTML telemetry report generated via `scripts/release_telemetry_report.py` (showing percentile latency decomposition, residual reconciliation, framework-share outliers, and previous-release deltas) and cited in the release notes
 - `roboticus.ai` sync completed
 - install and upgrade surfaces were validated
 - checksums and release assets are complete
