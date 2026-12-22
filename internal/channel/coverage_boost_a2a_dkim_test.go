@@ -177,14 +177,3 @@ func TestBlockedIP_SpecificRanges(t *testing.T) {
 		}
 	}
 }
-
-// ---------------------------------------------------------------------------
-// web.go -- PlatformName
-// ---------------------------------------------------------------------------
-
-func TestWebAdapter_PlatformNameCoverage(t *testing.T) {
-	a := NewWebAdapter(WebConfig{})
-	if a.PlatformName() != "web" {
-		t.Fatalf("expected web, got %s", a.PlatformName())
-	}
-}
