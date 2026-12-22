@@ -63,7 +63,18 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 	if isTimeoutFailure(msg, latencyMs, promptTimeout) {
 		return ExerciseOutcomeProviderTimeout
 	}
+	if isEmptyModelResponse(msg) &&
+		!providerUnreachable(startState) && !providerUnreachable(endState) &&
+		!modelUnavailable(startState) && !modelUnavailable(endState) {
+		return ExerciseOutcomeQualityGateFailure
+	}
 	return classifyInfraOrTransportFailure(msg, startState, endState)
+}
+
+func isEmptyModelResponse(msg string) bool {
+	return strings.Contains(msg, "empty response") ||
+		strings.Contains(msg, "empty model response") ||
+		strings.Contains(msg, "empty_model_response")
 }
 
 func classifyFrameworkOrContractFailure(err error, msg string) (ExerciseOutcomeClass, bool) {

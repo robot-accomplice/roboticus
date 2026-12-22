@@ -54,6 +54,9 @@ func TestSampleBundledChatHost_ReachableIsReadyNotUnconfigured(t *testing.T) {
 	if got.StateClass != "ready" {
 		t.Fatalf("reachable bundled sidecar StateClass = %q, want ready:\n%+v", got.StateClass, got)
 	}
+	if !got.ProviderReachable || !got.ModelAvailable || !got.ModelLoaded {
+		t.Fatalf("healthy bundled sidecar must set ProviderReachable, ModelAvailable, and ModelLoaded: %+v", got)
+	}
 	if !got.IsLocal {
 		t.Fatalf("bundled chat host must be marked local: %+v", got)
 	}
