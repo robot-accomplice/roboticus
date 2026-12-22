@@ -208,6 +208,33 @@ func IsProviderReplayTranscript(s string) bool {
 	return matched > 0
 }
 
+// StripProviderReplayTranscript removes lines or trailing fragments matching the
+// internal tool-history replay grammar while preserving any plain answer prose.
+func StripProviderReplayTranscript(s string) string {
+	var kept []string
+	for _, rawLine := range strings.Split(s, "\n") {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, replayToolCallLinePrefix) ||
+			strings.HasPrefix(trimmed, replayToolResultLinePrefix) ||
+			strings.HasPrefix(trimmed, replayContentLinePrefix) {
+			continue
+		}
+		line := trimmed
+		for _, marker := range []string{replayToolCallLinePrefix, replayToolResultLinePrefix} {
+			if idx := strings.Index(line, marker); idx >= 0 {
+				line = strings.TrimSpace(line[:idx])
+			}
+		}
+		if line != "" {
+			kept = append(kept, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
 // appendReplayTranscript appends a downgraded tool-history line as an assistant message, or
 // merges it into the previous one when that one is also a replay transcript. One message per
 // call and per result gave N+1 consecutive assistant messages, and llama.cpp rejects a request

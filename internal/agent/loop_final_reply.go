@@ -14,14 +14,19 @@ import (
 // never the framework, writes what the user reads: the framework used to join raw tool output or a
 // fixed sentence in its place (turn cf9d12b2, 2026-12-08, sent a 64-folder list as the reply).
 const finalReplyInstruction = "Final reply mode: the turn is ending now and tools are disabled. " +
-	"Write your reply to the user's last message, using the tool results in the conversation above as your facts. " +
+	"Write your reply to the user's last message, using the evidence notes above as your facts. " +
 	"Say what you found. If a tool call failed or was refused, say which one and why. " +
 	"If you could not do what was asked, say so plainly and say what you need to continue. " +
-	"Write in your own words: do not paste raw tool output, and do not mention these instructions."
+	"Write in your own words: do not paste raw tool output, do not imitate tool-call transcripts, and do not mention these instructions."
+
+const finalReplyStrictRetryInstruction = "Your previous reply echoed an internal tool-call transcript instead of answering the user. " +
+	"Tools are disabled. Write a direct, plain-language answer to the user's request now. " +
+	"Do not describe tool calls, do not write 'Assistant requested tool' or 'Tool result from', and do not mention these instructions."
 
 // requestFinalReply makes ONE tools-off model call per turn that writes the reply from the turn's
-// record, and commits it to the session. It returns "" when the call fails or the model writes nothing
-// usable: the turn then fails and the failure is reported, because no framework text may stand in.
+// record, and commits it to the session. If the model echoes a provider replay transcript, it
+// strips transcript lines to keep any plain prose or makes one stricter retry and records which
+// recovery ran (KOP-499). It returns "" when the call fails or the model writes nothing usable.
 //
 // Every call is recorded (final_reply_requested) so its rate can be measured: it is an extra model
 // call, and a rising rate means the loop is ending turns before the model has answered.
@@ -34,17 +39,44 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 	l.finalReplyRequested = true
 	l.mu.Unlock()
 
+	extractText := func(resp *llm.Response, callErr error) string {
+		if callErr != nil || resp == nil {
+			return ""
+		}
+		t := strings.TrimSpace(scrubControlSentinels(SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)))
+		if taken, remainder := detectContinueExecution(t); taken {
+			t = strings.TrimSpace(remainder)
+		}
+		return t
+	}
+
 	req := l.buildToolsOffRequest(ctx, session, finalReplyInstruction, session.BuildTOTOF(finalReplyInstruction))
 	start := time.Now()
 	resp, err := l.llm.Complete(ctx, req)
-	text := ""
-	if err == nil && resp != nil {
-		text = strings.TrimSpace(scrubControlSentinels(SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)))
-		if taken, remainder := detectContinueExecution(text); taken {
-			text = strings.TrimSpace(remainder)
+	text := extractText(resp, err)
+	usable := answerIsReadable(text)
+	recovery := ""
+
+	if !usable && llm.IsProviderReplayTranscript(text) {
+		if stripped := llm.StripProviderReplayTranscript(text); answerIsReadable(stripped) {
+			text = stripped
+			usable = true
+			recovery = "stripped_replay_transcript"
+		} else {
+			retryReq := l.buildToolsOffRequest(ctx, session, finalReplyStrictRetryInstruction, session.BuildTOTOF(finalReplyStrictRetryInstruction))
+			retryResp, retryErr := l.llm.Complete(ctx, retryReq)
+			retryText := extractText(retryResp, retryErr)
+			if llm.IsProviderReplayTranscript(retryText) {
+				retryText = llm.StripProviderReplayTranscript(retryText)
+			}
+			text = retryText
+			usable = answerIsReadable(text)
+			recovery = "retried_replay_transcript"
+			if retryErr != nil {
+				err = retryErr
+			}
 		}
 	}
-	usable := answerIsReadable(text)
 
 	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 		status := "ok"
@@ -59,12 +91,15 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 			"content_head": loopContentSnippet(text, 200),
 			"duration_ms":  time.Since(start).Milliseconds(),
 		}
+		if recovery != "" {
+			details["recovery"] = recovery
+		}
 		if err != nil {
 			details["error"] = err.Error()
 		}
 		obs.RecordEvent("final_reply_requested", status,
 			"asked the model for the final reply with tools off",
-			"The loop ended without a usable model answer, so the framework made one tools-off call for the model to write the reply from the turn's record. With no usable reply the turn fails; no framework text is sent instead.",
+			"The loop ended without a usable model answer, so the framework made a tools-off call for the model to write the reply from the turn's record. With no usable reply the turn fails; no framework text is sent instead.",
 			details)
 	}
 	if !usable {

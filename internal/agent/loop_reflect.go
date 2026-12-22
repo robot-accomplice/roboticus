@@ -182,7 +182,56 @@ func (l *Loop) buildToolsOffRequest(ctx context.Context, sess *Session, instruct
 	req := l.context.BuildRequestWithTrailingSystemOverlay(sess, overlay)
 	applyRequestControlsFromContext(ctx, req)
 	req.Tools = nil
+	req.Messages = collapseToolsOffEvidence(req.Messages)
 	return req
+}
+
+const toolsOffEvidenceHeader = "EVIDENCE COLLECTED DURING THIS TURN (reference notes only — answer the user in plain prose; do not imitate this format):"
+
+// collapseToolsOffEvidence removes structured tool-call and tool-result messages from a
+// tools-off request and folds their observations into a single system evidence block.
+// Without this, the provider normalizer (DisableStructuredToolHistory when Tools is empty)
+// rewrites them into "Assistant requested tool ..." / "Tool result from ..." conversation
+// turns that smaller models imitate verbatim (KOP-499).
+func collapseToolsOffEvidence(msgs []llm.Message) []llm.Message {
+	var evidence []string
+	out := make([]llm.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Role == "tool" || m.ToolCallID != "" {
+			name := strings.TrimSpace(m.Name)
+			if name == "" {
+				name = "tool"
+			}
+			body := strings.TrimSpace(m.Content)
+			if body != "" {
+				evidence = append(evidence, "- ["+name+"] "+body)
+			}
+			continue
+		}
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			continue
+		}
+		out = append(out, m)
+	}
+	if len(evidence) == 0 {
+		return out
+	}
+	block := llm.Message{
+		Role:        "system",
+		Content:     toolsOffEvidenceHeader + "\n" + strings.Join(evidence, "\n"),
+		ContextKind: llm.ContextKindExecutionOverlay,
+	}
+	// Place the evidence block right before any trailing reflection/instruction overlays so
+	// the model reads the evidence and then the final-reply instruction last.
+	insertAt := len(out)
+	for insertAt > 0 && out[insertAt-1].Role == "system" &&
+		(out[insertAt-1].ContextKind == llm.ContextKindReflection || out[insertAt-1].ContextKind == llm.ContextKindExecutionOverlay) {
+		insertAt--
+	}
+	out = append(out, llm.Message{})
+	copy(out[insertAt+1:], out[insertAt:])
+	out[insertAt] = block
+	return out
 }
 
 // logReflectRequest emits the send-side reflection instrumentation.

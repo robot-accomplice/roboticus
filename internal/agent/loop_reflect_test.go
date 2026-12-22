@@ -199,17 +199,17 @@ func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 			t.Fatalf("compact reflect overlay must NOT restate %q — it duplicates the conversation history\n---\n%s", banned, overlay)
 		}
 	}
-	// The facts must still reach the model: the tool result stays in the conversation
-	// history the reflect request carries (the overlay points the model there).
+	// The facts must still reach the model: tools-off requests fold tool results into a
+	// system evidence block (KOP-499) so the normalizer never emits a replay transcript.
 	foundToolResult := false
 	for _, m := range refReq.Messages {
-		if m.Role == "tool" {
+		if m.Role == "system" && strings.Contains(m.Content, toolsOffEvidenceHeader) && strings.Contains(m.Content, "[echo]") {
 			foundToolResult = true
 			break
 		}
 	}
 	if !foundToolResult {
-		t.Fatal("reflect request must still carry the tool results in history (the facts source after the overlay trim)")
+		t.Fatal("reflect request must still carry the tool results in its evidence block")
 	}
 }
 
