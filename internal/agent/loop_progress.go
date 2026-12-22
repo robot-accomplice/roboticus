@@ -155,7 +155,7 @@ func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, tc llm.ToolC
 	if unchangedForTool >= unchangedReadOnlyChurnLimit {
 		return true
 	}
-	if !isDirectExecutionTurn(session) {
+	if !isDirectExecutionTurn(session) || isReadOnlyInspectionRequest(session) {
 		return false
 	}
 	threshold := l.config.MaxReadOnlyExploration
@@ -273,6 +273,50 @@ func isDirectExecutionTurn(session *Session) bool {
 	default:
 		return false
 	}
+}
+
+// isReadOnlyInspectionRequest reports whether the user's request is itself a read-only
+// search, list, find, or inspection task where read-only tool calls ARE the requested
+// action rather than procrastination before acting (#239).
+func isReadOnlyInspectionRequest(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	switch strings.TrimSpace(session.TurnToolProfile()) {
+	case "focused_inspection", "focused_source_code":
+		return true
+	}
+	var userText string
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" && strings.TrimSpace(msgs[i].Content) != "" {
+			userText = strings.ToLower(msgs[i].Content)
+			break
+		}
+	}
+	if userText == "" {
+		return false
+	}
+	mutatingCues := []string{
+		"write ", "create ", "edit ", "modify ", "update ", "delete ", "remove ",
+		"fix ", "refactor ", "implement ", "build ", "send ", "schedule ", "deploy ",
+		"replace ", "patch ", "add a ", "add an ",
+	}
+	for _, cue := range mutatingCues {
+		if strings.Contains(userText, cue) {
+			return false
+		}
+	}
+	readOnlyCues := []string{
+		"search ", "find ", "list ", "inspect ", "scan ", "grep ", "locate ",
+		"show me ", "check ", "look up ", "look for ",
+	}
+	for _, cue := range readOnlyCues {
+		if strings.Contains(userText, cue) {
+			return true
+		}
+	}
+	return false
 }
 
 // detectLoop checks if the same tool+params has been called repeatedly.
