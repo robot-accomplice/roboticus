@@ -149,6 +149,7 @@ func (p *ConsolidationPipeline) extractAgencyRuleCandidate(
 			System:    sysPrompt,
 			User:      userMsg,
 			MaxTokens: agencyRulePromptMaxTokens,
+			Caller:    "memory_agency_rules",
 		})
 	})
 	if byTurn {

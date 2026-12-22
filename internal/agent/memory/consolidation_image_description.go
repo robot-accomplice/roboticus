@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 )
@@ -85,8 +86,12 @@ func (d *ServiceImageDescriber) DescribeImage(ctx context.Context, req ImageRequ
 		NoReasoning: true,
 		NoEscalate:  true,
 	}
+	callCtx := ctx
+	if strings.TrimSpace(core.LLMCallerFromCtx(callCtx)) == "" {
+		callCtx = core.WithLLMCaller(callCtx, "memory_image_description")
+	}
 	call := FactCall{Model: model, Request: recordedImageRequest(r)}
-	resp, err := d.LLMSvc.Complete(ctx, r)
+	resp, err := d.LLMSvc.Complete(callCtx, r)
 	if err != nil {
 		return call, fmt.Errorf("photo description inference failed: %w", err)
 	}
@@ -152,6 +157,9 @@ func (p *ConsolidationPipeline) phaseImageDescription(ctx context.Context, store
 		return 0
 	case p.ImageDescriber == nil:
 		notePhase(ctx, phaseImageDescriptionName, 0, "no model service: photo description needs a model that reads images")
+		return 0
+	case p.turnBusy():
+		notePhase(ctx, phaseImageDescriptionName, 0, "deferred: turn or benchmark in progress")
 		return 0
 	}
 	if _, ok, reason := p.ImageDescriber.Model(ctx); !ok {

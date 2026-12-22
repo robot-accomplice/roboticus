@@ -108,3 +108,36 @@ func RunningBenchmarks(ctx context.Context, store *Store, staleAfter time.Durati
 	}
 	return out, rows.Err()
 }
+
+// HasRunningBenchmark reports whether any non-stale baseline_runs row is currently
+// in 'running' state. A run stays live while its started_at is within staleAfter OR
+// while it has recorded an exercise_results row within staleAfter (so long local-model
+// exercise runs that exceed 30 minutes remain visible to daemon background loops until
+// CompleteBaselineRun marks them finished).
+func HasRunningBenchmark(ctx context.Context, store *Store, staleAfter time.Duration) bool {
+	if store == nil {
+		return false
+	}
+	if staleAfter <= 0 {
+		staleAfter = DefaultBenchmarkStaleAfter
+	}
+	window := fmt.Sprintf("-%d seconds", int(staleAfter.Seconds()))
+	var found int
+	err := store.QueryRowContext(ctx,
+		`SELECT 1
+		   FROM baseline_runs br
+		  WHERE br.status = 'running'
+		    AND (
+		        br.started_at >= datetime('now', ?)
+		        OR EXISTS (
+		            SELECT 1
+		              FROM exercise_results er
+		             WHERE er.run_id = br.run_id
+		               AND er.created_at >= datetime('now', ?)
+		        )
+		    )
+		  LIMIT 1`,
+		window, window,
+	).Scan(&found)
+	return err == nil && found == 1
+}

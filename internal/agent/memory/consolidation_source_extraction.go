@@ -285,6 +285,7 @@ func (p *ConsolidationPipeline) extractSourceChunk(ctx context.Context, repo *db
 			System:    SourceExtractionPrompt,
 			User:      SourceUnitText(c.at, c.call.ToolName, request, c.text, c.n, c.of),
 			MaxTokens: cfg.MaxTokens,
+			Caller:    "memory_source_extraction",
 		})
 	})
 	res := sourceResult{call: call, millis: time.Since(start).Milliseconds(), attempts: c.attempts + 1}

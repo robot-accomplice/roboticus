@@ -166,6 +166,10 @@ func (d *Daemon) agencyExecutionLimit() int {
 }
 
 func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
+	if deferred, reason := d.backgroundInferenceDeferred(ctx); deferred {
+		log.Debug().Str("reason", reason).Msg("agency evaluation deferred")
+		return
+	}
 	// Background autonomous-evaluation writer: yields the serialized writer to startup
 	// and the inference path so agency decisions never stall a turn (per-subsystem fairness).
 	ctx = core.WithDBWriter(ctx, core.DBWriterAgency)

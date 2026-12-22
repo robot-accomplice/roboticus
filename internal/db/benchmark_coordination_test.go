@@ -143,3 +143,51 @@ func TestCloseDaemonOrphanedBenchmarks(t *testing.T) {
 		t.Errorf("a finished run must be untouched, got %q", got)
 	}
 }
+
+func TestHasRunningBenchmark_ActiveLongRunningStaleAndCompleted(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	if HasRunningBenchmark(ctx, store, DefaultBenchmarkStaleAfter) {
+		t.Fatal("empty DB must report no running benchmark")
+	}
+
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "cli-active", Initiator: "cli", Status: "running", ModelCount: 1,
+		Models: []string{"bundled-llama.cpp/qwen3.6"}, Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	if !HasRunningBenchmark(ctx, store, DefaultBenchmarkStaleAfter) {
+		t.Fatal("fresh running benchmark must return true")
+	}
+
+	// Age started_at past staleAfter: without recent exercise_results it is treated as abandoned.
+	if _, err := store.ExecContext(ctx,
+		`UPDATE baseline_runs SET started_at = datetime('now', '-2 hours') WHERE run_id = 'cli-active'`,
+	); err != nil {
+		t.Fatalf("age started_at: %v", err)
+	}
+	if HasRunningBenchmark(ctx, store, DefaultBenchmarkStaleAfter) {
+		t.Fatal("stale running benchmark with no recent exercise_results must return false")
+	}
+
+	// Recording a recent exercise_results row keeps a long (>30m) benchmark run active.
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO exercise_results (id, run_id, model, intent_class, complexity, prompt, quality, latency_ms, passed, created_at)
+		 VALUES ('er-1', 'cli-active', 'bundled-llama.cpp/qwen3.6', 'CODING', 'complex', 'p', 0.8, 1000, 1, datetime('now'))`,
+	); err != nil {
+		t.Fatalf("insert exercise_results: %v", err)
+	}
+	if !HasRunningBenchmark(ctx, store, DefaultBenchmarkStaleAfter) {
+		t.Fatal("long running benchmark with recent exercise_results row must return true")
+	}
+
+	// Completing the run immediately resumes background inference.
+	if err := CompleteBaselineRun(ctx, store, "cli-active", "completed", "", nil, nil); err != nil {
+		t.Fatalf("CompleteBaselineRun: %v", err)
+	}
+	if HasRunningBenchmark(ctx, store, DefaultBenchmarkStaleAfter) {
+		t.Fatal("completed benchmark must return false")
+	}
+}
