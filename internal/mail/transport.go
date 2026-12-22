@@ -102,6 +102,17 @@ const (
 	transportStartTLS                         // plain connect, then the STARTTLS command
 )
 
+func (t mailTransport) String() string {
+	switch t {
+	case transportImplicitTLS:
+		return SecurityTLS
+	case transportStartTLS:
+		return SecurityStartTLS
+	default:
+		return SecurityPlain
+	}
+}
+
 // Well-known ports whose security is fixed by convention.
 const (
 	smtpImplicitTLSPort = 465 // SMTPS

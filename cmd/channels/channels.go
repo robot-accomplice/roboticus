@@ -206,8 +206,9 @@ func init() {
 	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.imapSearch, "imap-search", mail.IMAPSearchUnseen, "IMAP search mode for polling: unseen or all")
 	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.body, "body", defaultMailSmokeBody, "body for SMTP smoke message")
 	channelsMailSmokeCmd.Flags().DurationVar(&mailSmokeOptions.timeout, "timeout", 30*time.Second, "mail smoke timeout")
+	channelsSMTPCheckCmd.Flags().DurationVar(&smtpCheckTimeout, "timeout", 30*time.Second, "SMTP connectivity check timeout")
 	channelsDisconnectCmd.Flags().BoolVarP(&channelsDisconnectYes, "yes", "y", false, "skip confirmation prompt")
-	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd)
+	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd, channelsSMTPCheckCmd)
 	channelsCmd.AddCommand(channelsHealthCmd, channelsConnectCmd, channelsDisconnectCmd)
 	channelsCmd.Aliases = []string{"integrations"} // Rust parity: `integrations` is an alias for `channels`
 }
