@@ -71,16 +71,17 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	}
 
 	// Post-turn ingest (background, tracked by worker pool).
-	if cfg.PostTurnIngest && p.ingestor != nil {
-		sess := session
-		p.bgWorker.Submit("streamIngestTurn", func(bgCtx context.Context) {
-			p.ingestor.IngestTurn(bgCtx, sess)
-		})
-		p.submitCompactionDigest("streamCompactionDigest", sess)
+	if cfg.PostTurnIngest {
+		if p.ingestor != nil {
+			sess := session
+			p.bgWorker.Submit("streamIngestTurn", func(bgCtx context.Context) {
+				p.ingestor.IngestTurn(bgCtx, sess)
+			})
+			p.submitCompactionDigest("streamCompactionDigest", sess)
+		}
+		// Post-turn embedding ingest + context checkpoint + reflection (background).
+		p.PostTurnIngest(ctx, session, turnID, assembledContent)
 	}
-
-	// Post-turn embedding ingest + context checkpoint (background).
-	p.PostTurnIngest(ctx, session, turnID, assembledContent)
 
 	// Nickname refinement (background).
 	if cfg.NicknameRefinement && session.TurnCount() >= 4 && p.refiner != nil {

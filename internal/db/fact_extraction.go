@@ -55,7 +55,7 @@ func (r *FactRepository) PendingFactUnits(ctx context.Context, limit, maxAttempt
 		   JOIN sessions s ON s.id = m.session_id
 		   LEFT JOIN fact_extraction_log l ON l.message_id = m.id
 		   LEFT JOIN image_description_log d ON d.message_id = m.id AND d.status = '`+ExtractionStatusOK+`'
-		  WHERE m.role = 'user' AND TRIM(m.content) <> ''
+		  WHERE m.role = 'user' AND TRIM(m.content) <> ''`+nonBenchmarkScopeSQL("s")+`
 		    AND (l.message_id IS NULL OR (l.status <> '`+ExtractionStatusOK+`' AND l.attempts < ?))
 		    AND NOT (? AND `+imagePartsSQL+` AND NOT EXISTS (
 		          SELECT 1 FROM image_description_log w
@@ -201,8 +201,9 @@ func (r *FactRepository) PendingImageUnits(ctx context.Context, limit, maxAttemp
 	rows, err := r.store.QueryContext(ctx,
 		`SELECT m.id, m.session_id, m.content_parts_json, COALESCE(l.attempts, 0)
 		   FROM session_messages m
+		   JOIN sessions s ON s.id = m.session_id
 		   LEFT JOIN image_description_log l ON l.message_id = m.id
-		  WHERE m.role = 'user' AND `+imagePartsSQL+`
+		  WHERE m.role = 'user' AND `+imagePartsSQL+nonBenchmarkScopeSQL("s")+`
 		    AND (l.message_id IS NULL OR (l.status <> '`+ExtractionStatusOK+`' AND l.attempts < ?))
 		  ORDER BY m.created_at, m.id
 		  LIMIT ?`, maxAttempts, limit)

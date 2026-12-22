@@ -117,7 +117,7 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 
 	// 1. Precise id wins.
 	if strings.TrimSpace(args.MemoryID) != "" {
-		if out, ok := t.recallByID(ctx, args.MemoryID); ok {
+		if out, ok := t.recallByID(ctx, args.MemoryID, tctx); ok {
 			return out, nil
 		}
 		// 2. id miss with no topic: dead end -> retry-by-topic guidance.
@@ -134,7 +134,7 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	// recall_memory following itself 33 times with a DIFFERENT query each time -- not a retry, an
 	// agent gathering. One call now answers the whole set.
 	if batch := normalizeQueries(args.Queries, args.Query, t.batchMax); len(batch) > 1 {
-		return t.recallBatch(ctx, batch, args.Limit), nil
+		return t.recallBatch(ctx, batch, args.Limit, tctx), nil
 	} else if len(batch) == 1 {
 		args.Query = batch[0]
 	}
@@ -143,7 +143,7 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	if strings.TrimSpace(args.Query) == "" {
 		return &Result{Output: "Provide a memory_id or a query topic to recall.", Source: "builtin"}, nil
 	}
-	results := searchMemories(ctx, t.store, args.Query, args.Limit)
+	results := filterBenchmarkOrigins(searchMemories(ctx, t.store, args.Query, args.Limit), tctx)
 	return &Result{
 		Output:        renderMemoryResults(args.Query, results),
 		Metadata:      buildMemoryFactEnvelope(results),
@@ -174,7 +174,7 @@ var memoryTableScanOrder = []string{
 // the id did not resolve (the caller falls back to topic search). The resolved
 // tier is captured machine-only in Result.Metadata; the model-facing Output
 // carries no tier label.
-func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, bool) {
+func (t *MemoryRecallTool) recallByID(ctx context.Context, id string, tctx *Context) (*Result, bool) {
 	sourceTable := ""
 	sourceID := id
 	// Resolve tier + source id via the index; a miss leaves us scanning by id.
@@ -228,18 +228,23 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 	}
 
 	// Machine-only fact carries the tier; the model-facing map is de-tiered.
-	fact := memResult{
+	facts := []memResult{{
 		SourceTable: sourceTable,
 		SourceID:    sourceID,
 		Content:     shapeRecalledContent(sourceTable, content),
 		Category:    mapString(content, "category"),
+	}}
+	backfillMemoryOrigins(ctx, t.store, facts)
+	facts = filterBenchmarkOrigins(facts, tctx)
+	if len(facts) == 0 {
+		return nil, false
 	}
 	delete(content, "source_table")
 	content["id"] = sourceID
 	b, _ := json.MarshalIndent(content, "", "  ")
 	return &Result{
 		Output:        string(b),
-		Metadata:      buildMemoryFactEnvelope([]memResult{fact}),
+		Metadata:      buildMemoryFactEnvelope(facts),
 		Source:        "builtin",
 		OutsideAuthor: t.recalledRowOutside(ctx, sourceTable, sourceID),
 	}, true
@@ -524,13 +529,13 @@ func normalizeQueries(queries []string, single string, maxLen int) []string {
 // A topic that finds nothing is reported as empty rather than omitted. Silently dropping it would
 // make a missing fact indistinguishable from one that was never asked for, and the agent would have
 // no way to know it still lacks something.
-func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int) *Result {
+func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int, tctx *Context) *Result {
 	var b strings.Builder
 	facts := make([]map[string]json.RawMessage, 0, len(queries))
 	outside := false
 	found := 0
 	for _, q := range queries {
-		results := searchMemories(ctx, t.store, q, limit)
+		results := filterBenchmarkOrigins(searchMemories(ctx, t.store, q, limit), tctx)
 		outside = outside || anyOutsideRow(results)
 		if len(results) > 0 {
 			found++

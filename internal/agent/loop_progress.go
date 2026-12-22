@@ -482,5 +482,8 @@ func toolFinishedEventDetails(rec ToolExecutionRecord) map[string]any {
 			details["reason"] = rec.Output
 		}
 	}
+	if len(rec.RecalledMemories) > 0 {
+		details["recalled_memories"] = rec.RecalledMemories
+	}
 	return details
 }

@@ -64,7 +64,7 @@ func (r *EpisodeSummaryRepository) PendingEpisodes(ctx context.Context, limit, m
 		   LEFT JOIN message_untrusted_source u ON u.message_id = rp.id
 		   LEFT JOIN episode_summary_log l ON l.message_id = m.id
 		  WHERE m.role = 'user' AND TRIM(m.content) <> '' AND rp.role = 'assistant'
-		    AND s.scope_key NOT LIKE ?
+		    AND s.scope_key NOT LIKE ?`+nonBenchmarkScopeSQL("s")+`
 		    AND (l.message_id IS NULL OR (l.status NOT IN ('`+EpisodeSummaryStatusOK+`', '`+EpisodeSummaryStatusSkipped+`') AND l.attempts < ?))
 		    AND (? = 0 OR EXISTS (
 		          SELECT 1 FROM fact_extraction_log f

@@ -304,13 +304,14 @@ type LoopDeps struct {
 }
 
 type ToolExecutionRecord struct {
-	TurnID     string
-	ToolCallID string
-	ToolName   string
-	Input      string
-	Output     string
-	Status     string
-	DurationMs int64
+	TurnID           string
+	ToolCallID       string
+	ToolName         string
+	Input            string
+	Output           string
+	Status           string
+	DurationMs       int64
+	RecalledMemories []agenttools.RecalledMemoryOrigin
 }
 
 type ToolCallRecorder interface {

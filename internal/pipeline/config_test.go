@@ -47,12 +47,16 @@ func TestPresetBenchmark(t *testing.T) {
 	if bench.DedupTracking {
 		t.Error("benchmark preset must disable dedup (concurrent same-prompt exercises must not collide)")
 	}
-	// Apart from the two intentional differences (connector label + dedup), the
-	// benchmark preset mirrors the API pipeline.
+	if bench.PostTurnIngest {
+		t.Error("benchmark preset must disable post-turn memory ingest so exercise runs do not contaminate durable memory")
+	}
+	// Apart from the three intentional differences (connector label, dedup, and
+	// post-turn memory ingest), the benchmark preset mirrors the API pipeline.
 	bench.ChannelLabel = api.ChannelLabel
 	bench.DedupTracking = api.DedupTracking
+	bench.PostTurnIngest = api.PostTurnIngest
 	if !reflect.DeepEqual(bench, api) {
-		t.Fatal("benchmark preset should differ from API preset only by connector label and dedup")
+		t.Fatal("benchmark preset should differ from API preset only by connector label, dedup, and post-turn ingest")
 	}
 }
 
