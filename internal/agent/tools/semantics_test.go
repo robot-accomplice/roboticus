@@ -312,15 +312,19 @@ func TestReplayClassForName_DataWriteIsProtected(t *testing.T) {
 	}
 }
 
-func TestReplayFingerprintForCall_ArtifactWriteUsesPathIdentity(t *testing.T) {
+func TestReplayFingerprintForCall_ArtifactWriteUsesPathAndContentHash(t *testing.T) {
 	first := ReplayFingerprintForCall("obsidian_write", `{"path":"Note.md","content":"# first"}`)
-	second := ReplayFingerprintForCall("obsidian_write", `{"path":"note.md","content":"# second"}`)
+	same := ReplayFingerprintForCall("obsidian_write", `{"path":"note.md","content":"# first"}`)
+	different := ReplayFingerprintForCall("obsidian_write", `{"path":"note.md","content":"# second"}`)
 
 	if first.Key == "" {
 		t.Fatal("expected non-empty fingerprint key")
 	}
-	if first.Key != second.Key {
-		t.Fatalf("fingerprint mismatch: %q vs %q", first.Key, second.Key)
+	if first.Key != same.Key {
+		t.Fatalf("same path+content fingerprint mismatch: %q vs %q", first.Key, same.Key)
+	}
+	if first.Key == different.Key {
+		t.Fatalf("different content to same path must produce distinct replay keys, both got %q", first.Key)
 	}
 	if first.Resource != "note.md" {
 		t.Fatalf("resource = %q, want note.md", first.Resource)
@@ -331,8 +335,9 @@ func TestReplayFingerprintForResult_PrefersArtifactProof(t *testing.T) {
 	proof := NewArtifactProof("workspace_file", "tmp/out.txt", "hello", false)
 	fp := ReplayFingerprintForResult("write_file", `{"path":"tmp/ignored.txt","content":"hello"}`, proof.Metadata())
 
-	if fp.Key != "artifact_write:tmp/out.txt" {
-		t.Fatalf("key = %q, want artifact_write:tmp/out.txt", fp.Key)
+	wantKey := "artifact_write:tmp/out.txt:" + proof.ContentSHA256
+	if fp.Key != wantKey {
+		t.Fatalf("key = %q, want %q", fp.Key, wantKey)
 	}
 	if fp.Resource != "tmp/out.txt" {
 		t.Fatalf("resource = %q, want tmp/out.txt", fp.Resource)

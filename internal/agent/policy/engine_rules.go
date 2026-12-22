@@ -285,6 +285,34 @@ func looksMalicious(s string) bool {
 	return looksLikeShellInjection(s) || pathargs.LooksTraversal(s)
 }
 
+// fileWriteContentExemptTools are file-authoring tools whose content arguments
+// carry arbitrary data (such as shell scripts with $(...) or ${...}) rather than
+// executable commands (#253).
+var fileWriteContentExemptTools = map[string]bool{
+	"write_file":     true,
+	"edit_file":      true,
+	"obsidian_write": true,
+	"create_file":    true,
+	"append_file":    true,
+}
+
+// fileWriteContentFields are argument keys carrying file content rather than paths.
+var fileWriteContentFields = map[string]bool{
+	"content":     true,
+	"text":        true,
+	"body":        true,
+	"old_string":  true,
+	"new_string":  true,
+	"old_text":    true,
+	"new_text":    true,
+	"replacement": true,
+}
+
+type validationStringEntry struct {
+	key   string
+	value string
+}
+
 func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
 	// Size limit.
 	if len(req.Arguments) > r.maxParamBytes {
@@ -297,8 +325,13 @@ func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decis
 	if req.ToolName == bashToolName && r.bashConfined {
 		check = pathargs.LooksTraversal
 	}
-	for _, value := range validationStringValues(req.Arguments) {
-		if check(value) {
+	exemptContent := fileWriteContentExemptTools[strings.ToLower(strings.TrimSpace(req.ToolName))]
+	for _, entry := range validationStringEntries(req.Arguments) {
+		if exemptContent && fileWriteContentFields[strings.ToLower(strings.TrimSpace(entry.key))] {
+			// File content is data, not a shell command; path traversal is checked on path fields.
+			continue
+		}
+		if check(entry.value) {
 			return Deny("validation",
 				"arguments contain potentially malicious pattern (shell injection or path traversal)")
 		}
@@ -307,29 +340,29 @@ func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decis
 	return Allow()
 }
 
-func validationStringValues(args string) []string {
+func validationStringEntries(args string) []validationStringEntry {
 	var decoded any
 	if err := json.Unmarshal([]byte(args), &decoded); err != nil {
-		return []string{args}
+		return []validationStringEntry{{value: args}}
 	}
-	var values []string
-	collectValidationStringValues(decoded, &values)
-	return values
+	var entries []validationStringEntry
+	collectValidationStringEntries("", decoded, &entries)
+	return entries
 }
 
-func collectValidationStringValues(value any, values *[]string) {
+func collectValidationStringEntries(key string, value any, entries *[]validationStringEntry) {
 	switch v := value.(type) {
 	case string:
 		if strings.TrimSpace(v) != "" {
-			*values = append(*values, v)
+			*entries = append(*entries, validationStringEntry{key: key, value: v})
 		}
 	case []any:
 		for _, item := range v {
-			collectValidationStringValues(item, values)
+			collectValidationStringEntries(key, item, entries)
 		}
 	case map[string]any:
-		for _, item := range v {
-			collectValidationStringValues(item, values)
+		for k, item := range v {
+			collectValidationStringEntries(k, item, entries)
 		}
 	}
 }

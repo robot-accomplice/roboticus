@@ -379,7 +379,14 @@ func ReplayFingerprintForResult(name, normalizedArgs string, metadata json.RawMe
 	if proof, ok := ParseArtifactProof(metadata); ok {
 		path := strings.TrimSpace(strings.ToLower(proof.Path))
 		if path != "" {
+			hash := strings.TrimSpace(proof.ContentSHA256)
+			if hash == "" {
+				hash = artifactWriteContentHash(normalizedArgs)
+			}
 			key := string(OperationArtifactWrite) + ":" + path
+			if hash != "" {
+				key += ":" + hash
+			}
 			return ReplayFingerprint{Key: key, Resource: proof.Path}
 		}
 	}
@@ -424,11 +431,23 @@ func replayFingerprintKeyForOperation(op OperationClass, rawArgs string, metadat
 		if proof, ok := ParseArtifactProof(metadata); ok {
 			path := strings.TrimSpace(strings.ToLower(proof.Path))
 			if path != "" {
-				return string(op) + ":" + path, proof.Path
+				hash := strings.TrimSpace(proof.ContentSHA256)
+				if hash == "" {
+					hash = artifactWriteContentHash(rawArgs)
+				}
+				key := string(op) + ":" + path
+				if hash != "" {
+					key += ":" + hash
+				}
+				return key, proof.Path
 			}
 		}
 		if path := firstSemanticResource(rawArgs, pathargs.FileAliases...); path != "" {
-			return string(op) + ":" + path, path
+			key := string(op) + ":" + path
+			if hash := artifactWriteContentHash(rawArgs); hash != "" {
+				key += ":" + hash
+			}
+			return key, path
 		}
 	case OperationAuthorityWrite:
 		if resource := firstSemanticResource(rawArgs, "key", "name", "target", "target_id", "id"); resource != "" {
@@ -494,4 +513,26 @@ func canonicalArgumentShape(raw string) string {
 		return strings.ToLower(raw)
 	}
 	return strings.ToLower(string(buf))
+}
+
+// artifactWriteContentHash hashes the content payload of a file-writing tool
+// call so rewriting the same path with different content produces a distinct
+// replay key while repeating the exact same write stays suppressed (#253).
+func artifactWriteContentHash(rawArgs string) string {
+	parsed := parseJSONMap(rawArgs)
+	if len(parsed) == 0 {
+		return ""
+	}
+	for _, key := range []string{"content", "text", "body"} {
+		if v, ok := parsed[key]; ok {
+			return sha256Hex(toStringValue(v))
+		}
+	}
+	if oldStr, ok := parsed["old_string"]; ok {
+		return sha256Hex(toStringValue(oldStr) + "\x00" + toStringValue(parsed["new_string"]))
+	}
+	if oldText, ok := parsed["old_text"]; ok {
+		return sha256Hex(toStringValue(oldText) + "\x00" + toStringValue(parsed["new_text"]))
+	}
+	return ""
 }
