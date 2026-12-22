@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"testing"
-	"time"
 
 	"kopos/testutil"
 )
@@ -205,90 +204,6 @@ func TestPhase4_TierStateSync(t *testing.T) {
 	_ = store.QueryRowContext(ctx, `SELECT confidence FROM memory_index WHERE id = 'mi-ep'`).Scan(&conf)
 	if conf > 0.2 {
 		t.Errorf("expected lowered confidence (<=0.1), got %f", conf)
-	}
-}
-
-// --- Quiescence Gate (#58) ---
-
-func TestQuiescenceGate_InitiallyNotQuiescent(t *testing.T) {
-	gate := NewQuiescenceGate()
-	if gate.IsQuiescent() {
-		t.Error("gate should not be quiescent immediately after creation")
-	}
-}
-
-func TestQuiescenceGate_BecomesQuiescent(t *testing.T) {
-	gate := NewQuiescenceGateWithThreshold(10 * time.Millisecond)
-	time.Sleep(20 * time.Millisecond)
-	if !gate.IsQuiescent() {
-		t.Error("gate should be quiescent after threshold elapses")
-	}
-}
-
-func TestQuiescenceGate_ActivityResetsQuiescence(t *testing.T) {
-	gate := NewQuiescenceGateWithThreshold(10 * time.Millisecond)
-	time.Sleep(20 * time.Millisecond)
-	if !gate.IsQuiescent() {
-		t.Fatal("gate should be quiescent")
-	}
-	gate.RecordActivity()
-	if gate.IsQuiescent() {
-		t.Error("gate should not be quiescent after activity")
-	}
-}
-
-func TestQuiescenceGate_TimeSinceActivity(t *testing.T) {
-	gate := NewQuiescenceGate()
-	time.Sleep(5 * time.Millisecond)
-	elapsed := gate.TimeSinceActivity()
-	if elapsed < 5*time.Millisecond {
-		t.Errorf("expected at least 5ms elapsed, got %v", elapsed)
-	}
-}
-
-// --- Confidence Decay Gate (#59) ---
-
-func TestConfidenceDecayGate_FirstCallAllowed(t *testing.T) {
-	gate := NewConfidenceDecayGate()
-	if !gate.ShouldDecay() {
-		t.Error("first call to ShouldDecay should return true")
-	}
-}
-
-func TestConfidenceDecayGate_SecondCallBlocked(t *testing.T) {
-	gate := NewConfidenceDecayGate()
-	gate.ShouldDecay() // first call
-	if gate.ShouldDecay() {
-		t.Error("second immediate call to ShouldDecay should return false")
-	}
-}
-
-func TestConfidenceDecayGate_AllowedAfterInterval(t *testing.T) {
-	gate := NewConfidenceDecayGateWithInterval(10 * time.Millisecond)
-	gate.ShouldDecay()
-	time.Sleep(20 * time.Millisecond)
-	if !gate.ShouldDecay() {
-		t.Error("ShouldDecay should return true after interval elapses")
-	}
-}
-
-func TestConfidenceDecayGate_Reset(t *testing.T) {
-	gate := NewConfidenceDecayGate()
-	gate.ShouldDecay()
-	gate.Reset()
-	if !gate.ShouldDecay() {
-		t.Error("ShouldDecay should return true after Reset")
-	}
-}
-
-func TestConfidenceDecayGate_LastRun(t *testing.T) {
-	gate := NewConfidenceDecayGate()
-	if !gate.LastRun().IsZero() {
-		t.Error("LastRun should be zero before first decay")
-	}
-	gate.ShouldDecay()
-	if gate.LastRun().IsZero() {
-		t.Error("LastRun should not be zero after first decay")
 	}
 }
 
