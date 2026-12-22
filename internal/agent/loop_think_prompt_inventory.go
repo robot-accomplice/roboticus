@@ -93,6 +93,11 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 		"context window resolved and input budget derived",
 		"Recorded the model context window this turn was budgeted against, where that window came from, and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
 		budgetDetails.DetailsMap())
+	if l.context != nil {
+		if fullEst := l.context.estimateRequestTokens(req.Messages, req.Tools); fullEst > 0 {
+			obs.SetSummaryField("request_approx_tokens", fullEst)
+		}
+	}
 
 	// The tool-schema backstop's decision, recorded where an observer exists.
 	//
