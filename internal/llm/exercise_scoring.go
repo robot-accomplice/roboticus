@@ -4,8 +4,18 @@ package llm
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
+
+var emptyExerciseCodeFencePattern = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\s*```")
+
+func stripEmptyExerciseCodeFences(s string) string {
+	cleaned := emptyExerciseCodeFencePattern.ReplaceAllString(s, "")
+	cleaned = strings.TrimSpace(cleaned)
+	cleaned = strings.TrimSuffix(cleaned, "```")
+	return strings.TrimSpace(cleaned)
+}
 
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
@@ -77,7 +87,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 // for asking which README was meant, and nothing on the row said the deduction was
 // a missing tool call rather than a bad answer.
 func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev ResponseEvidence) (float64, *CodingArtifactEvidence, []string) {
-	if content == "" && ev.WrittenArtifact == "" {
+	if strings.TrimSpace(stripEmptyExerciseCodeFences(content)) == "" && strings.TrimSpace(ev.WrittenArtifact) == "" {
 		return 0.0, nil, []string{"empty response and no written artifact"}
 	}
 	var reasons []string

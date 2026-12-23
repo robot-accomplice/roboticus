@@ -111,7 +111,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// (turn 054fe3b7 shipped one to a user), so it is not persisted; it is recorded and retried, and
 	// the same-route detector below bounds the retries.
 	continuesExecution, _ := detectContinueExecution(resp.Content)
-	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(resp.Content) == ""
+	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(stripEmptyCodeFences(resp.Content)) == ""
 	replayEcho := len(resp.ToolCalls) == 0 && llm.IsProviderReplayTranscript(resp.Content)
 	nonTerminalFiller := (placeholderOnly || replayEcho) && !continuesExecution
 	if replayEcho {
@@ -164,14 +164,42 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// answer for the weak-model empty
 	// case. This is a code-forced refinement of the design vote's "reflect-as-finalizer" (which would
 	// re-infer EVERY no-tool turn, doubling inference and risking drift); see .swarm/bus/escalations.md.
-	if strings.TrimSpace(resp.Content) == "" && toolResultsSeen > 0 {
+	if strings.TrimSpace(stripEmptyCodeFences(resp.Content)) == "" && toolResultsSeen > 0 {
 		return ActionReflect, nil
 	}
-	// A reply that advanced nothing (empty, or a replay echo) has no answer to finalize. An empty one
+	// A reply that advanced nothing (empty, empty code fence, or a replay echo) has no answer to finalize. An empty one
 	// with tool evidence went to reflect above; everything else thinks again. detectSameRouteNoProgress (above) bounds this:
 	// at MaxSameRouteNoProgress it advances off the route or terminates the turn.
 	if nonTerminalFiller {
 		return ActionThink, nil
+	}
+
+	// Defect 4 (#265): do not accept a promise-only reply ("I'll create ./disk_check.sh")
+	// when the turn asked for an artifact and no matching write has occurred yet. Give
+	// the model at most one continuation with the write tool on the surface.
+	l.mu.Lock()
+	canContinuePromise := !l.promiseContinuationUsed
+	l.mu.Unlock()
+	if canContinuePromise && isPromiseOnlyReply(resp.Content) {
+		if target, needsArtifact := missingArtifactTarget(session); needsArtifact {
+			l.mu.Lock()
+			l.promiseContinuationUsed = true
+			l.mu.Unlock()
+			l.ensureWriteToolOnSurface(session)
+			instruction := "You said you would create " + target + ". Create it now, or say plainly why you cannot."
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("promise_only_reply_continued", "warning",
+					"continued turn after promise-only reply with no artifact write",
+					"The model replied with a future-tense promise instead of writing the requested artifact, so the loop ran one continuation with the write tool available.",
+					map[string]any{
+						"reply_text":     resp.Content,
+						"missing_action": "create " + target,
+					})
+			}
+			artifact := session.BuildContinuationArtifact(resp.Content, instruction)
+			session.SetContinuationArtifact(&artifact)
+			return ActionThink, nil
+		}
 	}
 
 	// Defensive scrub: the line-aware detectContinueExecution lives in the reflect phase, not here.
