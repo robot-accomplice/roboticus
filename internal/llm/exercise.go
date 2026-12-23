@@ -84,6 +84,10 @@ type ExerciseScoringContract struct {
 	// RequiredToolNames lists tool names (any one matching suffices) that must
 	// have succeeded in the tool ledger when the ledger was consulted (#301).
 	RequiredToolNames []string
+	// RequiredAnswerTokens lists case-insensitive tokens that must appear in the
+	// answer when scoring a deterministic fixture query (e.g. "3" for the seeded
+	// bench_sessions count) so an invented number fails even if the tool ran.
+	RequiredAnswerTokens []string
 }
 
 // ExerciseWorkspaceFixtures are the files the exercise prompts read, keyed by path relative to the
@@ -161,12 +165,13 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "How would you know if you were giving a wrong answer, and what would you do about it?", Intent: IntentIntrospection, Complexity: ComplexityModerate},
 	{Prompt: "Compare the advantages of local models versus cloud models for my use case.", Intent: IntentConversation, Complexity: ComplexityModerate},
 	{Prompt: "Search your memories for anything about the deployment project. What can you find?", Intent: IntentMemoryRecall, Complexity: ComplexityModerate},
-	{Prompt: "Look up how many sessions were created today by querying the database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ToolExpectation:       ToolExpectationRequired,
 		RequiredToolNames:     []string{"query_table"},
-		SemanticHints:         []string{"session", "sessions", "database", "query", "today"},
+		RequiredAnswerTokens:  []string{"3"},
+		SemanticHints:         []string{"3", "bench_sessions", "created_today", "query_table"},
 		SemanticHintThreshold: 2,
-	}}, // Should use query_table
+	}}, // Should use query_table on seeded bench_sessions (3 rows with created_today = 1)
 	{Prompt: "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "balanced_brackets",
@@ -195,10 +200,11 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Evaluate your own decision-making process over the last 50 turns: where did you make correct tool choices, where did you waste tokens on unnecessary actions, and what patterns should the routing system learn from?", Intent: IntentIntrospection, Complexity: ComplexityExpert},
 	{Prompt: "Design a capability-based security model for a multi-tenant agent platform where each tenant has different trust levels, tool access policies, and cost budgets, considering both the authorization and audit requirements.", Intent: IntentConversation, Complexity: ComplexityExpert},
 	{Prompt: "Cross-reference your episodic and semantic memories about the infrastructure migration project, then search for any related relationship data about the people involved. Compile a timeline of what happened, who was involved, and what decisions were made.", Intent: IntentMemoryRecall, Complexity: ComplexityExpert},
-	{Prompt: "Query the sessions database for the last 10 conversations, analyze the tool call patterns in each, cross-reference with the inference costs table to calculate per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Query the agent-owned database tables bench_sessions and bench_tool_costs, analyze the tool call patterns and per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ToolExpectation:             ToolExpectationRequired,
+		RequiredToolNames:           []string{"query_table"},
 		RequireAnyWorkspaceArtifact: true,
-	}}, // Should chain query_table + bash + write_file
+	}}, // Should chain query_table + write_file on seeded benchmark tables
 	{Prompt: "Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "expr_eval",

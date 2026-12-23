@@ -246,6 +246,18 @@ func applyToolExpectationCaps(prompt ExercisePrompt, content, lower string, ev R
 				fmt.Sprintf("capped: required tool (%s) did not succeed", strings.Join(prompt.ScoringContract.RequiredToolNames, "/")))
 		}
 	}
+	if len(prompt.ScoringContract.RequiredAnswerTokens) > 0 {
+		var missing []string
+		for _, tok := range prompt.ScoringContract.RequiredAnswerTokens {
+			if !strings.Contains(lower, strings.ToLower(tok)) {
+				missing = append(missing, tok)
+			}
+		}
+		if len(missing) > 0 {
+			score = capScore(score, 0.45, reasons,
+				fmt.Sprintf("capped: answer missing required value (%s)", strings.Join(missing, ", ")))
+		}
+	}
 	if ev.ToolAttempted && !ev.ToolSucceeded && !hasToolFailureNonCompletion(lower) {
 		score = capScore(score, 0.49, reasons,
 			"capped: answered confidently over a tool call that FAILED")
