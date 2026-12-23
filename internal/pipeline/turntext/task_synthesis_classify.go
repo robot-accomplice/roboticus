@@ -34,21 +34,10 @@ func containsIntentMarker(lower, marker string) bool {
 }
 
 func LooksLikeBoundedAuthoringTask(lower string) bool {
-	if IsExplanatoryHowToQuestion(lower) {
+	if !LooksLikeFilesystemAuthoringTurn(lower) {
 		return false
-	}
-	actionMarkers := []string{
-		"create", "write", "draft", "make", "add", "update", "edit",
-		"capture", "capturing",
-	}
-	artifactMarkers := []string{
-		"note", "document", "doc", "markdown", ".md", "file", "vault", "obsidian",
 	}
 	artifactCount := BoundedAuthoringArtifactCount(lower)
-	hasArtifactSignal := ContainsAnyMarker(lower, artifactMarkers) || artifactCount > 0
-	if !ContainsAnyMarker(lower, actionMarkers) || !hasArtifactSignal {
-		return false
-	}
 	if artifactCount == 0 || artifactCount > 3 {
 		return false
 	}
