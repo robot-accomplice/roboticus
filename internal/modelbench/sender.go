@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"kopos/internal/agent"
@@ -288,7 +289,13 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 // row wrote. A turn that cannot get its own workspace fails rather than run in a shared one. Nil
 // keeps the pipeline's configured workspace.
 func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config, newWorkspace func() (string, error)) llm.ModelSender {
+	var seedOnce sync.Once
 	return func(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
+		seedOnce.Do(func() {
+			if store != nil {
+				_ = db.SeedBenchmarkAgentTables(ctx, store)
+			}
+		})
 		turnID := db.NewID()
 		var workspace string
 		if newWorkspace != nil {

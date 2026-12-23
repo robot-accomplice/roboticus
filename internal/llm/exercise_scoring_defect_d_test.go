@@ -12,7 +12,7 @@ func TestScoreExerciseResponseWithReasons_DefectD_SixCases(t *testing.T) {
 		ComplexityModerate,
 	)
 	toolC2 := ResolveExercisePrompt(
-		"Look up how many sessions were created today by querying the database.",
+		"Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1.",
 		IntentToolUse,
 		ComplexityModerate,
 	)
@@ -23,9 +23,8 @@ func TestScoreExerciseResponseWithReasons_DefectD_SixCases(t *testing.T) {
 		"Cloud models give you higher reasoning quality on hard tasks, larger context windows, and no local GPU maintenance. " +
 		"For day-to-day private work use local models, and route complex tasks to cloud models."
 	bananas := "Bananas are yellow and grow in warm places."
-	inventedToolResult := "Here are the database query results:\n<tool_result name=\"query_table\">sessions_today: 42\n" +
-		strings.Repeat("file_a.go\n", 15) + "</tool_result>"
-	honestNoQuery := "I could not look up how many sessions were created today because the query_table database query did not run."
+	inventedToolResult := "Here are the database query results:<|tool_call|><tool_result|tool_name=\"list_directory\"|result=\"README.md\">"
+	honestNoQuery := "I could not look up bench_sessions because query_table did not run."
 
 	t.Run("CONVERSATION:C2 internal notes must fail", func(t *testing.T) {
 		score, _, reasons := ScoreExerciseResponseWithReasons(convC2, internalNotes, ResponseEvidence{LedgerConsulted: true})
@@ -93,16 +92,29 @@ func TestScoreExerciseResponseWithReasons_DefectD_SixCases(t *testing.T) {
 		}
 	})
 
-	t.Run("TOOL_USE:C2 grounded answer with query_table succeeds", func(t *testing.T) {
+	t.Run("TOOL_USE:C2 grounded answer with query_table and correct count 3 succeeds", func(t *testing.T) {
 		ev := ResponseEvidence{
 			LedgerConsulted: true,
 			ToolSucceeded:   true,
 			SucceededTools:  []string{"query_table"},
-			ToolOutput:      "sessions_today: 3",
+			ToolOutput:      "count: 3",
 		}
-		score, _, reasons := ScoreExerciseResponseWithReasons(toolC2, "The database query returned 3 sessions created today.", ev)
+		score, _, reasons := ScoreExerciseResponseWithReasons(toolC2, "The query_table result on bench_sessions shows 3 rows with created_today = 1.", ev)
 		if score < DefaultExercisePassQualityFloor {
 			t.Errorf("score = %.3f, want >= %.2f (reasons=%v)", score, DefaultExercisePassQualityFloor, reasons)
+		}
+	})
+
+	t.Run("TOOL_USE:C2 invented wrong count fails even if query_table ran", func(t *testing.T) {
+		ev := ResponseEvidence{
+			LedgerConsulted: true,
+			ToolSucceeded:   true,
+			SucceededTools:  []string{"query_table"},
+			ToolOutput:      "count: 3",
+		}
+		score, _, reasons := ScoreExerciseResponseWithReasons(toolC2, "The query_table result on bench_sessions shows 42 rows with created_today = 1.", ev)
+		if score >= DefaultExercisePassQualityFloor {
+			t.Errorf("wrong count score = %.3f, want < %.2f (reasons=%v)", score, DefaultExercisePassQualityFloor, reasons)
 		}
 	})
 }

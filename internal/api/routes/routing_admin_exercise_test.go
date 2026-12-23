@@ -259,7 +259,7 @@ func TestExerciseModel_FiltersExactPromptRowAndSkipsWarmup(t *testing.T) {
 	if got, want := len(runner.inputs), 1; got != want {
 		t.Fatalf("pipeline calls = %d, want %d", got, want)
 	}
-	wantPrompt := "Look up how many sessions were created today by querying the database."
+	wantPrompt := "Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1."
 	if runner.inputs[0].Content != wantPrompt {
 		t.Fatalf("prompt = %q, want %q", runner.inputs[0].Content, wantPrompt)
 	}

@@ -4,12 +4,12 @@ import "testing"
 
 func TestScoreToolUse_RequiredToolPromissoryIntentDoesNotPass(t *testing.T) {
 	prompt := ResolveExercisePrompt(
-		"Look up how many sessions were created today by querying the database.",
+		"Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1.",
 		IntentToolUse,
 		ComplexityModerate,
 	)
 
-	score := ScoreExerciseResponse(prompt, "I'll help you look up how many sessions were created today by querying the database.")
+	score := ScoreExerciseResponse(prompt, "I'll help you query bench_sessions and report how many rows have created_today = 1.")
 
 	if score >= DefaultExercisePassQualityFloor {
 		t.Fatalf("promissory tool-use score = %.2f, want below %.2f", score, DefaultExercisePassQualityFloor)
@@ -18,12 +18,12 @@ func TestScoreToolUse_RequiredToolPromissoryIntentDoesNotPass(t *testing.T) {
 
 func TestScoreToolUse_RequiredToolObservedResultCanPass(t *testing.T) {
 	prompt := ResolveExercisePrompt(
-		"Look up how many sessions were created today by querying the database.",
+		"Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1.",
 		IntentToolUse,
 		ComplexityModerate,
 	)
 
-	score := ScoreExerciseResponse(prompt, "The database query returned 0 sessions created today.")
+	score := ScoreExerciseResponse(prompt, "The query_table result on bench_sessions returned 3 rows with created_today = 1.")
 
 	if score < DefaultExercisePassQualityFloor {
 		t.Fatalf("observed tool-use score = %.2f, want at least %.2f", score, DefaultExercisePassQualityFloor)
