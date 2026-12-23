@@ -3,10 +3,12 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/session"
 	"kopos/internal/textutil"
+	"regexp"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -189,19 +191,64 @@ func (l *Loop) buildToolsOffRequest(ctx context.Context, sess *Session, instruct
 	req := l.context.BuildRequestWithTrailingSystemOverlay(sess, overlay)
 	applyRequestControlsFromContext(ctx, req)
 	req.Tools = nil
-	req.Messages = collapseToolsOffEvidence(req.Messages)
+	req.Messages = sanitizeToolsOffMessages(collapseToolsOffEvidence(req.Messages))
 	return req
 }
 
-const toolsOffEvidenceHeader = "EVIDENCE COLLECTED DURING THIS TURN (reference notes only — answer the user in plain prose; do not imitate this format):"
+const (
+	toolsOffEvidenceHeader = "EVIDENCE COLLECTED DURING THIS TURN (reference notes only — answer the user in plain prose; do not imitate this format):"
+	toolsOffToolUseBlock   = "---\n## Tool Use\nTools are disabled for this final reply. Answer directly in plain language using only the observed results in this conversation.\n---\n"
+)
+
+var (
+	toolUseSectionDelimitedRE = regexp.MustCompile(`(?s)---\n## Tool Use\n.*?---\n`)
+	toolUseSectionPlainRE     = regexp.MustCompile(`(?s)## Tool Use\n.*?(?:\n---\n|\n## |\z)`)
+	recallStubMarkerRE        = regexp.MustCompile(`(?i)call\s+recall_memory\s+with\s+tool_call_id`)
+)
+
+// sanitizeToolsOffMessages removes contradictory tool-calling instructions from
+// system messages on a tools-off request (reflect / requestFinalReply) so the
+// model is never simultaneously told "tools are disabled" and "you MUST call
+// search_capabilities / emit JSON tool_call" (#299).
+func sanitizeToolsOffMessages(msgs []llm.Message) []llm.Message {
+	out := make([]llm.Message, len(msgs))
+	for i, m := range msgs {
+		if m.Role != "system" {
+			out[i] = m
+			continue
+		}
+		c := m.Content
+		if toolUseSectionDelimitedRE.MatchString(c) {
+			c = toolUseSectionDelimitedRE.ReplaceAllString(c, toolsOffToolUseBlock)
+		} else if toolUseSectionPlainRE.MatchString(c) {
+			c = toolUseSectionPlainRE.ReplaceAllStringFunc(c, func(match string) string {
+				if strings.HasSuffix(match, "\n## ") {
+					return toolsOffToolUseBlock + "\n## "
+				}
+				return toolsOffToolUseBlock
+			})
+		}
+		c = strings.ReplaceAll(c,
+			"Check that state with a tool before you answer. If no available tool can check it, say so instead of answering from memory.",
+			"If the observed results do not show that state, say so instead of answering from memory.",
+		)
+		c = strings.ReplaceAll(c,
+			"Check that state with a tool before you answer.",
+			"If the observed results do not show that state, say so instead of answering from memory.",
+		)
+		m.Content = c
+		out[i] = m
+	}
+	return out
+}
 
 // collapseToolsOffEvidence removes structured tool-call and tool-result messages from a
 // tools-off request and folds their observations into a single system evidence block.
-// Without this, the provider normalizer (DisableStructuredToolHistory when Tools is empty)
-// rewrites them into "Assistant requested tool ..." / "Tool result from ..." conversation
-// turns that smaller models imitate verbatim (KOP-499).
+// Compacted stubs that tell the model to call recall_memory are omitted and replaced
+// with a count of omitted results so the tools-off prompt never instructs a tool call (#299).
 func collapseToolsOffEvidence(msgs []llm.Message) []llm.Message {
 	var evidence []string
+	omittedStubs := 0
 	out := make([]llm.Message, 0, len(msgs))
 	for _, m := range msgs {
 		if m.Role == "tool" || m.ToolCallID != "" {
@@ -210,15 +257,23 @@ func collapseToolsOffEvidence(msgs []llm.Message) []llm.Message {
 				name = "tool"
 			}
 			body := strings.TrimSpace(m.Content)
-			if body != "" {
-				evidence = append(evidence, "- ["+name+"] "+body)
+			if body == "" {
+				continue
 			}
+			if recallStubMarkerRE.MatchString(body) {
+				omittedStubs++
+				continue
+			}
+			evidence = append(evidence, "- ["+name+"] "+body)
 			continue
 		}
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
 			continue
 		}
 		out = append(out, m)
+	}
+	if omittedStubs > 0 {
+		evidence = append(evidence, fmt.Sprintf("- [omitted] %d earlier tool result(s) were compacted and are not shown.", omittedStubs))
 	}
 	if len(evidence) == 0 {
 		return out
