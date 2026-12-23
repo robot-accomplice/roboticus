@@ -156,6 +156,7 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 			newQuality, codingEv, newReasons = llm.ScoreExerciseResponseWithReasons(prompt, row.Content, llm.ResponseEvidence{
 				WrittenArtifact: ev.WrittenArtifact,
 				ToolSucceeded:   ev.ToolSucceeded,
+				SucceededTools:  ev.SucceededTools,
 				ToolOutput:      ev.ToolOutput,
 				ToolAttempted:   ev.ToolAttempted,
 				LedgerFault:     ev.LedgerFault,

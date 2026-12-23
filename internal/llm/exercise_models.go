@@ -163,6 +163,8 @@ type PromptDispatch struct {
 	// the TOOL_USE grade on real tool INVOCATION rather than chat keywords (defect
 	// #5), so a correct tool use the phrasing happens to miss is still credited.
 	ToolSucceeded bool
+	// SucceededTools lists the bare names of tools that succeeded with non-empty output (#301).
+	SucceededTools []string
 	// ToolAttempted is true when the turn invoked ANY tool, successful or not. Needed to tell a
 	// model that confabulated over a FAILED tool from one that never called a tool at all.
 	ToolAttempted bool

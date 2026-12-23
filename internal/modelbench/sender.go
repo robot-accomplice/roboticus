@@ -41,6 +41,7 @@ func bareToolName(name string) string {
 type TurnToolEvidence struct {
 	WrittenArtifact string
 	ToolSucceeded   bool
+	SucceededTools  []string
 	ToolOutput      string
 	// ToolAttempted is true when the turn invoked any tool, successful or not.
 	ToolAttempted bool
@@ -129,6 +130,7 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		if strings.EqualFold(strings.TrimSpace(status), "success") {
 			if strings.TrimSpace(output) != "" {
 				ev.ToolSucceeded = true
+				ev.SucceededTools = append(ev.SucceededTools, bareToolName(toolName))
 				outputs = append(outputs, output)
 			}
 		} else {
@@ -352,6 +354,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			ResponseText:     outcome.Content,
 			WrittenArtifact:  writtenArtifact,
 			ToolSucceeded:    toolEvidence.ToolSucceeded,
+			SucceededTools:   toolEvidence.SucceededTools,
 			ToolAttempted:    toolEvidence.ToolAttempted,
 			ToolOutput:       toolEvidence.ToolOutput,
 			LedgerFault:      toolEvidence.LedgerFault,

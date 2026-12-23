@@ -23,6 +23,9 @@ type ResponseEvidence struct {
 	WrittenArtifact string
 	ToolSucceeded   bool
 	ToolOutput      string
+	// SucceededTools lists the bare names of tools that succeeded with non-empty
+	// output during this turn, used to enforce RequiredToolNames (#301).
+	SucceededTools []string
 	// ToolAttempted records that the turn INVOKED a tool at all, regardless of outcome.
 	// Distinct from ToolSucceeded on purpose: "called a tool and it failed" and "never called
 	// one" are different failures, and only this field can tell a model that confabulated over a
@@ -89,6 +92,23 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	}
 
 	lower := strings.ToLower(content)
+	// Reject replies that fail the canonical final-reply gate (internal evidence
+	// notes, repeated-line loops, invented <tool_result> markup, pure tool-call
+	// syntax, thinking-budget message, or promise-only text) when no written
+	// artifact carries the answer (#301).
+	if strings.TrimSpace(ev.WrittenArtifact) == "" {
+		if strings.Contains(lower, "<tool_result") {
+			reasons = append(reasons, "failed final-reply gate: invented tool_result markup")
+			return 0.15, nil, reasons
+		}
+		if _, ok, gateReason := SanitizeAndValidateFinalReply(content); !ok {
+			reasons = append(reasons, "failed final-reply gate: "+gateReason)
+			if gateReason == "promise_only" {
+				return 0.20, nil, reasons
+			}
+			return 0.15, nil, reasons
+		}
+	}
 	score := scoreBaseExerciseResponse(prompt, lower, len(content), ev, &reasons)
 
 	codingContent := codingArtifactContent(content, ev.WrittenArtifact)
@@ -216,8 +236,19 @@ func applyToolExpectationCaps(prompt ExercisePrompt, content, lower string, ev R
 		return capScore(score, 0.49, reasons, "capped: tool required, and the answer reports it did not complete"), true
 	}
 	if ev.ToolSucceeded && !answerIsPredominantlyNonLatin(content) && !answerReusesToolOutput(content, ev.ToolOutput) {
-		score = capScore(score, toolOutputUngroundedCap, reasons,
-			"capped: the tool succeeded but the answer does not use its output")
+		if len(prompt.ScoringContract.SemanticHints) > 0 && !containsAny(lower, prompt.ScoringContract.SemanticHints) {
+			score = capScore(score, 0.45, reasons,
+				"capped: off-topic answer ignores both the prompt and the tool output")
+		} else {
+			score = capScore(score, toolOutputUngroundedCap, reasons,
+				"capped: the tool succeeded but the answer does not use its output")
+		}
+	}
+	if len(prompt.ScoringContract.RequiredToolNames) > 0 && (ev.LedgerConsulted || len(ev.SucceededTools) > 0) {
+		if !hasAnyRequiredTool(ev.SucceededTools, prompt.ScoringContract.RequiredToolNames) {
+			score = capScore(score, 0.45, reasons,
+				fmt.Sprintf("capped: required tool (%s) did not succeed", strings.Join(prompt.ScoringContract.RequiredToolNames, "/")))
+		}
 	}
 	if ev.ToolAttempted && !ev.ToolSucceeded && !hasToolFailureNonCompletion(lower) {
 		score = capScore(score, 0.49, reasons,
@@ -247,6 +278,18 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 		c.ArtifactExpectation != "" || c.ArtifactLanguageHint != "" ||
 		c.ArtifactEvaluator != "" || len(c.SemanticHints) > 0 ||
 		c.EmptyResultExpected
+}
+
+func hasAnyRequiredTool(succeeded, required []string) bool {
+	for _, s := range succeeded {
+		sn := strings.ToLower(strings.TrimSpace(s))
+		for _, r := range required {
+			if sn == strings.ToLower(strings.TrimSpace(r)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // scorePromptContractWithReasons is the scorer proper. It returns the rubric's own
