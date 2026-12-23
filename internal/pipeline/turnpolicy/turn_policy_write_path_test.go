@@ -7,6 +7,7 @@ import (
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turntext"
 )
 
 func TestDeriveTurnEnvelopePolicyClassified_WriteAtAnyNamedPathRequiresArtifactWrite(t *testing.T) {
@@ -46,8 +47,36 @@ func TestDeriveTurnEnvelopePolicyClassified_WriteAtAnyNamedPathRequiresArtifactW
 			wantWriteTool:     true,
 		},
 		{
+			name:              "save as bare script name",
+			prompt:            "Save as disk_check.sh",
+			wantProfile:       ToolProfileFocusedAuthoring,
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
 			name:              "read-only inspection of readme stays focused_inspection",
 			prompt:            "Show me the contents of ./README.md.",
+			wantProfile:       ToolProfileFocusedInspection,
+			wantWriteRequired: false,
+			wantWriteTool:     false,
+		},
+		{
+			name:              "question about file whose name contains create stays read-only",
+			prompt:            "Explain what ./create_user.py does.",
+			wantProfile:       ToolProfileFocusedInspection,
+			wantWriteRequired: false,
+			wantWriteTool:     false,
+		},
+		{
+			name:              "question about write function in path stays read-only",
+			prompt:            "What does the write function in ./main.go do?",
+			wantProfile:       ToolProfileFocusedInspection,
+			wantWriteRequired: false,
+			wantWriteTool:     false,
+		},
+		{
+			name:              "review source file for bugs stays read-only",
+			prompt:            "Review ./src/writer.go for bugs.",
 			wantProfile:       ToolProfileFocusedInspection,
 			wantWriteRequired: false,
 			wantWriteTool:     false,
@@ -70,5 +99,25 @@ func TestDeriveTurnEnvelopePolicyClassified_WriteAtAnyNamedPathRequiresArtifactW
 				t.Errorf("ToolAllowedForPolicy(write_file) = %v, want %v (profile=%q)", got, tc.wantWriteTool, pol.ToolProfile)
 			}
 		})
+	}
+}
+
+func TestDeriveTurnEnvelopePolicyClassified_InlineCodeAndNonPathPhrasesDoNotRequireWrite(t *testing.T) {
+	prompts := []string{
+		"Write a Go function `func RLDecode(s string) string` that decodes run-length encoded strings (e.g. \"a3b2\" -> \"aaabb\"). Reply with the complete function in a single fenced Go code block.",
+		"Write a Go function `func Eval(expr string) string` that evaluates integer arithmetic expressions with + - * / and parentheses. Reply with the complete function in a single fenced Go code block.",
+		"Write a haiku about and/or logic.",
+		"Create a summary of node.js for me.",
+	}
+	for _, prompt := range prompts {
+		if turntext.LooksLikeFilesystemAuthoringTurn(prompt) {
+			t.Errorf("LooksLikeFilesystemAuthoringTurn(%q) = true, want false", prompt)
+		}
+		syn := tasksynth.TaskSynthesis{Intent: "general", Complexity: "moderate", PlannedAction: "execute_directly"}
+		percept := perception.BuildPerception(prompt, syn)
+		pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, percept, 1, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
+		if pol.RequireArtifactWrite {
+			t.Errorf("prompt %q unexpectedly set RequireArtifactWrite=true (profile=%q reason=%s)", prompt, pol.ToolProfile, pol.Reason)
+		}
 	}
 }

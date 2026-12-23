@@ -7,25 +7,48 @@ import (
 )
 
 var (
-	inlineURLStripPattern   = regexp.MustCompile(`https?://\S+`)
-	namedArtifactFileTarget = regexp.MustCompile(`(?:^|[\s"'` + "`" + `(])(?:\.{1,2}/)?(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.([a-z][a-z0-9]{0,10})(?:$|[\s"'` + "`" + `.,:;!?)\]}])`)
+	inlineURLStripPattern = regexp.MustCompile(`https?://\S+`)
+	// Matches an imperative write/create/save/generate/draft directive whose
+	// destination is a named path (e.g. "write a shell script to ./disk_check.sh",
+	// "create ./main.go", "save as out.sh"). Requires a whole-word verb at a
+	// clause boundary so nouns/identifiers like "the write function" or
+	// "./create_user.py" never match (#293).
+	writeVerbDirectPathRE = regexp.MustCompile(`(?:^|[\n.;,]\s*)(?:please\s+)?(?:create|write|save|generate|draft)\s+(?:the\s+file\s+)?["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
+	writeVerbToPathRE     = regexp.MustCompile(`(?:^|[\n.;,]\s*)(?:please\s+)?(?:create|write|save|generate|draft)\s+(?:(?:a|an|the)\s+)?(?:[a-z0-9_-]+\s+){0,5}?(?:to|in|into|at|as)\s+["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
+	namedFileExtRE        = regexp.MustCompile(`^(?:\.{1,2}/)?(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.([a-z][a-z0-9]{0,10})$`)
+	explicitPathPrefixRE  = regexp.MustCompile(`^(?:\.{1,2}/|~/|/[a-z0-9_.-]|[a-z]:[\\/][a-z0-9_.-])`)
 )
 
-// hasNamedArtifactPath reports whether lower names a filesystem path target
-// (any extension, relative or absolute), ignoring URLs so web requests are not
-// misclassified as local file writes (#293).
-func hasNamedArtifactPath(lower string) bool {
+// hasWriteToNamedPathDirective reports whether lower contains an imperative
+// write/create/save/generate/draft instruction targeting a real filesystem path
+// (any extension). Excludes abbreviations ("e.g.", "i.e."), bare "/", "and/or",
+// domain names, and write verbs inside identifiers or questions.
+func hasWriteToNamedPathDirective(lower string) bool {
 	stripped := inlineURLStripPattern.ReplaceAllString(lower, " ")
-	if len(ExtractInspectionPathCandidates(stripped)) > 0 {
+	for _, re := range []*regexp.Regexp{writeVerbToPathRE, writeVerbDirectPathRE} {
+		for _, m := range re.FindAllStringSubmatch(stripped, -1) {
+			if len(m) >= 2 && isLikelyFilePathTarget(m[1]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isLikelyFilePathTarget(raw string) bool {
+	cand := strings.TrimRight(strings.TrimSpace(raw), ".:;!?")
+	if cand == "" || cand == "/" || cand == "./" || cand == "../" || cand == "~" || cand == "~/" {
+		return false
+	}
+	if cand == "and/or" || cand == "or/and" || cand == "e.g" || cand == "i.e" || cand == "etc" || cand == "vs" {
+		return false
+	}
+	if explicitPathPrefixRE.MatchString(cand) {
 		return true
 	}
-	for _, m := range namedArtifactFileTarget.FindAllStringSubmatch(stripped, -1) {
-		if len(m) < 2 {
-			continue
-		}
-		// Skip bare domain names like "example.com" when there is no path separator.
-		if !strings.Contains(m[0], "/") && isCommonDomainTLD(m[1]) {
-			continue
+	if m := namedFileExtRE.FindStringSubmatch(cand); len(m) == 2 {
+		if !strings.Contains(cand, "/") && (isCommonDomainTLD(m[1]) || cand == "node.js" || cand == "next.js" || cand == "vue.js" || cand == "react.js") {
+			return false
 		}
 		return true
 	}
@@ -45,18 +68,18 @@ func LooksLikeFilesystemAuthoringTurn(lower string) bool {
 	if lower == "" {
 		return false
 	}
+	if hasWriteToNamedPathDirective(lower) {
+		return true
+	}
 	actionMarkers := []string{
 		"write", "create", "generate", "save", "draft",
 		"capture", "capturing",
-	}
-	if !ContainsAnyMarker(lower, actionMarkers) {
-		return false
 	}
 	targetMarkers := []string{
 		"document", "report", "note", "file", "markdown",
 		"vault", "folder", "directory",
 	}
-	return ContainsAnyMarker(lower, targetMarkers) || hasNamedArtifactPath(lower)
+	return ContainsAnyMarker(lower, actionMarkers) && ContainsAnyMarker(lower, targetMarkers)
 }
 
 func LooksLikeInspectionBackedArtifactAuthoring(content string, cl classify.TurnClassification) bool {
