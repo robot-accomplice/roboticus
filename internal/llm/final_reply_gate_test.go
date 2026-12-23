@@ -139,3 +139,53 @@ func TestSanitizeAndValidateFinalReply_AllowsLegitimateAnswers(t *testing.T) {
 		})
 	}
 }
+
+func TestStripEmptyCodeFences_PreservesAdjacentBlocks(t *testing.T) {
+	t.Run("adjacent blocks with blank line unchanged", func(t *testing.T) {
+		input := "Done.\n\n```go\nfunc A() {}\n```\n\n```go\nfunc B() {}\n```"
+		got, ok, reason := SanitizeAndValidateFinalReply(input)
+		if !ok {
+			t.Fatalf("SanitizeAndValidateFinalReply failed: reason=%q", reason)
+		}
+		if got != input {
+			t.Errorf("adjacent blocks with blank line were modified:\ngot:\n%s\nwant:\n%s", got, input)
+		}
+	})
+
+	t.Run("adjacent blocks without blank line unchanged", func(t *testing.T) {
+		input := "Done.\n\n```go\nfunc A() {}\n```\n```go\nfunc B() {}\n```"
+		got, ok, reason := SanitizeAndValidateFinalReply(input)
+		if !ok {
+			t.Fatalf("SanitizeAndValidateFinalReply failed: reason=%q", reason)
+		}
+		if got != input {
+			t.Errorf("adjacent blocks without blank line were modified:\ngot:\n%s\nwant:\n%s", got, input)
+		}
+	})
+
+	t.Run("adjacent blocks with empty block between them removes only empty block", func(t *testing.T) {
+		input := "Done.\n\n```go\nfunc A() {}\n```\n\n```json\n```\n\n```go\nfunc B() {}\n```"
+		got := StripEmptyCodeFences(input)
+		if !strings.Contains(got, "```go\nfunc A() {}\n```") {
+			t.Errorf("first block damaged: %q", got)
+		}
+		if !strings.Contains(got, "```go\nfunc B() {}\n```") {
+			t.Errorf("second block damaged: %q", got)
+		}
+		if strings.Contains(got, "```json") {
+			t.Errorf("empty json block was not removed: %q", got)
+		}
+		if strings.Count(got, "```") != 4 {
+			t.Errorf("expected 4 fence markers (2 blocks), got %d in %q", strings.Count(got, "```"), got)
+		}
+	})
+
+	t.Run("empty block and stray trailing fence still stripped", func(t *testing.T) {
+		if got := StripEmptyCodeFences("```json\n```"); got != "" {
+			t.Errorf("empty json block = %q, want empty", got)
+		}
+		if got := StripEmptyCodeFences("Done.\n```"); got != "Done." {
+			t.Errorf("stray trailing fence = %q, want %q", got, "Done.")
+		}
+	})
+}
