@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -326,9 +328,27 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			turnID = outcome.TurnID
 		}
 		toolEvidence := TurnToolEvidenceFromStore(ctx, store, turnID)
+		writtenArtifact := toolEvidence.WrittenArtifact
+		if workspace != "" {
+			for _, ep := range llm.ExerciseMatrix {
+				if ep.Prompt != content && llm.ModelFacingPrompt(ep) != content {
+					continue
+				}
+				if reqPath := strings.TrimSpace(ep.ScoringContract.RequiredArtifactPath); reqPath != "" {
+					// Ground truth for a prompt that names an output file is the actual
+					// workspace file left on disk after the turn (#273).
+					if raw, readErr := os.ReadFile(filepath.Join(workspace, reqPath)); readErr == nil {
+						writtenArtifact = string(raw)
+					} else {
+						writtenArtifact = ""
+					}
+				}
+				break
+			}
+		}
 		return llm.PromptDispatch{
 			ResponseText:     outcome.Content,
-			WrittenArtifact:  toolEvidence.WrittenArtifact,
+			WrittenArtifact:  writtenArtifact,
 			ToolSucceeded:    toolEvidence.ToolSucceeded,
 			ToolAttempted:    toolEvidence.ToolAttempted,
 			ToolOutput:       toolEvidence.ToolOutput,

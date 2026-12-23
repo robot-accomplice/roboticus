@@ -107,6 +107,9 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	}
 
 	var stop bool
+	if score, stop = applyRequiredArtifactCaps(prompt, ev, score, &reasons); stop {
+		return score, nil, reasons
+	}
 	if score, stop = applyToolExpectationCaps(prompt, content, lower, ev, score, &reasons); stop {
 		return score, nil, reasons
 	}
@@ -177,6 +180,29 @@ func scoreCodingExercise(prompt ExercisePrompt, codingContent string, baseScore 
 	}
 	evidence := artifactEvaluation.Evidence
 	return score, &evidence, true
+}
+
+func applyRequiredArtifactCaps(prompt ExercisePrompt, ev ResponseEvidence, score float64, reasons *[]string) (float64, bool) {
+	reqPath := strings.TrimSpace(prompt.ScoringContract.RequiredArtifactPath)
+	if reqPath == "" {
+		return score, false
+	}
+	artifact := strings.TrimSpace(ev.WrittenArtifact)
+	if artifact == "" {
+		return capScore(score, 0.49, reasons, "required artifact not written"), true
+	}
+	lowerArtifact := strings.ToLower(artifact)
+	var missing []string
+	for _, tok := range prompt.ScoringContract.RequiredArtifactTokens {
+		if !strings.Contains(lowerArtifact, strings.ToLower(tok)) {
+			missing = append(missing, tok)
+		}
+	}
+	if len(missing) > 0 {
+		return capScore(score, 0.49, reasons,
+			fmt.Sprintf("required artifact %s missing required content (%s)", reqPath, strings.Join(missing, ", "))), true
+	}
+	return score, false
 }
 
 func applyToolExpectationCaps(prompt ExercisePrompt, content, lower string, ev ResponseEvidence, score float64, reasons *[]string) (float64, bool) {
