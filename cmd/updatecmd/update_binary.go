@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // binaryName returns the expected release artifact name for the current platform.
@@ -100,6 +101,22 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 		return fmt.Errorf("failed to download checksums: %w", err)
 	}
 	defer func() { _ = os.Remove(checksumPath) }()
+
+	if strings.TrimSpace(update.PinnedReleasePublicKeyHex) != "" {
+		sigAsset, sigErr := findAsset(rel, update.ChecksumSignatureAssetName)
+		if sigErr != nil {
+			return fmt.Errorf("release %s missing %s (signed updates required): %w", rel.TagName, update.ChecksumSignatureAssetName, sigErr)
+		}
+		sigPath, dlErr := downloadReleaseAsset(ctx, sigAsset)
+		if dlErr != nil {
+			return fmt.Errorf("failed to download %s: %w", update.ChecksumSignatureAssetName, dlErr)
+		}
+		defer func() { _ = os.Remove(sigPath) }()
+		if err := update.VerifyChecksumFileSignatureIfPinned(checksumPath, sigPath); err != nil {
+			return fmt.Errorf("release signature verification failed: %w", err)
+		}
+		cmdutil.PrintStep("Release signature verified")
+	}
 
 	checksums, err := update.ParseChecksumFile(checksumPath)
 	if err != nil {
