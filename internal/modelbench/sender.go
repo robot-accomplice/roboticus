@@ -342,6 +342,8 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 					} else {
 						writtenArtifact = ""
 					}
+				} else if ep.ScoringContract.RequireAnyWorkspaceArtifact {
+					writtenArtifact = readAnyNonFixtureWorkspaceArtifact(workspace)
 				}
 				break
 			}
@@ -399,4 +401,28 @@ func pickPrimaryArtifact(parts []string) string {
 // looksLikeGoTestSource reports whether a written file is a Go test rather than the solution.
 func looksLikeGoTestSource(src string) bool {
 	return strings.Contains(src, "func Test") && strings.Contains(src, "testing")
+}
+
+// readAnyNonFixtureWorkspaceArtifact returns the contents of the first non-empty
+// file created in workspace that is not one of the pre-seeded ExerciseWorkspaceFixtures (#282).
+func readAnyNonFixtureWorkspaceArtifact(workspace string) string {
+	var found string
+	_ = filepath.WalkDir(workspace, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || found != "" {
+			return nil
+		}
+		rel, rerr := filepath.Rel(workspace, path)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if _, isFixture := llm.ExerciseWorkspaceFixtures[rel]; isFixture {
+			return nil
+		}
+		if raw, readErr := os.ReadFile(path); readErr == nil && strings.TrimSpace(string(raw)) != "" {
+			found = string(raw)
+		}
+		return nil
+	})
+	return found
 }

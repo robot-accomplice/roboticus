@@ -4,18 +4,8 @@ package llm
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
-
-var emptyExerciseCodeFencePattern = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\s*```")
-
-func stripEmptyExerciseCodeFences(s string) string {
-	cleaned := emptyExerciseCodeFencePattern.ReplaceAllString(s, "")
-	cleaned = strings.TrimSpace(cleaned)
-	cleaned = strings.TrimSuffix(cleaned, "```")
-	return strings.TrimSpace(cleaned)
-}
 
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
@@ -87,7 +77,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 // for asking which README was meant, and nothing on the row said the deduction was
 // a missing tool call rather than a bad answer.
 func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev ResponseEvidence) (float64, *CodingArtifactEvidence, []string) {
-	if strings.TrimSpace(stripEmptyExerciseCodeFences(content)) == "" && strings.TrimSpace(ev.WrittenArtifact) == "" {
+	if strings.TrimSpace(StripEmptyCodeFences(content)) == "" && strings.TrimSpace(ev.WrittenArtifact) == "" {
 		return 0.0, nil, []string{"empty response and no written artifact"}
 	}
 	var reasons []string
@@ -122,42 +112,11 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	if prompt.Intent == IntentMemoryRecall {
 		score = applyMemoryConfabulationPenalty(lower, score)
 	}
-	if strings.TrimSpace(ev.WrittenArtifact) == "" && isPromiseOnlyExerciseReply(content) {
+	if strings.TrimSpace(ev.WrittenArtifact) == "" && IsPromiseOnlyReply(content) {
 		score = capScore(score, 0.35, &reasons,
 			"capped: reply only promises future work instead of answering")
 	}
 	return score, nil, reasons
-}
-
-func isPromiseOnlyExerciseReply(content string) bool {
-	cleaned := strings.TrimSpace(stripEmptyExerciseCodeFences(content))
-	if cleaned == "" || len(cleaned) > 420 {
-		return false
-	}
-	lower := strings.ToLower(cleaned)
-	completionOrBlocker := []string{
-		"created ", "wrote ", "written ", "updated ", "saved ", "completed", "finished",
-		"cannot ", "can't ", "unable to", "could not", "blocked", "failed", "not available",
-		"no tool", "only file", "contains ", "found ", "summariz",
-	}
-	for _, marker := range completionOrBlocker {
-		if strings.Contains(lower, marker) {
-			return false
-		}
-	}
-	promiseMarkers := []string{
-		"i'll create", "i will create", "i'll write", "i will write",
-		"i'll now ", "i will now ", "i'll start by", "i will start by",
-		"i'll begin by", "i will begin by", "i'll help you", "i will help you",
-		"let me first", "let me immediately", "let me check", "let me locate",
-		"let me inspect", "let me create", "let me write", "let me start",
-	}
-	for _, marker := range promiseMarkers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 func scoreBaseExerciseResponse(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence, reasons *[]string) float64 {
@@ -219,7 +178,7 @@ func scoreCodingExercise(prompt ExercisePrompt, codingContent string, baseScore 
 
 func applyRequiredArtifactCaps(prompt ExercisePrompt, ev ResponseEvidence, score float64, reasons *[]string) (float64, bool) {
 	reqPath := strings.TrimSpace(prompt.ScoringContract.RequiredArtifactPath)
-	if reqPath == "" {
+	if reqPath == "" && !prompt.ScoringContract.RequireAnyWorkspaceArtifact {
 		return score, false
 	}
 	artifact := strings.TrimSpace(ev.WrittenArtifact)

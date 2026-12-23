@@ -146,56 +146,17 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 // (browser snapshots, transport status), and not this engine's own tool-history
 // replay format parroted back (turn 054fe3b7). Deterministic and free.
 func answerIsReadable(text string) bool {
-	return strings.TrimSpace(stripEmptyCodeFences(text)) != "" &&
+	return strings.TrimSpace(llm.StripEmptyCodeFences(text)) != "" &&
 		!agenttools.ToolOutputLacksReadableContent(text) &&
 		!llm.IsProviderReplayTranscript(text)
 }
 
-var emptyCodeFencePattern = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\s*```")
-var bracketedModelTokenPattern = regexp.MustCompile(`\[[A-Z0-9]{16,}\]`)
-
-// stripEmptyCodeFences removes empty fenced code blocks (such as "```json\n```"
-// or trailing stray "```") so fence-only replies are recognized as empty (#265).
 func stripEmptyCodeFences(text string) string {
-	cleaned := emptyCodeFencePattern.ReplaceAllString(text, "")
-	cleaned = strings.TrimSpace(cleaned)
-	cleaned = strings.TrimSuffix(cleaned, "```")
-	return strings.TrimSpace(cleaned)
+	return llm.StripEmptyCodeFences(text)
 }
 
-// isPromiseOnlyReply reports whether text only announces future work ("I'll create...",
-// "Let me first locate...", "I'll start by...") without reporting completed work or
-// explaining a blocker (#265).
 func isPromiseOnlyReply(text string) bool {
-	cleaned := bracketedModelTokenPattern.ReplaceAllString(stripEmptyCodeFences(text), "")
-	cleaned = strings.TrimSpace(cleaned)
-	if cleaned == "" || len(cleaned) > 420 {
-		return false
-	}
-	lower := strings.ToLower(cleaned)
-	completionOrBlocker := []string{
-		"created ", "wrote ", "written ", "updated ", "saved ", "completed", "finished",
-		"cannot ", "can't ", "unable to", "could not", "blocked", "failed", "not available",
-		"no tool", "permission denied", "denied",
-	}
-	for _, marker := range completionOrBlocker {
-		if strings.Contains(lower, marker) {
-			return false
-		}
-	}
-	promiseMarkers := []string{
-		"i'll create", "i will create", "i'll write", "i will write",
-		"i'll now ", "i will now ", "i'll start by", "i will start by",
-		"i'll begin by", "i will begin by", "i'll help you", "i will help you",
-		"let me first", "let me immediately", "let me check", "let me locate",
-		"let me inspect", "let me create", "let me write", "let me start",
-	}
-	for _, marker := range promiseMarkers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	return llm.IsPromiseOnlyReply(text)
 }
 
 func buildPromiseBlockerFallback(session *Session, reason string) string {
