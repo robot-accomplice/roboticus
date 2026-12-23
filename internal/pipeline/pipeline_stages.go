@@ -357,6 +357,9 @@ func promptAsksOperationalStatus(lowerPrompt string) bool {
 // to request assembly.
 // Matches Rust's prepare_for_inference().
 func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, budgetTier int, policy turnpolicy.TurnEnvelopePolicy) {
+	if session != nil {
+		session.SetNoToolsForTurn(false)
+	}
 	// A short affirmation/continuation of a pending action is contextualized into
 	// a continuation directive (SetTurnExecutionNote). Such a turn is NOT social
 	// chitchat — framing it as a lightweight greeting makes the model answer with
@@ -372,7 +375,10 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, bu
 		// question as conversational; suppressing the very status the user requested
 		// produces a false "everything's fine". Suppress-unless-asked is defensible, but
 		// here the user IS asking, so deliver the truth.
-		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
+		// KOP-395: keep the tool definitions intact (KV prefix stability) while
+		// setting tool_choice=none so a pure social greeting cannot trigger tool calls.
+		session.SetNoToolsForTurn(true)
+		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not call tools or start a brief for a pure greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
 	}
 
 	// The user's names for things, as a trailing note on a turn that refers back to them. Set or

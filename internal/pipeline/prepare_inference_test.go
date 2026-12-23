@@ -142,6 +142,18 @@ func TestPrepareForInference_AddsSocialTurnConversationModeInstruction(t *testin
 	if !found {
 		t.Fatal("expected conversation mode instruction to be injected")
 	}
+	if !sess.NoToolsForTurn() {
+		t.Fatal("expected pure social greeting in Conversation Mode to set NoToolsForTurn (KOP-395)")
+	}
+	// A subsequent non-greeting turn must clear NoToolsForTurn.
+	sess.AddUserMessage("Check my calendar for tomorrow.")
+	sess.SetTaskVerificationHints("task", "simple", "execute_directly", nil)
+	pipe.PrepareForInference(t.Context(), sess, 0, turnpolicy.TurnEnvelopePolicy{
+		Weight: turnpolicy.TurnWeightStandard,
+	})
+	if sess.NoToolsForTurn() {
+		t.Fatal("non-greeting turn must reset NoToolsForTurn to false")
+	}
 }
 
 func TestBuildDelegationReportingContract_RequiresEvidenceAndGapReporting(t *testing.T) {

@@ -109,6 +109,7 @@ type Session struct {
 	lastAssistantPhase string
 	continuation       *ContinuationArtifact
 	forceToolCall      bool
+	noToolsForTurn     bool
 	slowLocalRoute     bool
 	contextBudgetCap   int
 	assembled          *AssembledContext
@@ -235,6 +236,17 @@ func (s *Session) ConsumeContinuationArtifact() *ContinuationArtifact {
 // not the post-tool-result step (which must be free to produce the final answer).
 func (s *Session) SetForceToolCall(force bool) {
 	s.forceToolCall = force
+}
+
+// SetNoToolsForTurn disables tool calling (tool_choice=none) for a pure social
+// greeting turn while keeping tool definitions intact for KV-cache prefix stability (KOP-395).
+func (s *Session) SetNoToolsForTurn(noTools bool) {
+	s.noToolsForTurn = noTools
+}
+
+// NoToolsForTurn reports whether tool calling is disabled for the current turn (KOP-395).
+func (s *Session) NoToolsForTurn() bool {
+	return s.noToolsForTurn
 }
 
 // SetSlowLocalRoute records whether this turn resolved to a slow local route. The
