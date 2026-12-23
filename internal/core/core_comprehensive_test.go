@@ -61,25 +61,6 @@ func TestValidate_ServerBind_ValidIP(t *testing.T) {
 	}
 }
 
-func TestValidate_CronMaxConcurrency(t *testing.T) {
-	cfg := DefaultConfig()
-
-	cfg.Server.CronMaxConcurrency = 0
-	if err := cfg.Validate(); err == nil {
-		t.Error("cron_max_concurrency=0 should be invalid")
-	}
-
-	cfg.Server.CronMaxConcurrency = 17
-	if err := cfg.Validate(); err == nil {
-		t.Error("cron_max_concurrency=17 should be invalid")
-	}
-
-	cfg.Server.CronMaxConcurrency = 16
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("cron_max_concurrency=16 should be valid: %v", err)
-	}
-}
-
 func TestValidate_EmptyAgentID(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Agent.ID = ""

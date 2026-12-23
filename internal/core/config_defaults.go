@@ -138,7 +138,7 @@ func DefaultConfigForDir(dataDir string) Config {
 		},
 		Daemon:     DaemonConfig{AutoRestart: false},
 		Update:     UpdateConfig{Enabled: true, CheckIntervalHours: 24},
-		TierAdapt:  TierAdaptConfig{Enabled: false, T2DefaultPreamble: "Be concise and direct. Focus on accuracy.", T3T4Passthrough: true},
+		TierAdapt:  TierAdaptConfig{Enabled: false},
 		Digest:     DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
 		Compaction: CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
 
@@ -148,7 +148,7 @@ func DefaultConfigForDir(dataDir string) Config {
 		Listen:     defaultListenConfig(),
 		Camera:     defaultCameraConfig(),
 		Knowledge:  KnowledgeConfig{Enabled: false},
-		Workspace:  WorkspaceCfg{IndexingEnabled: false},
+		Workspace:  WorkspaceCfg{},
 		Devices:    DeviceConfig{PairingEnabled: false},
 		Discovery:  DiscoveryConfig{MDNSEnabled: false},
 		Obsidian:   ObsidianConfig{Enabled: false},
@@ -196,15 +196,10 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 // defaultServerConfig returns the default ServerConfig sub-struct.
 func defaultServerConfig(dataDir string) ServerConfig {
 	return ServerConfig{
-		Port:                      DefaultServerPort,
-		Bind:                      DefaultServerBind,
-		LogDir:                    filepath.Join(dataDir, "logs"),
-		CronMaxConcurrency:        8,
-		LogMaxDays:                7,
-		RateLimitRequests:         100,
-		RateLimitWindowSecs:       60,
-		PerIPRateLimitRequests:    300,
-		PerActorRateLimitRequests: 200,
+		Port:       DefaultServerPort,
+		Bind:       DefaultServerBind,
+		LogDir:     filepath.Join(dataDir, "logs"),
+		LogMaxDays: 7,
 	}
 }
 
@@ -360,11 +355,6 @@ func defaultContextConfig() ContextConfig {
 func defaultLearningConfig() LearningConfig {
 	return LearningConfig{
 		Enabled:                    true,
-		MinSequenceLength:          3,
-		MinSuccessRatio:            0.7,
-		PriorityBoostOnSuccess:     5,
-		PriorityDecayOnFailure:     10, // intentional 2:1 asymmetry with boost
-		MaxLearnedSkills:           100,
 		StaleProceduralDays:        30,
 		DeadSkillPriorityThreshold: 0,
 	}

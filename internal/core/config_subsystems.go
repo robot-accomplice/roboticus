@@ -115,16 +115,6 @@ type SkillsConfig struct {
 type LearningConfig struct {
 	// Enabled is pattern learning.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// MinSequenceLength is min sequence length to learn.
-	MinSequenceLength int `json:"min_sequence_length" toml:"min_sequence_length" mapstructure:"min_sequence_length"`
-	// MinSuccessRatio is min success ratio to promote.
-	MinSuccessRatio float64 `json:"min_success_ratio" toml:"min_success_ratio" mapstructure:"min_success_ratio"`
-	// PriorityBoostOnSuccess is priority boost on success.
-	PriorityBoostOnSuccess int `json:"priority_boost_on_success" toml:"priority_boost_on_success" mapstructure:"priority_boost_on_success"`
-	// PriorityDecayOnFailure is priority decay on failure (2:1 asymmetry).
-	PriorityDecayOnFailure int `json:"priority_decay_on_failure" toml:"priority_decay_on_failure" mapstructure:"priority_decay_on_failure"`
-	// MaxLearnedSkills is cap on learned skills.
-	MaxLearnedSkills int `json:"max_learned_skills" toml:"max_learned_skills" mapstructure:"max_learned_skills"`
 	// StaleProceduralDays is stale-procedural age.
 	StaleProceduralDays int `json:"stale_procedural_days" toml:"stale_procedural_days" mapstructure:"stale_procedural_days"`
 	// DeadSkillPriorityThreshold is priority below which a skill is dead.
@@ -202,16 +192,7 @@ type KnowledgeSourceEntry struct {
 }
 
 // WorkspaceCfg holds workspace indexing settings (distinct from SandboxCfg).
-type WorkspaceCfg struct {
-	// IndexingEnabled enables workspace indexing.
-	IndexingEnabled bool `json:"indexing_enabled" toml:"indexing_enabled" mapstructure:"indexing_enabled"`
-	// SoulVersioning versions the soul/identity. (no consumer found in scan (A-4))
-	SoulVersioning bool `json:"soul_versioning" toml:"soul_versioning" mapstructure:"soul_versioning"`
-	// IndexOnStart indexes the workspace on daemon start. (no consumer found in scan (A-4))
-	IndexOnStart bool `json:"index_on_start" toml:"index_on_start" mapstructure:"index_on_start"`
-	// WatchForChanges watches the workspace for changes. (no consumer found in scan (A-4))
-	WatchForChanges bool `json:"watch_for_changes" toml:"watch_for_changes" mapstructure:"watch_for_changes"`
-}
+type WorkspaceCfg struct{}
 
 // ObsidianConfig holds Obsidian vault integration settings.
 type ObsidianConfig struct {
@@ -309,14 +290,6 @@ type PersonalityConfig struct {
 type TierAdaptConfig struct {
 	// Enabled is adaptive model tiering.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// T1StripSystem strips the system prompt on T1.
-	T1StripSystem bool `json:"t1_strip_system" toml:"t1_strip_system" mapstructure:"t1_strip_system"`
-	// T1CondenseTurns condenses turns on T1.
-	T1CondenseTurns bool `json:"t1_condense_turns" toml:"t1_condense_turns" mapstructure:"t1_condense_turns"`
-	// T2DefaultPreamble is t2 default preamble.
-	T2DefaultPreamble string `json:"t2_default_preamble" toml:"t2_default_preamble" mapstructure:"t2_default_preamble"`
-	// T3T4Passthrough is passthrough on T3/T4.
-	T3T4Passthrough bool `json:"t3_t4_passthrough" toml:"t3_t4_passthrough" mapstructure:"t3_t4_passthrough"`
 }
 
 // TieredInferenceConfig holds confidence-based model escalation settings.

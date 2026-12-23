@@ -87,14 +87,8 @@ type MCPServerEntry struct {
 
 // AbuseConfig controls the abuse tracking system.
 type AbuseConfig struct {
-	// Enabled is abuse tracking. (gates below)
+	// Enabled is abuse tracking.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// WindowMinutes is tracking window. (with `enabled`)
-	WindowMinutes int `json:"window_minutes" toml:"window_minutes" mapstructure:"window_minutes"`
-	// SlowdownThreshold is score triggering slowdown. (with `enabled`)
-	SlowdownThreshold float64 `json:"slowdown_threshold" toml:"slowdown_threshold" mapstructure:"slowdown_threshold"`
-	// QuarantineThreshold is score triggering quarantine. (with `enabled`)
-	QuarantineThreshold float64 `json:"quarantine_threshold" toml:"quarantine_threshold" mapstructure:"quarantine_threshold"`
 }
 
 // RateLimitConfig controls per-IP HTTP rate limiting.
@@ -191,8 +185,6 @@ type ServerConfig struct {
 	Bind string `json:"bind" toml:"bind" mapstructure:"bind"`
 	// LogDir is log directory (tilde-expanded).
 	LogDir string `json:"log_dir" toml:"log_dir" mapstructure:"log_dir"`
-	// CronMaxConcurrency is max concurrent cron jobs.
-	CronMaxConcurrency int `json:"cron_max_concurrency" toml:"cron_max_concurrency" mapstructure:"cron_max_concurrency"`
 	// APIKey is the HTTP API bearer key. When set, every /api request must present it in
 	// x-api-key or Authorization: Bearer; loopback alone is not enough. The dashboard page is
 	// served to loopback only and carries a single-use /ws ticket, so the operator keeps the
@@ -204,14 +196,6 @@ type ServerConfig struct {
 	LogMaxDays int `json:"log_max_days" toml:"log_max_days" mapstructure:"log_max_days"`
 	// TrustedProxyCIDRs is proxies trusted for client-IP extraction.
 	TrustedProxyCIDRs []string `json:"trusted_proxy_cidrs" toml:"trusted_proxy_cidrs" mapstructure:"trusted_proxy_cidrs"`
-	// RateLimitRequests is global request budget per window. (with `rate_limit_window_secs`)
-	RateLimitRequests int `json:"rate_limit_requests" toml:"rate_limit_requests" mapstructure:"rate_limit_requests"`
-	// RateLimitWindowSecs is global rate-limit window. (with above)
-	RateLimitWindowSecs int `json:"rate_limit_window_secs" toml:"rate_limit_window_secs" mapstructure:"rate_limit_window_secs"`
-	// PerIPRateLimitRequests is per-IP request budget per window.
-	PerIPRateLimitRequests int `json:"per_ip_rate_limit_requests" toml:"per_ip_rate_limit_requests" mapstructure:"per_ip_rate_limit_requests"`
-	// PerActorRateLimitRequests is per-actor request budget per window.
-	PerActorRateLimitRequests int `json:"per_actor_rate_limit_requests" toml:"per_actor_rate_limit_requests" mapstructure:"per_actor_rate_limit_requests"`
 }
 
 // DatabaseConfig holds SQLite connection settings.
