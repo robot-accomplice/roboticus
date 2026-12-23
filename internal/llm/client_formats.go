@@ -97,6 +97,10 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	}
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens
+	} else if c.provider != nil && c.provider.IsLocal {
+		// Bound local generations so a runaway model terminates cleanly with
+		// finish_reason=length instead of running until the row/HTTP timeout (#271).
+		payload["max_tokens"] = effectiveLocalMaxTokens(req)
 	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
@@ -299,4 +303,21 @@ func (c *Client) marshalGoogleWithMessages(req *Request, msgs []map[string]any) 
 		payload["tools"] = []map[string]any{{"functionDeclarations": funcDecls}}
 	}
 	return json.Marshal(payload)
+}
+
+const (
+	defaultLocalMaxTokens = 8192
+	minLocalMaxTokens     = 4096
+)
+
+func effectiveLocalMaxTokens(req *Request) int {
+	if req != nil && req.MaxTokens > 0 {
+		return req.MaxTokens
+	}
+	if req != nil && req.ContextBudget > 0 {
+		if half := req.ContextBudget / 2; half >= minLocalMaxTokens && half < defaultLocalMaxTokens {
+			return half
+		}
+	}
+	return defaultLocalMaxTokens
 }
