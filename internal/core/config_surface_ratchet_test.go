@@ -176,23 +176,17 @@ func isConfigBoilerplateFunc(name string) bool {
 var configFieldAdvisoryAllowlist = map[string]string{
 	"memory.expected_embedder_runtime": "Decommissioned Ollama version-pinning key retained for backwards-compatible config loading.",
 	"dkim.require_valid":               "Documented advisory/inert compatibility key pinned by dkim_repair_truth_test.go and sender_auth_truth_test.go.",
+	"agent.log_format":                 "Consumed via viper.GetString(\"agent.log_format\") in cmd/root.go:resolveLogFormat.",
 }
 
 // configFieldInertBaseline freezes pre-existing core.Config fields that had no
 // non-test production consumer when KOP-213 landed. This list must only shrink:
 // never add new keys here; wire or retire existing entries over time.
 var configFieldInertBaseline = map[string]struct{}{
-	"agent.composition_policy":            {},
-	"agent.log_format":                    {},
-	"agent.output_validation_policy":      {},
-	"agent.skill_creation_rigor":          {},
-	"classifier.confidence_threshold":     {},
-	"context.hard_clear_ratio":            {},
-	"context.preserve_recent":             {},
-	"context.soft_trim_ratio":             {},
-	"context_budget.channel_minimum":      {},
-	"models.routing.confidence_threshold": {},
-	"security.script_fs_confinement":      {},
-	"session.scope_mode":                  {},
-	"session.ttl_seconds":                 {},
+	"agent.composition_policy":       {},
+	"agent.output_validation_policy": {},
+	"agent.skill_creation_rigor":     {},
+	"context_budget.channel_minimum": {},
+	"session.scope_mode":             {},
+	"session.ttl_seconds":            {},
 }

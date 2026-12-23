@@ -286,9 +286,6 @@ func (c *Config) validateRouting() error {
 		return fmt.Errorf("%w: models.routing.mode must be one of %s; got %q",
 			ErrConfig, strings.Join(ValidRoutingModes(), ", "), r.Mode)
 	}
-	if r.ConfidenceThreshold < 0 || r.ConfidenceThreshold > 1 {
-		return fmt.Errorf("%w: models.routing.confidence_threshold must be [0,1]", ErrConfig)
-	}
 	if r.AccuracyFloor < 0 || r.AccuracyFloor > 1 {
 		return fmt.Errorf("%w: models.routing.accuracy_floor must be [0,1]", ErrConfig)
 	}

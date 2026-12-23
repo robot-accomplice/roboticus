@@ -175,20 +175,6 @@ func TestValidate_RoutingMode(t *testing.T) {
 	}
 }
 
-func TestValidate_ConfidenceThreshold(t *testing.T) {
-	cfg := DefaultConfig()
-
-	cfg.Models.Routing.ConfidenceThreshold = -0.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("negative confidence_threshold should be invalid")
-	}
-
-	cfg.Models.Routing.ConfidenceThreshold = 1.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("confidence_threshold > 1 should be invalid")
-	}
-}
-
 func TestValidate_AccuracyFloor(t *testing.T) {
 	cfg := DefaultConfig()
 

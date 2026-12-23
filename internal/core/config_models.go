@@ -265,9 +265,6 @@ type RoutingConfig struct {
 	// Mode selects the routing strategy. Empty resolves to the default strategy; a non-empty
 	// value must name a known mode (validateRouting).
 	Mode string `json:"mode" toml:"mode" mapstructure:"mode"`
-	// ConfidenceThreshold is the router confidence below which it escalates to a stronger
-	// model. Must be in [0,1].
-	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
 	// AccuracyFloor is the minimum measured accuracy a model must hold to stay eligible. Must
 	// be in [0,1].
 	AccuracyFloor float64 `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
