@@ -29,7 +29,7 @@ var cronToolOneShotAliases = map[string]struct{}{
 func resolveCronToolSchedule(schedule string, now time.Time) (kind, expr string, err error) {
 	trimmed := strings.TrimSpace(schedule)
 	if trimmed == "" {
-		return "", "", fmt.Errorf("schedule is required for create")
+		return "", "", fmt.Errorf(`schedule is required for create; pass a 5-field cron expression in "schedule" (for example "0 * * * *" for every hour or "*/5 * * * *" for every 5 minutes)`)
 	}
 	if _, ok := cronToolOneShotAliases[strings.ToLower(trimmed)]; ok {
 		return "at", now.UTC().Format(time.RFC3339), nil
@@ -398,7 +398,7 @@ func storedCronJob(ctx context.Context, tctx *Context, id string) (*Result, erro
 func validateCronToolSchedule(schedule string) (string, error) {
 	schedule = strings.TrimSpace(schedule)
 	if schedule == "" {
-		return "", fmt.Errorf("schedule is required for create")
+		return "", fmt.Errorf(`schedule is required for create; pass a 5-field cron expression in "schedule" (for example "0 * * * *" for every hour or "*/5 * * * *" for every 5 minutes)`)
 	}
 	if !scheduler.IsValidCronExpression(schedule) {
 		return "", fmt.Errorf("invalid cron expression %q; use a standard five-field cron expression such as */5 * * * * for every five minutes", schedule)
