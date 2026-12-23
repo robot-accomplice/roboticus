@@ -41,6 +41,9 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	if cfg.NoEscalate {
 		ctx = core.WithNoEscalate(ctx)
 	}
+	if !cfg.PostTurnIngest {
+		ctx = core.WithMemoryIngestDisabled(ctx)
+	}
 
 	activeGuards := p.guardsForPreset(cfg.GuardSet)
 

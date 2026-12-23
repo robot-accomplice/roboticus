@@ -7,6 +7,7 @@ import (
 
 	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 	"kopos/internal/textutil"
@@ -185,7 +186,7 @@ func (l *Loop) checkToolExecutionGates(ctx context.Context, session *Session, tc
 
 // persist saves state after an observation cycle.
 func (l *Loop) persist(ctx context.Context, session *Session) {
-	if l.memory != nil {
+	if l.memory != nil && !l.config.DisableMemoryIngest && !core.MemoryIngestDisabledFromCtx(ctx) {
 		l.memory.IngestTurn(ctx, session)
 	}
 }

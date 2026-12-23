@@ -169,6 +169,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.BashEnvPassthrough = a.bashEnvPassthrough
 	loopCfg.ProtectedPaths = protectedPaths
 	loopCfg.UntrustedTaintOff = untrustedTaintOff
+	loopCfg.DisableMemoryIngest = core.MemoryIngestDisabledFromCtx(ctx)
 	loopCfg.MemoryBudgets = a.memoryBudgets
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,

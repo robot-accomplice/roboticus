@@ -17,6 +17,7 @@ const (
 	ctxKeyRequestID
 	ctxKeyLLMCaller
 	ctxKeyDBWriter
+	ctxKeyMemoryIngestDisabled
 )
 
 // WithDBWriter tags the context with the subsystem driving a DB write (e.g.
@@ -184,4 +185,19 @@ func ModelCallTimeoutFromCtx(ctx context.Context) time.Duration {
 		return v
 	}
 	return 0
+}
+
+// WithMemoryIngestDisabled marks the context so intermediate loop steps do not
+// write turn memories into durable storage (used when PostTurnIngest is false, #325).
+func WithMemoryIngestDisabled(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxKeyMemoryIngestDisabled, true)
+}
+
+// MemoryIngestDisabledFromCtx reports whether durable memory ingestion is
+// disabled for this turn (#325).
+func MemoryIngestDisabledFromCtx(ctx context.Context) bool {
+	if v, ok := ctx.Value(ctxKeyMemoryIngestDisabled).(bool); ok {
+		return v
+	}
+	return false
 }

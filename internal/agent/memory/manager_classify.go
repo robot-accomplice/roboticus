@@ -136,7 +136,33 @@ func shouldSkipVolatileToolEventMemory(content string) bool {
 	if lower == "" {
 		return true
 	}
-	if isToolFailure(lower) || strings.Contains(lower, "rejected]") {
+	// summarizeToolOutput prepends a "toolname: " label; strip it first so prefix
+	// checks like isToolFailure and framework-notice checks work on both raw tool
+	// output and summarized "toolname: output" strings (#325).
+	body := lower
+	if i := strings.Index(body, ": "); i >= 0 && i < 24 {
+		body = strings.TrimSpace(body[i+2:])
+	}
+	if isToolFailure(lower) || isToolFailure(body) {
+		return true
+	}
+	// Kopos framework control messages (suppressed replays, denials, loop guards)
+	// are runtime plumbing, never durable facts (#325).
+	for _, marker := range []string{
+		"rejected]",
+		"suppressed]:",
+		"denied]",
+		"duplicate replay",
+		"permission denied",
+		"policy denied",
+		"error: not run",
+		"stop repeating it",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	if strings.HasPrefix(body, "not run") {
 		return true
 	}
 	for _, marker := range []string{
@@ -148,11 +174,6 @@ func shouldSkipVolatileToolEventMemory(content string) bool {
 		}
 	}
 	// Raw HTTP status lines / header dumps are evidence plumbing, not knowledge.
-	// summarizeToolOutput prepends a "toolname: " label, so strip that first.
-	body := lower
-	if i := strings.Index(body, ": "); i >= 0 && i < 24 {
-		body = strings.TrimSpace(body[i+2:])
-	}
 	if strings.HasPrefix(body, "http/") ||
 		strings.HasPrefix(body, "http 2") || strings.HasPrefix(body, "http 3") ||
 		strings.HasPrefix(body, "http 4") || strings.HasPrefix(body, "http 5") {
