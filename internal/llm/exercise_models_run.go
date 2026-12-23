@@ -215,7 +215,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		outcome.ArtifactEvidence = artifactEvidence
 		outcome.GradingReasons = gradingReasons
 		outcome.LedgerFault = dispatch.LedgerFault
-		outcome.Passed = quality >= DefaultExercisePassQualityFloor
+		outcome.Passed = ExerciseRowPassed(quality, artifactEvidence)
 		if outcome.Passed {
 			mr.Pass++
 			outcome.OutcomeClass = classifyExercisePass(modelLatencyMs, promptTimeout)
