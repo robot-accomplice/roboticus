@@ -203,6 +203,7 @@ type Loop struct {
 	lastTruncatedPromptTok    int               // estimated tokens of the request that hit finish_reason=length
 	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
+	consecutiveToolErrors     map[string]int    // tool → consecutive errors regardless of args (#255)
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	seenToolResults           map[string]int    // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
 	traceEntries              []ReactTraceEntry // flight recorder
@@ -312,6 +313,7 @@ type ToolExecutionRecord struct {
 	Output           string
 	Status           string
 	DurationMs       int64
+	ErrorStreak      int
 	RecalledMemories []agenttools.RecalledMemoryOrigin
 }
 

@@ -220,6 +220,11 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 	if execToolName == browserReadPageToolName {
 		l.resetBrowserReplayTracking()
 	}
+	if reportedFailure {
+		l.noteToolError(execToolName)
+	} else {
+		l.resetToolErrorStreak(execToolName)
+	}
 	l.noteToolOutcome(session, tc, execToolName, result)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
 		TurnID:           core.TurnIDFromCtx(ctx),
@@ -229,6 +234,7 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 		Output:           result.Output,
 		Status:           toolExecutionStatus(result),
 		DurationMs:       toolDuration,
+		ErrorStreak:      l.currentToolErrorStreak(execToolName),
 		RecalledMemories: agenttools.ParseRecalledMemoryOrigins(result.Metadata),
 	})
 }

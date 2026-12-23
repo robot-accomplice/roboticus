@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"kopos/internal/db"
 )
 
 // validIdentifier matches safe SQL identifiers (alphanumeric + underscore).
@@ -212,7 +214,11 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		return nil, fmt.Errorf("check hippocampus: %w", err)
 	}
 	if exists == 0 {
-		return nil, fmt.Errorf("table %q not found in hippocampus registry", args.Table)
+		available := listRegisteredAgentTables(ctx, tctx.Store, tctx.AgentID)
+		if len(available) == 0 {
+			return nil, fmt.Errorf("table %q not found in hippocampus registry; available tables: none (no agent-owned tables are registered)", args.Table)
+		}
+		return nil, fmt.Errorf("table %q not found in hippocampus registry; available tables: %s", args.Table, strings.Join(available, ", "))
 	}
 
 	validCols := map[string]bool{
@@ -289,4 +295,36 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		return nil, fmt.Errorf("marshal results: %w", err)
 	}
 	return &Result{Output: string(data)}, nil
+}
+
+// listRegisteredAgentTables returns the short table names registered in hippocampus
+// for agentID (stripping the internal "agent_<agentID>_" prefix) so unknown-table
+// errors tell the model what tables actually exist (#255).
+func listRegisteredAgentTables(ctx context.Context, store db.Querier, agentID string) []string {
+	if store == nil {
+		return nil
+	}
+	rows, err := store.QueryContext(ctx,
+		`SELECT table_name FROM hippocampus WHERE agent_owned = 1 ORDER BY table_name`)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	prefix := ""
+	if p, err := agentTableName(agentID, "x"); err == nil && strings.HasSuffix(p, "x") {
+		prefix = strings.TrimSuffix(p, "x")
+	}
+	var out []string
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) != nil {
+			continue
+		}
+		if prefix != "" && strings.HasPrefix(name, prefix) {
+			out = append(out, strings.TrimPrefix(name, prefix))
+		} else if prefix == "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
