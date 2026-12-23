@@ -193,6 +193,7 @@ type Loop struct {
 	lastNoProgress            recentInferenceOutcome
 	avoidedRoutes             map[string]bool // per-turn: "provider/model" routes excluded after a no-progress churn so the next inference advances to a fallback (F-A5)
 	readOnlyExplorationStreak int
+	totalReadOnlyCalls        int // per-turn read-only calls since last execution progress across all profiles (#261)
 	unchangedReadOnlyStreak   int
 	unchangedReadOnlyByTool   map[string]int             // per-tool unchanged read-only result streak (#210)
 	seenReadOnlyArgs          map[string]map[string]bool // tool -> canonical args seen in this turn (#243)
@@ -308,16 +309,17 @@ type LoopDeps struct {
 }
 
 type ToolExecutionRecord struct {
-	TurnID            string
-	ToolCallID        string
-	ToolName          string
-	Input             string
-	Output            string
-	Status            string
-	DurationMs        int64
-	ErrorStreak       int
-	ExplorationStreak int
-	RecalledMemories  []agenttools.RecalledMemoryOrigin
+	TurnID               string
+	ToolCallID           string
+	ToolName             string
+	Input                string
+	Output               string
+	Status               string
+	DurationMs           int64
+	ErrorStreak          int
+	ExplorationStreak    int
+	StreakGuardExemption string
+	RecalledMemories     []agenttools.RecalledMemoryOrigin
 }
 
 type ToolCallRecorder interface {

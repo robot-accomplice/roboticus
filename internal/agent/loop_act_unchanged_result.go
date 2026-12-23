@@ -17,9 +17,12 @@ const unchangedToolResultNotice = "[Notice: this result is the same as an earlie
 	"different tool, or answer with what you have.]"
 
 // unchangedReadOnlyChurnLimit is the number of consecutive unchanged read-only
-// exploration tool results before the loop escalates to stopReadOnlyExploration
-// even on non-direct-execution turns (such as agency ticks).
+// exploration tool results before the loop blocks repeated-argument calls.
 const unchangedReadOnlyChurnLimit = 3
+
+// unchangedReadOnlyHardLimit is the ceiling on consecutive identical-hash
+// results from the same read-only tool regardless of arguments (#261).
+const unchangedReadOnlyHardLimit = 4
 
 // noticeUnchangedResult returns output with the notice appended when the same
 // tool already returned the same output in this turn, and records the event.
