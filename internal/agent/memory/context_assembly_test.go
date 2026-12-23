@@ -148,24 +148,21 @@ func TestAssembleContext_SurfacesExecutiveStateFromStore(t *testing.T) {
 	}
 }
 
-func TestAssembleContext_ContradictionDetection(t *testing.T) {
-	// Large score spread within a tier with 3+ entries → potential contradiction.
+func TestAssembleContext_HighScoreSpreadNotContradiction(t *testing.T) {
+	// Search relevance score spread alone does not indicate a factual contradiction (#324).
 	evidence := []Evidence{
 		{Content: "strong match", SourceTier: TierSemantic, Score: 0.95},
 		{Content: "medium match", SourceTier: TierSemantic, Score: 0.6},
-		{Content: "weak match", SourceTier: TierSemantic, Score: 0.3},
+		{Content: "weak match", SourceTier: TierSemantic, Score: 0.2},
 	}
 
 	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
-	if ac.Contradictions == "" {
-		t.Error("should detect contradiction signal from high score spread")
+	if ac.Contradictions != "" {
+		t.Errorf("high score spread without disagreement must not emit contradiction, got: %q", ac.Contradictions)
 	}
-	if ac.EvidenceArtifact == nil || len(ac.EvidenceArtifact.Contradictions) == 0 {
-		t.Fatal("expected typed contradiction artifact for verifier consumption")
-	}
-	if ac.EvidenceArtifact.Contradictions[0].Kind != "score_spread" {
-		t.Fatalf("expected score_spread contradiction kind, got %+v", ac.EvidenceArtifact.Contradictions[0])
+	if ac.EvidenceArtifact != nil && len(ac.EvidenceArtifact.Contradictions) != 0 {
+		t.Fatalf("expected no contradiction items for score spread alone, got %+v", ac.EvidenceArtifact.Contradictions)
 	}
 }
 
