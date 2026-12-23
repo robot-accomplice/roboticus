@@ -31,6 +31,7 @@ import (
 // agenttools.SelectToolDefs instead of bulk-injecting the full
 // registry.
 type executorAdapter struct {
+	cfgMu           sync.RWMutex
 	llmSvc          *llm.Service
 	store           *db.Store
 	tools           *agent.ToolRegistry
@@ -139,23 +140,35 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 
+	a.cfgMu.RLock()
+	maxReactTurns := a.maxReactTurns
+	toolResultContextTokens := a.toolResultContextTokens
+	parallelToolWorkers := a.parallelToolWorkers
+	maxTurnDuration := a.maxTurnDuration
+	threatCautionCeiling := a.threatCautionCeiling
+	receiptRetentionMaxCount := a.receiptRetentionMaxCount
+	bashExtraWritableRoots := append([]string(nil), a.bashExtraWritableRoots...)
+	protectedPaths := append([]string(nil), a.protectedPaths...)
+	untrustedTaintOff := a.untrustedTaintOff
+	a.cfgMu.RUnlock()
+
 	loopCfg := agent.DefaultLoopConfig()
-	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
-	loopCfg.ToolResultContextTokens = a.toolResultContextTokens
-	loopCfg.ParallelToolWorkers = a.parallelToolWorkers
-	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
+	loopCfg.MaxTurns = effectiveMaxTurns(maxReactTurns, loopCfg.MaxTurns)
+	loopCfg.ToolResultContextTokens = toolResultContextTokens
+	loopCfg.ParallelToolWorkers = parallelToolWorkers
+	loopCfg.MaxLoopDuration = effectiveLoopDuration(maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	// Output trust-boundary verification must use the SAME key that tagged the
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
-	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
-	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
+	loopCfg.ThreatCautionCeiling = threatCautionCeiling
+	loopCfg.ReceiptRetentionMaxCount = receiptRetentionMaxCount
 	loopCfg.BrowserActuation = a.browserActuation
 	loopCfg.BashUnconfined = a.bashUnconfined
-	loopCfg.BashExtraWritableRoots = a.bashExtraWritableRoots
+	loopCfg.BashExtraWritableRoots = bashExtraWritableRoots
 	loopCfg.BashEnvPassthrough = a.bashEnvPassthrough
-	loopCfg.ProtectedPaths = a.protectedPaths
-	loopCfg.UntrustedTaintOff = a.untrustedTaintOff
+	loopCfg.ProtectedPaths = protectedPaths
+	loopCfg.UntrustedTaintOff = untrustedTaintOff
 	loopCfg.MemoryBudgets = a.memoryBudgets
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
@@ -188,6 +201,25 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err
+}
+
+// ApplyHotConfig live-applies hot-reloadable execution and security fields from
+// next without restarting the daemon (KOP-84).
+func (a *executorAdapter) ApplyHotConfig(next *core.Config) {
+	if a == nil || next == nil {
+		return
+	}
+	a.cfgMu.Lock()
+	a.maxReactTurns = next.Agent.AutonomyMaxReactTurns
+	a.maxTurnDuration = time.Duration(next.Agent.AutonomyMaxTurnDurationSecs) * time.Second
+	a.toolResultContextTokens = next.Agent.ToolResultContextTokens
+	a.parallelToolWorkers = next.Agent.ParallelToolWorkers
+	a.threatCautionCeiling = core.ClaimSecurityConfigFromConfig(next).ThreatCautionCeiling
+	a.receiptRetentionMaxCount = next.Browser.ReceiptRetentionMaxCount
+	a.bashExtraWritableRoots = append([]string(nil), next.Sandbox.AllowedPaths...)
+	a.protectedPaths = append([]string(nil), next.ProtectedPaths()...)
+	a.untrustedTaintOff = !next.Security.UntrustedTaint
+	a.cfgMu.Unlock()
 }
 
 func (a *executorAdapter) ensureSubagentRunner(baseLoopCfg agent.LoopConfig) *agent.SubagentRunnerImpl {
