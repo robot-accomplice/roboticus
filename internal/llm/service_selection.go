@@ -24,7 +24,7 @@ func (s *Service) RecordModelSelection(ctx context.Context, turnID, sessionID, a
 	if s.store == nil {
 		return
 	}
-	primary := s.primary
+	primary := s.Primary()
 	excerpt := userExcerpt
 	if len(excerpt) > 200 {
 		excerpt = textutil.TruncateBytes(excerpt, 200)

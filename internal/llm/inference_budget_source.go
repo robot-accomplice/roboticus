@@ -104,14 +104,15 @@ func (s *Service) noteBackgroundSpend(source string, cost float64) {
 }
 
 func (s *Service) checkBackgroundShare(ctx context.Context, budget float64) error {
-	if s.backgroundBudgetShare <= 0 || budget <= 0 {
+	bgShare := s.getBackgroundBudgetShare()
+	if bgShare <= 0 || budget <= 0 {
 		return nil
 	}
 	source, jobID := CostSourceFromContext(ctx)
 	if !isBackgroundCostSource(source) {
 		return nil
 	}
-	bgCap := budget * s.backgroundBudgetShare
+	bgCap := budget * bgShare
 	bgSpent, err := s.dailyBackgroundSpend(ctx)
 	if err != nil {
 		return err
@@ -126,13 +127,14 @@ func (s *Service) checkBackgroundShare(ctx context.Context, budget float64) erro
 			Msg("daily background inference budget share reached; refusing background call")
 		return core.NewError(core.ErrPolicy, fmt.Sprintf(
 			"daily background inference budget share reached (%s): spent $%.4f of $%.2f (%.0f%% of $%.2f daily ceiling); interactive turns remain available",
-			source, bgSpent, bgCap, s.backgroundBudgetShare*100, budget))
+			source, bgSpent, bgCap, bgShare*100, budget))
 	}
 	return nil
 }
 
 func (s *Service) maybeWarnBudgetThreshold(spent, budget float64) {
-	if s.budgetWarnAt <= 0 || budget <= 0 || spent < budget*s.budgetWarnAt {
+	warnAt := s.getBudgetWarnAt()
+	if warnAt <= 0 || budget <= 0 || spent < budget*warnAt {
 		return
 	}
 	today := time.Now().Format("2006-01-02")
@@ -148,7 +150,7 @@ func (s *Service) maybeWarnBudgetThreshold(spent, budget float64) {
 	log.Warn().
 		Float64("spent", spent).
 		Float64("budget", budget).
-		Float64("warn_at", s.budgetWarnAt).
+		Float64("warn_at", warnAt).
 		Msg("daily inference spend crossed warning threshold")
 	if cb != nil {
 		cb(spent, budget)

@@ -40,7 +40,7 @@ func (s *Service) PlannedModel(ctx context.Context, tools []ToolDef) string {
 		req.Model = s.routeModelFor(req)
 	}
 	if req.Model == "" {
-		return s.primary
+		return s.Primary()
 	}
 	return req.Model
 }

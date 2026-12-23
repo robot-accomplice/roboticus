@@ -10,6 +10,7 @@ import (
 	"kopos/internal/agent/policy"
 	"kopos/internal/api"
 	"kopos/internal/core"
+	"kopos/internal/llm"
 )
 
 // newDaemonConfigWatcher wires the core config hot-reload watcher to the
@@ -17,7 +18,7 @@ import (
 // bridged onto the api.EventBus so dashboard/WebSocket clients see reloads,
 // validation failures, and rollbacks as they happen. Returns nil when
 // configPath is empty (embedded/test boots without a config file).
-func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus, exec *executorAdapter, pol *policy.Engine) *core.ConfigWatcher {
+func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus, exec *executorAdapter, pol *policy.Engine, llmSvc *llm.Service) *core.ConfigWatcher {
 	if strings.TrimSpace(configPath) == "" {
 		return nil
 	}
@@ -37,6 +38,9 @@ func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus, exec *exe
 	w.Register("logging", logLevelReloader{})
 	if exec != nil || pol != nil {
 		w.Register("execution", executionReloader{exec: exec, policy: pol})
+	}
+	if llmSvc != nil {
+		w.Register("models_and_budget", modelsAndBudgetReloader{llmSvc: llmSvc})
 	}
 	return w
 }
@@ -128,5 +132,40 @@ func (executionReloader) OwnedConfigFields() []string {
 		"security.extra_protected_paths",
 		"security.untrusted_taint",
 		"security.threat_caution_ceiling",
+	}
+}
+
+// modelsAndBudgetReloader live-applies primary/fallback model routes and daily
+// inference budget ceilings onto llm.Service without restarting the daemon (KOP-84).
+type modelsAndBudgetReloader struct {
+	llmSvc *llm.Service
+}
+
+func (r modelsAndBudgetReloader) ApplyConfig(_ context.Context, _, next *core.Config) error {
+	if r.llmSvc == nil || next == nil {
+		return nil
+	}
+	r.llmSvc.ApplyHotConfig(
+		next.Models.Primary,
+		next.Models.Fallback,
+		next.Treasury.DailyInferenceBudget,
+		next.Budget.BackgroundShare,
+		next.Budget.WarnAt,
+	)
+	log.Info().
+		Str("primary", next.Models.Primary).
+		Int("fallbacks", len(next.Models.Fallback)).
+		Float64("daily_inference_budget", next.Treasury.DailyInferenceBudget).
+		Msg("model routes and inference budget applied from config reload")
+	return nil
+}
+
+func (modelsAndBudgetReloader) OwnedConfigFields() []string {
+	return []string{
+		"models.primary",
+		"models.fallbacks",
+		"treasury.daily_inference_budget",
+		"budget.background_share",
+		"budget.warn_at",
 	}
 }

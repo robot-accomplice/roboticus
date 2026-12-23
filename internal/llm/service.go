@@ -24,6 +24,7 @@ import (
 //	Circuit breaker → Client (format translation + HTTP) →
 //	Cache store → Response
 type Service struct {
+	cfgMu     sync.RWMutex
 	providers map[string]*Client
 	// priority makes background inference on a local route yield to the user's turn.
 	priority          turnPriority
@@ -65,6 +66,43 @@ type Service struct {
 	fundingObserver       func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
 	chatHostBackend       atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
 	declaredRoute         atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
+}
+
+// ApplyHotConfig live-updates primary model, fallback chain, and daily
+// inference budget ceilings without restarting the daemon (KOP-84).
+func (s *Service) ApplyHotConfig(primary string, fallbacks []string, dailyBudget, bgShare, warnAt float64) {
+	if s == nil {
+		return
+	}
+	fbCopy := append([]string(nil), fallbacks...)
+	s.cfgMu.Lock()
+	s.primary = primary
+	s.fallbacks = fbCopy
+	s.dailyInferenceBudget = dailyBudget
+	s.backgroundBudgetShare = bgShare
+	s.budgetWarnAt = warnAt
+	s.cfgMu.Unlock()
+}
+
+func (s *Service) getDailyInferenceBudget() float64 {
+	s.cfgMu.RLock()
+	v := s.dailyInferenceBudget
+	s.cfgMu.RUnlock()
+	return v
+}
+
+func (s *Service) getBackgroundBudgetShare() float64 {
+	s.cfgMu.RLock()
+	v := s.backgroundBudgetShare
+	s.cfgMu.RUnlock()
+	return v
+}
+
+func (s *Service) getBudgetWarnAt() float64 {
+	s.cfgMu.RLock()
+	v := s.budgetWarnAt
+	s.cfgMu.RUnlock()
+	return v
 }
 
 // ServiceConfig holds configuration for the LLM service.
