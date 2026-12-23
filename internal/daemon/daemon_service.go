@@ -230,6 +230,19 @@ func Install(cfg *core.Config, configPath string) error {
 				Str("path", filepath.Join(defaultSystemdManagerDropInDir, linuxWatchdogDropInFile)).
 				Msg("configured systemd hardware watchdog (RuntimeWatchdogSec=30s, RebootWatchdogSec=2min)")
 		}
+		if changed, cerr := EnsureLinuxCrashCapture(defaultLinuxSysctlDropInDir); cerr != nil {
+			log.Warn().Err(cerr).Msg("linux crash capture sysctl drop-in skipped (best-effort)")
+		} else if changed {
+			log.Info().
+				Str("path", filepath.Join(defaultLinuxSysctlDropInDir, linuxCrashCaptureDropInFile)).
+				Bool("pstore_available", LinuxPstoreAvailable(defaultLinuxPstoreDir)).
+				Msg("configured linux crash capture sysctls (panic_on_oops, softlockup_panic, hung_task_panic, panic=10)")
+		}
+		if !LinuxPstoreAvailable(defaultLinuxPstoreDir) {
+			log.Warn().
+				Str("pstore_dir", defaultLinuxPstoreDir).
+				Msg("linux pstore not mounted; enable pstore/ramoops or kdump to persist crash dumps across reboots")
+		}
 	}
 	return nil
 }
