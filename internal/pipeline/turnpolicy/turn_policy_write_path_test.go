@@ -273,3 +273,126 @@ func TestDeriveTurnEnvelopePolicyClassified_ClauseAwareWritePolicy_326_327(t *te
 		})
 	}
 }
+
+func TestDeriveTurnEnvelopePolicyClassified_ClauseWriteVerbsAndRefusalScope_334(t *testing.T) {
+	cases := []struct {
+		name              string
+		prompt            string
+		wantWriteRequired bool
+		wantWriteTool     bool
+	}{
+		// Table 1 (regressions)
+		{
+			name:              "334: create main.go, but do not create any tests",
+			prompt:            "Create ./main.go, but do not create any tests.",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: write out.txt without creating a backup",
+			prompt:            "Write ./out.txt without creating a backup.",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: update notes.md with today's results",
+			prompt:            "Update ./notes.md with today's results",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: add a section on testing to README.md",
+			prompt:            "Add a section on testing to README.md",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: create a detailed project status report",
+			prompt:            "Create a detailed project status report.",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: create a comprehensive onboarding document",
+			prompt:            "Create a comprehensive onboarding document",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: generate the quarterly report and save it",
+			prompt:            "Generate the quarterly report and save it",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: please write me a README file",
+			prompt:            "Please write me a README file",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: create a Python script file that prints hello",
+			prompt:            "Create a Python script file that prints hello",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		// Table 2 (additional verbs & false positives)
+		{
+			name:              "334: edit main.go to add a comment",
+			prompt:            "Edit ./main.go to add a comment",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: append the results to ./log.txt",
+			prompt:            "Append the results to ./log.txt",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: put the results in ./out.csv",
+			prompt:            "Put the results in ./out.csv",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: export the table to ./table.csv",
+			prompt:            "Export the table to ./table.csv",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: create config.yaml. Do not modify main.go.",
+			prompt:            "Create ./config.yaml. Do not modify ./main.go.",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: write a function to save a file (no write)",
+			prompt:            "Write a function to save a file",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "334: write a function that takes a path to a file (no write)",
+			prompt:            "Write a function that takes a path to a file",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			syn := tasksynth.SynthesizeTaskState(tc.prompt, 1, nil)
+			percept := perception.BuildPerception(tc.prompt, syn)
+			pol := DeriveTurnEnvelopePolicyClassified(tc.prompt, syn, percept, 1, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
+
+			if pol.RequireArtifactWrite != tc.wantWriteRequired {
+				t.Errorf("RequireArtifactWrite = %v, want %v (profile=%q reason=%s)", pol.RequireArtifactWrite, tc.wantWriteRequired, pol.ToolProfile, pol.Reason)
+			}
+			if got := ToolAllowedForPolicy("write_file", pol); got != tc.wantWriteTool {
+				t.Errorf("ToolAllowedForPolicy(write_file) = %v, want %v (profile=%q)", got, tc.wantWriteTool, pol.ToolProfile)
+			}
+		})
+	}
+}
