@@ -8,6 +8,21 @@ import (
 	"strings"
 )
 
+// ExerciseRowPassed reports whether a scored exercise row meets the pass bar.
+// For execution-grounded coding rows (CorrectnessTotal > 0), the code must pass
+// 100% of randomized oracle inputs (CorrectnessFraction >= 1.0) in addition to
+// meeting DefaultExercisePassQualityFloor, while preserving the partial quality
+// score for model comparison (#321).
+func ExerciseRowPassed(quality float64, codingEv *CodingArtifactEvidence) bool {
+	if quality < DefaultExercisePassQualityFloor {
+		return false
+	}
+	if codingEv != nil && codingEv.CorrectnessTotal > 0 && codingEv.CorrectnessFraction < 1.0 {
+		return false
+	}
+	return true
+}
+
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
 	return score
