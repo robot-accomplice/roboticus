@@ -73,7 +73,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 	// The spend ceiling is checked BEFORE the chain is attempted, so an exhausted budget cannot
 	// be spent by the first provider and only noticed on the second.
-	if err := s.checkInferenceBudget(ctx, s.dailyInferenceBudget); err != nil {
+	if err := s.checkInferenceBudget(ctx, s.getDailyInferenceBudget()); err != nil {
 		return nil, err
 	}
 

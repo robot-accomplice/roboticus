@@ -52,8 +52,8 @@ func (s *Service) SeedStartup(ctx context.Context, store *db.Store) {
 	}
 
 	// Log cold-start models that may need baselining.
-	models := []string{s.primary}
-	models = append(models, s.fallbacks...)
+	models := []string{s.Primary()}
+	models = append(models, s.Fallbacks()...)
 	for _, m := range models {
 		if m == "" {
 			continue

@@ -156,7 +156,10 @@ func (s *Service) ChatHostBackend() string {
 
 // Primary returns the configured primary model name.
 func (s *Service) Primary() string {
-	return s.primary
+	s.cfgMu.RLock()
+	p := s.primary
+	s.cfgMu.RUnlock()
+	return p
 }
 
 // MaintenanceModel returns the model that background/maintenance callers (memory
@@ -165,7 +168,7 @@ func (s *Service) Primary() string {
 // configured local primary today; named separately so the maintenance route has one place to
 // diverge from Primary if that ever becomes desirable (no speculative config now).
 func (s *Service) MaintenanceModel() string {
-	return s.primary
+	return s.Primary()
 }
 
 // ModelCallTimeout returns the effective per-inference-call timeout for a model,
@@ -243,7 +246,10 @@ func (s *Service) EffectiveRouteIsLocal(ctx context.Context, tools []ToolDef) bo
 
 // Fallbacks returns the ordered fallback model list.
 func (s *Service) Fallbacks() []string {
-	return s.fallbacks
+	s.cfgMu.RLock()
+	fb := append([]string(nil), s.fallbacks...)
+	s.cfgMu.RUnlock()
+	return fb
 }
 
 // Breakers returns the circuit breaker registry for metascore routing.
@@ -405,7 +411,7 @@ type dedupKeyFields struct {
 // server that is configured but not running still counts. The dashboard's first-run
 // checklist reads it to mark "Set up an AI model" done.
 func (s *Service) ChatRouteConfigured() bool {
-	chain, err := s.buildProviderChain(&Request{Model: s.primary})
+	chain, err := s.buildProviderChain(&Request{Model: s.Primary()})
 	if err != nil {
 		return false
 	}

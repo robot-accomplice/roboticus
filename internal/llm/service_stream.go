@@ -28,7 +28,7 @@ func (s *Service) buildStreamChain(req *Request) []providerModel {
 	} else if _, ok := s.providers[sProv]; ok {
 		streamPrimaryModel = sProv
 		streamChain = append(streamChain, providerModel{sProv, sProv})
-	} else if s.primary != "" {
+	} else if s.Primary() != "" {
 		// Bare model name — route it through the configured primary provider.
 		streamPrimaryModel = req.Model
 		streamChain = append(streamChain, providerModel{s.primaryProviderName(), streamPrimaryModel})
@@ -62,13 +62,15 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		s.recordModelSelectionFromRequest(ctx, req, req.Model, "routed")
 	}
 	// Fall back to configured primary if routing didn't produce a model.
-	if req.Model == "" && s.primary != "" {
-		req.Model = s.primary
+	if req.Model == "" {
+		if primary := s.Primary(); primary != "" {
+			req.Model = primary
+		}
 	}
 
 	// The spend ceiling applies to BOTH sinks. Stream is the interactive path, so gating only
 	// Complete would have left the busiest spender uncapped while the cap read as enforced.
-	if err := s.checkInferenceBudget(ctx, s.dailyInferenceBudget); err != nil {
+	if err := s.checkInferenceBudget(ctx, s.getDailyInferenceBudget()); err != nil {
 		return streamErrorResult(err)
 	}
 

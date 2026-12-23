@@ -13,16 +13,16 @@ import (
 func TestNewDaemonConfigWatcher_NilWithoutConfigPath(t *testing.T) {
 	// Embedded/test boots construct the daemon without a config file; the
 	// watcher must be skipped rather than polling an empty path.
-	if w := newDaemonConfigWatcher("", api.NewEventBus(4), nil, nil); w != nil {
+	if w := newDaemonConfigWatcher("", api.NewEventBus(4), nil, nil, nil); w != nil {
 		t.Fatal("expected nil watcher for empty config path")
 	}
-	if w := newDaemonConfigWatcher("   ", nil, nil, nil); w != nil {
+	if w := newDaemonConfigWatcher("   ", nil, nil, nil, nil); w != nil {
 		t.Fatal("expected nil watcher for blank config path")
 	}
 }
 
 func TestNewDaemonConfigWatcher_BuildsWatcher(t *testing.T) {
-	w := newDaemonConfigWatcher("/tmp/kopos-test.toml", api.NewEventBus(4), nil, nil)
+	w := newDaemonConfigWatcher("/tmp/kopos-test.toml", api.NewEventBus(4), nil, nil, nil)
 	if w == nil {
 		t.Fatal("expected a watcher when config path is set")
 	}

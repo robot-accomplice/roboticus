@@ -43,7 +43,7 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 		// Known provider — use it with its own name as model (unusual case).
 		primaryModel = primaryProvider
 		chain = append(chain, providerModel{primaryProvider, primaryModel})
-	} else if s.primary != "" {
+	} else if s.Primary() != "" {
 		// Bare model name — route it through the configured primary provider.
 		primaryModel = req.Model
 		chain = append(chain, providerModel{s.primaryProviderName(), primaryModel})
@@ -83,7 +83,7 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 // the cascade tail shared by buildProviderChain (escalating path) and
 // buildStreamChain.
 func (s *Service) appendFallbackChain(req *Request, chain []providerModel, primaryModel string) []providerModel {
-	for _, fb := range s.fallbacks {
+	for _, fb := range s.Fallbacks() {
 		fbProvider, fbModel := splitModelSpec(fb)
 		if fbModel == "" {
 			// Bare name — if it's a known provider, use the primary model.
@@ -178,8 +178,10 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 		s.recordModelSelectionFromRequest(ctx, req, req.Model, "routed")
 	}
 	// Fall back to configured primary if routing didn't produce a model.
-	if req.Model == "" && s.primary != "" {
-		req.Model = s.primary
+	if req.Model == "" {
+		if primary := s.Primary(); primary != "" {
+			req.Model = primary
+		}
 	}
 }
 
@@ -193,7 +195,7 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 func (s *Service) routeModelFor(req *Request) string {
 	return preferConfiguredPrimaryOverFloor(
 		ModelSpecForTarget(s.router.Select(req)),
-		s.primary,
+		s.Primary(),
 		func(p string) bool { _, ok := s.providers[p]; return ok },
 	)
 }
@@ -229,6 +231,6 @@ func filterAvoidedRoutes(req *Request, chain []providerModel) []providerModel {
 // "no providers available" (loyd, 2026-11-21: every benchmark row failed in 3s
 // when the model was named bare).
 func (s *Service) primaryProviderName() string {
-	provider, _ := splitModelSpec(s.primary)
+	provider, _ := splitModelSpec(s.Primary())
 	return provider
 }

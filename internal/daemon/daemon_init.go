@@ -389,7 +389,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		vaultScan:          b.vaultScan,
 		standingBlockState: newStandingBlockTracker(),
 		agencyRunner:       b.pipe,
-		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus, b.execAdapter, b.policyEngine),
+		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus, b.execAdapter, b.policyEngine, b.llmSvc),
 		startupStart:       b.startupStart,
 		errBusCancel:       b.errBusCancel,
 		pidFilePath:        PIDFilePath(b.cfg),
