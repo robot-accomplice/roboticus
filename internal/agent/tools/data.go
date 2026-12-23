@@ -29,13 +29,7 @@ const maxColumns = 64
 // typed by the model, but one with a quote or a space would otherwise reach the statement.
 // Every statement still quotes the name (quoteIdentifier).
 func agentTableName(agentID, name string) (string, error) {
-	if !validIdentifier.MatchString(agentID) {
-		return "", fmt.Errorf("agent id %q cannot name a table: alphanumeric and underscores only", agentID)
-	}
-	if !validIdentifier.MatchString(name) {
-		return "", fmt.Errorf("table name must be alphanumeric and underscores only")
-	}
-	return fmt.Sprintf("agent_%s_%s", agentID, name), nil
+	return db.AgentTableName(agentID, name)
 }
 
 // quoteIdentifier quotes an SQL identifier. A valid name can still be a keyword ("order").

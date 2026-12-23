@@ -8,13 +8,15 @@ import (
 
 var (
 	inlineURLStripPattern = regexp.MustCompile(`https?://\S+`)
-	// Matches an imperative write/create/save/generate/draft directive whose
-	// destination is a named path (e.g. "write a shell script to ./disk_check.sh",
-	// "create ./main.go", "save as out.sh"). Requires a whole-word verb at a
-	// clause boundary so nouns/identifiers like "the write function" or
-	// "./create_user.py" never match (#293).
-	writeVerbDirectPathRE = regexp.MustCompile(`(?:^|[\n.;,]\s*)(?:please\s+)?(?:create|write|save|generate|draft)\s+(?:the\s+file\s+)?["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
-	writeVerbToPathRE     = regexp.MustCompile(`(?:^|[\n.;,]\s*)(?:please\s+)?(?:create|write|save|generate|draft)\s+(?:(?:a|an|the)\s+)?(?:[a-z0-9_-]+\s+){0,5}?(?:to|in|into|at|as)\s+["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
+	// Matches an imperative or polite write/create/save/generate/draft directive
+	// whose destination is a named path (e.g. "write a shell script to ./disk_check.sh",
+	// "can you create ./main.go", "I need you to write a script to ./a.sh",
+	// "read ./a.txt and then write the result to ./b.txt"). Requires a whole-word
+	// verb at a clause boundary (or after a polite request prefix) so nouns and
+	// identifiers like "the write function" or "./create_user.py" never match (#293).
+	writeClausePrefix     = `(?:^|[\n.;,]\s*|\band\s+(?:then\s+)?)(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+(?:need|want|would\s+like)\s+you\s+to\s+|go\s+ahead\s+and\s+|help\s+me\s+(?:to\s+)?)?`
+	writeVerbDirectPathRE = regexp.MustCompile(writeClausePrefix + `(?:create|write|save|generate|draft)\s+(?:the\s+file\s+)?["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
+	writeVerbToPathRE     = regexp.MustCompile(writeClausePrefix + `(?:create|write|save|generate|draft)\s+(?:(?:a|an|the)\s+)?(?:[a-z0-9_-]+\s+){0,5}?(?:to|in|into|at|as)\s+["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
 	namedFileExtRE        = regexp.MustCompile(`^(?:\.{1,2}/)?(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.([a-z][a-z0-9]{0,10})$`)
 	explicitPathPrefixRE  = regexp.MustCompile(`^(?:\.{1,2}/|~/|/[a-z0-9_.-]|[a-z]:[\\/][a-z0-9_.-])`)
 )

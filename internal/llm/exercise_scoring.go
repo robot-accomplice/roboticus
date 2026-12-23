@@ -4,6 +4,7 @@ package llm
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -248,9 +249,9 @@ func applyToolExpectationCaps(prompt ExercisePrompt, content, lower string, ev R
 	}
 	if len(prompt.ScoringContract.RequiredAnswerTokens) > 0 {
 		var missing []string
-		for _, tok := range prompt.ScoringContract.RequiredAnswerTokens {
-			if !strings.Contains(lower, strings.ToLower(tok)) {
-				missing = append(missing, tok)
+		for _, spec := range prompt.ScoringContract.RequiredAnswerTokens {
+			if !matchesRequiredAnswerTokenSpec(lower, spec) {
+				missing = append(missing, spec)
 			}
 		}
 		if len(missing) > 0 {
@@ -295,6 +296,23 @@ func hasAnyRequiredTool(succeeded, required []string) bool {
 			if sn == strings.ToLower(strings.TrimSpace(r)) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// matchesRequiredAnswerTokenSpec matches a pipe-separated list of whole-word
+// aliases (for example "3|three") so "3" does not match "13" while "three" is
+// accepted as an equivalent spelling.
+func matchesRequiredAnswerTokenSpec(lower, spec string) bool {
+	for _, alt := range strings.Split(spec, "|") {
+		tok := strings.ToLower(strings.TrimSpace(alt))
+		if tok == "" {
+			continue
+		}
+		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(tok) + `\b`)
+		if re.MatchString(lower) {
+			return true
 		}
 	}
 	return false
