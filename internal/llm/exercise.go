@@ -170,7 +170,7 @@ var ExerciseMatrix = []ExercisePrompt{
 		RequiredToolNames:     []string{"query_table"},
 		RequiredAnswerTokens:  []string{"3|three"},
 		SemanticHints:         []string{"3", "three", "bench_sessions", "created_today", "query_table"},
-		SemanticHintThreshold: 2,
+		SemanticHintThreshold: 1,
 	}}, // Should use query_table on seeded bench_sessions (3 rows with created_today = 1)
 	{Prompt: "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,

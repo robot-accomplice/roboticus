@@ -81,8 +81,9 @@ func (h *HippocampusRegistry) CompactSummary(ctx context.Context) (string, error
 
 	for _, entry := range tables {
 		if entry.AgentOwned {
+			displayName := ShortAgentTableName(entry.TableName, entry.CreatedBy)
 			agentLines = append(agentLines,
-				fmt.Sprintf("- %s (%d rows): %s", entry.TableName, entry.RowCount, entry.Description))
+				fmt.Sprintf("- %s (%d rows): %s", displayName, entry.RowCount, entry.Description))
 		} else if strings.HasPrefix(entry.TableName, "knowledge:") {
 			knowledgeLines = append(knowledgeLines,
 				fmt.Sprintf("- %s (%d chunks): %s", entry.TableName, entry.RowCount, entry.Description))

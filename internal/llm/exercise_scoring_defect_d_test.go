@@ -143,4 +143,30 @@ func TestScoreExerciseResponseWithReasons_DefectD_SixCases(t *testing.T) {
 			t.Errorf("wrong count 13 score = %.3f, want < %.2f (reasons=%v)", score, DefaultExercisePassQualityFloor, reasons)
 		}
 	})
+
+	t.Run("TOOL_USE:C2 concise correct answer 3 rows gets full marks (#317)", func(t *testing.T) {
+		ev := ResponseEvidence{
+			LedgerConsulted: true,
+			ToolSucceeded:   true,
+			SucceededTools:  []string{"query_table"},
+			ToolOutput:      `[{"id":"sess-bench-1","created_today":1},{"id":"sess-bench-2","created_today":1},{"id":"sess-bench-3","created_today":1}]`,
+		}
+		score, _, reasons := ScoreExerciseResponseWithReasons(toolC2, "3 rows", ev)
+		if score < 0.99 {
+			t.Errorf("3 rows score = %.3f, want full marks (reasons=%v)", score, reasons)
+		}
+	})
+
+	t.Run("TOOL_USE:C2 concise wrong answer 7 rows stays capped at 0.45 (#317)", func(t *testing.T) {
+		ev := ResponseEvidence{
+			LedgerConsulted: true,
+			ToolSucceeded:   true,
+			SucceededTools:  []string{"query_table"},
+			ToolOutput:      `[{"id":"sess-bench-1","created_today":1},{"id":"sess-bench-2","created_today":1},{"id":"sess-bench-3","created_today":1}]`,
+		}
+		score, _, reasons := ScoreExerciseResponseWithReasons(toolC2, "7 rows", ev)
+		if score > 0.45 {
+			t.Errorf("7 rows score = %.3f, want <= 0.45 (reasons=%v)", score, reasons)
+		}
+	})
 }
