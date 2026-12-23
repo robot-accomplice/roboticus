@@ -222,10 +222,8 @@ type Pipeline struct {
 	slowPath                   *slowpath.Informer
 	grounding                  grounding.Seams
 	roots                      pathroots.Roots       // filesystem roots: workspace, current root, allowed paths, Obsidian vault
-	settings                   turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
-	sessionLocks               sessionlock.Locks
-	activeContextBudget        int
-	historyRehydrationMessages int
+	settings     turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
+	sessionLocks sessionlock.Locks
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
@@ -374,10 +372,10 @@ func New(deps PipelineDeps) *Pipeline {
 				LongConversationFactor: memRetrieval.LongConversationBudgetFactor,
 				LongConversationTurns:  memRetrieval.LongConversationTurns,
 			},
-			LessonRecall: deps.LessonRecall,
+			LessonRecall:               deps.LessonRecall,
+			ActiveContextBudget:        memRetrieval.ActiveContextBudgetTokens,
+			HistoryRehydrationMessages: deps.HistoryRehydrationMessages,
 		},
-		activeContextBudget:        memRetrieval.ActiveContextBudgetTokens,
-		historyRehydrationMessages: deps.HistoryRehydrationMessages,
 	}
 }
 

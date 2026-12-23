@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"kopos/internal/db"
 	"kopos/internal/textutil"
 )
 
@@ -86,37 +87,5 @@ func (t *MemoryRecallTool) listSessionToolCallIDs(ctx context.Context, tctx *Con
 	if t.store == nil || tctx == nil {
 		return nil
 	}
-	sessionID := strings.TrimSpace(tctx.SessionID)
-	if sessionID == "" {
-		return nil
-	}
-	rows, err := t.store.QueryContext(ctx,
-		`SELECT id, turn_id
-		   FROM tool_calls
-		  WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)
-		  ORDER BY rowid DESC
-		  LIMIT 20`, sessionID)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	seen := make(map[string]struct{}, 20)
-	var ids []string
-	for rows.Next() {
-		var fullID, turnID string
-		if err := rows.Scan(&fullID, &turnID); err != nil {
-			continue
-		}
-		callID := strings.TrimPrefix(fullID, turnID+":")
-		if callID == "" {
-			continue
-		}
-		if _, dup := seen[callID]; dup {
-			continue
-		}
-		seen[callID] = struct{}{}
-		ids = append(ids, callID)
-	}
-	return ids
+	return db.ListSessionToolCallIDs(ctx, t.store, tctx.SessionID, 20)
 }

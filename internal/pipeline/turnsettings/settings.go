@@ -35,4 +35,10 @@ type Settings struct {
 	LessonRecall core.CorrectionCaptureSettings
 	// TurnEnvelopes sizes each kind of turn envelope ([turn_envelopes]).
 	TurnEnvelopes core.TurnEnvelopesConfig
+	// ActiveContextBudget is the token budget for the active working-memory
+	// fallback when full retrieval yields no context.
+	ActiveContextBudget int
+	// HistoryRehydrationMessages bounds how many recent persisted session
+	// messages are reloaded when rebuilding conversation context.
+	HistoryRehydrationMessages int
 }

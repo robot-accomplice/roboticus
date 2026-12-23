@@ -238,7 +238,7 @@ func (p *Pipeline) populateActiveMemoryFallback(ctx context.Context, pc *pipelin
 	if !pc.policy.AllowRetrieval || p.retriever == nil || strings.TrimSpace(pc.session.MemoryContext()) != "" {
 		return
 	}
-	activeBudget := p.activeContextBudget
+	activeBudget := p.settings.ActiveContextBudget
 	if activeBudget <= 0 {
 		activeBudget = core.DefaultMemoryActiveContextBudgetTokens
 	}
