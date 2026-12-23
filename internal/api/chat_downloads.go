@@ -11,35 +11,24 @@ import (
 	"kopos/internal/llm"
 )
 
-// chatDownloadStallTimeout bounds INACTIVITY, not total duration: a download is abandoned
-// only after this long with NO progress. A healthy multi-GB (or multi-tens-of-GB) GGUF over
-// a slow link installs no matter how long it takes, while a truly stalled fetch is still
-// reaped. It replaces a fixed 30-minute TOTAL deadline that killed large but healthy
-// downloads mid-stream, leaving big models effectively un-installable via the UI.
-const chatDownloadStallTimeout = 5 * time.Minute
-
-// chatDownloadStallCheckInterval is how often the stall watchdog samples download activity.
-const chatDownloadStallCheckInterval = 15 * time.Second
-
 // chatHostActivateTimeout bounds the runtime chat-sidecar restart triggered after an
 // install/enable so the request path can't hang on a stuck stop-and-wait.
 const chatHostActivateTimeout = 60 * time.Second
 
 // chatDownloadHTTPClient is the client for catalog-install downloads. It carries no
-// per-request Timeout on purpose: the download is bounded by a no-progress stall watchdog
-// (chatDownloadStallTimeout), so a long-but-progressing fetch is not killed mid-stream.
+// per-request Timeout on purpose (KOP-48): a download runs until it completes, the
+// transport genuinely errors, or the operator cancels.
 func chatDownloadHTTPClient() *http.Client { return &http.Client{} }
 
 // chatDownloadProgress is the live state of a dashboard-initiated catalog install, so
 // the Models page can show a download progress bar instead of a silent
-// pin-and-wait-for-restart. The terminal states (done/failed) PERSIST until the next
-// start() so the UI keeps surfacing "restart to activate" / the failure reason rather
-// than the bar silently clearing (no-silent-failures).
+// pin-and-wait-for-restart. The terminal states (done/failed/cancelled) PERSIST until
+// the next start() so the UI keeps surfacing the outcome rather than silently clearing.
 type chatDownloadProgress struct {
 	Repo    string
 	File    string
 	Pct     int    // 0-100
-	Status  string // "downloading" | "done" | "failed"
+	Status  string // "downloading" | "done" | "failed" | "cancelled"
 	Err     string // failure reason when Status=="failed"
 	Started int64  // unix seconds at start, for the UI elapsed-time counter
 }
@@ -88,10 +77,11 @@ func (r *chatDownloadRegistry) progress(pct int) {
 }
 
 // fail marks the download failed, keeping the entry so the UI surfaces the reason.
+// Never overwrites an explicit operator cancellation ("cancelled", KOP-48).
 func (r *chatDownloadRegistry) fail(reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.cur != nil {
+	if r.cur != nil && r.cur.Status != "cancelled" {
 		r.cur.Status = "failed"
 		r.cur.Err = reason
 	}
@@ -116,10 +106,10 @@ func (r *chatDownloadRegistry) setCancel(cancel context.CancelFunc) {
 	r.cancel = cancel
 }
 
-// cancelActive aborts the running download, if any, marking it failed with a canceled reason so
-// the UI surfaces the stop instead of a silent disappearance. Returns false when nothing is
-// running. The cancel func is invoked OUTSIDE the lock: cancellation can synchronously wake the
-// download goroutine, which re-enters the registry (fail()).
+// cancelActive aborts the running download, if any, marking it "cancelled" (distinct
+// from "failed", KOP-48) so the UI surfaces the operator stop cleanly. Returns false
+// when nothing is running. The cancel func is invoked OUTSIDE the lock: cancellation
+// can synchronously wake the download goroutine, which re-enters the registry.
 func (r *chatDownloadRegistry) cancelActive() bool {
 	r.mu.Lock()
 	if r.cur == nil || r.cur.Status != "downloading" || r.cancel == nil {
@@ -127,8 +117,8 @@ func (r *chatDownloadRegistry) cancelActive() bool {
 		return false
 	}
 	cancel := r.cancel
-	r.cur.Status = "failed"
-	r.cur.Err = "canceled"
+	r.cur.Status = "cancelled"
+	r.cur.Err = ""
 	r.mu.Unlock()
 	cancel()
 	return true

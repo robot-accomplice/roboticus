@@ -22,8 +22,13 @@ func TestChatDownloadRegistry_CancelActive(t *testing.T) {
 	if !canceled {
 		t.Fatal("cancelActive must invoke the download's cancel func")
 	}
-	if r.cur.Status != "failed" || r.cur.Err != "canceled" {
-		t.Fatalf("canceled download must be marked failed/canceled, got status=%q err=%q", r.cur.Status, r.cur.Err)
+	if r.cur.Status != "cancelled" || r.cur.Err != "" {
+		t.Fatalf("cancelled download must be marked status=cancelled err=\"\", got status=%q err=%q", r.cur.Status, r.cur.Err)
+	}
+	// A trailing context.Canceled error from the aborted HTTP request must not overwrite "cancelled" with "failed".
+	r.fail("context canceled")
+	if r.cur.Status != "cancelled" {
+		t.Fatalf("fail() after cancelActive() must preserve cancelled state, got status=%q", r.cur.Status)
 	}
 
 	if r.cancelActive() {

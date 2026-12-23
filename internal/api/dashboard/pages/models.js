@@ -577,6 +577,8 @@
           + '</div>';
       } else if (cd && cd.status === 'done') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned. The local runtime is bringing it up; confirm it is serving in Local runtime health above before relying on it (a degraded supervisor means it is not active yet).</div>';
+      } else if (cd && cd.status === 'cancelled') {
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge warn" style="font-size:0.6rem;margin-right:8px">download cancelled</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> download was cancelled. Click Install on the Catalog tab to start again.</div>';
       } else if (cd && cd.status === 'failed') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px">'
           + '<div style="font-size:0.82rem;color:var(--error)"><span class="badge error" style="font-size:0.6rem;margin-right:8px">download failed</span>' + esc(cd.file || cd.repo || 'model') + '</div>'
