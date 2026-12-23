@@ -264,6 +264,10 @@ type Loop struct {
 	// reconciler later re-runs the turn, which resumes from the persisted session.
 	// See loop_suspend.go for the suspend/resume mechanism.
 	suspended *suspendInfo
+	// compactedToolCalls tracks tool_call_id -> tool_name for tool results sent
+	// to the model as compacted stubs during this loop, so a subsequent
+	// recall_memory(tool_call_id=...) emits a context_eviction_regret signal (KOP-179).
+	compactedToolCalls map[string]string
 }
 
 // LoopDeps bundles the dependencies for a Loop.

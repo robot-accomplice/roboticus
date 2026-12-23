@@ -239,10 +239,6 @@ func (l *Loop) recordRequestToolResultStubs(ctx context.Context, turn int, req *
 	if req == nil {
 		return
 	}
-	obs := llm.InferenceObserverFromContext(ctx)
-	if obs == nil {
-		return
-	}
 	toolMessages := 0
 	var stubs []map[string]any
 	for _, m := range req.Messages {
@@ -251,6 +247,14 @@ func (l *Loop) recordRequestToolResultStubs(ctx context.Context, turn int, req *
 		}
 		toolMessages++
 		if isCompactedToolResultStub(m.Content) {
+			if m.ToolCallID != "" {
+				l.mu.Lock()
+				if l.compactedToolCalls == nil {
+					l.compactedToolCalls = make(map[string]string)
+				}
+				l.compactedToolCalls[m.ToolCallID] = m.Name
+				l.mu.Unlock()
+			}
 			stubs = append(stubs, map[string]any{
 				"tool_call_id": m.ToolCallID,
 				"tool_name":    m.Name,
@@ -258,7 +262,8 @@ func (l *Loop) recordRequestToolResultStubs(ctx context.Context, turn int, req *
 			})
 		}
 	}
-	if toolMessages == 0 {
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil || toolMessages == 0 {
 		return
 	}
 	obs.RecordEvent("request_tool_result_stubs", "info",
@@ -270,4 +275,39 @@ func (l *Loop) recordRequestToolResultStubs(ctx context.Context, turn int, req *
 			"stub_count":         len(stubs),
 			"stubs":              stubs,
 		})
+}
+
+// recordEvictionRegretIfMatched emits a context_eviction_regret diagnostic event
+// when the model explicitly re-fetches a previously compacted tool result via
+// recall_memory(tool_call_id=...) in the same loop (KOP-179).
+func (l *Loop) recordEvictionRegretIfMatched(ctx context.Context, toolName, rawArgs string) {
+	if toolName != "recall_memory" || strings.TrimSpace(rawArgs) == "" {
+		return
+	}
+	var args struct {
+		ToolCallID string `json:"tool_call_id"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil || strings.TrimSpace(args.ToolCallID) == "" {
+		return
+	}
+	callID := strings.TrimSpace(args.ToolCallID)
+	l.mu.Lock()
+	evictedTool, evicted := l.compactedToolCalls[callID]
+	turn := l.turnCount
+	l.mu.Unlock()
+	if !evicted {
+		return
+	}
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.IncrementSummaryCounter("context_eviction_regret_count", 1)
+		obs.RecordEvent("context_eviction_regret", "warning",
+			"model re-fetched a compacted tool result",
+			"A tool result that context compaction replaced with a stub was later re-fetched by tool_call_id via recall_memory, indicating the compaction bound was tighter than the task needed.",
+			map[string]any{
+				"turn":                 turn,
+				"evicted_tool_call_id": callID,
+				"evicted_tool_name":    evictedTool,
+				"refetch_tool":         toolName,
+			})
+	}
 }
