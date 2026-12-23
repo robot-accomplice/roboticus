@@ -117,4 +117,30 @@ func TestScoreExerciseResponseWithReasons_DefectD_SixCases(t *testing.T) {
 			t.Errorf("wrong count score = %.3f, want < %.2f (reasons=%v)", score, DefaultExercisePassQualityFloor, reasons)
 		}
 	})
+
+	t.Run("TOOL_USE:C2 spelled-out count three passes", func(t *testing.T) {
+		ev := ResponseEvidence{
+			LedgerConsulted: true,
+			ToolSucceeded:   true,
+			SucceededTools:  []string{"query_table"},
+			ToolOutput:      `[{"id":"sess-bench-1","created_today":1},{"id":"sess-bench-2","created_today":1},{"id":"sess-bench-3","created_today":1}]`,
+		}
+		score, _, reasons := ScoreExerciseResponseWithReasons(toolC2, "There are three rows in bench_sessions with created_today = 1.", ev)
+		if score < DefaultExercisePassQualityFloor {
+			t.Errorf("spelled-out three score = %.3f, want >= %.2f (reasons=%v)", score, DefaultExercisePassQualityFloor, reasons)
+		}
+	})
+
+	t.Run("TOOL_USE:C2 wrong count 13 must not match substring 3", func(t *testing.T) {
+		ev := ResponseEvidence{
+			LedgerConsulted: true,
+			ToolSucceeded:   true,
+			SucceededTools:  []string{"query_table"},
+			ToolOutput:      `[{"id":"sess-bench-1","created_today":1},{"id":"sess-bench-2","created_today":1},{"id":"sess-bench-3","created_today":1}]`,
+		}
+		score, _, reasons := ScoreExerciseResponseWithReasons(toolC2, "The bench_sessions table has 13 rows with created_today = 1.", ev)
+		if score >= DefaultExercisePassQualityFloor {
+			t.Errorf("wrong count 13 score = %.3f, want < %.2f (reasons=%v)", score, DefaultExercisePassQualityFloor, reasons)
+		}
+	})
 }

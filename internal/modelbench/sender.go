@@ -289,14 +289,20 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 // row wrote. A turn that cannot get its own workspace fails rather than run in a shared one. Nil
 // keeps the pipeline's configured workspace.
 func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config, newWorkspace func() (string, error)) llm.ModelSender {
-	var seedOnce sync.Once
+	var (
+		seedOnce sync.Once
+		seedErr  error
+	)
 	return func(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
+		turnID := db.NewID()
 		seedOnce.Do(func() {
 			if store != nil {
-				_ = db.SeedBenchmarkAgentTables(ctx, store)
+				seedErr = db.SeedBenchmarkAgentTables(ctx, store, "default")
 			}
 		})
-		turnID := db.NewID()
+		if seedErr != nil {
+			return llm.PromptDispatch{TurnID: turnID}, fmt.Errorf("seed benchmark agent tables: %w", seedErr)
+		}
 		var workspace string
 		if newWorkspace != nil {
 			ws, err := newWorkspace()
