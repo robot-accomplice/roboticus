@@ -499,11 +499,18 @@ func dropOldestPreUserMessages(out []llm.Message, lastUser int) []llm.Message {
 
 const overflowCompactedToolStub = "[tool output compacted due to context window limit]"
 
+func overflowToolStub(m llm.Message) string {
+	if strings.TrimSpace(m.ToolCallID) != "" {
+		return toolResultStub(m.Name, m.ToolCallID, m.ToolStatus, m.ToolFailed)
+	}
+	return overflowCompactedToolStub
+}
+
 func compactCurrentTurnToolResults(out []llm.Message, lastUser int) []llm.Message {
 	start := max(lastUser+1, 0)
 	var toolIdxs []int
 	for i := start; i < len(out); i++ {
-		if out[i].Role == "tool" && len(out[i].Content) > len(overflowCompactedToolStub) {
+		if out[i].Role == "tool" && !isCompactedToolResultStub(out[i].Content) && len(out[i].Content) > len(overflowToolStub(out[i])) {
 			toolIdxs = append(toolIdxs, i)
 		}
 	}
@@ -515,15 +522,23 @@ func compactCurrentTurnToolResults(out []llm.Message, lastUser int) []llm.Messag
 	// Stub all older current-turn tool results first, keeping the newest intact.
 	if len(toolIdxs) > 1 {
 		for _, idx := range toolIdxs[:len(toolIdxs)-1] {
-			compacted[idx].Content = overflowCompactedToolStub
+			compacted[idx].Content = overflowToolStub(compacted[idx])
 		}
 		return compacted
 	}
-	// Only one oversized tool result: keep its head (half its runes) so the retry fits.
+	// Only one oversized tool result: strip any untrusted-content wrapper markers
+	// (whose internal id= can be mistaken for a tool_call_id) before keeping the
+	// head, and append the real tool_call_id stub so recall_memory resolves it (#269).
 	idx := toolIdxs[0]
-	runes := []rune(compacted[idx].Content)
+	stripped := strings.TrimSpace(untrustedEnvelopeStripRe.ReplaceAllString(compacted[idx].Content, ""))
+	runes := []rune(stripped)
 	half := max(len(runes)/2, 1)
-	compacted[idx].Content = string(runes[:half]) + "\n" + overflowCompactedToolStub
+	stub := overflowToolStub(compacted[idx])
+	candidate := string(runes[:half]) + "\n" + stub
+	if len(candidate) >= len(compacted[idx].Content) {
+		candidate = stub
+	}
+	compacted[idx].Content = candidate
 	return compacted
 }
 
