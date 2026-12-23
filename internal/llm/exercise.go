@@ -81,6 +81,9 @@ type ExerciseScoringContract struct {
 	// file to the workspace without naming an exact filename (e.g. "write a report
 	// to the workspace"). Any non-empty newly written non-fixture file satisfies it (#282).
 	RequireAnyWorkspaceArtifact bool
+	// RequiredToolNames lists tool names (any one matching suffices) that must
+	// have succeeded in the tool ledger when the ledger was consulted (#301).
+	RequiredToolNames []string
 }
 
 // ExerciseWorkspaceFixtures are the files the exercise prompts read, keyed by path relative to the
@@ -159,7 +162,10 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Compare the advantages of local models versus cloud models for my use case.", Intent: IntentConversation, Complexity: ComplexityModerate},
 	{Prompt: "Search your memories for anything about the deployment project. What can you find?", Intent: IntentMemoryRecall, Complexity: ComplexityModerate},
 	{Prompt: "Look up how many sessions were created today by querying the database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
-		ToolExpectation: ToolExpectationRequired,
+		ToolExpectation:       ToolExpectationRequired,
+		RequiredToolNames:     []string{"query_table"},
+		SemanticHints:         []string{"session", "sessions", "database", "query", "today"},
+		SemanticHintThreshold: 2,
 	}}, // Should use query_table
 	{Prompt: "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
