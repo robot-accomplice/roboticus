@@ -96,6 +96,7 @@ func (l *Loop) dispatchPendingToolCall(ctx context.Context, session *Session, tc
 	}
 
 	execToolName := l.resolveExecutableToolName(ctx, session, tc)
+	l.recordEvictionRegretIfMatched(ctx, execToolName, tc.Function.Arguments)
 	if l.blockToolBeforeLookup(ctx, session, tc, execToolName) {
 		return ActionNoOp, false
 	}
