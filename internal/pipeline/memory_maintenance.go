@@ -38,6 +38,8 @@ type ConsolidationOpts struct {
 	Inspiration core.MemoryInspirationConfig
 	// Review is the memory.review config.
 	Review core.MemoryReviewConfig
+	// Curation is the memory.curation config. The zero value is the defaults (#35).
+	Curation core.MemoryCurationConfig
 	// ReviewNotice sends one notice to the operator. nil leaves new review candidates unannounced.
 	ReviewNotice func(ctx context.Context, text string) error
 	// SyncVectorIndex proactively syncs newly backfilled embeddings into the vector index.
@@ -63,6 +65,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 	pipe.CorrectionCapture = core.MemoryCorrectionCaptureConfig{}.Settings()
 	pipe.SourceExtraction = core.MemorySourceExtractionConfig{}.Settings()
 	pipe.Inspiration = core.MemoryInspirationConfig{}.Settings()
+	pipe.Curation = core.MemoryCurationConfig{}.Settings()
 	if force {
 		pipe.MinInterval = 0
 	}
@@ -86,6 +89,10 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		pipe.PrincipalScope = o.PrincipalScope
 		pipe.SourceExtraction = o.SourceExtraction.Settings()
 		pipe.Inspiration = o.Inspiration.Settings()
+		pipe.Curation = o.Curation.Settings()
+		if !force {
+			pipe.MinInterval = pipe.Curation.MinInterval
+		}
 		pipe.ReviewExpiry = o.Review.Expiry()
 		pipe.ReviewNotice = o.ReviewNotice
 		pipe.SyncVectorIndex = o.SyncVectorIndex

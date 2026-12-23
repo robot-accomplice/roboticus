@@ -136,6 +136,7 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 			opts.SourceExtraction = cfg.Memory.SourceExtraction
 			opts.Inspiration = cfg.Memory.Inspiration
 			opts.Review = cfg.Memory.Review
+			opts.Curation = cfg.Memory.Curation
 		}
 		report := pipeline.RunMemoryConsolidation(r.Context(), store, force, opts)
 		writeJSON(w, http.StatusOK, map[string]any{

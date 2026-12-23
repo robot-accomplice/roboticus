@@ -120,7 +120,7 @@ func TestClusterEfficacyEpisodes_GroupsGoalsThatMeanTheSameThing(t *testing.T) {
 		{id: "e4", goal: "book a flight", outcomes: []EpisodeToolOutcome{{ToolName: "browser_click", Success: true}}},
 	}
 
-	groups := clusterEfficacyEpisodes(context.Background(), fakeEmbedder{vecs: vecs}, episodes)
+	groups := clusterEfficacyEpisodes(context.Background(), fakeEmbedder{vecs: vecs}, episodes, toolEfficacyClusterThreshold, MinToolEfficacySupport)
 	if len(groups) != 1 {
 		t.Fatalf("expected exactly one cluster to clear the support floor, got %d", len(groups))
 	}

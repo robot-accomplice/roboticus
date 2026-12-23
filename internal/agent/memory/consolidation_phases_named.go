@@ -35,13 +35,14 @@ func (p *ConsolidationPipeline) Phase0MarkDerivableStale(ctx context.Context, st
 // path and cleans up index entries for notes that have been deleted from the vault.
 // This bridges external knowledge management with the memory system.
 func (p *ConsolidationPipeline) Phase2ObsidianVaultScan(ctx context.Context, store *db.Store) int {
+	cur := p.curation()
 	// Count orphaned vault index entries (vault notes that no longer exist).
 	// Vault entries are tracked in memory_index with source_table = 'obsidian'.
 	res, err := store.ExecContext(ctx,
 		`UPDATE memory_index SET confidence = 0.0
 		 WHERE source_table = 'obsidian'
 		 AND last_verified IS NOT NULL
-		 AND julianday('now') - julianday(last_verified) > 7`)
+		 AND julianday('now') - julianday(last_verified) > ?`, cur.ObsidianStaleDays)
 	if err != nil {
 		log.Debug().Err(err).Msg("consolidation: obsidian stale index decay skipped")
 		return 0
@@ -65,19 +66,17 @@ func (p *ConsolidationPipeline) Phase2ObsidianVaultScan(ctx context.Context, sto
 // lifecycle signals. When an entry's source has been promoted, pruned, or
 // deduped, the index confidence should reflect that state change.
 func (p *ConsolidationPipeline) Phase4TierStateSync(ctx context.Context, store *db.Store) int {
+	cur := p.curation()
 	synced := 0
 
 	// Sync episodic entries: if source is not active, lower index confidence.
-	// source_table is 'episodic_memory' (every writer uses that); the prior 'episodic'
-	// filter matched zero rows, so stale/promoted episodic index entries were never
-	// demoted and kept surfacing at full confidence.
 	res, err := store.ExecContext(ctx,
-		`UPDATE memory_index SET confidence = 0.1
+		`UPDATE memory_index SET confidence = ?
 		 WHERE source_table = 'episodic_memory'
 		 AND source_id IN (
 			SELECT id FROM episodic_memory WHERE memory_state IN ('stale', 'deduped', 'pruned', 'promoted')
 		 )
-		 AND confidence > 0.1`)
+		 AND confidence > ?`, cur.TierSyncDemotedConfidence, cur.TierSyncDemotedConfidence)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		synced += int(n)
@@ -85,12 +84,12 @@ func (p *ConsolidationPipeline) Phase4TierStateSync(ctx context.Context, store *
 
 	// Sync semantic entries.
 	res, err = store.ExecContext(ctx,
-		`UPDATE memory_index SET confidence = 0.1
+		`UPDATE memory_index SET confidence = ?
 		 WHERE source_table = 'semantic_memory'
 		 AND source_id IN (
 			SELECT id FROM semantic_memory WHERE memory_state IN ('stale', 'deduped', 'pruned')
 		 )
-		 AND confidence > 0.1`)
+		 AND confidence > ?`, cur.TierSyncDemotedConfidence, cur.TierSyncDemotedConfidence)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		synced += int(n)
@@ -98,14 +97,14 @@ func (p *ConsolidationPipeline) Phase4TierStateSync(ctx context.Context, store *
 
 	// Boost confidence for recently verified active entries.
 	res, err = store.ExecContext(ctx,
-		`UPDATE memory_index SET confidence = MIN(1.0, confidence + 0.1)
+		`UPDATE memory_index SET confidence = MIN(1.0, confidence + ?)
 		 WHERE source_table = 'semantic_memory'
 		 AND source_id IN (
 			SELECT id FROM semantic_memory
-			WHERE memory_state = 'active' AND confidence > 0.7
-			AND julianday('now') - julianday(updated_at) < 1
+			WHERE memory_state = 'active' AND confidence > ?
+			AND julianday('now') - julianday(updated_at) < ?
 		 )
-		 AND confidence < 1.0`)
+		 AND confidence < 1.0`, cur.TierSyncBoostStep, cur.TierSyncBoostMinConfidence, cur.TierSyncBoostAgeDays)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		synced += int(n)

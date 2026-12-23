@@ -7,6 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 )
@@ -109,37 +110,35 @@ func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, stor
 // subjectSimilarity extracts the first few words (the "subject") of two texts
 // and computes their Jaccard overlap. Used to distinguish contradictory facts
 // (same subject, different predicate) from complementary facts (different subject).
-func subjectSimilarity(a, b string) float64 {
-	subjectA := extractSubject(a)
-	subjectB := extractSubject(b)
+func subjectSimilarity(a, b string, wordCount int) float64 {
+	subjectA := extractSubjectN(a, wordCount)
+	subjectB := extractSubjectN(b, wordCount)
 	if len(subjectA) == 0 && len(subjectB) == 0 {
 		return 1.0
 	}
 	return jaccardSimilarity(subjectA, subjectB)
 }
 
-// extractSubject returns the first 5 words of a text as the "subject" heuristic.
-func extractSubject(text string) string {
+// extractSubject returns the first N words of a text as the "subject" heuristic.
+func extractSubjectN(text string, n int) string {
+	if n <= 0 {
+		n = core.DefaultCurationSubjectWordCount
+	}
 	words := strings.Fields(strings.ToLower(text))
-	if len(words) > 5 {
-		words = words[:5]
+	if len(words) > n {
+		words = words[:n]
 	}
 	return strings.Join(words, " ")
 }
 
-// Consolidation thresholds
+// Consolidation thresholds (defaults live in core.DefaultCuration*).
 const (
 	// DedupJaccardThreshold is the minimum Jaccard similarity for within-tier dedup.
-	// Rust: run_dedup(db, 0.85) in the Rust implementation.
-	DedupJaccardThreshold = 0.85
+	DedupJaccardThreshold = core.DefaultCurationDedupJaccardThreshold
 
 	// PromotionGroupThreshold is the minimum Jaccard similarity for grouping
 	// episodic entries before promotion to semantic.
-	// Rust: groups entries with similarity > 0.5 before merging into semantic.
-	PromotionGroupThreshold = 0.5
-
-	// minPromotionGroup is how many similar episodes a group needs before it is promoted.
-	minPromotionGroup = 3
+	PromotionGroupThreshold = core.DefaultCurationPromotionGroupThreshold
 )
 
 // Phase 1: Index backfill — scan episodic and semantic entries missing from memory_index.
@@ -215,13 +214,13 @@ func (p *ConsolidationPipeline) phaseWithinTierDedup(ctx context.Context, store 
 	return deduped
 }
 
-// DedupBatchCap is the maximum number of entries to process per tier per dedup run.
-// Processing the most recent entries first targets the most likely duplicates.
-const DedupBatchCap = 500
+// DedupBatchCap is the default maximum number of entries to process per tier per dedup run.
+const DedupBatchCap = core.DefaultCurationDedupBatchCap
 
 // dedupWithinTier uses MinHash/LSH for O(n) candidate generation followed by
 // exact Jaccard verification. This replaces the previous O(n²) pairwise comparison.
 func (p *ConsolidationPipeline) dedupWithinTier(ctx context.Context, store *db.Store, tier string) int {
+	cur := p.curation()
 	var rows *sql.Rows
 	var err error
 
@@ -229,11 +228,11 @@ func (p *ConsolidationPipeline) dedupWithinTier(ctx context.Context, store *db.S
 	case "episodic":
 		rows, err = store.QueryContext(ctx,
 			`SELECT id, content, importance FROM episodic_memory
-			 WHERE memory_state = 'active' ORDER BY created_at DESC LIMIT ?`, DedupBatchCap)
+			 WHERE memory_state = 'active' ORDER BY created_at DESC LIMIT ?`, cur.DedupBatchCap)
 	case "semantic":
 		rows, err = store.QueryContext(ctx,
 			`SELECT id, value, confidence FROM semantic_memory
-			 WHERE memory_state = 'active' AND `+db.SemanticNotDurable+` ORDER BY updated_at DESC LIMIT ?`, DedupBatchCap)
+			 WHERE memory_state = 'active' AND `+db.SemanticNotDurable+` ORDER BY updated_at DESC LIMIT ?`, cur.DedupBatchCap)
 	default:
 		return 0
 	}
@@ -277,7 +276,7 @@ func (p *ConsolidationPipeline) dedupWithinTier(ctx context.Context, store *db.S
 	}
 
 	// Find candidate pairs via LSH and verify with exact Jaccard.
-	pairs := FindCandidatePairs(entries, DedupJaccardThreshold, DefaultLSHBands)
+	pairs := FindCandidatePairs(entries, cur.DedupJaccardThreshold, DefaultLSHBands)
 
 	deduped := 0
 	removed := make(map[string]bool)

@@ -106,9 +106,10 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 	t := tallyEpisodeDistillation(rows)
 	p.retireEvidenceFacts(ctx, store)
 
+	cur := p.curation()
 	promoted := 0
-	promoted += p.promoteDistilledStrings(ctx, store, t.learningCount, t.episodes, MinDistillSupport, "episode_learning", "episode_learning:", func(f episodeFields) []string { return f.Learnings })
-	promoted += p.promoteDistilledStrings(ctx, store, t.fixPatternCount, t.episodes, MinFixPatternSupport, "fix_pattern", "fix_pattern:", func(f episodeFields) []string { return f.FixPatterns })
+	promoted += p.promoteDistilledStrings(ctx, store, t.learningCount, t.episodes, cur.MinDistillSupport, "episode_learning", "episode_learning:", func(f episodeFields) []string { return f.Learnings })
+	promoted += p.promoteDistilledStrings(ctx, store, t.fixPatternCount, t.episodes, cur.MinFixPatternSupport, "fix_pattern", "fix_pattern:", func(f episodeFields) []string { return f.FixPatterns })
 	promoted += p.promoteOutcomePatterns(ctx, store, t.outcomePatternCount, t.outcomePatternExemplar)
 
 	relationsPromoted := p.promoteDistilledRelations(ctx, store, t.relationCount, t.relationExemplar)
@@ -129,7 +130,7 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 		// The counts say which cause it is: too few episodes, no pattern that repeats, or
 		// patterns that repeat but were already stored or filtered on the way in.
 		reason = fmt.Sprintf("nothing promoted: patterns at or over support: learnings %d, fix patterns %d (outside-author episodes left out: %d)",
-			countAtLeast(t.learningCount, MinDistillSupport), countAtLeast(t.fixPatternCount, MinFixPatternSupport),
+			countAtLeast(t.learningCount, cur.MinDistillSupport), countAtLeast(t.fixPatternCount, cur.MinFixPatternSupport),
 			untrustedEpisodeSummaries(ctx, store))
 	}
 	notePhase(ctx, phaseEpisodeDistillationName, len(t.episodes), reason)
@@ -268,9 +269,10 @@ func (p *ConsolidationPipeline) promoteDistilledStrings(ctx context.Context, sto
 // outcomes become queryable procedural knowledge instead of being flattened
 // into only positive learnings or discarded as anecdotal failures.
 func (p *ConsolidationPipeline) promoteOutcomePatterns(ctx context.Context, store *db.Store, counts map[string]int, exemplars map[string]EpisodeOutcomePattern) int {
+	minSupport := p.curation().MinDistillSupport
 	promoted := 0
 	for signature, count := range counts {
-		if count < MinDistillSupport {
+		if count < minSupport {
 			continue
 		}
 		exemplar, ok := exemplars[signature]
@@ -293,10 +295,11 @@ func (p *ConsolidationPipeline) promoteOutcomePatterns(ctx context.Context, stor
 // write gate via db.MemoryRepository.StoreKnowledgeFact, so the same vocabulary
 // and validation rules apply to distilled and per-document extractions alike.
 func (p *ConsolidationPipeline) promoteDistilledRelations(ctx context.Context, store *db.Store, counts map[string]int, exemplars map[string]EpisodeRelation) int {
+	cur := p.curation()
 	relationsPromoted := 0
 	repo := db.NewMemoryRepository(store)
 	for signature, count := range counts {
-		if count < MinRelationDistillSupport {
+		if count < cur.MinRelationDistillSupport {
 			continue
 		}
 		exemplar, ok := exemplars[signature]
@@ -309,8 +312,8 @@ func (p *ConsolidationPipeline) promoteDistilledRelations(ctx context.Context, s
 		// document can supersede a distilled relation without a
 		// special-case rule.
 		confidence := 0.5 + float64(count)*0.1
-		if confidence > distilledRelationConfidenceCap {
-			confidence = distilledRelationConfidenceCap
+		if confidence > cur.DistilledRelationConfidenceCap {
+			confidence = cur.DistilledRelationConfidenceCap
 		}
 		err := repo.StoreKnowledgeFact(ctx,
 			factID,
