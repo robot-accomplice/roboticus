@@ -366,6 +366,7 @@ func registerAgentAdminRoutes(r chi.Router, state *AppState) {
 	r.Get("/api/observability/traces/{id}/waterfall", routes.TraceWaterfall(state.Store))
 	r.Get("/api/observability/delegation/outcomes", routes.DelegationOutcomes(state.Store))
 	r.Get("/api/observability/delegation/stats", routes.DelegationStats(state.Store))
+	r.Get("/api/observability/turns/stats", routes.TurnStats(state.Store))
 
 	// Keystore.
 	r.Get("/api/keystore/status", routes.KeystoreStatus(state.Keystore))

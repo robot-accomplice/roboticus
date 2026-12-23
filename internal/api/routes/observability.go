@@ -83,3 +83,17 @@ func DelegationStats(store *db.Store) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, payload)
 	}
 }
+
+// TurnStats returns content-free rolling latency attribution aggregates over
+// reconciled turn_diagnostics rows (KOP-210).
+func TurnStats(store *db.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		window := r.URL.Query().Get("window")
+		payload, err := tracestate.TurnDiagnosticsStats(r.Context(), store, window)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to aggregate turn diagnostics")
+			return
+		}
+		writeJSON(w, http.StatusOK, payload)
+	}
+}
