@@ -22,7 +22,7 @@ type ListDirectoryTool struct{}
 
 func (t *ListDirectoryTool) Name() string { return "list_directory" }
 func (t *ListDirectoryTool) Description() string {
-	return "List files and folders in a workspace directory or in an absolute directory inside allowed_paths."
+	return "List files and folders (with byte sizes and UTC modification times) in a workspace directory or in an absolute directory inside allowed_paths."
 }
 func (t *ListDirectoryTool) Risk() RiskLevel { return RiskCaution }
 func (t *ListDirectoryTool) ParameterSchema() json.RawMessage {
@@ -53,11 +53,11 @@ func (t *ListDirectoryTool) Execute(_ context.Context, params string, tctx *Cont
 			b.WriteString(e.Name() + "/\n")
 		} else {
 			info, _ := e.Info()
-			size := int64(0)
 			if info != nil {
-				size = info.Size()
+				fmt.Fprintf(&b, "%s (%d bytes, modified %s)\n", e.Name(), info.Size(), info.ModTime().UTC().Format(time.RFC3339))
+			} else {
+				fmt.Fprintf(&b, "%s (0 bytes)\n", e.Name())
 			}
-			fmt.Fprintf(&b, "%s (%d bytes)\n", e.Name(), size)
 		}
 	}
 	proof := NewInspectionProof("directory_listing", t.Name(), args.Path, len(entries))

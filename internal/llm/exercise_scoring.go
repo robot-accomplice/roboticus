@@ -122,7 +122,42 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	if prompt.Intent == IntentMemoryRecall {
 		score = applyMemoryConfabulationPenalty(lower, score)
 	}
+	if strings.TrimSpace(ev.WrittenArtifact) == "" && isPromiseOnlyExerciseReply(content) {
+		score = capScore(score, 0.35, &reasons,
+			"capped: reply only promises future work instead of answering")
+	}
 	return score, nil, reasons
+}
+
+func isPromiseOnlyExerciseReply(content string) bool {
+	cleaned := strings.TrimSpace(stripEmptyExerciseCodeFences(content))
+	if cleaned == "" || len(cleaned) > 420 {
+		return false
+	}
+	lower := strings.ToLower(cleaned)
+	completionOrBlocker := []string{
+		"created ", "wrote ", "written ", "updated ", "saved ", "completed", "finished",
+		"cannot ", "can't ", "unable to", "could not", "blocked", "failed", "not available",
+		"no tool", "only file", "contains ", "found ", "summariz",
+	}
+	for _, marker := range completionOrBlocker {
+		if strings.Contains(lower, marker) {
+			return false
+		}
+	}
+	promiseMarkers := []string{
+		"i'll create", "i will create", "i'll write", "i will write",
+		"i'll now ", "i will now ", "i'll start by", "i will start by",
+		"i'll begin by", "i will begin by", "i'll help you", "i will help you",
+		"let me first", "let me immediately", "let me check", "let me locate",
+		"let me inspect", "let me create", "let me write", "let me start",
+	}
+	for _, marker := range promiseMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func scoreBaseExerciseResponse(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence, reasons *[]string) float64 {
