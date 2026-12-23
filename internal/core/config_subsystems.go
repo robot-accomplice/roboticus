@@ -315,12 +315,6 @@ type DaemonConfig struct {
 type ContextConfig struct {
 	// MaxTokens is context-window token ceiling.
 	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
-	// SoftTrimRatio is soft-trim trigger ratio.
-	SoftTrimRatio float64 `json:"soft_trim_ratio" toml:"soft_trim_ratio" mapstructure:"soft_trim_ratio"`
-	// HardClearRatio is hard-clear trigger ratio.
-	HardClearRatio float64 `json:"hard_clear_ratio" toml:"hard_clear_ratio" mapstructure:"hard_clear_ratio"`
-	// PreserveRecent is recent turns preserved on trim.
-	PreserveRecent int `json:"preserve_recent" toml:"preserve_recent" mapstructure:"preserve_recent"`
 	// CheckpointEnabled enables context checkpoints. (gates interval)
 	CheckpointEnabled bool `json:"checkpoint_enabled" toml:"checkpoint_enabled" mapstructure:"checkpoint_enabled"`
 	// CheckpointIntervalTurns is turns between checkpoints. (with `enabled`)
@@ -552,8 +546,6 @@ func (c ContextBudgetConfig) BudgetForTier(tier int) int {
 type ClassifierConfig struct {
 	// Enabled turns on the intent classifier that routes a turn before the model runs.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// ConfidenceThreshold is the classifier confidence below which its label is not acted on (with enabled).
-	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
 }
 
 // PlannerConfig holds action planner settings.

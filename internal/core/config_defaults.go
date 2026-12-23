@@ -204,7 +204,6 @@ func defaultModelsConfig() ModelsConfig {
 		RoleEligibility: map[string]ModelRoleConfig{},
 		Routing: RoutingConfig{
 			Mode:                   "auto",
-			ConfidenceThreshold:    0.9,
 			AccuracyFloor:          0.5,
 			AccuracyMinObs:         5,
 			LatencyBudgetFraction:  1.0,
@@ -328,9 +327,6 @@ func defaultA2AConfig() A2AConfig {
 func defaultContextConfig() ContextConfig {
 	return ContextConfig{
 		MaxTokens:               128000,
-		SoftTrimRatio:           0.8,
-		HardClearRatio:          0.95,
-		PreserveRecent:          10,
 		CheckpointEnabled:       false,
 		CheckpointIntervalTurns: 10,
 	}

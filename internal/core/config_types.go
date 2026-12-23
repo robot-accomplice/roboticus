@@ -322,8 +322,7 @@ type SecurityConfig struct {
 	// TrustedAuthority is authority granted via trusted-sender grant. (healed + validated)
 	TrustedAuthority string `json:"trusted_authority,omitempty" toml:"trusted_authority" mapstructure:"trusted_authority"`
 	// APIAuthority is authority granted to API/dashboard actors. (healed + validated)
-	APIAuthority        string `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
-	ScriptFsConfinement bool   `json:"script_fs_confinement" toml:"script_fs_confinement" mapstructure:"script_fs_confinement"` // Confine scripts to workspace directory
+	APIAuthority string `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
 	// UntrustedTaint limits a turn after text that an outside author wrote enters it: mail,
 	// calendar, web pages, Slack reads and MCP results (KOP-311). A tainted turn cannot run a
 	// RiskDangerous tool, and an outward tool whose argument came from that text needs approval.
