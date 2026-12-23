@@ -24,6 +24,9 @@ func TestListDirectoryTool_Execute(t *testing.T) {
 	if result.Output == "" {
 		t.Error("should list directory contents")
 	}
+	if !strings.Contains(result.Output, "file1.txt (5 bytes, modified ") {
+		t.Errorf("expected file1.txt size and UTC modification time, got: %q", result.Output)
+	}
 }
 
 func TestSearchFilesTool_Execute(t *testing.T) {
