@@ -173,7 +173,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	approvalMgr := policy.NewApprovalManager(approvalsCfg)
 
 	memMgr := memory.NewManager(memory.Config{
-		Budgets: tierBudgetFrom(cfg),
+		ToolSummaryMaxChars: cfg.Memory.EffectiveToolSummaryMaxChars(),
 	}, store)
 	retriever := memory.NewRetriever(retrievalConfigFrom(cfg), tierBudgetFrom(cfg), store)
 
