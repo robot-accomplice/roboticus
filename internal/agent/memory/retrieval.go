@@ -273,6 +273,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	// 2. Route each subgoal to the appropriate memory tiers.
 	router := NewRouter(corpusSize)
 	allEvidence := mr.retrievePlannedEvidence(ctx, subgoals, router, intentsFromContext(ctx), totalTokens, queryEmbed, corpusSize)
+	allEvidence = filterBenchmarkOriginEvidence(ctx, mr.store, sessionID, allEvidence)
 
 	// 3.5–4. Fusion + rerank: centralize retrieval-quality scoring, then
 	// discard weak evidence and protect against collapse.

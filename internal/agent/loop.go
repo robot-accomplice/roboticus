@@ -110,6 +110,9 @@ type LoopConfig struct {
 	// zero value keeps the gate on, so a loop built without this field set (a subagent, a test
 	// harness) fails closed (KOP-311).
 	UntrustedTaintOff bool
+	// DisableMemoryIngest prevents Loop.persist from writing turn memories into
+	// durable storage when PostTurnIngest is false (e.g. benchmark turns, #325).
+	DisableMemoryIngest bool
 
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes

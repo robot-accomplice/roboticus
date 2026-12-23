@@ -17,7 +17,7 @@ func appendTierPriorityIndexEntries(ctx context.Context, store *db.Store, limit 
 	}
 	tierScope, tierArgs := scopeSQLForIndexed(ctx, "memory_index.source_table", "memory_index.source_id")
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, source_table, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+` FROM memory_index
+		`SELECT id, source_table, source_id, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+` FROM memory_index
 		 WHERE confidence > 0.1
 		   AND source_table != 'system'
 		   `+activeMemoryIndexSourceFilter("memory_index")+toolNoiseFilter()+tierScope+`
@@ -39,7 +39,7 @@ func appendTierPriorityIndexEntries(ctx context.Context, store *db.Store, limit 
 	if err == nil {
 		for rows.Next() {
 			var e memoryIndexEntry
-			if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
+			if rows.Scan(&e.id, &e.table, &e.sourceID, &e.summary, &e.category, &e.provenance) != nil {
 				continue
 			}
 			if _, dup := seen[e.id]; !dup {

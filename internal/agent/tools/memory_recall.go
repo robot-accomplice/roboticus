@@ -318,6 +318,7 @@ func scanToMap(row *sql.Row, columns []string) (map[string]any, error) {
 type memoryIndexEntry struct {
 	id       string
 	table    string
+	sourceID string
 	summary  string
 	category string
 	// provenance says where the durable row came from. Empty for tiers that do not record it; the
@@ -344,8 +345,36 @@ func BuildMemoryIndex(ctx context.Context, store *db.Store, limit int, query ...
 
 	// Fill remaining slots with tier-priority top-N (Rust parity: top_entries).
 	entries = appendTierPriorityIndexEntries(ctx, store, limit, seen, entries)
+	entries = filterBenchmarkIndexEntries(ctx, store, entries)
 
 	return renderMemoryIndex(entries)
+}
+
+func filterBenchmarkIndexEntries(ctx context.Context, store *db.Store, entries []memoryIndexEntry) []memoryIndexEntry {
+	if !strings.EqualFold(strings.TrimSpace(core.ChannelLabelFromCtx(ctx)), "benchmark") || store == nil || len(entries) == 0 {
+		return entries
+	}
+	byTable := make(map[string][]string)
+	for _, e := range entries {
+		if e.table != "" && e.sourceID != "" {
+			byTable[e.table] = append(byTable[e.table], e.sourceID)
+		}
+	}
+	originsByTable := make(map[string]map[string]db.MemoryOriginRow, len(byTable))
+	for table, ids := range byTable {
+		originsByTable[table] = db.LookupMemoryOrigins(ctx, store, table, ids)
+	}
+	curSession := strings.TrimSpace(core.SessionIDFromCtx(ctx))
+	out := make([]memoryIndexEntry, 0, len(entries))
+	for _, e := range entries {
+		if orig, ok := originsByTable[e.table][e.sourceID]; ok {
+			if db.IsBenchmarkScopeKey(orig.ScopeKey) && (curSession == "" || orig.SessionID != curSession) {
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // appendQueryMatchedIndexEntries adds query-aware FTS/summary matches ahead of
@@ -361,7 +390,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 	likePattern := "%" + q + "%"
 	idxScope, idxArgs := scopeSQLForIndexed(ctx, "memory_index.source_table", "memory_index.source_id")
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, source_table, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+`
+		`SELECT id, source_table, source_id, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+`
 		 FROM memory_index
 		 WHERE confidence > 0.1
 		   AND source_table != 'system'
@@ -373,7 +402,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 	if err == nil {
 		for rows.Next() {
 			var e memoryIndexEntry
-			if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
+			if rows.Scan(&e.id, &e.table, &e.sourceID, &e.summary, &e.category, &e.provenance) != nil {
 				continue
 			}
 			if _, dup := seen[e.id]; !dup {
@@ -393,7 +422,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 			ftsScope, ftsArgs := scopeSQLForIndexed(ctx, "mi.source_table", "mi.source_id")
 			// After migration 037, memory_fts uses full table names matching memory_index.
 			rows, err = store.QueryContext(ctx,
-				`SELECT DISTINCT mi.id, mi.source_table, mi.summary, COALESCE(mi.category, ''), `+memoryProvenanceSelect("mi")+`
+				`SELECT DISTINCT mi.id, mi.source_table, mi.source_id, mi.summary, COALESCE(mi.category, ''), `+memoryProvenanceSelect("mi")+`
 				 FROM memory_fts fts
 				 JOIN memory_index mi ON mi.source_table = fts.source_table AND mi.source_id = fts.source_id
 				 WHERE memory_fts MATCH ?
@@ -405,7 +434,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 			if err == nil {
 				for rows.Next() {
 					var e memoryIndexEntry
-					if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
+					if rows.Scan(&e.id, &e.table, &e.sourceID, &e.summary, &e.category, &e.provenance) != nil {
 						continue
 					}
 					if _, dup := seen[e.id]; !dup {
