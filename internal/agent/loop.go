@@ -196,6 +196,8 @@ type Loop struct {
 	unchangedReadOnlyStreak   int
 	unchangedReadOnlyByTool   map[string]int             // per-tool unchanged read-only result streak (#210)
 	seenReadOnlyArgs          map[string]map[string]bool // tool -> canonical args seen in this turn (#243)
+	hydratedTools             map[string]bool            // tools loaded via request_tools in this turn (#259)
+	ranTools                  map[string]bool            // tools that have executed at least once in this turn (#259)
 	readOnlyExplorationStops  int               // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
 	truncatedToolRetries      int               // per-turn count of finish_reason=length truncated tool-call recoveries (#221)
