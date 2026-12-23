@@ -461,7 +461,7 @@ const (
 	// chatReasoningBudgetMessage is injected before the end-of-thinking tag when a thinking
 	// model hits --reasoning-budget, forcing it to stop reasoning and emit its answer so a
 	// budget hit degrades to a concise final answer instead of a hard, empty cut.
-	chatReasoningBudgetMessage = "You have reached your thinking budget. Stop reasoning now and give your final answer directly and concisely."
+	chatReasoningBudgetMessage = llm.ThinkingBudgetMessage
 )
 
 // chatLlamaServerArgs builds the chat-server invocation: load the GGUF and serve
