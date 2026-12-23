@@ -205,6 +205,7 @@ type Loop struct {
 	compactNextThink          bool              // set after finish_reason=length so the retry compacts before sending (KOP-498)
 	lastTruncatedPromptTok    int               // estimated tokens of the request that hit finish_reason=length
 	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
+	promiseContinuationUsed   bool              // per-turn: one continuation after a promise-only reply with no artifact write (#265)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
 	consecutiveToolErrors     map[string]int    // tool → consecutive errors regardless of args (#255)
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
@@ -403,6 +404,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	l.truncatedToolRetries = 0 // per-turn: truncated tool-call recoveries are bounded within a single Run
 	l.readOnlyExplorationStops = 0
 	l.finalReplyRequested = false
+	l.promiseContinuationUsed = false
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
 	// Resume entry: when the resume driver has seeded a previously-yielded tool call onto the
 	// session, start in StateActing so we dispatch it directly from the message history instead

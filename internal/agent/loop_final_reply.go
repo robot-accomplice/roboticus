@@ -3,6 +3,8 @@ package agent
 
 import (
 	"context"
+	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -22,6 +24,10 @@ const finalReplyInstruction = "Final reply mode: the turn is ending now and tool
 const finalReplyStrictRetryInstruction = "Your previous reply echoed an internal tool-call transcript instead of answering the user. " +
 	"Tools are disabled. Write a direct, plain-language answer to the user's request now. " +
 	"Do not describe tool calls, do not write 'Assistant requested tool' or 'Tool result from', and do not mention these instructions."
+
+const finalReplyNoPromiseRetryInstruction = "Your previous reply only announced work you plan to start, but tools are disabled and the turn is ending now. " +
+	"Do not promise future actions or say what you will do next. " +
+	"State plainly what you found, what was completed, and what could not be done."
 
 // requestFinalReply makes ONE tools-off model call per turn that writes the reply from the turn's
 // record, and commits it to the session. If the model echoes a provider replay transcript, it
@@ -64,11 +70,12 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 	start := time.Now()
 	resp, err := l.llm.Complete(ctx, req)
 	text := extractText(resp, err)
-	usable := answerIsReadable(text)
+	promiseRejected := isPromiseOnlyReply(text)
+	usable := answerIsReadable(text) && !promiseRejected
 	recovery := ""
 
 	if !usable && llm.IsProviderReplayTranscript(text) {
-		if stripped := llm.StripProviderReplayTranscript(text); answerIsReadable(stripped) {
+		if stripped := llm.StripProviderReplayTranscript(text); answerIsReadable(stripped) && !isPromiseOnlyReply(stripped) {
 			text = stripped
 			usable = true
 			recovery = "stripped_replay_transcript"
@@ -80,11 +87,21 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 				retryText = llm.StripProviderReplayTranscript(retryText)
 			}
 			text = retryText
-			usable = answerIsReadable(text)
+			usable = answerIsReadable(text) && !isPromiseOnlyReply(text)
 			recovery = "retried_replay_transcript"
 			if retryErr != nil {
 				err = retryErr
 			}
+		}
+	} else if !usable && promiseRejected {
+		retryReq := l.buildToolsOffRequest(ctx, session, finalReplyNoPromiseRetryInstruction, session.BuildTOTOF(finalReplyNoPromiseRetryInstruction))
+		retryResp, retryErr := l.llm.Complete(ctx, retryReq)
+		retryText := extractText(retryResp, retryErr)
+		text = retryText
+		usable = answerIsReadable(text) && !isPromiseOnlyReply(text)
+		recovery = "retried_promise_only"
+		if retryErr != nil {
+			err = retryErr
 		}
 	}
 
@@ -113,17 +130,136 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 			details)
 	}
 	if !usable {
+		if promiseRejected {
+			fallback := buildPromiseBlockerFallback(session, reason)
+			session.AddAssistantMessageWithPhase(fallback, nil, "reflect")
+			return fallback
+		}
 		return ""
 	}
 	session.AddAssistantMessageWithPhase(text, nil, "reflect")
 	return text
 }
 
-// answerIsReadable reports whether text can be delivered as an answer: not empty, not raw machine
-// output (browser snapshots, transport status), and not this engine's own tool-history replay format
-// parroted back (turn 054fe3b7). Deterministic and free.
+// answerIsReadable reports whether text can be delivered as an answer: not empty
+// (including empty fenced code blocks like "```json\n```"), not raw machine output
+// (browser snapshots, transport status), and not this engine's own tool-history
+// replay format parroted back (turn 054fe3b7). Deterministic and free.
 func answerIsReadable(text string) bool {
-	return strings.TrimSpace(text) != "" &&
+	return strings.TrimSpace(stripEmptyCodeFences(text)) != "" &&
 		!agenttools.ToolOutputLacksReadableContent(text) &&
 		!llm.IsProviderReplayTranscript(text)
+}
+
+var emptyCodeFencePattern = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\s*```")
+var bracketedModelTokenPattern = regexp.MustCompile(`\[[A-Z0-9]{16,}\]`)
+
+// stripEmptyCodeFences removes empty fenced code blocks (such as "```json\n```"
+// or trailing stray "```") so fence-only replies are recognized as empty (#265).
+func stripEmptyCodeFences(text string) string {
+	cleaned := emptyCodeFencePattern.ReplaceAllString(text, "")
+	cleaned = strings.TrimSpace(cleaned)
+	cleaned = strings.TrimSuffix(cleaned, "```")
+	return strings.TrimSpace(cleaned)
+}
+
+// isPromiseOnlyReply reports whether text only announces future work ("I'll create...",
+// "Let me first locate...", "I'll start by...") without reporting completed work or
+// explaining a blocker (#265).
+func isPromiseOnlyReply(text string) bool {
+	cleaned := bracketedModelTokenPattern.ReplaceAllString(stripEmptyCodeFences(text), "")
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" || len(cleaned) > 420 {
+		return false
+	}
+	lower := strings.ToLower(cleaned)
+	completionOrBlocker := []string{
+		"created ", "wrote ", "written ", "updated ", "saved ", "completed", "finished",
+		"cannot ", "can't ", "unable to", "could not", "blocked", "failed", "not available",
+		"no tool", "permission denied", "denied",
+	}
+	for _, marker := range completionOrBlocker {
+		if strings.Contains(lower, marker) {
+			return false
+		}
+	}
+	promiseMarkers := []string{
+		"i'll create", "i will create", "i'll write", "i will write",
+		"i'll now ", "i will now ", "i'll start by", "i will start by",
+		"i'll begin by", "i will begin by", "i'll help you", "i will help you",
+		"let me first", "let me immediately", "let me check", "let me locate",
+		"let me inspect", "let me create", "let me write", "let me start",
+	}
+	for _, marker := range promiseMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildPromiseBlockerFallback(session *Session, reason string) string {
+	var toolsRun []string
+	seen := map[string]bool{}
+	if session != nil {
+		msgs := session.Messages()
+		start := 0
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Role == "user" {
+				start = i + 1
+				break
+			}
+		}
+		for _, m := range msgs[start:] {
+			if m.Role == "tool" && m.Name != "" && !seen[m.Name] {
+				seen[m.Name] = true
+				toolsRun = append(toolsRun, m.Name)
+			}
+		}
+	}
+	cause := strings.TrimSpace(reason)
+	if cause == "" {
+		cause = "the turn ended before the requested work was completed"
+	}
+	if len(toolsRun) == 0 {
+		return fmt.Sprintf("Could not complete the requested work: %s. No tools ran and no files were changed.", cause)
+	}
+	return fmt.Sprintf("Could not complete the requested work: %s. Tools run before stopping: %s. No final changes were completed.", cause, strings.Join(toolsRun, ", "))
+}
+
+var explicitArtifactPathRe = regexp.MustCompile(`(?i)\b(?:write|create|save|output|generate)\b[^.\n]{0,80}?(\./[a-zA-Z0-9._/-]+\.[a-zA-Z0-9]+|[a-zA-Z0-9._/-]+\.(?:sh|py|go|js|ts|md|txt|json|yaml|yml|toml|sql))`)
+
+func missingArtifactTarget(session *Session) (string, bool) {
+	if session == nil || hasSuccessfulArtifactWriteToolMessage(session) {
+		return "", false
+	}
+	if paths := session.ExpectedArtifactPaths(); len(paths) > 0 {
+		if target := strings.TrimSpace(paths[0]); target != "" {
+			return target, true
+		}
+	}
+	userText := lastUserContent(session)
+	if m := explicitArtifactPathRe.FindStringSubmatch(userText); len(m) == 2 {
+		return strings.TrimSpace(m[1]), true
+	}
+	return "", false
+}
+
+func (l *Loop) ensureWriteToolOnSurface(session *Session) {
+	if l.tools == nil || session == nil {
+		return
+	}
+	selected := session.SelectedToolDefs()
+	if len(selected) == 0 {
+		return // empty selection means full registry is already offered
+	}
+	for _, def := range selected {
+		if agenttools.WritesPersistentArtifact(strings.TrimSpace(def.Function.Name)) {
+			return
+		}
+	}
+	if def := l.tools.DefFor("write_file"); def.Function.Name != "" {
+		updated := append(append([]llm.ToolDef(nil), selected...), def)
+		session.SetSelectedToolDefs(updated)
+	}
 }
