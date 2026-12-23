@@ -214,6 +214,10 @@ func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName strin
 	case recallsGatheredEvidence(session, tc):
 		// Reading back evidence the turn already gathered is neither exploration nor execution
 		// progress, so the streak stays where it was.
+	case strings.EqualFold(strings.TrimSpace(toolName), "echo"):
+		// echo is a diagnostic no-op, never execution progress (#257).
+	case result != nil && result.Outcome == agenttools.OutcomeFailed:
+		// A failed execution call is not progress.
 	case agenttools.MakesExecutionProgress(toolName):
 		l.readOnlyExplorationStreak = 0
 	case inspectionEvidenceCountsAsProgress(session, toolName, result):
@@ -448,14 +452,15 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 	session.AddToolResultWithStatus(tc.ID, toolName, output, status, isError)
 	l.reclaimSupersededReads(ctx, session, toolName, isError)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
-		TurnID:      core.TurnIDFromCtx(ctx),
-		ToolCallID:  tc.ID,
-		ToolName:    toolName,
-		Input:       input,
-		Output:      output,
-		Status:      status,
-		DurationMs:  durationMs,
-		ErrorStreak: l.currentToolErrorStreak(toolName),
+		TurnID:            core.TurnIDFromCtx(ctx),
+		ToolCallID:        tc.ID,
+		ToolName:          toolName,
+		Input:             input,
+		Output:            output,
+		Status:            status,
+		DurationMs:        durationMs,
+		ErrorStreak:       l.currentToolErrorStreak(toolName),
+		ExplorationStreak: l.currentReadOnlyExplorationStreak(),
 	})
 }
 
@@ -592,11 +597,12 @@ func (l *Loop) sidecarCtxSize() int {
 // become the place secrets leak.
 func toolFinishedEventDetails(rec ToolExecutionRecord) map[string]any {
 	details := map[string]any{
-		"tool_call_id":      rec.ToolCallID,
-		"tool_name":         rec.ToolName,
-		"status":            rec.Status,
-		"duration_ms":       rec.DurationMs,
-		"tool_error_streak": rec.ErrorStreak,
+		"tool_call_id":       rec.ToolCallID,
+		"tool_name":          rec.ToolName,
+		"status":             rec.Status,
+		"duration_ms":        rec.DurationMs,
+		"tool_error_streak":  rec.ErrorStreak,
+		"exploration_streak": rec.ExplorationStreak,
 	}
 	if rec.Status == "error" || rec.Status == "denied" || strings.HasPrefix(rec.Status, "denied_") {
 		details["tool_input"] = rec.Input
