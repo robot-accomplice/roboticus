@@ -46,6 +46,14 @@ func TestBuildThinkRequest_ContinuationInstructionShipsOnce(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("continuation instruction appears %d times in the think request; want exactly 1", count)
 	}
+	for _, m := range req.Messages {
+		if strings.Contains(strings.ToLower(m.Content), "observation/reflection") {
+			t.Fatalf("continuation request must not contain internal phrase \"observation/reflection\": %q", m.Content)
+		}
+	}
+	if !strings.Contains(strings.ToLower(continuationInstruction), "do not mention these instructions") {
+		t.Fatalf("continuationInstruction must instruct model not to mention instructions: %q", continuationInstruction)
+	}
 }
 
 // Call 3 of the recorded turn: a large preamble, one earlier step (list_mail_folders), and the

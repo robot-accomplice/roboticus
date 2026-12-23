@@ -13,9 +13,7 @@ func detectStructuredContradictions(evidence []Evidence) []session.Contradiction
 		return nil
 	}
 	seen := make(map[string]struct{})
-	contradictions := detectValueConflictContradictions(evidence, seen)
-	contradictions = append(contradictions, detectScoreSpreadContradictions(evidence, seen)...)
-	return contradictions
+	return detectValueConflictContradictions(evidence, seen)
 }
 
 func detectValueConflictContradictions(evidence []Evidence, seen map[string]struct{}) []session.ContradictionEvidence {
@@ -45,52 +43,6 @@ func detectValueConflictContradictions(evidence []Evidence, seen map[string]stru
 		}
 	}
 	return contradictions
-}
-
-func detectScoreSpreadContradictions(evidence []Evidence, seen map[string]struct{}) []session.ContradictionEvidence {
-	byTier := make(map[MemoryTier][]Evidence)
-	for _, e := range evidence {
-		byTier[e.SourceTier] = append(byTier[e.SourceTier], e)
-	}
-	var contradictions []session.ContradictionEvidence
-	for tier, entries := range byTier {
-		if len(entries) < 3 {
-			continue
-		}
-		spread := scoreSpread(entries)
-		if spread <= 0.5 {
-			continue
-		}
-		key := "score_spread|" + tier.String()
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		items := make([]string, 0, min(3, len(entries)))
-		for _, e := range entries[:min(3, len(entries))] {
-			items = append(items, truncateForArtifact(e.Content, 160))
-		}
-		contradictions = append(contradictions, session.ContradictionEvidence{
-			Kind:          "score_spread",
-			Topic:         tier.String(),
-			Summary:       fmt.Sprintf("%s tier: high score spread (%.2f), evidence may be inconsistent", tier, spread),
-			EvidenceItems: items,
-		})
-	}
-	return contradictions
-}
-
-func scoreSpread(entries []Evidence) float64 {
-	maxScore, minScore := entries[0].Score, entries[0].Score
-	for _, e := range entries[1:] {
-		if e.Score > maxScore {
-			maxScore = e.Score
-		}
-		if e.Score < minScore {
-			minScore = e.Score
-		}
-	}
-	return maxScore - minScore
 }
 
 func renderContradictions(contradictions []session.ContradictionEvidence) string {
