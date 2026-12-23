@@ -11,29 +11,44 @@ var (
 	// Clause-level question detectors (#318, #326).
 	explanatoryHowToClauseRE = regexp.MustCompile(`^\s*(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:explain|describe|show\s+me|tell\s+me)\s+how\s+to\b|^\s*how\s+(?:do\s+i|can\s+i|to)\b|^\s*what\s+is\s+the\s+best\s+way\s+to\b`)
 	whyOrWhatQuestionRE      = regexp.MustCompile(`^\s*(?:why|what)\s+(?:does|do|did|is|are|was|were|happens|happened|would|will|can|could|should)\b`)
-	// Optional and refusal framing detectors (#327).
+	// Optional and refusal framing detectors (#327, #334).
 	optionalWriteClauseRE = regexp.MustCompile(`\b(?:you\s+may(?:\s+also)?|you\s+can\s+also|you\s+could\s+also|optionally|feel\s+free\s+to|if\s+you(?:'d|\s+would)\s+like(?:\s+to)?)\b`)
-	refusedWriteClauseRE  = regexp.MustCompile(`^\s*(?:do\s+not|don't|dont|never)\b|\b(?:do\s+not|don't|dont|never|without|no\s+need\s+to)\s+(?:also\s+)?(?:create|write|save|generate|draft|output|put|store|modify|edit|creating|writing|saving|generating|drafting)\b`)
-	// Clause splitter for ", then" / "and then" within a sentence (#326).
-	thenClauseSplitRE = regexp.MustCompile(`(?:\s*,\s*|\s+and\s+)then\s+`)
+	refusedWritePrefixRE  = regexp.MustCompile(`^\s*(?:do\s+not|don't|dont|never|without|no\s+need\s+to)\b`)
+	// Clause splitters within a sentence (#326, #334).
+	intraSentenceSplitRE = regexp.MustCompile(`(?:\s*,\s*|\s+and\s+)then\s+|(?:\s*,\s*|\s+)but\s+|\s*,\s*and\s+`)
+	withoutSplitRE       = regexp.MustCompile(`\s+without\s+`)
 
-	// Matches an imperative or polite write/create/save/generate/draft directive
-	// whose destination is a named path (e.g. "write a shell script to ./disk_check.sh",
-	// "can you create ./main.go", "I need you to write a script to ./a.sh",
-	// "Then create ./deploy.sh that does it."). Requires a whole-word verb at a
-	// clause boundary (or after a polite/then prefix) so nouns and identifiers
-	// like "the write function" or "./create_user.py" never match (#293, #326).
-	writeClausePrefix         = `(?:^|[\n.;,]\s*|\band\s+(?:then\s+)?)(?:then\s+)?(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+(?:need|want|would\s+like)\s+you\s+to\s+|go\s+ahead\s+and\s+|help\s+me\s+(?:to\s+)?)?`
-	writeVerbDirectPathRE     = regexp.MustCompile(writeClausePrefix + `(?:create|write|save|generate|draft)\s+(?:the\s+file\s+)?["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
-	writeVerbToPathRE         = regexp.MustCompile(writeClausePrefix + `(?:create|write|save|generate|draft)\s+(?:(?:a|an|the)\s+)?(?:[a-z0-9_-]+\s+){0,5}?(?:to|in|into|at|as)\s+["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
-	questionAndDirectCreateRE = regexp.MustCompile(`\band\s+(?:create|write|save|generate|draft)\s+(?:the\s+file\s+)?["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
+	// Leading polite/connector prefix stripped before checking a clause's head verb (#334).
+	clauseLeadingPrefixRE = regexp.MustCompile(`^\s*(?:and\s+)?(?:then\s+)?(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+(?:need|want|would\s+like)\s+you\s+to\s+|go\s+ahead\s+and\s+|help\s+me\s+(?:to\s+)?|let(?:'s|\s+us)\s+(?:(?:start|begin)\s+by\s+)?)?`)
 
-	// Direct-object and destination artifact patterns (#327): require the write
-	// verb to govern the file/note/document directly or as its destination, so
-	// unrelated mentions ("the size of a file", "about a lost document") do not
-	// force an artifact write.
-	writeVerbArtifactObjectRE = regexp.MustCompile(`\b(?:create|write|save|generate|draft|capture|capturing|make|add|update|edit)\s+(?:(?:a|an|the|my|this|that|new|short|brief|detailed|markdown|obsidian|two|three|2|3)\s+){0,3}(?:file|files|document|documents|doc|docs|note|notes|report|reports|markdown|vault|folder|directory)\b`)
-	writeVerbArtifactDestRE   = regexp.MustCompile(`\b(?:create|write|save|generate|draft|capture|capturing)\b[^.!?;]{0,60}?\b(?:to|into|in|at|as)\s+(?:(?:a|an|the|my|this|that|new|markdown|obsidian)\s+){0,3}(?:file|files|document|documents|doc|docs|note|notes|report|reports|markdown|vault|folder|directory)\b`)
+	// Unified write verb list shared across all path and artifact-object checks (#334).
+	writeVerbGroup = `(?:create|write|save|generate|draft|capture|capturing|update|edit|add|append|put|export)`
+	writeVerbSet   = map[string]struct{}{
+		"create": {}, "write": {}, "save": {}, "generate": {}, "draft": {},
+		"capture": {}, "capturing": {}, "update": {}, "edit": {},
+		"add": {}, "append": {}, "put": {}, "export": {},
+	}
+	artifactNounSet = map[string]struct{}{
+		"file": {}, "files": {}, "document": {}, "documents": {}, "doc": {}, "docs": {},
+		"note": {}, "notes": {}, "report": {}, "reports": {}, "markdown": {},
+		"vault": {}, "folder": {}, "directory": {},
+	}
+	// Phrase boundaries that end a direct-object noun phrase (#334).
+	objectPhraseStopWords = map[string]struct{}{
+		"that": {}, "which": {}, "of": {}, "about": {}, "for": {}, "to": {}, "from": {},
+		"in": {}, "into": {}, "at": {}, "as": {}, "with": {}, "on": {},
+		"if": {}, "when": {}, "where": {}, "who": {}, "whose": {}, "without": {},
+	}
+	// Relative-clause boundaries after which destination prepositions belong to an
+	// embedded description (e.g. "Write a function that takes a path to a file") (#334).
+	relativeClauseStopWords = map[string]struct{}{
+		"that": {}, "which": {}, "who": {}, "whose": {}, "where": {}, "when": {}, "if": {},
+	}
+	destPrepositions = map[string]struct{}{
+		"to": {}, "into": {}, "in": {}, "at": {}, "as": {},
+	}
+
+	questionAndDirectCreateRE = regexp.MustCompile(`\band\s+` + writeVerbGroup + `\s+(?:the\s+file\s+)?["'` + "`" + `]?([^\s"'` + "`" + `,;!?()\[\]{}]+)["'` + "`" + `]?`)
 
 	namedFileExtRE       = regexp.MustCompile(`^(?:\.{1,2}/)?(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.([a-z][a-z0-9]{0,10})$`)
 	explicitPathPrefixRE = regexp.MustCompile(`^(?:\.{1,2}/|~/|/[a-z0-9_.-]|[a-z]:[\\/][a-z0-9_.-])`)
@@ -68,8 +83,9 @@ func isCommonDomainTLD(ext string) bool {
 	}
 }
 
-// splitAuthoringClauses splits lower into sentence- and "then"-delimited clauses
-// without breaking on dots inside file paths like "./backup.sh" or "guide.md".
+// splitAuthoringClauses splits lower into sentence-, "then"-, "but"-, ", and"-,
+// and "without"-delimited clauses without breaking on dots inside file paths
+// like "./backup.sh" or "guide.md" (#326, #334).
 func splitAuthoringClauses(lower string) []string {
 	stripped := inlineURLStripPattern.ReplaceAllString(strings.ToLower(lower), " ")
 	var sentences []string
@@ -93,10 +109,24 @@ func splitAuthoringClauses(lower string) []string {
 
 	var clauses []string
 	for _, sent := range sentences {
-		parts := thenClauseSplitRE.Split(sent, -1)
-		for _, p := range parts {
-			if p = strings.TrimSpace(p); p != "" {
-				clauses = append(clauses, p)
+		for _, part := range intraSentenceSplitRE.Split(sent, -1) {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			// Split before "without " while keeping "without " at the start of the
+			// trailing sub-clause so it is classified as a refusal without cancelling
+			// a preceding write instruction ("Write ./out.txt without creating a backup").
+			wParts := withoutSplitRE.Split(part, -1)
+			for i, wp := range wParts {
+				wp = strings.TrimSpace(wp)
+				if wp == "" {
+					continue
+				}
+				if i > 0 {
+					wp = "without " + wp
+				}
+				clauses = append(clauses, wp)
 			}
 		}
 	}
@@ -107,8 +137,23 @@ func isQuestionClause(clause string) bool {
 	return explanatoryHowToClauseRE.MatchString(clause) || whyOrWhatQuestionRE.MatchString(clause)
 }
 
-func clauseHasWriteToNamedPath(clause string) bool {
-	if optionalWriteClauseRE.MatchString(clause) || refusedWriteClauseRE.MatchString(clause) {
+func stripClausePrefix(clause string) string {
+	return strings.TrimSpace(clauseLeadingPrefixRE.ReplaceAllString(strings.TrimSpace(clause), ""))
+}
+
+func cleanClauseWord(raw string) string {
+	return strings.Trim(raw, `"'`+"`"+`,;!?()[]{}:.`)
+}
+
+// clauseHasArtifactWrite reports whether a single clause expresses a required
+// filesystem write (either targeting a named path or governing a file/document/
+// note/report as direct object or destination) (#326, #327, #334).
+func clauseHasArtifactWrite(clause string) bool {
+	if optionalWriteClauseRE.MatchString(clause) {
+		return false
+	}
+	body := stripClausePrefix(clause)
+	if body == "" || refusedWritePrefixRE.MatchString(body) {
 		return false
 	}
 	if whyOrWhatQuestionRE.MatchString(clause) {
@@ -125,9 +170,83 @@ func clauseHasWriteToNamedPath(clause string) bool {
 		}
 		return false
 	}
-	for _, re := range []*regexp.Regexp{writeVerbToPathRE, writeVerbDirectPathRE} {
-		for _, m := range re.FindAllStringSubmatch(clause, -1) {
-			if len(m) >= 2 && isLikelyFilePathTarget(m[1]) {
+
+	return headVerbWritesArtifact(body)
+}
+
+func headVerbWritesArtifact(body string) bool {
+	tokens := strings.Fields(body)
+	if len(tokens) < 2 {
+		return false
+	}
+	verb := cleanClauseWord(tokens[0])
+	if _, ok := writeVerbSet[verb]; !ok {
+		return false
+	}
+
+	// 1. Direct path target immediately after verb (or after "the file").
+	rest := tokens[1:]
+	if isLikelyFilePathTarget(strings.Trim(rest[0], `"'`+"`"+`,;!?()[]{}`)) {
+		return true
+	}
+	if len(rest) >= 3 && cleanClauseWord(rest[0]) == "the" && cleanClauseWord(rest[1]) == "file" &&
+		isLikelyFilePathTarget(strings.Trim(rest[2], `"'`+"`"+`,;!?()[]{}`)) {
+		return true
+	}
+
+	// 2. Direct-object noun phrase: scan tokens after verb until a phrase boundary
+	// ("that", "which", "of", "about", "for", "to", "from", ...). Any artifact noun
+	// before a boundary word is the direct object of the write verb (#334).
+	for _, tok := range rest {
+		w := cleanClauseWord(tok)
+		if w == "" {
+			continue
+		}
+		if _, stop := objectPhraseStopWords[w]; stop {
+			break
+		}
+		if _, isArtifact := artifactNounSet[w]; isArtifact {
+			return true
+		}
+	}
+
+	// 3. Destination phrase before any relative-clause boundary ("that", "which", ...):
+	// e.g. "write the summary to a file", "add a section on testing to README.md",
+	// "save as disk_check.sh", "append the results to ./log.txt".
+	// Infinitives ("to save a file") are rejected because the word after "to" is a verb.
+	for i := 0; i < len(rest); i++ {
+		w := cleanClauseWord(rest[i])
+		if _, relStop := relativeClauseStopWords[w]; relStop {
+			break
+		}
+		if _, isPrep := destPrepositions[w]; !isPrep {
+			continue
+		}
+		if i+1 >= len(rest) {
+			break
+		}
+		// Reject infinitive "to <verb>" (e.g. "Write a function to save a file").
+		if w == "to" {
+			nextWord := cleanClauseWord(rest[i+1])
+			if _, isVerb := writeVerbSet[nextWord]; isVerb {
+				continue
+			}
+		}
+		// Check for a named path directly after the preposition.
+		if isLikelyFilePathTarget(strings.Trim(rest[i+1], `"'`+"`"+`,;!?()[]{}`)) {
+			return true
+		}
+		// Check for an artifact noun phrase after the preposition (up to 4 words,
+		// stopping at any phrase boundary).
+		for j := i + 1; j < len(rest) && j <= i+4; j++ {
+			dw := cleanClauseWord(rest[j])
+			if dw == "" {
+				continue
+			}
+			if _, stop := objectPhraseStopWords[dw]; stop {
+				break
+			}
+			if _, isArtifact := artifactNounSet[dw]; isArtifact {
 				return true
 			}
 		}
@@ -135,29 +254,16 @@ func clauseHasWriteToNamedPath(clause string) bool {
 	return false
 }
 
-func clauseHasArtifactWrite(clause string) bool {
-	if optionalWriteClauseRE.MatchString(clause) || refusedWriteClauseRE.MatchString(clause) {
-		return false
-	}
-	if clauseHasWriteToNamedPath(clause) {
-		return true
-	}
-	if isQuestionClause(clause) {
-		return false
-	}
-	return writeVerbArtifactObjectRE.MatchString(clause) || writeVerbArtifactDestRE.MatchString(clause)
-}
-
 // HasOptionalWriteClause reports whether lower contains an optional file-write
 // suggestion ("you may also write it to a file", "optionally save to ...") so
 // turn policy can keep write_file available without requiring a write (#327).
 func HasOptionalWriteClause(lower string) bool {
 	for _, clause := range splitAuthoringClauses(lower) {
-		if optionalWriteClauseRE.MatchString(clause) &&
-			(writeVerbArtifactObjectRE.MatchString(clause) ||
-				writeVerbArtifactDestRE.MatchString(clause) ||
-				writeVerbToPathRE.MatchString(clause) ||
-				writeVerbDirectPathRE.MatchString(clause)) {
+		if !optionalWriteClauseRE.MatchString(clause) {
+			continue
+		}
+		cleaned := strings.TrimSpace(optionalWriteClauseRE.ReplaceAllString(clause, ""))
+		if headVerbWritesArtifact(stripClausePrefix(cleaned)) {
 			return true
 		}
 	}
@@ -228,5 +334,15 @@ func LooksLikeSourceBackedCodeTask(content string) bool {
 		"module", "function", "service", "handler", "pipeline",
 		"config", "configuration", "current repository", "current codebase",
 	}
-	return ContainsAnyMarker(lower, actionMarkers) && ContainsAnyMarker(lower, targetMarkers)
+	// Evaluate per non-refused clause so a refusal like "Do not modify ./main.go."
+	// combined with "Create ./config.yaml." never triggers source-code surgery (#334).
+	for _, clause := range splitAuthoringClauses(lower) {
+		if refusedWritePrefixRE.MatchString(stripClausePrefix(clause)) {
+			continue
+		}
+		if ContainsAnyMarker(clause, actionMarkers) && ContainsAnyMarker(clause, targetMarkers) {
+			return true
+		}
+	}
+	return false
 }
