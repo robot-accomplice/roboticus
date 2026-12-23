@@ -20,7 +20,7 @@ func TestBuildToolsOffRequest_StripsToolInstructionsAndRecallStubs(t *testing.T)
 		Context: ctxBuilder,
 	})
 	sess := NewSession("sess-tools-off-299", "agent-1", "TestBot")
-	sess.AddUserMessage("Summarize the database state.")
+	sess.AddUserMessage("Summarize the database state.\n\nThe answer to this turn depends on current or external state. Check that state with a tool before you answer. If no available tool can check it, say so instead of answering from memory.")
 	sess.AddAssistantMessage("", []llm.ToolCall{
 		{ID: "call-1", Type: "function", Function: llm.ToolCallFunc{Name: "read_file", Arguments: `{"path":"README.md"}`}},
 		{ID: "call-2", Type: "function", Function: llm.ToolCallFunc{Name: "list_directory", Arguments: `{"path":"."}`}},

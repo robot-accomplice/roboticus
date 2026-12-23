@@ -53,11 +53,11 @@ func TestFinalizeContent_ModelWritesTheReplyWhenTheTurnHasNone(t *testing.T) {
 // With no usable model reply the turn fails ("" goes to the pipeline's failure path). The tool output
 // is never sent in its place, and neither is any fixed sentence.
 func TestFinalizeContent_NoModelReplyFailsInsteadOfSendingToolOutput(t *testing.T) {
-	for name, resp := range map[string]*llm.Response{
-		"empty":          {Content: ""},
-		"machine output": {Content: "### Ran Playwright code\n[ref=e2]"},
+	for name, resps := range map[string][]*llm.Response{
+		"empty":          {{Content: ""}},
+		"machine output": {{Content: "### Ran Playwright code\n[ref=e2]"}, {Content: "### Ran Playwright code\n[ref=e2]"}},
 	} {
-		l, _ := finalReplyLoop(resp)
+		l, _ := finalReplyLoop(resps...)
 		if got := l.finalizeContent(context.Background(), sessionEndedAfterFolderList()); got != "" {
 			t.Errorf("%s: reply = %q, want \"\" so the turn fails", name, got)
 		}

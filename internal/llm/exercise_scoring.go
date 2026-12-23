@@ -97,10 +97,6 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 	// syntax, thinking-budget message, or promise-only text) when no written
 	// artifact carries the answer (#301).
 	if strings.TrimSpace(ev.WrittenArtifact) == "" {
-		if strings.Contains(lower, "<tool_result") {
-			reasons = append(reasons, "failed final-reply gate: invented tool_result markup")
-			return 0.15, nil, reasons
-		}
 		if _, ok, gateReason := SanitizeAndValidateFinalReply(content); !ok {
 			reasons = append(reasons, "failed final-reply gate: "+gateReason)
 			if gateReason == "promise_only" {

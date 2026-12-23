@@ -12,16 +12,20 @@ import (
 const ThinkingBudgetMessage = "You have reached your thinking budget. Stop reasoning now and give your final answer directly and concisely."
 
 var (
-	thinkingBudgetMessageRE = regexp.MustCompile(`(?i)` + regexp.QuoteMeta(ThinkingBudgetMessage))
-	fencedCodeBlockSplitRE  = regexp.MustCompile("(?s)(```.*?```)")
-	boundaryMarkerLineRE   = regexp.MustCompile(`(?im)^\s*<<<(?:END_)?UNTRUSTED_CONTENT[^\n]*>>>?\s*$`)
-	compactedStubLineRE    = regexp.MustCompile(`(?im)^\s*(?:\[compacted tool result[^\n]*|call\s+recall_memory\s+with\s+tool_call_id[^\n]*)$`)
-	toolResultBlockRE      = regexp.MustCompile(`(?is)<tool_result\b[^>]*>.*?</tool_result>`)
-	toolResultUnclosedRE   = regexp.MustCompile(`(?is)<tool_result\b[^>]*>.*$`)
-	standaloneToolCallRE   = regexp.MustCompile(`(?is)(?:^|\n)[ \t]*<tool_call\b[^>]*>.*?</tool_call>[ \t]*(?:\n|$)`)
-	bareBracketToolCallRE  = regexp.MustCompile(`^\[[a-z][a-z0-9_]{1,48}\]$`)
-	evidenceHeaderLineRE   = regexp.MustCompile(`(?im)^\s*(?:#+\s*)?(?:AUTHORITATIVE OBSERVED RESULTS|KEY TOOL OUTCOMES|OPEN ISSUES|FINALIZATION INSTRUCTION|EVIDENCE NOTES)\s*:?\s*$`)
-	evidenceOutcomeLineRE  = regexp.MustCompile(`(?im)^\s*[-*]\s+[a-z][a-z0-9_]+\s+\[(?:ok|error|denied|suppressed|failed)\]\s*:`)
+	thinkingBudgetMessageRE  = regexp.MustCompile(`(?i)` + regexp.QuoteMeta(ThinkingBudgetMessage))
+	fencedCodeBlockSplitRE   = regexp.MustCompile("(?s)(```.*?```)")
+	inlineBacktickCodeRE     = regexp.MustCompile("`[^`\n]+`")
+	boundaryMarkerLineRE     = regexp.MustCompile(`(?im)^\s*<<<(?:END_)?UNTRUSTED_CONTENT[^\n]*>>>?\s*$`)
+	compactedStubLineRE      = regexp.MustCompile(`(?im)^\s*(?:\[compacted tool result[^\n]*|call\s+recall_memory\s+with\s+tool_call_id[^\n]*)$`)
+	toolResultBlockRE        = regexp.MustCompile(`(?is)<tool_result\b[^>]*>.*?</tool_result>`)
+	toolResultAnyRE          = regexp.MustCompile(`(?is)<\|?tool_result[\s|>]`)
+	toolCallPipeOrGLMRE      = regexp.MustCompile(`(?is)(?:<\|tool_call\|>|<arg_key>.*?</arg_key>\s*<arg_value>.*?(?:</arg_value>|$))`)
+	bracketCallWithArgsRE    = regexp.MustCompile(`(?im)^\s*\[[a-z][a-z0-9_]{1,48}\s+[^\n\]]+=[^\n\]]+\]\s*$`)
+	boundaryRunToolCallRE    = regexp.MustCompile(`(?is)\[BOUNDARY:[^\]]+\].*?<run>.*?</run>`)
+	standaloneToolCallRE     = regexp.MustCompile(`(?is)(?:^|\n)[ \t]*<tool_call\b[^>]*>.*?</tool_call>[ \t]*(?:\n|$)`)
+	bareBracketToolCallRE    = regexp.MustCompile(`^\[[a-z][a-z0-9_]{1,48}\]$`)
+	evidenceHeaderLineRE     = regexp.MustCompile(`(?im)^\s*(?:#+\s*)?(?:AUTHORITATIVE OBSERVED RESULTS|KEY TOOL OUTCOMES|OPEN ISSUES|FINALIZATION INSTRUCTION|EVIDENCE NOTES)\s*:?\s*$`)
+	evidenceOutcomeLineRE    = regexp.MustCompile(`(?im)^\s*[-*]\s+[a-z][a-z0-9_]+\s+\[(?:ok|error|denied|suppressed|failed)\]\s*:`)
 )
 
 // SanitizeAndValidateFinalReply is the single canonical gate for final replies
@@ -29,32 +33,50 @@ var (
 // grader (#297).
 //
 // It strips non-answer scaffolding (thinking-budget message, boundary markers,
-// stub lines, invented <tool_result> blocks, standalone <tool_call> blocks,
-// provider replay transcripts, empty code fences) when mixed with a usable
-// answer, and rejects replies that are empty, promise-only, pure tool-call
-// markup, internal evidence notes, or pathological repeated-line loops.
+// stub lines, standalone <tool_call> blocks, provider replay transcripts, empty
+// code fences) when mixed with a usable answer, and rejects replies that are
+// empty, promise-only, invented <tool_result> output, unclosed/GLM/pipe/bracket
+// tool-call markup, internal evidence notes, or pathological repeated-line loops
+// outside code fences.
 func SanitizeAndValidateFinalReply(text string) (cleaned string, ok bool, reason string) {
 	raw := strings.TrimSpace(text)
 	if raw == "" {
 		return "", false, "empty"
 	}
 
-	hadBudgetMsg := containsThinkingBudgetMessage(raw)
-	hadBoundary := boundaryMarkerLineRE.MatchString(raw)
-	hadToolResult := toolResultBlockRE.MatchString(raw) || toolResultUnclosedRE.MatchString(raw)
-	hadToolCallTag := standaloneToolCallRE.MatchString(raw)
+	// Inspect prose outside fenced code blocks and inline backticks so answers
+	// explaining tool-call formats in code fences or inline code stay valid.
+	proseOnly := stripCodeSpansForDetection(raw)
+
+	hadBudgetMsg := containsThinkingBudgetMessage(proseOnly)
+	hadBoundary := boundaryMarkerLineRE.MatchString(proseOnly)
+	hadToolResult := toolResultBlockRE.MatchString(proseOnly) || toolResultAnyRE.MatchString(proseOnly)
+	hadToolCallTag := standaloneToolCallRE.MatchString(proseOnly) ||
+		toolCallPipeOrGLMRE.MatchString(proseOnly) ||
+		hasUnclosedToolCallTag(proseOnly) ||
+		boundaryRunToolCallRE.MatchString(proseOnly)
 	hadReplay := IsProviderReplayTranscript(raw)
-	hadStub := compactedStubLineRE.MatchString(raw)
+	hadStub := compactedStubLineRE.MatchString(proseOnly)
 
 	// Reject internal evidence notes before stripping so multi-section TOTOF /
 	// evidence dumps are never misclassified as normal prose.
-	if looksLikeInternalEvidenceNotes(raw) {
+	if looksLikeInternalEvidenceNotes(proseOnly) {
 		return "", false, "internal_evidence_notes"
 	}
 
-	// Reject severe repeated-line loops (e.g. a single line emitted dozens or
-	// hundreds of times). Checked on the raw text before stripping so a loop of
-	// invented tool results or notes is caught cleanly.
+	// Reject invented tool_result output (closed, unclosed, or pipe-delimited
+	// like `<|tool_call|><tool_result|tool_name=...`) outside code spans.
+	if hadToolResult {
+		return "", false, "tool_result_markup"
+	}
+
+	// Reject raw pipe/unclosed/GLM/boundary-run tool-call markup outside code spans.
+	if toolCallPipeOrGLMRE.MatchString(proseOnly) || hasUnclosedToolCallTag(proseOnly) || boundaryRunToolCallRE.MatchString(proseOnly) {
+		return "", false, "tool_call_markup"
+	}
+
+	// Reject severe repeated-line loops outside fenced code blocks (so valid code
+	// repeating `return 0, err` inside a code fence is never rejected).
 	if hasRepeatedLineLoop(raw) {
 		return "", false, "repeated_line_loop"
 	}
@@ -96,6 +118,16 @@ func SanitizeAndValidateFinalReply(text string) (cleaned string, ok bool, reason
 	return s, true, ""
 }
 
+func stripCodeSpansForDetection(text string) string {
+	noFences := fencedCodeBlockSplitRE.ReplaceAllString(text, "\n")
+	return inlineBacktickCodeRE.ReplaceAllString(noFences, " ")
+}
+
+func hasUnclosedToolCallTag(proseOnly string) bool {
+	lower := strings.ToLower(proseOnly)
+	return strings.Count(lower, "<tool_call") > strings.Count(lower, "</tool_call>")
+}
+
 func containsThinkingBudgetMessage(text string) bool {
 	return strings.Contains(strings.ToLower(text), strings.ToLower(ThinkingBudgetMessage))
 }
@@ -127,12 +159,10 @@ func stripScaffoldingOutsideFences(s string) string {
 	}
 	// Remove exact thinking-budget message (case-insensitive).
 	s = thinkingBudgetMessageRE.ReplaceAllString(s, "")
-	// Remove boundary marker lines and compacted stub lines.
+	// Remove boundary marker lines, compacted stub lines, and bracketed tool-call lines.
 	s = boundaryMarkerLineRE.ReplaceAllString(s, "")
 	s = compactedStubLineRE.ReplaceAllString(s, "")
-	// Remove invented <tool_result> blocks (closed and unclosed).
-	s = toolResultBlockRE.ReplaceAllString(s, "")
-	s = toolResultUnclosedRE.ReplaceAllString(s, "")
+	s = bracketCallWithArgsRE.ReplaceAllString(s, "")
 	// Remove standalone <tool_call>...</tool_call> blocks on their own lines
 	// (inline mentions like `Use <tool_call>...</tool_call>` stay intact).
 	s = standaloneToolCallRE.ReplaceAllString(s, "\n")
@@ -141,7 +171,7 @@ func stripScaffoldingOutsideFences(s string) string {
 
 func looksLikePureToolCallText(text string) bool {
 	trimmed := strings.TrimSpace(text)
-	if bareBracketToolCallRE.MatchString(trimmed) {
+	if bareBracketToolCallRE.MatchString(trimmed) || bracketCallWithArgsRE.MatchString(trimmed) {
 		return true
 	}
 	// Check if the entire reply is a single JSON tool-call object.
@@ -177,7 +207,10 @@ func looksLikeInternalEvidenceNotes(text string) bool {
 }
 
 func hasRepeatedLineLoop(text string) bool {
-	lines := strings.Split(text, "\n")
+	// Do not count lines inside complete fenced code blocks so valid code
+	// containing repeated statements like `return 0, err` is never rejected.
+	outsideFences := fencedCodeBlockSplitRE.ReplaceAllString(text, "\n")
+	lines := strings.Split(outsideFences, "\n")
 	counts := make(map[string]int, len(lines))
 	nonEmpty := 0
 	maxCount := 0

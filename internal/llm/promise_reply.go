@@ -21,6 +21,10 @@ var (
 			`(?:pull|fetch|grab|check|inspect|look|locate|retrieve|find|search|query|read|create|write|start|begin|see|open|examine|verify|review|run|list|gather)` +
 			`)\b`,
 	)
+	// conditionalOfferPattern strips user-dependent offers ("let me know and I will
+	// search again") so an honest "not found" reply that offers follow-up help is
+	// not misclassified as a promise-only reply.
+	conditionalOfferPattern = regexp.MustCompile(`(?i)\blet me know\b[^.!?\n]*\band\s+i(?:'ll| will)\b[^.!?\n]*`)
 )
 
 // StripEmptyCodeFences removes empty fenced code blocks (such as "```json\n```"
@@ -46,7 +50,8 @@ func IsPromiseOnlyReply(text string) bool {
 	lower := strings.ToLower(cleaned)
 	completionOrBlocker := []string{
 		"created ", "wrote ", "written ", "updated ", "saved ", "completed", "finished",
-		"cannot ", "can't ", "unable to", "could not", "blocked", "failed", "not available",
+		"cannot ", "can't ", "unable to", "could not", "couldn't", "didn't find", "did not find",
+		"no results", "no information", "i searched", "blocked", "failed", "not available",
 		"no tool", "permission denied", "denied", "only file", "contains ", "found ", "summariz",
 	}
 	for _, marker := range completionOrBlocker {
@@ -54,5 +59,6 @@ func IsPromiseOnlyReply(text string) bool {
 			return false
 		}
 	}
-	return promiseActionPattern.MatchString(cleaned)
+	candidate := conditionalOfferPattern.ReplaceAllString(cleaned, "")
+	return promiseActionPattern.MatchString(candidate)
 }
