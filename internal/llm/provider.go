@@ -232,6 +232,7 @@ type ToolChoice string
 const (
 	ToolChoiceAuto     ToolChoice = "auto"
 	ToolChoiceRequired ToolChoice = "required"
+	ToolChoiceNone     ToolChoice = "none"
 )
 
 // Request is a provider-agnostic inference request.
