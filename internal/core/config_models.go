@@ -268,9 +268,6 @@ type RoutingConfig struct {
 	// ConfidenceThreshold is the router confidence below which it escalates to a stronger
 	// model. Must be in [0,1].
 	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
-	// EstimatedOutputTokens is the assumed completion length used when scoring cost/latency
-	// before a response exists. Must be >= 1 when set.
-	EstimatedOutputTokens int `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
 	// AccuracyFloor is the minimum measured accuracy a model must hold to stay eligible. Must
 	// be in [0,1].
 	AccuracyFloor float64 `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
@@ -296,9 +293,6 @@ type RoutingConfig struct {
 	// PerProviderTimeoutSecs bounds a single provider attempt before the router falls through.
 	// Must be >= 5.
 	PerProviderTimeoutSecs int `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
-	// MaxFallbackAttempts caps how many fallback providers are tried in one turn. Must be >= 1
-	// when set.
-	MaxFallbackAttempts int `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
 	// LocalFirst prefers a local route over a cloud one when both are eligible.
 	LocalFirst bool `json:"local_first" toml:"local_first" mapstructure:"local_first"`
 }

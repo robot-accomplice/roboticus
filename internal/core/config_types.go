@@ -130,28 +130,14 @@ type AgentConfig struct {
 	LogLevel string `json:"log_level" toml:"log_level" mapstructure:"log_level"`
 	// LogFormat is the log output format: console (default, human-readable) | json (structured, for log aggregation).
 	LogFormat string `json:"log_format" toml:"log_format" mapstructure:"log_format"`
-	// DelegationEnabled enables subagent delegation; gates the delegation thresholds below.
+	// DelegationEnabled enables subagent delegation.
 	DelegationEnabled bool `json:"delegation_enabled" toml:"delegation_enabled" mapstructure:"delegation_enabled"`
-	// DelegationMinComplexity is the min task complexity to delegate (with delegation_enabled).
-	DelegationMinComplexity float64 `json:"delegation_min_complexity" toml:"delegation_min_complexity" mapstructure:"delegation_min_complexity"`
-	// DelegationMinUtilityMargin is the min utility margin to delegate (Rust parity, 0.15 default), with delegation_enabled.
-	DelegationMinUtilityMargin float64 `json:"delegation_min_utility_margin" toml:"delegation_min_utility_margin" mapstructure:"delegation_min_utility_margin"`
-	// SpecialistRequiresApproval gates specialist-agent creation on approval (Rust parity, true default).
-	SpecialistRequiresApproval bool `json:"specialist_creation_requires_approval" toml:"specialist_creation_requires_approval" mapstructure:"specialist_creation_requires_approval"`
 	// CompositionPolicy is the multi-agent orchestration strategy (empty -> default).
 	CompositionPolicy string `json:"composition_policy" toml:"composition_policy" mapstructure:"composition_policy"`
 	// SkillCreationRigor is the rigor of the skill-creation pipeline (Rust parity; empty -> default).
 	SkillCreationRigor string `json:"skill_creation_rigor" toml:"skill_creation_rigor" mapstructure:"skill_creation_rigor"`
-	// OutputValidationPolicy is the output-validation policy (Rust parity; empty -> default); gates output_validation_sample_rate.
+	// OutputValidationPolicy is the output-validation policy (Rust parity; empty -> default).
 	OutputValidationPolicy string `json:"output_validation_policy" toml:"output_validation_policy" mapstructure:"output_validation_policy"`
-	// OutputValidationSampleRate is the fraction of outputs validated under the sample policy (Rust parity, 0.1 default).
-	OutputValidationSampleRate float64 `json:"output_validation_sample_rate" toml:"output_validation_sample_rate" mapstructure:"output_validation_sample_rate"`
-	// MaxOutputRetries is the max output-revalidation retries (Rust parity, 2 default).
-	MaxOutputRetries int `json:"max_output_retries" toml:"max_output_retries" mapstructure:"max_output_retries"`
-	// RetirementSuccessThreshold is the success ratio below which a specialist is retired (Rust parity, 0.7 default), with retirement_min_delegations.
-	RetirementSuccessThreshold float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`
-	// RetirementMinDelegations is the min delegations before retirement eligibility (Rust parity, 10 default).
-	RetirementMinDelegations int `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`
 	// SlowPathInformEnabled switches the proactive in-flight "still working" notice on and off.
 	//
 	// The notice exists for feedback_failure_ux_inform_not_giveup: a turn that runs long must not
@@ -210,8 +196,6 @@ type SessionConfig struct {
 	ScopeMode string `json:"scope_mode" toml:"scope_mode" mapstructure:"scope_mode"`
 	// TTLSeconds is session TTL.
 	TTLSeconds int `json:"ttl_seconds" toml:"ttl_seconds" mapstructure:"ttl_seconds"`
-	// ResetSchedule is optional session reset schedule.
-	ResetSchedule string `json:"reset_schedule,omitempty" toml:"reset_schedule" mapstructure:"reset_schedule"`
 	// ToolWorkLedgerEntries is how many prior tool actions a rebuilt session replays to the model
 	// as work already done. Only user/assistant/system messages are persisted, so without this a
 	// session rebuilt after a suspend, restart, or approval has no record of what the agent
@@ -329,8 +313,6 @@ type AppsConfig struct {
 type SecurityConfig struct {
 	// AllowedPaths is filesystem allowlist (tilde-expanded; auto-augmented with vault + script paths in `NormalizePaths`).
 	AllowedPaths []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
-	// InterpreterAllow is allowed script interpreters (top-level). (no consumer found in scan (see A-4; `skills.allowed_interpreters` is the wired knob))
-	InterpreterAllow []string `json:"interpreter_allow" toml:"interpreter_allow" mapstructure:"interpreter_allow"`
 	// ScriptAllowedPaths is paths scripts may access.
 	ScriptAllowedPaths []string `json:"script_allowed_paths" toml:"script_allowed_paths" mapstructure:"script_allowed_paths"`
 	// ThreatCautionCeiling is authority cap when a message is judged "caution". Load-time heal converges invalid/legacy values to `External`.

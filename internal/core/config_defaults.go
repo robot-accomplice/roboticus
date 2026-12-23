@@ -178,18 +178,11 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		AutonomyMaxTurnDurationSecs: 90, // Rust parity: 90s (was 300)
 		LogLevel:                    "info",
 		LogFormat:                   LogFormatConsole,
-		DelegationEnabled:           true,
-		DelegationMinComplexity:     0.35,
-		DelegationMinUtilityMargin:  0.15, // Rust parity
-		SpecialistRequiresApproval:  true, // Rust parity
-		CompositionPolicy:           "propose",
-		SkillCreationRigor:          "validate", // Rust parity: generate|validate|full
-		OutputValidationPolicy:      "sample",   // Rust parity: strict|sample|off
-		OutputValidationSampleRate:  0.1,        // Rust parity
-		MaxOutputRetries:            2,          // Rust parity
-		RetirementSuccessThreshold:  0.7,        // Rust parity
-		RetirementMinDelegations:    10,         // Rust parity
-		SlowPathInformEnabled:       false,
+		DelegationEnabled:      true,
+		CompositionPolicy:      "propose",
+		SkillCreationRigor:     "validate", // Rust parity: generate|validate|full
+		OutputValidationPolicy: "sample",   // Rust parity: strict|sample|off
+		SlowPathInformEnabled:  false,
 	}
 }
 
@@ -212,13 +205,11 @@ func defaultModelsConfig() ModelsConfig {
 		Routing: RoutingConfig{
 			Mode:                   "auto",
 			ConfidenceThreshold:    0.9,
-			EstimatedOutputTokens:  500,
 			AccuracyFloor:          0.5,
 			AccuracyMinObs:         5,
 			LatencyBudgetFraction:  1.0,
 			CostAware:              false,
 			PerProviderTimeoutSecs: 30,
-			MaxFallbackAttempts:    6,
 			LocalFirst:             true,
 		},
 		TieredInference: TieredInferenceConfig{
