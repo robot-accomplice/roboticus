@@ -156,3 +156,120 @@ func TestDeriveTurnEnvelopePolicyClassified_InlineCodeAndNonPathPhrasesDoNotRequ
 		}
 	}
 }
+
+func TestDeriveTurnEnvelopePolicyClassified_ClauseAwareWritePolicy_326_327(t *testing.T) {
+	cases := []struct {
+		name              string
+		prompt            string
+		wantWriteRequired bool
+		wantWriteTool     bool
+	}{
+		// #326 table
+		{
+			name:              "326: show me how to ..., then write to path",
+			prompt:            "Show me how to back up my home folder, then write the script to ./backup.sh",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "326: explain how to ... . Save guide to path",
+			prompt:            "Explain how to set up the server. Save the guide to ./guide.md",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "326: can you show me how to ... and create ./main.go",
+			prompt:            "Can you show me how to parse JSON in Go and create ./main.go with a working example?",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "326: why does my program fail when I open a file and write to ./out.txt",
+			prompt:            "Why does my program fail when I open a file and write to ./out.txt?",
+			wantWriteRequired: false,
+			wantWriteTool:     false,
+		},
+		{
+			name:              "326: what happens if I read a file and write to ./out.txt twice",
+			prompt:            "What happens if I read a file and write to ./out.txt twice?",
+			wantWriteRequired: false,
+			wantWriteTool:     false,
+		},
+		{
+			name:              "326: explain deployment steps. Then create ./deploy.sh",
+			prompt:            "Explain the deployment steps. Then create ./deploy.sh that does it.",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		// #327 table
+		{
+			name:              "327: recorded coding prompt with optional write",
+			prompt:            "Write a Go function `func SortInts(xs []int) []int`. Reply with the complete function in a single fenced Go code block. You may also write it to a file, but the inline block is what is graded.",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: recorded coding prompt without optional sentence",
+			prompt:            "Write a Go function `func SortInts(xs []int) []int`. Reply with the complete function in a single fenced Go code block.",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: refusal do not write it to a file",
+			prompt:            "Write a Go function that sorts a slice. Do not write it to a file.",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: size of a file (prepositional phrase)",
+			prompt:            "Write a Go function that returns the size of a file.",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: regex matching a file name",
+			prompt:            "Write a regex that matches a file name.",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: haiku about a lost document",
+			prompt:            "Write a haiku about a lost document.",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: write Go function then save to ./sort.go",
+			prompt:            "Write a Go function that sorts a slice. Save it to ./sort.go",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: create a note about the meeting still requires write",
+			prompt:            "Create a note about the meeting",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "327: write the summary to a file still requires write",
+			prompt:            "Write the summary to a file",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			syn := tasksynth.TaskSynthesis{Intent: "general", Complexity: "simple", PlannedAction: "execute_directly"}
+			percept := perception.BuildPerception(tc.prompt, syn)
+			pol := DeriveTurnEnvelopePolicyClassified(tc.prompt, syn, percept, 1, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
+
+			if pol.RequireArtifactWrite != tc.wantWriteRequired {
+				t.Errorf("RequireArtifactWrite = %v, want %v (profile=%q reason=%s)", pol.RequireArtifactWrite, tc.wantWriteRequired, pol.ToolProfile, pol.Reason)
+			}
+			if got := ToolAllowedForPolicy("write_file", pol); got != tc.wantWriteTool {
+				t.Errorf("ToolAllowedForPolicy(write_file) = %v, want %v (profile=%q)", got, tc.wantWriteTool, pol.ToolProfile)
+			}
+		})
+	}
+}

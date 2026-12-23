@@ -176,7 +176,8 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 		}
 	case synthesis.Complexity == "simple" &&
 		(synthesis.Intent == "conversational" || synthesis.Intent == "general") &&
-		words <= 24:
+		words <= 24 &&
+		!turntext.HasOptionalWriteClause(sig.lower):
 		return TurnEnvelopePolicy{
 			Weight:        TurnWeightLight,
 			ContextBudget: s.Conversational.ContextBudget, MaxTools: s.Conversational.MaxTools,
