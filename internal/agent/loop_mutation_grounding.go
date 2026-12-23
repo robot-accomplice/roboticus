@@ -47,6 +47,12 @@ func normalizeMemoryRecallArgsFromSession(toolName, args string, session *Sessio
 	if strings.TrimSpace(cronJSONFieldString(fields, "memory_id")) != "" {
 		return args, false // a precise id needs no topic backfill
 	}
+	if strings.TrimSpace(cronJSONFieldString(fields, "tool_call_id")) != "" {
+		return args, false // a tool-result recall by id must not backfill a topic query (#263)
+	}
+	if rawQueries, ok := fields["queries"]; ok && len(strings.TrimSpace(string(rawQueries))) > 2 {
+		return args, false // explicit batch queries need no topic backfill
+	}
 	query := strings.TrimSpace(lastUserContent(session))
 	if query == "" {
 		return args, false

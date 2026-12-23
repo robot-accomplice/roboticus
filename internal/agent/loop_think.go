@@ -40,6 +40,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	}
 	logThinkRequest(turn, session, req)
 	l.recordPromptInventory(ctx, req)
+	l.recordRequestToolResultStubs(ctx, turn, req)
 	l.recordPromptPrefix(ctx, req)
 
 	resp, err := l.llm.Complete(ctx, req)
@@ -54,6 +55,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 				Msg("context window overflow; retrying once with compacted history")
 			req.Messages = compacted
 			invalidatePromptLedger(session.ID)
+			l.recordRequestToolResultStubs(ctx, turn, req)
 			resp, err = l.llm.Complete(ctx, req)
 		}
 	}

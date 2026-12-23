@@ -103,16 +103,22 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 
 	// 0. A tool result this turn already produced and had trimmed out of context. Checked first:
 	// it is the most specific ask, and answering it from the durable ledger is what makes the
-	// context bound lossless instead of merely small.
-	if strings.TrimSpace(args.ToolCallID) != "" {
-		if out, ok := t.recallToolOutput(ctx, args.ToolCallID, tctx); ok {
+	// context bound lossless instead of merely small. When tool_call_id is provided and not found,
+	// return a plain error naming the unknown id and listing valid ids; never fall back to a
+	// topic search (#263).
+	if toolCallID := strings.TrimSpace(args.ToolCallID); toolCallID != "" {
+		if out, ok := t.recallToolOutput(ctx, toolCallID, tctx); ok {
 			return out, nil
 		}
-		if strings.TrimSpace(args.MemoryID) == "" && strings.TrimSpace(args.Query) == "" && len(args.Queries) == 0 {
-			return &Result{Output: "No tool call with id '" + args.ToolCallID +
-				"' is on record for this session. Check the id against a tool result note in the conversation.",
-				Source: "builtin"}, nil
+		validIDs := t.listSessionToolCallIDs(ctx, tctx)
+		validText := "none"
+		if len(validIDs) > 0 {
+			validText = strings.Join(validIDs, ", ")
 		}
+		return &Result{
+			Output: fmt.Sprintf("no tool result with tool_call_id %q in this turn; valid ids: %s", toolCallID, validText),
+			Source: "builtin",
+		}, nil
 	}
 
 	// 1. Precise id wins.

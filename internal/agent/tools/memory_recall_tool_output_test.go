@@ -80,7 +80,7 @@ func TestRecallMemory_ToolOutputIsScopedToTheCallersSession(t *testing.T) {
 	if strings.Contains(res.Output, "OWNER-ONLY SECRET") {
 		t.Fatal("a different session recalled this session's tool output")
 	}
-	if !strings.Contains(res.Output, "No tool call") {
+	if !strings.Contains(res.Output, `no tool result with tool_call_id "call-7"`) {
 		t.Errorf("expected a not-found answer for a foreign call id, got: %q", res.Output)
 	}
 }
@@ -103,5 +103,33 @@ func TestRecallMemory_ToolOutputReportsAFailedStep(t *testing.T) {
 	}
 	if !strings.Contains(res.Output, "503") || !strings.Contains(res.Output, "failed") {
 		t.Fatalf("recall lost the failure or its output: %q", res.Output)
+	}
+}
+
+func TestRecallMemory_UnknownToolCallIDReturnsErrorWithValidIDs(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "recall.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	seedToolCall(t, store, "sess-1", "turn-1", "call-alpha", "read_file", "config contents", "success")
+	seedToolCall(t, store, "sess-1", "turn-1", "call-beta", "glob_files", "README.md", "success")
+
+	tool := NewMemoryRecallTool(store)
+	// Even if a caller also passes query, an unknown tool_call_id must report the invalid id
+	// and list valid ids rather than falling back to a topic search (#263).
+	res, err := tool.Execute(context.Background(), `{"tool_call_id":"NOPE","query":"Read the main config"}`, &Context{SessionID: "sess-1"})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(res.Output, `"NOPE"`) {
+		t.Fatalf("expected unknown id NOPE in error, got: %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "call-alpha") || !strings.Contains(res.Output, "call-beta") {
+		t.Fatalf("expected valid ids call-alpha and call-beta in error, got: %q", res.Output)
+	}
+	if strings.Contains(res.Output, emptyRecallSignal) {
+		t.Fatalf("must not fall back to topic recall_empty on unknown tool_call_id, got: %q", res.Output)
 	}
 }
