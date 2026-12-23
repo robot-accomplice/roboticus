@@ -82,6 +82,13 @@ func TestDeriveTurnEnvelopePolicyClassified_WriteAtAnyNamedPathRequiresArtifactW
 			wantWriteTool:     false,
 		},
 		{
+			name:              "explain how-to question mentioning write to path stays read-only",
+			prompt:            "Explain how to read a file and write to ./out.txt in Go",
+			wantProfile:       ToolProfileFocusedInspection,
+			wantWriteRequired: false,
+			wantWriteTool:     false,
+		},
+		{
 			name:              "read-only inspection of readme stays focused_inspection",
 			prompt:            "Show me the contents of ./README.md.",
 			wantProfile:       ToolProfileFocusedInspection,
