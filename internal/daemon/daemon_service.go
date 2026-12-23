@@ -219,7 +219,19 @@ func Install(cfg *core.Config, configPath string) error {
 	if err != nil {
 		return fmt.Errorf("service create: %w", err)
 	}
-	return svc.Install()
+	if err := svc.Install(); err != nil {
+		return err
+	}
+	if runtime.GOOS == "linux" {
+		if changed, werr := EnsureLinuxHardwareWatchdog(defaultLinuxWatchdogDevice, defaultSystemdManagerDropInDir); werr != nil {
+			log.Warn().Err(werr).Msg("linux hardware watchdog drop-in skipped (best-effort)")
+		} else if changed {
+			log.Info().
+				Str("path", filepath.Join(defaultSystemdManagerDropInDir, linuxWatchdogDropInFile)).
+				Msg("configured systemd hardware watchdog (RuntimeWatchdogSec=30s, RebootWatchdogSec=2min)")
+		}
+	}
+	return nil
 }
 
 func validateServiceInstallInputs(configPath string) error {
