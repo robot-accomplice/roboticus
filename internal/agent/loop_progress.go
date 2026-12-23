@@ -175,7 +175,19 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 	hasSeenArgs := len(seenForTool) > 0
 	argAlreadySeen := seenForTool[argKey]
 	explorationStreak := l.readOnlyExplorationStreak
+	totalReadOnly := l.totalReadOnlyCalls
 	l.mu.Unlock()
+	if unchangedForTool >= unchangedReadOnlyHardLimit {
+		// Hard ceiling on identical-hash results from one tool regardless of
+		// arguments so varying patterns returning the same empty output cannot
+		// loop forever (#261).
+		return readOnlyGuardTrigger{
+			fired:   true,
+			guard:   "unchanged_result_hard_cap",
+			counter: unchangedForTool,
+			limit:   unchangedReadOnlyHardLimit,
+		}
+	}
 	if unchangedForTool >= unchangedReadOnlyChurnLimit {
 		// Allow a call with arguments never seen in this turn to run once so a
 		// new query/pattern is not permanently blocked by an earlier pattern's
@@ -186,6 +198,20 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 				guard:   "unchanged_result",
 				counter: unchangedForTool,
 				limit:   unchangedReadOnlyChurnLimit,
+			}
+		}
+	}
+	// Hard per-turn cap across EVERY tool profile and intent (inspection and
+	// memory-action turns included) so a model cannot burn unlimited read-only
+	// calls until timeout (#261).
+	if l.config.MaxReadOnlyExploration > 0 {
+		hardLimit := 3 * l.config.MaxReadOnlyExploration
+		if totalReadOnly >= hardLimit {
+			return readOnlyGuardTrigger{
+				fired:   true,
+				guard:   "read_only_hard_cap",
+				counter: totalReadOnly,
+				limit:   hardLimit,
 			}
 		}
 	}
@@ -231,10 +257,15 @@ func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName strin
 		// A failed execution call is not progress.
 	case agenttools.MakesExecutionProgress(toolName):
 		l.readOnlyExplorationStreak = 0
+		l.totalReadOnlyCalls = 0
 	case inspectionEvidenceCountsAsProgress(session, toolName, result):
 		l.readOnlyExplorationStreak = 0
+		if agenttools.IsReadOnlyExploration(toolName) {
+			l.totalReadOnlyCalls++
+		}
 	case agenttools.IsReadOnlyExploration(toolName):
 		l.readOnlyExplorationStreak++
+		l.totalReadOnlyCalls++
 	default:
 		l.readOnlyExplorationStreak = 0
 	}
@@ -463,15 +494,16 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 	session.AddToolResultWithStatus(tc.ID, toolName, output, status, isError)
 	l.reclaimSupersededReads(ctx, session, toolName, isError)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
-		TurnID:            core.TurnIDFromCtx(ctx),
-		ToolCallID:        tc.ID,
-		ToolName:          toolName,
-		Input:             input,
-		Output:            output,
-		Status:            status,
-		DurationMs:        durationMs,
-		ErrorStreak:       l.currentToolErrorStreak(toolName),
-		ExplorationStreak: l.currentReadOnlyExplorationStreak(),
+		TurnID:               core.TurnIDFromCtx(ctx),
+		ToolCallID:           tc.ID,
+		ToolName:             toolName,
+		Input:                input,
+		Output:               output,
+		Status:               status,
+		DurationMs:           durationMs,
+		ErrorStreak:          l.currentToolErrorStreak(toolName),
+		ExplorationStreak:    l.currentReadOnlyExplorationStreak(),
+		StreakGuardExemption: streakGuardExemptionReason(session, toolName),
 	})
 }
 
@@ -652,8 +684,44 @@ func toolFinishedEventDetails(rec ToolExecutionRecord) map[string]any {
 			details["reason"] = rec.Output
 		}
 	}
+	if rec.StreakGuardExemption != "" {
+		details["streak_guard_exemption"] = rec.StreakGuardExemption
+	}
 	if len(rec.RecalledMemories) > 0 {
 		details["recalled_memories"] = rec.RecalledMemories
 	}
 	return details
+}
+
+// streakGuardExemptionReason explains why the normal exploration_streak guard
+// does not fire on a read-only call, so turn_diagnostic_events shows exemptions
+// explicitly instead of silence (#261).
+func streakGuardExemptionReason(session *Session, toolName string) string {
+	if !agenttools.IsReadOnlyExploration(toolName) {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(toolName), agenttools.RequestToolsName) {
+		return "request_tools"
+	}
+	if !isDirectExecutionTurn(session) {
+		intent := ""
+		if session != nil {
+			intent = strings.TrimSpace(session.TaskIntent())
+		}
+		if intent == "" {
+			return "non_direct_turn"
+		}
+		return "non_direct_turn:" + intent
+	}
+	if isReadOnlyInspectionRequest(session) {
+		profile := ""
+		if session != nil {
+			profile = strings.TrimSpace(session.TurnToolProfile())
+		}
+		if profile != "" {
+			return "exempt:" + profile
+		}
+		return "exempt:read_only_request"
+	}
+	return ""
 }
