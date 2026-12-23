@@ -8,6 +8,11 @@
 
 package llm
 
+import (
+	"strings"
+	"unicode"
+)
+
 type intentRelevanceComponent struct {
 	weight    float64
 	threshold int
@@ -118,6 +123,81 @@ var intentRelevanceProfiles = map[IntentClass]intentRelevanceProfile{
 			{weight: 0.30, threshold: 2, markers: intentCodingQualityMarkers},
 		},
 	},
+}
+
+// scorePromptIntentRelevance scores response relevance to prompt. For
+// IntentConversation it scores against the prompt's topic/content rather than
+// pleasantry words like "can " or "!" (#275).
+func scorePromptIntentRelevance(prompt ExercisePrompt, lower string) float64 {
+	if prompt.Intent == IntentConversation && strings.TrimSpace(prompt.Prompt) != "" {
+		return scoreConversationRelevanceForPrompt(prompt.Prompt, lower)
+	}
+	return scoreIntentRelevance(lower, prompt.Intent)
+}
+
+var conversationPromptStopwords = map[string]struct{}{
+	"what": {}, "that": {}, "this": {}, "with": {}, "from": {}, "your": {},
+	"about": {}, "into": {}, "have": {}, "explain": {}, "compare": {},
+	"design": {}, "sentence": {}, "where": {}, "each": {}, "both": {},
+	"when": {}, "would": {}, "could": {}, "should": {}, "there": {},
+	"their": {}, "they": {}, "them": {}, "then": {}, "than": {}, "more": {},
+	"most": {}, "some": {}, "many": {}, "such": {}, "only": {}, "also": {},
+	"very": {}, "just": {}, "over": {}, "under": {}, "between": {},
+	"versus": {}, "considering": {}, "relevant": {}, "examples": {},
+}
+
+var conversationCapabilityMarkers = []string{
+	"task", "question", "file", "tool", "code", "agent", "assist",
+	"research", "automate", "workflow", "memory", "workspace", "answer",
+	"execute", "perform", "manage", "help", "capable", "write", "read",
+	"search", "analyze", "run",
+}
+
+func scoreConversationRelevanceForPrompt(promptText, lowerReply string) float64 {
+	lowerPrompt := strings.ToLower(promptText)
+	if strings.Contains(lowerPrompt, "what you can do") || strings.Contains(lowerPrompt, "your capabilities") {
+		return markerScore(lowerReply, conversationCapabilityMarkers, 2)
+	}
+	terms := significantPromptTerms(lowerPrompt)
+	if len(terms) == 0 {
+		return scoreIntentRelevance(lowerReply, IntentConversation)
+	}
+	hits := 0
+	for _, term := range terms {
+		if strings.Contains(lowerReply, term) {
+			hits++
+		}
+	}
+	threshold := min(2, len(terms))
+	if hits >= threshold {
+		return 1.0
+	}
+	if hits > 0 {
+		return float64(hits) / float64(threshold)
+	}
+	return 0.0
+}
+
+func significantPromptTerms(lowerPrompt string) []string {
+	words := strings.FieldsFunc(lowerPrompt, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	seen := make(map[string]struct{}, len(words))
+	var terms []string
+	for _, w := range words {
+		if len(w) < 4 {
+			continue
+		}
+		if _, stop := conversationPromptStopwords[w]; stop {
+			continue
+		}
+		if _, dup := seen[w]; dup {
+			continue
+		}
+		seen[w] = struct{}{}
+		terms = append(terms, w)
+	}
+	return terms
 }
 
 // scoreIntentRelevance checks whether the response contains markers appropriate

@@ -132,7 +132,7 @@ func scoreBaseExerciseResponse(prompt ExercisePrompt, lower string, length int, 
 		*reasons = append(*reasons, contractReasons...)
 		score = contractScore
 	} else {
-		relevanceScore := scoreIntentRelevance(lower, prompt.Intent)
+		relevanceScore := scorePromptIntentRelevance(prompt, lower)
 		structureScore := scoreStructure(lower, length)
 		lengthScore := scoreLengthAdequacy(length, prompt.Complexity)
 		score = legacyLengthWeight*lengthScore +

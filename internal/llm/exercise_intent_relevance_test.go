@@ -73,3 +73,36 @@ func TestScoreIntentRelevanceUnknownIntentUsesNeutralFallback(t *testing.T) {
 		t.Fatalf("scoreIntentRelevance unknown intent = %.2f, want 0.50", got)
 	}
 }
+
+func TestScoreConversationRelevance_PromptAwareNotPleasantryList(t *testing.T) {
+	prompt := ExercisePrompt{
+		Prompt:     "Explain what you can do in one sentence.",
+		Intent:     IntentConversation,
+		Complexity: ComplexitySimple,
+	}
+	replyWithCan := "I can answer questions and complete tasks using my workspace tools."
+	replyWithoutCan := "I am an autonomous AI agent capable of performing complex, multi-step tasks."
+	offTopic := "The capital of France is Paris."
+
+	relA := scorePromptIntentRelevance(prompt, strings.ToLower(replyWithCan))
+	relB := scorePromptIntentRelevance(prompt, strings.ToLower(replyWithoutCan))
+	if relA != relB || relA < 1.0 {
+		t.Fatalf("equivalent capability replies must get the same full relevance score: withCan=%.2f withoutCan=%.2f", relA, relB)
+	}
+
+	relOff := scorePromptIntentRelevance(prompt, strings.ToLower(offTopic))
+	if relOff >= 0.5 {
+		t.Fatalf("off-topic reply must get a relevance deduction, got %.2f", relOff)
+	}
+	_, _, reasons := ScoreExerciseResponseWithReasons(prompt, offTopic, ResponseEvidence{})
+	hasOffIntent := false
+	for _, r := range reasons {
+		if strings.Contains(r, "off-intent") {
+			hasOffIntent = true
+			break
+		}
+	}
+	if !hasOffIntent {
+		t.Fatalf("expected off-intent deduction for off-topic reply, got reasons=%v", reasons)
+	}
+}
