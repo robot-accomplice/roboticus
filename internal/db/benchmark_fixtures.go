@@ -12,6 +12,10 @@ var validAgentSQLIdentifier = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 // AgentTableName builds the fully-qualified SQLite table name for an
 // agent-owned hippocampus table (`agent_<agentID>_<name>`). Shared between
 // query_table/create_table and benchmark fixture seeding so names cannot drift.
+//
+// If name already starts with this agent's own prefix (`agent_<agentID>_`), it
+// is accepted idempotently without double-prefixing (#316). A name carrying
+// another agent's `agent_<other>_` prefix is refused.
 func AgentTableName(agentID, name string) (string, error) {
 	if !validAgentSQLIdentifier.MatchString(agentID) {
 		return "", fmt.Errorf("agent id %q cannot name a table: alphanumeric and underscores only", agentID)
@@ -19,7 +23,32 @@ func AgentTableName(agentID, name string) (string, error) {
 	if !validAgentSQLIdentifier.MatchString(name) {
 		return "", fmt.Errorf("table name must be alphanumeric and underscores only")
 	}
-	return fmt.Sprintf("agent_%s_%s", agentID, name), nil
+	ownPrefix := fmt.Sprintf("agent_%s_", agentID)
+	if strings.HasPrefix(name, ownPrefix) {
+		short := strings.TrimPrefix(name, ownPrefix)
+		if short == "" {
+			return "", fmt.Errorf("table name must be non-empty after agent prefix")
+		}
+		return ownPrefix + short, nil
+	}
+	if strings.HasPrefix(name, "agent_") {
+		return "", fmt.Errorf("table %q belongs to another agent; use your own table name", name)
+	}
+	return ownPrefix + name, nil
+}
+
+// ShortAgentTableName strips the internal `agent_<owner>_` prefix from an
+// agent-owned table name so prompts and error messages show the short name
+// that table tools expect (#316).
+func ShortAgentTableName(tableName, owner string) string {
+	if owner != "" {
+		if prefix := "agent_" + owner + "_"; strings.HasPrefix(tableName, prefix) {
+			if short := strings.TrimPrefix(tableName, prefix); short != "" {
+				return short
+			}
+		}
+	}
+	return tableName
 }
 
 // SeedBenchmarkAgentTables creates and populates deterministic agent-owned

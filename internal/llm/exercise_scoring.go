@@ -232,7 +232,9 @@ func applyToolExpectationCaps(prompt ExercisePrompt, content, lower string, ev R
 	if hasToolFailureNonCompletion(lower) {
 		return capScore(score, 0.49, reasons, "capped: tool required, and the answer reports it did not complete"), true
 	}
-	if ev.ToolSucceeded && !answerIsPredominantlyNonLatin(content) && !answerReusesToolOutput(content, ev.ToolOutput) {
+	requiredAnswerMatched := len(prompt.ScoringContract.RequiredAnswerTokens) > 0 &&
+		allRequiredAnswerTokensMatch(lower, prompt.ScoringContract.RequiredAnswerTokens)
+	if ev.ToolSucceeded && !requiredAnswerMatched && !answerIsPredominantlyNonLatin(content) && !answerReusesToolOutput(content, ev.ToolOutput) {
 		if len(prompt.ScoringContract.SemanticHints) > 0 && !containsAny(lower, prompt.ScoringContract.SemanticHints) {
 			score = capScore(score, 0.45, reasons,
 				"capped: off-topic answer ignores both the prompt and the tool output")
@@ -299,6 +301,15 @@ func hasAnyRequiredTool(succeeded, required []string) bool {
 		}
 	}
 	return false
+}
+
+func allRequiredAnswerTokensMatch(lower string, specs []string) bool {
+	for _, spec := range specs {
+		if !matchesRequiredAnswerTokenSpec(lower, spec) {
+			return false
+		}
+	}
+	return true
 }
 
 // matchesRequiredAnswerTokenSpec matches a pipe-separated list of whole-word
