@@ -15,9 +15,7 @@ type ModelsConfig struct {
 	Routing         RoutingConfig                `json:"routing" toml:"routing" mapstructure:"routing"`
 	RoleEligibility map[string]ModelRoleConfig   `json:"role_eligibility,omitempty" toml:"role_eligibility" mapstructure:"role_eligibility"`
 	ModelOverrides  map[string]ModelOverride     `json:"model_overrides,omitempty" toml:"model_overrides" mapstructure:"model_overrides"`
-	// StreamByDefault is stream responses by default.
-	StreamByDefault bool                  `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
-	TieredInference TieredInferenceConfig `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
+	TieredInference TieredInferenceConfig        `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
 	// Timeouts overrides the per-request timeout in seconds, keyed by model name.
 	Timeouts map[string]int `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
 	// ToolBlocklist is globally blocked tools.

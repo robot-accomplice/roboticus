@@ -374,10 +374,6 @@ type CircuitBreakerConfig struct {
 	Threshold int `json:"threshold" toml:"threshold" mapstructure:"threshold"`
 	// WindowSeconds is the rolling window over which failures are counted toward the threshold.
 	WindowSeconds int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
-	// CooldownSeconds is the initial wait before an open breaker retries the provider.
-	CooldownSeconds int `json:"cooldown_seconds" toml:"cooldown_seconds" mapstructure:"cooldown_seconds"`
-	// MaxCooldownSeconds caps the backoff so a breaker cannot wait indefinitely before re-probing.
-	MaxCooldownSeconds int `json:"max_cooldown_seconds" toml:"max_cooldown_seconds" mapstructure:"max_cooldown_seconds"`
 }
 
 // A2AConfig holds agent-to-agent protocol settings.
@@ -390,8 +386,6 @@ type A2AConfig struct {
 	RateLimitPerPeer int `json:"rate_limit_per_peer" toml:"rate_limit_per_peer" mapstructure:"rate_limit_per_peer"`
 	// SessionTimeoutSeconds is the A2A session timeout.
 	SessionTimeoutSeconds int `json:"session_timeout_seconds" toml:"session_timeout_seconds" mapstructure:"session_timeout_seconds"`
-	// RequireOnChainIdentity requires on-chain identity.
-	RequireOnChainIdentity bool `json:"require_on_chain_identity" toml:"require_on_chain_identity" mapstructure:"require_on_chain_identity"`
 	// NonceTTLSeconds is nonce TTL.
 	NonceTTLSeconds int `json:"nonce_ttl_seconds" toml:"nonce_ttl_seconds" mapstructure:"nonce_ttl_seconds"`
 }

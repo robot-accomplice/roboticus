@@ -48,8 +48,6 @@ const (
 type MultimodalConfig struct {
 	// VisionEnabled enables vision input.
 	VisionEnabled bool `json:"vision_enabled" toml:"vision_enabled" mapstructure:"vision_enabled"`
-	// AudioEnabled enables audio input.
-	AudioEnabled bool `json:"audio_enabled" toml:"audio_enabled" mapstructure:"audio_enabled"`
 	// MaxImageSizeBytes is max image size.
 	MaxImageSizeBytes int64 `json:"max_image_size_bytes" toml:"max_image_size_bytes" mapstructure:"max_image_size_bytes"`
 	// MaxAudioSizeBytes is max audio size.
@@ -60,10 +58,6 @@ type MultimodalConfig struct {
 	MaxDocumentSizeBytes int64 `json:"max_document_size_bytes" toml:"max_document_size_bytes" mapstructure:"max_document_size_bytes"`
 	// VisionModel is vision model. (with `vision`)
 	VisionModel string `json:"vision_model" toml:"vision_model" mapstructure:"vision_model"`
-	// TranscriptionModel is transcription model. (with `audio`)
-	TranscriptionModel string `json:"transcription_model" toml:"transcription_model" mapstructure:"transcription_model"`
-	// AutoTranscribeAudio is auto-transcribe audio. (with `audio`)
-	AutoTranscribeAudio bool `json:"auto_transcribe_audio" toml:"auto_transcribe_audio" mapstructure:"auto_transcribe_audio"`
 	// AutoDescribeImages is auto-describe images. (with `vision`)
 	AutoDescribeImages bool `json:"auto_describe_images" toml:"auto_describe_images" mapstructure:"auto_describe_images"`
 }
@@ -125,8 +119,6 @@ type LearningConfig struct {
 type DigestConfig struct {
 	// Enabled turns on conversation digests.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// MinTurns is how many turns must accumulate before a digest is produced (with enabled).
-	MinTurns int `json:"min_turns" toml:"min_turns" mapstructure:"min_turns"`
 	// MaxTokens caps the size of a generated digest (with enabled).
 	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
 	// DecayHalfLifeDays is the half-life used to age older material out of a digest's weighting (with enabled).
@@ -163,10 +155,6 @@ type HeartbeatConfig struct {
 	MemoryIntervalSeconds int `json:"memory_interval_seconds" toml:"memory_interval_seconds" mapstructure:"memory_interval_seconds"`
 	// MaintenanceIntervalSeconds is maintenance loop cadence.
 	MaintenanceIntervalSeconds int `json:"maintenance_interval_seconds" toml:"maintenance_interval_seconds" mapstructure:"maintenance_interval_seconds"`
-	// SessionIntervalSeconds is session loop cadence.
-	SessionIntervalSeconds int `json:"session_interval_seconds" toml:"session_interval_seconds" mapstructure:"session_interval_seconds"`
-	// DiscoveryIntervalSeconds is discovery loop cadence.
-	DiscoveryIntervalSeconds int `json:"discovery_interval_seconds" toml:"discovery_interval_seconds" mapstructure:"discovery_interval_seconds"`
 }
 
 // KnowledgeConfig holds knowledge base settings.
@@ -202,10 +190,6 @@ type ObsidianConfig struct {
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// AutoDetectPaths is extra vault-detection candidates. (with `enabled`)
 	AutoDetectPaths []string `json:"auto_detect_paths" toml:"auto_detect_paths" mapstructure:"auto_detect_paths"`
-	// SyncOnStart is sync on start. (with `enabled`)
-	SyncOnStart bool `json:"sync_on_start" toml:"sync_on_start" mapstructure:"sync_on_start"`
-	// AutoSyncIntervalSeconds is auto-sync interval. (with `enabled`)
-	AutoSyncIntervalSeconds int `json:"auto_sync_interval_seconds" toml:"auto_sync_interval_seconds" mapstructure:"auto_sync_interval_seconds"`
 }
 
 // BrowserConfig holds headless browser / CDP settings.
@@ -298,36 +282,16 @@ type TieredInferenceConfig struct {
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// ConfidenceFloor is the confidence below which the turn escalates to a stronger tier (with enabled).
 	ConfidenceFloor float64 `json:"confidence_floor" toml:"confidence_floor" mapstructure:"confidence_floor"`
-	// EscalationLatencyBudgetMs bounds the extra latency an escalation may add (with enabled).
-	EscalationLatencyBudgetMs int64 `json:"escalation_latency_budget_ms" toml:"escalation_latency_budget_ms" mapstructure:"escalation_latency_budget_ms"`
 }
 
 // RevenueSwapConfig holds revenue swap execution settings.
-type RevenueSwapConfig struct {
-	// TargetSymbol is the token symbol revenue is swapped into.
-	TargetSymbol string `json:"target_symbol" toml:"target_symbol" mapstructure:"target_symbol"`
-	// DefaultChain is the chain used when a swap does not name one.
-	DefaultChain string                   `json:"default_chain" toml:"default_chain" mapstructure:"default_chain"`
-	Chains       []RevenueSwapChainConfig `json:"chains" toml:"chains" mapstructure:"chains"`
-}
-
-// RevenueSwapChainConfig holds per-chain swap settings.
-type RevenueSwapChainConfig struct {
-	// Chain names the chain this swap route applies to.
-	Chain string `json:"chain" toml:"chain" mapstructure:"chain"`
-	// TargetContractAddress is the token contract revenue is swapped into on this chain.
-	TargetContractAddress string `json:"target_contract_address" toml:"target_contract_address" mapstructure:"target_contract_address"`
-	// SwapContractAddress is the swap/router contract used on this chain.
-	SwapContractAddress string `json:"swap_contract_address,omitempty" toml:"swap_contract_address" mapstructure:"swap_contract_address"`
-}
+type RevenueSwapConfig struct{}
 
 // UpdateConfig holds auto-update settings.
 type UpdateConfig struct {
 	// Enabled turns on automatic update checks.
-	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// CheckIntervalHours is how often an update check runs (with enabled).
-	CheckIntervalHours int      `json:"check_interval_hours" toml:"check_interval_hours" mapstructure:"check_interval_hours"`
-	Registries         []string `json:"registries,omitempty" toml:"registries" mapstructure:"registries"` // catalog sources; default: ["https://kopos.ai/registry"]
+	Enabled    bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	Registries []string `json:"registries,omitempty" toml:"registries" mapstructure:"registries"` // catalog sources; default: ["https://kopos.ai/registry"]
 }
 
 // DefaultRegistryURL is the official kopos registry.
@@ -343,8 +307,6 @@ func (c UpdateConfig) EffectiveRegistries() []string {
 
 // DaemonConfig holds background daemon settings.
 type DaemonConfig struct {
-	// AutoRestart relaunches the daemon after an unexpected exit.
-	AutoRestart bool `json:"auto_restart" toml:"auto_restart" mapstructure:"auto_restart"`
 	// PIDFile is where the daemon writes its process id (tilde-expanded).
 	PIDFile string `json:"pid_file" toml:"pid_file" mapstructure:"pid_file"`
 }
@@ -366,16 +328,10 @@ type ContextConfig struct {
 }
 
 // DeviceConfig holds device pairing settings.
-type DeviceConfig struct {
-	// PairingEnabled allows new devices to pair with this agent.
-	PairingEnabled bool `json:"pairing_enabled" toml:"pairing_enabled" mapstructure:"pairing_enabled"`
-}
+type DeviceConfig struct{}
 
 // DiscoveryConfig holds network discovery settings.
-type DiscoveryConfig struct {
-	// MDNSEnabled advertises and discovers peers on the local network over mDNS.
-	MDNSEnabled bool `json:"mdns_enabled" toml:"mdns_enabled" mapstructure:"mdns_enabled"`
-}
+type DiscoveryConfig struct{}
 
 // BackupsConfig holds backup settings.
 type BackupsConfig struct {
@@ -642,10 +598,6 @@ type MatrixChannelConfig struct {
 	SyncTimeoutSeconds int `json:"sync_timeout_seconds" toml:"sync_timeout_seconds" mapstructure:"sync_timeout_seconds"`
 	// E2EEEnabled turns on end-to-end encryption; requires a persistent device store.
 	E2EEEnabled bool `json:"e2ee_enabled" toml:"e2ee_enabled" mapstructure:"e2ee_enabled"`
-	// DeviceStorePath is where E2EE device/session keys persist across restarts (with e2ee_enabled).
-	DeviceStorePath string `json:"device_store_path,omitempty" toml:"device_store_path" mapstructure:"device_store_path"`
-	// DeviceDisplayName is the client name other Matrix users see for this device.
-	DeviceDisplayName string `json:"device_display_name" toml:"device_display_name" mapstructure:"device_display_name"`
 }
 
 // FilesystemSecurityConfig holds fine-grained filesystem access control settings.

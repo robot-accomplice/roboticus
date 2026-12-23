@@ -125,7 +125,7 @@ func DefaultConfigForDir(dataDir string) Config {
 		Themes:         ThemesConfig{CatalogURL: "https://kopos.ai/registry/themes.json"},
 		Approvals:      ApprovalsConfig{TimeoutSeconds: 300},
 		Agency:         defaultAgencyConfig(),
-		CircuitBreaker: CircuitBreakerConfig{Threshold: 3, WindowSeconds: 60, CooldownSeconds: 60, MaxCooldownSeconds: 900},
+		CircuitBreaker: CircuitBreakerConfig{Threshold: 3, WindowSeconds: 60},
 		A2A:            defaultA2AConfig(),
 		Context:        defaultContextConfig(),
 		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true, RequireObservedNavigation: true},
@@ -136,10 +136,10 @@ func DefaultConfigForDir(dataDir string) Config {
 			TimeoutSeconds: DefaultSubagentsTimeoutSeconds,
 			MaxDepth:       DefaultSubagentsMaxDepth,
 		},
-		Daemon:     DaemonConfig{AutoRestart: false},
-		Update:     UpdateConfig{Enabled: true, CheckIntervalHours: 24},
+		Daemon:     DaemonConfig{},
+		Update:     UpdateConfig{Enabled: true},
 		TierAdapt:  TierAdaptConfig{Enabled: false},
-		Digest:     DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
+		Digest:     DigestConfig{Enabled: true, MaxTokens: 512, DecayHalfLifeDays: 7.0},
 		Compaction: CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
 
 		Learning:   defaultLearningConfig(),
@@ -149,8 +149,8 @@ func DefaultConfigForDir(dataDir string) Config {
 		Camera:     defaultCameraConfig(),
 		Knowledge:  KnowledgeConfig{Enabled: false},
 		Workspace:  WorkspaceCfg{},
-		Devices:    DeviceConfig{PairingEnabled: false},
-		Discovery:  DiscoveryConfig{MDNSEnabled: false},
+		Devices:    DeviceConfig{},
+		Discovery:  DiscoveryConfig{},
 		Obsidian:   ObsidianConfig{Enabled: false},
 		Backups:    defaultBackupsConfig(),
 		Mechanic:   MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
@@ -222,8 +222,7 @@ func defaultModelsConfig() ModelsConfig {
 			LocalFirst:             true,
 		},
 		TieredInference: TieredInferenceConfig{
-			ConfidenceFloor:           0.6,
-			EscalationLatencyBudgetMs: 3000,
+			ConfidenceFloor: 0.6,
 		},
 	}
 }
@@ -238,10 +237,6 @@ func defaultTreasuryConfig() TreasuryConfig {
 		DailyInferenceBudget: 50.0,   // Rust parity: default_inference_budget() = 50.0
 		DailyCap:             2000.0, // Go-unique alias — mirrors DailyTransferLimit
 		TransferLimit:        500.0,  // Go-unique alias — mirrors HourlyTransferLimit
-		RevenueSwap: RevenueSwapConfig{
-			TargetSymbol: "USDC",
-			DefaultChain: "ETH",
-		},
 	}
 }
 
@@ -330,12 +325,11 @@ func defaultAgencyConfig() AgencyConfig {
 // defaultA2AConfig returns the default A2AConfig sub-struct.
 func defaultA2AConfig() A2AConfig {
 	return A2AConfig{
-		Enabled:                true,
-		MaxMessageSize:         65536,
-		RateLimitPerPeer:       10,
-		SessionTimeoutSeconds:  3600,
-		RequireOnChainIdentity: true,
-		NonceTTLSeconds:        7200,
+		Enabled:               true,
+		MaxMessageSize:        65536,
+		RateLimitPerPeer:      10,
+		SessionTimeoutSeconds: 3600,
+		NonceTTLSeconds:       7200,
 	}
 }
 
@@ -364,7 +358,6 @@ func defaultLearningConfig() LearningConfig {
 func defaultMultimodalConfig() MultimodalConfig {
 	return MultimodalConfig{
 		VisionEnabled:        false,
-		AudioEnabled:         false,
 		MaxImageSizeBytes:    10 << 20, // 10 MiB
 		MaxAudioSizeBytes:    25 << 20, // 25 MiB
 		MaxVideoSizeBytes:    50 << 20, // 50 MiB
@@ -426,8 +419,6 @@ func defaultHeartbeatConfig() HeartbeatConfig {
 		TreasuryIntervalSeconds:    300,
 		MemoryIntervalSeconds:      60,
 		MaintenanceIntervalSeconds: 60,
-		SessionIntervalSeconds:     60,
-		DiscoveryIntervalSeconds:   300,
 	}
 }
 
