@@ -31,10 +31,11 @@ type turnPolicySignals struct {
 // verbatim from DeriveTurnEnvelopePolicyClassified's preamble (~120-line cap).
 func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
 	lower := strings.ToLower(content)
-	requiresArtifactWrite := len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
-		artifacts.LooksLikeArtifactWriteRetryTurn(content) ||
-		turntext.LooksLikeBoundedAuthoringTask(lower) ||
-		turntext.LooksLikeFilesystemAuthoringTurn(lower)
+	requiresArtifactWrite := !turntext.IsExplanatoryHowToQuestion(lower) &&
+		(len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
+			artifacts.LooksLikeArtifactWriteRetryTurn(content) ||
+			turntext.LooksLikeBoundedAuthoringTask(lower) ||
+			turntext.LooksLikeFilesystemAuthoringTurn(lower))
 	requiresInspection := turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection())
 	requiresAnalysisAuthoring := turntext.LooksLikeInspectionBackedArtifactAuthoring(content, cl)
 	// KOP-428: the scheduling head (LeansScheduling) alone decides; the scheduling

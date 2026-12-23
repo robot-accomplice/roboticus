@@ -34,6 +34,9 @@ func containsIntentMarker(lower, marker string) bool {
 }
 
 func LooksLikeBoundedAuthoringTask(lower string) bool {
+	if IsExplanatoryHowToQuestion(lower) {
+		return false
+	}
 	actionMarkers := []string{
 		"create", "write", "draft", "make", "add", "update", "edit",
 		"capture", "capturing",
