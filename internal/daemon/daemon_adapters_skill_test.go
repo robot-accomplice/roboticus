@@ -27,13 +27,7 @@ import (
 
 func TestIngestorAdapter_IngestTurn(t *testing.T) {
 	store := testutil.TempStore(t)
-	mgr := memory.NewManager(memory.Config{
-		Budgets: memory.TierBudget{
-			Working:  0.4,
-			Episodic: 0.2,
-			Semantic: 0.2,
-		},
-	}, store)
+	mgr := memory.NewManager(memory.Config{}, store)
 	a := &ingestorAdapter{m: mgr}
 
 	sess := session.New("s1", "agent1", "TestBot")

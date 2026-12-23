@@ -33,17 +33,14 @@ func DefaultTierBudget() TierBudget {
 	}
 }
 
-// Config controls the memory manager.
+// Config controls the memory manager. Tier budgets live on Retriever (not Manager, #38).
 type Config struct {
-	Budgets             TierBudget
 	ToolSummaryMaxChars int
 }
 
 // DefaultConfig returns sensible defaults.
 func DefaultConfig() Config {
-	return Config{
-		Budgets: DefaultTierBudget(),
-	}
+	return Config{}
 }
 
 // TurnType classifies what kind of conversation turn occurred.

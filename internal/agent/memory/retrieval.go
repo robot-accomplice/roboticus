@@ -94,6 +94,9 @@ func NewRetriever(cfg RetrievalConfig, budgets TierBudget, store *db.Store) *Ret
 	if cfg.Settings == (core.MemoryRetrievalSettings{}) {
 		cfg.Settings = core.DefaultMemoryRetrievalSettings()
 	}
+	if budgets == (TierBudget{}) {
+		budgets = DefaultTierBudget()
+	}
 	return &Retriever{
 		config:        cfg,
 		store:         store,
