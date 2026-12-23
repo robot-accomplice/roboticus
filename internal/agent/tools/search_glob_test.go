@@ -76,6 +76,22 @@ func TestGlobFilesTool_Execute(t *testing.T) {
 	}
 }
 
+func TestGlobFilesTool_NoMatchListsSmallWorkspace(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "README.md"), []byte("# readme"), 0o644); err != nil {
+		t.Fatalf("seed README.md: %v", err)
+	}
+
+	tool := &GlobFilesTool{}
+	res, err := tool.Execute(context.Background(), `{"pattern": "**/*.yaml"}`, &Context{Workspace: ws})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(res.Output, "no files matched") || !strings.Contains(res.Output, "README.md") {
+		t.Fatalf("expected small workspace listing on no-match, got: %q", res.Output)
+	}
+}
+
 func TestGlobFilesTool_ExecuteRecursiveDoubleStar(t *testing.T) {
 	ws := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(ws, "docs", "plans"), 0o755); err != nil {

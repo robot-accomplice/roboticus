@@ -228,7 +228,7 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 		if bounded {
 			return &Result{Output: "matched at least 0 files before the recursive search limit was reached", Metadata: proof.Metadata()}, nil
 		}
-		return &Result{Output: "no files matched", Metadata: proof.Metadata()}, nil
+		return &Result{Output: globNoMatchSummary(tctx.GetFS(), resolved), Metadata: proof.Metadata()}, nil
 	}
 	proof := NewInspectionProof("file_glob", t.Name(), args.Path, totalMatches).WithPattern(args.Pattern)
 	output := strings.Join(results, "\n")
@@ -366,4 +366,28 @@ func emptyAsNone(s string) string {
 // resolvePath safely resolves a path within the workspace.
 func resolvePath(workspace, path string, allowedPaths []string) (string, error) {
 	return ResolvePath(path, workspace, &ToolSandboxSnapshot{AllowedPaths: allowedPaths})
+}
+
+const maxGlobNoMatchSummaryEntries = 10
+
+func globNoMatchSummary(fs FileSystem, dir string) string {
+	entries, err := fs.ReadDir(dir)
+	if err != nil || len(entries) > maxGlobNoMatchSummaryEntries {
+		return "no files matched"
+	}
+	if len(entries) == 0 {
+		return "no files matched (directory is empty)"
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() {
+			name += "/"
+		}
+		names = append(names, name)
+	}
+	if len(names) == 1 {
+		return fmt.Sprintf("no files matched (directory contains 1 entry: %s)", names[0])
+	}
+	return fmt.Sprintf("no files matched (directory contains %d entries: %s)", len(names), strings.Join(names, ", "))
 }
