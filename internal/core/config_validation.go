@@ -318,12 +318,6 @@ func (c *Config) validateRouting() error {
 	if r.AccuracyMinObs != 0 && r.AccuracyMinObs <= 0 {
 		return fmt.Errorf("%w: models.routing.accuracy_min_obs must be > 0 when set", ErrConfig)
 	}
-	if r.MaxFallbackAttempts > 0 && r.MaxFallbackAttempts < 1 {
-		return fmt.Errorf("%w: models.routing.max_fallback_attempts must be >= 1", ErrConfig)
-	}
-	if r.EstimatedOutputTokens > 0 && r.EstimatedOutputTokens < 1 {
-		return fmt.Errorf("%w: models.routing.estimated_output_tokens must be >= 1 if set", ErrConfig)
-	}
 	return nil
 }
 
