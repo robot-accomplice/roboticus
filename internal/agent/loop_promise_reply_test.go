@@ -153,8 +153,8 @@ func TestFinalizeContent_RejectsPromiseOnlyFinalReplyAndShipsBlocker(t *testing.
 
 func TestAnswerIsReadable_RejectsEmptyCodeFence(t *testing.T) {
 	for _, raw := range []string{"```json\n```", "```\n```", "```"} {
-		if answerIsReadable(raw) {
-			t.Errorf("answerIsReadable(%q) = true, want false", raw)
+		if _, ok, _ := validateFinalReply(raw); ok {
+			t.Errorf("validateFinalReply(%q) = ok, want false", raw)
 		}
 	}
 }

@@ -69,37 +69,27 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 	}
 	start := time.Now()
 	resp, err := l.llm.Complete(ctx, req)
-	text := extractText(resp, err)
-	promiseRejected := isPromiseOnlyReply(text)
-	usable := answerIsReadable(text) && !promiseRejected
+	rawText := extractText(resp, err)
+	cleaned, usable, rejectReason := validateFinalReply(rawText)
+	text := cleaned
 	recovery := ""
 
-	if !usable && llm.IsProviderReplayTranscript(text) {
-		if stripped := llm.StripProviderReplayTranscript(text); answerIsReadable(stripped) && !isPromiseOnlyReply(stripped) {
-			text = stripped
-			usable = true
-			recovery = "stripped_replay_transcript"
-		} else {
-			retryReq := l.buildToolsOffRequest(ctx, session, finalReplyStrictRetryInstruction, session.BuildTOTOF(finalReplyStrictRetryInstruction))
-			retryResp, retryErr := l.llm.Complete(ctx, retryReq)
-			retryText := extractText(retryResp, retryErr)
-			if llm.IsProviderReplayTranscript(retryText) {
-				retryText = llm.StripProviderReplayTranscript(retryText)
-			}
-			text = retryText
-			usable = answerIsReadable(text) && !isPromiseOnlyReply(text)
+	if usable && llm.IsProviderReplayTranscript(rawText) {
+		recovery = "stripped_replay_transcript"
+	} else if !usable && strings.TrimSpace(rawText) != "" {
+		retryInstr := finalReplyStrictRetryInstruction
+		recovery = "retried_" + rejectReason
+		if rejectReason == "promise_only" {
+			retryInstr = finalReplyNoPromiseRetryInstruction
+		} else if llm.IsProviderReplayTranscript(rawText) {
 			recovery = "retried_replay_transcript"
-			if retryErr != nil {
-				err = retryErr
-			}
 		}
-	} else if !usable && promiseRejected {
-		retryReq := l.buildToolsOffRequest(ctx, session, finalReplyNoPromiseRetryInstruction, session.BuildTOTOF(finalReplyNoPromiseRetryInstruction))
+		retryReq := l.buildToolsOffRequest(ctx, session, retryInstr, session.BuildTOTOF(retryInstr))
 		retryResp, retryErr := l.llm.Complete(ctx, retryReq)
-		retryText := extractText(retryResp, retryErr)
-		text = retryText
-		usable = answerIsReadable(text) && !isPromiseOnlyReply(text)
-		recovery = "retried_promise_only"
+		retryRaw := extractText(retryResp, retryErr)
+		retryCleaned, retryOK, _ := validateFinalReply(retryRaw)
+		text = retryCleaned
+		usable = retryOK
 		if retryErr != nil {
 			err = retryErr
 		}
@@ -118,6 +108,9 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 			"content_head": loopContentSnippet(text, 200),
 			"duration_ms":  time.Since(start).Milliseconds(),
 		}
+		if rejectReason != "" {
+			details["reject_reason"] = rejectReason
+		}
 		if recovery != "" {
 			details["recovery"] = recovery
 		}
@@ -130,7 +123,7 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 			details)
 	}
 	if !usable {
-		if promiseRejected {
+		if rejectReason != "" && strings.TrimSpace(rawText) != "" {
 			fallback := buildPromiseBlockerFallback(session, reason)
 			session.AddAssistantMessageWithPhase(fallback, nil, "reflect")
 			return fallback
@@ -141,14 +134,17 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 	return text
 }
 
-// answerIsReadable reports whether text can be delivered as an answer: not empty
-// (including empty fenced code blocks like "```json\n```"), not raw machine output
-// (browser snapshots, transport status), and not this engine's own tool-history
-// replay format parroted back (turn 054fe3b7). Deterministic and free.
-func answerIsReadable(text string) bool {
-	return strings.TrimSpace(llm.StripEmptyCodeFences(text)) != "" &&
-		!agenttools.ToolOutputLacksReadableContent(text) &&
-		!llm.IsProviderReplayTranscript(text)
+// validateFinalReply is the single canonical gate for final replies across
+// reflect, finalizeContent, and requestFinalReply (#297).
+func validateFinalReply(text string) (string, bool, string) {
+	cleaned, ok, reason := llm.SanitizeAndValidateFinalReply(text)
+	if !ok {
+		return "", false, reason
+	}
+	if agenttools.ToolOutputLacksReadableContent(cleaned) {
+		return "", false, "unreadable_machine_output"
+	}
+	return cleaned, true, ""
 }
 
 func stripEmptyCodeFences(text string) string {
