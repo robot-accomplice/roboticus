@@ -68,56 +68,16 @@ func backfillMemoryOrigins(ctx context.Context, store *db.Store, results []memRe
 }
 
 func lookupTableOrigins(ctx context.Context, store *db.Store, table string, ids []string) map[string]memoryOrigin {
-	if len(ids) == 0 {
+	rows := db.LookupMemoryOrigins(ctx, store, table, ids)
+	if len(rows) == 0 {
 		return nil
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	var query string
-	switch table {
-	case memTableEpisodic, "episodic":
-		query = `SELECT l.episodic_id, l.session_id, COALESCE(s.scope_key, ''),
-		                COALESCE((SELECT t.id FROM turns t WHERE t.session_id = l.session_id ORDER BY t.created_at DESC, t.rowid DESC LIMIT 1), '')
-		           FROM episode_summary_log l
-		           LEFT JOIN sessions s ON s.id = l.session_id
-		          WHERE l.episodic_id IN (` + placeholders + `)`
-	case memTableSemantic, "semantic":
-		query = `SELECT kf.semantic_id, m.session_id, COALESCE(s.scope_key, ''),
-		                COALESCE((SELECT t.id FROM turns t WHERE t.session_id = m.session_id ORDER BY t.created_at DESC, t.rowid DESC LIMIT 1), '')
-		           FROM knowledge_facts kf
-		           JOIN session_messages m ON m.id = kf.source_id
-		           LEFT JOIN sessions s ON s.id = m.session_id
-		          WHERE kf.semantic_id IN (` + placeholders + `)`
-	case memTableKnowledge:
-		query = `SELECT kf.id, m.session_id, COALESCE(s.scope_key, ''),
-		                COALESCE((SELECT t.id FROM turns t WHERE t.session_id = m.session_id ORDER BY t.created_at DESC, t.rowid DESC LIMIT 1), '')
-		           FROM knowledge_facts kf
-		           JOIN session_messages m ON m.id = kf.source_id
-		           LEFT JOIN sessions s ON s.id = m.session_id
-		          WHERE kf.id IN (` + placeholders + `)`
-	case memTableWorking:
-		query = `SELECT w.id, COALESCE(w.session_id, ''), COALESCE(s.scope_key, ''),
-		                COALESCE((SELECT t.id FROM turns t WHERE t.session_id = w.session_id ORDER BY t.created_at DESC, t.rowid DESC LIMIT 1), '')
-		           FROM working_memory w
-		           LEFT JOIN sessions s ON s.id = w.session_id
-		          WHERE w.id IN (` + placeholders + `)`
-	default:
-		return nil
-	}
-	rows, err := store.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-	out := make(map[string]memoryOrigin, len(ids))
-	for rows.Next() {
-		var id string
-		var orig memoryOrigin
-		if rows.Scan(&id, &orig.sessionID, &orig.scopeKey, &orig.turnID) == nil {
-			out[id] = orig
+	out := make(map[string]memoryOrigin, len(rows))
+	for id, r := range rows {
+		out[id] = memoryOrigin{
+			sessionID: r.SessionID,
+			turnID:    r.TurnID,
+			scopeKey:  r.ScopeKey,
 		}
 	}
 	return out

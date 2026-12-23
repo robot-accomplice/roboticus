@@ -195,6 +195,9 @@ func (o outreachSender) draftInVoice(ctx context.Context, kind, facts, fallback 
 
 	callCtx, cancel := context.WithTimeout(ctx, outreachVoiceTimeout)
 	defer cancel()
+	// APPROVED OFF-PIPELINE LLM CALLER: agency outreach voice drafting is a
+	// bounded, non-tool, single-turn phrasing helper with a deterministic
+	// plain-English fallback.
 	resp, err := o.voiceLLM.Complete(callCtx, &llm.Request{
 		Model:       o.voiceModel,
 		MaxTokens:   outreachVoiceMaxTokens,

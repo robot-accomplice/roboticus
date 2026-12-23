@@ -301,25 +301,16 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 // for agentID (stripping the internal "agent_<agentID>_" prefix) so unknown-table
 // errors tell the model what tables actually exist (#255).
 func listRegisteredAgentTables(ctx context.Context, store db.Querier, agentID string) []string {
-	if store == nil {
+	names := db.ListAgentOwnedTables(ctx, store)
+	if len(names) == 0 {
 		return nil
 	}
-	rows, err := store.QueryContext(ctx,
-		`SELECT table_name FROM hippocampus WHERE agent_owned = 1 ORDER BY table_name`)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
 	prefix := ""
 	if p, err := agentTableName(agentID, "x"); err == nil && strings.HasSuffix(p, "x") {
 		prefix = strings.TrimSuffix(p, "x")
 	}
 	var out []string
-	for rows.Next() {
-		var name string
-		if rows.Scan(&name) != nil {
-			continue
-		}
+	for _, name := range names {
 		if prefix != "" && strings.HasPrefix(name, prefix) {
 			out = append(out, strings.TrimPrefix(name, prefix))
 		} else if prefix == "" {
