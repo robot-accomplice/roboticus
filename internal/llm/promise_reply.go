@@ -6,7 +6,6 @@ import (
 )
 
 var (
-	emptyCodeFencePattern      = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\s*```")
 	bracketedModelTokenPattern = regexp.MustCompile(`\[[A-Z0-9]{16,}\]`)
 
 	// promiseActionPattern matches short future-tense or self-directed
@@ -29,13 +28,53 @@ var (
 
 // StripEmptyCodeFences removes empty fenced code blocks (such as "```json\n```"
 // or trailing stray "```") so fence-only replies are recognized as empty (#265).
+// It walks opening/closing fence pairs in order so two adjacent non-empty code
+// blocks are never merged across their closing/opening boundary (#322).
 func StripEmptyCodeFences(text string) string {
-	cleaned := emptyCodeFencePattern.ReplaceAllString(text, "")
-	cleaned = strings.TrimSpace(cleaned)
+	var b strings.Builder
+	b.Grow(len(text))
+	pos := 0
+	for pos < len(text) {
+		openRel := strings.Index(text[pos:], "```")
+		if openRel < 0 {
+			b.WriteString(text[pos:])
+			break
+		}
+		openIdx := pos + openRel
+		b.WriteString(text[pos:openIdx])
+
+		afterOpen := openIdx + 3
+		closeRel := strings.Index(text[afterOpen:], "```")
+		if closeRel < 0 {
+			b.WriteString(text[openIdx:])
+			break
+		}
+		closeIdx := afterOpen + closeRel
+		inner := text[afterOpen:closeIdx]
+		if !isEmptyFenceBody(inner) {
+			b.WriteString(text[openIdx : closeIdx+3])
+		}
+		pos = closeIdx + 3
+	}
+
+	cleaned := strings.TrimSpace(b.String())
 	if strings.Count(cleaned, "```")%2 == 1 {
 		cleaned = strings.TrimSuffix(cleaned, "```")
 	}
 	return strings.TrimSpace(cleaned)
+}
+
+func isEmptyFenceBody(inner string) bool {
+	i := 0
+	for i < len(inner) {
+		c := inner[i]
+		isLangChar := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if !isLangChar {
+			break
+		}
+		i++
+	}
+	return strings.TrimSpace(inner[i:]) == ""
 }
 
 // IsPromiseOnlyReply reports whether text only announces future work ("I'll create...",
