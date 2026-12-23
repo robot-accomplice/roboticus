@@ -192,6 +192,13 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 	if !isDirectExecutionTurn(session) || isReadOnlyInspectionRequest(session) {
 		return readOnlyGuardTrigger{}
 	}
+	// Do not suppress request_tools (the escape hatch to load the action tool) or
+	// the first call to a tool hydrated via request_tools in this turn; subsequent
+	// calls count toward the streak normally (#259).
+	if strings.EqualFold(strings.TrimSpace(tc.Function.Name), agenttools.RequestToolsName) ||
+		l.isFirstCallToHydratedTool(tc.Function.Name) {
+		return readOnlyGuardTrigger{}
+	}
 	threshold := l.config.MaxReadOnlyExploration
 	if threshold <= 0 {
 		return readOnlyGuardTrigger{}
@@ -210,6 +217,10 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName string, result *agenttools.Result) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.ranTools == nil {
+		l.ranTools = make(map[string]bool)
+	}
+	l.ranTools[strings.ToLower(strings.TrimSpace(toolName))] = true
 	switch {
 	case recallsGatheredEvidence(session, tc):
 		// Reading back evidence the turn already gathered is neither exploration nor execution
@@ -469,11 +480,41 @@ const maxConsecutiveToolErrors = 5
 func (l *Loop) noteToolError(toolName string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.ranTools == nil {
+		l.ranTools = make(map[string]bool)
+	}
+	l.ranTools[strings.ToLower(strings.TrimSpace(toolName))] = true
 	if l.consecutiveToolErrors == nil {
 		l.consecutiveToolErrors = make(map[string]int)
 	}
 	l.consecutiveToolErrors[toolName]++
 	return l.consecutiveToolErrors[toolName]
+}
+
+func (l *Loop) markHydratedTools(names []string) {
+	if len(names) == 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.hydratedTools == nil {
+		l.hydratedTools = make(map[string]bool, len(names))
+	}
+	for _, n := range names {
+		if key := strings.ToLower(strings.TrimSpace(n)); key != "" {
+			l.hydratedTools[key] = true
+		}
+	}
+}
+
+func (l *Loop) isFirstCallToHydratedTool(toolName string) bool {
+	key := strings.ToLower(strings.TrimSpace(toolName))
+	if key == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.hydratedTools[key] && !l.ranTools[key]
 }
 
 func (l *Loop) resetToolErrorStreak(toolName string) {
