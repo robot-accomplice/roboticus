@@ -10,10 +10,36 @@ import (
 	"kopos/internal/llm"
 )
 
-// readOnlyExplorationNotRun is the tool result a call gets when the churn guard stops it. It speaks
-// to the MODEL, never to the user: the model then writes the reply.
-const readOnlyExplorationNotRun = "Not run. This turn has made %d read-only calls in a row without acting on the request. " +
-	"Stop gathering: use what you already have to do what the user asked, or tell the user plainly what you still need and why."
+// readOnlyStopMessage formats the tool result returned when a read-only churn
+// guard stops a call. It speaks to the MODEL, never to the user, and uses the
+// firing guard's own counter rather than always reporting the streak counter
+// (which can be 0 when unchanged_result or read_only_hard_cap fires, #295).
+func readOnlyStopMessage(guardName, toolName string, counter, streak int) string {
+	n := counter
+	if n <= 0 {
+		n = streak
+	}
+	switch guardName {
+	case "unchanged_result", "unchanged_result_hard_cap":
+		return fmt.Sprintf(
+			"Not run. Tool %s returned the same result %d times in a row. "+
+				"Stop repeating it: use what you already have to do what the user asked, or tell the user plainly what you still need and why.",
+			toolName, n,
+		)
+	case "read_only_hard_cap":
+		return fmt.Sprintf(
+			"Not run. This turn has already made %d read-only calls without completing the request. "+
+				"Stop gathering: use what you already have to do what the user asked, or tell the user plainly what you still need and why.",
+			n,
+		)
+	default:
+		return fmt.Sprintf(
+			"Not run. This turn has made %d read-only calls in a row without acting on the request. "+
+				"Stop gathering: use what you already have to do what the user asked, or tell the user plainly what you still need and why.",
+			n,
+		)
+	}
+}
 
 // stopReadOnlyExploration handles a read-only call past the exploration threshold on a direct
 // execution turn. The calls in blocked (this one and the rest of its batch) are answered "not run".
@@ -76,7 +102,7 @@ func (l *Loop) stopReadOnlyExploration(ctx context.Context, session *Session, bl
 		return ActionFinish
 	}
 
-	output := fmt.Sprintf(readOnlyExplorationNotRun, streak)
+	output := readOnlyStopMessage(guardName, tc.Function.Name, counter, streak)
 	for _, call := range blocked {
 		l.addToolResultAndRecord(ctx, session, call, call.Function.Name, call.Function.Arguments, output, ledgervocab.ToolCallStatusSuppressed, true, 0)
 	}
