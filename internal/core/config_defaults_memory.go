@@ -201,6 +201,8 @@ type MemoryConfig struct {
 	Review MemoryReviewConfig `json:"review" toml:"review" mapstructure:"review"`
 	// Inspiration sets the idle reflection pass that proposes ideas (memory_retention.go).
 	Inspiration MemoryInspirationConfig `json:"inspiration" toml:"inspiration" mapstructure:"inspiration"`
+	// Curation holds the tunables for background memory curation phases ([memory.curation]).
+	Curation MemoryCurationConfig `json:"curation" toml:"curation" mapstructure:"curation"`
 }
 
 // DefaultMemoryRetrievalSettings is RetrievalSettings of a config that sets none of the keys.
@@ -266,6 +268,9 @@ func (c *Config) validateMemoryRetrieval() error {
 		if k.v < 0 {
 			return fmt.Errorf("%w: memory.%s must be 0 (auto) or positive, got %v", ErrConfig, k.name, k.v)
 		}
+	}
+	if err := m.Curation.validate(); err != nil {
+		return err
 	}
 	return m.CorrectionCapture.validate()
 }

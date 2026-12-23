@@ -63,6 +63,7 @@ func (d *Daemon) consolidationOpts(ctx context.Context) pipeline.ConsolidationOp
 		SourceExtraction:       d.cfg.Memory.SourceExtraction,
 		Inspiration:            d.cfg.Memory.Inspiration,
 		Review:                 d.cfg.Memory.Review,
+		Curation:               d.cfg.Memory.Curation,
 		ReviewNotice:           d.reviewNotice,
 	}
 }

@@ -91,12 +91,13 @@ func (p *ConsolidationPipeline) phaseToolEfficacyDistillation(ctx context.Contex
 		return 0
 	}
 
+	cur := p.curation()
 	episodes := loadEfficacyEpisodes(ctx, store)
-	if len(episodes) < MinToolEfficacySupport {
+	if len(episodes) < cur.MinToolEfficacySupport {
 		return 0
 	}
 
-	clusters := clusterEfficacyEpisodes(ctx, p.EmbedClient, episodes)
+	clusters := clusterEfficacyEpisodes(ctx, p.EmbedClient, episodes, cur.ToolEfficacyClusterThreshold, cur.MinToolEfficacySupport)
 	promoted := 0
 	for _, group := range clusters {
 		promoted += p.promoteClusterEfficacy(ctx, store, group)
@@ -144,7 +145,7 @@ func loadEfficacyEpisodes(ctx context.Context, store *db.Store) []efficacyEpisod
 // clusterEfficacyEpisodes groups episodes whose goals mean the same thing. Episodes whose goal
 // cannot be embedded are dropped: an unembeddable goal cannot be placed, and placing it arbitrarily
 // would attribute a tool's record to a use case it was never exercised on.
-func clusterEfficacyEpisodes(ctx context.Context, embedder embedderForEfficacy, episodes []efficacyEpisode) [][]efficacyEpisode {
+func clusterEfficacyEpisodes(ctx context.Context, embedder embedderForEfficacy, episodes []efficacyEpisode, clusterThreshold float64, minSupport int) [][]efficacyEpisode {
 	goals := make([]string, 0, len(episodes))
 	for _, ep := range episodes {
 		goals = append(goals, ep.goal)
@@ -170,7 +171,7 @@ func clusterEfficacyEpisodes(ctx context.Context, embedder embedderForEfficacy, 
 		return nil
 	}
 
-	clusters, _, _ := AssignClusters(items, toolEfficacyClusterThreshold)
+	clusters, _, _ := AssignClusters(items, clusterThreshold)
 	out := make([][]efficacyEpisode, 0, len(clusters))
 	for _, c := range clusters {
 		group := make([]efficacyEpisode, 0, len(c.Members))
@@ -179,7 +180,7 @@ func clusterEfficacyEpisodes(ctx context.Context, embedder embedderForEfficacy, 
 				group = append(group, ep)
 			}
 		}
-		if len(group) >= MinToolEfficacySupport {
+		if len(group) >= minSupport {
 			out = append(out, group)
 		}
 	}

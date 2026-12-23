@@ -128,6 +128,9 @@ type ConsolidationPipeline struct {
 	// Retention holds the confidence decay factor and floor (memory.retention), with
 	// per-category overrides. nil = core.DefaultMemoryRetention().
 	Retention *core.MemoryRetentionConfig
+	// Curation holds the resolved [memory.curation] tunables. Zero value resolves to
+	// core.DefaultMemoryCurationSettings() via p.curation() (#35).
+	Curation core.CurationSettings
 	// FactExtractor sends principal messages to the maintenance model for fact extraction
 	// (consolidation_fact_extraction.go). nil disables the step; the run records why.
 	FactExtractor FactExtractor
@@ -179,8 +182,16 @@ const defaultEmbeddingBackfillBatch = 25
 // 1-hour minimum interval. The function name is retained for compatibility.
 func NewConsolidationPipeline() *ConsolidationPipeline {
 	return &ConsolidationPipeline{
-		MinInterval: time.Hour,
+		MinInterval: core.DefaultMemoryCurationSettings().MinInterval,
+		Curation:    core.DefaultMemoryCurationSettings(),
 	}
+}
+
+func (p *ConsolidationPipeline) curation() core.CurationSettings {
+	if p != nil && p.Curation.DedupBatchCap > 0 {
+		return p.Curation
+	}
+	return core.DefaultMemoryCurationSettings()
 }
 
 // Run executes memory curation and returns a report.

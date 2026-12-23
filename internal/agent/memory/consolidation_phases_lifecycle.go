@@ -37,7 +37,8 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 		return 0
 	}
 
-	activeEntries := loadActiveSemanticEntries(ctx, store)
+	cur := p.curation()
+	activeEntries := loadActiveSemanticEntries(ctx, store, cur.ContradictionScanLimit)
 	if len(activeEntries) == 0 {
 		return 0
 	}
@@ -75,11 +76,11 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 	return superseded
 }
 
-func loadActiveSemanticEntries(ctx context.Context, store *db.Store) []contradictionEntry {
+func loadActiveSemanticEntries(ctx context.Context, store *db.Store, limit int) []contradictionEntry {
 	rows, err := store.QueryContext(ctx,
 		`SELECT id, category, key, value FROM semantic_memory
 		 WHERE memory_state = 'active'
-		 ORDER BY updated_at DESC LIMIT 50`)
+		 ORDER BY updated_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil
 	}
@@ -95,19 +96,19 @@ func loadActiveSemanticEntries(ctx context.Context, store *db.Store) []contradic
 	return activeEntries
 }
 
-func loadContradictionCandidates(ctx context.Context, store *db.Store, entry contradictionEntry, alreadySuperseded map[string]bool) []contradictionPeer {
+func loadContradictionCandidates(ctx context.Context, store *db.Store, entry contradictionEntry, alreadySuperseded map[string]bool, cur core.CurationSettings) []contradictionPeer {
 	existRows, err := store.QueryContext(ctx,
 		`SELECT id, value FROM semantic_memory
 		 WHERE memory_state = 'active' AND category = ? AND id != ? AND `+db.SemanticNotDurable+`
-		 ORDER BY updated_at DESC LIMIT 20`,
-		entry.category, entry.id)
+		 ORDER BY updated_at DESC LIMIT ?`,
+		entry.category, entry.id, cur.ContradictionPeerLimit)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = existRows.Close() }()
 
 	// Pre-filter with cheap deterministic subjectSimilarity before issuing any embedding call:
-	// a pair that fails subjectSimilarity <= 0.5 can never be superseded regardless of cosine.
+	// a pair that fails subjectSimilarity <= threshold can never be superseded regardless of cosine.
 	var candidates []contradictionPeer
 	for existRows.Next() {
 		var existID, existValue string
@@ -117,7 +118,7 @@ func loadContradictionCandidates(ctx context.Context, store *db.Store, entry con
 		if alreadySuperseded[existID] || existValue == entry.value {
 			continue
 		}
-		if subjectSimilarity(entry.value, existValue) > 0.5 {
+		if subjectSimilarity(entry.value, existValue, cur.SubjectWordCount) > cur.ContradictionSubjectThreshold {
 			candidates = append(candidates, contradictionPeer{id: existID, value: existValue})
 		}
 	}
@@ -131,7 +132,8 @@ func (p *ConsolidationPipeline) supersedeContradictingPeers(
 	alreadySuperseded map[string]bool,
 	embedCached func(string) []float32,
 ) (int, bool) {
-	candidates := loadContradictionCandidates(ctx, store, entry, alreadySuperseded)
+	cur := p.curation()
+	candidates := loadContradictionCandidates(ctx, store, entry, alreadySuperseded, cur)
 	if len(candidates) == 0 {
 		return 0, false
 	}
@@ -145,7 +147,7 @@ func (p *ConsolidationPipeline) supersedeContradictingPeers(
 			return superseded, true
 		}
 		existVec := embedCached(cand.value)
-		if len(existVec) == 0 || llm.CosineSimilarity(newVec, existVec) <= 0.7 {
+		if len(existVec) == 0 || llm.CosineSimilarity(newVec, existVec) <= cur.ContradictionCosineThreshold {
 			continue
 		}
 		if _, err := store.ExecContext(ctx,
@@ -229,8 +231,9 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 	return len(updates)
 }
 
-// Phase 5: Importance decay on episodic entries older than 7 days.
+// Phase 5: Importance decay on episodic entries older than ImportanceDecayAgeDays.
 func (p *ConsolidationPipeline) phaseImportanceDecay(ctx context.Context, store *db.Store) int {
+	decayAgeDays := float64(p.curation().ImportanceDecayAgeDays)
 	nowOpSec := db.OperatingTimeSeconds(ctx, store)
 	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", nowOpSec)
 	rows, err := store.QueryContext(ctx,
@@ -254,10 +257,10 @@ func (p *ConsolidationPipeline) phaseImportanceDecay(ctx context.Context, store 
 		if rows.Scan(&id, &importance, &ageDays) != nil {
 			continue
 		}
-		if ageDays <= 7 {
+		if ageDays <= decayAgeDays {
 			continue
 		}
-		weeksOld := int((ageDays - 7) / 7)
+		weeksOld := int((ageDays - decayAgeDays) / decayAgeDays)
 		if weeksOld < 1 {
 			weeksOld = 1
 		}
@@ -282,24 +285,25 @@ func (p *ConsolidationPipeline) phaseImportanceDecay(ctx context.Context, store 
 
 // Phase 6: Pruning — mark entries for pruning based on thresholds.
 func (p *ConsolidationPipeline) phasePruning(ctx context.Context, store *db.Store) int {
+	cur := p.curation()
 	pruned := 0
 
-	// Prune semantic entries with confidence < 0.15.
+	// Prune semantic entries with confidence < PruneSemanticConfidence.
 	res, err := store.ExecContext(ctx,
 		`UPDATE semantic_memory SET memory_state = 'pruned', state_reason = 'low confidence'
-		 WHERE memory_state = 'active' AND confidence < 0.15 AND `+db.SemanticNotDurable)
+		 WHERE memory_state = 'active' AND confidence < ? AND `+db.SemanticNotDurable, cur.PruneSemanticConfidence)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		pruned += int(n)
 	}
 
-	// Prune episodic entries with importance <= 1 AND operating age > 30 days (KOP-198).
+	// Prune episodic entries with importance <= 1 AND operating age > PruneEpisodicAgeDays (KOP-198).
 	nowOpSec := db.OperatingTimeSeconds(ctx, store)
 	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", nowOpSec)
 	res, err = store.ExecContext(ctx,
 		`UPDATE episodic_memory SET memory_state = 'pruned', state_reason = 'low importance and old'
 		 WHERE memory_state = 'active' AND importance <= 1
-		 AND `+ageSQL+` > 30`)
+		 AND `+ageSQL+` > ?`, cur.PruneEpisodicAgeDays)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		pruned += int(n)

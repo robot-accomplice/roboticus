@@ -39,7 +39,8 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		return 0, 0
 	}
 
-	groups, largestGroup := groupSimilarEpisodes(entries, scopeSets)
+	cur := p.curation()
+	groups, largestGroup := groupSimilarEpisodes(entries, scopeSets, cur.PromotionGroupThreshold, cur.MinPromotionGroup)
 	promoted, scopesCopied, outsideGroups := 0, 0, 0
 	for _, group := range groups {
 		pDelta, sDelta, oDelta := p.promoteEpisodeGroup(ctx, store, entries, group, scopeSets, untrusted, promoted)
@@ -48,7 +49,7 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 		outsideGroups += oDelta
 	}
 
-	recordEpisodicPromotionNote(ctx, len(entries), promoted, outsideGroups, largestGroup)
+	recordEpisodicPromotionNote(ctx, len(entries), promoted, outsideGroups, largestGroup, cur.MinPromotionGroup)
 	return promoted, scopesCopied
 }
 
@@ -77,7 +78,7 @@ func loadPromotableEpisodes(ctx context.Context, store *db.Store) []promotionEpi
 	return entries
 }
 
-func groupSimilarEpisodes(entries []promotionEpisode, scopeSets map[string][]db.Scope) ([][]int, int) {
+func groupSimilarEpisodes(entries []promotionEpisode, scopeSets map[string][]db.Scope, groupThreshold float64, minGroup int) ([][]int, int) {
 	texts := make([]string, len(entries))
 	for i, e := range entries {
 		texts[i] = promotionText(e.content)
@@ -94,12 +95,12 @@ func groupSimilarEpisodes(entries []promotionEpisode, scopeSets map[string][]db.
 			if used[j] || db.ScopeKey(scopeSets[entries[i].id]) != db.ScopeKey(scopeSets[entries[j].id]) {
 				continue
 			}
-			if texts[i] != "" && texts[j] != "" && jaccardSimilarity(texts[i], texts[j]) > PromotionGroupThreshold {
+			if texts[i] != "" && texts[j] != "" && jaccardSimilarity(texts[i], texts[j]) > groupThreshold {
 				group = append(group, j)
 			}
 		}
 		largestGroup = max(largestGroup, len(group))
-		if len(group) < minPromotionGroup {
+		if len(group) < minGroup {
 			continue
 		}
 		for _, idx := range group {
@@ -166,7 +167,7 @@ func longestPromotionEpisode(entries []promotionEpisode, group []int) promotionE
 func (p *ConsolidationPipeline) distillEpisodeGroup(ctx context.Context, entries []promotionEpisode, group []int, promotedSoFar int) string {
 	maxDistill := p.MaxDistillPerRun
 	if maxDistill <= 0 {
-		maxDistill = 5
+		maxDistill = p.curation().MaxDistillPerRun
 	}
 	if p.Distiller == nil || promotedSoFar >= maxDistill {
 		return ""
@@ -192,12 +193,12 @@ func firstUntrustedGroupSource(entries []promotionEpisode, group []int, untruste
 	return ""
 }
 
-func recordEpisodicPromotionNote(ctx context.Context, totalEntries, promoted, outsideGroups, largestGroup int) {
+func recordEpisodicPromotionNote(ctx context.Context, totalEntries, promoted, outsideGroups, largestGroup, minGroup int) {
 	switch {
 	case promoted == 0 && outsideGroups > 0:
 		notePhase(ctx, phaseEpisodicPromotionName, totalEntries, fmt.Sprintf("%d groups left out: a member came from outside-author text (source extraction stores its facts)", outsideGroups))
 	case promoted == 0:
-		notePhase(ctx, phaseEpisodicPromotionName, totalEntries, fmt.Sprintf("no group of %d or more similar episodes (largest group %d)", minPromotionGroup, largestGroup))
+		notePhase(ctx, phaseEpisodicPromotionName, totalEntries, fmt.Sprintf("no group of %d or more similar episodes (largest group %d)", minGroup, largestGroup))
 	default:
 		notePhase(ctx, phaseEpisodicPromotionName, totalEntries, "")
 	}

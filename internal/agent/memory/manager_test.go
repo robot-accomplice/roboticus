@@ -135,14 +135,14 @@ func TestSemanticKey_HumanReadablePrefix(t *testing.T) {
 }
 
 func TestSubjectSimilarity_SameSubject(t *testing.T) {
-	sim := subjectSimilarity("the deployment uses Docker containers", "the deployment uses Podman containers")
+	sim := subjectSimilarity("the deployment uses Docker containers", "the deployment uses Podman containers", 5)
 	if sim < 0.5 {
 		t.Errorf("same subject should have high similarity, got %.4f", sim)
 	}
 }
 
 func TestSubjectSimilarity_DifferentSubject(t *testing.T) {
-	sim := subjectSimilarity("the deployment uses Docker containers", "the breakfast includes fresh fruit")
+	sim := subjectSimilarity("the deployment uses Docker containers", "the breakfast includes fresh fruit", 5)
 	if sim > 0.3 {
 		t.Errorf("different subjects should have low similarity, got %.4f", sim)
 	}
