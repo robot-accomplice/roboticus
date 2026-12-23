@@ -95,6 +95,8 @@ type daemonBuilder struct {
 	embedTier   llm.EmbeddingTier
 
 	toolSearchCfg agenttools.ToolSearchConfig
+	prunerAdapter *prunerAdapter
+	accessAdapter *capabilitySummaryAdapter
 	// personaSurface is the persona's tool surface, resolved once at boot from the
 	// kept app manifest tool scope, or else OS.toml [toolset] (KOP-419). No names
 	// means no freeze is configured, and the pipeline keeps the per-turn rank.
@@ -389,7 +391,15 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		vaultScan:          b.vaultScan,
 		standingBlockState: newStandingBlockTracker(),
 		agencyRunner:       b.pipe,
-		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus, b.execAdapter, b.policyEngine, b.llmSvc),
+		configWatcher: newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus, configReloadTargets{
+			cfgHolder: b.cfgHolder,
+			exec:      b.execAdapter,
+			policy:    b.policyEngine,
+			llmSvc:    b.llmSvc,
+			pipe:      b.pipe,
+			pruner:    b.prunerAdapter,
+			access:    b.accessAdapter,
+		}),
 		startupStart:       b.startupStart,
 		errBusCancel:       b.errBusCancel,
 		pidFilePath:        PIDFilePath(b.cfg),

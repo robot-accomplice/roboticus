@@ -330,7 +330,7 @@ func New(deps PipelineDeps) *Pipeline {
 	if inv, ok := deps.Pruner.(ToolInventory); ok {
 		botCmds.SetToolNames(inv.ToolNames)
 	}
-	return &Pipeline{
+	p := &Pipeline{
 		store:        deps.Store,
 		llmSvc:       deps.LLM,
 		balanceProbe: balanceProbeFor(deps.LLM),
@@ -377,6 +377,8 @@ func New(deps PipelineDeps) *Pipeline {
 			HistoryRehydrationMessages: deps.HistoryRehydrationMessages,
 		},
 	}
+	p.settings.InitLock()
+	return p
 }
 
 // TurnCanceller exposes the run-cancellation registry so a co-located surface (the listen session's

@@ -21,7 +21,8 @@ import (
 
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("authority_resolution")
-	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, p.settings.SecurityClaim)
+	secClaimCfg := p.currentSettings().SecurityClaim
+	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, secClaimCfg)
 	// Cron creator cap: a cron run can never exceed the authority of whoever created or last
 	// changed the job. Applied to the RESOLVED claim, whatever path produced it, for the same
 	// reason the caution cap below is: a cap applied inside one resolution branch is bypassed
@@ -36,7 +37,7 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	// authority + RiskCaution tools on injection-suspicious input while the config path was
 	// downgraded to External — privilege escalation in the wrong direction.
 	if pc.threatCaution {
-		if capped, changed := applyThreatCautionCeiling(pc.secClaim.Authority, p.settings.SecurityClaim.ThreatCautionCeiling); changed {
+		if capped, changed := applyThreatCautionCeiling(pc.secClaim.Authority, secClaimCfg.ThreatCautionCeiling); changed {
 			pc.secClaim.Authority = capped
 			pc.secClaim.ThreatDowngraded = true
 			log.Warn().Str("session", pc.session.ID).Str("ceiling", capped.String()).Msg("authority reduced due to injection caution")
@@ -103,7 +104,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	ctx = core.WithChannelLabel(ctx, pc.cfg.ChannelLabel)
 	ctx = core.WithSessionID(ctx, pc.session.ID)
 	p.recallLessons(ctx, pc)
-	retrievalStrat := tasksynth.DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), p.settings.MemoryBudget)
+	retrievalStrat := tasksynth.DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), p.currentSettings().MemoryBudget)
 	if !pc.policy.AllowRetrieval {
 		retrievalStrat = tasksynth.RetrievalStrategy{
 			Strategy: "none",
@@ -240,7 +241,7 @@ func (p *Pipeline) populateActiveMemoryFallback(ctx context.Context, pc *pipelin
 	if !pc.policy.AllowRetrieval || p.retriever == nil || strings.TrimSpace(pc.session.MemoryContext()) != "" {
 		return
 	}
-	activeBudget := p.settings.ActiveContextBudget
+	activeBudget := p.currentSettings().ActiveContextBudget
 	if activeBudget <= 0 {
 		activeBudget = core.DefaultMemoryActiveContextBudgetTokens
 	}
@@ -282,7 +283,7 @@ func (p *Pipeline) recordMessageAuthority(ctx context.Context, pc *pipelineConte
 func (p *Pipeline) recallLessons(ctx context.Context, pc *pipelineContext) {
 	block := ""
 	if pc.session.Authority == core.AuthorityOperator {
-		block = agentmemory.RecallLessons(agentmemory.WithRetrievalTracer(ctx, pc.tr), p.store, p.settings.LessonRecall).Block
+		block = agentmemory.RecallLessons(agentmemory.WithRetrievalTracer(ctx, pc.tr), p.store, p.currentSettings().LessonRecall).Block
 	}
 	pc.session.SetLessons(block)
 }

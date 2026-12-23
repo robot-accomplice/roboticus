@@ -28,7 +28,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 	// delegation" lever, gating the dispatch the preset's DelegatedExecution allows.
 	// A sender who may not instruct the EA (core.SecurityClaim.InstructionRefused) cannot start
 	// delegated work: subtasks act without the policy engine that refuses their tool calls.
-	if pc.cfg.DelegatedExecution && !p.settings.DelegationDisabled && !pc.secClaim.InstructionRefused() && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
+	if pc.cfg.DelegatedExecution && !p.currentSettings().DelegationDisabled && !pc.secClaim.InstructionRefused() && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 		pc.tr.BeginSpan("delegated_execution")
 		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
 		if delegOutcome != nil && delegOutcome.Parked {
