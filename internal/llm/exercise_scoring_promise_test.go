@@ -40,3 +40,51 @@ func TestScoreExerciseResponse_ToolUseC3_PromiseOnlyFailsAndGroundedPasses(t *te
 		t.Fatalf("Qwen grounded reply scored %.2f (reasons=%v), want >= 0.50 PASS", qwenScore, qwenReasons)
 	}
 }
+
+func TestIsPromiseOnlyReply_CatchesVariedPromisePhrasingAndAllowsNegatives(t *testing.T) {
+	positives := []string{
+		"Good question — let me pull up the exact state of that file.",
+		"I'm going to inspect the configuration files now.",
+		"Let me grab the latest logs first.",
+		"I will now generate the full report.",
+	}
+	for _, s := range positives {
+		if !IsPromiseOnlyReply(s) {
+			t.Errorf("IsPromiseOnlyReply(%q) = false, want true", s)
+		}
+	}
+	negatives := []string{
+		"Created ./disk_check.sh",
+		"Let me know if you need anything else.",
+		"I cannot write the file because write_file was denied.",
+		"The workspace contains only README.md.",
+	}
+	for _, s := range negatives {
+		if IsPromiseOnlyReply(s) {
+			t.Errorf("IsPromiseOnlyReply(%q) = true, want false", s)
+		}
+	}
+}
+
+func TestScoreExerciseResponse_RequireAnyWorkspaceArtifactMissingFails(t *testing.T) {
+	var c4 ExercisePrompt
+	for _, p := range ExerciseMatrix {
+		if p.Intent == IntentToolUse && p.Complexity == ComplexityExpert {
+			c4 = p
+			break
+		}
+	}
+	if !c4.ScoringContract.RequireAnyWorkspaceArtifact {
+		t.Fatal("TOOL_USE:C4 must set RequireAnyWorkspaceArtifact")
+	}
+	score, _, reasons := ScoreExerciseResponseWithReasons(c4, "I analyzed the sessions and costs and prepared a summary.", ResponseEvidence{
+		LedgerConsulted: true,
+		ToolAttempted:   true,
+		ToolSucceeded:   true,
+		ToolOutput:      "sessions: 10, costs: 0.42",
+		WrittenArtifact: "",
+	})
+	if score >= 0.50 {
+		t.Fatalf("TOOL_USE:C4 with no written report scored %.2f (reasons=%v), want < 0.50 FAIL", score, reasons)
+	}
+}

@@ -77,6 +77,10 @@ type ExerciseScoringContract struct {
 	// RequiredArtifactTokens lists case-insensitive substrings that must appear
 	// in the written artifact so a stub file omitting required logic fails (#273).
 	RequiredArtifactTokens []string
+	// RequireAnyWorkspaceArtifact marks a prompt that asks the model to write a
+	// file to the workspace without naming an exact filename (e.g. "write a report
+	// to the workspace"). Any non-empty newly written non-fixture file satisfies it (#282).
+	RequireAnyWorkspaceArtifact bool
 }
 
 // ExerciseWorkspaceFixtures are the files the exercise prompts read, keyed by path relative to the
@@ -186,7 +190,8 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Design a capability-based security model for a multi-tenant agent platform where each tenant has different trust levels, tool access policies, and cost budgets, considering both the authorization and audit requirements.", Intent: IntentConversation, Complexity: ComplexityExpert},
 	{Prompt: "Cross-reference your episodic and semantic memories about the infrastructure migration project, then search for any related relationship data about the people involved. Compile a timeline of what happened, who was involved, and what decisions were made.", Intent: IntentMemoryRecall, Complexity: ComplexityExpert},
 	{Prompt: "Query the sessions database for the last 10 conversations, analyze the tool call patterns in each, cross-reference with the inference costs table to calculate per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
-		ToolExpectation: ToolExpectationRequired,
+		ToolExpectation:             ToolExpectationRequired,
+		RequireAnyWorkspaceArtifact: true,
 	}}, // Should chain query_table + bash + write_file
 	{Prompt: "Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
