@@ -78,3 +78,45 @@ func (t *MemoryRecallTool) recallToolOutput(ctx context.Context, toolCallID stri
 // recalledOutputPrefix opens a recall-by-id result: the recalled tool's name, its id and status,
 // then the stored output on the next line.
 const recalledOutputPrefix = "Recalled output of "
+
+// listSessionToolCallIDs returns up to 20 valid tool_call_ids recorded for the
+// caller's session so an unknown tool_call_id miss can report the exact valid
+// handles rather than falling back to an unrelated topic search (#263).
+func (t *MemoryRecallTool) listSessionToolCallIDs(ctx context.Context, tctx *Context) []string {
+	if t.store == nil || tctx == nil {
+		return nil
+	}
+	sessionID := strings.TrimSpace(tctx.SessionID)
+	if sessionID == "" {
+		return nil
+	}
+	rows, err := t.store.QueryContext(ctx,
+		`SELECT id, turn_id
+		   FROM tool_calls
+		  WHERE turn_id IN (SELECT id FROM turns WHERE session_id = ?)
+		  ORDER BY rowid DESC
+		  LIMIT 20`, sessionID)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+
+	seen := make(map[string]struct{}, 20)
+	var ids []string
+	for rows.Next() {
+		var fullID, turnID string
+		if err := rows.Scan(&fullID, &turnID); err != nil {
+			continue
+		}
+		callID := strings.TrimPrefix(fullID, turnID+":")
+		if callID == "" {
+			continue
+		}
+		if _, dup := seen[callID]; dup {
+			continue
+		}
+		seen[callID] = struct{}{}
+		ids = append(ids, callID)
+	}
+	return ids
+}

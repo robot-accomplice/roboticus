@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 
 	"kopos/internal/llm"
 )
@@ -224,4 +225,49 @@ func assembledDynamicTail(messages []llm.Message) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func isCompactedToolResultStub(content string) bool {
+	return strings.Contains(content, "Its output was removed to stay within the context window") ||
+		strings.Contains(content, overflowCompactedToolStub)
+}
+
+// recordRequestToolResultStubs records the compacted tool-result stubs actually
+// sent in req.Messages for this model attempt so claims that outputs were
+// stripped or compacted can be verified against recorded state (#263).
+func (l *Loop) recordRequestToolResultStubs(ctx context.Context, turn int, req *llm.Request) {
+	if req == nil {
+		return
+	}
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	toolMessages := 0
+	var stubs []map[string]any
+	for _, m := range req.Messages {
+		if m.Role != "tool" {
+			continue
+		}
+		toolMessages++
+		if isCompactedToolResultStub(m.Content) {
+			stubs = append(stubs, map[string]any{
+				"tool_call_id": m.ToolCallID,
+				"tool_name":    m.Name,
+				"stub":         m.Content,
+			})
+		}
+	}
+	if toolMessages == 0 {
+		return
+	}
+	obs.RecordEvent("request_tool_result_stubs", "info",
+		"recorded compacted tool result stubs sent in model request",
+		"Recorded each compacted tool-result stub and its tool_call_id sent to the model on this attempt so compaction/stripping claims can be verified from recorded state.",
+		map[string]any{
+			"turn":               turn,
+			"tool_message_count": toolMessages,
+			"stub_count":         len(stubs),
+			"stubs":              stubs,
+		})
 }

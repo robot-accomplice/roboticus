@@ -106,6 +106,43 @@ func TestRecallMemory_BackfillSkippedWhenIDPresent(t *testing.T) {
 	if changed {
 		t.Fatalf("a precise id needs no topic backfill, got changed=%v out=%q", changed, out)
 	}
+	out2, changed2 := normalizeMemoryRecallArgsFromSession("recall_memory", `{"tool_call_id":"NOPE"}`, session)
+	if changed2 {
+		t.Fatalf("tool_call_id lookup must not backfill query from user prompt, got changed=%v out=%q", changed2, out2)
+	}
+}
+
+func TestLoop_RecordRequestToolResultStubsCapturesCompactedStubs(t *testing.T) {
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+	loop := &Loop{}
+	stub := toolResultStub("read_file", "call-42", "success", false)
+	req := &llm.Request{
+		Messages: []llm.Message{
+			{Role: "user", Content: "check config"},
+			{Role: "tool", ToolCallID: "call-42", Name: "read_file", Content: stub},
+			{Role: "tool", ToolCallID: "call-43", Name: "glob_files", Content: "README.md"},
+		},
+	}
+	loop.recordRequestToolResultStubs(ctx, 2, req)
+
+	var found *observerEvent
+	for i := range obs.events {
+		if obs.events[i].eventType == "request_tool_result_stubs" {
+			found = &obs.events[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected request_tool_result_stubs event, got %+v", obs.events)
+	}
+	if got, _ := found.details["stub_count"].(int); got != 1 {
+		t.Fatalf("expected stub_count=1, got %v", found.details["stub_count"])
+	}
+	stubs, _ := found.details["stubs"].([]map[string]any)
+	if len(stubs) != 1 || stubs[0]["tool_call_id"] != "call-42" || stubs[0]["stub"] != stub {
+		t.Fatalf("unexpected stubs payload: %+v", stubs)
+	}
 }
 
 // TestLoop_RequestToolsHook_ReadOnlyRejectsWriteTool pins the ABORT finding fix: on
