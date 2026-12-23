@@ -186,6 +186,8 @@ func (l *Loop) finishToolCall(ctx context.Context, session *Session, c *parallel
 		status := ledgervocab.ToolCallStatusError
 		if errors.Is(err, agenttools.ErrSandboxDenied) {
 			status = ledgervocab.ToolCallStatusDeniedSandbox
+		} else {
+			l.noteToolError(c.toolName)
 		}
 		l.addToolResultAndRecord(ctx, session, c.tc, c.toolName, c.args, output, status, true, c.duration)
 		return

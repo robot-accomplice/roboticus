@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 
 	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
@@ -51,6 +52,25 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if action, stop := l.dispatchPendingToolCall(ctx, session, tc, batch); stop {
 			return action, nil
 		}
+	}
+
+	// Wait for any parallel tool calls in this batch before checking turn-level
+	// stop conditions so their outcomes are reflected in consecutiveToolErrors.
+	batch.flush(ctx, session)
+	if toolName, count, exceeded := l.exceededConsecutiveToolErrors(); exceeded {
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_error_streak_stopped", "warn",
+				"stopped loop after consecutive tool errors",
+				"A tool failed repeatedly in a row regardless of arguments, so the framework stopped the loop to produce a final reply.",
+				map[string]any{
+					"guard":     "consecutive_tool_errors",
+					"tool_name": toolName,
+					"counter":   count,
+					"limit":     maxConsecutiveToolErrors,
+				})
+		}
+		l.terminate(fmt.Sprintf("loop terminated: %s failed %d times in a row", toolName, count))
+		return ActionFinish, nil
 	}
 
 	// A denial that judged the sender or the tool cannot pass on retry, so the model gets no tools

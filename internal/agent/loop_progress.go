@@ -448,14 +448,50 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 	session.AddToolResultWithStatus(tc.ID, toolName, output, status, isError)
 	l.reclaimSupersededReads(ctx, session, toolName, isError)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
-		TurnID:     core.TurnIDFromCtx(ctx),
-		ToolCallID: tc.ID,
-		ToolName:   toolName,
-		Input:      input,
-		Output:     output,
-		Status:     status,
-		DurationMs: durationMs,
+		TurnID:      core.TurnIDFromCtx(ctx),
+		ToolCallID:  tc.ID,
+		ToolName:    toolName,
+		Input:       input,
+		Output:      output,
+		Status:      status,
+		DurationMs:  durationMs,
+		ErrorStreak: l.currentToolErrorStreak(toolName),
 	})
+}
+
+const maxConsecutiveToolErrors = 5
+
+func (l *Loop) noteToolError(toolName string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.consecutiveToolErrors == nil {
+		l.consecutiveToolErrors = make(map[string]int)
+	}
+	l.consecutiveToolErrors[toolName]++
+	return l.consecutiveToolErrors[toolName]
+}
+
+func (l *Loop) resetToolErrorStreak(toolName string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.consecutiveToolErrors, toolName)
+}
+
+func (l *Loop) currentToolErrorStreak(toolName string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.consecutiveToolErrors[toolName]
+}
+
+func (l *Loop) exceededConsecutiveToolErrors() (string, int, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for toolName, count := range l.consecutiveToolErrors {
+		if count >= maxConsecutiveToolErrors {
+			return toolName, count, true
+		}
+	}
+	return "", 0, false
 }
 
 // boundToolResultForContext applies the per-result context budget to any tool's output, parking the
@@ -556,10 +592,11 @@ func (l *Loop) sidecarCtxSize() int {
 // become the place secrets leak.
 func toolFinishedEventDetails(rec ToolExecutionRecord) map[string]any {
 	details := map[string]any{
-		"tool_call_id": rec.ToolCallID,
-		"tool_name":    rec.ToolName,
-		"status":       rec.Status,
-		"duration_ms":  rec.DurationMs,
+		"tool_call_id":      rec.ToolCallID,
+		"tool_name":         rec.ToolName,
+		"status":            rec.Status,
+		"duration_ms":       rec.DurationMs,
+		"tool_error_streak": rec.ErrorStreak,
 	}
 	if rec.Status == "error" || rec.Status == "denied" || strings.HasPrefix(rec.Status, "denied_") {
 		details["tool_input"] = rec.Input
