@@ -145,7 +145,7 @@ func TestLoop_TruncatedToolCallIsNotDispatchedAndExplainsLengthLimit(t *testing.
 			{
 				Model:        "qwen3.6",
 				Provider:     "bundled-llama.cpp",
-				Content:      "I will write the file in smaller parts.",
+				Content:      "The write_file call was cut off by the output limit, so I stopped and prepared smaller parts for the parser refactor.",
 				FinishReason: llm.FinishReasonStop,
 			},
 		},

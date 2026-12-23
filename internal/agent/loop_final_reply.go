@@ -123,7 +123,7 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 			details)
 	}
 	if !usable {
-		if rejectReason != "" && strings.TrimSpace(rawText) != "" {
+		if rejectReason != "" && rejectReason != "unreadable_machine_output" && strings.TrimSpace(rawText) != "" {
 			fallback := buildPromiseBlockerFallback(session, reason)
 			session.AddAssistantMessageWithPhase(fallback, nil, "reflect")
 			return fallback

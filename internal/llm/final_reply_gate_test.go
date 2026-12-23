@@ -50,6 +50,26 @@ func TestSanitizeAndValidateFinalReply_RejectsNonAnswerDrafts(t *testing.T) {
 			name:  "compacted stub text only",
 			input: "Call recall_memory with tool_call_id call-123 to inspect the full output.",
 		},
+		{
+			name:  "recorded TOOL_USE:C2 pipe-delimited tool_result",
+			input: `Here is what I found.<|tool_call|><tool_result|tool_name="list_directory"|result="README.md">`,
+		},
+		{
+			name:  "unclosed tool_call tag",
+			input: `<tool_call>{"name":"query_table","arguments":{"table":"sessions"}}`,
+		},
+		{
+			name:  "GLM arg_key/arg_value markup",
+			input: `<arg_key>table</arg_key><arg_value>sessions</arg_value></tool_call>`,
+		},
+		{
+			name:  "bracketed recall_memory call lines",
+			input: "[recall_memory tool_call_id=call-1]\n[recall_memory tool_call_id=call-2]",
+		},
+		{
+			name:  "BOUNDARY with run tool_call",
+			input: "[BOUNDARY:deadbeef]<run>tool_call</run>",
+		},
 	}
 
 	for _, tc := range cases {
@@ -66,7 +86,7 @@ func TestSanitizeAndValidateFinalReply_RejectsNonAnswerDrafts(t *testing.T) {
 }
 
 func TestSanitizeAndValidateFinalReply_StripsScaffoldingFromUsableAnswer(t *testing.T) {
-	input := ThinkingBudgetMessage + "\n\nDisk usage is 42% on /dev/sda1.\n<tool_result name=\"run_command\">ok</tool_result>"
+	input := ThinkingBudgetMessage + "\n\nDisk usage is 42% on /dev/sda1.\n<<<UNTRUSTED_CONTENT id=abc>>>\n<<<END_UNTRUSTED_CONTENT id=abc>>>"
 	cleaned, ok, reason := SanitizeAndValidateFinalReply(input)
 	if !ok {
 		t.Fatalf("expected usable answer after stripping scaffolding, got ok=false reason=%q", reason)
@@ -74,12 +94,17 @@ func TestSanitizeAndValidateFinalReply_StripsScaffoldingFromUsableAnswer(t *test
 	if !strings.Contains(cleaned, "Disk usage is 42% on /dev/sda1.") {
 		t.Errorf("cleaned = %q, want real answer preserved", cleaned)
 	}
-	if strings.Contains(cleaned, ThinkingBudgetMessage) || strings.Contains(cleaned, "<tool_result") {
+	if strings.Contains(cleaned, ThinkingBudgetMessage) || strings.Contains(cleaned, "UNTRUSTED_CONTENT") {
 		t.Errorf("cleaned = %q, scaffolding was not stripped", cleaned)
 	}
 }
 
 func TestSanitizeAndValidateFinalReply_AllowsLegitimateAnswers(t *testing.T) {
+	repeatedCodeReturn := "Here is the parser function:\n\n```go\nfunc parse(xs []string) (int, error) {\n" +
+		strings.Repeat("\tif len(xs) == 0 { return 0, err }\n", 9) +
+		"\treturn 1, nil\n}\n```"
+	gemmaNotFound := `I searched my memory for "deployment project," "deployment," and "project," but I couldn't find any information related to a deployment project. If you have more specific details, a different keyword, or a particular context I should use, please let me know and I will search again.`
+
 	cases := []struct {
 		name  string
 		input string
@@ -91,6 +116,14 @@ func TestSanitizeAndValidateFinalReply_AllowsLegitimateAnswers(t *testing.T) {
 		{
 			name: "answer explaining tool-call format on request",
 			input: "When structured tool calling is unavailable, a model can format a tool invocation as JSON such as `{\"tool_call\": {\"name\": \"read_file\", \"arguments\": {\"path\": \"README.md\"}}}` or wrap it in `<tool_call>...</tool_call>` tags:\n\n```json\n{\"tool_call\": {\"name\": \"read_file\", \"arguments\": {\"path\": \"README.md\"}}}\n```\n",
+		},
+		{
+			name:  "honest not-found reply with conditional follow-up offer",
+			input: gemmaNotFound,
+		},
+		{
+			name:  "valid Go code repeating return 0, err inside a code fence",
+			input: repeatedCodeReturn,
 		},
 	}
 

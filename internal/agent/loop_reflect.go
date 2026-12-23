@@ -211,31 +211,35 @@ var (
 // model is never simultaneously told "tools are disabled" and "you MUST call
 // search_capabilities / emit JSON tool_call" (#299).
 func sanitizeToolsOffMessages(msgs []llm.Message) []llm.Message {
+	const (
+		toolGroundingInjectedNote = "The answer to this turn depends on current or external state. Check that state with a tool before you answer. If no available tool can check it, say so instead of answering from memory."
+		toolGroundingToolsOffNote = "The answer to this turn depends on current or external state. If the observed results do not show that state, say so instead of answering from memory."
+	)
 	out := make([]llm.Message, len(msgs))
 	for i, m := range msgs {
-		if m.Role != "system" {
-			out[i] = m
-			continue
-		}
 		c := m.Content
-		if toolUseSectionDelimitedRE.MatchString(c) {
-			c = toolUseSectionDelimitedRE.ReplaceAllString(c, toolsOffToolUseBlock)
-		} else if toolUseSectionPlainRE.MatchString(c) {
-			c = toolUseSectionPlainRE.ReplaceAllStringFunc(c, func(match string) string {
-				if strings.HasSuffix(match, "\n## ") {
-					return toolsOffToolUseBlock + "\n## "
-				}
-				return toolsOffToolUseBlock
-			})
+		switch m.Role {
+		case "system":
+			if toolUseSectionDelimitedRE.MatchString(c) {
+				c = toolUseSectionDelimitedRE.ReplaceAllString(c, toolsOffToolUseBlock)
+			} else if toolUseSectionPlainRE.MatchString(c) {
+				c = toolUseSectionPlainRE.ReplaceAllStringFunc(c, func(match string) string {
+					if strings.HasSuffix(match, "\n## ") {
+						return toolsOffToolUseBlock + "\n## "
+					}
+					return toolsOffToolUseBlock
+				})
+			}
+			c = strings.ReplaceAll(c, toolGroundingInjectedNote, toolGroundingToolsOffNote)
+			c = strings.ReplaceAll(c,
+				"Check that state with a tool before you answer.",
+				"If the observed results do not show that state, say so instead of answering from memory.",
+			)
+		case "user":
+			// kopos appends toolGroundingExecutionNote to the turn's user message.
+			// Match only the exact framework-injected note so user words stay untouched.
+			c = strings.ReplaceAll(c, toolGroundingInjectedNote, toolGroundingToolsOffNote)
 		}
-		c = strings.ReplaceAll(c,
-			"Check that state with a tool before you answer. If no available tool can check it, say so instead of answering from memory.",
-			"If the observed results do not show that state, say so instead of answering from memory.",
-		)
-		c = strings.ReplaceAll(c,
-			"Check that state with a tool before you answer.",
-			"If the observed results do not show that state, say so instead of answering from memory.",
-		)
 		m.Content = c
 		out[i] = m
 	}
