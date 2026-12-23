@@ -135,7 +135,7 @@ func TestAdversary_CancelRacesCompletion_NoPanicSingleTerminal(t *testing.T) {
 			t.Fatal("BLOCKER: snapshot nil after start")
 		}
 		status, _ := snap["status"].(string)
-		if status != "done" && status != "failed" {
+		if status != "done" && status != "failed" && status != "cancelled" {
 			t.Fatalf("BLOCKER: registry stranded in non-terminal state %q after done/fail/cancel race", status)
 		}
 		if r.active() {

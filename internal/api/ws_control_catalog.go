@@ -3,8 +3,8 @@ package api
 
 import (
 	"context"
+	"os"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -233,8 +233,7 @@ func withReplacing(data map[string]any) map[string]any {
 }
 
 // handleCatalogInstallCancelControl cancels the in-flight chat-model download on operator
-// request. The stall watchdog already reaps a stalled fetch; this is the explicit cancel. It
-// reports canceled=false honestly when no download is running (no silent no-op).
+// request. Reports canceled=false honestly when no download is running (no silent no-op).
 func handleCatalogInstallCancelControl(cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	return ServerMessage{
@@ -244,28 +243,6 @@ func handleCatalogInstallCancelControl(cmd ControlCommand) ServerMessage {
 			"canceled":       chatDownloads.cancelActive(),
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
-	}
-}
-
-// runDownloadStallWatchdog cancels a download that records NO progress for stallTimeout. It
-// samples every checkInterval and returns when the download finishes (dlCtx canceled), so it
-// never leaks. lastProgressNanos is the UnixNano of the most recent progress (updated by the
-// download's onProgress callback); onStall runs once just before cancellation so the caller
-// can record the reason. Extracted from the install goroutine to be unit-testable.
-func runDownloadStallWatchdog(dlCtx context.Context, cancel context.CancelFunc, lastProgressNanos *atomic.Int64, stallTimeout, checkInterval time.Duration, onStall func()) {
-	ticker := time.NewTicker(checkInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-dlCtx.Done():
-			return
-		case <-ticker.C:
-			if time.Since(time.Unix(0, lastProgressNanos.Load())) > stallTimeout {
-				onStall()
-				cancel()
-				return
-			}
-		}
 	}
 }
 
@@ -314,10 +291,7 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 		dest := llm.BundledGGUFPath(cfg, spec)
 		lastPct := -1
 		var lastNotify time.Time
-		var lastProgressNanos atomic.Int64
-		lastProgressNanos.Store(time.Now().UnixNano())
 		onProgress := func(written, total int64) {
-			lastProgressNanos.Store(time.Now().UnixNano())
 			if total <= 0 {
 				return
 			}
@@ -337,14 +311,8 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 				notify()
 			}
 		}
-		// Stall watchdog: abandon the download only after chatDownloadStallTimeout with NO
-		// progress (not a fixed total deadline), so a healthy large GGUF installs no matter how
-		// long it takes (runDownloadStallWatchdog; unit-tested for cancel-on-stall + no-leak).
-		go runDownloadStallWatchdog(dlCtx, cancel, &lastProgressNanos,
-			chatDownloadStallTimeout, chatDownloadStallCheckInterval, func() {
-				chatDownloads.fail("download stalled (no progress for " + chatDownloadStallTimeout.String() + ")")
-				notify()
-			})
+		// KOP-48: no total deadline and no inactivity/stall watchdog — downloads run
+		// until they complete, the transport genuinely errors, or the user cancels.
 		if valid, roErr := llm.EnsureGGUFCacheWritable(cfg, spec); roErr != nil {
 			chatDownloads.fail(roErr.Error())
 			notify()
@@ -352,9 +320,12 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 			return
 		} else if !valid {
 			if err := llm.ProvisionGGUF(dlCtx, spec, dest, chatDownloadHTTPClient(), nil, onProgress); err != nil {
+				if dlCtx.Err() != nil {
+					_ = os.Remove(dest + ".part")
+				}
 				chatDownloads.fail(err.Error())
 				notify()
-				log.Warn().Err(err).Str("repo", spec.Repo).Str("file", spec.File).Msg("chat-model-install: background download failed")
+				log.Warn().Err(err).Str("repo", spec.Repo).Str("file", spec.File).Msg("chat-model-install: background download ended")
 				return
 			}
 		}
