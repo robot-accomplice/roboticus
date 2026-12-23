@@ -90,6 +90,22 @@ func workspaceOnlyRoots(cfg Config) []string {
 	return roots
 }
 
+// SetAllowedPaths live-updates the pathProtectionRule's allowed roots without
+// rebuilding the policy engine (KOP-84 config hot-reload).
+func (e *Engine) SetAllowedPaths(workspace string, allowedPaths []string) {
+	if e == nil {
+		return
+	}
+	roots := workspaceOnlyRoots(Config{Workspace: workspace, AllowedPaths: allowedPaths})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, r := range e.rules {
+		if pr, ok := r.(*pathProtectionRule); ok {
+			pr.allowedPaths = roots
+		}
+	}
+}
+
 // Config controls policy engine thresholds.
 type Config struct {
 	MaxTransferCents   int64    // max financial transfer in cents (default 10000 = $100)

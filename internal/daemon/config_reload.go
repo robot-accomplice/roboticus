@@ -7,6 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/engine/events"
+	"kopos/internal/agent/policy"
 	"kopos/internal/api"
 	"kopos/internal/core"
 )
@@ -16,7 +17,7 @@ import (
 // bridged onto the api.EventBus so dashboard/WebSocket clients see reloads,
 // validation failures, and rollbacks as they happen. Returns nil when
 // configPath is empty (embedded/test boots without a config file).
-func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus) *core.ConfigWatcher {
+func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus, exec *executorAdapter, pol *policy.Engine) *core.ConfigWatcher {
 	if strings.TrimSpace(configPath) == "" {
 		return nil
 	}
@@ -34,6 +35,9 @@ func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus) *core.Con
 	}
 	w := core.NewConfigWatcher(configPath, hub)
 	w.Register("logging", logLevelReloader{})
+	if exec != nil || pol != nil {
+		w.Register("execution", executionReloader{exec: exec, policy: pol})
+	}
 	return w
 }
 
@@ -84,3 +88,45 @@ func (logLevelReloader) ApplyConfig(_ context.Context, old, next *core.Config) e
 // path and not "agent": claiming the section would tell an operator that agent.workspace or
 // agent.max_turns took effect on reload when nothing applied them.
 func (logLevelReloader) OwnedConfigFields() []string { return []string{"agent.log_level"} }
+
+// executionReloader live-applies hot-reloadable agent loop, sandbox, and
+// filesystem-policy settings without restarting the daemon (KOP-84). Rollback
+// works automatically when ConfigWatcher re-invokes ApplyConfig with swapped
+// (next, old) arguments.
+type executionReloader struct {
+	exec   *executorAdapter
+	policy *policy.Engine
+}
+
+func (r executionReloader) ApplyConfig(_ context.Context, _, next *core.Config) error {
+	if next == nil {
+		return nil
+	}
+	if r.exec != nil {
+		r.exec.ApplyHotConfig(next)
+	}
+	if r.policy != nil {
+		r.policy.SetAllowedPaths(next.Agent.Workspace, next.Security.AllowedPaths)
+	}
+	log.Info().
+		Int("max_react_turns", next.Agent.AutonomyMaxReactTurns).
+		Int("allowed_paths", len(next.Security.AllowedPaths)).
+		Msg("execution and security policy applied from config reload")
+	return nil
+}
+
+func (executionReloader) OwnedConfigFields() []string {
+	return []string{
+		"agent.autonomy_max_react_turns",
+		"agent.autonomy_max_turn_duration_seconds",
+		"agent.tool_result_context_tokens",
+		"agent.parallel_tool_workers",
+		"browser.receipt_retention_max_count",
+		"sandbox.allowed_paths",
+		"security.allowed_paths",
+		"security.protected_paths",
+		"security.extra_protected_paths",
+		"security.untrusted_taint",
+		"security.threat_caution_ceiling",
+	}
+}

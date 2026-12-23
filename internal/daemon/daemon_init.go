@@ -101,6 +101,7 @@ type daemonBuilder struct {
 	personaSurface personaSurface
 	approvalMgr    *policy.ApprovalManager
 	eventBus       *api.EventBus
+	execAdapter    *executorAdapter
 	pipe           *pipeline.Pipeline
 	mcpMgr         *mcp.ConnectionManager
 	pluginRegistry *plugin.Registry
@@ -388,7 +389,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		vaultScan:          b.vaultScan,
 		standingBlockState: newStandingBlockTracker(),
 		agencyRunner:       b.pipe,
-		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus),
+		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus, b.execAdapter, b.policyEngine),
 		startupStart:       b.startupStart,
 		errBusCancel:       b.errBusCancel,
 		pidFilePath:        PIDFilePath(b.cfg),
