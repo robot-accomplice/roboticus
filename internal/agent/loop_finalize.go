@@ -29,8 +29,8 @@ import (
 // answerIsReadable is deterministic and costs nothing, and it stays.
 func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	content := session.AssistantContentForCurrentTurn()
-	if answerIsReadable(content) {
-		return content
+	if cleaned, ok, _ := validateFinalReply(content); ok {
+		return cleaned
 	}
 	if strings.TrimSpace(content) != "" {
 		l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByModelFinalReply)

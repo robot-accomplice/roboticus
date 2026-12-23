@@ -49,9 +49,11 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		if taken, remainder := detectContinueExecution(resp.Content); taken {
 			finalized = strings.TrimSpace(remainder)
 		}
-		if finalized != "" {
-			session.AddAssistantMessageWithPhase(finalized, nil, "reflect")
-			recordReflectFinalized(ctx, "policy_stop_model_reply", finalized)
+		if cleaned, ok, rejectReason := validateFinalReply(finalized); ok {
+			session.AddAssistantMessageWithPhase(cleaned, nil, "reflect")
+			recordReflectFinalized(ctx, "policy_stop_model_reply", cleaned)
+		} else if finalized != "" {
+			recordReflectFinalized(ctx, "rejected:"+rejectReason, "")
 		}
 		return ActionFinish, nil
 	}
@@ -77,8 +79,13 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	}
 
 	finalized := scrubControlSentinels(resp.Content)
-	session.AddAssistantMessageWithPhase(finalized, nil, "reflect")
-	recordReflectFinalized(ctx, "model_synthesis", finalized)
+	cleaned, ok, rejectReason := validateFinalReply(finalized)
+	if !ok {
+		recordReflectFinalized(ctx, "rejected:"+rejectReason, "")
+		return ActionFinish, nil
+	}
+	session.AddAssistantMessageWithPhase(cleaned, nil, "reflect")
+	recordReflectFinalized(ctx, "model_synthesis", cleaned)
 	return ActionFinish, nil
 }
 

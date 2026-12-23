@@ -28,7 +28,9 @@ var (
 func StripEmptyCodeFences(text string) string {
 	cleaned := emptyCodeFencePattern.ReplaceAllString(text, "")
 	cleaned = strings.TrimSpace(cleaned)
-	cleaned = strings.TrimSuffix(cleaned, "```")
+	if strings.Count(cleaned, "```")%2 == 1 {
+		cleaned = strings.TrimSuffix(cleaned, "```")
+	}
 	return strings.TrimSpace(cleaned)
 }
 
