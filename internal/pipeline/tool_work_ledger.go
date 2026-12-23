@@ -51,13 +51,14 @@ func (p *Pipeline) restoreToolWorkLedger(ctx context.Context, sess *Session) {
 
 // toolWorkLedgerLimit resolves the configured ledger size. 0 = auto; negative disables.
 func (p *Pipeline) toolWorkLedgerLimit() int {
-	if p.settings.ToolWorkLedgerEntries < 0 {
+	entries := p.currentSettings().ToolWorkLedgerEntries
+	if entries < 0 {
 		return 0
 	}
-	if p.settings.ToolWorkLedgerEntries == 0 {
+	if entries == 0 {
 		return core.DefaultToolWorkLedgerEntries
 	}
-	return p.settings.ToolWorkLedgerEntries
+	return entries
 }
 
 // findingsNote renders the session's earlier findings as a trailing note for this turn, or "" when

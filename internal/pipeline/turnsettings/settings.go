@@ -3,6 +3,8 @@
 package turnsettings
 
 import (
+	"sync"
+
 	"kopos/internal/core"
 	"kopos/internal/pipeline/tasksynth"
 )
@@ -41,4 +43,34 @@ type Settings struct {
 	// HistoryRehydrationMessages bounds how many recent persisted session
 	// messages are reloaded when rebuilding conversation context.
 	HistoryRehydrationMessages int
+
+	// mu synchronizes live hot-reload updates to Settings and Roots on the owning
+	// Pipeline without adding a new struct field to Pipeline (KOP-84). Nil-safe
+	// for zero-value test structs constructed without NewPipeline.
+	mu *sync.RWMutex
+}
+
+// InitLock initializes the hot-reload RWMutex for a constructed Pipeline.
+func (s *Settings) InitLock() {
+	if s.mu == nil {
+		s.mu = &sync.RWMutex{}
+	}
+}
+
+// RLock acquires the hot-reload read lock if initialized and returns an unlock func.
+func (s *Settings) RLock() func() {
+	if s == nil || s.mu == nil {
+		return func() {}
+	}
+	s.mu.RLock()
+	return s.mu.RUnlock
+}
+
+// Lock acquires the hot-reload write lock if initialized and returns an unlock func.
+func (s *Settings) Lock() func() {
+	if s == nil || s.mu == nil {
+		return func() {}
+	}
+	s.mu.Lock()
+	return s.mu.Unlock
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
@@ -29,6 +30,7 @@ type prunerAdapter struct {
 	store         *db.Store
 	tools         *agent.ToolRegistry
 	embedClient   *llm.EmbeddingClient
+	cfgMu         sync.RWMutex
 	toolSearchCfg agenttools.ToolSearchConfig
 	// personaToolNames is the persona's frozen tool surface, resolved once at boot
 	// (resolvePersonaSurface) and already intersected with the registry (KOP-419).
@@ -36,15 +38,39 @@ type prunerAdapter struct {
 	personaToolNames []string
 }
 
+// ApplyHotConfig live-updates tool search pruning settings without restarting
+// the daemon (KOP-84).
+func (a *prunerAdapter) ApplyHotConfig(next *core.Config) {
+	if a == nil || next == nil {
+		return
+	}
+	a.cfgMu.Lock()
+	a.toolSearchCfg = resolveToolSearchConfig(next.ToolSearch)
+	a.cfgMu.Unlock()
+}
+
 type capabilitySummaryAdapter struct {
+	mu     sync.RWMutex
 	access pipeline.ConfiguredAccessSnapshot
+}
+
+func (a *capabilitySummaryAdapter) ApplyHotConfig(next *core.Config) {
+	if a == nil || next == nil {
+		return
+	}
+	a.mu.Lock()
+	a.access = pipeline.ConfiguredAccessFromConfig(next)
+	a.mu.Unlock()
 }
 
 func (a *capabilitySummaryAdapter) SummarizeConfiguredAccess(_ context.Context, _ *session.Session, query string) string {
 	if a == nil {
 		return ""
 	}
-	return a.access.SummaryFor(query)
+	a.mu.RLock()
+	access := a.access
+	a.mu.RUnlock()
+	return access.SummaryFor(query)
 }
 
 // PruneTools extracts the latest user message as the ranking query and
@@ -111,7 +137,10 @@ func (a *prunerAdapter) ToolCapabilityLexicon() []string {
 // pin set to the policy stage). Centralizing the overlay here keeps the
 // pin contract observed by the ranker and the policy stage in sync.
 func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.ToolSearchConfig {
+	a.cfgMu.RLock()
 	cfg := a.toolSearchCfg
+	cfg.AlwaysInclude = append([]string(nil), cfg.AlwaysInclude...)
+	a.cfgMu.RUnlock()
 	if sess == nil {
 		return cfg
 	}

@@ -101,7 +101,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	pc.session.SetPriorLiveWebTurn(priorLiveWeb)
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
 	percept := perception.BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
-	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl, p.settings.TurnEnvelopes)
+	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl, p.currentSettings().TurnEnvelopes)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
 	if pc.dr != nil {
 		pc.dr.RecordEvent("turn_policy_resolved", "ok",
@@ -302,9 +302,10 @@ func summarizePlanChange(added, removed []string) string {
 func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept perception.PerceptionArtifact, turnCl classify.TurnClassification, verificationSubgoalsHint []string) []string {
 	artifactContract := artifacts.ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
-	inspectionTarget := ResolveInspectionTarget(pc.content, pc.session.Workspace, p.roots.AllowedPaths, turnCl)
-	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.roots.CurrentRoot, p.roots.AllowedPaths)
-	destinationTarget := ResolveFilesystemDestination(pc.content, pc.session.Workspace, p.roots.AllowedPaths, p.roots.ObsidianVault)
+	roots := p.currentRoots()
+	inspectionTarget := ResolveInspectionTarget(pc.content, pc.session.Workspace, roots.AllowedPaths, turnCl)
+	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, roots.CurrentRoot, roots.AllowedPaths)
+	destinationTarget := ResolveFilesystemDestination(pc.content, pc.session.Workspace, roots.AllowedPaths, roots.ObsidianVault)
 	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
 	pc.tr.Annotate("verification_subgoals", verificationSubgoalsHint)
 	pc.session.SetTaskVerificationHints(

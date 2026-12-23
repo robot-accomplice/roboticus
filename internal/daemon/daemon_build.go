@@ -325,14 +325,20 @@ func (b *daemonBuilder) phasePipeline() error {
 			useDigest:          b.cfg.Compaction.UseDigest,
 			skillNames:         b.skillInv.Names,
 		},
-		Pruner: &prunerAdapter{
-			store:            b.store,
-			tools:            b.tools,
-			embedClient:      b.embedClient,
-			toolSearchCfg:    b.toolSearchCfg,
-			personaToolNames: b.personaSurface.names,
-		},
-		Access:                     &capabilitySummaryAdapter{access: pipeline.ConfiguredAccessFromConfig(b.cfg)},
+		Pruner: func() *prunerAdapter {
+			b.prunerAdapter = &prunerAdapter{
+				store:            b.store,
+				tools:            b.tools,
+				embedClient:      b.embedClient,
+				toolSearchCfg:    b.toolSearchCfg,
+				personaToolNames: b.personaSurface.names,
+			}
+			return b.prunerAdapter
+		}(),
+		Access: func() *capabilitySummaryAdapter {
+			b.accessAdapter = &capabilitySummaryAdapter{access: pipeline.ConfiguredAccessFromConfig(b.cfg)}
+			return b.accessAdapter
+		}(),
 		ProductKnowledge:           productKnowledgeGrounder,
 		BGWorker:                   b.bgWorker,
 		Embeddings:                 b.embedClient,

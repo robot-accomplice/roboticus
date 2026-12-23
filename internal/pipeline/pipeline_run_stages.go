@@ -34,7 +34,7 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		return err
 	}
 	if pc.input.Workspace != "" {
-		ws, err := resolveTurnWorkspace(p.roots.Workspace, pc.input.Workspace)
+		ws, err := resolveTurnWorkspace(p.currentRoots().Workspace, pc.input.Workspace)
 		if err != nil {
 			pc.tr.EndSpan("error")
 			return core.WrapError(core.ErrConfig, "invalid turn workspace", err)

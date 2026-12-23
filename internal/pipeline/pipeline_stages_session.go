@@ -94,7 +94,7 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 
 	// Shared authoritative projection — the SAME rows the compaction digest producer
 	// builds its window from, so producer and consumer can never drift (Finding 1).
-	historyLimit := p.settings.HistoryRehydrationMessages
+	historyLimit := p.currentSettings().HistoryRehydrationMessages
 	if historyLimit <= 0 {
 		historyLimit = core.DefaultSessionHistoryRehydrationMessages
 	}

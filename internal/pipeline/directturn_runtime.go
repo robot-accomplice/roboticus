@@ -9,7 +9,8 @@ import (
 // directRuntime builds the value seam the direct stages read. It is built per call, so a stage
 // always sees the current pipeline state.
 func (p *Pipeline) directRuntime() directturn.Runtime {
-	return directturn.Runtime{Store: p.store, Workspace: p.roots.Workspace, CurrentRoot: p.roots.CurrentRoot}
+	roots := p.currentRoots()
+	return directturn.Runtime{Store: p.store, Workspace: roots.Workspace, CurrentRoot: roots.CurrentRoot}
 }
 
 // directTurn copies the turn fields the direct stages use. Session, Trace and Diag stay

@@ -185,10 +185,11 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 	if p.store == nil {
 		return
 	}
-	if !p.settings.Checkpoint.Enabled {
+	cp := p.currentSettings().Checkpoint
+	if !cp.Enabled {
 		return
 	}
-	interval := p.settings.Checkpoint.IntervalTurns
+	interval := cp.IntervalTurns
 	if interval <= 0 {
 		interval = checkpointIntervalTurns
 	}

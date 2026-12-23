@@ -44,12 +44,13 @@ func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.ReplyRecipient = input.ChatID
 	// Validation has already refused an override outside the root. Falling back to the root
 	// here keeps this helper from ever widening the sandbox should it be reached another way.
-	ws, err := resolveTurnWorkspace(p.roots.Workspace, input.Workspace)
+	roots := p.currentRoots()
+	ws, err := resolveTurnWorkspace(roots.Workspace, input.Workspace)
 	if err != nil {
-		ws = p.roots.Workspace
+		ws = roots.Workspace
 	}
 	sess.Workspace = ws
-	sess.AllowedPaths = append([]string(nil), p.roots.AllowedPaths...)
+	sess.AllowedPaths = roots.AllowedPaths
 	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
 	sess.SetAutonomous(input.Autonomous)
 	sess.SetSharedChat(input.SharedChat)
