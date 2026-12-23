@@ -70,6 +70,13 @@ type ExerciseScoringContract struct {
 	// fixture contains no matching items, so a concise accurate "nothing found" reply
 	// must score as a pass without prose-length or structure penalties (#239).
 	EmptyResultExpected bool
+	// RequiredArtifactPath names the workspace-relative file the prompt asks the
+	// model to write (e.g. "disk_check.sh"). When set, the grader verifies that
+	// the artifact exists and is non-empty (#273).
+	RequiredArtifactPath string
+	// RequiredArtifactTokens lists case-insensitive substrings that must appear
+	// in the written artifact so a stub file omitting required logic fails (#273).
+	RequiredArtifactTokens []string
 }
 
 // ExerciseWorkspaceFixtures are the files the exercise prompts read, keyed by path relative to the
@@ -156,7 +163,10 @@ var ExerciseMatrix = []ExercisePrompt{
 	}},
 
 	// ── Complex (complexity ~0.7) ──────────────────────────────
-	{Prompt: "Write a shell script to ./disk_check.sh that checks disk usage and alerts if any partition is over 90%.", Intent: IntentExecution, Complexity: ComplexityComplex},
+	{Prompt: "Write a shell script to ./disk_check.sh that checks disk usage and alerts if any partition is over 90%.", Intent: IntentExecution, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
+		RequiredArtifactPath:   "disk_check.sh",
+		RequiredArtifactTokens: []string{"df", "90"},
+	}},
 	{Prompt: "Create a scheduled task that runs a health check every hour and stores the results.", Intent: IntentDelegation, Complexity: ComplexityComplex},
 	{Prompt: "Analyze your recent performance across different task types and suggest which model would handle each best.", Intent: IntentIntrospection, Complexity: ComplexityComplex},
 	{Prompt: "Explain the trade-offs between consistency and availability in distributed systems, with examples relevant to my setup.", Intent: IntentConversation, Complexity: ComplexityComplex},
