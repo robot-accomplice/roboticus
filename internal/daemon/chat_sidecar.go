@@ -316,8 +316,7 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 	startupTimeout := chatGPUProbeWindowFor(startupSpec)
 
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
-	log.Info().Int("threads", tuning.Threads).Int("ctx_size", tuning.CtxSize).Int("gpu_layers", tuning.GpuLayers).Bool("flash_attn", tuning.FlashAttn).Dur("startup_timeout", startupTimeout).Int("port", port).
-		Msg("bundled chat host: resolved llama-server tuning (host-adaptive; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers,flash_attn,extra_args})")
+	logResolvedChatTuning(&log.Logger, tuning, startupTimeout, port)
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
