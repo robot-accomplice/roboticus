@@ -326,6 +326,7 @@ func (b *daemonBuilder) phasePipeline() error {
 			skillNames:         b.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{
+			store:            b.store,
 			tools:            b.tools,
 			embedClient:      b.embedClient,
 			toolSearchCfg:    b.toolSearchCfg,

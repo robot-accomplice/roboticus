@@ -9,6 +9,7 @@ import (
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/turnpolicy"
@@ -25,6 +26,7 @@ import (
 // annotations around the call. The adapter does nothing the old code path
 // didn't do — it simply moves the seam to where the trace recorder lives.
 type prunerAdapter struct {
+	store         *db.Store
 	tools         *agent.ToolRegistry
 	embedClient   *llm.EmbeddingClient
 	toolSearchCfg agenttools.ToolSearchConfig
@@ -123,6 +125,12 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 			cfg.AlwaysInclude,
 			requestedWebReadRegisteredTools(query, sess, a.tools.Names())...,
 		)
+		if shouldPinQueryTable(a.store, sess.AgentID, latestUserMessageContent(sess)) {
+			cfg.AlwaysInclude = appendAlwaysInclude(
+				cfg.AlwaysInclude,
+				registeredToolNames(a.tools.Names(), []string{"query_table"})...,
+			)
+		}
 	}
 	if len(sess.SourceArtifacts()) > 0 {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "read_file")
@@ -407,4 +415,86 @@ func (p *prunerAdapter) ToolNames() []string {
 		return nil
 	}
 	return p.tools.Names()
+}
+
+// shouldPinQueryTable reports whether userQuery names a registered agent-owned
+// table in hippocampus or explicitly asks to query the agent's database tables
+// (#328). Keeps query_table off the surface for unrelated requests.
+func shouldPinQueryTable(store *db.Store, agentID, userQuery string) bool {
+	lower := strings.ToLower(strings.TrimSpace(userQuery))
+	if lower == "" {
+		return false
+	}
+	if store != nil {
+		if tables, err := db.NewHippocampusRegistry(store).ListAllTables(context.Background()); err == nil {
+			for _, entry := range tables {
+				if !entry.AgentOwned {
+					continue
+				}
+				if agentID != "" && entry.CreatedBy != "" && entry.CreatedBy != agentID {
+					continue
+				}
+				fullName := strings.ToLower(strings.TrimSpace(entry.TableName))
+				shortName := strings.ToLower(strings.TrimSpace(db.ShortAgentTableName(entry.TableName, entry.CreatedBy)))
+				if (fullName != "" && containsIdentifierToken(lower, fullName)) ||
+					(shortName != "" && containsIdentifierToken(lower, shortName)) {
+					return true
+				}
+			}
+		}
+	}
+	return asksToQueryAgentDatabaseTables(lower)
+}
+
+func asksToQueryAgentDatabaseTables(lower string) bool {
+	hasQueryVerb := containsIdentifierToken(lower, "query") ||
+		containsIdentifierToken(lower, "sql") ||
+		strings.Contains(lower, "select ")
+	if !hasQueryVerb {
+		return false
+	}
+	for _, phrase := range []string{
+		"database table",
+		"database tables",
+		"agent-owned database",
+		"agent table",
+		"agent tables",
+		"my table",
+		"my tables",
+		"your table",
+		"your tables",
+		"our table",
+		"our tables",
+		"hippocampus",
+	} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsIdentifierToken(text, ident string) bool {
+	if ident == "" {
+		return false
+	}
+	offset := 0
+	for {
+		idx := strings.Index(text[offset:], ident)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(ident)
+		leftOK := start == 0 || !isIdentByte(text[start-1])
+		rightOK := end == len(text) || !isIdentByte(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+}
+
+func isIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }

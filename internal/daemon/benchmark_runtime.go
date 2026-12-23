@@ -368,6 +368,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			skillNames:         p.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{
+			store:            p.store,
 			tools:            p.tools,
 			embedClient:      p.embedClient,
 			toolSearchCfg:    toolSearchCfg,
