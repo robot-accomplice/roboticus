@@ -120,3 +120,98 @@ func TestGetRoutingStatusTool_ReportsPrimaryFallbacksAndBreakers(t *testing.T) {
 		}
 	}
 }
+
+func TestGetDaemonStatusTool_ReportsRuntimeAndLiveConfig(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Server.Bind = "127.0.0.1"
+	cfg.Server.Port = 18830
+	cfg.Database.Path = filepath.Join(t.TempDir(), "kopos.db")
+	holder := core.NewConfigHolder(&cfg)
+
+	tool := NewGetDaemonStatusTool("1.7.0-test", &cfg, holder)
+	tool.configPath = filepath.Join(t.TempDir(), "kopos.toml")
+	tool.SetChatHostBackendGetter(func() string { return "cuda" })
+
+	res, err := tool.Execute(context.Background(), `{}`, &Context{})
+	if err != nil {
+		t.Fatalf("get_daemon_status: %v", err)
+	}
+	for _, want := range []string{
+		"Status: running",
+		"Version: 1.7.0-test",
+		"Listen address: 127.0.0.1:18830",
+		"Database path: " + cfg.Database.Path,
+		"Local chat host backend: cuda",
+	} {
+		if !strings.Contains(res.Output, want) {
+			t.Fatalf("expected %q in output, got:\n%s", want, res.Output)
+		}
+	}
+}
+
+func TestGCModelsTool_DryRunAndApplyPreservesReferencedWeights(t *testing.T) {
+	instanceDir := t.TempDir()
+	embedderDir := filepath.Join(instanceDir, "embedder")
+	if err := os.MkdirAll(embedderDir, 0o755); err != nil {
+		t.Fatalf("mkdir embedder: %v", err)
+	}
+
+	activeFile := filepath.Join(embedderDir, "active.gguf")
+	orphanFile := filepath.Join(embedderDir, "orphan.gguf")
+	if err := os.WriteFile(activeFile, []byte("active-weights"), 0o600); err != nil {
+		t.Fatalf("write active: %v", err)
+	}
+	if err := os.WriteFile(orphanFile, []byte("orphan-weights-bytes"), 0o600); err != nil {
+		t.Fatalf("write orphan: %v", err)
+	}
+
+	cfg := core.DefaultConfig()
+	cfg.Database.Path = filepath.Join(instanceDir, "kopos.db")
+	cfg.Models.LocalChatHost.Enable = true
+	cfg.Models.LocalChatHost.GGUF.File = "active.gguf"
+	holder := core.NewConfigHolder(&cfg)
+
+	tool := NewGCModelsTool(&cfg, holder)
+	if tool.Risk() != RiskDangerous {
+		t.Fatalf("expected gc_models RiskDangerous, got %v", tool.Risk())
+	}
+
+	// Default dry-run must list the orphan without deleting either file.
+	dryRes, err := tool.Execute(context.Background(), `{}`, &Context{})
+	if err != nil {
+		t.Fatalf("gc_models dry-run: %v", err)
+	}
+	if !strings.Contains(dryRes.Output, "orphan.gguf") || !strings.Contains(dryRes.Output, "Dry run:") {
+		t.Fatalf("unexpected dry-run output: %s", dryRes.Output)
+	}
+	if strings.Contains(dryRes.Output, "active.gguf") {
+		t.Fatalf("active weight must never be listed as orphan: %s", dryRes.Output)
+	}
+	if _, err := os.Stat(orphanFile); err != nil {
+		t.Fatalf("dry-run must not delete orphan file: %v", err)
+	}
+
+	// apply=true must delete only orphan.gguf and preserve active.gguf.
+	applyRes, err := tool.Execute(context.Background(), `{"apply":true}`, &Context{})
+	if err != nil {
+		t.Fatalf("gc_models apply: %v", err)
+	}
+	if !strings.Contains(applyRes.Output, "Reclaimed") || !strings.Contains(applyRes.Output, "1 weight file(s)") {
+		t.Fatalf("unexpected apply output: %s", applyRes.Output)
+	}
+	if _, err := os.Stat(orphanFile); !os.IsNotExist(err) {
+		t.Fatalf("expected orphan.gguf deleted, stat err=%v", err)
+	}
+	if _, err := os.Stat(activeFile); err != nil {
+		t.Fatalf("active.gguf must be preserved: %v", err)
+	}
+
+	// Subsequent call reports nothing to reclaim.
+	cleanRes, err := tool.Execute(context.Background(), `{}`, &Context{})
+	if err != nil {
+		t.Fatalf("gc_models clean: %v", err)
+	}
+	if !strings.Contains(cleanRes.Output, "No orphaned model weights") {
+		t.Fatalf("expected clean output, got: %s", cleanRes.Output)
+	}
+}
