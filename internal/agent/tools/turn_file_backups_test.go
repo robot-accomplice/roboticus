@@ -114,3 +114,60 @@ func TestTurnFileBackupLedger_PreservesPreTurnBytesAndRestores(t *testing.T) {
 		t.Fatalf("restored note = %q, want # Original Note", string(gotNote))
 	}
 }
+
+func TestTurnFileBackupLedger_NeverOverwritesExistingCopyAndPrunesOldRequests(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "001-main.go.bak")
+	if err := os.WriteFile(existing, []byte("DO NOT OVERWRITE"), 0o600); err != nil {
+		t.Fatalf("seed existing backup: %v", err)
+	}
+	if err := writeExclusiveFile(existing, []byte("NEW")); err == nil {
+		t.Fatal("expected writeExclusiveFile to fail when target backup already exists")
+	}
+	got, err := os.ReadFile(existing)
+	if err != nil || string(got) != "DO NOT OVERWRITE" {
+		t.Fatalf("existing backup was altered: %q (err=%v)", string(got), err)
+	}
+
+	// Verify retention pruning keeps the newest maxKeep directories and the active one.
+	root := t.TempDir()
+	ws := t.TempDir()
+	f := filepath.Join(ws, "a.txt")
+	if err := os.WriteFile(f, []byte("v0"), 0o644); err != nil {
+		t.Fatalf("seed a.txt: %v", err)
+	}
+	for i := 1; i <= 5; i++ {
+		l := NewTurnFileBackupLedgerForRequest(root, "sess-prune", fmt.Sprintf("req-%02d", i))
+		l.maxRetention = 3
+		if _, err := l.SnapshotBeforeWrite(OSFileSystem{}, f); err != nil {
+			t.Fatalf("snapshot %d: %v", i, err)
+		}
+	}
+	manifests, err := ListSessionTurnBackups(root, "sess-prune")
+	if err != nil {
+		t.Fatalf("ListSessionTurnBackups: %v", err)
+	}
+	if len(manifests) != 3 {
+		t.Fatalf("retained manifests = %d, want 3", len(manifests))
+	}
+}
+
+func TestBashTool_OutputStatesChangesCannotBeUndone(t *testing.T) {
+	mr := &mockRunner{stdout: []byte("ok\n")}
+	tool := &BashTool{}
+	tctx := &Context{Workspace: "/workspace", Runner: mr, BashUnconfined: true}
+	res, err := tool.Execute(context.Background(), `{"command":"echo ok"}`, tctx)
+	if err != nil {
+		t.Fatalf("BashTool.Execute: %v", err)
+	}
+	if !strings.Contains(res.Output, "cannot be undone") {
+		t.Fatalf("BashTool output = %q, want clear note that shell changes cannot be undone", res.Output)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(res.Metadata, &meta); err != nil {
+		t.Fatalf("unmarshal BashTool metadata: %v", err)
+	}
+	if meta["reversible"] != false {
+		t.Fatalf("BashTool metadata reversible = %v, want false", meta["reversible"])
+	}
+}

@@ -113,6 +113,9 @@ type LoopConfig struct {
 	// DisableMemoryIngest prevents Loop.persist from writing turn memories into
 	// durable storage when PostTurnIngest is false (e.g. benchmark turns, #325).
 	DisableMemoryIngest bool
+	// TurnBackupRoot overrides the base directory for per-request file backups
+	// (defaults to tools.DefaultTurnBackupRoot() in the kopos data directory, #359).
+	TurnBackupRoot string
 
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes

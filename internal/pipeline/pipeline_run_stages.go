@@ -315,6 +315,9 @@ func assignTurnID(pc *pipelineContext) {
 	if pc.turnID == "" {
 		pc.turnID = db.NewID()
 	}
+	if pc.session != nil {
+		pc.session.SetActiveTurnID(pc.turnID)
+	}
 }
 
 // stageTurnCreation opens a turn that has no user message stored with it (the
