@@ -319,24 +319,28 @@ func (tc TurnClassification) LeansMemoryBackedAction() bool {
 	return tc.Classified && tc.MemoryActionMargin >= TurnMemoryActionThreshold
 }
 
-// TurnArtifactWriteThreshold is the minimum ArtifactWriteMargin for a turn to
-// set RequireArtifactWrite and take ToolProfileFocusedAuthoring (#356).
+// TurnArtifactWriteThreshold is the high-confidence ArtifactWriteMargin required
+// to set RequireArtifactWrite and take ToolProfileFocusedAuthoring (#356, #363).
 //
 // Measured 2026-12-24 by TestTurnWriteIntentCalibrationSoak on the bundled
-// nomic-embed-text-v1.5 sidecar across 70 prompts from #326, #334, #340, #346,
-// #348, #351, and #356 plus held-out paraphrases:
+// nomic-embed-text-v1.5 sidecar across 72 prompts (including the #363 live
+// false alarms "Give me a Python function that writes a CSV file" at +0.0073
+// and "What would you change in ./server.py?" at +0.0060):
 //
 //	POSITIVE_WRITES      n=18  min -0.0209  med +0.0175  max +0.0754
-//	NON_WRITE_Q_AND_CODE n=20  min -0.1153  med -0.0228  max +0.0022
+//	NON_WRITE_Q_AND_CODE n=22  min -0.1153  med -0.0228  max +0.0073
 //	PURE_REFUSALS        n=22  min -0.1372  med -0.1023  max -0.0344
 //	MIXED_REFUSAL_WRITE  n=10  min -0.1133  med -0.0679  max -0.0331
 //
-// Precision-biased cut at +0.005 (above the highest negative +0.0022): 0 of 52
-// non-write/refusal prompts trigger RequireArtifactWrite; 14 of 18 positive
-// writes trigger it directly, and the remaining 4 stay on a harmless tool
-// surface offering both read_file and write_file/edit_file so the model decides.
+// High-confidence cut at +0.025 (+0.0177 clearance above the highest false alarm
+// +0.0073): weak or ambiguous margins never force a write obligation, preventing
+// unrequested file writes on code-in-chat or advice questions. Registered write
+// tools (write_file, edit_file) are pinned by operation class on
+// focused_inspection in the pruner (internal/daemon/daemon_adapters_toolpruning.go),
+// so write requests that fall below this cut still receive read_file, write_file,
+// and edit_file on the final surface and let the model decide.
 // Re-derive on embedder or exemplar change.
-const TurnArtifactWriteThreshold = 0.005
+const TurnArtifactWriteThreshold = 0.025
 
 // LeansArtifactWrite reports whether the turn semantically reads as a request
 // to create, write, save, or update a persistent file/note on disk (#356).

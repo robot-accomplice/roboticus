@@ -208,6 +208,12 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	switch sess.TurnToolProfile() {
 	case "focused_inspection":
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "glob_files", "list_directory", "read_file")
+		// #363: Pin registered write tools by operation class alongside read_file on
+		// focused_inspection so a missed write-intent classification still keeps
+		// write_file and edit_file on the final pruned surface.
+		if a != nil && a.tools != nil {
+			cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredArtifactWriteToolNames(a.tools.Names())...)
+		}
 	case "focused_analysis_authoring":
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude,
 			"inventory_projects", "list_directory", "bash", "search_files", "glob_files", "read_file",
