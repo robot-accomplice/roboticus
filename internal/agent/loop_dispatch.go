@@ -3,8 +3,6 @@ package agent
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -248,11 +246,18 @@ func (l *Loop) fileBackupLedger(session *Session) *agenttools.TurnFileBackupLedg
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.turnFileBackups == nil {
-		sid := "turn"
-		if session != nil && strings.TrimSpace(session.ID) != "" {
-			sid = session.ID
+		sid := "session"
+		reqID := ""
+		if session != nil {
+			if strings.TrimSpace(session.ID) != "" {
+				sid = session.ID
+			}
+			reqID = strings.TrimSpace(session.ActiveTurnID())
 		}
-		l.turnFileBackups = agenttools.NewTurnFileBackupLedger(filepath.Join(os.TempDir(), "kopos-turn-backups", sid))
+		if reqID == "" {
+			reqID = agenttools.NewRequestBackupID()
+		}
+		l.turnFileBackups = agenttools.NewTurnFileBackupLedgerForRequest(l.config.TurnBackupRoot, sid, reqID)
 	}
 	return l.turnFileBackups
 }

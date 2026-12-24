@@ -45,6 +45,8 @@ type BotCommandHandler struct {
 	ideaDecider IdeaDecider
 	// decisionAnswerer, grantAnswerer and ruleAnswerer back /confirm, /decline, /grant, /deny, /confirm-rule and /decline-rule.
 	decisionAnswerer, grantAnswerer, ruleAnswerer AgencyAnswerer
+	// turnBackupRoot overrides the base dir for /backups and /undo (defaults to tools.DefaultTurnBackupRoot()).
+	turnBackupRoot string
 }
 
 // NewBotCommandHandler creates a handler with built-in commands registered.
@@ -67,6 +69,9 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 	h.Register("memory", h.cmdMemory)
 	h.Register("whoami", cmdWhoami)
 	h.Register("clear", h.cmdClear)
+	h.Register("backups", h.cmdBackups)
+	h.Register("undo", h.cmdUndo)
+	h.Register("restore", h.cmdUndo)
 	h.registerAgencyCommands()
 	return h
 }

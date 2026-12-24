@@ -305,7 +305,17 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 		}, nil
 	}
 
-	return &Result{Output: combined}, nil
+	note := "[note: shell command changes are not backed up and cannot be undone via /undo]"
+	out := combined
+	if strings.TrimSpace(out) == "" {
+		out = note
+	} else {
+		out = strings.TrimRight(out, "\n") + "\n" + note
+	}
+	return &Result{
+		Output:   out,
+		Metadata: json.RawMessage(`{"reversible":false}`),
+	}, nil
 }
 
 // --- Runtime Context Tool ---

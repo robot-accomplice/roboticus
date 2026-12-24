@@ -48,6 +48,7 @@ type Session struct {
 	turnWeight          string
 	turnToolProfile     string
 	turnPolicyReason    string
+	activeTurnID        string
 	turnRequiresTool    float64
 	turnTopicShift      float64
 	turnLeansInspection bool

@@ -164,6 +164,13 @@ func (s *Session) TurnToolProfile() string { return s.turnToolProfile }
 // TurnPolicyReason returns the rationale for the current turn weight.
 func (s *Session) TurnPolicyReason() string { return s.turnPolicyReason }
 
+// SetActiveTurnID records the pipeline turn/request ID for the active request
+// so all execution attempts (including guard retries) share one backup ledger (#359).
+func (s *Session) SetActiveTurnID(id string) { s.activeTurnID = id }
+
+// ActiveTurnID returns the active request's turn ID, or "" outside a pipeline turn.
+func (s *Session) ActiveTurnID() string { return s.activeTurnID }
+
 // SetSourceArtifacts records prompt-declared source artifacts that the current
 // turn is expected to read from rather than mutate.
 func (s *Session) SetSourceArtifacts(paths []string) {
