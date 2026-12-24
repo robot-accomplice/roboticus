@@ -437,99 +437,6 @@ func hasSentenceRefusal(sent string) bool {
 	return HasAnyRefusal(sent)
 }
 
-// ForbiddenWritePaths returns any filesystem paths that the prompt explicitly
-// forbids modifying/editing/deleting/touching, computed directly from raw
-// sentences independent of clause splitting (#346, #348).
-func ForbiddenWritePaths(prompt string) []string {
-	lower := strings.ToLower(prompt)
-	m := forbiddenPathsInPrompt(lower)
-	if len(m) == 0 && HasAnyRefusal(lower) && !HasPositiveWriteClause(lower) {
-		stripped := inlineURLStripPattern.ReplaceAllString(lower, " ")
-		for _, tok := range strings.Fields(stripped) {
-			cand := strings.TrimRight(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`), ".:;!?")
-			if isLikelyFilePathTarget(cand) {
-				if m == nil {
-					m = make(map[string]struct{})
-				}
-				m[cand] = struct{}{}
-			}
-		}
-	}
-	if len(m) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(m))
-	for p := range m {
-		out = append(out, p)
-	}
-	return out
-}
-
-// forbiddenPathsInPrompt is an independent safety check that does not rely on
-// clause splitting: if a sentence contains a refusal (anywhere in the sentence,
-// not only at the start), paths inside the refused span cannot become write
-// targets in this turn (#346, #348).
-func forbiddenPathsInPrompt(lower string) map[string]struct{} {
-	stripped := inlineURLStripPattern.ReplaceAllString(strings.ToLower(lower), " ")
-	var forbidden map[string]struct{}
-	start := 0
-	checkSent := func(sent string) {
-		sent = strings.TrimSpace(sent)
-		if sent == "" || !hasSentenceRefusal(sent) {
-			return
-		}
-		if refusalPivotStartRE.MatchString(sent) {
-			// "Never mind the tests, write ./main.go" / "Without asking questions, create ./setup.sh"
-			if loc := commaAnyWriteVerbRE.FindStringIndex(sent); loc != nil {
-				sent = sent[:loc[0]]
-			}
-		} else {
-			// Take the span starting at the refusal marker (e.g. "Read ./main.go and do not
-			// change ./main.go" or "Do not touch ./a.txt, create ./b.txt instead").
-			cleanedForIdx := dontForgetToStripRE.ReplaceAllString(sent, strings.Repeat(" ", 14))
-			if loc := anyRefusalRE.FindStringIndex(cleanedForIdx); loc != nil {
-				prefix := strings.TrimSpace(sent[:loc[0]])
-				refSpan := sent[loc[0]:]
-				hasPositivePivot := false
-				// Stop before a positive contrast pivot (", just <verb>" or ", <writeVerb>"
-				// when a different path already appeared before the comma).
-				if pLoc := commaJustWriteVerbRE.FindStringIndex(refSpan); pLoc != nil {
-					refSpan = refSpan[:pLoc[0]]
-					hasPositivePivot = true
-				} else if pLoc := commaAnyWriteVerbRE.FindStringIndex(refSpan); pLoc != nil && spanContainsFilePath(refSpan[:pLoc[0]]) {
-					refSpan = refSpan[:pLoc[0]]
-					hasPositivePivot = true
-				}
-				if spanContainsFilePath(refSpan) || hasPositivePivot || headVerbWritesArtifact(stripClausePrefix(prefix)) {
-					sent = refSpan
-				}
-			}
-		}
-		for _, tok := range strings.Fields(sent) {
-			cand := strings.TrimRight(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`), ".:;!?")
-			if isLikelyFilePathTarget(cand) {
-				if forbidden == nil {
-					forbidden = make(map[string]struct{})
-				}
-				forbidden[cand] = struct{}{}
-			}
-		}
-	}
-	for i := 0; i < len(stripped); i++ {
-		c := stripped[i]
-		isBreak := c == '\n' || c == '?' || c == '!' || c == ';'
-		if c == '.' && (i+1 == len(stripped) || stripped[i+1] == ' ' || stripped[i+1] == '\t' || stripped[i+1] == '\n' || stripped[i+1] == '\r') {
-			isBreak = true
-		}
-		if isBreak {
-			checkSent(stripped[start:i])
-			start = i + 1
-		}
-	}
-	checkSent(stripped[start:])
-	return forbidden
-}
-
 func spanContainsFilePath(span string) bool {
 	for _, tok := range strings.Fields(span) {
 		cand := strings.TrimRight(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`), ".:;!?")
@@ -567,7 +474,13 @@ func HasPositiveWriteClause(lower string) bool {
 	if strings.TrimSpace(lower) == "" {
 		return false
 	}
-	forbidden := forbiddenPathsInPrompt(lower)
+	return hasPositiveWriteClause(lower, forbiddenPathsInPrompt(lower))
+}
+
+func hasPositiveWriteClause(lower string, forbidden map[string]struct{}) bool {
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
 	for _, clause := range splitAuthoringClauses(lower) {
 		if clauseHasArtifactWrite(clause) && !clauseTargetsOnlyForbiddenPaths(clause, forbidden) {
 			return true

@@ -75,6 +75,7 @@ type Context struct {
 	Channel                string
 	RecipientID            string
 	ProtectedReadOnlyPaths []string
+	ForbiddenWritePaths    []string
 	Store                  db.Querier         // database access (narrow port, not the concrete *db.Store); may be nil in tests
 	FS                     FileSystem         // file operations; nil defaults to OSFileSystem
 	Runner                 core.ProcessRunner // subprocess execution; nil defaults to OSProcessRunner

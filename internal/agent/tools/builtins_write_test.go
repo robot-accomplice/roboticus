@@ -406,24 +406,68 @@ func TestWriteAndEditFileTool_RejectForbiddenWritePathsNormalized(t *testing.T) 
 		t.Fatalf("seed main.go: %v", err)
 	}
 
-	tctx := &Context{
-		Workspace:              ws,
-		ProtectedReadOnlyPaths: []string{"./main.go"},
+	cases := []struct {
+		name      string
+		forbidden string
+		targets   []string
+	}{
+		{
+			name:      "relative forbidden blocks relative, traversal, and absolute",
+			forbidden: "./main.go",
+			targets:   []string{"./main.go", "main.go", "sub/../main.go", mainPath},
+		},
+		{
+			name:      "absolute forbidden blocks relative and absolute",
+			forbidden: mainPath,
+			targets:   []string{"main.go", "./main.go", mainPath},
+		},
 	}
 
 	writeTool := &WriteFileTool{}
-	for _, target := range []string{"./main.go", "main.go"} {
-		if _, err := writeTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"content":"mutated"}`, target), tctx); err == nil {
-			t.Fatalf("WriteFileTool(%q) succeeded, want error for forbidden path", target)
-		}
+	editTool := &EditFileTool{}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tctx := &Context{
+				Workspace:           ws,
+				AllowedPaths:        []string{ws},
+				ForbiddenWritePaths: []string{tc.forbidden},
+			}
+			for _, target := range tc.targets {
+				_, err := writeTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"content":"mutated"}`, target), tctx)
+				if err == nil {
+					t.Fatalf("WriteFileTool(%q) succeeded, want error for forbidden path %q", target, tc.forbidden)
+				}
+				if !strings.Contains(err.Error(), "user asked not to change") {
+					t.Fatalf("WriteFileTool(%q) error = %q, want user-forbade wording", target, err.Error())
+				}
+
+				_, err = editTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"old_text":"main() {}","new_text":"main() { panic(1) }"}`, target), tctx)
+				if err == nil {
+					t.Fatalf("EditFileTool(%q) succeeded, want error for forbidden path %q", target, tc.forbidden)
+				}
+				if !strings.Contains(err.Error(), "user asked not to change") {
+					t.Fatalf("EditFileTool(%q) error = %q, want user-forbade wording", target, err.Error())
+				}
+			}
+		})
 	}
 
-	editTool := &EditFileTool{}
-	for _, target := range []string{"./main.go", "main.go"} {
-		if _, err := editTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"old_text":"main() {}","new_text":"main() { panic(1) }"}`, target), tctx); err == nil {
-			t.Fatalf("EditFileTool(%q) succeeded, want error for forbidden path", target)
+	// Leading-slash "/main.go" with ExpectedArtifactPaths normalization must also be refused.
+	t.Run("leading slash /main.go is refused", func(t *testing.T) {
+		tctx := &Context{
+			Workspace:             ws,
+			AllowedPaths:          []string{ws},
+			ExpectedArtifactPaths: []string{"./main.go"},
+			ForbiddenWritePaths:   []string{"./main.go"},
 		}
-	}
+		if _, err := writeTool.Execute(context.Background(), `{"path":"/main.go","content":"mutated"}`, tctx); err == nil {
+			t.Fatal("WriteFileTool(/main.go) succeeded, want error")
+		}
+		if _, err := editTool.Execute(context.Background(), `{"path":"/main.go","old_text":"main() {}","new_text":"main() { panic(1) }"}`, tctx); err == nil {
+			t.Fatal("EditFileTool(/main.go) succeeded, want error")
+		}
+	})
 
 	gotBytes, err := os.ReadFile(mainPath)
 	if err != nil {
@@ -431,5 +475,23 @@ func TestWriteAndEditFileTool_RejectForbiddenWritePathsNormalized(t *testing.T) 
 	}
 	if string(gotBytes) != orig {
 		t.Fatalf("main.go was modified: got %q, want %q", string(gotBytes), orig)
+	}
+}
+
+func TestObsidianWriteTool_RejectsForbiddenWritePathResolved(t *testing.T) {
+	vault := t.TempDir()
+	absNote := filepath.Join(vault, "Projects", "Daily Note.md")
+	tool := &ObsidianWriteTool{VaultPath: vault}
+	tctx := &Context{
+		Workspace:           t.TempDir(),
+		AllowedPaths:        []string{vault},
+		ForbiddenWritePaths: []string{absNote},
+	}
+	_, err := tool.Execute(context.Background(), `{"path":"Projects/Daily Note","content":"# mutated"}`, tctx)
+	if err == nil {
+		t.Fatal("expected ObsidianWriteTool to reject forbidden absolute path via relative spelling")
+	}
+	if !strings.Contains(err.Error(), "user asked not to change") {
+		t.Fatalf("error = %v, want user-forbade wording", err)
 	}
 }
