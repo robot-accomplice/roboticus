@@ -397,3 +397,38 @@ var inlineCodeTurnExemplars = []string{
 	"write a SQL query that counts active users per day",
 	"provide a Go function in a fenced code block that validates an email",
 }
+
+// generalKnowledgeQuestionExemplars: conceptual, factual, or language/runtime
+// questions answerable from the model's world knowledge without personal memory
+// recall or external tools (KOP-24).
+var generalKnowledgeQuestionExemplars = []string{
+	"what is a closure in Go?",
+	"explain how TCP congestion control works",
+	"what is the difference between a list and a tuple in Python?",
+	"define idempotency in HTTP APIs",
+	"why is the sky blue?",
+	"what is the capital of France?",
+	"contrast symmetric and asymmetric encryption",
+	"what causes a deadlock in concurrent systems?",
+	"how does garbage collection work in managed runtimes?",
+	"what does len of a nil slice return in Go?",
+	"what is 2 + 2?",
+	"summarize how a TLS handshake establishes a session key",
+}
+
+// personalRecallQuestionExemplars: questions that point at facts the user
+// previously told the agent, stored notes, or earlier conversation history
+// (KOP-24). Competing centroid for GeneralKnowledgeMargin so personal recall
+// questions always stay on the memory retrieval path.
+var personalRecallQuestionExemplars = []string{
+	"what did I tell you about my project?",
+	"what is the access code I gave you?",
+	"do you remember my preferred editor?",
+	"what did we agree on earlier?",
+	"what notes have you saved for me?",
+	"what was my sister's name?",
+	"what did I ask you to remind me about?",
+	"what did we discuss last time?",
+	"where did I say I live?",
+	"what deadline did I mention for the release?",
+}

@@ -15,6 +15,24 @@ func TestEstimateComplexity_SimpleGreeting(t *testing.T) {
 	}
 }
 
+func TestEstimateComplexity_HonorsSemanticTaskComplexityWithoutKeywords(t *testing.T) {
+	complexReq := &Request{
+		Messages:       []Message{{Role: "user", Content: "ok"}},
+		TaskComplexity: "complex",
+	}
+	if got := estimateComplexity(complexReq); got < 0.7 {
+		t.Fatalf("expected TaskComplexity=complex to score >= 0.7, got %f", got)
+	}
+	simpleReq := &Request{
+		Messages:       []Message{{Role: "user", Content: "analyze and refactor the architecture security trade-offs"}},
+		Tools:          []ToolDef{{Function: ToolFuncDef{Name: "read_file"}}},
+		TaskComplexity: "simple",
+	}
+	if got := estimateComplexity(simpleReq); got >= 0.2 {
+		t.Fatalf("expected TaskComplexity=simple to score < 0.2 regardless of words, got %f", got)
+	}
+}
+
 func TestEstimateComplexity_LongWithTools(t *testing.T) {
 	req := &Request{
 		Messages: []Message{

@@ -121,6 +121,21 @@ func TestShouldInheritPriorLiveWeb_GatesBeforeAnyEmbedding(t *testing.T) {
 	if shouldInheritPriorLiveWeb("anything", nil) {
 		t.Fatal("a nil session must not be walked")
 	}
+
+	// KOP-24: Semantic continuity extends inheritance to elliptical follow-ups
+	// that carry none of the lexical correction/dataset keywords.
+	elliptical := NewSession("elliptical", "duncan", "Duncan")
+	if shouldInheritPriorLiveWeb("what about tomorrow?", elliptical) {
+		t.Fatal("unclassified elliptical turn must not inherit without continuity signal")
+	}
+	elliptical.SetTurnLeansPriorContext(true)
+	if !shouldInheritPriorLiveWeb("what about tomorrow?", elliptical) {
+		t.Fatal("semantic continuity must allow elliptical follow-up to inherit live-web context")
+	}
+	elliptical.SetTurnClassificationMargins(0, classify.TurnTopicShiftThreshold)
+	if shouldInheritPriorLiveWeb("what about tomorrow?", elliptical) {
+		t.Fatal("a semantic topic shift must still break inheritance even when continuity is set")
+	}
 }
 
 func TestEffectiveTurnPolicyContent_AppendsTheResolvedPriorTurn(t *testing.T) {

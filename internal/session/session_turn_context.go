@@ -145,6 +145,14 @@ func (s *Session) SetTurnLeansLiveWeb(lean bool) { s.turnLeansLiveWeb = lean }
 // TurnLeansLiveWeb returns the value recorded by SetTurnLeansLiveWeb.
 func (s *Session) TurnLeansLiveWeb() bool { return s.turnLeansLiveWeb }
 
+// SetTurnLeansPriorContext records the continuity head decision for the turn
+// (TurnClassification.LeansPriorContext) so live-web inheritance and downstream
+// turn-policy consumers reuse the semantic continuity verdict (KOP-24).
+func (s *Session) SetTurnLeansPriorContext(lean bool) { s.turnLeansPriorContext = lean }
+
+// TurnLeansPriorContext returns the value recorded by SetTurnLeansPriorContext.
+func (s *Session) TurnLeansPriorContext() bool { return s.turnLeansPriorContext }
+
 // SetPriorLiveWebTurn records the earlier user turn whose live-web obligation this turn
 // inherits, or "" when it inherits none. The pipeline resolves it once per turn at
 // decomposition and sets it unconditionally, so a value never carries over from the previous

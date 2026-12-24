@@ -33,7 +33,7 @@ type liveWebLean func(turn string) bool
 // turn's live-web routing. It runs BEFORE the walk so a turn that is not a
 // continuation pays zero embed calls.
 func shouldInheritPriorLiveWeb(content string, sess *Session) bool {
-	if sess == nil || !LooksLikeFreshExternalInfoContinuation(content) {
+	if sess == nil {
 		return false
 	}
 	// A recorded semantic topic shift breaks inheritance the same way the
@@ -41,7 +41,16 @@ func shouldInheritPriorLiveWeb(content string, sess *Session) bool {
 	// signalsTopicChange list misses. Margins are zero when no classifier ran,
 	// so this is a no-op for classifier-less callers.
 	_, topicShift := sess.TurnClassificationMargins()
-	return topicShift < classify.TurnTopicShiftThreshold
+	if topicShift >= classify.TurnTopicShiftThreshold {
+		return false
+	}
+	// Semantic continuity (TurnClassifier.LeansPriorContext) extends live-web
+	// inheritance to elliptical follow-ups ("what about tomorrow?", "and in
+	// Celsius?") that carry none of the lexical correction/dataset keywords (KOP-24).
+	if sess.TurnLeansPriorContext() {
+		return !signalsTopicChange(content)
+	}
+	return LooksLikeFreshExternalInfoContinuation(content)
 }
 
 // resolvePriorLiveWebTurn walks the session backwards and returns the nearest

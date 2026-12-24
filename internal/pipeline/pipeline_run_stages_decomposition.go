@@ -71,6 +71,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.session.SetTurnLeansLiveWeb(turnCl.LeansLiveWeb())
+	pc.session.SetTurnLeansPriorContext(turnCl.LeansPriorContext())
 	if turnCl.Classified && p.store != nil && pc.msgID != "" {
 		if err := db.SetSessionMessageLiveWeb(ctx, p.store, pc.msgID, turnCl.LeansLiveWeb()); err != nil {
 			log.Debug().Err(err).Str("msg", pc.msgID).Msg("failed to persist live-web classification on user message")
