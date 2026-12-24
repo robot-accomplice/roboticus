@@ -196,9 +196,10 @@ func (c *Client) SetPaymentHandler(h PaymentHandler) {
 	c.paymentHandler = h
 }
 
-// Complete sends a non-streaming request and returns the full response.
+// Complete sends a request and returns the full response. Local OpenAI-compatible
+// providers stream internally so runaway token repetition can be cancelled early (#361).
 func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) {
-	prepared, err := c.prepareRequest(req, false)
+	prepared, err := c.prepareRequest(req, c.shouldStreamComplete())
 	if err != nil {
 		return nil, err
 	}
@@ -294,11 +295,13 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 	if timeout <= 0 {
 		timeout = c.defaultTimeout
 	}
+	var cancel context.CancelFunc
 	if timeout > 0 {
-		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
 	}
+	defer cancel()
 	requestURL := c.requestURL(model, false)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(prepared.body))
 	if err != nil {
@@ -324,6 +327,10 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 		}
 		resp = retryResp
 		defer func() { _ = resp.Body.Close() }()
+	}
+
+	if resp.StatusCode == http.StatusOK && isEventStreamResponse(resp) {
+		return c.readOpenAISSEToResponse(ctx, cancel, resp.Body, model)
 	}
 
 	rawBody, readErr := io.ReadAll(resp.Body)
@@ -401,12 +408,16 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 		if timeout <= 0 {
 			timeout = c.defaultTimeout
 		}
-		callCtx := ctx
+		var (
+			callCtx context.Context
+			cancel  context.CancelFunc
+		)
 		if timeout > 0 {
-			var cancel context.CancelFunc
 			callCtx, cancel = context.WithTimeout(ctx, timeout)
-			defer cancel()
+		} else {
+			callCtx, cancel = context.WithCancel(ctx)
 		}
+		defer cancel()
 
 		prepared, err := c.prepareRequest(req, true)
 		if err != nil {
@@ -448,16 +459,24 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 			return
 		}
 
-		c.readSSE(callCtx, resp.Body, chunks, errs)
+		c.readSSE(callCtx, cancel, req.Model, resp.Body, chunks, errs)
 	}()
 
 	return chunks, errs
 }
 
-// readSSE parses an SSE stream into StreamChunks.
-func (c *Client) readSSE(ctx context.Context, body io.Reader, chunks chan<- StreamChunk, errs chan<- error) {
+// readSSE parses an SSE stream into StreamChunks. For local providers, it also
+// watches the token sequence for sustained periodic repetition and cancels the
+// stream early with FinishReasonRepetition (#361).
+func (c *Client) readSSE(ctx context.Context, cancel context.CancelFunc, model string, body io.Reader, chunks chan<- StreamChunk, errs chan<- error) {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	isLocal := c.provider != nil && c.provider.IsLocal
+	providerName := ""
+	if c.provider != nil {
+		providerName = c.provider.Name
+	}
+	var guards localStreamGuards
 
 	for scanner.Scan() {
 		select {
@@ -479,8 +498,31 @@ func (c *Client) readSSE(ctx context.Context, body io.Reader, chunks chan<- Stre
 
 		chunk, err := c.unmarshalStreamChunk([]byte(data))
 		if err != nil {
-			log.Warn().Err(err).Str("provider", c.provider.Name).Msg("failed to parse SSE chunk")
+			log.Warn().Err(err).Str("provider", providerName).Msg("failed to parse SSE chunk")
 			continue
+		}
+
+		if isLocal {
+			if m, hit := guards.Observe("content", chunk.Delta); hit {
+				recordStreamRepetitionStopped(ctx, providerName, model, "content", m, guards.totalByte)
+				select {
+				case chunks <- StreamChunk{FinishReason: FinishReasonRepetition}:
+				case <-ctx.Done():
+				}
+				cancel()
+				return
+			}
+			for _, tc := range chunk.ToolCalls {
+				if m, hit := guards.Observe("tool_args", tc.Function.Arguments); hit {
+					recordStreamRepetitionStopped(ctx, providerName, model, "tool_args", m, guards.totalByte)
+					select {
+					case chunks <- StreamChunk{FinishReason: FinishReasonRepetition}:
+					case <-ctx.Done():
+					}
+					cancel()
+					return
+				}
+			}
 		}
 
 		select {

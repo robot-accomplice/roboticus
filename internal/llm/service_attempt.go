@@ -409,6 +409,12 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 	if inferReq.ModelCallTimeout <= 0 {
 		inferReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 	}
+	if window, _ := s.ContextWindowForRoute(pm.provider + "/" + pm.model); window > 0 {
+		inferReq.ContextWindow = window
+	}
+	if inferReq.PromptTokens <= 0 {
+		inferReq.PromptTokens = RequestTokens(&inferReq)
+	}
 	if err := s.preprocessImagesForTextOnlyRoute(ctx, &inferReq, client, pm); err != nil {
 		if req.NoEscalate {
 			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider image preprocessing failed")
@@ -431,7 +437,7 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 		}
 		return nil, inferReq, err, true
 	}
-	prepared, err := client.prepareRequest(&inferReq, false)
+	prepared, err := client.prepareRequest(&inferReq, client.shouldStreamComplete())
 	if err != nil {
 		if req.NoEscalate {
 			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider request preparation failed")

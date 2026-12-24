@@ -99,6 +99,12 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		if streamReq.ModelCallTimeout <= 0 {
 			streamReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 		}
+		if window, _ := s.ContextWindowForRoute(pm.provider + "/" + pm.model); window > 0 {
+			streamReq.ContextWindow = window
+		}
+		if streamReq.PromptTokens <= 0 {
+			streamReq.PromptTokens = RequestTokens(&streamReq)
+		}
 		// KOP-201: the streamed path dispatches the same request to the same routes, so it needs
 		// the same pre-dispatch refusal. Without it a turn that streams overflows the window and
 		// is refused by the provider, which is the failure this guard exists to prevent.

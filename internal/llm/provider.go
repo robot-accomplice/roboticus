@@ -284,6 +284,14 @@ type Request struct {
 	// ContextBudget is the active turn-envelope budget used to assemble this
 	// request. It is internal RCA/dashboard evidence and is not sent to providers.
 	ContextBudget int `json:"-"`
+	// ContextWindow is the resolved model's total context window in tokens (0 = unknown).
+	// Used with PromptTokens to derive the remaining output room for local providers.
+	// Not sent to the provider.
+	ContextWindow int `json:"-"`
+	// PromptTokens is the estimated token count of this request's prompt (messages + tools).
+	// Used with ContextWindow to derive remaining output room for local providers.
+	// Not sent to the provider.
+	PromptTokens int `json:"-"`
 	// AvoidRoutes lists "provider/model" routes the selector must SKIP for this
 	// request when a viable alternative exists — the agent loop populates it after a
 	// same-route no-progress churn so the next inference advances to a fallback route

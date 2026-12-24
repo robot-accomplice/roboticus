@@ -277,8 +277,11 @@ func qualityFromResponse(resp *Response) float64 {
 		score -= 0.05
 	}
 
-	if resp.FinishReason == "length" {
+	switch resp.FinishReason {
+	case FinishReasonLength:
 		score -= 0.20
+	case FinishReasonRepetition:
+		score -= 0.35
 	}
 
 	if score < 0 {
