@@ -92,7 +92,11 @@ func (d *Daemon) maybeProvisionPreferredGPUBackend() {
 		defer d.wg.Done()
 		defer d.gpuProvisionInFlight.Store(false)
 
-		fetchCtx, cancel := context.WithTimeout(d.runtimeCtx, gpuAutoProvisionTimeout)
+		parentCtx := d.runtimeCtx
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
+		fetchCtx, cancel := context.WithTimeout(parentCtx, gpuAutoProvisionTimeout)
 		defer cancel()
 
 		log.Info().Str("backend", string(backend)).
@@ -109,14 +113,14 @@ func (d *Daemon) maybeProvisionPreferredGPUBackend() {
 		// Do not hot-restart until the chat model is downloaded and serving: the GGUF downloads
 		// under the sidecar context, so restarting mid-download cancels it and relaunches the GPU
 		// binary onto an incomplete model (a probe-timeout false CPU fallback — the first-boot race).
-		if !d.waitForChatSidecarServing(d.runtimeCtx) {
+		if !d.waitForChatSidecarServing(parentCtx) {
 			log.Warn().Str("backend", string(backend)).
 				Msg("bundled chat host: GPU backend fetched but the chat model did not become ready (daemon stopping); the GPU binary will be used on the next daemon start")
 			return
 		}
 		log.Info().Str("backend", string(backend)).
 			Msg("bundled chat host: fetched the a-la-carte GPU backend; hot-restarting the chat sidecar onto it")
-		if err := d.RestartChatSidecar(d.runtimeCtx); err != nil {
+		if err := d.RestartChatSidecar(parentCtx); err != nil {
 			log.Warn().Str("backend", string(backend)).Err(err).
 				Msg("bundled chat host: GPU backend fetched but the hot-restart failed; it will be used on the next daemon start")
 		}
@@ -147,7 +151,11 @@ func (d *Daemon) maybeDowngradeGPUToVulkan(failed llm.GPUBackendID) {
 		defer d.wg.Done()
 		defer d.gpuProvisionInFlight.Store(false)
 
-		fetchCtx, cancel := context.WithTimeout(d.runtimeCtx, gpuAutoProvisionTimeout)
+		parentCtx := d.runtimeCtx
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
+		fetchCtx, cancel := context.WithTimeout(parentCtx, gpuAutoProvisionTimeout)
 		defer cancel()
 
 		log.Warn().Str("failed_backend", string(failed)).
@@ -163,11 +171,11 @@ func (d *Daemon) maybeDowngradeGPUToVulkan(failed llm.GPUBackendID) {
 		// Same model-ready gate as the initial provision: never hot-restart onto a GPU binary while
 		// the model is still downloading under the sidecar context (the CPU fallback publishes its
 		// backend once the model is present and serving).
-		if !d.waitForChatSidecarServing(d.runtimeCtx) {
+		if !d.waitForChatSidecarServing(parentCtx) {
 			log.Warn().Msg("bundled chat host: Vulkan downgrade fetched but the chat model did not become ready (daemon stopping); it will be used on the next daemon start")
 			return
 		}
-		if err := d.RestartChatSidecar(d.runtimeCtx); err != nil {
+		if err := d.RestartChatSidecar(parentCtx); err != nil {
 			log.Warn().Err(err).Msg("bundled chat host: Vulkan downgrade fetched but the hot-restart failed; it will be used on the next daemon start")
 		}
 	}()
