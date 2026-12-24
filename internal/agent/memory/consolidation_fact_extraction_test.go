@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // fakeExtractor answers every request with reply, or with err, and records what it was sent.

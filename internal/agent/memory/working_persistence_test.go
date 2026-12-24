@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPersistWorkingMemory(t *testing.T) {

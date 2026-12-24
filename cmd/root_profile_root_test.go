@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // initConfig is the only point in the process that knows BOTH the instance root and the

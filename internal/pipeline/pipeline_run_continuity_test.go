@@ -12,7 +12,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/directturn"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.T) {

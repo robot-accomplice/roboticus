@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The episodic rerank blends cosine similarity between the query vector and each candidate's

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // entityReplies answers fact extraction with two facts, and entity typing with the names of each

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 	"kopos/internal/core"
 )
 

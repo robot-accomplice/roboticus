@@ -9,7 +9,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // failingExecutor fails INSIDE the ReAct loop, which is where the failures that matter happen: after

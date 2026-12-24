@@ -14,7 +14,7 @@ import (
 	agent "kopos/internal/agent"
 	"kopos/internal/llm"
 	"kopos/internal/plugin"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // =============================================================================

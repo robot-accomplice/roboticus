@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type inFlightProbeExecutor struct{ during int64 }

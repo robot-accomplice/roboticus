@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestGetRoutingProfile_Defaults(t *testing.T) {

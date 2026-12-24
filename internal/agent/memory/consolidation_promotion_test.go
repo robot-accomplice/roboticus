@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestDedupWithinTier_PreservesDistinctLoadBearingToken reproduces A6: two entries

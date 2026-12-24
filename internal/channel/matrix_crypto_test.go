@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestNewMatrixCrypto_KeyGeneration(t *testing.T) {

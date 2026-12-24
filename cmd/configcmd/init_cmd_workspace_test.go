@@ -3,7 +3,7 @@ package configcmd
 import (
 	"bytes"
 	"io"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"os"
 	"path/filepath"
 	"runtime"

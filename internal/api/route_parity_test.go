@@ -11,7 +11,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestParity_APIRouteSet verifies that all operator-critical API routes

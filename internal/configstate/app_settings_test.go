@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 var (

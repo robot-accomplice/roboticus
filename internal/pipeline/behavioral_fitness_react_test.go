@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestFitness_ReactTraceRoundTrip(t *testing.T) {

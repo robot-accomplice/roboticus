@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // answer_fidelity_soak_test.go — the pipeline-side half of the answer-fidelity

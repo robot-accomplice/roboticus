@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRemoveModelFromRouting_RemovesFallbackPreservesPrimary(t *testing.T) {

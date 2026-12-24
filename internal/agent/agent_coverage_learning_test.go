@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestDetectCandidateProcedures(t *testing.T) {

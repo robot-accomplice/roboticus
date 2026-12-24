@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // wedgedVaultDir returns a vault directory containing a FIFO named like a markdown note.

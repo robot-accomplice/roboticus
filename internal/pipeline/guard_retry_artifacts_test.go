@@ -9,7 +9,7 @@ import (
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type retryAwareExecutor struct {

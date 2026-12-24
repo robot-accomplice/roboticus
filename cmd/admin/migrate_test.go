@@ -2,7 +2,7 @@ package admin
 
 import (
 	"encoding/json"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"

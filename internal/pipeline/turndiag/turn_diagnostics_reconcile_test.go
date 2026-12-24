@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-209. A turn's total time must reconcile against what was recorded: inference + tool +

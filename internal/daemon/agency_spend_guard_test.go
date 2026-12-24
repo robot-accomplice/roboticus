@@ -12,7 +12,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type budgetErrorRunner struct {

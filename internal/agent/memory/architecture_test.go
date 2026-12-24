@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Architecture fitness functions — these tests enforce structural invariants

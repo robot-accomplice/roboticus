@@ -8,7 +8,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ngramEmbedClient returns an embedding client using the local n-gram fallback

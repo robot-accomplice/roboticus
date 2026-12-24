@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestProviderRemove_StaysGoneAfterEffectiveReload reproduces the operator's recurring

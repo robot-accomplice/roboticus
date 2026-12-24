@@ -8,7 +8,7 @@ import (
 	"kopos/internal/agency"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type drillProvider struct{ candidate agency.CandidateAction }

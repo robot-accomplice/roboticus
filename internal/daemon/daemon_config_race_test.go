@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/api"
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestApplyAgencyRuntimeConfig_ConcurrentReadersHaveNoRace(t *testing.T) {

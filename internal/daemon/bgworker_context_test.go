@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestBackgroundWorker_RootedInRuntimeContextIsCancellable pins that work submitted to the shared

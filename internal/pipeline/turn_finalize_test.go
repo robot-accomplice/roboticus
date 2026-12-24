@@ -13,7 +13,7 @@ import (
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // errFinalizeFixture stands for a failure the turn produced itself, as opposed to a cancellation

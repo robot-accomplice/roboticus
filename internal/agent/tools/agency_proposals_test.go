@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestDecideProposalTool_PlainEnglishNoIDNoReasonAndAuthorityCheck(t *testing.T) {

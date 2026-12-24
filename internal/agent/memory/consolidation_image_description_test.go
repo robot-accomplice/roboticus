@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // fakeDescriber answers every photo request with reply, and records what it was sent.

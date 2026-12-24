@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/wallet/wallettest"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestListServiceRequests_QueryError(t *testing.T) {

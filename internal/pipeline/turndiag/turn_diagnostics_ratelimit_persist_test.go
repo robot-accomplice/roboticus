@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // These tests exist because the first version of KOP-191 (#439) SHIPPED BROKEN and every test in

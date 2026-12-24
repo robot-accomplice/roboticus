@@ -9,7 +9,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // A lesson changes how the agent acts for the principal, so only the operator's turns carry the

@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestWebSocketControl_AgencyBoundsAndIdeaDecision(t *testing.T) {

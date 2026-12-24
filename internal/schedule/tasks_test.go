@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type stubDB struct {

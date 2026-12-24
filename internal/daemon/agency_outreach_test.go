@@ -9,7 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func outreachFixture(t *testing.T) (*db.Store, *fakeRouter, outreachSender, string) {

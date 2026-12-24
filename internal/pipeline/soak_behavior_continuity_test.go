@@ -13,7 +13,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/turnpolicy"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // normal broad-to-narrow operator flow that exposed the recent regressions:

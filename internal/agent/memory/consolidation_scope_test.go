@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Consolidation rewrites memory (merges, promotes, deletes). Each rewrite must keep the scope

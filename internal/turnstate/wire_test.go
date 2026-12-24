@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil/jsonshape"
+	"kopos/internal/testutil/jsonshape"
 )
 
 // The turn detail read models feed the dashboard turn inspector and the

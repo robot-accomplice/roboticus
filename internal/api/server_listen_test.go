@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func newListenTestServer(t *testing.T, cfg ServerConfig) *http.Server {

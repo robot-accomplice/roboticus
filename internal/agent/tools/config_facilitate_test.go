@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestConfigGetTool_ReadsLiveSnapshotAndRedactsSecrets(t *testing.T) {

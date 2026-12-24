@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestInferenceBudget_BackgroundShareStopsCronWhileInteractivePasses(t *testing.T) {

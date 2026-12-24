@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The HTTP API cannot authenticate its caller, so it ships at Peer (security.api_authority).

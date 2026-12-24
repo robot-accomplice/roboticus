@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // seedFact stores one fact sentence that a user message in a session of scope stated, dated at.

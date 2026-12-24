@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestResolveMacOSSpeechExecutable_PrefersBundledInstallPath proves discovery finds the helper

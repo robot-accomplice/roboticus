@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // WHY THESE TESTS EXIST. A live instance (2026-12-08) was asked to watch a mailbox and "only message

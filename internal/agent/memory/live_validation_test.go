@@ -10,7 +10,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestLiveValidation_FullPipeline exercises the complete memory lifecycle:

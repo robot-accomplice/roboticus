@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-455: vectors from different embedding versions live in different vector spaces, so their

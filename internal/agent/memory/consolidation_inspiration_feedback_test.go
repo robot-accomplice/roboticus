@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func seedIdea(t *testing.T, store *db.Store, id, title, nextStep string) {

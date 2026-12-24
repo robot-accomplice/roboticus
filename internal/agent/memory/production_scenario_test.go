@@ -9,7 +9,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestProductionScenario_ExistingDataBackfill simulates what happens when

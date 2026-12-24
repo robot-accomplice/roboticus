@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestGetWalletBalance(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------

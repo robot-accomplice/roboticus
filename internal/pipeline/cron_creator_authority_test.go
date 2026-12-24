@@ -9,7 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // resolveCronRunClaim runs the authority stage exactly as a cron run does: PresetCron, no channel

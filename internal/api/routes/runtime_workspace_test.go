@@ -17,7 +17,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ─── Runtime Surfaces & Devices (static handlers) ───

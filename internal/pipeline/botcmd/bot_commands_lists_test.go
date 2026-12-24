@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // /tools must name the tools the agent has, not point at /help.

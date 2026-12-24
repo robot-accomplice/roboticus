@@ -11,7 +11,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // --- Existing DashboardHandler tests ---

@@ -13,7 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/daemoncontrol"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // refusingDaemon answers every request with 401, as a daemon with server.api_key set does

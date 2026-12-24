@@ -10,7 +10,7 @@ import (
 	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Run-now bypasses the cron tick, so it must enforce the feature gate itself: a job whose feature has

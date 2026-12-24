@@ -58,7 +58,7 @@ import (
 
 	"kopos/internal/agent/tools"
 	"kopos/internal/pipeline/pathroots"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestSandboxPropagation_LessRestrictive verifies that adding paths

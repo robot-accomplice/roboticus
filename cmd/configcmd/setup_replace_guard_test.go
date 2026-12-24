@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const operatorConfigFixture = "[agent]\nname = \"hand-tuned\"\n\n[security]\nallowed_paths = [\"/etc\"]\n"

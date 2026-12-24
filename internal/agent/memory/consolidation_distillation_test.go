@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // writeEpisodeSummary persists a reflection summary as episode_mechanics (migration 209) for

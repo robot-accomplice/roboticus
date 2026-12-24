@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestWebSocketControl_MemoryReviewListApproveReject(t *testing.T) {

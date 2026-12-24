@@ -13,7 +13,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func newMockOpenAIServer(t *testing.T, status int, inTok, outTok int, hits *atomic.Int32) *httptest.Server {

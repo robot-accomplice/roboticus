@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // v1.4.0 ADVERSARIAL suite against the set_config section-gate. The gate does

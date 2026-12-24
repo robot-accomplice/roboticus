@@ -12,7 +12,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The maintenance heartbeat must never call the model to judge workspace files. On the local

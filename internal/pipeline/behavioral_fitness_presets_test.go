@@ -9,7 +9,7 @@ import (
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/inflight"
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestFitness_CronPresetSkipsDedupAndShortcuts(t *testing.T) {

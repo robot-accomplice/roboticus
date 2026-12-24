@@ -14,7 +14,7 @@ import (
 	"kopos/internal/modelsampler"
 	"kopos/internal/modelstate"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func stubResourceSamplerForTest(t *testing.T) {

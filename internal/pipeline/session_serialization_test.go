@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"kopos/internal/pipeline/guards"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type concurrencyProbeExecutor struct {

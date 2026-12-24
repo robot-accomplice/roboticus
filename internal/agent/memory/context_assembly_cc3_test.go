@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestAssembleContext_EmptyCorpusRendersNoEvidence is the control: with a genuinely

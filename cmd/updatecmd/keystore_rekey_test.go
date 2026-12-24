@@ -13,7 +13,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestKeystoreRekeyCmd_RekeysFile(t *testing.T) {

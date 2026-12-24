@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/mechanic"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestMechanicRepairTool_RunsSharedRepairRoutine proves the agent self-repair

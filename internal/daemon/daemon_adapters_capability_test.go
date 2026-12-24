@@ -11,7 +11,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"strings"
 	"testing"
 )

@@ -12,7 +12,7 @@ import (
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/pipeline/turnpolicy"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestTerminalFailureRecommendations_CreditExhaustedUsesRouteEvidence(t *testing.T) {

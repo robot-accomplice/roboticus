@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // runKeystoreSet runs keystore set with in as stdin and returns what it wrote to stdout and stderr.

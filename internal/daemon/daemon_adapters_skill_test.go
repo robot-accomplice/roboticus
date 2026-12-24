@@ -13,7 +13,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"

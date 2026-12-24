@@ -11,7 +11,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-396: the trust-boundary HMAC key is per DAEMON PROCESS (Jon, 2026-11-27). Every API

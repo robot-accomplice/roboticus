@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/guards"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPipelineRun_PersistsTaskSynthesisDecisionFacts(t *testing.T) {

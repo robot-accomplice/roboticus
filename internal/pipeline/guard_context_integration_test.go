@@ -8,7 +8,7 @@ import (
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestGuardContextRetry_StandardInference(t *testing.T) {

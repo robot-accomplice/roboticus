@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/guards"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // behaviorCheck verifies a behavioral property of a pipeline response.

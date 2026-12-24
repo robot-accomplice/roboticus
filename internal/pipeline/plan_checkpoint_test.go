@@ -9,7 +9,7 @@ import (
 	agentmemory "kopos/internal/agent/memory"
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestDiffPlanSubgoals_AddsAndRemoves(t *testing.T) {

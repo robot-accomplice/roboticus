@@ -8,7 +8,7 @@ import (
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turnpolicy"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestStageMemoryRetrieval_ActiveFallbackOnlyWhenRetrieveEmpty proves the RCA #1

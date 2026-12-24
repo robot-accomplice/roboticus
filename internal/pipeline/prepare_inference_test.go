@@ -8,7 +8,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPrepareForInference_DoesNotPrecompactSessionMessages(t *testing.T) {

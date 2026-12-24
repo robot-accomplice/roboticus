@@ -11,7 +11,7 @@ import (
 	"kopos/internal/keystore"
 	"kopos/internal/mailruntime"
 	"kopos/internal/oauth"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestServiceOAuthLogin_GoogleCombinedStoresMailAndCalendarSecrets(t *testing.T) {

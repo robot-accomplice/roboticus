@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {

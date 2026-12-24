@@ -10,7 +10,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func routeStoredCreatorAuthority(t *testing.T, store *db.Store, id string) core.AuthorityLevel {

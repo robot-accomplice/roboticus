@@ -9,7 +9,7 @@ import (
 	"kopos/internal/agent/skills"
 	"kopos/internal/configstate"
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const gatedSkillFeature = "linear_sync"

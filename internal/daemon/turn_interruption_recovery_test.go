@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/channel"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestDaemon_NotifyInterruptedTurnsOnRestart(t *testing.T) {

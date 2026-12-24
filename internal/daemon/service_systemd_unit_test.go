@@ -1,7 +1,7 @@
 package daemon
 
 import (
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"os/user"
 	"runtime"
 	"strings"

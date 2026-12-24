@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestStageHippocampusSummary_InjectsNonEmpty asserts the live pipeline

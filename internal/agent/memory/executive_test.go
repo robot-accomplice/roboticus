@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRecordPlan_ReplacesPriorPlanForSameTask(t *testing.T) {

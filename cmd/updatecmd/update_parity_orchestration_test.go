@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {

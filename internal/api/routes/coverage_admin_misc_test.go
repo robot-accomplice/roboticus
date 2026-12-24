@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/themestate"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // =============================================================================

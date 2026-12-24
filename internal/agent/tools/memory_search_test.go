@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {

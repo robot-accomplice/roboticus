@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 	"kopos/internal/agent/policy"
 	"kopos/internal/api"
 	"kopos/internal/core"

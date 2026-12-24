@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The agent id becomes part of a table name in raw SQL. An id with a quote or a space must be

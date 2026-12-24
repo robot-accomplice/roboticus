@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-311: a mail turn's episode summary can carry the mail's ask as a "learning". Three such

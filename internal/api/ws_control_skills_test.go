@@ -11,7 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/plugin"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestWebSocketControl_RosterModelPatchUsesCentralService(t *testing.T) {

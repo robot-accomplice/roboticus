@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRepairLocalInstallLayoutCreatesMissingDirsAndConfig(t *testing.T) {

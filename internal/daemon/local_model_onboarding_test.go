@@ -11,7 +11,7 @@ import (
 	"kopos/internal/hostresources"
 	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestLocalModelNudgeGuidance_PureDecision pins exactly when the nudge fires: only

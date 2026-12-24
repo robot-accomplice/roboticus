@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestCronWorker_RetryIncrementsOnFailure(t *testing.T) {

@@ -39,7 +39,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 )
 
 // ConfigParser owns the read→parse→validate→normalize pipeline for configuration

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const echoRequest = "find the madeira levada dragon walk"

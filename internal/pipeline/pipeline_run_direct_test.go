@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPipeline_DirectedAcknowledgementShortcut(t *testing.T) {

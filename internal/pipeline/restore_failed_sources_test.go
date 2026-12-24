@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/directturn"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // A web source that returned a permanent failure (e.g. HTTP 404, which the fetch

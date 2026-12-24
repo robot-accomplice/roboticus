@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/guards"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // (removed) TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial was deleted with the guards and verifier in ad43dc6e:

@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type recallFixture struct {

@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // A turn whose record retention has deleted is not a turn that called no tools.
