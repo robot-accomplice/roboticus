@@ -82,9 +82,9 @@ func TestPreferredGPUBackend_Policy(t *testing.T) {
 		{"windows", "amd64", GPUVendorNVIDIA, "cuda", true}, // native available
 		{"windows", "amd64", GPUVendorAMD, "rocm", true},
 		{"windows", "amd64", GPUVendorIntel, "sycl", true},
-		{"linux", "amd64", GPUVendorAMD, "rocm", true},
+		{"linux", "amd64", GPUVendorAMD, "vulkan", true}, // no Linux ROCm in b13603 -> Vulkan fallback
 		{"linux", "amd64", GPUVendorIntel, "sycl", true},
-		{"linux", "amd64", GPUVendorNVIDIA, "vulkan", true}, // no Linux CUDA -> Vulkan fallback
+		{"linux", "amd64", GPUVendorNVIDIA, "cuda", true}, // Linux CUDA shipped in b13603
 		{"linux", "amd64", GPUVendorUnknown, "vulkan", true},
 		{"linux", "arm64", GPUVendorNVIDIA, "vulkan", true}, // only Vulkan on arm64
 		{"darwin", "arm64", GPUVendorUnknown, "", false},    // Metal in CPU binary; nothing to fetch
