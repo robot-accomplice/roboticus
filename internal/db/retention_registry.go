@@ -159,6 +159,7 @@ var retentionClassification = map[string]retentionClass{
 	"consent_requests":       {retentionUserDecided, "consent records; authority/consent trail, user-set lifetime"},
 	tableApprovalRequests:      {retentionUserDecided, "approval records; authority trail, user-set lifetime"},
 	"agency_decisions":       {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
+	"peer_interaction_receipts": {retentionUserDecided, "peer-agent interaction receipts binding admission, Agent Card fingerprint, capability, gate decision, message digest, and settlement reference (KOP-171); authority trail, user-set lifetime"},
 	"setting_audit":          {retentionUserDecided, "who set which app-required setting, when, and through which surface (secret values withheld); authority trail, user-set lifetime"},
 
 	// Retirement disables a subagent; this row is the only record of why it went dark.

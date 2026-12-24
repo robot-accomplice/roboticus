@@ -161,7 +161,7 @@ var userDecidedClasses = []userDecidedClass{
 		// reclaimed with their session cascade; this bounds the ones on still-live sessions.
 		// outbound_write_attempts is here because it records what an app did outside the engine.
 		tables: []string{
-			"rbac_audit_events", "policy_decisions", "agency_decisions",
+			"rbac_audit_events", "policy_decisions", "agency_decisions", "peer_interaction_receipts",
 			"skill_cli_grant_events", "approval_decision_refusals", "memory_review_queue", "inspiration_ideas", "agency_outreach", "agency_grant_requests", "agency_rule_proposals", "memory_repairs", "fact_supersession_log",
 			"setting_audit", "subagent_retirements",
 			tableApprovalRequests, "consent_requests",
