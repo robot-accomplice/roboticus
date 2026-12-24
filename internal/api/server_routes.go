@@ -255,6 +255,7 @@ func registerRuntimeRoutes(r chi.Router, state *AppState, mcpToolSurface *mcpToo
 	// Workspace.
 	r.Get("/api/workspace/state", routes.GetWorkspaceState(state.Store, state.Config))
 	r.Get("/api/workspace/tasks", routes.ListWorkspaceTasks(state.Store))
+	r.Get("/api/workspace/tasks/board", routes.GetWorkspaceTaskBoard(state.Store))
 	r.Get("/api/admin/task-events", routes.GetTaskEvents(state.Store))
 
 	// v1.0.6: system warnings (config-defaults-used, ambient DB

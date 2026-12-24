@@ -3,9 +3,40 @@ package routes
 import (
 	"net/http"
 	"sort"
+	"strings"
 
 	"kopos/internal/db"
 )
+
+// GetWorkspaceTaskBoard returns the single persisted task board snapshot
+// (Agent Work + Durable lanes) backed by db.TaskBoardRepository, matching the
+// tasks.board WebSocket topic 1:1 (KOP-64).
+func GetWorkspaceTaskBoard(store *db.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		completedMaxAgeDays := parseIntParam(r, "completed_max_age_days", db.BoardServerWindowDays)
+		if completedMaxAgeDays < 0 {
+			completedMaxAgeDays = 0
+		}
+		var sources []string
+		for _, raw := range r.URL.Query()["source"] {
+			for _, part := range strings.Split(raw, ",") {
+				if trimmed := strings.TrimSpace(part); trimmed != "" {
+					sources = append(sources, trimmed)
+				}
+			}
+		}
+		repo := db.NewTaskBoardRepository(store)
+		snap, err := repo.BoardSnapshot(r.Context(), db.BoardFilters{
+			Sources:             sources,
+			CompletedMaxAgeDays: completedMaxAgeDays,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to query task board")
+			return
+		}
+		writeJSON(w, http.StatusOK, snap)
+	}
+}
 
 // ListWorkspaceTasks returns workspace tasks grouped by status with a summary object.
 func ListWorkspaceTasks(store *db.Store) http.HandlerFunc {
