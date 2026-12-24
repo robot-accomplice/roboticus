@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/llm"
 	"kopos/internal/testutil"
 )
 
@@ -77,5 +78,45 @@ func TestGetTurnDiagnosticsTool_MissingAndRecordedTurn(t *testing.T) {
 
 	if _, err := tool.Execute(ctx, `{}`, &Context{}); err == nil {
 		t.Fatal("expected error when turn_id is empty")
+	}
+}
+
+type stubRoutingStatusProvider struct {
+	primary   string
+	fallbacks []string
+	backend   string
+	statuses  []llm.ProviderStatus
+}
+
+func (s stubRoutingStatusProvider) Primary() string            { return s.primary }
+func (s stubRoutingStatusProvider) Fallbacks() []string        { return s.fallbacks }
+func (s stubRoutingStatusProvider) ChatHostBackend() string    { return s.backend }
+func (s stubRoutingStatusProvider) Status() []llm.ProviderStatus { return s.statuses }
+
+func TestGetRoutingStatusTool_ReportsPrimaryFallbacksAndBreakers(t *testing.T) {
+	tool := NewGetRoutingStatusTool(stubRoutingStatusProvider{
+		primary:   "bundled-llama.cpp/bundled-local",
+		fallbacks: []string{"anthropic/claude-sonnet"},
+		backend:   "cuda",
+		statuses: []llm.ProviderStatus{
+			{Name: "bundled-llama.cpp", Format: llm.FormatOpenAI, IsLocal: true, State: llm.CircuitClosed, HealthState: "healthy"},
+			{Name: "anthropic", Format: llm.FormatAnthropic, IsLocal: false, State: llm.CircuitOpen, HealthState: "unavailable", CreditTripped: true},
+		},
+	})
+	res, err := tool.Execute(context.Background(), `{}`, &Context{})
+	if err != nil {
+		t.Fatalf("get_routing_status: %v", err)
+	}
+	for _, want := range []string{
+		"Primary model: bundled-llama.cpp/bundled-local",
+		"Fallbacks (1): anthropic/claude-sonnet",
+		"Local chat host backend: cuda",
+		"bundled-llama.cpp (local, openai)",
+		"anthropic (cloud, anthropic)",
+		"[credit_tripped]",
+	} {
+		if !strings.Contains(res.Output, want) {
+			t.Fatalf("expected %q in output, got:\n%s", want, res.Output)
+		}
 	}
 }

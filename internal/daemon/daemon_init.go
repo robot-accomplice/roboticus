@@ -307,6 +307,9 @@ func (b *daemonBuilder) phaseTools() {
 	if valCfg, ok := b.tools.Get("validate_config").(*agenttools.ConfigValidateTool); ok {
 		valCfg.SetConfigHolder(b.cfgHolder)
 	}
+	if b.llmSvc != nil {
+		b.tools.Register(agenttools.NewGetRoutingStatusTool(b.llmSvc))
+	}
 	if setCfg, ok := b.tools.Get("set_config").(*agenttools.ConfigSetTool); ok {
 		setCfg.SetConfigHolder(b.cfgHolder)
 		setCfg.SetAgencyApply(func(ctx context.Context, agencyCfg core.AgencyConfig) error {

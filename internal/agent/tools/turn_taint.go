@@ -31,6 +31,7 @@ var ownTextTools = map[string]bool{
 	"validate_config":      true,
 	"list_sessions":        true,
 	"get_turn_diagnostics": true,
+	"get_routing_status":   true,
 	"decide_proposal":      true,
 	"decide_rule_proposal": true,
 	"decide_grant_request": true,
