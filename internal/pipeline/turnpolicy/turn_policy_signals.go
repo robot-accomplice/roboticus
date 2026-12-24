@@ -33,7 +33,7 @@ type turnPolicySignals struct {
 func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
 	lower := strings.ToLower(content)
 	hasRefusal := turntext.HasAnyRefusal(lower)
-	forbidArtifactWrite := hasRefusal && !turntext.HasPositiveWriteClause(lower)
+	forbidArtifactWrite := turntext.ForbidsAllArtifactWrites(lower)
 	requiresArtifactWrite := !hasRefusal && !turntext.IsExplanatoryHowToQuestion(lower) &&
 		(len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
 			artifacts.LooksLikeArtifactWriteRetryTurn(content) ||

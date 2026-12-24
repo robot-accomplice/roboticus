@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"kopos/internal/core"
@@ -77,25 +78,40 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	return &Result{Output: string(data), Metadata: proof.Metadata()}, nil
 }
 
-func normalizeProtectedPathKey(p string) string {
-	trimmed := strings.TrimSpace(strings.ToLower(p))
-	if trimmed == "" {
-		return ""
+func sameResolvedPath(a, b string) bool {
+	ca := strings.TrimSpace(a)
+	cb := strings.TrimSpace(b)
+	if ca == "" || cb == "" {
+		return false
 	}
-	return filepath.Clean(trimmed)
+	ca = canonicalSandboxPath(filepath.Clean(ca))
+	cb = canonicalSandboxPath(filepath.Clean(cb))
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
 }
 
-func rejectProtectedSourceArtifactWrite(path string, tctx *Context) error {
-	if tctx == nil || len(tctx.ProtectedReadOnlyPaths) == 0 {
+func rejectProtectedSourceArtifactWrite(rawPath, resolved string, tctx *Context, resolveFn func(string) (string, error)) error {
+	if tctx == nil || (len(tctx.ProtectedReadOnlyPaths) == 0 && len(tctx.ForbiddenWritePaths) == 0) {
 		return nil
 	}
-	key := normalizeProtectedPathKey(path)
-	if key == "" {
-		return nil
+	matches := func(candidate string) bool {
+		if resolveFn != nil && resolved != "" {
+			if candResolved, err := resolveFn(candidate); err == nil && sameResolvedPath(resolved, candResolved) {
+				return true
+			}
+		}
+		return sameResolvedPath(rawPath, candidate)
+	}
+	for _, forbidden := range tctx.ForbiddenWritePaths {
+		if matches(forbidden) {
+			return fmt.Errorf("refusing to modify %q: the user asked not to change this file", rawPath)
+		}
 	}
 	for _, protected := range tctx.ProtectedReadOnlyPaths {
-		if normalizeProtectedPathKey(protected) == key {
-			return fmt.Errorf("refusing to overwrite prompt-declared source artifact %q; use a read tool instead", path)
+		if matches(protected) {
+			return fmt.Errorf("refusing to overwrite prompt-declared source artifact %q; use a read tool instead", rawPath)
 		}
 	}
 	return nil
@@ -134,12 +150,11 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
 	}
-	if err := rejectProtectedSourceArtifactWrite(args.Path, tctx); err != nil {
-		return nil, err
-	}
-
 	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
+		return nil, err
+	}
+	if err := rejectProtectedSourceArtifactWrite(args.Path, resolved, tctx, tctx.ResolveReadPath); err != nil {
 		return nil, err
 	}
 
@@ -213,12 +228,28 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 	if filepath.Ext(relPath) == "" {
 		relPath += ".md"
 	}
-	if err := rejectProtectedSourceArtifactWrite(relPath, tctx); err != nil {
+	resolveObsidianNote := func(raw string) (string, error) {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			return "", fmt.Errorf("path is required")
+		}
+		if filepath.IsAbs(p) {
+			if filepath.Ext(p) == "" {
+				p += ".md"
+			}
+			return resolvePath(vaultRoot, p, tctx.AllowedPaths)
+		}
+		p = strings.TrimPrefix(p, "/")
+		if filepath.Ext(p) == "" {
+			p += ".md"
+		}
+		return resolvePath(vaultRoot, filepath.Join(vaultRoot, p), tctx.AllowedPaths)
+	}
+	resolved, err := resolveObsidianNote(relPath)
+	if err != nil {
 		return nil, err
 	}
-
-	resolved, err := resolvePath(vaultRoot, filepath.Join(vaultRoot, relPath), tctx.AllowedPaths)
-	if err != nil {
+	if err := rejectProtectedSourceArtifactWrite(relPath, resolved, tctx, resolveObsidianNote); err != nil {
 		return nil, err
 	}
 
@@ -313,12 +344,11 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	if args.OldText == "" {
 		return nil, fmt.Errorf("old_text is required for edit_file; use write_file to create or overwrite an artifact")
 	}
-	if err := rejectProtectedSourceArtifactWrite(args.Path, tctx); err != nil {
-		return nil, err
-	}
-
 	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
+		return nil, err
+	}
+	if err := rejectProtectedSourceArtifactWrite(args.Path, resolved, tctx, tctx.ResolveReadPath); err != nil {
 		return nil, err
 	}
 

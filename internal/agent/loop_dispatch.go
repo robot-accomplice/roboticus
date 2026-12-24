@@ -242,16 +242,6 @@ func buildSearchCapabilitiesHook(session *Session, reg *ToolRegistry, ec *llm.Em
 	return searcher.Search
 }
 
-func mergeProtectedReadOnlyPaths(sourceArtifacts, forbiddenWritePaths []string) []string {
-	if len(sourceArtifacts) == 0 && len(forbiddenWritePaths) == 0 {
-		return nil
-	}
-	merged := make([]string, 0, len(sourceArtifacts)+len(forbiddenWritePaths))
-	merged = append(merged, sourceArtifacts...)
-	merged = append(merged, forbiddenWritePaths...)
-	return merged
-}
-
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
 	return &ToolContext{
 		SessionID:                session.ID,
@@ -263,7 +253,8 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		ExpectedArtifactPaths:    session.ExpectedArtifactPaths(),
 		ExpectedSourceURLs:       session.ExpectedSourceURLs(),
 		AllowedPaths:             session.AllowedPaths,
-		ProtectedReadOnlyPaths:   mergeProtectedReadOnlyPaths(session.SourceArtifacts(), session.ForbiddenWritePaths()),
+		ProtectedReadOnlyPaths:   session.SourceArtifacts(),
+		ForbiddenWritePaths:      session.ForbiddenWritePaths(),
 		Channel:                  session.Channel,
 		RecipientID:              session.ReplyRecipient,
 		Store:                    db.QuerierOrNil(l.store),

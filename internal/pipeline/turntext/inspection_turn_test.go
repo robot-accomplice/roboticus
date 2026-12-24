@@ -43,6 +43,62 @@ func TestForbiddenWritePaths_348(t *testing.T) {
 			prompt:    "Can you read ./a.txt and write the summary to ./b.txt?",
 			wantPaths: nil,
 		},
+		// #351 section 1 table: must NOT forbid the file the user asks to change.
+		{
+			prompt:    "Without changing ./util.go, fix ./main.go",
+			wantPaths: []string{"./util.go"},
+			wantNot:   []string{"./main.go"},
+		},
+		{
+			prompt:    "Do not explain, write ./main.go",
+			wantPaths: nil,
+		},
+		{
+			prompt:    "Don't overthink it, create ./main.go",
+			wantPaths: nil,
+		},
+		{
+			prompt:    "Do not ask me questions and just write ./main.go",
+			wantPaths: nil,
+		},
+		{
+			prompt:    "Don't just describe it, write ./main.go",
+			wantPaths: nil,
+		},
+		{
+			prompt:    "Update ./main.go. Do not change anything except ./main.go",
+			wantPaths: nil,
+		},
+		{
+			prompt:    "Do not change any file except ./main.go. Fix the bug in it.",
+			wantPaths: nil,
+		},
+		{
+			prompt:    "Do not leave ./main.go broken. Fix it.",
+			wantPaths: nil,
+		},
+		{
+			prompt:    "Update ./main.go. Do not remove the comments in ./main.go.",
+			wantPaths: nil,
+		},
+		// #351 protection list: must remain protected.
+		{
+			prompt:    "Please do not change, edit, or delete ./main.go",
+			wantPaths: []string{"./main.go"},
+		},
+		{
+			prompt:    "Explain ./main.go. Don't modify the file.",
+			wantPaths: []string{"./main.go"},
+		},
+		{
+			prompt:    "Read ./main.go. Leave it untouched.",
+			wantPaths: []string{"./main.go"},
+		},
+		{
+			prompt:    "Do not touch ./a.txt, create ./b.txt instead",
+			wantPaths: []string{"./a.txt"},
+			wantNot:   []string{"./b.txt"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.prompt, func(t *testing.T) {

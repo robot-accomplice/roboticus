@@ -78,14 +78,21 @@ func TestDeriveTurnEnvelopePolicyClassified_RefusalAndQuestionLists_346(t *testi
 		})
 	}
 
-	// Mixed refusal + positive write (#346, #348): RequireArtifactWrite stays false (never
+	// Mixed refusal + positive write (#346, #348, #351): RequireArtifactWrite stays false (never
 	// force a write when any refusal appears), while BOTH read_file and write_file are offered.
 	mixedRefusalWrite := []string{
 		"Do not explain anything, just write ./main.go",
+		"Do not explain, write ./main.go",
 		"Do not touch ./a.txt, just write ./b.txt",
 		"Do not touch ./a.txt, create ./b.txt instead.",
 		"Never mind the tests, write ./main.go",
 		"Without asking questions, create ./setup.sh",
+		"Fix the bug in ./main.go so that it adds 1 to 10, but don't change ./util.go.",
+		"Without changing ./util.go, fix ./main.go",
+		"Update ./main.go. Do not change anything except ./main.go",
+		"Do not change any file except ./main.go. Fix the bug in it.",
+		"Do not leave ./main.go broken. Fix it.",
+		"Update ./main.go. Do not remove the comments in ./main.go.",
 	}
 	for _, prompt := range mixedRefusalWrite {
 		t.Run("mixed_refusal_write/"+prompt, func(t *testing.T) {
