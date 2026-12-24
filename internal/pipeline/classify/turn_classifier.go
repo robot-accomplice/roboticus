@@ -52,6 +52,9 @@ type turnCentroids struct {
 	delegationTask        []float32
 	memoryActionTurn      []float32
 	delegationAdjacent    []float32
+	artifactWriteTurn     []float32
+	forbidWriteTurn       []float32
+	inlineCodeTurn        []float32
 }
 
 // NewTurnClassifier builds a classifier over the given embedding client. A nil
@@ -89,6 +92,9 @@ func (c *TurnClassifier) centroidSet(ctx context.Context) turnCentroids {
 			delegationTask:        computeCentroid(ctx, c.ec, delegationTaskExemplars),
 			delegationAdjacent:    computeCentroid(ctx, c.ec, delegationAdjacentExemplars),
 			memoryActionTurn:      computeCentroid(ctx, c.ec, memoryActionTurnExemplars),
+			artifactWriteTurn:     computeCentroid(ctx, c.ec, artifactWriteTurnExemplars),
+			forbidWriteTurn:       computeCentroid(ctx, c.ec, forbidWriteTurnExemplars),
+			inlineCodeTurn:        computeCentroid(ctx, c.ec, inlineCodeTurnExemplars),
 		}
 	})
 }
@@ -163,6 +169,15 @@ type TurnClassification struct {
 	// head is what claims these turns today, and a focused-inspection envelope
 	// turns retrieval off.
 	MemoryActionMargin float64
+	// ArtifactWriteMargin is cos(turn, artifactWriteTurn) minus the best of
+	// cos(turn, inspectionTurn), cos(turn, fileConceptTurn), cos(turn, inlineCodeTurn),
+	// cos(turn, forbidWriteTurn) and cos(turn, selfContained). Positive leans
+	// "the user wants a persistent file/note written on disk" (#356).
+	ArtifactWriteMargin float64
+	// ForbidWriteMargin is cos(turn, forbidWriteTurn) minus the best of
+	// cos(turn, artifactWriteTurn), cos(turn, inspectionTurn),
+	// cos(turn, fileConceptTurn) and cos(turn, selfContained) (#356).
+	ForbidWriteMargin float64
 }
 
 // Classify embeds the user turn once and returns its head margins. Returns the zero
@@ -231,6 +246,17 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 		out.MemoryActionMargin = llm.CosineSimilarity(vec, cs.memoryActionTurn) -
 			max(llm.CosineSimilarity(vec, cs.inspectionTurn), llm.CosineSimilarity(vec, cs.fileConceptTurn),
 				llm.CosineSimilarity(vec, cs.selfContained))
+	}
+	if cs.artifactWriteTurn != nil && cs.forbidWriteTurn != nil && cs.inlineCodeTurn != nil &&
+		cs.inspectionTurn != nil && cs.fileConceptTurn != nil {
+		writeSim := llm.CosineSimilarity(vec, cs.artifactWriteTurn)
+		forbidSim := llm.CosineSimilarity(vec, cs.forbidWriteTurn)
+		inspectSim := llm.CosineSimilarity(vec, cs.inspectionTurn)
+		conceptSim := llm.CosineSimilarity(vec, cs.fileConceptTurn)
+		inlineSim := llm.CosineSimilarity(vec, cs.inlineCodeTurn)
+		selfSim := llm.CosineSimilarity(vec, cs.selfContained)
+		out.ArtifactWriteMargin = writeSim - max(inspectSim, conceptSim, inlineSim, forbidSim, selfSim)
+		out.ForbidWriteMargin = forbidSim - max(writeSim, inspectSim, conceptSim, selfSim)
 	}
 	return out
 }

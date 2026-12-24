@@ -13,9 +13,6 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 	if lower == "" {
 		return FilesystemDestinationResolution{}
 	}
-	if !turntext.LooksLikeFilesystemAuthoringTurn(lower) {
-		return FilesystemDestinationResolution{}
-	}
 
 	if strings.Contains(lower, "workspace") && strings.Contains(lower, "vault") {
 		root := filepath.Clean(configuredVault)

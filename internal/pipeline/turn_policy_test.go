@@ -1,7 +1,10 @@
 package pipeline
 
 import (
+	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/pipeline/turnpolicy"
 	"testing"
@@ -13,8 +16,10 @@ func TestDeriveTurnEnvelopePolicy_ArtifactWriteRequiredAcrossClassifiedIntents(t
 	// freeze-break soak: the write prompt classified as "general", so
 	// RequireArtifactWrite was never set and write_file was pruned off the surface.
 	prompt := "Create a short Markdown note at tmp/x.md about a topic. Actually write the file and only report success after the write is verified."
+	writeLean := classify.TurnClassification{Classified: true, ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01}
 	for _, intent := range []string{"task", "general", "conversational"} {
-		pol := turnpolicy.DeriveTurnEnvelopePolicy(prompt, tasksynth.TaskSynthesis{Intent: intent, Complexity: "moderate", PlannedAction: "respond_directly"}, 2)
+		syn := tasksynth.TaskSynthesis{Intent: intent, Complexity: "moderate", PlannedAction: "respond_directly"}
+		pol := turnpolicy.DeriveTurnEnvelopePolicyClassified(prompt, syn, perception.BuildPerception(prompt, syn), 2, writeLean, core.TurnEnvelopesConfig{})
 		if !pol.RequireArtifactWrite {
 			t.Fatalf("intent=%s: artifact-write turn must set RequireArtifactWrite", intent)
 		}

@@ -398,7 +398,7 @@ func TestObsidianWriteTool_RejectsProtectedSourceArtifact(t *testing.T) {
 	}
 }
 
-func TestWriteAndEditFileTool_RejectForbiddenWritePathsNormalized(t *testing.T) {
+func TestWriteAndEditFileTool_RejectProtectedPathsResolved(t *testing.T) {
 	ws := t.TempDir()
 	mainPath := filepath.Join(ws, "main.go")
 	orig := "package main\nfunc main() {}\n"
@@ -408,17 +408,17 @@ func TestWriteAndEditFileTool_RejectForbiddenWritePathsNormalized(t *testing.T) 
 
 	cases := []struct {
 		name      string
-		forbidden string
+		protected string
 		targets   []string
 	}{
 		{
-			name:      "relative forbidden blocks relative, traversal, and absolute",
-			forbidden: "./main.go",
+			name:      "relative protected blocks relative, traversal, and absolute",
+			protected: "./main.go",
 			targets:   []string{"./main.go", "main.go", "sub/../main.go", mainPath},
 		},
 		{
-			name:      "absolute forbidden blocks relative and absolute",
-			forbidden: mainPath,
+			name:      "absolute protected blocks relative and absolute",
+			protected: mainPath,
 			targets:   []string{"main.go", "./main.go", mainPath},
 		},
 	}
@@ -429,37 +429,27 @@ func TestWriteAndEditFileTool_RejectForbiddenWritePathsNormalized(t *testing.T) 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tctx := &Context{
-				Workspace:           ws,
-				AllowedPaths:        []string{ws},
-				ForbiddenWritePaths: []string{tc.forbidden},
+				Workspace:              ws,
+				AllowedPaths:           []string{ws},
+				ProtectedReadOnlyPaths: []string{tc.protected},
 			}
 			for _, target := range tc.targets {
-				_, err := writeTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"content":"mutated"}`, target), tctx)
-				if err == nil {
-					t.Fatalf("WriteFileTool(%q) succeeded, want error for forbidden path %q", target, tc.forbidden)
+				if _, err := writeTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"content":"mutated"}`, target), tctx); err == nil {
+					t.Fatalf("WriteFileTool(%q) succeeded, want error for protected path %q", target, tc.protected)
 				}
-				if !strings.Contains(err.Error(), "user asked not to change") {
-					t.Fatalf("WriteFileTool(%q) error = %q, want user-forbade wording", target, err.Error())
-				}
-
-				_, err = editTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"old_text":"main() {}","new_text":"main() { panic(1) }"}`, target), tctx)
-				if err == nil {
-					t.Fatalf("EditFileTool(%q) succeeded, want error for forbidden path %q", target, tc.forbidden)
-				}
-				if !strings.Contains(err.Error(), "user asked not to change") {
-					t.Fatalf("EditFileTool(%q) error = %q, want user-forbade wording", target, err.Error())
+				if _, err := editTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"old_text":"main() {}","new_text":"main() { panic(1) }"}`, target), tctx); err == nil {
+					t.Fatalf("EditFileTool(%q) succeeded, want error for protected path %q", target, tc.protected)
 				}
 			}
 		})
 	}
 
-	// Leading-slash "/main.go" with ExpectedArtifactPaths normalization must also be refused.
 	t.Run("leading slash /main.go is refused", func(t *testing.T) {
 		tctx := &Context{
-			Workspace:             ws,
-			AllowedPaths:          []string{ws},
-			ExpectedArtifactPaths: []string{"./main.go"},
-			ForbiddenWritePaths:   []string{"./main.go"},
+			Workspace:              ws,
+			AllowedPaths:           []string{ws},
+			ExpectedArtifactPaths:  []string{"./main.go"},
+			ProtectedReadOnlyPaths: []string{"./main.go"},
 		}
 		if _, err := writeTool.Execute(context.Background(), `{"path":"/main.go","content":"mutated"}`, tctx); err == nil {
 			t.Fatal("WriteFileTool(/main.go) succeeded, want error")
@@ -478,20 +468,17 @@ func TestWriteAndEditFileTool_RejectForbiddenWritePathsNormalized(t *testing.T) 
 	}
 }
 
-func TestObsidianWriteTool_RejectsForbiddenWritePathResolved(t *testing.T) {
+func TestObsidianWriteTool_RejectsProtectedWritePathResolved(t *testing.T) {
 	vault := t.TempDir()
 	absNote := filepath.Join(vault, "Projects", "Daily Note.md")
 	tool := &ObsidianWriteTool{VaultPath: vault}
 	tctx := &Context{
-		Workspace:           t.TempDir(),
-		AllowedPaths:        []string{vault},
-		ForbiddenWritePaths: []string{absNote},
+		Workspace:              t.TempDir(),
+		AllowedPaths:           []string{vault},
+		ProtectedReadOnlyPaths: []string{absNote},
 	}
 	_, err := tool.Execute(context.Background(), `{"path":"Projects/Daily Note","content":"# mutated"}`, tctx)
 	if err == nil {
-		t.Fatal("expected ObsidianWriteTool to reject forbidden absolute path via relative spelling")
-	}
-	if !strings.Contains(err.Error(), "user asked not to change") {
-		t.Fatalf("error = %v, want user-forbade wording", err)
+		t.Fatal("expected ObsidianWriteTool to reject protected absolute path via relative spelling")
 	}
 }

@@ -34,9 +34,6 @@ func containsIntentMarker(lower, marker string) bool {
 }
 
 func LooksLikeBoundedAuthoringTask(lower string) bool {
-	if !LooksLikeFilesystemAuthoringTurn(lower) {
-		return false
-	}
 	artifactCount := BoundedAuthoringArtifactCount(lower)
 	if artifactCount == 0 || artifactCount > 3 {
 		return false

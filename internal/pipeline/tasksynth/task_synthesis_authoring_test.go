@@ -3,11 +3,18 @@ package tasksynth
 
 import (
 	"testing"
+
+	"kopos/internal/pipeline/classify"
 )
 
 func TestSynthesizeTaskState_InspectionBackedReportAuthoringIsTaskNotCreative(t *testing.T) {
 	prompt := "Generate a report on all development projects in my code directory, include project path, project name, project language(s), first edit date, last edit date, and whether the project is out of date with the remote origin repo, then write the report as a new document to my Obsidian vault on my Desktop."
-	result := SynthesizeTaskState(prompt, 1, nil)
+	cl := classify.TurnClassification{
+		Classified:          true,
+		ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01,
+		InspectionMargin:    classify.TurnInspectionThreshold + 0.01,
+	}
+	result := SynthesizeTaskStateClassified(prompt, 1, nil, cl)
 
 	if result.Intent != "task" {
 		t.Fatalf("intent = %q, want task", result.Intent)

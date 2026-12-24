@@ -355,3 +355,45 @@ var memoryActionTurnExemplars = []string{
 	"work from what you have kept about me and move things along",
 	"decide what to do from what you remember of me",
 }
+
+// artifactWriteTurnExemplars: turns that ask the agent to create, write, save,
+// or update a file/note/document on disk (#356). Deliberately distinct from the
+// held-out tables in #326, #334, #340, #346, #348, and #351.
+var artifactWriteTurnExemplars = []string{
+	"save the meeting notes to a markdown file in the workspace",
+	"create a new configuration file with these database settings",
+	"write a summary document and store it on disk",
+	"generate a CSV export of the results and save it",
+	"draft a project checklist note in the vault",
+	"append today's metrics to the log file",
+	"update the changelog file with the new release entry",
+	"put the parsed output into a JSON file",
+	"create a shell script on disk to automate the backup",
+	"edit the dockerfile to pin the base image version",
+}
+
+// forbidWriteTurnExemplars: turns that explicitly forbid changing or writing
+// files on disk (#356). Measured directly against artifactWriteTurn to test
+// whether the bundled embedder can separate negation from positive write intent.
+var forbidWriteTurnExemplars = []string{
+	"inspect the code and explain it, without modifying any files",
+	"do not alter, edit, or overwrite anything on disk",
+	"keep all existing files untouched and only answer in chat",
+	"read-only review: never change or delete workspace files",
+	"avoid making any edits to the repository, just report findings",
+	"you are not allowed to modify or remove any files",
+	"skip writing anything to disk and print your answer here",
+	"leave the source file as it is and describe what it does",
+}
+
+// inlineCodeTurnExemplars: turns asking for code, regexes, or creative text in
+// chat only (no filesystem artifact) (#356). Competing centroid for
+// ArtifactWriteMargin so coding-in-chat turns do not lean artifact-write.
+var inlineCodeTurnExemplars = []string{
+	"write a Python function that reverses a linked list and reply with the code block",
+	"implement quicksort in Go and show the complete function in chat",
+	"write a regular expression that matches ISO dates",
+	"draft a short poem about winter mornings",
+	"write a SQL query that counts active users per day",
+	"provide a Go function in a fenced code block that validates an email",
+}

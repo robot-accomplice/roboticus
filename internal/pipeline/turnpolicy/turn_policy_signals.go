@@ -18,7 +18,6 @@ type turnPolicySignals struct {
 	words                      int
 	lower                      string
 	requiresArtifactWrite      bool
-	forbidArtifactWrite        bool
 	requiresInspection         bool
 	requiresAnalysisAuthoring  bool
 	requiresScheduling         bool
@@ -32,13 +31,14 @@ type turnPolicySignals struct {
 // verbatim from DeriveTurnEnvelopePolicyClassified's preamble (~120-line cap).
 func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
 	lower := strings.ToLower(content)
-	hasRefusal := turntext.HasAnyRefusal(lower)
-	forbidArtifactWrite := turntext.ForbidsAllArtifactWrites(lower)
-	requiresArtifactWrite := !hasRefusal && !turntext.IsExplanatoryHowToQuestion(lower) &&
-		(len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
-			artifacts.LooksLikeArtifactWriteRetryTurn(content) ||
-			turntext.LooksLikeBoundedAuthoringTask(lower) ||
-			turntext.LooksLikeFilesystemAuthoringTurn(lower))
+	// #356: Write intent is decided by the semantic TurnClassifier head
+	// (LeansArtifactWrite) or an explicit structured artifact spec / write retry,
+	// never by prose word lists. When there is no clear signal, do not set
+	// RequireArtifactWrite; both read_file and write tools remain offered so the
+	// model decides.
+	requiresArtifactWrite := cl.LeansArtifactWrite() ||
+		len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
+		artifacts.LooksLikeArtifactWriteRetryTurn(content)
 	requiresInspection := turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection())
 	requiresAnalysisAuthoring := turntext.LooksLikeInspectionBackedArtifactAuthoring(content, cl)
 	// KOP-428: the scheduling head (LeansScheduling) alone decides; the scheduling
@@ -71,7 +71,6 @@ func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifa
 		words:                      len(strings.Fields(strings.TrimSpace(content))),
 		lower:                      lower,
 		requiresArtifactWrite:      requiresArtifactWrite,
-		forbidArtifactWrite:        forbidArtifactWrite,
 		requiresInspection:         requiresInspection,
 		requiresAnalysisAuthoring:  requiresAnalysisAuthoring,
 		requiresScheduling:         requiresScheduling,
