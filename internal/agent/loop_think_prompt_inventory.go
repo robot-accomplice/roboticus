@@ -299,7 +299,6 @@ func (l *Loop) recordEvictionRegretIfMatched(ctx context.Context, toolName, rawA
 		return
 	}
 	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.IncrementSummaryCounter("context_eviction_regret_count", 1)
 		obs.RecordEvent("context_eviction_regret", "warning",
 			"model re-fetched a compacted tool result",
 			"A tool result that context compaction replaced with a stub was later re-fetched by tool_call_id via recall_memory, indicating the compaction bound was tighter than the task needed.",
