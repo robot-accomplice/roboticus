@@ -49,38 +49,34 @@ func TestTurnDiagnosticsStats_AggregatesSlicesOutliersAndIsContentFree(t *testin
 		t.Fatalf("TurnDiagnosticsStats: %v", err)
 	}
 
-	if stats["total_turns"] != 4 {
-		t.Fatalf("total_turns = %v, want 4", stats["total_turns"])
+	if stats.TotalTurns != 4 {
+		t.Fatalf("total_turns = %v, want 4", stats.TotalTurns)
 	}
-	if stats["content_free"] != true {
-		t.Fatalf("content_free = %v, want true", stats["content_free"])
+	if !stats.ContentFree {
+		t.Fatalf("content_free = %v, want true", stats.ContentFree)
 	}
 
-	pct := stats["percentiles"].(map[string]any)
-	totalPct := pct["total_ms"].(map[string]any)
-	if totalPct["p50"] != int64(2000) || totalPct["max"] != int64(22000) {
+	totalPct := stats.Percentiles.TotalMs
+	if totalPct.P50 != 2000 || totalPct.Max != 22000 {
 		t.Fatalf("total_ms percentiles = %+v, want p50=2000 max=22000", totalPct)
 	}
 
-	byChannel := stats["by_channel"].(map[string]any)
-	if _, ok := byChannel["telegram"]; !ok {
-		t.Fatalf("by_channel missing telegram: %+v", byChannel)
+	if _, ok := stats.ByChannel["telegram"]; !ok {
+		t.Fatalf("by_channel missing telegram: %+v", stats.ByChannel)
 	}
-	if _, ok := byChannel["api"]; !ok {
-		t.Fatalf("by_channel missing api: %+v", byChannel)
-	}
-
-	byStatus := stats["by_status"].(map[string]int)
-	if byStatus["ok"] != 3 || byStatus["failed"] != 1 {
-		t.Fatalf("by_status = %+v, want ok=3 failed=1", byStatus)
+	if _, ok := stats.ByChannel["api"]; !ok {
+		t.Fatalf("by_channel missing api: %+v", stats.ByChannel)
 	}
 
-	outliers := stats["framework_outliers"].([]map[string]any)
-	if len(outliers) != 1 {
-		t.Fatalf("expected 1 framework outlier, got %d (%+v)", len(outliers), outliers)
+	if stats.ByStatus["ok"] != 3 || stats.ByStatus["failed"] != 1 {
+		t.Fatalf("by_status = %+v, want ok=3 failed=1", stats.ByStatus)
 	}
-	if outliers[0]["total_ms"] != int64(22000) {
-		t.Fatalf("outlier total_ms = %v, want 22000", outliers[0]["total_ms"])
+
+	if len(stats.FrameworkOutliers) != 1 {
+		t.Fatalf("expected 1 framework outlier, got %d (%+v)", len(stats.FrameworkOutliers), stats.FrameworkOutliers)
+	}
+	if stats.FrameworkOutliers[0].TotalMs != 22000 {
+		t.Fatalf("outlier total_ms = %v, want 22000", stats.FrameworkOutliers[0].TotalMs)
 	}
 
 	// Content-free proof: serialized JSON must contain zero user prompt or narrative text.

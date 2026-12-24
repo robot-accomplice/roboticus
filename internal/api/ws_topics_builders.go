@@ -336,9 +336,11 @@ func buildTracesSnapshot(state *AppState) TopicSnapshotFunc {
 		if delegationStatsErr != nil {
 			delegationStats = map[string]any{"error": delegationStatsErr.Error()}
 		}
-		turnStats, turnStatsErr := tracestate.TurnDiagnosticsStats(context.Background(), state.Store, "7d")
-		if turnStatsErr != nil {
+		var turnStats any
+		if s, turnStatsErr := tracestate.TurnDiagnosticsStats(context.Background(), state.Store, "7d"); turnStatsErr != nil {
 			turnStats = map[string]any{"error": turnStatsErr.Error()}
+		} else {
+			turnStats = s
 		}
 		payload := map[string]any{
 			"raw":           raw,
