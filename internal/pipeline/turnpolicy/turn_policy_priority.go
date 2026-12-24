@@ -268,6 +268,9 @@ func ToolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 			agenttools.OperationInspection, agenttools.OperationCapabilityInventory,
 			agenttools.OperationTaskInspection:
 			return true
+		case agenttools.OperationArtifactWrite:
+			// Offer write_file on focused_inspection unless the prompt forbids it (#348).
+			return !policy.ForbidArtifactWrite
 		case agenttools.OperationMemoryRead:
 			return policy.AllowRetrieval
 		default:

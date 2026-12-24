@@ -18,6 +18,7 @@ type turnPolicySignals struct {
 	words                      int
 	lower                      string
 	requiresArtifactWrite      bool
+	forbidArtifactWrite        bool
 	requiresInspection         bool
 	requiresAnalysisAuthoring  bool
 	requiresScheduling         bool
@@ -31,7 +32,9 @@ type turnPolicySignals struct {
 // verbatim from DeriveTurnEnvelopePolicyClassified's preamble (~120-line cap).
 func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifact, cl classify.TurnClassification) turnPolicySignals {
 	lower := strings.ToLower(content)
-	requiresArtifactWrite := !turntext.IsExplanatoryHowToQuestion(lower) &&
+	hasRefusal := turntext.HasAnyRefusal(lower)
+	forbidArtifactWrite := hasRefusal && !turntext.HasPositiveWriteClause(lower)
+	requiresArtifactWrite := !hasRefusal && !turntext.IsExplanatoryHowToQuestion(lower) &&
 		(len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 ||
 			artifacts.LooksLikeArtifactWriteRetryTurn(content) ||
 			turntext.LooksLikeBoundedAuthoringTask(lower) ||
@@ -68,6 +71,7 @@ func deriveTurnPolicySignals(content string, percept perception.PerceptionArtifa
 		words:                      len(strings.Fields(strings.TrimSpace(content))),
 		lower:                      lower,
 		requiresArtifactWrite:      requiresArtifactWrite,
+		forbidArtifactWrite:        forbidArtifactWrite,
 		requiresInspection:         requiresInspection,
 		requiresAnalysisAuthoring:  requiresAnalysisAuthoring,
 		requiresScheduling:         requiresScheduling,

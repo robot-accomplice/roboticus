@@ -458,3 +458,34 @@ func TestPrunerAdapter_PinsQueryTableForAgentTableRequests_328(t *testing.T) {
 		}
 	})
 }
+
+func TestPrunerAdapter_ArtifactWriteTurnPinsBothReadAndWriteTools(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.ReadFileTool{})
+	reg.Register(&tools.WriteFileTool{})
+	reg.Register(&tools.EchoTool{})
+
+	sess := session.New("s-read-write", "default", "Bot")
+	sess.AddUserMessage("Can you read ./a.txt and write the summary to ./b.txt?")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationArtifactWrite)})
+	sess.SetTurnEnvelopePolicy("standard", "focused_authoring", "test")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        1,
+			TokenBudget: 10000,
+		},
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools: %v", err)
+	}
+	names := toolDefNames(defs)
+	if !containsString(names, "read_file") {
+		t.Fatalf("selected tools = %v, want read_file alongside write_file", names)
+	}
+	if !containsString(names, "write_file") {
+		t.Fatalf("selected tools = %v, want write_file", names)
+	}
+}
