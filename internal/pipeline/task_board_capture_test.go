@@ -3,6 +3,8 @@ package pipeline
 import (
 	"strings"
 	"testing"
+
+	"kopos/internal/llm"
 )
 
 // TestTurnWorkProductOutcome proves the capture classifies a turn: a SUCCESSFUL
@@ -68,6 +70,45 @@ func TestTurnWorkProductOutcome(t *testing.T) {
 		s.AddAssistantMessage("Here is the report: ...", nil)
 		if turnWorkProductOutcome(s).attempted {
 			t.Error("a prior-turn work-product op must not trigger capture on a later read-only turn")
+		}
+	})
+
+	t.Run("read_only_bash_diagnostic_is_not_work_product", func(t *testing.T) {
+		s := NewSession("s6", "a1", "Bot")
+		s.AddUserMessage("is rustormy installed?")
+		s.AddAssistantMessage("", []llm.ToolCall{{
+			ID:       "c-bash-ro",
+			Function: llm.ToolCallFunc{Name: "bash", Arguments: `{"command":"command -v rustormy"}`},
+		}})
+		s.AddToolResult("c-bash-ro", "bash", "", false)
+		s.AddAssistantMessage("rustormy is not installed.", nil)
+		if turnWorkProductOutcome(s).attempted {
+			t.Error("read-only diagnostic bash (`command -v rustormy`) must NOT capture a work-output task (KOP-64)")
+		}
+	})
+
+	t.Run("mutating_bash_command_is_work_product", func(t *testing.T) {
+		s := NewSession("s7", "a1", "Bot")
+		s.AddUserMessage("generate the build output")
+		s.AddAssistantMessage("", []llm.ToolCall{{
+			ID:       "c-bash-mut",
+			Function: llm.ToolCallFunc{Name: "bash", Arguments: `{"command":"echo ok > out.txt"}`},
+		}})
+		s.AddToolResult("c-bash-mut", "bash", "ok", false)
+		s.AddAssistantMessage("Wrote out.txt.", nil)
+		o := turnWorkProductOutcome(s)
+		if !o.attempted || !o.delivered {
+			t.Errorf("mutating bash command must count as a work product, got %+v", o)
+		}
+	})
+
+	t.Run("chat_only_delegation_is_not_work_product", func(t *testing.T) {
+		s := NewSession("s8", "a1", "Bot")
+		s.AddUserMessage("what is the weather in Geneva?")
+		s.AddToolResult("c-del", "orchestrate-subagents", `{"workflow":"started"}`, false)
+		s.AddAssistantMessage("Sunny, 22C.", nil)
+		if turnWorkProductOutcome(s).attempted {
+			t.Error("orchestrate-subagents alone (no subtask work product) must NOT capture a task (KOP-64)")
 		}
 	})
 }

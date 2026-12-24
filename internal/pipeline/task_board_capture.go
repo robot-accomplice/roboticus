@@ -32,15 +32,16 @@ const taskBoardChangedEvent = "tasks.changed"
 
 // workProductOperationClasses are the OperationClasses whose execution means the
 // turn did something beyond replying to the operator. Read-only classes
-// (inspection, *_read, task_inspection, capability_inventory) are excluded by
-// omission — a lookup reported back is just a message to the operator.
+// (inspection, *_read, task_inspection, capability_inventory) and
+// OperationDelegation (the delegation act itself, whose subtasks produce the
+// actual work product if any) are excluded by omission — a lookup or chat-only
+// delegation reported back is just a message to the operator (KOP-64).
 var workProductOperationClasses = map[agenttools.OperationClass]bool{
 	agenttools.OperationArtifactWrite:  true,
 	agenttools.OperationAuthorityWrite: true,
 	agenttools.OperationScheduling:     true,
 	agenttools.OperationExecution:      true,
 	agenttools.OperationDataWrite:      true,
-	agenttools.OperationDelegation:     true,
 }
 
 // workProductOutcome describes what the turn did with respect to a work product.
@@ -58,6 +59,133 @@ type workProductOutcome struct {
 // and reports its work-product outcome. A tool result whose content is prefixed
 // "Error:" (AddToolResultWithMetadata's error convention) is a failed op; an
 // un-prefixed work-product op is a successful delivery whose output is the proof.
+func isWorkProductToolResult(msgs []llm.Message, idx int) bool {
+	if idx < 0 || idx >= len(msgs) || msgs[idx].Role != "tool" {
+		return false
+	}
+	name := msgs[idx].Name
+	opClass := agenttools.OperationClassForName(name)
+	if !workProductOperationClasses[opClass] {
+		return false
+	}
+	// A read-only diagnostic bash command (e.g. `command -v rustormy`, `ls`,
+	// `git status`, `cat ...`) is an inspection lookup, not a work product (KOP-64).
+	if opClass == agenttools.OperationExecution && strings.EqualFold(strings.TrimSpace(name), "bash") {
+		if cmd := toolCallCommandForResult(msgs, idx); cmd != "" && isReadOnlyBashCommand(cmd) {
+			return false
+		}
+	}
+	return true
+}
+
+func toolCallCommandForResult(msgs []llm.Message, resultIdx int) string {
+	callID := strings.TrimSpace(msgs[resultIdx].ToolCallID)
+	for i := resultIdx - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			break
+		}
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		for _, tc := range msgs[i].ToolCalls {
+			if callID != "" && tc.ID != callID {
+				continue
+			}
+			if !strings.EqualFold(strings.TrimSpace(tc.Function.Name), "bash") {
+				continue
+			}
+			var args struct {
+				Command string `json:"command"`
+				Cmd     string `json:"cmd"`
+			}
+			if json.Unmarshal([]byte(tc.Function.Arguments), &args) == nil {
+				if c := strings.TrimSpace(args.Command); c != "" {
+					return c
+				}
+				if c := strings.TrimSpace(args.Cmd); c != "" {
+					return c
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// isReadOnlyBashCommand reports whether cmd is a purely diagnostic/inspection
+// shell invocation with no output redirection or mutating subcommand (KOP-64).
+func isReadOnlyBashCommand(cmd string) bool {
+	s := strings.TrimSpace(cmd)
+	if s == "" {
+		return false
+	}
+	if strings.ContainsAny(s, "><`") || strings.Contains(s, "$(") {
+		return false
+	}
+	replacer := strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n", "|", "\n")
+	segments := strings.Split(replacer.Replace(s), "\n")
+	seenSegment := false
+	for _, seg := range segments {
+		fields := strings.Fields(strings.TrimSpace(seg))
+		if len(fields) == 0 {
+			continue
+		}
+		seenSegment = true
+		head := strings.ToLower(fields[0])
+		for len(fields) > 1 && strings.Contains(head, "=") && !strings.HasPrefix(head, "-") {
+			fields = fields[1:]
+			head = strings.ToLower(fields[0])
+		}
+		if !isReadOnlyShellSegment(head, fields[1:]) {
+			return false
+		}
+	}
+	return seenSegment
+}
+
+var readOnlyShellHeadCommands = map[string]bool{
+	"which": true, "whereis": true, "type": true,
+	"ls": true, "dir": true, "tree": true, "pwd": true,
+	"cat": true, "head": true, "tail": true, "less": true, "more": true,
+	"wc": true, "grep": true, "egrep": true, "fgrep": true, "rg": true,
+	"stat": true, "file": true, "readlink": true, "realpath": true, "dirname": true, "basename": true,
+	"id": true, "whoami": true, "uname": true, "hostname": true, "date": true, "uptime": true,
+	"ps": true, "pgrep": true, "df": true, "du": true, "free": true, "env": true, "printenv": true,
+	"echo": true, "printf": true, "true": true, "false": true, "test": true, "[": true,
+	"sort": true, "uniq": true, "cut": true, "tr": true, "awk": true, "jq": true,
+	"md5": true, "md5sum": true, "sha256sum": true, "shasum": true, "diff": true, "cmp": true,
+}
+
+func isReadOnlyShellSegment(head string, args []string) bool {
+	if readOnlyShellHeadCommands[head] {
+		return true
+	}
+	switch head {
+	case "command":
+		return len(args) > 0 && (args[0] == "-v" || args[0] == "-V")
+	case "find":
+		for _, a := range args {
+			if a == "-delete" || a == "-exec" || a == "-execdir" || a == "-ok" || a == "-okdir" {
+				return false
+			}
+		}
+		return true
+	case "git":
+		if len(args) == 0 {
+			return true
+		}
+		switch strings.ToLower(args[0]) {
+		case "status", "log", "diff", "show", "rev-parse", "describe", "ls-files", "ls-tree", "blame", "grep":
+			return true
+		case "branch", "tag", "remote":
+			return len(args) == 1 || (len(args) == 2 && (args[1] == "-v" || args[1] == "-a" || args[1] == "--list"))
+		}
+		return false
+	case "go", "python", "python3", "node", "npm", "cargo", "rustc":
+		return len(args) == 1 && (args[0] == "version" || args[0] == "--version" || args[0] == "-v" || args[0] == "-V")
+	}
+	return false
+}
+
 func turnWorkProductOutcome(session *Session) workProductOutcome {
 	var out workProductOutcome
 	if session == nil {
@@ -69,10 +197,7 @@ func turnWorkProductOutcome(session *Session) workProductOutcome {
 		if role == "user" {
 			break // reached the start of the current turn
 		}
-		if role != "tool" {
-			continue
-		}
-		if !workProductOperationClasses[agenttools.OperationClassForName(msgs[i].Name)] {
+		if !isWorkProductToolResult(msgs, i) {
 			continue
 		}
 		out.attempted = true
@@ -109,14 +234,7 @@ func delegationProducedWorkProduct(session *Session) bool {
 		if msgs[i].Role == "user" {
 			break // reached the start of the current turn
 		}
-		if msgs[i].Role != "tool" {
-			continue
-		}
-		opClass := agenttools.OperationClassForName(msgs[i].Name)
-		if opClass == agenttools.OperationDelegation {
-			continue // the delegation act itself, not subtask work product
-		}
-		if !workProductOperationClasses[opClass] {
+		if !isWorkProductToolResult(msgs, i) {
 			continue
 		}
 		// A tool result prefixed "Error:" is a failed op (AddToolResultWithMetadata
