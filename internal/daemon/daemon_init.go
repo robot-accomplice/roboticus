@@ -307,6 +307,15 @@ func (b *daemonBuilder) phaseTools() {
 	if valCfg, ok := b.tools.Get("validate_config").(*agenttools.ConfigValidateTool); ok {
 		valCfg.SetConfigHolder(b.cfgHolder)
 	}
+	if daemonStatus, ok := b.tools.Get("get_daemon_status").(*agenttools.GetDaemonStatusTool); ok {
+		daemonStatus.SetConfigHolder(b.cfgHolder)
+		if b.llmSvc != nil {
+			daemonStatus.SetChatHostBackendGetter(b.llmSvc.ChatHostBackend)
+		}
+	}
+	if gcModels, ok := b.tools.Get("gc_models").(*agenttools.GCModelsTool); ok {
+		gcModels.SetConfigHolder(b.cfgHolder)
+	}
 	if b.llmSvc != nil {
 		b.tools.Register(agenttools.NewGetRoutingStatusTool(b.llmSvc))
 	}

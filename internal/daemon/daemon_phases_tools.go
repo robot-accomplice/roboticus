@@ -74,6 +74,8 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(agenttools.NewConfigSetTool(store))
 	tools.Register(agenttools.NewListSessionsTool(store))
 	tools.Register(agenttools.NewGetTurnDiagnosticsTool(store))
+	tools.Register(agenttools.NewGetDaemonStatusTool(version, cfg, nil))
+	tools.Register(agenttools.NewGCModelsTool(cfg, nil))
 
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
