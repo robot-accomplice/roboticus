@@ -52,9 +52,11 @@ type turnCentroids struct {
 	delegationTask        []float32
 	memoryActionTurn      []float32
 	delegationAdjacent    []float32
-	artifactWriteTurn     []float32
-	forbidWriteTurn       []float32
-	inlineCodeTurn        []float32
+	artifactWriteTurn        []float32
+	forbidWriteTurn          []float32
+	inlineCodeTurn           []float32
+	generalKnowledgeQuestion []float32
+	personalRecallQuestion   []float32
 }
 
 // NewTurnClassifier builds a classifier over the given embedding client. A nil
@@ -92,9 +94,11 @@ func (c *TurnClassifier) centroidSet(ctx context.Context) turnCentroids {
 			delegationTask:        computeCentroid(ctx, c.ec, delegationTaskExemplars),
 			delegationAdjacent:    computeCentroid(ctx, c.ec, delegationAdjacentExemplars),
 			memoryActionTurn:      computeCentroid(ctx, c.ec, memoryActionTurnExemplars),
-			artifactWriteTurn:     computeCentroid(ctx, c.ec, artifactWriteTurnExemplars),
-			forbidWriteTurn:       computeCentroid(ctx, c.ec, forbidWriteTurnExemplars),
-			inlineCodeTurn:        computeCentroid(ctx, c.ec, inlineCodeTurnExemplars),
+			artifactWriteTurn:        computeCentroid(ctx, c.ec, artifactWriteTurnExemplars),
+			forbidWriteTurn:          computeCentroid(ctx, c.ec, forbidWriteTurnExemplars),
+			inlineCodeTurn:           computeCentroid(ctx, c.ec, inlineCodeTurnExemplars),
+			generalKnowledgeQuestion: computeCentroid(ctx, c.ec, generalKnowledgeQuestionExemplars),
+			personalRecallQuestion:   computeCentroid(ctx, c.ec, personalRecallQuestionExemplars),
 		}
 	})
 }
@@ -178,6 +182,11 @@ type TurnClassification struct {
 	// cos(turn, artifactWriteTurn), cos(turn, inspectionTurn),
 	// cos(turn, fileConceptTurn) and cos(turn, selfContained) (#356).
 	ForbidWriteMargin float64
+	// GeneralKnowledgeMargin is cos(turn, generalKnowledgeQuestion) minus the best of
+	// cos(turn, personalRecallQuestion), cos(turn, requiresTool) and
+	// cos(turn, topicContinuation) (KOP-24). Positive leans "answerable from world
+	// knowledge; skip personal memory recall".
+	GeneralKnowledgeMargin float64
 }
 
 // Classify embeds the user turn once and returns its head margins. Returns the zero
@@ -257,6 +266,13 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 		selfSim := llm.CosineSimilarity(vec, cs.selfContained)
 		out.ArtifactWriteMargin = writeSim - max(inspectSim, conceptSim, inlineSim, forbidSim, selfSim)
 		out.ForbidWriteMargin = forbidSim - max(writeSim, inspectSim, conceptSim, selfSim)
+	}
+	if cs.generalKnowledgeQuestion != nil && cs.personalRecallQuestion != nil && cs.topicContinuation != nil {
+		gkSim := llm.CosineSimilarity(vec, cs.generalKnowledgeQuestion)
+		recallSim := llm.CosineSimilarity(vec, cs.personalRecallQuestion)
+		toolSim := llm.CosineSimilarity(vec, cs.requiresTool)
+		contSim := llm.CosineSimilarity(vec, cs.topicContinuation)
+		out.GeneralKnowledgeMargin = gkSim - max(recallSim, toolSim, contSim)
 	}
 	return out
 }

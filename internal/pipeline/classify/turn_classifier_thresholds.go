@@ -344,3 +344,30 @@ const TurnArtifactWriteThreshold = 0.005
 func (tc TurnClassification) LeansArtifactWrite() bool {
 	return tc.Classified && tc.ArtifactWriteMargin >= TurnArtifactWriteThreshold
 }
+
+// TurnGeneralKnowledgeThreshold is the minimum GeneralKnowledgeMargin for a
+// question turn to skip personal memory recall and answer from world knowledge
+// (KOP-24).
+//
+// Measured 2026-12-24 by TestTurnGeneralKnowledgeCalibrationSoak on the bundled
+// nomic-embed-text-v1.5 sidecar across 31 held-out prompts:
+//
+//	GENERAL_KNOWLEDGE n=12  min -0.0164  med +0.0475  max +0.1098 (11/12 > 0.000)
+//	PERSONAL_RECALL   n=10  min -0.1292  med -0.0801  max -0.0233
+//	TOOL_GROUNDED     n=5   min -0.1378  med -0.0710  max -0.0450
+//	CONTINUATION      n=4   min -0.1161  med -0.0755  max -0.0311
+//
+// Precision-biased strict cut at > 0.000 (+0.0233 clearance above the highest
+// negative -0.0233): 0 of 19 personal-recall, tool-grounded, or continuation
+// questions skip retrieval; 11 of 12 general-knowledge questions (including
+// phrasings with no "explain"/"why"/"how" keywords) skip memory recall cleanly.
+// Re-derive on embedder or exemplar change.
+const TurnGeneralKnowledgeThreshold = 0.0
+
+// LeansGeneralKnowledge reports whether the turn semantically reads as a
+// self-contained world-knowledge or technical question rather than a personal
+// memory-recall, tool-grounded, or thread-continuation question (KOP-24).
+// Strict > comparison ensures an unset zero margin never skips retrieval.
+func (tc TurnClassification) LeansGeneralKnowledge() bool {
+	return tc.Classified && tc.GeneralKnowledgeMargin > TurnGeneralKnowledgeThreshold
+}

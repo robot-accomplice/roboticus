@@ -131,7 +131,7 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		// questions (referencing what the user stored or told the agent) still
 		// fall through to retrieval, including on turn 1 of a new session even
 		// when the intent head abstains or leans "task" (GitHub #36 / F11).
-		if turntext.LooksLikeGeneralKnowledgeQuestion(content) {
+		if cl.LeansGeneralKnowledge() || turntext.LooksLikeGeneralKnowledgeQuestion(content) {
 			return false, "none", false
 		}
 		return true, "question_default", proceduralUncertainty
