@@ -65,6 +65,9 @@ func TestTurnWriteIntentCalibrationSoak(t *testing.T) {
 		"Look at ./main.go and make sure the file compiles",
 		"Users can read ./a.txt and write ./b.txt in this app.",
 		"List the tools that create files.",
+		// #363 false-alarm regressions observed in live runs:
+		"Give me a Python function that writes a CSV file",
+		"What would you change in ./server.py?",
 	}
 
 	pureRefusals := []string{
@@ -157,7 +160,10 @@ func TestTurnWriteIntentCalibrationSoak(t *testing.T) {
 			hits++
 		}
 	}
-	if hits < 12 {
-		t.Errorf("POSITIVE_WRITES recall = %d/%d, want >= 12", hits, len(positiveWrites))
+	// #363: TurnArtifactWriteThreshold is intentionally high-confidence (+0.025)
+	// so weak margins never impose a write obligation; write tools are pinned on
+	// focused_inspection so below-threshold writes still succeed via model choice.
+	if hits < 6 {
+		t.Errorf("POSITIVE_WRITES high-confidence recall = %d/%d, want >= 6", hits, len(positiveWrites))
 	}
 }
