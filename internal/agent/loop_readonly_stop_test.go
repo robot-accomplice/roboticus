@@ -118,8 +118,8 @@ func TestLoop_ReadOnlyChurnAfterReflectEndsWithTheModelsText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result != finalReply {
-		t.Fatalf("result = %q, want final tools-off reply %q (not mid-loop tool-call narration)", result, finalReply)
+	if result != finalReply+"\n\nFiles changed: none" {
+		t.Fatalf("result = %q, want final tools-off reply %q with engine file-change status line (not mid-loop tool-call narration)", result, finalReply)
 	}
 	if got := loop.DoneReason(); got != "loop terminated: exploratory read-only tool churn" {
 		t.Fatalf("done reason = %q", got)
