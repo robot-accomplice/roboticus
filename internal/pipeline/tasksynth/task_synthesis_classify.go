@@ -104,18 +104,6 @@ func classifyComplexity(content string, sessionTurns int) string {
 		return "complex"
 	}
 
-	// Medium-length requests with technical markers.
-	techMarkers := []string{"integrate", "migrate", "architecture", "system", "pipeline", "workflow"}
-	techCount := 0
-	for _, m := range techMarkers {
-		if strings.Contains(lower, m) {
-			techCount++
-		}
-	}
-	if techCount >= 2 || (words > 40 && techCount >= 1) {
-		return "complex"
-	}
-
 	if words > 30 || len(subtasks) > 0 {
 		return "moderate"
 	}
