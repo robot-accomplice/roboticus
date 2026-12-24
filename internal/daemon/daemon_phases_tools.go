@@ -70,7 +70,10 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(agenttools.NewRecommendLocalModelTool())
 	tools.Register(agenttools.NewSetLocalModelTool(store))
 	tools.Register(agenttools.NewConfigGetTool(cfg, nil))
+	tools.Register(agenttools.NewConfigValidateTool(cfg, nil))
 	tools.Register(agenttools.NewConfigSetTool(store))
+	tools.Register(agenttools.NewListSessionsTool(store))
+	tools.Register(agenttools.NewGetTurnDiagnosticsTool(store))
 
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
