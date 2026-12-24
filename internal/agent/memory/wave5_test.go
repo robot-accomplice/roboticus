@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // --- ANN Retrieval (#53) ---

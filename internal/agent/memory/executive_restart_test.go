@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestExecutiveState_ResumesAcrossSimulatedRestart proves that a multi-step

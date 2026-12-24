@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Source extraction adds many facts from mail, all newer than the principal's and often richer in

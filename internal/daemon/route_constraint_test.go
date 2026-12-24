@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/configstate"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 var routeDecls = []configstate.AppSettingDecl{

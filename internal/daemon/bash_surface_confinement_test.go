@@ -7,7 +7,7 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/security"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestToolRegistration_OmitsBashWhenConfinementUnsupportedAndEnabled(t *testing.T) {

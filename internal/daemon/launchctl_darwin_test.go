@@ -3,7 +3,7 @@
 package daemon
 
 import (
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"

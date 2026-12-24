@@ -11,7 +11,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // testDiagFlushTimeout bounds the diagnostics event write, as the pipeline flush timeout does.

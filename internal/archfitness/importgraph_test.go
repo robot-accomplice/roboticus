@@ -110,9 +110,9 @@ var layerRules = []layerRule{
 		Reason: "wallet must not depend on the API layer",
 	},
 	{
-		From:         "testutil",
+		From:         "internal/testutil",
 		OnlyInternal: []string{"internal/db", "internal/core", "internal/llm"},
-		Reason:       "testutil stays a thin fixture layer",
+		Reason:       "internal/testutil stays a thin fixture layer",
 	},
 }
 
@@ -198,9 +198,9 @@ func recordSourceInputs(root string) error {
 }
 
 // abs turns a module-relative rule path into an import path. Std paths have
-// no "internal/" or "testutil" root and pass through.
+// no "internal/" root and pass through.
 func abs(p string) string {
-	if strings.HasPrefix(p, "internal/") || p == "testutil" || strings.HasPrefix(p, "testutil/") {
+	if strings.HasPrefix(p, "internal/") {
 		return module + "/" + p
 	}
 	return p
@@ -335,7 +335,7 @@ func TestImportGraph_RatchetDetects(t *testing.T) {
 		"kopos/internal/db":                     {"kopos/internal/core", "kopos/internal/llm"},
 		"kopos/internal/core":                   {"kopos/internal/redact"},
 		"kopos/internal/redact":                 {"net/http", "github.com/shirou/gopsutil/v4/process"},
-		"kopos/testutil":                        {"kopos/internal/pipeline"},
+		"kopos/internal/testutil":                        {"kopos/internal/pipeline"},
 		"kopos/internal/pipeline":               nil,
 		"kopos/internal/llm":                    nil,
 		"net/http":                              nil,
@@ -349,7 +349,7 @@ func TestImportGraph_RatchetDetects(t *testing.T) {
 		"internal/db ->> github.com/shirou/gopsutil",
 		"internal/db ->> net/http",
 		"internal/db -> internal/llm",
-		"testutil -> internal/pipeline",
+		"internal/testutil -> internal/pipeline",
 	}
 	if len(added) != len(want) {
 		t.Fatalf("added = %v, want %d entries for %v", added, len(want), want)

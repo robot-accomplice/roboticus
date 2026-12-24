@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/configstate"
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func testSettingsEnv(t *testing.T) *appSettingEnv {

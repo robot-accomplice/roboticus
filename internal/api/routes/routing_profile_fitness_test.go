@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------

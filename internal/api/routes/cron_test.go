@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type stubCronRunner struct {

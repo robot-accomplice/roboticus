@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestRunDatabaseRepair_HealthyDB proves the shared repair routine executes the

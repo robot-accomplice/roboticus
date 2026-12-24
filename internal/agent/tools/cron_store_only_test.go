@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestCronTool_CreateFromNoChannelTurn(t *testing.T) {

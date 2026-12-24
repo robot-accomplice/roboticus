@@ -13,7 +13,7 @@ import (
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // A bot command is an ANSWERED TURN and must leave the same record behind as any other.

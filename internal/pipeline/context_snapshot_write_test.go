@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestRecordContextSnapshot_PersistsRetrievalCountableRow pins the #5 port-gap fix: the Go

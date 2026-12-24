@@ -10,7 +10,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func scopeDef(name string) llm.ToolDef {

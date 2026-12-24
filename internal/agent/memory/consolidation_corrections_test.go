@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // correctionModel answers by prompt: detect, confirm and repeat requests each get their own reply.

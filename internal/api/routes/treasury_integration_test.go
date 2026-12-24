@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/wallet"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestTreasuryPolicy_PerPaymentCap verifies that the TreasuryConfig

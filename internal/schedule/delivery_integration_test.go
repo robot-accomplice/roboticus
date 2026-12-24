@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/errbus"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestCronDeliveryE2E exercises the full cron delivery flow:

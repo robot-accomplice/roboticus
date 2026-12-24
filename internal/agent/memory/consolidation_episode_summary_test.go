@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // sittingSession stores a session whose last turn is a follow-up ("The ride") that means nothing

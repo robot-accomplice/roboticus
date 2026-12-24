@@ -10,7 +10,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // stubPruner is a deterministic ToolPruner for stage-integration tests.

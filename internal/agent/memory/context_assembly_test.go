@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestAssembleContext_FullStructure(t *testing.T) {

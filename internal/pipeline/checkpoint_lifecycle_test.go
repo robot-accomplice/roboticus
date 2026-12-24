@@ -7,7 +7,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/pipeline/turnsettings"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestMaybeCheckpoint_UsesRepositoryShape(t *testing.T) {

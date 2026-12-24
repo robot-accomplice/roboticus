@@ -2,7 +2,7 @@ package cmd
 
 import (
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"

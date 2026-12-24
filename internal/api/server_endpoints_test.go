@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestNewServer_RuntimeDeviceEndpoints(t *testing.T) {

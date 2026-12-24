@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRetrieve_NilStore(t *testing.T) {

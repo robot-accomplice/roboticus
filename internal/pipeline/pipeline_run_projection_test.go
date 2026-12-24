@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Six TestPipeline_Run_Verifier* tests lived here. Each one asserted that the verifier

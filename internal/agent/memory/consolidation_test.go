@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPipeline_GatingPreventsFrequentRuns(t *testing.T) {

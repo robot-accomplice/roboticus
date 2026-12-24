@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestWebSocketControlAccessRequiresLoopbackWhenAPIKeyEmpty(t *testing.T) {

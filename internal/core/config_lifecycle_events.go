@@ -3,7 +3,7 @@ package core
 import (
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 )
 
 // Event emission for the config lifecycle: the one place a mutation attempt becomes a

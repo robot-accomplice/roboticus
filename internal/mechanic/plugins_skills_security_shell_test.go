@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate proves the runner's

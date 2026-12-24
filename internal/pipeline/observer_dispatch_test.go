@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/db"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestObserverDispatch_SendsToObservers verifies that post-turn ingest

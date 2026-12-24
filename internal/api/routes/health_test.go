@@ -11,7 +11,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestWriteError_ClientError(t *testing.T) {

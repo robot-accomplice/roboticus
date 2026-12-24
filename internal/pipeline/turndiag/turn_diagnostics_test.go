@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // testFlushTimeout equals the balance probe budget. A flush budget no larger than the probe

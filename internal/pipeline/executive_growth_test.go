@@ -8,7 +8,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // newGrowthTestPipeline builds a minimal Pipeline wired only with the store so

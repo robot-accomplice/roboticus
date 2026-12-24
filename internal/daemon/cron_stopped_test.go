@@ -9,7 +9,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/pipeline"
 	"kopos/internal/schedule"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // stoppingRunner changes the job's row while the run is in flight, the way an operator or the

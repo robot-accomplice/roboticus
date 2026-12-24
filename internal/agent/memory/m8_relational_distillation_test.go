@@ -27,7 +27,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestM8_RelationsRoundTripThroughEpisodeSummary verifies that every

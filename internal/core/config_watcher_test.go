@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

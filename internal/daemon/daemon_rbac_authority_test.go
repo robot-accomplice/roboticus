@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // rbacPreResolvedPrincipal is security-critical: it pre-resolves a turn's principal

@@ -11,7 +11,7 @@ import (
 
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestFinalizeStream_StoresAssistantMessage verifies that FinalizeStream

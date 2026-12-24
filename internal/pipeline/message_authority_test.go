@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Idle curation lets only the principal's facts become durable, and it reads who the principal was

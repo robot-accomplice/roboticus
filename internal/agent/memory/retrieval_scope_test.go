@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The EA role's `principal` scope is a hard privacy boundary: a filter on principal:a must never

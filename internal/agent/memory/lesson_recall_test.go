@@ -9,7 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func commitLesson(t *testing.T, store *db.Store, group, situation, lesson string, at time.Time) string {

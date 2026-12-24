@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/keystore"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // A feature name no manifest declares must be an error, never "ready". Otherwise a typo in

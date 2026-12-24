@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // WHY. The repair step corrects what older code wrote wrongly, every cycle, on live stores. It must

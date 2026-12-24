@@ -13,7 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
 	"kopos/internal/schedule"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type agencySubsystemFakeProvider struct {

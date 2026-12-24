@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Only a band row from source extraction (label outside:<tool>) carries an outside author's text.

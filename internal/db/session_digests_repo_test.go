@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func seedDigestSession(t *testing.T, store *db.Store, id string) {

@@ -11,7 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/plugin"
 	"kopos/internal/skillstate"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type topicStubPlugin struct{}

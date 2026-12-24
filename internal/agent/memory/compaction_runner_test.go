@@ -9,7 +9,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestRunCompactionDigest_BuildsFromPersistedBase is the Finding-1 regression: the

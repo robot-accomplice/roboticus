@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-311 item 2. A mail carries an instruction. Semantic and procedural memory are recalled into

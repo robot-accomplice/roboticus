@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestCmdMemory_NoArgs(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func retentionFloatPtr(v float64) *float64 { return &v }

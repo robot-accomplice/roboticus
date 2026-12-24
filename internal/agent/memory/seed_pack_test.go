@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const sampleOperatorPackYAML = `

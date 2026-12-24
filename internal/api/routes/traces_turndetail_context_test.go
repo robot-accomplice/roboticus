@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestGetTurnDiagnostics_HappyPath(t *testing.T) {

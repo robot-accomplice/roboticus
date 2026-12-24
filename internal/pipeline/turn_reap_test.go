@@ -15,7 +15,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/proc"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const (

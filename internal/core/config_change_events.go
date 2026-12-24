@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 )
 
 // ConfigChangeSource labels the entry point that triggered a config mutation.

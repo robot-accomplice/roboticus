@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Rule-14 instrumentation: a latency RCA must be answerable from recorded state.

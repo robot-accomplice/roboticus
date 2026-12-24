@@ -14,7 +14,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestAgentStatus(t *testing.T) {

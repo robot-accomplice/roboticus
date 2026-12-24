@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The loops domain answers the question wiring's ever/never check passes forever: this ran for

@@ -3,7 +3,7 @@ package tools
 
 import (
 	"context"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"strings"
 	"testing"
 )

@@ -8,7 +8,7 @@ import (
 	"kopos/internal/agency"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func seedRuleTestMessage(t *testing.T, store *db.Store, id, content string) {

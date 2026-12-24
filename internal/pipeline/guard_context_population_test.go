@@ -9,7 +9,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing.T) {

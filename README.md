@@ -531,9 +531,9 @@ kopos/
 │   ├── schedule/           # Durable scheduler, heartbeat, domain loops
 │   ├── security/           # OS-level sandboxing
 │   ├── session/            # Session types
+│   ├── testutil/           # TempStore, MockLLMServer, seed helpers
 │   ├── tui/                # Terminal UI (bubbletea)
 │   └── wallet/             # Wallet, treasury, yield, x402, secp256k1
-├── testutil/               # TempStore, MockLLMServer, seed helpers
 ├── docs/                   # Architecture, diagrams, parity audit
 ├── scripts/                # Soak/fuzz runner
 └── main.go

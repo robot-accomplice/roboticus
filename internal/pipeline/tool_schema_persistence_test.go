@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestToolSchemaDiagnostics_RoundTripToRecordedState proves the three request-sizing figures survive

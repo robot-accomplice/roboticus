@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // /clear must be REAL, not a no-op: it archives the current active session so the next

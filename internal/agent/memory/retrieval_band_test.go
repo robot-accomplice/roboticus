@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // WHY. On a live instance (2026-12-09) the only record of what memory reached the model was the

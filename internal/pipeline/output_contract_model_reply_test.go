@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // contractExecutor answers with prose that breaks the turn's output contract, after an optional

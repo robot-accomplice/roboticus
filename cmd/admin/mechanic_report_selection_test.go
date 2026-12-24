@@ -11,7 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/mechanic"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestSplitProposals_GroupsByKeyAndSeparatesInformational pins how the walk carves

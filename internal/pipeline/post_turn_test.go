@@ -14,7 +14,7 @@ import (
 	"kopos/internal/pipeline/trace"
 
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPostTurnIngest_NilWorker(t *testing.T) {

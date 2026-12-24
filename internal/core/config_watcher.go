@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 )
 
 // ConfigWatcher monitors a config file for changes, delegating the full

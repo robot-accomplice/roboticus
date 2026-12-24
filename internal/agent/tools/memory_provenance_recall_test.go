@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // THE HALF-WIRED FEATURE THIS COMPLETES.

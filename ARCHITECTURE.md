@@ -384,7 +384,7 @@ _Note: `pipeline/` imports `agent/`, `session/`, `db/`, `llm/` and `core/`; it d
 _Note: `internal/wallet/` holds the on-chain helpers. The daemon (`daemon/wallet_poller.go`, `daemon/x402_activation.go`) and the api websocket config control (`api/ws_control_config.go`) import it. HTTP `/api/wallet/*` routes read wallet-related fields via `db/`._
 
 **Rule: No circular imports.** `core` imports only leaf utility packages
-(`osutil`, `proc`, `redact`, `security`, `textutil`, `engine/events`). `db`
+(`osutil`, `proc`, `redact`, `security`, `textutil`, `events`). `db`
 depends only on `core` and low-level packages such as
 `hostresources`/`modelstate`/`vecmath`; it must not import behavior layers such as
 `agent`, `agency`, `pipeline`, `api`, or `llm`. Everything else forms a DAG.

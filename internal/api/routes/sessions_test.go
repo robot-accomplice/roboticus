@@ -10,7 +10,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestListSessions(t *testing.T) {

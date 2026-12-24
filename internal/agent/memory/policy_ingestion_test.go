@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestIngestPolicyDocument_RequiresCoreFields(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline/grounding"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------

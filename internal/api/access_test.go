@@ -13,7 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const (

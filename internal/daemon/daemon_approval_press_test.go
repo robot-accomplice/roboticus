@@ -13,7 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // pressAnswerer is a connector that records what the daemon showed for each press.

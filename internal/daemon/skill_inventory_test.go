@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/agent/skills"
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func setTestHome(t *testing.T, path string) {

@@ -37,5 +37,7 @@ func TestHubPublishDispatchesToSubscribers(t *testing.T) {
 
 func TestHubIgnoresNilReceiver(t *testing.T) {
 	var hub *Hub
-	hub.Publish(ConfigChanged, ConfigChangePayload{})
+	assert.NotPanics(t, func() {
+		hub.Publish(ConfigChanged, ConfigChangePayload{})
+	})
 }

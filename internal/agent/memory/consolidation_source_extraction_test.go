@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // outsideTools stands in for tools.TaintsTurn: mail and web are outside-author, bash is not.

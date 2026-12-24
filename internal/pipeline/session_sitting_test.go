@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // History is split by topic only for an earlier sitting (see currentSittingStart in the agent

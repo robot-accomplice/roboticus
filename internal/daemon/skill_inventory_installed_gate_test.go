@@ -11,7 +11,7 @@ import (
 	"kopos/internal/configstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-332. A gated skill INSTALLED FROM AN APP PACKAGE must be blocked exactly like one written to

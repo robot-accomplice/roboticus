@@ -9,7 +9,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/posturn"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // --- End-to-end wiring ------------------------------------------------------

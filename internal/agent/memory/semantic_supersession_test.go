@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestStoreSemanticMemory_BumpsVersionOnValueChange(t *testing.T) {

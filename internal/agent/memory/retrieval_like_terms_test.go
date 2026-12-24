@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // "_" and "%" are LIKE wildcards. Unescaped, the term "read_file" would also match "readXfile",

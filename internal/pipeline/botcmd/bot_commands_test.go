@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestBotCommandHandler_Match(t *testing.T) {

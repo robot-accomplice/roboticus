@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-198: A memory written with operating_age_sec must age by lived operating

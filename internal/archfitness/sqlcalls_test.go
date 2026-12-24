@@ -25,9 +25,10 @@ var rawSQLMethods = map[string]bool{
 }
 
 // sqlOwner reports whether pkg may send SQL text: the store and its
-// subpackages, and the *state packages that own their tables.
+// subpackages, the *state packages that own their tables, and internal/testutil
+// (test-only fixture seeders, never imported by production code).
 func sqlOwner(pkg string) bool {
-	if under(pkg, module+"/internal/db") {
+	if under(pkg, module+"/internal/db") || under(pkg, module+"/internal/testutil") {
 		return true
 	}
 	rel := strings.TrimPrefix(pkg, module+"/internal/")

@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"kopos/internal/themestate"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestGetWorkspaceState(t *testing.T) {

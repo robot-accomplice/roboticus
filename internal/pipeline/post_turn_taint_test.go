@@ -7,7 +7,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/posturn"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-311: episodic rows made from a turn that read outside-author text carry the mark, so

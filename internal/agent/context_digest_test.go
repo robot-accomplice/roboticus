@@ -10,7 +10,7 @@ import (
 	"kopos/internal/compaction"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestConsumeDigest_EndToEnd_Persisted is the Finding-1 end-to-end proof across the

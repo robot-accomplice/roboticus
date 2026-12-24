@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestManager_IngestTurn(t *testing.T) {

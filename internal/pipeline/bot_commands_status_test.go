@@ -10,7 +10,7 @@ import (
 	"kopos/internal/pipeline/botcmd"
 	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/version"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestCmdStatus_TellsTheTruth pins the reworked /status truth-telling: the

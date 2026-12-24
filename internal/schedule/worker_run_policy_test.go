@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // policyWorker returns a worker whose clock the test sets, and a pointer to the run counter.

@@ -10,7 +10,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pathargs"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestEnforceToolPolicy_WritesTheDenialToTheAuditTrail pins that a denied tool call leaves a

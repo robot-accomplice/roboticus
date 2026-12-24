@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestInventoryProjectsIsDerivable pins the memory-grounding RCA: the

@@ -12,7 +12,7 @@ import (
 	"kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------

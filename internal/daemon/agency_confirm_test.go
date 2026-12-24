@@ -10,7 +10,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func confirmFixture(t *testing.T, autonomy string) (*Daemon, *db.Store) {

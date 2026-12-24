@@ -19,7 +19,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ── Trace Extraction Helpers ──────────────────────────────────────────────

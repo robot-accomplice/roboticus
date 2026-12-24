@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestCronExecutorFunc(t *testing.T) {

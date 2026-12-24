@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestFindAgencyLocalRoute_BindsExplicitBundledRoute pins the agency-runs-local

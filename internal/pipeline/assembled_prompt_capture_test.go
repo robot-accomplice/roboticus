@@ -15,7 +15,7 @@ import (
 
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/turndiag"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestRequestMessagesJSON_PersistsTheCaptureByteForByte flushes a capture through

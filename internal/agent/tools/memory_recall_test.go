@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRecallMemory_TopicReturnsLegiblePreviewAndMetadata(t *testing.T) {

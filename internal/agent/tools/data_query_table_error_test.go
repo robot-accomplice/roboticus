@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestQueryTable_UnknownTableListsRegisteredTables(t *testing.T) {

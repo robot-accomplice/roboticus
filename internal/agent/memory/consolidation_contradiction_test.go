@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPhaseContradictionDetection_YieldsWhenTurnBusyAndSupersedesSameSubject(t *testing.T) {

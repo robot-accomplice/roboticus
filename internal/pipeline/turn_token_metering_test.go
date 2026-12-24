@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // meteredExecutor reports two model attempts through the inference observer, the

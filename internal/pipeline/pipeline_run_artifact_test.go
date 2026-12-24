@@ -11,7 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/trace"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *testing.T) {

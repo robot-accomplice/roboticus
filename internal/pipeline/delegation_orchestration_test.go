@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func seedDelegationSubagent(t *testing.T, store *db.Store, id, name string, skillsJSON string) {

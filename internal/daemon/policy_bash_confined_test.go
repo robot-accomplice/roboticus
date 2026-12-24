@@ -5,7 +5,7 @@ import (
 
 	"kopos/internal/agent/policy"
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The policy lets a bash command use shell syntax only when the sandbox confines bash. The daemon

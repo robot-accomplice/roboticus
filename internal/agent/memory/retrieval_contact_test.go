@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRetriever_MarkContacted_AsyncDoesNotBlockReadPathAndPersists(t *testing.T) {
