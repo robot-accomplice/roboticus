@@ -18,16 +18,21 @@ var (
 	intraSentenceSplitRE = regexp.MustCompile(`(?:\s*,\s*|\s+and\s+)then\s+|(?:\s*,\s*|\s+)but\s+|\s*,\s*and\s+`)
 	withoutSplitRE       = regexp.MustCompile(`\s+without\s+`)
 
-	// Leading polite/connector prefix stripped before checking a clause's head verb (#334).
-	clauseLeadingPrefixRE = regexp.MustCompile(`^\s*(?:and\s+)?(?:then\s+)?(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+(?:need|want|would\s+like)\s+you\s+to\s+|go\s+ahead\s+and\s+|help\s+me\s+(?:to\s+)?|let(?:'s|\s+us)\s+(?:(?:start|begin)\s+by\s+)?)?`)
+	// Leading polite/connector prefix stripped before checking a clause's head verb (#334, #340).
+	clauseLeadingPrefixRE = regexp.MustCompile(`^\s*(?:and\s+)?(?:then\s+)?(?:(?:don't|do\s+not)\s+forget\s+to\s+|just\s+|please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+(?:need|want|would\s+like)\s+you\s+to\s+|go\s+ahead\s+and\s+|help\s+me\s+(?:to\s+)?|let(?:'s|\s+us)\s+(?:(?:start|begin)\s+by\s+)?)*`)
 
-	// Unified write verb list shared across all path and artifact-object checks (#334).
-	writeVerbGroup = `(?:create|write|save|generate|draft|capture|capturing|update|edit|add|append|put|export)`
+	// Unified write verb list shared across all path and artifact-object checks (#334, #340).
+	writeVerbGroup = `(?:create|write|save|generate|draft|capture|capturing|update|edit|add|append|put|export|make)`
 	writeVerbSet   = map[string]struct{}{
 		"create": {}, "write": {}, "save": {}, "generate": {}, "draft": {},
 		"capture": {}, "capturing": {}, "update": {}, "edit": {},
-		"add": {}, "append": {}, "put": {}, "export": {},
+		"add": {}, "append": {}, "put": {}, "export": {}, "make": {},
 	}
+	// Splits on " and " or "," when immediately followed by an optional "just "/"please "
+	// and a write verb, so "Read ./a.txt and write the summary to ./b.txt" and
+	// "Without asking questions, create ./setup.sh" split cleanly while
+	// "write a and b to ./x" stays one clause (#340).
+	verbLeadSplitRE = regexp.MustCompile(`(?:,\s*|\s+and\s+)((?:(?:just|please)\s+)*` + writeVerbGroup + `\b)`)
 	artifactNounSet = map[string]struct{}{
 		"file": {}, "files": {}, "document": {}, "documents": {}, "doc": {}, "docs": {},
 		"note": {}, "notes": {}, "report": {}, "reports": {}, "markdown": {},
@@ -109,28 +114,66 @@ func splitAuthoringClauses(lower string) []string {
 
 	var clauses []string
 	for _, sent := range sentences {
+		sentIsQuestion := isQuestionClause(sent)
 		for _, part := range intraSentenceSplitRE.Split(sent, -1) {
 			part = strings.TrimSpace(part)
 			if part == "" {
 				continue
 			}
-			// Split before "without " while keeping "without " at the start of the
-			// trailing sub-clause so it is classified as a refusal without cancelling
-			// a preceding write instruction ("Write ./out.txt without creating a backup").
-			wParts := withoutSplitRE.Split(part, -1)
-			for i, wp := range wParts {
-				wp = strings.TrimSpace(wp)
-				if wp == "" {
-					continue
+			// Split on ", <writeVerb>" or (outside question sentences) " and <writeVerb>"
+			// so multi-step requests ("Read ./a.txt and write the summary to ./b.txt",
+			// "Without asking questions, create ./setup.sh") isolate the write clause
+			// without breaking "write a and b to ./x" or "explain how to read a file
+			// and write to ./out.txt" (#340).
+			subParts := splitBeforeWriteVerb(part, !sentIsQuestion)
+			for _, sp := range subParts {
+				// Split before "without " while keeping "without " at the start of the
+				// trailing sub-clause so it is classified as a refusal without cancelling
+				// a preceding write instruction ("Write ./out.txt without creating a backup").
+				wParts := withoutSplitRE.Split(sp, -1)
+				for i, wp := range wParts {
+					wp = strings.TrimSpace(wp)
+					if wp == "" {
+						continue
+					}
+					if i > 0 {
+						wp = "without " + wp
+					}
+					clauses = append(clauses, wp)
 				}
-				if i > 0 {
-					wp = "without " + wp
-				}
-				clauses = append(clauses, wp)
 			}
 		}
 	}
 	return clauses
+}
+
+// splitBeforeWriteVerb divides part at "," or (when allowAnd is true) " and "
+// only when a write verb (with optional "just "/"please ") follows (#340).
+func splitBeforeWriteVerb(part string, allowAnd bool) []string {
+	matches := verbLeadSplitRE.FindAllStringSubmatchIndex(part, -1)
+	if len(matches) == 0 {
+		return []string{part}
+	}
+	var out []string
+	pos := 0
+	for _, m := range matches {
+		sepStart, verbStart := m[0], m[2]
+		sep := part[sepStart:verbStart]
+		if !allowAnd && !strings.Contains(sep, ",") {
+			continue
+		}
+		if seg := strings.TrimSpace(part[pos:sepStart]); seg != "" {
+			out = append(out, seg)
+		}
+		pos = verbStart
+	}
+	if seg := strings.TrimSpace(part[pos:]); seg != "" {
+		out = append(out, seg)
+	}
+	if len(out) == 0 {
+		return []string{part}
+	}
+	return out
 }
 
 func isQuestionClause(clause string) bool {
@@ -184,42 +227,54 @@ func headVerbWritesArtifact(body string) bool {
 		return false
 	}
 
-	// 1. Direct path target immediately after verb (or after "the file").
+	// 1. Direct path target immediately after verb (or after "the file"), except for
+	// "put" which requires an explicit object AND destination ("Put the results in ./out.csv",
+	// never "Put simply, what is a file?") (#340).
 	rest := tokens[1:]
-	if isLikelyFilePathTarget(strings.Trim(rest[0], `"'`+"`"+`,;!?()[]{}`)) {
-		return true
-	}
-	if len(rest) >= 3 && cleanClauseWord(rest[0]) == "the" && cleanClauseWord(rest[1]) == "file" &&
-		isLikelyFilePathTarget(strings.Trim(rest[2], `"'`+"`"+`,;!?()[]{}`)) {
-		return true
-	}
-
-	// 2. Direct-object noun phrase: scan tokens after verb until a phrase boundary
-	// ("that", "which", "of", "about", "for", "to", "from", ...). Any artifact noun
-	// before a boundary word is the direct object of the write verb (#334).
-	for _, tok := range rest {
-		w := cleanClauseWord(tok)
-		if w == "" {
-			continue
-		}
-		if _, stop := objectPhraseStopWords[w]; stop {
-			break
-		}
-		if _, isArtifact := artifactNounSet[w]; isArtifact {
+	if verb != "put" {
+		if isLikelyFilePathTarget(strings.Trim(rest[0], `"'`+"`"+`,;!?()[]{}`)) {
 			return true
+		}
+		if len(rest) >= 3 && cleanClauseWord(rest[0]) == "the" && cleanClauseWord(rest[1]) == "file" &&
+			isLikelyFilePathTarget(strings.Trim(rest[2], `"'`+"`"+`,;!?()[]{}`)) {
+			return true
+		}
+
+		// 2. Direct-object noun phrase: scan tokens after verb until a phrase boundary
+		// ("that", "which", "of", "about", "for", "to", "from", ...). Any artifact noun
+		// or filename ("Create a report.md summarizing the logs") before a boundary word
+		// is the direct object of the write verb (#334, #340).
+		for _, tok := range rest {
+			w := cleanClauseWord(tok)
+			if w == "" {
+				continue
+			}
+			if _, stop := objectPhraseStopWords[w]; stop {
+				break
+			}
+			if isLikelyFilePathTarget(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`)) {
+				return true
+			}
+			if _, isArtifact := artifactNounSet[w]; isArtifact {
+				return true
+			}
 		}
 	}
 
 	// 3. Destination phrase before any relative-clause boundary ("that", "which", ...):
 	// e.g. "write the summary to a file", "add a section on testing to README.md",
-	// "save as disk_check.sh", "append the results to ./log.txt".
+	// "save as disk_check.sh", "append the results to ./log.txt", "put the results in ./out.csv".
 	// Infinitives ("to save a file") are rejected because the word after "to" is a verb.
+	// For "put", at least one object word must precede the destination preposition (#340).
 	for i := 0; i < len(rest); i++ {
 		w := cleanClauseWord(rest[i])
 		if _, relStop := relativeClauseStopWords[w]; relStop {
 			break
 		}
 		if _, isPrep := destPrepositions[w]; !isPrep {
+			continue
+		}
+		if verb == "put" && i == 0 {
 			continue
 		}
 		if i+1 >= len(rest) {
