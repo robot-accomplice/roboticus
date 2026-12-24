@@ -115,7 +115,7 @@ func TestParity_PresetDifferencesAreExhaustive(t *testing.T) {
 		// tier is a target the model's window may exceed. Setting this on an interactive preset
 		// would quietly pin long chats to L1 and starve history/memory/evidence.
 		"BudgetTierIsCeiling": {false, false, false, true},
-		"BotCommandDispatch":  {false, false, true, false}, // Channel only (Rust parity)
+		"BotCommandDispatch":  {true, true, true, false}, // Interactive presets (API, Streaming, Channel) support /undo, /backups, /help, /status; Cron stays false
 		"InjectDiagnostics":   {true, true, false, false},
 		// PresetTest only: the dry-run preset forces it. A live surface that set it would
 		// silently block every action the operator asked for.

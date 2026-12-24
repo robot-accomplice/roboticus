@@ -25,7 +25,8 @@ func PresetAPI() Config {
 		InferenceMode:          InferenceStandard,
 		GuardSet:               guards.GuardSetFull,
 		AuthorityMode:          AuthorityAPIKey,
-		BudgetTier:             1, // L1: standard
+		BudgetTier:             1,    // L1: standard
+		BotCommandDispatch:     true, // Interactive API/CLI/Dashboard/Streaming support /undo, /backups, /help, /status
 		PostTurnIngest:         true,
 		NicknameRefinement:     true,
 		InjectDiagnostics:      true,
@@ -135,7 +136,8 @@ func PresetStreaming() Config {
 		InferenceMode:          InferenceStreaming,
 		GuardSet:               guards.GuardSetStream,
 		AuthorityMode:          AuthorityAPIKey,
-		BudgetTier:             1, // L1: standard
+		BudgetTier:             1,    // L1: standard
+		BotCommandDispatch:     true, // Interactive API/CLI/Dashboard/Streaming support /undo, /backups, /help, /status
 		PostTurnIngest:         true,
 		NicknameRefinement:     false,
 		InjectDiagnostics:      true,
