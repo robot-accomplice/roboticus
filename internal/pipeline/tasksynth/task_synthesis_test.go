@@ -115,6 +115,20 @@ func TestSynthesizeTaskState_CountPromptIsTaskNotConversation(t *testing.T) {
 	}
 }
 
+func TestClassifyComplexity_UsesStructureNotTechnicalKeywords(t *testing.T) {
+	// Short prompt containing multiple technical nouns must not be upcast to
+	// "complex" by keyword matching (KOP-24).
+	if got := classifyComplexity("Summarize the architecture of the system pipeline workflow.", 1); got != "simple" {
+		t.Fatalf("short prompt with technical nouns: got %q, want simple", got)
+	}
+
+	// Structural multi-step requests (>=3 subtasks) remain complex.
+	multiStep := "1. Audit the database schema.\n2. Update the migration runner.\n3. Verify rollback safety."
+	if got := classifyComplexity(multiStep, 1); got != "complex" {
+		t.Fatalf("multi-step request: got %q, want complex", got)
+	}
+}
+
 func TestSynthesizeTaskState_ComplexRepoInspectionStaysDirect(t *testing.T) {
 	prompt := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation."
 	result := SynthesizeTaskState(prompt, 1, nil)
