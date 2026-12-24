@@ -56,39 +56,68 @@ func (l *Loop) enforceGroundedActuationRef(ctx context.Context, req *llm.Request
 		return false
 	}
 	if decision != littlelamb.DecisionToolCall {
-		// The constrained decoder chose no tool. Do NOT execute an invented ref: drop ONLY the
-		// fabricated call so the turn does not actuate on it. Sibling calls at other indices are
-		// valid (they named live refs, or are non-actuation tools) and must survive -- replacing the
-		// whole slice with nil destroyed them, silently dropping real work the model requested.
-		resp.ToolCalls = append(resp.ToolCalls[:idx:idx], resp.ToolCalls[idx+1:]...)
+		// The constrained decoder chose no tool. Do NOT execute invented refs: drop EVERY
+		// fabricated actuation call in this batch while keeping valid sibling calls intact
+		// (KOP-82: prevents batch confabulation where a model emits multiple invented refs).
+		droppedCount := 0
+		resp.ToolCalls, droppedCount = dropFabricatedActuationCalls(resp.ToolCalls, refs)
 		if len(resp.ToolCalls) == 0 {
 			resp.FinishReason = "stop" // no tool remains; loop_think preserves the draft answer
 		}
 		if obs != nil {
 			obs.RecordEvent("actuation_ref_shaping_declined", "info",
-				"constrained decode declined a tool for a fabricated-ref actuation; dropped the invented call",
-				"The primary decode invented a ref and the constrained decoder chose no tool for this turn, so the framework dropped the fabricated actuation rather than clicking an element that does not exist. Any other tool calls in the same response were preserved.",
-				map[string]any{"fabricated_ref": extractRefArg(fabricated.Function.Arguments), "remaining_calls": len(resp.ToolCalls)},
+				"constrained decode declined a tool for a fabricated-ref actuation; dropped invented calls",
+				"The primary decode invented one or more refs and the constrained decoder chose no tool for this turn, so the framework dropped all fabricated actuations rather than clicking elements that do not exist. Valid sibling tool calls in the same response were preserved.",
+				map[string]any{
+					"fabricated_ref":  extractRefArg(fabricated.Function.Arguments),
+					"dropped_count":   droppedCount,
+					"remaining_calls": len(resp.ToolCalls),
+				},
 			)
 		}
 		return true
 	}
-	// Replace ONLY the fabricated call in place; keep sibling calls at other indices intact.
+	// Replace the first fabricated call in place with the grounded call, and drop any
+	// remaining fabricated actuation calls in the same batch while keeping valid siblings intact.
 	resp.ToolCalls[idx] = tc
+	droppedExtra := 0
+	resp.ToolCalls, droppedExtra = dropFabricatedActuationCalls(resp.ToolCalls, refs)
 	resp.FinishReason = "tool_calls"
 	if obs != nil {
 		obs.RecordEvent("actuation_ref_shaped", "info",
 			"replaced a fabricated-ref actuation with a ref-constrained call",
-			"The primary decode named a ref that was not in the live read set (a fabrication the native decoder produced by ignoring the ref enum); the ref-constrained decode re-produced the actuation on a real ref, so a fabricated ref never reaches the browser.",
+			"The primary decode named a ref that was not in the live read set (a fabrication the native decoder produced by ignoring the ref enum); the ref-constrained decode re-produced the actuation on a real ref and dropped any additional fabricated actuations in the same batch.",
 			map[string]any{
 				"fabricated_tool": fabricated.Function.Name,
 				"fabricated_ref":  extractRefArg(fabricated.Function.Arguments),
 				"grounded_tool":   tc.Function.Name,
 				"grounded_args":   llBoundedSnippet(tc.Function.Arguments, 400),
+				"dropped_extra":   droppedExtra,
 			},
 		)
 	}
 	return true
+}
+
+func dropFabricatedActuationCalls(calls []llm.ToolCall, refs []string) ([]llm.ToolCall, int) {
+	live := make(map[string]struct{}, len(refs))
+	for _, r := range refs {
+		live[r] = struct{}{}
+	}
+	kept := make([]llm.ToolCall, 0, len(calls))
+	dropped := 0
+	for _, c := range calls {
+		if browserRefActuationTools[c.Function.Name] {
+			if ref := extractRefArg(c.Function.Arguments); ref != "" {
+				if _, ok := live[ref]; !ok {
+					dropped++
+					continue
+				}
+			}
+		}
+		kept = append(kept, c)
+	}
+	return kept, dropped
 }
 
 // fabricatedActuationCallIndex returns the index of the first browser actuation tool call whose `ref`
