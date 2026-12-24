@@ -51,7 +51,21 @@ func RecallsPriorObservationTurn(prompt string) bool {
 	})
 }
 
-var absolutePathCandidateRE = regexp.MustCompile(`/[^\n\r\t,;]+`)
+// absolutePathCandidateRE matches a Unix absolute path only when "/" begins at
+// the start of text or after whitespace/quote/bracket AND is followed directly
+// by a path character, so "TCP/IP", "and/or", "AC/DC", "10 / 4", and "+ - * /"
+// are never misread as filesystem paths (#342).
+var absolutePathCandidateRE = regexp.MustCompile(`(?:^|[\s"'` + "`" + `(\[{<])(/[A-Za-z0-9._~-][^\n\r\t,;]*)`)
+
+// relativeDotPathCandidateRE matches explicit relative paths like "./README.md"
+// or "../config/app.toml" (#342).
+var relativeDotPathCandidateRE = regexp.MustCompile(`(?:^|[\s"'` + "`" + `(\[{<])(\.{1,2}/[A-Za-z0-9._~-][^\n\r\t,;]*)`)
+
+// relativeNamedPathCandidateRE matches repo-relative file paths with a directory
+// segment and extension (e.g. "docs/api.md", "internal/core/config.go") or
+// common workspace directory paths (e.g. "docs/testing", "src/utils") while
+// excluding prose slashes like "TCP/IP", "AC/DC", and "and/or" (#342).
+var relativeNamedPathCandidateRE = regexp.MustCompile(`(?:^|[\s"'` + "`" + `(\[{<])((?:[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]{0,10})|(?:(?:docs|src|cmd|internal|pkg|scripts|tests?|configs?|api|web|ui|assets|data|tmp|var|etc|bin|lib|app|build|dist)/[A-Za-z0-9._/-]+))\b`)
 
 var windowsDrivePathCandidateRE = regexp.MustCompile(`[A-Za-z]:[\\/][^\n\r\t,;]+`)
 
@@ -60,10 +74,18 @@ var uncPathCandidateRE = regexp.MustCompile(`\\\\[^\\/\s]+[\\/][^\n\r\t,;]+`)
 var tildePathCandidateRE = regexp.MustCompile(`(?:^|\s)(~(?:[\\/][^\n\r\t,;]+)?)`)
 
 func ExtractInspectionPathCandidates(content string) []string {
-	matches := absolutePathCandidateRE.FindAllString(content, -1)
-	matches = append(matches, windowsDrivePathCandidateRE.FindAllString(content, -1)...)
-	matches = append(matches, uncPathCandidateRE.FindAllString(content, -1)...)
-	tildeMatches := tildePathCandidateRE.FindAllStringSubmatch(content, -1)
+	stripped := inlineURLStripPattern.ReplaceAllString(content, " ")
+	var matches []string
+	for _, re := range []*regexp.Regexp{absolutePathCandidateRE, relativeDotPathCandidateRE, relativeNamedPathCandidateRE} {
+		for _, m := range re.FindAllStringSubmatch(stripped, -1) {
+			if len(m) >= 2 {
+				matches = append(matches, m[1])
+			}
+		}
+	}
+	matches = append(matches, windowsDrivePathCandidateRE.FindAllString(stripped, -1)...)
+	matches = append(matches, uncPathCandidateRE.FindAllString(stripped, -1)...)
+	tildeMatches := tildePathCandidateRE.FindAllStringSubmatch(stripped, -1)
 	if len(matches) == 0 && len(tildeMatches) == 0 {
 		return nil
 	}
