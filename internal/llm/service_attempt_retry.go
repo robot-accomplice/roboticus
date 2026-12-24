@@ -25,7 +25,7 @@ func completePreparedWithRetries(ctx context.Context, client *Client, req *Reque
 		log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
 		retryReq := inferReq
 		retryReq.Tools = nil
-		retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
+		retryPrepared, prepErr := client.prepareRequest(&retryReq, client.shouldStreamComplete())
 		if prepErr != nil {
 			return resp, nil, requestBody, prepErr
 		}
@@ -37,7 +37,7 @@ func completePreparedWithRetries(ctx context.Context, client *Client, req *Reque
 		log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("provider cannot read images; retrying same target with each image replaced by a note")
 		retryReq := inferReq
 		retryReq.Messages = replaceImageContentWithNote(inferReq.Messages)
-		retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
+		retryPrepared, prepErr := client.prepareRequest(&retryReq, client.shouldStreamComplete())
 		if prepErr != nil {
 			return resp, nil, requestBody, prepErr
 		}

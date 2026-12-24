@@ -48,3 +48,32 @@ func TestMarshalOpenAI_LocalProviderAppliesDefaultMaxTokens(t *testing.T) {
 		t.Fatalf("cloud request should omit max_tokens when unset, got %v", payloadCloud["max_tokens"])
 	}
 }
+
+// #361: With a 32768 context window and an 8496-token prompt, the local output cap
+// must be derived from remaining window headroom (> 20000), not half of ContextBudget (6144).
+func TestMarshalOpenAI_LocalProviderUsesRemainingWindowHeadroom(t *testing.T) {
+	local := &Client{provider: &Provider{Format: FormatOpenAI, IsLocal: true}}
+
+	req := &Request{
+		Model:         "qwen3.6-35b-a3b",
+		ContextBudget: 12288,
+		ContextWindow: 32768,
+		PromptTokens:  8496,
+	}
+	body, err := local.marshalOpenAICompatibleWithMessages(req, nil)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	got := int(payload["max_tokens"].(float64))
+	want := CompletionBudgetForWindow(32768, 8496)
+	if got != want {
+		t.Fatalf("max_tokens = %d, want %d (window - prompt - margin)", got, want)
+	}
+	if got <= 20000 {
+		t.Fatalf("max_tokens = %d, want > 20000 for 32768 window with 8496 prompt tokens", got)
+	}
+}

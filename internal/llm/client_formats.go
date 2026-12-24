@@ -91,6 +91,9 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	// byte-for-byte from the front, so it pairs with a stable-prefix message ordering.
 	if c.provider != nil && c.provider.IsLocal {
 		payload["cache_prompt"] = true
+		if req.Stream {
+			payload["stream_options"] = map[string]any{"include_usage": true}
+		}
 		if req.NoReasoning {
 			payload["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 		}
@@ -305,18 +308,23 @@ func (c *Client) marshalGoogleWithMessages(req *Request, msgs []map[string]any) 
 	return json.Marshal(payload)
 }
 
-const (
-	defaultLocalMaxTokens = 8192
-	minLocalMaxTokens     = 4096
-)
+const defaultLocalMaxTokens = 8192
 
+// effectiveLocalMaxTokens derives the local provider's max_tokens cap from the
+// remaining space in the model's context window (window - prompt - safety margin)
+// via CompletionBudgetForWindow (#361). When the context window is unknown (0),
+// it falls back to defaultLocalMaxTokens. An explicit req.MaxTokens always wins.
 func effectiveLocalMaxTokens(req *Request) int {
 	if req != nil && req.MaxTokens > 0 {
 		return req.MaxTokens
 	}
-	if req != nil && req.ContextBudget > 0 {
-		if half := req.ContextBudget / 2; half >= minLocalMaxTokens && half < defaultLocalMaxTokens {
-			return half
+	if req != nil && req.ContextWindow > 0 {
+		promptTokens := req.PromptTokens
+		if promptTokens <= 0 {
+			promptTokens = RequestTokens(req)
+		}
+		if budget := CompletionBudgetForWindow(req.ContextWindow, promptTokens); budget > 0 {
+			return budget
 		}
 	}
 	return defaultLocalMaxTokens

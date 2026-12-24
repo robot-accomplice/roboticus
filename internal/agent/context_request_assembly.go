@@ -499,6 +499,8 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		ToolChoice:     requiredToolChoice(session, cb.toolDefs),
 		MaxTokens:      0, // no-limit: length is shaped in-prompt, not capped
 		ContextBudget:  st.budget,
+		ContextWindow:  cb.config.ModelContextWindow,
+		PromptTokens:   cb.estimateRequestTokens(result, cb.toolDefs),
 		IntentClass:    llmIntentClassForSession(session),
 		AgentRole:      session.AgentRole(),
 		TurnWeight:     session.TurnWeight(),

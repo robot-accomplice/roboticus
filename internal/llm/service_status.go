@@ -379,6 +379,8 @@ func hashRequest(req *Request) (string, error) {
 		TaskComplexity:   req.TaskComplexity,
 		ModelCallTimeout: req.ModelCallTimeout,
 		ContextBudget:    req.ContextBudget,
+		ContextWindow:    req.ContextWindow,
+		PromptTokens:     req.PromptTokens,
 		AvoidRoutes:      req.AvoidRoutes,
 	})
 	if err != nil {
@@ -402,6 +404,8 @@ type dedupKeyFields struct {
 	TaskComplexity   string        `json:"task_complexity"`
 	ModelCallTimeout time.Duration `json:"model_call_timeout"`
 	ContextBudget    int           `json:"context_budget"`
+	ContextWindow    int           `json:"context_window"`
+	PromptTokens     int           `json:"prompt_tokens"`
 	AvoidRoutes      []string      `json:"avoid_routes"`
 }
 

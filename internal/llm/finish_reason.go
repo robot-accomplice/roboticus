@@ -15,9 +15,10 @@ import "strings"
 // Canonical finish reasons. These are the ONLY values stored on Response.FinishReason
 // and StreamChunk.FinishReason after unmarshalling, regardless of provider format.
 const (
-	FinishReasonStop      = "stop"
-	FinishReasonLength    = "length"
-	FinishReasonToolCalls = "tool_calls"
+	FinishReasonStop       = "stop"
+	FinishReasonLength     = "length"
+	FinishReasonToolCalls  = "tool_calls"
+	FinishReasonRepetition = "repetition"
 )
 
 // normalizeFinishReason maps a provider's raw finish/stop reason to the canonical
