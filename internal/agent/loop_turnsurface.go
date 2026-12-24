@@ -138,12 +138,19 @@ func constrainRequestToolsForArtifactWritePhase(session *Session, req *llm.Reque
 		return "", false, ""
 	}
 	writeTools := make([]llm.ToolDef, 0, len(req.Tools))
+	hasWriteTool := false
 	for _, def := range req.Tools {
-		if agenttools.WritesPersistentArtifact(strings.TrimSpace(def.Function.Name)) {
+		name := strings.TrimSpace(def.Function.Name)
+		if agenttools.WritesPersistentArtifact(name) {
+			writeTools = append(writeTools, def)
+			hasWriteTool = true
+		} else if name == "read_file" {
+			// Keep read_file alongside write tools so a read-then-write turn
+			// never loses its ability to read the source file first.
 			writeTools = append(writeTools, def)
 		}
 	}
-	if len(writeTools) == 0 {
+	if !hasWriteTool {
 		// The turn owes artifact-write evidence and NO tool on the surface can produce it.
 		// This phase narrows rather than appends, so there is nothing to fall back on.
 		// Report the gap and leave the turn alone: a directive that demands an impossible

@@ -77,16 +77,24 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	return &Result{Output: string(data), Metadata: proof.Metadata()}, nil
 }
 
+func normalizeProtectedPathKey(p string) string {
+	trimmed := strings.TrimSpace(strings.ToLower(p))
+	if trimmed == "" {
+		return ""
+	}
+	return filepath.Clean(trimmed)
+}
+
 func rejectProtectedSourceArtifactWrite(path string, tctx *Context) error {
 	if tctx == nil || len(tctx.ProtectedReadOnlyPaths) == 0 {
 		return nil
 	}
-	key := strings.TrimSpace(strings.ToLower(path))
+	key := normalizeProtectedPathKey(path)
 	if key == "" {
 		return nil
 	}
 	for _, protected := range tctx.ProtectedReadOnlyPaths {
-		if strings.TrimSpace(strings.ToLower(protected)) == key {
+		if normalizeProtectedPathKey(protected) == key {
 			return fmt.Errorf("refusing to overwrite prompt-declared source artifact %q; use a read tool instead", path)
 		}
 	}

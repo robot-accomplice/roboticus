@@ -397,3 +397,39 @@ func TestObsidianWriteTool_RejectsProtectedSourceArtifact(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestWriteAndEditFileTool_RejectForbiddenWritePathsNormalized(t *testing.T) {
+	ws := t.TempDir()
+	mainPath := filepath.Join(ws, "main.go")
+	orig := "package main\nfunc main() {}\n"
+	if err := os.WriteFile(mainPath, []byte(orig), 0o644); err != nil {
+		t.Fatalf("seed main.go: %v", err)
+	}
+
+	tctx := &Context{
+		Workspace:              ws,
+		ProtectedReadOnlyPaths: []string{"./main.go"},
+	}
+
+	writeTool := &WriteFileTool{}
+	for _, target := range []string{"./main.go", "main.go"} {
+		if _, err := writeTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"content":"mutated"}`, target), tctx); err == nil {
+			t.Fatalf("WriteFileTool(%q) succeeded, want error for forbidden path", target)
+		}
+	}
+
+	editTool := &EditFileTool{}
+	for _, target := range []string{"./main.go", "main.go"} {
+		if _, err := editTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"old_text":"main() {}","new_text":"main() { panic(1) }"}`, target), tctx); err == nil {
+			t.Fatalf("EditFileTool(%q) succeeded, want error for forbidden path", target)
+		}
+	}
+
+	gotBytes, err := os.ReadFile(mainPath)
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	if string(gotBytes) != orig {
+		t.Fatalf("main.go was modified: got %q, want %q", string(gotBytes), orig)
+	}
+}

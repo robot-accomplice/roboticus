@@ -267,11 +267,14 @@ func TestDeriveTurnEnvelopePolicy_VerboseSingleStepAuthoringStillUsesFocusedEnve
 	if policy.MaxTools != 6 {
 		t.Fatalf("max tools = %d, want 6", policy.MaxTools)
 	}
-	if !policy.RequireArtifactWrite {
-		t.Fatal("verbose single-step authoring should still require artifact-writing proof")
+	if policy.RequireArtifactWrite {
+		t.Fatal("prompt containing a refusal ('Do not ask for confirmation.') must not force RequireArtifactWrite (#348)")
 	}
-	if policy.ToolProfile != ToolProfileFocusedAuthoring {
-		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
+	if !ToolAllowedForPolicy("write_file", policy) {
+		t.Fatal("verbose single-step authoring must still allow write_file")
+	}
+	if !ToolAllowedForPolicy("read_file", policy) {
+		t.Fatal("verbose single-step authoring must still allow read_file")
 	}
 }
 

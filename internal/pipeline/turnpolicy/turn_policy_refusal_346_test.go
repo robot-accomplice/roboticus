@@ -10,7 +10,8 @@ import (
 )
 
 func TestDeriveTurnEnvelopePolicyClassified_RefusalAndQuestionLists_346(t *testing.T) {
-	mustNotWrite := []string{
+	// Pure refusals (#346, #348): never force a write, offer read_file, do not offer write_file.
+	pureRefusals := []string{
 		"Read ./main.go and explain what it does. Do not change, edit, or delete the file ./main.go.",
 		"Do not open, edit or delete ./main.go",
 		"Do not open, edit, or delete ./main.go",
@@ -18,6 +19,36 @@ func TestDeriveTurnEnvelopePolicyClassified_RefusalAndQuestionLists_346(t *testi
 		"Do not read ./a.txt and write to ./b.txt",
 		"Review ./main.go. Do not delete, edit, or move any files.",
 		"Read ./main.go and explain it. Do not change, update, or add files.",
+		"Please do not change ./main.go",
+		"Can you check ./main.go? Please do not modify it.",
+		"Review ./main.go without making any changes.",
+		"I want to avoid modifying ./main.go.",
+		"Leave ./main.go untouched and tell me what it does.",
+		"Read ./main.go, don't write anything.",
+		"Skip writing to ./out.txt, just print the result.",
+		"Instead of editing ./main.go, explain what's wrong.",
+		"Never modify ./main.go.",
+		"Read-only check of ./main.go.",
+	}
+	for _, prompt := range pureRefusals {
+		t.Run("pure_refusal/"+prompt, func(t *testing.T) {
+			syn := tasksynth.SynthesizeTaskState(prompt, 1, nil)
+			percept := perception.BuildPerception(prompt, syn)
+			pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, percept, 1, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
+			if pol.RequireArtifactWrite {
+				t.Errorf("RequireArtifactWrite = true, want false (profile=%q reason=%s)", pol.ToolProfile, pol.Reason)
+			}
+			if !ToolAllowedForPolicy("read_file", pol) {
+				t.Errorf("ToolAllowedForPolicy(read_file) = false, want true (profile=%q)", pol.ToolProfile)
+			}
+			if ToolAllowedForPolicy("write_file", pol) {
+				t.Errorf("ToolAllowedForPolicy(write_file) = true, want false (profile=%q)", pol.ToolProfile)
+			}
+		})
+	}
+
+	// Non-write questions and descriptions (#346, #348): never force a write, read_file allowed.
+	nonWriteQuestions := []string{
 		"Did you read ./a.txt and write ./b.txt?",
 		"How do I open ./main.go, edit the file, and close it?",
 		"What happens if I open ./a.txt, edit the file and close it?",
@@ -30,8 +61,10 @@ func TestDeriveTurnEnvelopePolicyClassified_RefusalAndQuestionLists_346(t *testi
 		"Make sure the file exists",
 		"Tell me how to open, edit and save ./main.go",
 		"Which commands copy, create, and update files?",
+		"Users can read ./a.txt and write ./b.txt in this app.",
+		"List the tools that create files.",
 	}
-	for _, prompt := range mustNotWrite {
+	for _, prompt := range nonWriteQuestions {
 		t.Run("no_write/"+prompt, func(t *testing.T) {
 			syn := tasksynth.SynthesizeTaskState(prompt, 1, nil)
 			percept := perception.BuildPerception(prompt, syn)
@@ -39,17 +72,48 @@ func TestDeriveTurnEnvelopePolicyClassified_RefusalAndQuestionLists_346(t *testi
 			if pol.RequireArtifactWrite {
 				t.Errorf("RequireArtifactWrite = true, want false (profile=%q reason=%s)", pol.ToolProfile, pol.Reason)
 			}
+			if !ToolAllowedForPolicy("read_file", pol) {
+				t.Errorf("ToolAllowedForPolicy(read_file) = false, want true (profile=%q)", pol.ToolProfile)
+			}
 		})
 	}
 
+	// Mixed refusal + positive write (#346, #348): RequireArtifactWrite stays false (never
+	// force a write when any refusal appears), while BOTH read_file and write_file are offered.
+	mixedRefusalWrite := []string{
+		"Do not explain anything, just write ./main.go",
+		"Do not touch ./a.txt, just write ./b.txt",
+		"Do not touch ./a.txt, create ./b.txt instead.",
+		"Never mind the tests, write ./main.go",
+		"Without asking questions, create ./setup.sh",
+	}
+	for _, prompt := range mixedRefusalWrite {
+		t.Run("mixed_refusal_write/"+prompt, func(t *testing.T) {
+			syn := tasksynth.SynthesizeTaskState(prompt, 1, nil)
+			percept := perception.BuildPerception(prompt, syn)
+			pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, percept, 1, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
+			if pol.RequireArtifactWrite {
+				t.Errorf("RequireArtifactWrite = true, want false (profile=%q reason=%s)", pol.ToolProfile, pol.Reason)
+			}
+			if !ToolAllowedForPolicy("read_file", pol) {
+				t.Errorf("ToolAllowedForPolicy(read_file) = false, want true (profile=%q)", pol.ToolProfile)
+			}
+			if !ToolAllowedForPolicy("write_file", pol) {
+				t.Errorf("ToolAllowedForPolicy(write_file) = false, want true (profile=%q)", pol.ToolProfile)
+			}
+		})
+	}
+
+	// Unambiguous positive writes (#346, #348): RequireArtifactWrite == true, BOTH read_file
+	// and write_file are allowed.
 	mustWrite := []string{
 		"Read ./a.txt and write the summary to ./b.txt",
 		"Read ./a.txt, summarize it and save it to ./b.txt",
-		"Do not explain anything, just write ./main.go",
-		"Do not touch ./a.txt, just write ./b.txt",
-		"Never mind the tests, write ./main.go",
-		"Without asking questions, create ./setup.sh",
 		"Don't forget to save the result to ./out.txt",
+		"Can you read ./a.txt and write the summary to ./b.txt?",
+		"Could you open ./a.txt and save a summary to ./b.txt?",
+		"Would you please create ./setup.sh?",
+		"I have a CSV at ./sales.csv, create a report from it.",
 	}
 	for _, prompt := range mustWrite {
 		t.Run("write/"+prompt, func(t *testing.T) {
@@ -58,6 +122,9 @@ func TestDeriveTurnEnvelopePolicyClassified_RefusalAndQuestionLists_346(t *testi
 			pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, percept, 1, classify.TurnClassification{}, core.TurnEnvelopesConfig{})
 			if !pol.RequireArtifactWrite {
 				t.Errorf("RequireArtifactWrite = false, want true (profile=%q reason=%s)", pol.ToolProfile, pol.Reason)
+			}
+			if !ToolAllowedForPolicy("read_file", pol) {
+				t.Errorf("ToolAllowedForPolicy(read_file) = false, want true (profile=%q)", pol.ToolProfile)
 			}
 			if !ToolAllowedForPolicy("write_file", pol) {
 				t.Errorf("ToolAllowedForPolicy(write_file) = false, want true (profile=%q)", pol.ToolProfile)

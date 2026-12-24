@@ -278,3 +278,38 @@ func TestBlockToolNotOnSurface_AutoHydrateRecordsThePrefixBreak(t *testing.T) {
 		t.Fatalf("the event must name the auto-hydrate site on a frozen turn; got %#v", ev.details)
 	}
 }
+
+func TestConstrainRequestToolsForArtifactWritePhase_KeepsReadFileAlongsideWriteTool(t *testing.T) {
+	sess := NewSession("sess-read-then-write", "agent-1", "TestBot")
+	sess.SetExpectedArtifactPaths([]string{"./b.txt"})
+	sess.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
+
+	req := &llm.Request{
+		Tools: []llm.ToolDef{
+			{Type: "function", Function: llm.ToolFuncDef{Name: "read_file"}},
+			{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+			{Type: "function", Function: llm.ToolFuncDef{Name: "search_files"}},
+		},
+	}
+
+	_, forced, missing := constrainRequestToolsForArtifactWritePhase(sess, req)
+	if !forced {
+		t.Fatal("expected artifact-write phase to narrow non-read/non-write tools")
+	}
+	if missing != "" {
+		t.Fatalf("missing = %q, want empty", missing)
+	}
+	got := make(map[string]bool, len(req.Tools))
+	for _, d := range req.Tools {
+		got[d.Function.Name] = true
+	}
+	if !got["read_file"] {
+		t.Fatalf("req.Tools = %v, want read_file preserved alongside write_file (#348)", req.Tools)
+	}
+	if !got["write_file"] {
+		t.Fatalf("req.Tools = %v, want write_file preserved", req.Tools)
+	}
+	if got["search_files"] {
+		t.Fatalf("req.Tools = %v, want unrelated search_files narrowed out", req.Tools)
+	}
+}

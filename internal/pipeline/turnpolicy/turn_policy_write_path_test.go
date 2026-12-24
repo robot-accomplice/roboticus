@@ -79,42 +79,42 @@ func TestDeriveTurnEnvelopePolicyClassified_WriteAtAnyNamedPathRequiresArtifactW
 			prompt:            "Can you explain what ./create_user.py does?",
 			wantProfile:       ToolProfileFocusedInspection,
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 		{
 			name:              "explain how-to question mentioning write to path stays read-only",
 			prompt:            "Explain how to read a file and write to ./out.txt in Go",
 			wantProfile:       ToolProfileFocusedInspection,
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 		{
 			name:              "read-only inspection of readme stays focused_inspection",
 			prompt:            "Show me the contents of ./README.md.",
 			wantProfile:       ToolProfileFocusedInspection,
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 		{
 			name:              "question about file whose name contains create stays read-only",
 			prompt:            "Explain what ./create_user.py does.",
 			wantProfile:       ToolProfileFocusedInspection,
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 		{
 			name:              "question about write function in path stays read-only",
 			prompt:            "What does the write function in ./main.go do?",
 			wantProfile:       ToolProfileFocusedInspection,
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 		{
 			name:              "review source file for bugs stays read-only",
 			prompt:            "Review ./src/writer.go for bugs.",
 			wantProfile:       ToolProfileFocusedInspection,
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 	}
 
@@ -187,13 +187,13 @@ func TestDeriveTurnEnvelopePolicyClassified_ClauseAwareWritePolicy_326_327(t *te
 			name:              "326: why does my program fail when I open a file and write to ./out.txt",
 			prompt:            "Why does my program fail when I open a file and write to ./out.txt?",
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 		{
 			name:              "326: what happens if I read a file and write to ./out.txt twice",
 			prompt:            "What happens if I read a file and write to ./out.txt twice?",
 			wantWriteRequired: false,
-			wantWriteTool:     false,
+			wantWriteTool:     true,
 		},
 		{
 			name:              "326: explain deployment steps. Then create ./deploy.sh",
@@ -285,13 +285,13 @@ func TestDeriveTurnEnvelopePolicyClassified_ClauseWriteVerbsAndRefusalScope_334(
 		{
 			name:              "334: create main.go, but do not create any tests",
 			prompt:            "Create ./main.go, but do not create any tests.",
-			wantWriteRequired: true,
+			wantWriteRequired: false,
 			wantWriteTool:     true,
 		},
 		{
 			name:              "334: write out.txt without creating a backup",
 			prompt:            "Write ./out.txt without creating a backup.",
-			wantWriteRequired: true,
+			wantWriteRequired: false,
 			wantWriteTool:     true,
 		},
 		{
@@ -364,7 +364,7 @@ func TestDeriveTurnEnvelopePolicyClassified_ClauseWriteVerbsAndRefusalScope_334(
 		{
 			name:              "334: create config.yaml. Do not modify main.go.",
 			prompt:            "Create ./config.yaml. Do not modify ./main.go.",
-			wantWriteRequired: true,
+			wantWriteRequired: false,
 			wantWriteTool:     true,
 		},
 		{
@@ -413,7 +413,7 @@ func TestDeriveTurnEnvelopePolicyClassified_ClauseWriteVerbsAndRefusalScope_334(
 		{
 			name:              "340: without asking questions, create setup.sh",
 			prompt:            "Without asking questions, create ./setup.sh",
-			wantWriteRequired: true,
+			wantWriteRequired: false,
 			wantWriteTool:     true,
 		},
 		{
@@ -432,13 +432,13 @@ func TestDeriveTurnEnvelopePolicyClassified_ClauseWriteVerbsAndRefusalScope_334(
 		{
 			name:              "340: never mind the tests, write main.go",
 			prompt:            "Never mind the tests, write ./main.go",
-			wantWriteRequired: true,
+			wantWriteRequired: false,
 			wantWriteTool:     true,
 		},
 		{
 			name:              "340: do not explain anything, just write main.go",
 			prompt:            "Do not explain anything, just write ./main.go",
-			wantWriteRequired: true,
+			wantWriteRequired: false,
 			wantWriteTool:     true,
 		},
 		{

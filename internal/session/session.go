@@ -54,6 +54,7 @@ type Session struct {
 	turnLeansLiveWeb    bool
 	priorLiveWebTurn    string
 	sourceArtifacts     []string
+	forbiddenWritePaths []string
 	expectedArtifacts   []string
 	expectedSourceURLs  []string
 	outputContractNote  string

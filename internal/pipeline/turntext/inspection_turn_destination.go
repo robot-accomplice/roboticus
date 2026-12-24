@@ -8,15 +8,19 @@ import (
 
 var (
 	inlineURLStripPattern = regexp.MustCompile(`https?://\S+`)
-	// Clause-level question and descriptive-sentence detectors (#318, #326, #346).
+	// Clause-level question and descriptive-sentence detectors (#318, #326, #346, #348).
 	explanatoryHowToClauseRE = regexp.MustCompile(`^\s*(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:explain|describe|show\s+me|tell\s+me)\s+(?:how\s+to|what\b)|^\s*how\s+(?:do\s+i|can\s+i|to)\b|^\s*what\s+is\s+the\s+best\s+way\s+to\b`)
 	whyOrWhatQuestionRE      = regexp.MustCompile(`^\s*(?:(?:why|what|which|when|where|who)\b|(?:did|do|does|is|are|was|were|have|has)\s+you\b|(?:did|does|is|are|was|were|have|has)\s+(?:it|this|that|the)\b)`)
-	descriptiveStatementRE   = regexp.MustCompile(`^\s*(?:i\s+(?:tried|attempted|wanted|used|have|had)\b|(?:the|this|that|a|an)\s+[a-z0-9_-]+\s+(?:can|could|should|would|may|might|does|did|will)\b)`)
-	// Optional and refusal framing detectors (#327, #334, #346).
+	politeRequestPrefixRE    = regexp.MustCompile(`^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?`)
+	descriptiveStatementRE   = regexp.MustCompile(`^\s*(?:i\s+(?:tried|attempted|wanted|used|had)\b|(?:the|this|that|a|an)\s+[a-z0-9_-]+\s+(?:can|could|should|would|may|might|does|did|will)\b|(?:users|people|developers|admins|clients|agents)\s+(?:can|could|may|should|might)\b|list\s+(?:the\s+|all\s+)?(?:tools|commands|functions|methods|scripts)\s+that\b)`)
+	// Optional and refusal framing detectors (#327, #334, #346, #348).
 	optionalWriteClauseRE = regexp.MustCompile(`\b(?:you\s+may(?:\s+also)?|you\s+can\s+also|you\s+could\s+also|optionally|feel\s+free\s+to|if\s+you(?:'d|\s+would)\s+like(?:\s+to)?)\b`)
-	refusedWritePrefixRE  = regexp.MustCompile(`^\s*(?:do\s+not|don't|dont|never|without|no\s+need\s+to)\b`)
+	refusedWritePrefixRE  = regexp.MustCompile(`^\s*(?:please\s+)?(?:(?:you\s+)?(?:must\s+not|mustn't|should\s+not|shouldn't|should\s+never)|i\s+(?:don't|do\s+not)\s+want\s+you\s+to|under\s+no\s+circumstances|do\s+not|don't|dont|never|without|no\s+need\s+to)\b`)
+	// Refusal anywhere in a prompt (excluding positive "don't/do not forget to") (#348).
+	anyRefusalRE          = regexp.MustCompile(`\b(?:do\s+not|don't|dont|must\s+not|mustn't|never|no\s+circumstances|should\s+not|shouldn't|without|instead\s+of|skip|avoid|read[\s-]only)\b|\bleave\b[^\n!?;]{0,60}\buntouched\b`)
+	dontForgetToStripRE   = regexp.MustCompile(`\b(?:don't|do\s+not)\s+forget\s+to\b`)
 	// Explicit contrast/pivot prefixes after a refusal clause ("Do not touch ./a.txt, just write ./b.txt",
-	// "Never mind the tests, write ./main.go", "Without asking questions, create ./setup.sh") (#346).
+	// "Never mind the tests, write ./main.go", "Without asking questions, create ./setup.sh") (#346, #348).
 	refusalPivotStartRE = regexp.MustCompile(`^\s*(?:never\s+mind\b|without\s+[a-z]+ing\b)`)
 	// Clause splitters within a sentence (#326, #334).
 	intraSentenceSplitRE = regexp.MustCompile(`(?:\s*,\s*|\s+and\s+)then\s+|(?:\s*,\s*|\s+)but\s+|\s*,\s*and\s+`)
@@ -121,9 +125,10 @@ func splitAuthoringClauses(lower string) []string {
 
 	var clauses []string
 	for idx, sent := range sentences {
-		sentIsQuestion := isQuestionClause(sent) || sentEndedWithQ[idx]
+		isPoliteRequest := politeRequestPrefixRE.MatchString(sent) && !explanatoryHowToClauseRE.MatchString(sent)
+		sentIsQuestion := isQuestionClause(sent) || (sentEndedWithQ[idx] && !isPoliteRequest)
 		sentIsDescriptive := descriptiveStatementRE.MatchString(sent)
-		sentIsRefusal := refusedWritePrefixRE.MatchString(sent) && !strings.HasPrefix(sent, "don't forget to ") && !strings.HasPrefix(sent, "do not forget to ")
+		sentIsRefusal := hasSentenceRefusal(sent)
 
 		// In question, descriptive, or refusal sentences, do NOT split on ", and"
 		// (only split on ", then" / "and then" / "but") so coordinated verb lists
@@ -414,29 +419,91 @@ func IsExplanatoryHowToQuestion(lower string) bool {
 	return true
 }
 
+// HasAnyRefusal reports whether lower contains a refusal phrase in any position
+// (excluding positive reminders like "don't forget to ..."). When true, turn
+// policy does not force RequireArtifactWrite (#348).
+func HasAnyRefusal(lower string) bool {
+	cleaned := dontForgetToStripRE.ReplaceAllString(strings.ToLower(lower), " ")
+	return anyRefusalRE.MatchString(cleaned)
+}
+
+func hasSentenceRefusal(sent string) bool {
+	if strings.HasPrefix(sent, "don't forget to ") || strings.HasPrefix(sent, "do not forget to ") {
+		return false
+	}
+	if refusedWritePrefixRE.MatchString(sent) {
+		return true
+	}
+	return HasAnyRefusal(sent)
+}
+
+// ForbiddenWritePaths returns any filesystem paths that the prompt explicitly
+// forbids modifying/editing/deleting/touching, computed directly from raw
+// sentences independent of clause splitting (#346, #348).
+func ForbiddenWritePaths(prompt string) []string {
+	lower := strings.ToLower(prompt)
+	m := forbiddenPathsInPrompt(lower)
+	if len(m) == 0 && HasAnyRefusal(lower) && !HasPositiveWriteClause(lower) {
+		stripped := inlineURLStripPattern.ReplaceAllString(lower, " ")
+		for _, tok := range strings.Fields(stripped) {
+			cand := strings.TrimRight(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`), ".:;!?")
+			if isLikelyFilePathTarget(cand) {
+				if m == nil {
+					m = make(map[string]struct{})
+				}
+				m[cand] = struct{}{}
+			}
+		}
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(m))
+	for p := range m {
+		out = append(out, p)
+	}
+	return out
+}
+
 // forbiddenPathsInPrompt is an independent safety check that does not rely on
-// clause splitting: if a sentence forbids changing/editing/deleting a path
-// (before any ", just " pivot), that path is recorded so it can never become a
-// write target in this turn (#346).
+// clause splitting: if a sentence contains a refusal (anywhere in the sentence,
+// not only at the start), paths inside the refused span cannot become write
+// targets in this turn (#346, #348).
 func forbiddenPathsInPrompt(lower string) map[string]struct{} {
 	stripped := inlineURLStripPattern.ReplaceAllString(strings.ToLower(lower), " ")
 	var forbidden map[string]struct{}
 	start := 0
 	checkSent := func(sent string) {
 		sent = strings.TrimSpace(sent)
-		if sent == "" || !refusedWritePrefixRE.MatchString(sent) {
+		if sent == "" || !hasSentenceRefusal(sent) {
 			return
 		}
-		if strings.HasPrefix(sent, "don't forget to ") || strings.HasPrefix(sent, "do not forget to ") {
-			return
-		}
-		// Only the refused span (before any positive pivot) forbids its paths.
-		pivotRE := commaJustWriteVerbRE
 		if refusalPivotStartRE.MatchString(sent) {
-			pivotRE = commaAnyWriteVerbRE
-		}
-		if loc := pivotRE.FindStringIndex(sent); loc != nil {
-			sent = sent[:loc[0]]
+			// "Never mind the tests, write ./main.go" / "Without asking questions, create ./setup.sh"
+			if loc := commaAnyWriteVerbRE.FindStringIndex(sent); loc != nil {
+				sent = sent[:loc[0]]
+			}
+		} else {
+			// Take the span starting at the refusal marker (e.g. "Read ./main.go and do not
+			// change ./main.go" or "Do not touch ./a.txt, create ./b.txt instead").
+			cleanedForIdx := dontForgetToStripRE.ReplaceAllString(sent, strings.Repeat(" ", 14))
+			if loc := anyRefusalRE.FindStringIndex(cleanedForIdx); loc != nil {
+				prefix := strings.TrimSpace(sent[:loc[0]])
+				refSpan := sent[loc[0]:]
+				hasPositivePivot := false
+				// Stop before a positive contrast pivot (", just <verb>" or ", <writeVerb>"
+				// when a different path already appeared before the comma).
+				if pLoc := commaJustWriteVerbRE.FindStringIndex(refSpan); pLoc != nil {
+					refSpan = refSpan[:pLoc[0]]
+					hasPositivePivot = true
+				} else if pLoc := commaAnyWriteVerbRE.FindStringIndex(refSpan); pLoc != nil && spanContainsFilePath(refSpan[:pLoc[0]]) {
+					refSpan = refSpan[:pLoc[0]]
+					hasPositivePivot = true
+				}
+				if spanContainsFilePath(refSpan) || hasPositivePivot || headVerbWritesArtifact(stripClausePrefix(prefix)) {
+					sent = refSpan
+				}
+			}
 		}
 		for _, tok := range strings.Fields(sent) {
 			cand := strings.TrimRight(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`), ".:;!?")
@@ -463,25 +530,109 @@ func forbiddenPathsInPrompt(lower string) map[string]struct{} {
 	return forbidden
 }
 
+func spanContainsFilePath(span string) bool {
+	for _, tok := range strings.Fields(span) {
+		cand := strings.TrimRight(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`), ".:;!?")
+		if isLikelyFilePathTarget(cand) {
+			return true
+		}
+	}
+	return false
+}
+
 func clauseTargetsOnlyForbiddenPaths(clause string, forbidden map[string]struct{}) bool {
 	if len(forbidden) == 0 {
 		return false
 	}
-	hasPath := false
+	foundPath := false
 	for _, tok := range strings.Fields(clause) {
 		cand := strings.TrimRight(strings.Trim(tok, `"'`+"`"+`,;!?()[]{}`), ".:;!?")
-		if isLikelyFilePathTarget(cand) {
-			hasPath = true
-			if _, isForbidden := forbidden[cand]; !isForbidden {
-				return false
+		if !isLikelyFilePathTarget(cand) {
+			continue
+		}
+		foundPath = true
+		if _, isForbidden := forbidden[cand]; !isForbidden {
+			return false
+		}
+	}
+	return foundPath
+}
+
+// HasPositiveWriteClause reports whether lower contains any positive write
+// instruction (even if another part of the prompt contains a refusal, e.g.
+// "Do not touch ./a.txt, create ./b.txt instead"). Used to keep write_file
+// available on mixed refusal+write turns while still forbidding pure-refusal
+// turns (#348).
+func HasPositiveWriteClause(lower string) bool {
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
+	forbidden := forbiddenPathsInPrompt(lower)
+	for _, clause := range splitAuthoringClauses(lower) {
+		if clauseHasArtifactWrite(clause) && !clauseTargetsOnlyForbiddenPaths(clause, forbidden) {
+			return true
+		}
+	}
+	// Also check post-comma positive pivot in refusal sentences ("Do not touch ./a.txt,
+	// create ./b.txt instead", "Do not explain, just write ./main.go", "Never mind the tests, write ./main.go").
+	// Do NOT treat a refused verb list ("Do not delete, edit, or move any files") as a positive pivot.
+	for _, sent := range splitRawSentences(lower) {
+		if !hasSentenceRefusal(sent) {
+			continue
+		}
+		if loc := commaJustWriteVerbRE.FindStringSubmatchIndex(sent); loc != nil {
+			tail := strings.TrimSpace(sent[loc[2]:])
+			if headVerbWritesArtifact(stripClausePrefix(tail)) && !clauseTargetsOnlyForbiddenPaths(tail, forbidden) {
+				return true
+			}
+		}
+		if loc := commaAnyWriteVerbRE.FindStringSubmatchIndex(sent); loc != nil {
+			before := sent[:loc[0]]
+			tail := strings.TrimSpace(sent[loc[2]:])
+			if (refusalPivotStartRE.MatchString(sent) || spanContainsFilePath(before)) &&
+				!strings.Contains(tail, " or ") &&
+				headVerbWritesArtifact(stripClausePrefix(tail)) &&
+				!clauseTargetsOnlyForbiddenPaths(tail, forbidden) {
+				return true
+			}
+		}
+		if loc := andJustWriteVerbRE.FindStringSubmatchIndex(sent); loc != nil {
+			tail := strings.TrimSpace(sent[loc[2]:])
+			if headVerbWritesArtifact(stripClausePrefix(tail)) && !clauseTargetsOnlyForbiddenPaths(tail, forbidden) {
+				return true
 			}
 		}
 	}
-	return hasPath
+	return false
+}
+
+var andJustWriteVerbRE = regexp.MustCompile(`\band\s+(just\s+` + writeVerbGroup + `\b)`)
+
+func splitRawSentences(lower string) []string {
+	stripped := inlineURLStripPattern.ReplaceAllString(strings.ToLower(lower), " ")
+	var sentences []string
+	start := 0
+	for i := 0; i < len(stripped); i++ {
+		c := stripped[i]
+		isBreak := c == '\n' || c == '?' || c == '!' || c == ';'
+		if c == '.' && (i+1 == len(stripped) || stripped[i+1] == ' ' || stripped[i+1] == '\t' || stripped[i+1] == '\n' || stripped[i+1] == '\r') {
+			isBreak = true
+		}
+		if isBreak {
+			if seg := strings.TrimSpace(stripped[start:i]); seg != "" {
+				sentences = append(sentences, seg)
+			}
+			start = i + 1
+		}
+	}
+	if seg := strings.TrimSpace(stripped[start:]); seg != "" {
+		sentences = append(sentences, seg)
+	}
+	return sentences
 }
 
 func LooksLikeFilesystemAuthoringTurn(lower string) bool {
-	if strings.TrimSpace(lower) == "" {
+	if strings.TrimSpace(lower) == "" || HasAnyRefusal(lower) {
 		return false
 	}
 	forbidden := forbiddenPathsInPrompt(lower)

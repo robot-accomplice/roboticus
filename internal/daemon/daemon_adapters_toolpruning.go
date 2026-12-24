@@ -177,6 +177,7 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	// write tools are registered, by operation class — not a hardcoded name list.
 	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationArtifactWrite) {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredArtifactWriteToolNames(a.tools.Names())...)
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredToolNames(a.tools.Names(), []string{"read_file"})...)
 	}
 	// A delegation-required turn must keep the orchestration tool on the surface, for the
 	// identical reason as artifact-write above. The policy decided this turn REQUIRES
