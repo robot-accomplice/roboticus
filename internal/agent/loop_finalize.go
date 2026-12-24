@@ -3,8 +3,11 @@ package agent
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
 	"strings"
 
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 )
 
@@ -30,12 +33,90 @@ import (
 func (l *Loop) finalizeContent(ctx context.Context, session *Session) string {
 	content := session.AssistantContentForCurrentTurn()
 	if cleaned, ok, _ := validateFinalReply(content); ok {
-		return cleaned
+		return l.appendFileChangeStatusLine(cleaned, session)
 	}
 	if strings.TrimSpace(content) != "" {
 		l.recordDraftRejectedAsAnswer(ctx, session, 0, content, dispositionReplacedByModelFinalReply)
 	}
-	return l.requestFinalReply(ctx, session, l.DoneReason())
+	return l.appendFileChangeStatusLine(l.requestFinalReply(ctx, session, l.DoneReason()), session)
+}
+
+// appendFileChangeStatusLine appends an engine-authored status line grounded
+// strictly in TurnFileBackupLedger.ChangedFiles and the turn's tool/termination
+// record (#365). It never inspects the model's reply text for claim words.
+func (l *Loop) appendFileChangeStatusLine(reply string, session *Session) string {
+	if strings.TrimSpace(reply) == "" {
+		return reply
+	}
+	var changed []agenttools.TurnFileBackup
+	if l.turnFileBackups != nil {
+		changed = l.turnFileBackups.ChangedFiles()
+	}
+	if len(changed) > 0 {
+		ws := ""
+		if session != nil {
+			ws = session.Workspace
+		}
+		paths := make([]string, 0, len(changed))
+		for _, c := range changed {
+			paths = append(paths, displayChangedFilePath(ws, c.OriginalPath))
+		}
+		return reply + "\n\nFiles changed: " + strings.Join(paths, ", ")
+	}
+	if l.needsNoFileChangeStatusLine(session) {
+		return reply + "\n\nFiles changed: none"
+	}
+	return reply
+}
+
+func (l *Loop) needsNoFileChangeStatusLine(session *Session) bool {
+	if strings.TrimSpace(l.DoneReason()) != "" {
+		return true
+	}
+	if session == nil {
+		return false
+	}
+	if slices.Contains(session.RequiredActionEvidence(), string(agenttools.OperationArtifactWrite)) {
+		return true
+	}
+	return currentTurnAttemptedFileWriteWithoutResult(session)
+}
+
+func currentTurnAttemptedFileWriteWithoutResult(session *Session) bool {
+	msgs := session.Messages()
+	lastUser := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			lastUser = i
+			break
+		}
+	}
+	succeeded := make(map[string]bool)
+	for i := lastUser + 1; i < len(msgs); i++ {
+		if msgs[i].Role == "tool" && msgs[i].ToolCallID != "" && !msgs[i].ToolFailed {
+			succeeded[msgs[i].ToolCallID] = true
+		}
+	}
+	for i := lastUser + 1; i < len(msgs); i++ {
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		for _, tc := range msgs[i].ToolCalls {
+			if agenttools.WritesPersistentArtifact(tc.Function.Name) && !succeeded[tc.ID] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func displayChangedFilePath(workspace, originalPath string) string {
+	if strings.TrimSpace(workspace) != "" {
+		if rel, err := filepath.Rel(workspace, originalPath); err == nil && !strings.HasPrefix(rel, "..") {
+			return "./" + filepath.ToSlash(rel)
+		}
+	}
+	return originalPath
 }
 
 // recordTerminalSelection is RCA instrumentation (Rule 14): it records exactly

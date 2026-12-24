@@ -283,8 +283,8 @@ func TestLoop_RepeatStopFinalReplyRecoversFromReplayTranscript(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if got != "To refactor the config parser, point me to the target file." {
-			t.Fatalf("stripped answer = %q, want plain prose only", got)
+		if got != "To refactor the config parser, point me to the target file.\n\nFiles changed: none" {
+			t.Fatalf("stripped answer = %q, want plain prose with engine file-change status line", got)
 		}
 		var ev *observerEvent
 		for i := range obs.events {
