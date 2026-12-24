@@ -174,18 +174,6 @@ func (s *Session) SetSourceArtifacts(paths []string) {
 // turn. Callers must treat the result as immutable.
 func (s *Session) SourceArtifacts() []string { return append([]string(nil), s.sourceArtifacts...) }
 
-// SetForbiddenWritePaths records paths that the user explicitly asked not to
-// modify in the current turn.
-func (s *Session) SetForbiddenWritePaths(paths []string) {
-	s.forbiddenWritePaths = append([]string(nil), paths...)
-}
-
-// ForbiddenWritePaths returns the paths that the user explicitly asked not to
-// modify in the current turn. Callers must treat the result as immutable.
-func (s *Session) ForbiddenWritePaths() []string {
-	return append([]string(nil), s.forbiddenWritePaths...)
-}
-
 // SetExpectedArtifactPaths records current-turn operator-specified artifact
 // destinations. Tool-call normalization consumes this as a narrow repair
 // boundary for model-added leading slashes; it does not grant new path

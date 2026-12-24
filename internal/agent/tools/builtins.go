@@ -93,7 +93,7 @@ func sameResolvedPath(a, b string) bool {
 }
 
 func rejectProtectedSourceArtifactWrite(rawPath, resolved string, tctx *Context, resolveFn func(string) (string, error)) error {
-	if tctx == nil || (len(tctx.ProtectedReadOnlyPaths) == 0 && len(tctx.ForbiddenWritePaths) == 0) {
+	if tctx == nil || len(tctx.ProtectedReadOnlyPaths) == 0 {
 		return nil
 	}
 	matches := func(candidate string) bool {
@@ -104,17 +104,28 @@ func rejectProtectedSourceArtifactWrite(rawPath, resolved string, tctx *Context,
 		}
 		return sameResolvedPath(rawPath, candidate)
 	}
-	for _, forbidden := range tctx.ForbiddenWritePaths {
-		if matches(forbidden) {
-			return fmt.Errorf("refusing to modify %q: the user asked not to change this file", rawPath)
-		}
-	}
 	for _, protected := range tctx.ProtectedReadOnlyPaths {
 		if matches(protected) {
 			return fmt.Errorf("refusing to overwrite prompt-declared source artifact %q; use a read tool instead", rawPath)
 		}
 	}
 	return nil
+}
+
+func attachTurnBackupMetadata(res *Result, backup TurnFileBackup) {
+	if res == nil || backup.BackupPath == "" {
+		return
+	}
+	meta := map[string]any{}
+	if len(res.Metadata) > 0 {
+		_ = json.Unmarshal(res.Metadata, &meta)
+	}
+	meta["backup_path"] = backup.BackupPath
+	meta["reversible"] = true
+	if raw, err := json.Marshal(meta); err == nil {
+		res.Metadata = raw
+	}
+	res.Output += fmt.Sprintf(" (pre-edit backup: %s)", backup.BackupPath)
 }
 
 // --- Write File Tool ---
@@ -158,6 +169,11 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 		return nil, err
 	}
 
+	backup, err := tctx.FileBackups.SnapshotBeforeWrite(tctx.GetFS(), resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to back up existing file before write: %w", err)
+	}
+
 	if err := tctx.GetFS().MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 		return nil, fmt.Errorf("failed to create directories: %w", err)
 	}
@@ -180,10 +196,12 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 	}
 
 	proof := NewArtifactProof("workspace_file", args.Path, args.Content, args.Append).WithResolvedPath(resolved)
-	return &Result{
+	res := &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
-	}, nil
+	}
+	attachTurnBackupMetadata(res, backup)
+	return res, nil
 }
 
 // --- Obsidian Write Tool ---
@@ -257,6 +275,11 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("note exceeds maximum size of %d bytes", core.MaxObsidianNoteBytes)
 	}
 
+	backup, err := tctx.FileBackups.SnapshotBeforeWrite(tctx.GetFS(), resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to back up existing note before write: %w", err)
+	}
+
 	if err := tctx.GetFS().MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 		return nil, fmt.Errorf("failed to create directories: %w", err)
 	}
@@ -279,10 +302,12 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 	}
 
 	proof := NewArtifactProof("obsidian_note", relPath, args.Content, args.Append).WithResolvedPath(resolved)
-	return &Result{
+	res := &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
-	}, nil
+	}
+	attachTurnBackupMetadata(res, backup)
+	return res, nil
 }
 
 func (t *ObsidianWriteTool) resolveVaultRoot(explicitRoot string, tctx *Context) (string, error) {
@@ -369,15 +394,22 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		newContent = strings.Replace(content, args.OldText, args.NewText, 1)
 	}
 
+	backup, err := tctx.FileBackups.SnapshotBeforeWrite(tctx.GetFS(), resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to back up existing file before edit: %w", err)
+	}
+
 	if err := tctx.GetFS().WriteFile(resolved, []byte(newContent), 0o644); err != nil {
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
 
 	proof := NewArtifactProof("workspace_file", args.Path, newContent, false).WithResolvedPath(resolved)
-	return &Result{
+	res := &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
-	}, nil
+	}
+	attachTurnBackupMetadata(res, backup)
+	return res, nil
 }
 
 // FileWriteSink is a tool that writes the file WriteDestination names. The declaration is

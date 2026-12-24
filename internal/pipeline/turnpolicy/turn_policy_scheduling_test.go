@@ -5,6 +5,7 @@ import (
 	"kopos/internal/core"
 	"testing"
 
+	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/perception"
 	"kopos/internal/pipeline/tasksynth"
 )
@@ -177,8 +178,13 @@ func TestDeriveTurnEnvelopePolicy_TildeDistributionUsesFocusedInspectionEnvelope
 
 func TestDeriveTurnEnvelopePolicy_InspectionBackedReportAuthoringUsesFocusedAnalysisAuthoringEnvelope(t *testing.T) {
 	prompt := "Generate a report on all development projects in my code directory, include project path, project name, project language(s), first edit date, last edit date, and whether the project is out of date with the remote origin repo, then write the report as a new document to my Obsidian vault on my Desktop."
-	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	cl := classify.TurnClassification{
+		Classified:          true,
+		ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01,
+		InspectionMargin:    classify.TurnInspectionThreshold + 0.01,
+	}
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 1, nil, cl)
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.BuildPerception(prompt, synthesis), 1, cl, core.TurnEnvelopesConfig{})
 
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)

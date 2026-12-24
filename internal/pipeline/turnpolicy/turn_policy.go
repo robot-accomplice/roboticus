@@ -39,11 +39,7 @@ type TurnEnvelopePolicy struct {
 	MaxTools               int
 	AllowRetryExpansion    bool
 	RequireArtifactWrite   bool
-	// ForbidArtifactWrite is set when the user prompt contains a refusal
-	// ("do not", "don't", "must not", "never", "no circumstances") with no
-	// positive write instruction, so focused_inspection withholds write tools (#348).
-	ForbidArtifactWrite bool
-	RequireDelegation   bool
+	RequireDelegation      bool
 	ToolProfile            ToolProfile
 	// RequireCommunication marks a turn whose user text is an explicit instruction to
 	// SEND a message out (mail, chat, reply). It obliges the turn to produce data_write
@@ -165,7 +161,6 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 			ContextBudget: s.Inspection.ContextBudget, MaxTools: s.Inspection.MaxTools,
 			AllowRetrieval:      synthesis.RetrievalNeeded,
 			AllowRetryExpansion: true,
-			ForbidArtifactWrite: sig.forbidArtifactWrite,
 			ToolProfile:         ToolProfileFocusedInspection,
 			Reason:              "filesystem-inspection turn retains inspection tools even when phrased as a short conversational continuation",
 		}
@@ -181,8 +176,7 @@ func deriveTurnEnvelopePolicyClassified(content string, synthesis tasksynth.Task
 		}
 	case synthesis.Complexity == "simple" &&
 		(synthesis.Intent == "conversational" || synthesis.Intent == "general") &&
-		words <= 24 &&
-		!turntext.HasOptionalWriteClause(sig.lower):
+		words <= 24:
 		return TurnEnvelopePolicy{
 			Weight:        TurnWeightLight,
 			ContextBudget: s.Conversational.ContextBudget, MaxTools: s.Conversational.MaxTools,
@@ -416,7 +410,6 @@ func focusedExecutionTurnPolicy(sig turnPolicySignals, synthesis tasksynth.TaskS
 			AllowRetrieval:       synthesis.RetrievalNeeded,
 			AllowRetryExpansion:  true,
 			RequireArtifactWrite: requiresArtifactWrite,
-			ForbidArtifactWrite:  sig.forbidArtifactWrite,
 			ToolProfile:          profile,
 			Reason:               directExecutionPolicyReason(requiresArtifactWrite, requiresInspection, requiresAnalysisAuthoring),
 		})

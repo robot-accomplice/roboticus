@@ -269,8 +269,10 @@ func ToolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 			agenttools.OperationTaskInspection:
 			return true
 		case agenttools.OperationArtifactWrite:
-			// Offer write_file on focused_inspection unless the prompt forbids it (#348).
-			return !policy.ForbidArtifactWrite
+			// Always offer write tools alongside read_file on focused_inspection so a
+			// missed write-intent classification is harmless; data loss is prevented by
+			// reversible pre-edit turn backups (#348, #356).
+			return true
 		case agenttools.OperationMemoryRead:
 			return policy.AllowRetrieval
 		default:

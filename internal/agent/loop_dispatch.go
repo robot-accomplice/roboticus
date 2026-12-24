@@ -3,6 +3,8 @@ package agent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -242,6 +244,19 @@ func buildSearchCapabilitiesHook(session *Session, reg *ToolRegistry, ec *llm.Em
 	return searcher.Search
 }
 
+func (l *Loop) fileBackupLedger(session *Session) *agenttools.TurnFileBackupLedger {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.turnFileBackups == nil {
+		sid := "turn"
+		if session != nil && strings.TrimSpace(session.ID) != "" {
+			sid = session.ID
+		}
+		l.turnFileBackups = agenttools.NewTurnFileBackupLedger(filepath.Join(os.TempDir(), "kopos-turn-backups", sid))
+	}
+	return l.turnFileBackups
+}
+
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
 	return &ToolContext{
 		SessionID:                session.ID,
@@ -254,7 +269,7 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		ExpectedSourceURLs:       session.ExpectedSourceURLs(),
 		AllowedPaths:             session.AllowedPaths,
 		ProtectedReadOnlyPaths:   session.SourceArtifacts(),
-		ForbiddenWritePaths:      session.ForbiddenWritePaths(),
+		FileBackups:              l.fileBackupLedger(session),
 		Channel:                  session.Channel,
 		RecipientID:              session.ReplyRecipient,
 		Store:                    db.QuerierOrNil(l.store),

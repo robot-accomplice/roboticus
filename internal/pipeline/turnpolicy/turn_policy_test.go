@@ -36,8 +36,13 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligatio
 	leans := classify.TurnClassification{Classified: true, SchedulingMargin: classify.TurnSchedulingThreshold + 0.1}
 	syn := tasksynth.TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
 
+	writeAndSched := classify.TurnClassification{
+		Classified:          true,
+		SchedulingMargin:    classify.TurnSchedulingThreshold + 0.1,
+		ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01,
+	}
 	writePrompt := "Create a short Markdown note at tmp/x.md about a topic and actually write the file."
-	pol := DeriveTurnEnvelopePolicyClassified(writePrompt, syn, perception.BuildPerception(writePrompt, syn), 1, leans, core.TurnEnvelopesConfig{})
+	pol := DeriveTurnEnvelopePolicyClassified(writePrompt, syn, perception.BuildPerception(writePrompt, syn), 1, writeAndSched, core.TurnEnvelopesConfig{})
 	if pol.ToolProfile == ToolProfileFocusedScheduling || !pol.RequireArtifactWrite {
 		t.Fatalf("scheduling-leaning artifact-write turn must route to artifact-write, not scheduling: profile=%q requireArtifactWrite=%v", pol.ToolProfile, pol.RequireArtifactWrite)
 	}
@@ -138,12 +143,14 @@ func TestDeriveTurnEnvelopePolicy_LightweightWhatsNewGreeting(t *testing.T) {
 }
 
 func TestDeriveTurnEnvelopePolicy_SimpleDirectTaskUsesFocusedEnvelope(t *testing.T) {
-	policy := DeriveTurnEnvelopePolicy("Create a new Obsidian note for today's meeting.", tasksynth.TaskSynthesis{
+	writeLean := classify.TurnClassification{Classified: true, ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01}
+	syn := tasksynth.TaskSynthesis{
 		Intent:          "task",
 		Complexity:      "simple",
 		PlannedAction:   "execute_directly",
 		RetrievalNeeded: false,
-	}, 2)
+	}
+	policy := DeriveTurnEnvelopePolicyClassified("Create a new Obsidian note for today's meeting.", syn, perception.BuildPerception("Create a new Obsidian note for today's meeting.", syn), 2, writeLean, core.TurnEnvelopesConfig{})
 	if policy.Weight != TurnWeightStandard {
 		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightStandard)
 	}
@@ -167,7 +174,8 @@ func TestDeriveTurnEnvelopePolicy_SimpleDirectTaskUsesFocusedEnvelope(t *testing
 func TestDeriveTurnEnvelopePolicy_CaptureMarkdownInVaultRequiresArtifactWrite(t *testing.T) {
 	prompt := "Let's start by capturing everything you've just said in a markdown document in my obsidian vault."
 	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	writeLean := classify.TurnClassification{Classified: true, ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01}
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.BuildPerception(prompt, synthesis), 1, writeLean, core.TurnEnvelopesConfig{})
 
 	if synthesis.Intent != "task" {
 		t.Fatalf("intent = %q, want task", synthesis.Intent)
@@ -212,7 +220,8 @@ func TestToolAllowedForPolicy_DelegationProfileAdmitsOrchestrationTools(t *testi
 func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t *testing.T) {
 	prompt := "Capture the Acme interview prep in a markdown document in my Obsidian vault using the whitepaper at https://kopos.ai."
 	synthesis := tasksynth.SynthesizeTaskState(prompt, 1, nil)
-	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	writeLean := classify.TurnClassification{Classified: true, ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01}
+	policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.BuildPerception(prompt, synthesis), 1, writeLean, core.TurnEnvelopesConfig{})
 
 	if !policy.RequireArtifactWrite {
 		t.Fatal("web-sourced vault authoring should still require artifact-writing proof")
@@ -267,14 +276,17 @@ func TestDeriveTurnEnvelopePolicy_VerboseSingleStepAuthoringStillUsesFocusedEnve
 	if policy.MaxTools != 6 {
 		t.Fatalf("max tools = %d, want 6", policy.MaxTools)
 	}
-	if policy.RequireArtifactWrite {
-		t.Fatal("prompt containing a refusal ('Do not ask for confirmation.') must not force RequireArtifactWrite (#348)")
+	if !policy.RequireArtifactWrite {
+		t.Fatal("explicit structured artifact spec should still require artifact-writing proof")
 	}
 	if !ToolAllowedForPolicy("write_file", policy) {
 		t.Fatal("verbose single-step authoring must still allow write_file")
 	}
 	if !ToolAllowedForPolicy("read_file", policy) {
 		t.Fatal("verbose single-step authoring must still allow read_file")
+	}
+	if policy.ToolProfile != ToolProfileFocusedAuthoring {
+		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
 	}
 }
 

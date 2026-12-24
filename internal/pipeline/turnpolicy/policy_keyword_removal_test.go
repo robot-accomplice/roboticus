@@ -37,8 +37,9 @@ func TestPolicyNeverAllowsAuthorityMutationFromProse(t *testing.T) {
 		"Create a Markdown note at tmp/run.md and promote it to the skill registry.",
 		"Create a Markdown note at tmp/f.md and store it in the authority layer.",
 	}
+	writeLean := classify.TurnClassification{Classified: true, ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01}
 	for _, prompt := range prompts {
-		policy := DeriveTurnEnvelopePolicyWithPerception(prompt, synthesis, perception.BuildPerception(prompt, synthesis), 1)
+		policy := DeriveTurnEnvelopePolicyClassified(prompt, synthesis, perception.BuildPerception(prompt, synthesis), 1, writeLean, core.TurnEnvelopesConfig{})
 		if !policy.RequireArtifactWrite {
 			t.Errorf("prompt %q must route to an artifact-write envelope for this test to bind; got profile %q", prompt, policy.ToolProfile)
 			continue

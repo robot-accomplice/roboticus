@@ -323,7 +323,6 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 		len(pc.session.RequiredActionEvidence()) == 0 &&
 		turnCl.RequiresToolGrounding()
 	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
-	pc.session.SetForbiddenWritePaths(turntext.ForbiddenWritePaths(pc.content))
 	pc.session.SetExpectedArtifactPaths(artifacts.ExpectedArtifactPaths(pc.content))
 	pc.session.SetExpectedSourceURLs(artifacts.ExpectedSourceURLs(pc.content))
 	inspectionSummary := inspectionTarget.PromptSummary
