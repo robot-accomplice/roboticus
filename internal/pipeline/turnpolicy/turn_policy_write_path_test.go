@@ -379,6 +379,80 @@ func TestDeriveTurnEnvelopePolicyClassified_ClauseWriteVerbsAndRefusalScope_334(
 			wantWriteRequired: false,
 			wantWriteTool:     true,
 		},
+		// #340 table 1 (multi-step and/comma + make + filename in object)
+		{
+			name:              "340: read a.txt and write summary to b.txt",
+			prompt:            "Read ./a.txt and write the summary to ./b.txt",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: read a.txt, summarize it and save it to b.txt",
+			prompt:            "Read ./a.txt, summarize it and save it to ./b.txt",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: analyze sales.csv and create a report",
+			prompt:            "Analyze ./sales.csv and create a report",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: research electric cars and write a report",
+			prompt:            "Research electric cars and write a report",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: produce a detailed dossier and write it to obsidian vault",
+			prompt:            "Produce a detailed dossier of me and write it to my Obsidian vault",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: without asking questions, create setup.sh",
+			prompt:            "Without asking questions, create ./setup.sh",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: make a file with my shopping list",
+			prompt:            "Make a file with my shopping list",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: create a report.md summarizing the logs",
+			prompt:            "Create a report.md summarizing the logs",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		// #340 table 2 (comma before write, don't forget to, put simply)
+		{
+			name:              "340: never mind the tests, write main.go",
+			prompt:            "Never mind the tests, write ./main.go",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: do not explain anything, just write main.go",
+			prompt:            "Do not explain anything, just write ./main.go",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: don't forget to save result to out.txt",
+			prompt:            "Don't forget to save the result to ./out.txt",
+			wantWriteRequired: true,
+			wantWriteTool:     true,
+		},
+		{
+			name:              "340: put simply, what is a file (no write)",
+			prompt:            "Put simply, what is a file?",
+			wantWriteRequired: false,
+			wantWriteTool:     true,
+		},
 	}
 
 	for _, tc := range cases {
