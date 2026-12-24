@@ -194,6 +194,10 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 	if _, err := f.WriteString(args.Content); err != nil {
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close file: %w", err)
+	}
+	_ = tctx.FileBackups.RecordAfterWrite(tctx.GetFS(), resolved)
 
 	proof := NewArtifactProof("workspace_file", args.Path, args.Content, args.Append).WithResolvedPath(resolved)
 	res := &Result{
@@ -300,6 +304,10 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 	if _, err := f.WriteString(args.Content); err != nil {
 		return nil, fmt.Errorf("failed to write note: %w", err)
 	}
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close note: %w", err)
+	}
+	_ = tctx.FileBackups.RecordAfterWrite(tctx.GetFS(), resolved)
 
 	proof := NewArtifactProof("obsidian_note", relPath, args.Content, args.Append).WithResolvedPath(resolved)
 	res := &Result{
@@ -402,6 +410,7 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	if err := tctx.GetFS().WriteFile(resolved, []byte(newContent), 0o644); err != nil {
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
+	_ = tctx.FileBackups.RecordAfterWrite(tctx.GetFS(), resolved)
 
 	proof := NewArtifactProof("workspace_file", args.Path, newContent, false).WithResolvedPath(resolved)
 	res := &Result{

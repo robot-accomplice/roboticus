@@ -20,15 +20,29 @@ func (h *BotCommandHandler) cmdBackups(_ context.Context, _ string, s *session.S
 }
 
 func (h *BotCommandHandler) cmdUndo(_ context.Context, args string, s *session.Session) (*Reply, error) {
-	arg := strings.TrimSpace(args)
-	if strings.EqualFold(arg, "list") {
+	fields := strings.Fields(strings.TrimSpace(args))
+	if len(fields) == 1 && strings.EqualFold(fields[0], "list") {
 		return h.listSessionBackupsReply(s), nil
+	}
+	var (
+		reqID string
+		force bool
+	)
+	for _, f := range fields {
+		switch strings.ToLower(f) {
+		case "--force", "-f", "force":
+			force = true
+		default:
+			if reqID == "" {
+				reqID = f
+			}
+		}
 	}
 	sid := ""
 	if s != nil {
 		sid = s.ID
 	}
-	manifest, err := agenttools.RestoreTurnBackup(h.turnBackupRoot, sid, arg, nil)
+	manifest, err := agenttools.RestoreTurnBackupWithOptions(h.turnBackupRoot, sid, reqID, nil, agenttools.RestoreTurnBackupOptions{Force: force})
 	if err != nil {
 		return &Reply{
 			SessionID: sid,
@@ -43,6 +57,9 @@ func (h *BotCommandHandler) cmdUndo(_ context.Context, args string, s *session.S
 		} else {
 			fmt.Fprintf(&b, "- removed newly created `%s`\n", e.OriginalPath)
 		}
+	}
+	if manifest.PreUndoBackupDir != "" {
+		fmt.Fprintf(&b, "Pre-undo safety copy saved in `%s`.", manifest.PreUndoBackupDir)
 	}
 	return &Reply{
 		SessionID: sid,
@@ -75,9 +92,13 @@ func (h *BotCommandHandler) listSessionBackupsReply(s *session.Session) *Reply {
 		for _, e := range m.Entries {
 			paths = append(paths, e.OriginalPath)
 		}
-		fmt.Fprintf(&b, "- `%s` (%s): %s\n", m.RequestID, m.CreatedAt, strings.Join(paths, ", "))
+		status := ""
+		if m.UndoneAt != "" {
+			status = " [undone]"
+		}
+		fmt.Fprintf(&b, "- `%s` (%s)%s: %s\n", m.RequestID, m.CreatedAt, status, strings.Join(paths, ", "))
 	}
-	b.WriteString("Use `/undo` to restore the latest request, or `/undo <request_id>` for a specific request.")
+	b.WriteString("Use `/undo` to restore the latest request, `/undo <request_id>` for a specific request, or add `--force` to overwrite later edits.")
 	return &Reply{
 		SessionID: sid,
 		Content:   b.String(),

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,22 +30,52 @@ func DefaultTurnBackupRoot() string {
 	return filepath.Join(core.ConfigDir(), "turn-backups")
 }
 
-// TurnFileBackup records the pre-request state of a file modified during a
-// request so every change is reported and reversible (#356, #359).
+// TurnFileBackup records the pre-request state and post-write hash of a file
+// modified during a request so every change is reported and safely reversible (#356, #359, #364).
 type TurnFileBackup struct {
-	OriginalPath string `json:"original_path"`
-	BackupPath   string `json:"backup_path,omitempty"`
-	Existed      bool   `json:"existed"`
+	OriginalPath    string `json:"original_path"`
+	BackupPath      string `json:"backup_path,omitempty"`
+	Existed         bool   `json:"existed"`
+	PostWriteSHA256 string `json:"post_write_sha256,omitempty"`
 }
 
 // TurnBackupManifest is persisted in each request's backup directory so guard
 // retries share the same pre-request snapshots and user-facing restore commands
-// can list and revert changes across restarts (#359).
+// can list and revert changes across restarts (#359, #364).
 type TurnBackupManifest struct {
-	SessionID string           `json:"session_id"`
-	RequestID string           `json:"request_id"`
-	CreatedAt string           `json:"created_at"`
-	Entries   []TurnFileBackup `json:"entries"`
+	SessionID        string           `json:"session_id"`
+	RequestID        string           `json:"request_id"`
+	CreatedAt        string           `json:"created_at"`
+	UndoneAt         string           `json:"undone_at,omitempty"`
+	PreUndoBackupDir string           `json:"pre_undo_backup_dir,omitempty"`
+	Entries          []TurnFileBackup `json:"entries"`
+	// manifestDir is populated on load so RestoreTurnBackup can persist UndoneAt
+	// back to the exact request directory. Never serialized.
+	manifestDir string `json:"-"`
+}
+
+// RestoreTurnBackupOptions controls conflict handling during RestoreTurnBackupWithOptions (#364).
+type RestoreTurnBackupOptions struct {
+	Force bool
+}
+
+// TurnBackupConflictError is returned when one or more files changed on disk
+// after the request's last recorded write and Force was not set (#364).
+type TurnBackupConflictError struct {
+	RequestID string
+	Paths     []string
+}
+
+func (e *TurnBackupConflictError) Error() string {
+	return fmt.Sprintf(
+		"file(s) changed since request %s (%s); refusing to overwrite later edits. Run `/undo %s --force` (or `/undo --force`) to proceed (a safety copy of the current content will be saved first)",
+		e.RequestID, strings.Join(e.Paths, ", "), e.RequestID,
+	)
+}
+
+func sha256BytesHex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // TurnFileBackupLedger snapshots each existing file once before its first
@@ -266,6 +297,33 @@ func (l *TurnFileBackupLedger) SnapshotBeforeWrite(fs FileSystem, resolvedPath s
 	return entry, nil
 }
 
+// RecordAfterWrite hashes the file on disk after a write completes and updates
+// the request's manifest so /undo can detect later user edits before restoring (#364).
+func (l *TurnFileBackupLedger) RecordAfterWrite(fs FileSystem, resolvedPath string) error {
+	if l == nil || resolvedPath == "" {
+		return nil
+	}
+	if fs == nil {
+		fs = OSFileSystem{}
+	}
+	data, err := fs.ReadFile(resolvedPath)
+	if err != nil {
+		return fmt.Errorf("hash post-write %q: %w", resolvedPath, err)
+	}
+	hash := sha256BytesHex(data)
+	canon := canonicalSandboxPath(filepath.Clean(resolvedPath))
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	entry, ok := l.entries[canon]
+	if !ok {
+		return nil
+	}
+	entry.PostWriteSHA256 = hash
+	l.entries[canon] = entry
+	return l.writeManifestLocked()
+}
+
 // ChangedFiles returns all files modified during this request in first-touch order.
 func (l *TurnFileBackupLedger) ChangedFiles() []TurnFileBackup {
 	if l == nil {
@@ -352,12 +410,14 @@ func ListSessionTurnBackups(root, sessionID string) ([]TurnBackupManifest, error
 		if !de.IsDir() {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(sessDir, de.Name(), turnBackupManifestFile))
+		dirPath := filepath.Join(sessDir, de.Name())
+		raw, err := os.ReadFile(filepath.Join(dirPath, turnBackupManifestFile))
 		if err != nil {
 			continue
 		}
 		var m TurnBackupManifest
 		if json.Unmarshal(raw, &m) == nil && len(m.Entries) > 0 {
+			m.manifestDir = dirPath
 			out = append(out, m)
 		}
 	}
@@ -368,8 +428,15 @@ func ListSessionTurnBackups(root, sessionID string) ([]TurnBackupManifest, error
 }
 
 // RestoreTurnBackup restores all file changes recorded for requestID in
-// sessionID (or the most recent request when requestID is "" or "last") (#359).
+// sessionID (or the most recent non-undone request when requestID is "" or "last"),
+// refusing to overwrite files modified after the request unless Force is set (#359, #364).
 func RestoreTurnBackup(root, sessionID, requestID string, fs FileSystem) (TurnBackupManifest, error) {
+	return RestoreTurnBackupWithOptions(root, sessionID, requestID, fs, RestoreTurnBackupOptions{})
+}
+
+// RestoreTurnBackupWithOptions restores a request's file backups with conflict
+// detection, pre-undo safety copies, and persisted undone state (#364).
+func RestoreTurnBackupWithOptions(root, sessionID, requestID string, fs FileSystem, opts RestoreTurnBackupOptions) (TurnBackupManifest, error) {
 	if strings.TrimSpace(root) == "" {
 		root = DefaultTurnBackupRoot()
 	}
@@ -386,7 +453,15 @@ func RestoreTurnBackup(root, sessionID, requestID string, fs FileSystem) (TurnBa
 	reqID := strings.TrimSpace(requestID)
 	var target *TurnBackupManifest
 	if reqID == "" || strings.EqualFold(reqID, "last") || strings.EqualFold(reqID, "latest") {
-		target = &manifests[0]
+		for i := range manifests {
+			if manifests[i].UndoneAt == "" {
+				target = &manifests[i]
+				break
+			}
+		}
+		if target == nil {
+			return TurnBackupManifest{}, fmt.Errorf("no remaining backups to undo for session %q (all %d recorded request(s) have already been undone)", sessionID, len(manifests))
+		}
 	} else {
 		for i := range manifests {
 			if manifests[i].RequestID == reqID {
@@ -394,16 +469,96 @@ func RestoreTurnBackup(root, sessionID, requestID string, fs FileSystem) (TurnBa
 				break
 			}
 		}
+		if target == nil {
+			return TurnBackupManifest{}, fmt.Errorf("no file backup found for request %q", requestID)
+		}
 	}
-	if target == nil {
-		return TurnBackupManifest{}, fmt.Errorf("no file backup found for request %q", requestID)
+
+	// 1. Conflict check: if any file changed after the request's last write,
+	// refuse to overwrite unless Force is explicitly set.
+	if !opts.Force {
+		var conflicted []string
+		for _, entry := range target.Entries {
+			if entry.PostWriteSHA256 == "" {
+				continue
+			}
+			curData, readErr := fs.ReadFile(entry.OriginalPath)
+			if readErr != nil || sha256BytesHex(curData) != entry.PostWriteSHA256 {
+				conflicted = append(conflicted, entry.OriginalPath)
+			}
+		}
+		if len(conflicted) > 0 {
+			return TurnBackupManifest{}, &TurnBackupConflictError{
+				RequestID: target.RequestID,
+				Paths:     conflicted,
+			}
+		}
 	}
+
+	// 2. Save a pre-undo safety copy of every file currently on disk before
+	// restoring or removing it, so the undo itself is always reversible.
+	preUndoDir, err := savePreUndoCopies(target.manifestDir, fs, target.Entries)
+	if err != nil {
+		return TurnBackupManifest{}, fmt.Errorf("save pre-undo safety copy: %w", err)
+	}
+
+	// 3. Restore all entries in reverse order.
 	for i := len(target.Entries) - 1; i >= 0; i-- {
 		if err := restoreBackupEntry(fs, target.Entries[i]); err != nil {
 			return TurnBackupManifest{}, err
 		}
 	}
+
+	// 4. Mark the manifest undone so a subsequent /undo steps to the prior request.
+	target.UndoneAt = time.Now().UTC().Format(time.RFC3339Nano)
+	target.PreUndoBackupDir = preUndoDir
+	if target.manifestDir != "" {
+		if err := persistTurnBackupManifest(target.manifestDir, *target); err != nil {
+			return TurnBackupManifest{}, fmt.Errorf("mark backup manifest undone: %w", err)
+		}
+	}
 	return *target, nil
+}
+
+func savePreUndoCopies(manifestDir string, fs FileSystem, entries []TurnFileBackup) (string, error) {
+	if manifestDir == "" {
+		return "", nil
+	}
+	var preUndoDir string
+	for idx, entry := range entries {
+		data, err := fs.ReadFile(entry.OriginalPath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return "", fmt.Errorf("read current %q: %w", entry.OriginalPath, err)
+		}
+		if preUndoDir == "" {
+			var rnd [4]byte
+			_, _ = rand.Read(rnd[:])
+			preUndoDir = filepath.Join(manifestDir, fmt.Sprintf("pre-undo-%d-%s", time.Now().UTC().UnixNano(), hex.EncodeToString(rnd[:])))
+			if err := os.MkdirAll(preUndoDir, 0o700); err != nil {
+				return "", fmt.Errorf("create pre-undo dir: %w", err)
+			}
+		}
+		copyName := fmt.Sprintf("%03d-%s.pre-undo", idx+1, sanitizeBackupSegment(filepath.Base(entry.OriginalPath)))
+		if err := writeExclusiveFile(filepath.Join(preUndoDir, copyName), data); err != nil {
+			return "", fmt.Errorf("write pre-undo copy %q: %w", copyName, err)
+		}
+	}
+	return preUndoDir, nil
+}
+
+func persistTurnBackupManifest(dir string, m TurnBackupManifest) error {
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmpPath := filepath.Join(dir, turnBackupManifestFile+".tmp")
+	if err := os.WriteFile(tmpPath, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, filepath.Join(dir, turnBackupManifestFile))
 }
 
 func pruneSessionTurnBackups(sessionDir, keepDirName string, maxKeep int) {
