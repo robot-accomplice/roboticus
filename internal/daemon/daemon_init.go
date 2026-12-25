@@ -404,7 +404,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		skillInv:           b.skillInv,
 		agencySvc:          b.agencySvc,
 		vaultScan:          b.vaultScan,
-		standingBlockState: newStandingBlockTracker(),
+		standingBlockState: agency.NewStandingBlockTracker(),
 		agencyRunner:       b.pipe,
 		configWatcher: newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus, configReloadTargets{
 			cfgHolder: b.cfgHolder,

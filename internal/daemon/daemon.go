@@ -120,7 +120,7 @@ type Daemon struct {
 	agencyLoopCancel   context.CancelFunc
 	agencyTriggerCh    chan struct{}
 	agencyLoopID       int64
-	standingBlockState *standingBlockTracker
+	standingBlockState *agency.StandingBlockTracker
 	fundingNotifier    *fundingNotificationLatch
 	// tools is the fully registered tool surface. Retained so maintenance can check the operator's
 	// approval gates against the REAL tool set: a gated_tools entry naming a tool that does not
