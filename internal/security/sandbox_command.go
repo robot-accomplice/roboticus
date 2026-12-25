@@ -24,10 +24,18 @@ import (
 // OS-level command confinement (such as Windows).
 var ErrConfinementUnsupported = errors.New("command confinement is not supported on this platform")
 
+// ErrNetworkIsolationUnsupported is returned by ConfineCommandNoNetwork on
+// platforms without unprivileged kernel network isolation (KOP-85).
+var ErrNetworkIsolationUnsupported = errors.New("network isolation for confined commands is not supported on this platform")
+
 // CommandConfinementSupported reports whether the host OS supports command
 // confinement for model-written shell commands. Exposed as a var so cross-platform
 // tests can simulate unsupported hosts without weakenings in production (#245).
 var CommandConfinementSupported = commandConfinementSupportedOS
+
+// NetworkIsolationSupported reports whether the host OS supports unprivileged
+// kernel network isolation for confined child processes (macOS Seatbelt; KOP-85).
+var NetworkIsolationSupported = networkIsolationSupportedOS
 
 // BashAvailable reports whether the bash tool can run under the current sandbox
 // posture without weakening confinement: true when confinement is supported on

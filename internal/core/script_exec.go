@@ -41,6 +41,9 @@ type ScriptExecConfig struct {
 	// run. A plugin script is third-party code, so without this it could write anywhere the
 	// daemon user can (KOP-423). Set from sandbox.confine_scripts.
 	Confine bool
+	// DenyNetwork additionally enforces kernel-level network isolation via
+	// security.ConfineCommandNoNetwork (fails closed on unsupported platforms, KOP-85).
+	DenyNetwork bool
 	// WritableRoots are extra writable roots for a confined script (Config.ScriptWritableRoots).
 	WritableRoots  []string
 	EnvPassthrough []string
@@ -49,6 +52,9 @@ type ScriptExecConfig struct {
 
 // confineScriptCommand is the confinement seam; tests replace it to force the refusal path.
 var confineScriptCommand = security.ConfineCommand
+
+// confineScriptCommandNoNetwork is the network-isolated confinement seam (KOP-85).
+var confineScriptCommandNoNetwork = security.ConfineCommandNoNetwork
 
 // ScriptExecResult captures the outcome of shared script execution.
 type ScriptExecResult struct {
@@ -81,7 +87,7 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 	execArgs := append([]string{resolved}, args...)
 	env := buildScriptEnvironment(cfg.BaseEnv, cfg.EnvPassthrough)
 
-	if cfg.Confine {
+	if cfg.Confine || cfg.DenyNetwork {
 		tmp, err := os.MkdirTemp("", "kopos-script-")
 		if err != nil {
 			return nil, fmt.Errorf("script confinement: create private TMPDIR: %w", err)
@@ -90,7 +96,11 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 		// Last value wins in exec, so this overrides any inherited TMPDIR.
 		env = append(env, "TMPDIR="+tmp)
 		roots := append([]string{cfg.RootDir, tmp}, cfg.WritableRoots...)
-		name, execArgs, env, err = confineScriptCommand(name, execArgs, env, roots, cfg.ProtectedPaths)
+		if cfg.DenyNetwork {
+			name, execArgs, env, err = confineScriptCommandNoNetwork(name, execArgs, env, roots, cfg.ProtectedPaths)
+		} else {
+			name, execArgs, env, err = confineScriptCommand(name, execArgs, env, roots, cfg.ProtectedPaths)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("script refused: confinement unavailable (set sandbox.confine_scripts = false to run scripts unconfined): %w", err)
 		}
