@@ -92,6 +92,7 @@ func (p *VaultProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) (
 		return nil, err
 	}
 
+	allowWrite := contains(cfg.AllowedActionClasses, ActionClassWriteVaultNote)
 	var candidates []CandidateAction
 	for _, loop := range loops {
 		if len(candidates) >= core.AgencyVaultCandidateLimit {
@@ -101,6 +102,12 @@ func (p *VaultProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) (
 			candidates = append(candidates, vaultCandidate(loop, note))
 			if len(candidates) >= core.AgencyVaultCandidateLimit {
 				break
+			}
+			if allowWrite {
+				candidates = append(candidates, vaultWriteCandidate(loop, note))
+				if len(candidates) >= core.AgencyVaultCandidateLimit {
+					break
+				}
 			}
 		}
 	}
@@ -164,6 +171,25 @@ func vaultCandidate(loop core.AgencyMemoryRow, note VaultNote) CandidateAction {
 		ActionClass:        "observe",
 		MinimumAgencyLevel: core.AgencyLevelProactive,
 		Risk:               "low",
+		EvidenceRefs:       vaultEvidenceRefs(loop, note),
+	}
+}
+
+// ActionClassWriteVaultNote is the opt-in vault-write action class for
+// appending or cross-linking an open loop into a matched vault note (KOP-42).
+// It carries RequiresWrite=true so ask_for_writes requires operator confirmation
+// and the D4 gate degrades it to propose_only when no targeted executor exists.
+const ActionClassWriteVaultNote = "write_vault_note"
+
+func vaultWriteCandidate(loop core.AgencyMemoryRow, note VaultNote) CandidateAction {
+	return CandidateAction{
+		ID:                 fmt.Sprintf("vault-write-%s-%s", strings.TrimSpace(loop.ID), notePathHash(note.Path)),
+		Summary:            fmt.Sprintf("Append/cross-link open loop into note %q: %s", noteName(note), loopPreview(loop.Content)),
+		Scope:              "vault",
+		ActionClass:        ActionClassWriteVaultNote,
+		MinimumAgencyLevel: core.AgencyLevelProactive,
+		Risk:               "medium",
+		RequiresWrite:      true,
 		EvidenceRefs:       vaultEvidenceRefs(loop, note),
 	}
 }

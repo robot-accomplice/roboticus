@@ -183,3 +183,46 @@ func TestVaultProvider_GracefulDegradation(t *testing.T) {
 		}
 	})
 }
+
+// TestVaultProvider_WriteCandidateRequiresConfirmationUnderAskForWrites verifies
+// KOP-42 item (d): when write_vault_note is enabled in AllowedActionClasses,
+// VaultProvider emits a RequiresWrite candidate that Policy.Classify gates with
+// requires_confirmation under ask_for_writes (and never auto-executes).
+func TestVaultProvider_WriteCandidateRequiresConfirmationUnderAskForWrites(t *testing.T) {
+	ctx := context.Background()
+	cfg := core.AgencyConfig{
+		Enabled:              true,
+		AgencyLevel:          core.AgencyLevelProactive,
+		AutonomyLevel:        core.AutonomyLevelAskForWrites,
+		AllowedScopes:        []string{"vault"},
+		AllowedActionClasses: []string{"observe", agency.ActionClassWriteVaultNote},
+	}
+	loops := &fakeOpenLoops{loops: []core.AgencyMemoryRow{
+		{ID: "wm-1", EntryType: "open_plan", Content: "Cross-link embedder architecture notes"},
+	}}
+	vault := &fakeVaultSearch{byTerm: map[string][]agency.VaultNote{
+		"embedder": {{Title: "Embedder Architecture", Path: "arch/embedder.md"}},
+	}}
+
+	got, err := agency.NewVaultProvider(vault, loops).Candidates(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Candidates: %v", err)
+	}
+	var writeCand *agency.CandidateAction
+	for i := range got {
+		if got[i].ActionClass == agency.ActionClassWriteVaultNote {
+			writeCand = &got[i]
+			break
+		}
+	}
+	if writeCand == nil {
+		t.Fatalf("expected %s candidate when enabled in AllowedActionClasses, got %+v", agency.ActionClassWriteVaultNote, got)
+	}
+	if !writeCand.RequiresWrite {
+		t.Fatal("vault-write candidate must set RequiresWrite=true")
+	}
+	dec := agency.NewPolicy(cfg).Classify(*writeCand)
+	if dec.Disposition != agency.DispositionRequiresConfirmation {
+		t.Fatalf("under ask_for_writes, vault-write disposition = %q, want %q", dec.Disposition, agency.DispositionRequiresConfirmation)
+	}
+}
