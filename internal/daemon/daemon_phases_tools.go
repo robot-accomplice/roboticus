@@ -146,6 +146,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	if cfg.Browser.Enabled {
 		tools.Register(&agenttools.BrowserNavigateTool{})
 		tools.Register(&agenttools.BrowserReadPageTool{})
+		tools.Register(&agenttools.BrowserLinkGraphTool{})
 		tools.Register(&agenttools.BrowserReadTextTool{})
 		tools.Register(&agenttools.BrowserScreenshotTool{})
 		tools.Register(&agenttools.BrowserClickTool{})
