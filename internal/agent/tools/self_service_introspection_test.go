@@ -283,3 +283,33 @@ func TestListMechanicAuditTool_ListsRecordedEntries(t *testing.T) {
 		t.Fatalf("unexpected audit output:\n%s", res.Output)
 	}
 }
+
+func TestGetTurnTraceTool_ReadsRecordedStages(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	tool := NewGetTurnTraceTool(store)
+	if TaintsTurn(tool.Name()) {
+		t.Fatal("get_turn_trace must be in ownTextTools (must not taint the turn)")
+	}
+	missing, err := tool.Execute(ctx, `{"turn_id":"missing-turn"}`, &Context{})
+	if err != nil || !strings.Contains(missing.Output, "No pipeline trace recorded") {
+		t.Fatalf("unexpected missing trace result: res=%+v err=%v", missing, err)
+	}
+
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json) VALUES (?, ?, ?, ?, ?, ?)`,
+		"trace-1", "turn-42", "sess-1", "api", 1250,
+		`[{"name":"validation","duration_ms":5,"status":"ok"},{"name":"inference","duration_ms":1200,"status":"ok"}]`,
+	); err != nil {
+		t.Fatalf("seed pipeline_traces: %v", err)
+	}
+
+	res, err := tool.Execute(ctx, `{"turn_id":"turn-42"}`, &Context{})
+	if err != nil {
+		t.Fatalf("get_turn_trace: %v", err)
+	}
+	if !strings.Contains(res.Output, "trace-1") || !strings.Contains(res.Output, "inference: 1200ms [ok]") {
+		t.Fatalf("unexpected trace output:\n%s", res.Output)
+	}
+}

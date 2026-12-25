@@ -76,6 +76,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(agenttools.NewListSessionsTool(store))
 	tools.Register(agenttools.NewListRecentTurnsTool(store))
 	tools.Register(agenttools.NewGetTurnDiagnosticsTool(store))
+	tools.Register(agenttools.NewGetTurnTraceTool(store))
 	tools.Register(agenttools.NewGetDaemonStatusTool(version, cfg, nil))
 	tools.Register(agenttools.NewGCModelsTool(cfg, nil))
 
