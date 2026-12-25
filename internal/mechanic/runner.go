@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/browserruntime"
 	"kopos/internal/core"
+	"kopos/internal/db"
 
 	"github.com/rs/zerolog/log"
 )
@@ -46,10 +47,46 @@ func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, 
 		if done != nil {
 			done()
 		}
+		recordDomainAudit(ctx, deps.Store, domainReport)
 		// Repair already records its error in domainReport.Err; we keep iterating.
 		report.Domains = append(report.Domains, domainReport)
 	}
 	return report, nil
+}
+
+// recordDomainAudit persists one mechanic_audit row for every applied or failed
+// action in a domain report (KOP-75, Rule 13). Proposed-only items are not
+// mutations and are not logged as applied actions.
+func recordDomainAudit(ctx context.Context, store *db.Store, report DomainReport) {
+	if store == nil || (len(report.Applied) == 0 && len(report.Failed) == 0) {
+		return
+	}
+	tier := report.Tier.String()
+	for _, a := range report.Applied {
+		if err := store.RecordMechanicAudit(ctx, db.MechanicAuditEntry{
+			Domain:    report.Domain,
+			Tier:      tier,
+			ActionKey: a.Key,
+			Outcome:   "applied",
+			Summary:   a.Summary,
+			Reversal:  a.Reversal,
+		}); err != nil {
+			log.Warn().Err(err).Str("domain", report.Domain).Msg("failed to record mechanic applied audit row")
+		}
+	}
+	for _, a := range report.Failed {
+		if err := store.RecordMechanicAudit(ctx, db.MechanicAuditEntry{
+			Domain:    report.Domain,
+			Tier:      tier,
+			ActionKey: a.Key,
+			Outcome:   "failed",
+			Summary:   a.Summary,
+			Reversal:  a.Reversal,
+			ErrorMsg:  a.Error,
+		}); err != nil {
+			log.Warn().Err(err).Str("domain", report.Domain).Msg("failed to record mechanic failed audit row")
+		}
+	}
 }
 
 // repairDomain drives one domain for the pass. On the confirmed apply pass a

@@ -161,6 +161,7 @@ var retentionClassification = map[string]retentionClass{
 	"agency_decisions":       {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
 	"peer_interaction_receipts": {retentionUserDecided, "peer-agent interaction receipts binding admission, Agent Card fingerprint, capability, gate decision, message digest, and settlement reference (KOP-171); authority trail, user-set lifetime"},
 	"setting_audit":          {retentionUserDecided, "who set which app-required setting, when, and through which surface (secret values withheld); authority trail, user-set lifetime"},
+	"mechanic_audit":         {retentionUserDecided, "audit trail of every autonomous or confirmed mechanic repair action applied or failed (KOP-75); user-set lifetime"},
 
 	// Retirement disables a subagent; this row is the only record of why it went dark.
 	"subagent_retirements": {retentionUserDecided, "which subagent retirement disabled, the last use the decision saw, why, and who asked; accountability trail, user-set lifetime"},
