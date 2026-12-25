@@ -76,23 +76,22 @@ func BuildPerceptionClassified(content string, synthesis tasksynth.TaskSynthesis
 
 	localStatus := turntext.LooksLikeLocalSystemStatusTurn(lower)
 	liveWeb := turntext.HasExplicitWebURL(content) || (cl.LeansLiveWeb() && !localStatus)
-	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb, localStatus)
-	art.FreshnessRequired = classifyFreshness(lower, synthesis, liveWeb)
+	art.SourceOfTruth = classifySourceOfTruth(lower, synthesis, liveWeb, localStatus, cl.Classified)
+	art.FreshnessRequired = classifyFreshness(lower, synthesis, liveWeb, cl.Classified)
 	art.RequiredMemoryTiers = classifyRequiredTiers(art, lower)
 
 	return art
 }
 
-func classifySourceOfTruth(lower string, synthesis tasksynth.TaskSynthesis, liveWeb, localStatus bool) SourceOfTruth {
+func classifySourceOfTruth(lower string, synthesis tasksynth.TaskSynthesis, liveWeb, localStatus, classified bool) SourceOfTruth {
 	if liveWeb {
 		return SourceExternal
 	}
 
-	if !localStatus {
-		// External / current-state queries first: these carry strong freshness
-		// cues ("current", "price of", "real-time") that outrank semantic
-		// lookups even when the sentence also contains semantic markers like
-		// "what is".
+	if !classified && !localStatus {
+		// Unclassified fallback only (no embedder): when the turn classifier ran,
+		// cl.LeansLiveWeb() is authoritative for external/live-web routing so words
+		// like "current" or "status of" in local/memory questions do not override it (KOP-24).
 		externalMarkers := []string{
 			"current ", "latest ", "real-time", "right now",
 			"what's happening", "price of", "status of",
@@ -154,9 +153,12 @@ func classifySourceOfTruth(lower string, synthesis tasksynth.TaskSynthesis, live
 	return SourceEpisodic
 }
 
-func classifyFreshness(lower string, synthesis tasksynth.TaskSynthesis, liveWeb bool) bool {
+func classifyFreshness(lower string, synthesis tasksynth.TaskSynthesis, liveWeb, classified bool) bool {
 	if liveWeb {
 		return true
+	}
+	if classified {
+		return false
 	}
 	return verificationRequiresFreshness(lower, synthesis.Intent)
 }
