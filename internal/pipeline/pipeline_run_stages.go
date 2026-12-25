@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/inflight"
 )
 
@@ -217,7 +218,11 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 	pc.storedContent = pc.input.Content
 	pc.session.SetToolRankingFocus("")
 	if pc.cfg.ShortFollowupExpansion {
-		e := expandShortFollowup(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx))
+		var turnCl classify.TurnClassification
+		if len(pc.session.Messages()) > 0 {
+			turnCl = p.classifiers.Turn.Classify(ctx, pc.content)
+		}
+		e := expandShortFollowupClassified(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx), turnCl)
 		pc.content, pc.correctionTurn = e.content, e.correction
 		pc.session.SetToolRankingFocus(e.rankingFocus)
 		if strings.TrimSpace(pc.content) != strings.TrimSpace(pc.storedContent) {
