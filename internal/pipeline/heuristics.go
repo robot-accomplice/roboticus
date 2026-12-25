@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
@@ -121,6 +122,10 @@ func referencesPriorAssistantAction(lower string) bool {
 }
 
 func isShortStateContinuation(content string) bool {
+	return isShortStateContinuationWithSocial(content, isGreetingOrSocialOpener(content))
+}
+
+func isShortStateContinuationWithSocial(content string, isSocial bool) bool {
 	lower := strings.TrimSpace(strings.ToLower(content))
 	if lower == "" || len(lower) > 96 {
 		return false
@@ -137,7 +142,7 @@ func isShortStateContinuation(content string) bool {
 	// A bare social greeting carries no continuation intent: it must not
 	// silently resume a stale pending action (the persisted context is good,
 	// auto-executing it is not).
-	if isGreetingOrSocialOpener(content) {
+	if isSocial {
 		return false
 	}
 	return true
@@ -258,6 +263,14 @@ func pendingRankingFocus(action, originalTask string) string {
 // A nil checker preserves the original resume behavior — the gate fails safe
 // toward continuation, never displacing without a positive divergence signal.
 func expandShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) followupExpansion {
+	return expandShortFollowupClassified(session, content, topicDiverges, classify.TurnClassification{})
+}
+
+// expandShortFollowupClassified is expandShortFollowup with the turn's embedding
+// classification. When cl.Classified is true, cl.LeansSocial() replaces the English
+// isGreetingOrSocialOpener word list so phatic openers in any language offer to resume
+// pending work instead of silently executing it (KOP-24).
+func expandShortFollowupClassified(session *Session, content string, topicDiverges func(content, pendingSubject string) bool, cl classify.TurnClassification) followupExpansion {
 	isContradiction := isShortContradictionFollowup(content)
 	isFollowup := isShortFollowupForPreviousReply(content)
 	isReferentialExecution := isShortReferentialExecutionFollowup(content)
@@ -303,6 +316,7 @@ func expandShortFollowup(session *Session, content string, topicDiverges func(co
 	if pendingDisplaced {
 		pending = nil
 	}
+	isSocial := cl.LeansSocial() || (!cl.Classified && isGreetingOrSocialOpener(content))
 	hasPendingActionState := !pendingDisplaced && (pending != nil || assistantProposedNextAction(previousAssistant))
 	isStateContinuation := !isSarcasm &&
 		!isContradiction &&
@@ -312,10 +326,10 @@ func expandShortFollowup(session *Session, content string, topicDiverges func(co
 		!isReferentialExecution &&
 		!isStructuralActionReference &&
 		hasPendingActionState &&
-		isShortStateContinuation(content)
+		isShortStateContinuationWithSocial(content, isSocial)
 
 	isGreetingResumeOffer := pending != nil &&
-		isGreetingOrSocialOpener(content) &&
+		isSocial &&
 		!isSarcasm && !isContradiction && !isExplicitCorrection &&
 		!isRetryClarification && !isFollowup && !isReferentialExecution &&
 		!isStructuralActionReference && !isStateContinuation

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"strings"
 	"testing"
 )
@@ -442,4 +443,26 @@ func TestContextualizeShortFollowup_NoHistory(t *testing.T) {
 
 func newTestSession(id string) *Session {
 	return NewSession(id, "test-agent", "Test Agent")
+}
+
+// TestExpandShortFollowupClassified_UsesSemanticSocialHead verifies KOP-24: when
+// TurnClassification is populated, cl.LeansSocial() replaces the English
+// isGreetingOrSocialOpener word list so non-English greetings offer to resume
+// pending work instead of auto-executing it.
+func TestExpandShortFollowupClassified_UsesSemanticSocialHead(t *testing.T) {
+	sess := newTestSession("s-semantic-social")
+	sess.AddUserMessage("Send the weekly report.")
+	sess.AddAssistantMessage("The next step is to send the weekly report to the team.", nil)
+
+	socialCl := classify.TurnClassification{
+		Classified:         true,
+		IntentSocialMargin: classify.TurnIntentSocialThreshold + 0.05,
+	}
+	e := expandShortFollowupClassified(sess, "Bonjour!", nil, socialCl)
+	if e.correction {
+		t.Fatal("semantic social greeting must not be flagged as correction")
+	}
+	if !strings.Contains(e.content, "offer to resume that task; do NOT execute it") {
+		t.Fatalf("expected semantic social greeting to offer resume without executing, got %q", e.content)
+	}
 }

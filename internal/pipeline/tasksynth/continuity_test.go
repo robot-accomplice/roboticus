@@ -73,3 +73,32 @@ func TestContinuityFloorAndHeadAreIndependent(t *testing.T) {
 		t.Errorf("the head must not fire on turn 1; reason=%q. There is no prior thread to retrieve", got.RetrievalReason)
 	}
 }
+
+// TestSessionContinuity_UsesSemanticHeadWhenClassified verifies KOP-24: on
+// sessionTurns > 3 with a classified conversational turn, cl.LeansPriorContext()
+// decides session continuity instead of the English turnCarriesContinuityCue word list.
+func TestSessionContinuity_UsesSemanticHeadWhenClassified(t *testing.T) {
+	social := classify.TurnIntentSocialThreshold + 0.05
+	firing := classify.TurnClassification{
+		Classified:         true,
+		IntentSocialMargin: social,
+		ContinuityMargin:   classify.TurnContinuityThreshold + 0.01,
+	}
+	quiet := classify.TurnClassification{
+		Classified:         true,
+		IntentSocialMargin: social,
+		ContinuityMargin:   classify.TurnContinuityThreshold - 0.01,
+	}
+
+	// Non-English / elliptical text with no English continuity keywords retrieves when head fires.
+	got := SynthesizeTaskStateClassified("und noch eins", 5, nil, firing)
+	if !got.RetrievalNeeded || got.RetrievalReason != "semantic_session_continuity" {
+		t.Fatalf("expected semantic_session_continuity on turn 5, got RetrievalNeeded=%v reason=%q", got.RetrievalNeeded, got.RetrievalReason)
+	}
+
+	// English cue word does NOT trigger retrieval when the turn is classified and head is quiet.
+	gotQuiet := SynthesizeTaskStateClassified("previous", 5, nil, quiet)
+	if gotQuiet.RetrievalNeeded {
+		t.Fatalf("expected quiet classified head not to fall back to English word list, got reason=%q", gotQuiet.RetrievalReason)
+	}
+}

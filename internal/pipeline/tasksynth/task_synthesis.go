@@ -164,8 +164,13 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		}
 	}
 
-	if sessionTurns > 3 && turnCarriesContinuityCue(lower) {
-		return true, "session_continuity", proceduralUncertainty
+	if sessionTurns > 3 {
+		if cl.LeansPriorContext() {
+			return true, "semantic_session_continuity", proceduralUncertainty
+		}
+		if !cl.Classified && turnCarriesContinuityCue(lower) {
+			return true, "session_continuity", proceduralUncertainty
+		}
 	}
 
 	return false, "none", proceduralUncertainty
