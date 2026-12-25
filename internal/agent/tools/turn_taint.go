@@ -39,6 +39,7 @@ var ownTextTools = map[string]bool{
 	"decide_rule_proposal": true,
 	"decide_grant_request": true,
 	"mechanic_repair":      true,
+	"list_mechanic_audit":  true,
 	"mcp_status":           true,
 	"mcp_test":             true,
 	"scratchpad":           true,
