@@ -33,8 +33,9 @@ type QualityResult struct {
 	Reason  string
 }
 
-// evaluateOutputQuality checks delegation output for common quality issues.
-// Matches Rust's 5-check heuristic with scoring.
+// evaluateOutputQuality checks delegation output using structural heuristics
+// (minimum length, task-relative brevity, and substantiveness) rather than
+// English keyword/phrase lists (KOP-24).
 func evaluateOutputQuality(output, taskDescription string) QualityResult {
 	output = strings.TrimSpace(output)
 
@@ -43,31 +44,14 @@ func evaluateOutputQuality(output, taskDescription string) QualityResult {
 		return QualityResult{QualityRetry, 10, "response too short"}
 	}
 
-	// Check 2: Placeholder patterns.
-	lower := strings.ToLower(output)
-	placeholders := []string{"[insert", "[your", "lorem ipsum", "placeholder", "example here", "todo"}
-	for _, p := range placeholders {
-		if strings.Contains(lower, p) {
-			return QualityResult{QualityRetry, 20, "contains placeholder content"}
-		}
-	}
-
-	// Check 3: Hollow leads (filler without substance).
-	hollowLeads := []string{"i'll help", "great question", "sure thing", "absolutely", "of course"}
-	for _, h := range hollowLeads {
-		if strings.HasPrefix(lower, h) && len(output) < 200 {
-			return QualityResult{QualityRetry, 30, "hollow lead without substance"}
-		}
-	}
-
-	// Check 4: Disproportionately short for complex task.
+	// Check 2: Disproportionately short for complex task.
 	taskWords := len(strings.Fields(taskDescription))
 	outputWords := len(strings.Fields(output))
 	if taskWords >= 15 && outputWords < 30 {
 		return QualityResult{QualityRetry, 35, "output too brief for task complexity"}
 	}
 
-	// Check 5: Substantiveness scoring.
+	// Check 3: Substantiveness scoring.
 	score := 50
 	if outputWords > 200 {
 		score = 85
