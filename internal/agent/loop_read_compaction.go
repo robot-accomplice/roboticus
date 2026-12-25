@@ -32,9 +32,13 @@ func (l *Loop) reclaimSupersededReads(ctx context.Context, session *Session, too
 	}
 	windowTokens := l.modelContextWindow()
 	keepText := windowTokens >= largeContextWindowKeepsSupersededText
-	n := compactSupersededToolResults(session, toolName, compactor, keepText)
+	n, beforeTok, afterTok := compactSupersededToolResultsWithTokens(session, toolName, compactor, keepText)
 	if n == 0 {
 		return
+	}
+	reclaimedTok := beforeTok - afterTok
+	if reclaimedTok < 0 {
+		reclaimedTok = 0
 	}
 	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 		if toolName == readPageToolName {
@@ -45,6 +49,9 @@ func (l *Loop) reclaimSupersededReads(ctx context.Context, session *Session, too
 					"compacted_reads":      n,
 					"page_text_dropped":    !keepText,
 					"model_context_window": windowTokens,
+					"tokens_before":        beforeTok,
+					"tokens_after":         afterTok,
+					"tokens_reclaimed":     reclaimedTok,
 				})
 			return
 		}
@@ -56,6 +63,9 @@ func (l *Loop) reclaimSupersededReads(ctx context.Context, session *Session, too
 				"compacted_results":    n,
 				"keep_text":            keepText,
 				"model_context_window": windowTokens,
+				"tokens_before":        beforeTok,
+				"tokens_after":         afterTok,
+				"tokens_reclaimed":     reclaimedTok,
 			})
 	}
 }
@@ -78,8 +88,13 @@ func (l *Loop) supersessionCompactorFor(toolName string) agenttools.Supersession
 // key via compactor.SupersessionKey, and compacts every older tool result for the same toolName
 // whose key matches. The newest result is always left untouched.
 func compactSupersededToolResults(session *Session, toolName string, compactor agenttools.SupersessionCompactor, keepText bool) int {
+	n, _, _ := compactSupersededToolResultsWithTokens(session, toolName, compactor, keepText)
+	return n
+}
+
+func compactSupersededToolResultsWithTokens(session *Session, toolName string, compactor agenttools.SupersessionCompactor, keepText bool) (int, int, int) {
 	if session == nil || compactor == nil {
-		return 0
+		return 0, 0, 0
 	}
 	msgs := session.Messages()
 	argsByCallID := make(map[string]string)
@@ -100,7 +115,7 @@ func compactSupersededToolResults(session *Session, toolName string, compactor a
 		if msg.Role == "tool" && msg.Name == toolName {
 			key, ok := compactor.SupersessionKey(argsByCallID[msg.ToolCallID])
 			if !ok {
-				return 0
+				return 0, 0, 0
 			}
 			newest = i
 			newestKey = key
@@ -108,10 +123,12 @@ func compactSupersededToolResults(session *Session, toolName string, compactor a
 		}
 	}
 	if newest < 0 {
-		return 0
+		return 0, 0, 0
 	}
 
 	compactedCount := 0
+	tokensBefore := 0
+	tokensAfter := 0
 	out := make([]llm.Message, len(msgs))
 	copy(out, msgs)
 	for i := 0; i < newest; i++ {
@@ -126,11 +143,13 @@ func compactSupersededToolResults(session *Session, toolName string, compactor a
 		if !ok {
 			continue
 		}
+		tokensBefore += llm.EstimateTokens(out[i].Content)
+		tokensAfter += llm.EstimateTokens(compacted)
 		out[i].Content = compacted
 		compactedCount++
 	}
 	if compactedCount > 0 {
 		session.SetMessages(out)
 	}
-	return compactedCount
+	return compactedCount, tokensBefore, tokensAfter
 }
