@@ -218,7 +218,8 @@ func filterToolDefsForFocusedWebRead(defs []llm.ToolDef, pinSet map[string]struc
 			filtered = append(filtered, def)
 			continue
 		}
-		if name == "request_tools" || agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
+		opClass := agenttools.OperationClassForName(def.Function.Name)
+		if name == "request_tools" || opClass == agenttools.OperationWebRead || opClass == agenttools.OperationWebActuate {
 			filtered = append(filtered, def)
 			continue
 		}
