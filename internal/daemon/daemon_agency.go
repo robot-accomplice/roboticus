@@ -351,11 +351,11 @@ func (d *Daemon) surfaceStandingBlocks(results []agency.EvaluationResult) {
 		return
 	}
 	decisions := make([]agency.Decision, 0, len(results))
-	byKey := make(map[standingBlockKey]agency.Decision, len(results))
+	byKey := make(map[agency.StandingBlockKey]agency.Decision, len(results))
 	for _, result := range results {
 		decisions = append(decisions, result.Decision)
 		if result.Decision.Disposition == agency.DispositionBlocked {
-			byKey[keyForDecision(result.Decision)] = result.Decision
+			byKey[agency.StandingBlockKeyForDecision(result.Decision)] = result.Decision
 		}
 	}
 
@@ -370,7 +370,7 @@ func (d *Daemon) surfaceStandingBlocks(results []agency.EvaluationResult) {
 			Str("scope", decision.Scope).
 			Str("action_class", decision.ActionClass).
 			Str("reason", decision.Reason).
-			Int("threshold_cycles", standingBlockThreshold).
+			Int("threshold_cycles", agency.StandingBlockThreshold).
 			Msg("agency proposal blocked for consecutive cycles; surfacing standing block to operator")
 		d.publishAgencyOutcome(
 			agency.EvaluationResult{Decision: decision},
@@ -431,9 +431,9 @@ func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string)
 		return fmt.Sprintf("Agency paused by cloud spend guard: %s", summary)
 	case agencyStandingBlockOutcome:
 		if strings.TrimSpace(detail) != "" {
-			return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s (%s)", standingBlockThreshold, summary, strings.TrimSpace(detail))
+			return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s (%s)", agency.StandingBlockThreshold, summary, strings.TrimSpace(detail))
 		}
-		return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s", standingBlockThreshold, summary)
+		return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s", agency.StandingBlockThreshold, summary)
 	default:
 		if strings.TrimSpace(detail) == "" {
 			return fmt.Sprintf("Agency action outcome %s: %s", outcome, summary)
