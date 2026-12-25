@@ -81,6 +81,44 @@ func TestGetTurnDiagnosticsTool_MissingAndRecordedTurn(t *testing.T) {
 	}
 }
 
+func TestListRecentTurnsTool_EmptyAndRecordedTurns(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	tool := NewListRecentTurnsTool(store)
+	emptyRes, err := tool.Execute(ctx, `{}`, &Context{})
+	if err != nil {
+		t.Fatalf("list_recent_turns empty: %v", err)
+	}
+	if !strings.Contains(emptyRes.Output, "No recorded turns found") {
+		t.Fatalf("unexpected empty output: %s", emptyRes.Output)
+	}
+
+	_, err = store.ExecContext(ctx,
+		`INSERT INTO turn_diagnostics (id, turn_id, session_id, channel, status, final_model, total_ms, tool_call_count, primary_diagnosis, created_at)
+		 VALUES ('id-1', 'turn-abc', 'sess-1', 'api', 'ok', 'bundled-local', 1200, 2, '', '2026-12-25T04:00:00Z'),
+		        ('id-2', 'turn-xyz', 'sess-2', 'cli', 'error', 'bundled-local', 5400, 0, 'timeout', '2026-12-25T04:05:00Z')`)
+	if err != nil {
+		t.Fatalf("seed turn_diagnostics: %v", err)
+	}
+
+	allRes, err := tool.Execute(ctx, `{"limit":5}`, &Context{})
+	if err != nil {
+		t.Fatalf("list_recent_turns all: %v", err)
+	}
+	if !strings.Contains(allRes.Output, "turn-xyz") || !strings.Contains(allRes.Output, "turn-abc") {
+		t.Fatalf("expected both turns in output, got:\n%s", allRes.Output)
+	}
+
+	sessRes, err := tool.Execute(ctx, `{"session_id":"sess-2"}`, &Context{})
+	if err != nil {
+		t.Fatalf("list_recent_turns filtered: %v", err)
+	}
+	if !strings.Contains(sessRes.Output, "turn-xyz") || strings.Contains(sessRes.Output, "turn-abc") {
+		t.Fatalf("expected only sess-2 turn, got:\n%s", sessRes.Output)
+	}
+}
+
 type stubRoutingStatusProvider struct {
 	primary   string
 	fallbacks []string

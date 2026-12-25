@@ -30,6 +30,7 @@ var ownTextTools = map[string]bool{
 	"get_config":           true,
 	"validate_config":      true,
 	"list_sessions":        true,
+	"list_recent_turns":    true,
 	"get_turn_diagnostics": true,
 	"get_routing_status":   true,
 	"get_daemon_status":    true,
