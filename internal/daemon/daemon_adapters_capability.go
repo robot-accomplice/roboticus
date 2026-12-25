@@ -189,7 +189,8 @@ func catalogToolNames(entries []agenttools.ToolCatalogEntry) []string {
 // recording obligation, which was gated on a persistence tool that nothing ever put on the surface,
 // so the instruction was correct, inert, and silent.
 func workflowRecordingApplies(sess *session.Session) bool {
-	return hasRequiredOperation(sess, agenttools.OperationWebRead)
+	return hasRequiredOperation(sess, agenttools.OperationWebRead) ||
+		hasRequiredOperation(sess, agenttools.OperationWebActuate)
 }
 
 func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
@@ -210,6 +211,17 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 		)
 		if len(webReadTools) > 0 {
 			obligations = append(obligations, "- Selected web-read tool(s): "+strings.Join(webReadTools, " or ")+".")
+		}
+	}
+	if hasRequiredOperation(sess, agenttools.OperationWebActuate) {
+		webActuateTools := selectedOperationNames(defs, agenttools.OperationWebActuate)
+		obligations = append(obligations,
+			"- Browser-actuation turns must perform a concrete browser actuation or report a concrete blocker.",
+			"- Next assistant action must call a selected browser-actuation tool (after reading the page with browser_read_page when refs are needed) rather than narrating the next step and stopping.",
+			"- Do not claim a form was filled, uploaded, or submitted without observed browser-actuation tool evidence.",
+		)
+		if len(webActuateTools) > 0 {
+			obligations = append(obligations, "- Selected browser-actuation tool(s): "+strings.Join(webActuateTools, " or ")+".")
 		}
 	}
 	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(turnpolicy.ToolProfileFocusedMemoryAction) {

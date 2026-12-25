@@ -99,6 +99,18 @@ func registeredSchedulingToolNames(registered []string) []string {
 	return out
 }
 
+// registeredWebActuateToolNames returns the registered browser-actuation tools so a
+// web-actuation-required turn keeps its actuation surface intact regardless of ranking (KOP-83).
+func registeredWebActuateToolNames(registered []string) []string {
+	out := make([]string, 0, 4)
+	for _, name := range registered {
+		if agenttools.OperationClassForName(name) == agenttools.OperationWebActuate {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // requestedWebReadRegisteredTools pins the registered web-read tools when the turn
 // carries a live-web obligation. The evidence is the embedder head decision the
 // pipeline already recorded on the session, the inherited prior live-web turn it

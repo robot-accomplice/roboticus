@@ -203,6 +203,12 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationScheduling) {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredSchedulingToolNames(a.tools.Names())...)
 	}
+	// A web-actuation-required turn keeps its actuation tools plus browser_read_page so the
+	// model can inspect live refs and act without pruning dropping the actuation surface (KOP-83).
+	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationWebActuate) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredWebActuateToolNames(a.tools.Names())...)
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredToolNames(a.tools.Names(), []string{"browser_read_page"})...)
+	}
 	switch sess.TurnToolProfile() {
 	case "focused_inspection":
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "glob_files", "list_directory", "read_file")

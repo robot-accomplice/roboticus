@@ -43,6 +43,11 @@ const (
 	// Treated as read-only exploration; admitted in inspection and
 	// analysis-authoring profiles where external context is useful.
 	OperationWebRead OperationClass = "web_read"
+	// OperationWebActuate covers mutating browser interactions (clicking, typing,
+	// form-filling, file uploads, script evaluation, tab close). Kept distinct from
+	// OperationExecution (shell/bash) so web-actuation turns enforce their own
+	// required-action-evidence and priority rules without pulling in bash (KOP-83).
+	OperationWebActuate OperationClass = "web_actuate"
 
 	ReplayUnknown   ReplayClass = "unknown"
 	ReplaySafe      ReplayClass = "safe"
@@ -178,11 +183,10 @@ func OperationClassForName(name string) OperationClass {
 	case toolNameBrowserClick, toolNameBrowserType, "browser_fill_form", "browser_press_key",
 		"browser_select_option", "browser_hover", "browser_evaluate",
 		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload",
-		toolNameBrowserCloseTab:
-		// browser_close_tab mutates browser state (destroys a tab), so it is execution-tier and off
-		// read-only surfaces -- previously it (and browser_switch_tab) fell through to
-		// OperationUnknown and was dropped from EVERY read-only surface silently.
-		return OperationExecution
+		"browser_set_file_input", toolNameBrowserCloseTab:
+		// Browser actuation mutates browser/page state, so it stays off read-only
+		// surfaces and carries its own OperationWebActuate evidence class (KOP-83).
+		return OperationWebActuate
 	default:
 		return OperationUnknown
 	}
@@ -313,6 +317,7 @@ func ReplayClassForName(name string) ReplayClass {
 		OperationAuthorityWrite,
 		OperationScheduling,
 		OperationExecution,
+		OperationWebActuate,
 		OperationDelegation,
 		OperationDataWrite:
 		return ReplayProtected
@@ -416,6 +421,7 @@ func MakesExecutionProgress(name string) bool {
 		OperationAuthorityWrite,
 		OperationScheduling,
 		OperationExecution,
+		OperationWebActuate,
 		OperationDelegation,
 		OperationDataWrite,
 		OperationConfigWrite:

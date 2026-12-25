@@ -69,7 +69,9 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		{"browser_screenshot", OperationWebRead}, // native screenshot (distinct from the MCP browser_take_screenshot name)
 		{"browser_snapshot", OperationWebRead},
 		{"browser_get_source", OperationWebRead},
-		{"browser_click", OperationExecution},
+		{"browser_click", OperationWebActuate},
+		{"browser_type", OperationWebActuate},
+		{"browser_set_file_input", OperationWebActuate},
 	}
 	for _, c := range cases {
 		if got := OperationClassForName(c.name); got != c.want {
@@ -373,7 +375,7 @@ func TestOperationClassForName_StripsMCPNamespace(t *testing.T) {
 	}{
 		{"mcp__playwright__browser_navigate", OperationWebRead},
 		{"mcp__playwright__browser_snapshot", OperationWebRead},
-		{"mcp__playwright__browser_click", OperationExecution},
+		{"mcp__playwright__browser_click", OperationWebActuate},
 		{"browser_navigate", OperationWebRead},                   // bare still classifies
 		{"http_fetch", OperationWebRead},                         // non-MCP unaffected
 		{"mcp__feedoracle__some_unknown_tool", OperationUnknown}, // genuinely unknown stays unknown
@@ -451,8 +453,8 @@ func TestClassifyOperation_TabTools(t *testing.T) {
 	if got := OperationClassForName("browser_switch_tab"); got != OperationWebRead {
 		t.Errorf("browser_switch_tab classified %v, want OperationWebRead (observe another open tab)", got)
 	}
-	if got := OperationClassForName("browser_close_tab"); got != OperationExecution {
-		t.Errorf("browser_close_tab classified %v, want OperationExecution (mutates browser state)", got)
+	if got := OperationClassForName("browser_close_tab"); got != OperationWebActuate {
+		t.Errorf("browser_close_tab classified %v, want OperationWebActuate (mutates browser state)", got)
 	}
 	if got := OperationClassForName("browser_tabs"); got != OperationWebRead {
 		t.Errorf("browser_tabs classified %v, want OperationWebRead", got)

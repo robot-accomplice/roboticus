@@ -101,6 +101,8 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 	remainder := "You now have new tool results above. If more tool calls are needed to complete the task, make them now; otherwise write the final answer grounded in what the tools actually returned."
 	if lastToolObservationIsWebRead(session) {
 		remainder = "You now have web content above from the page(s) you fetched. Base your answer only on that retrieved content; cite the specific text you actually read, not prior knowledge. If the fetched page did not contain the answer, say so plainly rather than filling the gap from memory. If you still need to open or fetch another source, do that now; otherwise write the final answer grounded strictly in the retrieved page content."
+	} else if lastToolObservationIsWebActuate(session) {
+		remainder = "You just performed a browser action. If more browser steps are required to complete the workflow (reading the updated page, filling remaining fields, attaching files, or submitting), call the next browser tool now instead of narrating what you will do next. Only write a final answer once the workflow is complete or a concrete blocker prevents continuing."
 	}
 	artifact := session.BuildContinuationArtifact(remainder, continuationInstruction)
 	session.SetContinuationArtifact(&artifact)
@@ -144,6 +146,23 @@ func lastToolObservationIsWebRead(session *Session) bool {
 		return !toolMessageFailed(msg) &&
 			!agenttools.WebReadOutputHasOnlyTransportStatus(msg.Content) &&
 			strings.TrimSpace(msg.Content) != ""
+	}
+	return false
+}
+
+// lastToolObservationIsWebActuate reports whether the most recent tool observation in the
+// session was a successful browser-actuation call (KOP-83). Used to steer multi-step form
+// and web workflows toward calling the next browser tool instead of narrate-stopping.
+func lastToolObservationIsWebActuate(session *Session) bool {
+	msgs := session.Messages()
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role != "tool" {
+			continue
+		}
+		if agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebActuate {
+			return false
+		}
+		return !toolMessageFailed(msg) && strings.TrimSpace(msg.Content) != ""
 	}
 	return false
 }

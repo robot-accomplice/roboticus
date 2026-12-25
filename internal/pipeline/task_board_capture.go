@@ -41,6 +41,7 @@ var workProductOperationClasses = map[agenttools.OperationClass]bool{
 	agenttools.OperationAuthorityWrite: true,
 	agenttools.OperationScheduling:     true,
 	agenttools.OperationExecution:      true,
+	agenttools.OperationWebActuate:     true,
 	agenttools.OperationDataWrite:      true,
 }
 

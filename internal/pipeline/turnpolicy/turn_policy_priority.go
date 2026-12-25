@@ -153,10 +153,12 @@ func toolPriorityFocusedWebRead(name string) int {
 	switch agenttools.OperationClassForName(name) {
 	case agenttools.OperationWebRead:
 		return 0
-	case agenttools.OperationMemoryRead:
+	case agenttools.OperationWebActuate:
 		return 1
-	default:
+	case agenttools.OperationMemoryRead:
 		return 2
+	default:
+		return 3
 	}
 }
 
@@ -290,7 +292,7 @@ func ToolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 		}
 	case ToolProfileFocusedWebRead:
 		switch agenttools.OperationClassForName(name) {
-		case agenttools.OperationWebRead:
+		case agenttools.OperationWebRead, agenttools.OperationWebActuate:
 			return true
 		case agenttools.OperationMemoryRead:
 			return policy.AllowRetrieval
