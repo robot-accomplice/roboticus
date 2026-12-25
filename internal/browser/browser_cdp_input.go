@@ -31,7 +31,11 @@ func cdpTypeScript(action *BrowserAction) string {
   var typeable=(tag==='input'||tag==='textarea'||tag==='select'||el.isContentEditable===true);
   if(tag==='input'){
     var it=(el.getAttribute('type')||'text').toLowerCase();
-    if(it==='file'||it==='hidden'||it==='submit'||it==='button'||it==='reset'||it==='image'||it==='checkbox'||it==='radio'){typeable=false;}
+    if(it==='file'){
+      var flabel=el.getAttribute('name')||el.getAttribute('aria-label')||'';
+      throw new Error('target is a file input (<input type="file">'+(flabel?' "'+flabel+'"':'')+'): browser_type cannot attach files. Use browser_set_file_input with this ref and files=[...] instead.');
+    }
+    if(it==='hidden'||it==='submit'||it==='button'||it==='reset'||it==='image'||it==='checkbox'||it==='radio'){typeable=false;}
   }
   if(!typeable){
     var label=el.getAttribute('name')||el.getAttribute('aria-label')||(el.textContent||'').trim().slice(0,40);
