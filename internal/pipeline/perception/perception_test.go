@@ -1,6 +1,7 @@
 package perception
 
 import (
+	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/tasksynth"
 	"strings"
 	"testing"
@@ -123,4 +124,25 @@ func containsTier(list []string, target string) bool {
 		}
 	}
 	return false
+}
+
+// TestBuildPerceptionClassified_TrustsSemanticLiveWebOverEnglishMarkers verifies KOP-24:
+// when the turn classifier ran and did NOT lean live-web, English freshness words like
+// "current" or "status of" must not hijack a local/memory policy question to SourceExternal.
+func TestBuildPerceptionClassified_TrustsSemanticLiveWebOverEnglishMarkers(t *testing.T) {
+	synthesis := tasksynth.TaskSynthesis{Intent: "question", Complexity: "simple", RetrievalNeeded: true}
+	quietCl := classify.TurnClassification{
+		Classified:    true,
+		LiveWebMargin: classify.TurnLiveWebThreshold - 0.05,
+	}
+	art := BuildPerceptionClassified("What is the current refund policy?", synthesis, quietCl)
+	if art.SourceOfTruth == SourceExternal {
+		t.Fatalf("classified non-live-web turn must not be hijacked to SourceExternal by English keyword 'current', got %s", art.SourceOfTruth)
+	}
+	if art.SourceOfTruth != SourceSemantic {
+		t.Fatalf("expected SourceSemantic, got %s", art.SourceOfTruth)
+	}
+	if art.FreshnessRequired {
+		t.Fatal("classified non-live-web turn must not set FreshnessRequired via English keyword fallback")
+	}
 }
