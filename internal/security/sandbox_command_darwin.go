@@ -15,11 +15,23 @@ import (
 const sandboxExecPath = "/usr/bin/sandbox-exec"
 
 func commandConfinementSupportedOS() bool { return true }
+func networkIsolationSupportedOS() bool   { return true }
 
 // ConfineCommand wraps the command in sandbox-exec with a profile that denies every file write
 // except beneath the resolved writable roots and the few device nodes a shell needs, and denies
 // every read and write of the protected paths (the keystore and the database, KOP-313).
 func ConfineCommand(name string, args, env, writableRoots, protected []string) (string, []string, []string, error) {
+	return confineCommandDarwin(name, args, env, writableRoots, protected, false)
+}
+
+// ConfineCommandNoNetwork is ConfineCommand plus kernel-level network isolation
+// via Seatbelt (deny network*) so confined plugin scripts cannot open outbound
+// or inbound sockets (KOP-85).
+func ConfineCommandNoNetwork(name string, args, env, writableRoots, protected []string) (string, []string, []string, error) {
+	return confineCommandDarwin(name, args, env, writableRoots, protected, true)
+}
+
+func confineCommandDarwin(name string, args, env, writableRoots, protected []string, denyNetwork bool) (string, []string, []string, error) {
 	roots, err := resolveWritableRoots(writableRoots)
 	if err != nil {
 		return "", nil, nil, err
@@ -33,16 +45,20 @@ func ConfineCommand(name string, args, env, writableRoots, protected []string) (
 		return "", nil, nil, fmt.Errorf("confine: resolve %s: %w", name, err)
 	}
 	// "--" ends sandbox-exec's own options, so an argument such as "-n" reaches the target.
-	argv := append([]string{"-p", seatbeltProfile(roots, resolveProtectedPaths(protected)), "--", target}, args...)
+	argv := append([]string{"-p", seatbeltProfile(roots, resolveProtectedPaths(protected), denyNetwork), "--", target}, args...)
 	return sandboxExecPath, argv, env, nil
 }
 
 // seatbeltProfile allows everything except file writes, then re-allows writes beneath each root.
-// In SBPL the later rule wins, so the allow list narrows the deny. Reads, exec and network are
-// untouched, except for the protected paths: their contents are credentials.
-func seatbeltProfile(roots, protected []string) string {
+// In SBPL the later rule wins, so the allow list narrows the deny. When denyNetwork is true,
+// all network operations (outbound and inbound sockets) are denied at the kernel boundary (KOP-85).
+func seatbeltProfile(roots, protected []string, denyNetwork bool) string {
 	var b strings.Builder
-	b.WriteString("(version 1)\n(allow default)\n(deny file-write* (subpath \"/\"))\n(allow file-write*\n")
+	b.WriteString("(version 1)\n(allow default)\n")
+	if denyNetwork {
+		b.WriteString("(deny network*)\n")
+	}
+	b.WriteString("(deny file-write* (subpath \"/\"))\n(allow file-write*\n")
 	for _, r := range roots {
 		fmt.Fprintf(&b, "  (subpath %s)\n", sbplString(r))
 	}

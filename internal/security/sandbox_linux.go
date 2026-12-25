@@ -258,6 +258,13 @@ func ApplyLandlock(workspace string, allowedPaths []string) error {
 }
 
 func commandConfinementSupportedOS() bool { return true }
+func networkIsolationSupportedOS() bool   { return false }
+
+// ConfineCommandNoNetwork fails closed on Linux until seccomp/netns network
+// isolation is implemented (KOP-85).
+func ConfineCommandNoNetwork(_ string, _, _, _, _ []string) (string, []string, []string, error) {
+	return "", nil, nil, fmt.Errorf("confine: %w (linux)", ErrNetworkIsolationUnsupported)
+}
 
 // ConfineCommand runs the command under the Landlock re-exec shim with exactly writableRoots
 // writable (no /tmp). Unlike Apply it refuses on a kernel without Landlock rather than letting the
