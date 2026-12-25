@@ -342,6 +342,7 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		// auth`) that RegisterMCPTools — which bridges connected tools only — cannot show.
 		if d.appState.Tools != nil && len(d.cfg.MCP.Servers) > 0 {
 			d.appState.Tools.Register(agenttools.NewMcpStatusTool(d.cfg.MCP.Servers, d.appState.MCP))
+			d.appState.Tools.Register(agenttools.NewMcpTestTool(d.cfg.MCP.Servers, d.appState.MCP))
 		}
 	}
 

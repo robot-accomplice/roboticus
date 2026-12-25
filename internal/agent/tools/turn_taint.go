@@ -40,6 +40,7 @@ var ownTextTools = map[string]bool{
 	"decide_grant_request": true,
 	"mechanic_repair":      true,
 	"mcp_status":           true,
+	"mcp_test":             true,
 	"scratchpad":           true,
 }
 
