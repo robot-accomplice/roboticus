@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 // navProvenance is the read-first TOOL CONTRACT for browser_navigate. It tracks which URLs the agent
@@ -15,9 +16,11 @@ import (
 // read-first shaping invents a plausible deep link (example-target.test/search?query=…, /listing/<slug>.html) instead
 // of reading the page and following a real ref. The rejection message steers back to read-first.
 type navProvenance struct {
-	mu       sync.Mutex
-	observed map[string]struct{} // normalized URLs seen on a read page (the page url + its link hrefs)
-	origins  map[string]struct{} // scheme://host the agent has already entered
+	mu          sync.Mutex
+	observed    map[string]struct{}       // normalized URLs seen on a read page (the page url + its link hrefs)
+	origins     map[string]struct{}       // scheme://host the agent has already entered
+	entries     map[string]LinkGraphEntry // persisted link graph entries (KOP-161), written only by real reads
+	persistPath string                    // framework-owned JSON path in browser ProfileDir (outside workspace)
 	// readSinceNav records that a browser_read_page has run since the last hard navigation, i.e. the
 	// agent has been handed element refs for the current page. This is browser Go state (not the in-page
 	// data-rbt-ref stamps), so it survives an SPA re-render that wipes the stamps.
@@ -40,7 +43,11 @@ type navProvenance struct {
 }
 
 func newNavProvenance() *navProvenance {
-	return &navProvenance{observed: map[string]struct{}{}, origins: map[string]struct{}{}}
+	return &navProvenance{
+		observed: map[string]struct{}{},
+		origins:  map[string]struct{}{},
+		entries:  map[string]LinkGraphEntry{},
+	}
 }
 
 // navReadFirstError is the message returned when browser_navigate refuses an unobserved URL. It names
@@ -116,8 +123,10 @@ func (p *navProvenance) recordFromReadResult(data json.RawMessage) {
 		Result struct {
 			Value struct {
 				URL      string `json:"url"`
+				Title    string `json:"title"`
 				Elements []struct {
 					Ref  string `json:"ref"`
+					Name string `json:"name"`
 					Href string `json:"href"`
 				} `json:"elements"`
 			} `json:"value"`
@@ -126,18 +135,23 @@ func (p *navProvenance) recordFromReadResult(data json.RawMessage) {
 	if err := json.Unmarshal(data, &env); err != nil {
 		return
 	}
+	now := time.Now().UTC()
 	p.setCurrent(env.Result.Value.URL)
 	refs := make([]string, 0, len(env.Result.Value.Elements))
+	p.mu.Lock()
+	if env.Result.Value.URL != "" {
+		p.recordObservedEntryLocked(env.Result.Value.URL, env.Result.Value.Title, true, now)
+	}
 	for _, el := range env.Result.Value.Elements {
 		if el.Href != "" {
-			p.record(el.Href)
+			p.recordObservedEntryLocked(el.Href, el.Name, false, now)
 		}
 		if el.Ref != "" {
 			refs = append(refs, el.Ref)
 		}
 	}
-	p.mu.Lock()
 	p.currentRefs = refs
+	p.saveLinkGraphLocked(now)
 	p.mu.Unlock()
 }
 

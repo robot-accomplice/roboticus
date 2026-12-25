@@ -3,6 +3,7 @@ package browser
 
 import (
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -32,6 +33,9 @@ func NewBrowserWithHTTP(cfg BrowserConfig, httpClient httpx.HTTPDoer) *Browser {
 		cfg:    cfg,
 		client: httpClient,
 		nav:    newNavProvenance(),
+	}
+	if dir := strings.TrimSpace(cfg.ProfileDir); dir != "" {
+		b.nav.attachLinkGraphPath(filepath.Join(dir, linkGraphFilename))
 	}
 	switch cfg.Backend {
 	case BackendCarbonyl:

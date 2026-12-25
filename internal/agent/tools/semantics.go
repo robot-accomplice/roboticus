@@ -168,7 +168,7 @@ func OperationClassForName(name string) OperationClass {
 		toolNameChannelSend:
 		return OperationDataWrite
 	case "web_search", toolNameHTTPFetch, "fetch_url", "fetchurl", "ghola",
-		toolNameBrowserNavigate, "browser_read_page", "browser_screenshot",
+		toolNameBrowserNavigate, "browser_read_page", "browser_link_graph", "browser_screenshot",
 		"browser_snapshot", "browser_take_screenshot",
 		"browser_wait_for", "browser_tabs", "browser_switch_tab", "browser_console_messages",
 		"browser_network_requests", "browser_get_source":
