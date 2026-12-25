@@ -41,7 +41,7 @@ func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.Embedd
 	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {
 		if vault := scanVaultBounded(vaultCache, cfg.Obsidian.VaultPath); vault != nil {
 			vaultProvider := agency.NewVaultProvider(
-				&obsidianVaultSearch{vault: vault},
+				newObsidianVaultSearch(vault, cfg.Obsidian.VaultPath),
 				&proactiveOpenLoops{candidates: candidates},
 			)
 			// Upgrade open-loop↔note matching from lexical to embedding-semantic
@@ -155,12 +155,67 @@ func (e *agencyVaultEmbedder) Embed(ctx context.Context, text string) ([]float32
 // agency package relates open loops to vault notes without importing internal/agent
 // (avoiding the agency→agent import cycle). It maps the agent note type to the
 // stdlib-typed agency.VaultNote the port declares.
+// obsidianVaultRescanInterval bounds how often the agency VaultProvider
+// re-scans the Obsidian vault so notes created after daemon boot surface
+// without requiring a config-change rebuild (KOP-42).
+const obsidianVaultRescanInterval = 5 * time.Minute
+
 type obsidianVaultSearch struct {
-	vault *agent.ObsidianVault
+	mu             sync.Mutex
+	vault          *agent.ObsidianVault
+	vaultPath      string
+	lastScanned    time.Time
+	rescanInterval time.Duration
+	now            func() time.Time
+	rescan         func(path string) *agent.ObsidianVault
+}
+
+func newObsidianVaultSearch(vault *agent.ObsidianVault, vaultPath string) *obsidianVaultSearch {
+	return &obsidianVaultSearch{
+		vault:          vault,
+		vaultPath:      strings.TrimSpace(vaultPath),
+		lastScanned:    time.Now(),
+		rescanInterval: obsidianVaultRescanInterval,
+		now:            time.Now,
+		rescan: func(path string) *agent.ObsidianVault {
+			return scanVaultBounded(nil, path)
+		},
+	}
 }
 
 func (a *obsidianVaultSearch) SearchVault(query string, limit int) []agency.VaultNote {
-	notes := a.vault.SearchNotes(query, limit)
+	a.mu.Lock()
+	nowFn := a.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	interval := a.rescanInterval
+	if interval <= 0 {
+		interval = obsidianVaultRescanInterval
+	}
+	shouldRescan := a.vaultPath != "" && a.rescan != nil && nowFn().Sub(a.lastScanned) >= interval
+	path := a.vaultPath
+	rescanFn := a.rescan
+	if shouldRescan {
+		// Advance timestamp before releasing lock so concurrent callers do not
+		// trigger duplicate scans; if rescan fails we keep the last good vault.
+		a.lastScanned = nowFn()
+	}
+	v := a.vault
+	a.mu.Unlock()
+
+	if shouldRescan {
+		if fresh := rescanFn(path); fresh != nil {
+			a.mu.Lock()
+			a.vault = fresh
+			v = fresh
+			a.mu.Unlock()
+		}
+	}
+	if v == nil {
+		return nil
+	}
+	notes := v.SearchNotes(query, limit)
 	out := make([]agency.VaultNote, 0, len(notes))
 	for _, n := range notes {
 		out = append(out, agency.VaultNote{Title: n.Title, Path: n.Path})
