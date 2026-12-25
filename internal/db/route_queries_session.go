@@ -311,6 +311,67 @@ func (rq *RouteQueries) ScanTurnDiagnostics(ctx context.Context, turnID string) 
 	return s, err
 }
 
+// RecentTurnRow is a compact summary of one recorded turn in turn_diagnostics.
+type RecentTurnRow struct {
+	TurnID           string
+	SessionID        string
+	Channel          string
+	Status           string
+	FinalModel       string
+	TotalMs          int64
+	ToolCallCount    int64
+	PrimaryDiagnosis string
+	CreatedAt        string
+}
+
+// ListRecentTurnDiagnostics lists recent recorded turns ordered newest-first,
+// optionally filtered to a single session_id.
+func (rq *RouteQueries) ListRecentTurnDiagnostics(ctx context.Context, sessionID string, limit int) ([]RecentTurnRow, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if sessionID != "" {
+		rows, err = rq.q.QueryContext(ctx,
+			`SELECT turn_id, session_id, channel, status, COALESCE(final_model, ''),
+			        total_ms, tool_call_count, COALESCE(primary_diagnosis, ''), created_at
+			   FROM turn_diagnostics
+			  WHERE session_id = ?
+			  ORDER BY created_at DESC
+			  LIMIT ?`, sessionID, limit)
+	} else {
+		rows, err = rq.q.QueryContext(ctx,
+			`SELECT turn_id, session_id, channel, status, COALESCE(final_model, ''),
+			        total_ms, tool_call_count, COALESCE(primary_diagnosis, ''), created_at
+			   FROM turn_diagnostics
+			  ORDER BY created_at DESC
+			  LIMIT ?`, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []RecentTurnRow
+	for rows.Next() {
+		var r RecentTurnRow
+		if err := rows.Scan(
+			&r.TurnID, &r.SessionID, &r.Channel, &r.Status, &r.FinalModel,
+			&r.TotalMs, &r.ToolCallCount, &r.PrimaryDiagnosis, &r.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // ListTurnDiagnosticEvents returns the ordered event stream for a turn.
 func (rq *RouteQueries) ListTurnDiagnosticEvents(ctx context.Context, turnID string) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,

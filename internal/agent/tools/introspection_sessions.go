@@ -197,3 +197,78 @@ func (t *GetTurnDiagnosticsTool) Execute(ctx context.Context, params string, _ *
 		Source: "builtin",
 	}, nil
 }
+
+// ListRecentTurnsTool lets the agent list recent recorded turn IDs and
+// summary metadata (optionally scoped to a session) so it can discover a
+// turn_id to inspect with get_turn_diagnostics (read-only, KOP-73).
+type ListRecentTurnsTool struct {
+	store *db.Store
+}
+
+// NewListRecentTurnsTool creates a read-only recent-turns listing tool.
+func NewListRecentTurnsTool(store *db.Store) *ListRecentTurnsTool {
+	return &ListRecentTurnsTool{store: store}
+}
+
+func (t *ListRecentTurnsTool) Name() string { return "list_recent_turns" }
+
+func (t *ListRecentTurnsTool) Risk() RiskLevel { return RiskSafe }
+
+// ParallelSafe opts this read-only tool into concurrent execution within one model response.
+func (t *ListRecentTurnsTool) ParallelSafe() bool { return true }
+
+func (t *ListRecentTurnsTool) Description() string {
+	return "List recent recorded turns from turn_diagnostics (read-only), optionally filtered by session_id. Returns turn_id, status, model, latency, tool call count, and primary diagnosis so you can follow up with get_turn_diagnostics."
+}
+
+func (t *ListRecentTurnsTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{
+		"type": "object",
+		"properties": {
+			"session_id": {
+				"type": "string",
+				"description": "Optional session ID filter."
+			},
+			"limit": {
+				"type": "integer",
+				"description": "Maximum number of recent turns to return (default 10, max 50)."
+			}
+		}
+	}`)
+}
+
+func (t *ListRecentTurnsTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
+	if t.store == nil {
+		return &Result{Output: "Diagnostics store is unavailable.", Source: "builtin"}, nil
+	}
+	var in struct {
+		SessionID string `json:"session_id"`
+		Limit     int    `json:"limit"`
+	}
+	if strings.TrimSpace(params) != "" {
+		if err := json.Unmarshal([]byte(params), &in); err != nil {
+			return nil, fmt.Errorf("invalid parameters: %w", err)
+		}
+	}
+	rows, err := db.NewRouteQueries(t.store).ListRecentTurnDiagnostics(ctx, strings.TrimSpace(in.SessionID), in.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("list recent turns: %w", err)
+	}
+	if len(rows) == 0 {
+		return &Result{Output: "No recorded turns found.", Source: "builtin"}, nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Recent turns (%d):\n", len(rows))
+	for _, r := range rows {
+		diag := ""
+		if r.PrimaryDiagnosis != "" {
+			diag = " diagnosis=" + r.PrimaryDiagnosis
+		}
+		fmt.Fprintf(&b, "- %s (session=%s channel=%s status=%s model=%s total=%dms tools=%d%s at=%s)\n",
+			r.TurnID, r.SessionID, r.Channel, r.Status, r.FinalModel, r.TotalMs, r.ToolCallCount, diag, r.CreatedAt)
+	}
+	return &Result{
+		Output: strings.TrimRight(b.String(), "\n"),
+		Source: "builtin",
+	}, nil
+}
