@@ -49,7 +49,7 @@ func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTu
 	// case resolveChatGpuLayers degrades to the backend default.
 	spec, _ := llm.EffectiveChatHost(cfg)
 	return chatSidecarTuning{
-		Threads:         resolveChatThreads(cfg),
+		Threads:         resolveChatThreadsFor(cfg, a, spec.Size),
 		CtxSize:         ctxSize,
 		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
 		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
@@ -196,6 +196,9 @@ func resolveGpuLayers(knob int, gpu hardware.GPUBackend, gpuBinaryBundled bool) 
 // mechanic can show "auto" vs a pinned value). It is the public, read-only view of
 // the same derivation resolveChatTuning launches with.
 type ChatHostTuning struct {
+	Threads                 int
+	ThreadsOverride         bool
+	EmbedderThreads         int
 	CtxSize                 int
 	CtxSizeOverride         bool
 	FlashAttn               bool
@@ -210,12 +213,16 @@ type ChatHostTuning struct {
 
 // DescribeChatHostTuning resolves the host-adaptive chat tuning for a given config +
 // host assessment, for the mechanic's report. It applies the exact same derivation
-// the daemon launches with (deriveChatCtxSize / resolveFlashAttn), so the mechanic
-// reports what the host WOULD run, never a divergent guess.
+// the daemon launches with (resolveChatThreadsFor / deriveChatCtxSize / resolveFlashAttn),
+// so the mechanic reports what the host WOULD run, never a divergent guess.
 func DescribeChatHostTuning(cfg *core.Config, a hardware.Assessment) ChatHostTuning {
 	lh := cfg.Models.LocalChatHost
 	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
+	spec, _ := llm.EffectiveChatHost(cfg)
 	return ChatHostTuning{
+		Threads:                 resolveChatThreadsFor(cfg, a, spec.Size),
+		ThreadsOverride:         lh.Threads > 0,
+		EmbedderThreads:         resolveEmbedderThreadsFor(a),
 		CtxSize:                 ctxSize,
 		CtxSizeOverride:         lh.CtxSize > 0,
 		FlashAttn:               resolveFlashAttn(lh.FlashAttn, a.GPU),

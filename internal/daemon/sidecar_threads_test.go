@@ -107,3 +107,43 @@ func TestResolveChatTuning(t *testing.T) {
 		t.Errorf("explicit knobs must be honored; got %+v", got)
 	}
 }
+
+// TestResolveChatThreadsFor_PerModelSizingAndMechanicParity verifies KOP-47 / KOP-68:
+// small models cap threads to avoid sync overhead, medium models cap at 12, large
+// models take the full 75% physical-core share, explicit knobs win, and the mechanic's
+// DescribeChatHostTuning agrees with resolveChatTuningFor (one fact, one owner).
+func TestResolveChatThreadsFor_PerModelSizingAndMechanicParity(t *testing.T) {
+	bigHost := hardware.Assessment{
+		TotalRAMBytes: 64 * gib,
+		PhysicalCores: 32,
+		UsableCores:   64,
+		GPU:           hardware.GPUBackendCPU,
+	}
+
+	if got := resolveChatThreadsFor(&core.Config{}, bigHost, 1<<30); got != smallModelMaxThreads {
+		t.Errorf("small (1 GiB) model on 32-core host: got %d threads, want %d", got, smallModelMaxThreads)
+	}
+	if got := resolveChatThreadsFor(&core.Config{}, bigHost, 4<<30); got != mediumModelMaxThreads {
+		t.Errorf("medium (4 GiB) model on 32-core host: got %d threads, want %d", got, mediumModelMaxThreads)
+	}
+	if got := resolveChatThreadsFor(&core.Config{}, bigHost, 18<<30); got != 24 {
+		t.Errorf("large (18 GiB) model on 32-core host: got %d threads, want 24 (75%% of 32)", got)
+	}
+
+	// Explicit override wins even on a small model.
+	overrideCfg := &core.Config{}
+	overrideCfg.Models.LocalChatHost.Threads = 10
+	if got := resolveChatThreadsFor(overrideCfg, bigHost, 1<<30); got != 10 {
+		t.Errorf("explicit threads override: got %d, want 10", got)
+	}
+
+	// Mechanic's DescribeChatHostTuning must agree with daemon's resolveChatTuningFor.
+	launched := resolveChatTuningFor(overrideCfg, bigHost)
+	described := DescribeChatHostTuning(overrideCfg, bigHost)
+	if described.Threads != launched.Threads || !described.ThreadsOverride {
+		t.Errorf("mechanic/daemon thread mismatch: described=%+v launched=%+v", described, launched)
+	}
+	if described.EmbedderThreads != 8 {
+		t.Errorf("embedder threads on 32-core host: got %d, want 8 (25%% of 32)", described.EmbedderThreads)
+	}
+}
