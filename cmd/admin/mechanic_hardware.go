@@ -73,6 +73,9 @@ func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report 
 		"gpu_binary_bundled": a.GPUBinaryBundled,
 		"recommended_model":  a.RecommendedChatModel.ID,
 		"chat_host_tuning": map[string]any{
+			"threads":             tuning.Threads,
+			"threads_override":    tuning.ThreadsOverride,
+			"embedder_threads":    tuning.EmbedderThreads,
 			"ctx_size":            tuning.CtxSize,
 			"ctx_size_override":   tuning.CtxSizeOverride,
 			"flash_attn":          tuning.FlashAttn,
@@ -111,6 +114,10 @@ func mechanicGPUStatus(a hardware.Assessment) string {
 // decision, marking each "auto" (host-derived) or "override" (operator-pinned) so an
 // operator sees at a glance which knobs the host derived vs which they fixed.
 func mechanicChatTuningDetail(t daemon.ChatHostTuning) string {
+	threadsSrc := "auto"
+	if t.ThreadsOverride {
+		threadsSrc = "override"
+	}
 	ctxSrc := "auto"
 	if t.CtxSizeOverride {
 		ctxSrc = "override"
@@ -131,7 +138,8 @@ func mechanicChatTuningDetail(t daemon.ChatHostTuning) string {
 	if t.GpuLayers > 0 {
 		gpuState = fmt.Sprintf("%d (offload)", t.GpuLayers)
 	}
-	return fmt.Sprintf("ctx-size %d (%s), flash-attn %s (%s), gpu-layers %s (%s)", t.CtxSize, ctxSrc, faState, faSrc, gpuState, gpuSrc)
+	return fmt.Sprintf("threads %d (%s, embedder %d), ctx-size %d (%s), flash-attn %s (%s), gpu-layers %s (%s)",
+		t.Threads, threadsSrc, t.EmbedderThreads, t.CtxSize, ctxSrc, faState, faSrc, gpuState, gpuSrc)
 }
 
 // mechanicGPUDetail renders the GPU backend honestly: Metal is confirmed on macOS;
