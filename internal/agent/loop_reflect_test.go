@@ -2,53 +2,72 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
+
 	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
-func TestLoop_ReflectionRequestLogIsDebugOnly(t *testing.T) {
-	src, err := os.ReadFile("loop_reflect.go")
-	if err != nil {
-		t.Fatalf("read loop_reflect.go: %v", err)
-	}
-	text := string(src)
+func TestLoop_ReflectionRequestLogIsDebugOnlyAndCarriesStableLLMField(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	defer func() { log.Logger = prev }()
 
-	msgIdx := strings.Index(text, "Msg(\"agent loop: sending reflection request\")")
-	if msgIdx < 0 {
-		t.Fatalf("reflection request lifecycle log marker missing")
+	sess := NewSession("sess-log-req", "agent-1", "TestBot")
+	req := &llm.Request{
+		Model:    "openai/gpt-4o",
+		Messages: []llm.Message{{Role: "user", Content: "check status"}},
 	}
-	blockStart := strings.LastIndex(text[:msgIdx], "log.")
-	if blockStart < 0 || !strings.HasPrefix(text[blockStart:], "log.Debug().") {
-		t.Fatalf("reflection request lifecycle log should remain debug-only")
+	logReflectRequest(1, sess, session.TOTOF{}, req)
+
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("parse reflection request log JSON: %v (raw=%q)", err, buf.String())
 	}
-	logBlock := text[blockStart:msgIdx]
-	if strings.Contains(logBlock, "log.Info().") {
-		t.Fatalf("reflection request lifecycle log must not be emitted at info level")
+	if entry["level"] != "debug" {
+		t.Fatalf("reflection request log level = %v, want debug", entry["level"])
+	}
+	if entry["llm"] != "openai/gpt-4o" {
+		t.Fatalf("reflection request log llm = %v, want openai/gpt-4o", entry["llm"])
 	}
 }
 
-func TestLoop_ReflectionLogsCarryStableLLMField(t *testing.T) {
-	src, err := os.ReadFile("loop_reflect.go")
-	if err != nil {
-		t.Fatalf("read loop_reflect.go: %v", err)
+func TestLoop_ReflectionResponseLogCarriesStableLLMAndProviderFields(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	defer func() { log.Logger = prev }()
+
+	sess := NewSession("sess-log-resp", "agent-1", "TestBot")
+	resp := &llm.Response{
+		Provider:     "openai",
+		Model:        "gpt-4o",
+		Content:      "All checks passed.",
+		FinishReason: "stop",
 	}
-	text := string(src)
-	for _, marker := range []string{
-		"Msg(\"agent loop: sending reflection request\")",
-		"Msg(\"agent loop: reflection response received\")",
-		"Str(\"llm\", routeForInferenceOutcome(req.Model, \"\", \"\"))",
-		"route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)",
-		"Str(\"llm\", route)",
-		"Str(\"provider\", resp.Provider)",
-	} {
-		if !strings.Contains(text, marker) {
-			t.Fatalf("reflection log contract missing marker %q", marker)
-		}
+	route := routeForInferenceOutcome("openai/gpt-4o", resp.Provider, resp.Model)
+	logReflectResponse(1, sess, route, resp)
+
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("parse reflection response log JSON: %v (raw=%q)", err, buf.String())
+	}
+	if entry["level"] != "info" {
+		t.Fatalf("reflection response log level = %v, want info", entry["level"])
+	}
+	if entry["llm"] != "openai/gpt-4o" {
+		t.Fatalf("reflection response log llm = %v, want openai/gpt-4o", entry["llm"])
+	}
+	if entry["provider"] != "openai" {
+		t.Fatalf("reflection response log provider = %v, want openai", entry["provider"])
 	}
 }
 
