@@ -38,6 +38,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 	// detector sees each distinct call once per batch. Counting every copy ended turn cf9d12b2
 	// (2026-12-08) on a single batch of three list_mail_folders {} calls, before the model answered.
 	inBatch := make(map[string]bool, len(pending))
+	browserClickExecuted := false
 	for i, tc := range pending {
 		key := tc.Function.Name + ":" + tc.Function.Arguments
 		if !inBatch[key] {
@@ -47,11 +48,25 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 				return ActionFinish, nil
 			}
 		}
+		// KOP-82 batch-confabulation shaping: a browser_click can navigate, submit, or open a
+		// modal and invalidate every subsequent DOM ref. Defer any follow-up OperationWebActuate
+		// call in the same batch until browser_read_page observes the updated page.
+		if browserClickExecuted && agenttools.OperationClassForName(tc.Function.Name) == agenttools.OperationWebActuate {
+			output := "[Deferred — read page first]: a prior browser_click in this batch may have changed the page or DOM refs. Call browser_read_page to observe the updated page before performing the next browser action."
+			l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, ledgervocab.ToolCallStatusSuppressed, false, 0)
+			continue
+		}
 		if trigger := l.readOnlyExplorationTrigger(session, tc); trigger.fired {
 			return l.stopReadOnlyExploration(ctx, session, pending[i:], trigger), nil
 		}
 		if action, stop := l.dispatchPendingToolCall(ctx, session, tc, batch); stop {
 			return action, nil
+		}
+		switch tc.Function.Name {
+		case "browser_click":
+			browserClickExecuted = true
+		case readPageToolName:
+			browserClickExecuted = false
 		}
 	}
 
