@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/testutil"
 )
@@ -251,5 +252,34 @@ func TestGCModelsTool_DryRunAndApplyPreservesReferencedWeights(t *testing.T) {
 	}
 	if !strings.Contains(cleanRes.Output, "No orphaned model weights") {
 		t.Fatalf("expected clean output, got: %s", cleanRes.Output)
+	}
+}
+
+func TestListMechanicAuditTool_ListsRecordedEntries(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	tool := NewListMechanicAuditTool(store)
+	emptyRes, err := tool.Execute(ctx, `{}`, &Context{})
+	if err != nil || !strings.Contains(emptyRes.Output, "No mechanic audit records found") {
+		t.Fatalf("unexpected empty result: res=%+v err=%v", emptyRes, err)
+	}
+
+	if err := store.RecordMechanicAudit(ctx, db.MechanicAuditEntry{
+		Domain:   "autonomic",
+		Tier:     "propose-only",
+		Outcome:  "applied",
+		Summary:  "reduce ctx_size 16384 -> 12288",
+		Reversal: "restore backup",
+	}); err != nil {
+		t.Fatalf("seed mechanic_audit: %v", err)
+	}
+
+	res, err := tool.Execute(ctx, `{"domain":"autonomic","limit":5}`, &Context{})
+	if err != nil {
+		t.Fatalf("list_mechanic_audit: %v", err)
+	}
+	if !strings.Contains(res.Output, "autonomic (propose-only) applied: reduce ctx_size") || !strings.Contains(res.Output, "[reversal: restore backup]") {
+		t.Fatalf("unexpected audit output:\n%s", res.Output)
 	}
 }

@@ -62,6 +62,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// database-repair routine as `kopos mechanic --repair`, online-safe on the
 	// daemon's own connection.
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays, &cfg.Memory.Retention))
+	tools.Register(agenttools.NewListMechanicAuditTool(store))
 
 	// Local-model concierge (grounded): recommend_local_model reports detected
 	// hardware + the catalog so advice about which local model to run is grounded,
