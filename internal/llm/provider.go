@@ -259,6 +259,10 @@ type Request struct {
 	// only, as the chat template variable enable_thinking=false; a template without that variable
 	// ignores it. Not sent to the provider as a field.
 	NoReasoning bool `json:"-"`
+	// ReasoningEffort requests an explicit reasoning effort level ("none", "low",
+	// "medium", "high") on OpenAI-compatible endpoints (Strata, llama.cpp, cloud
+	// reasoning models). Empty omits the field so the provider's default applies (#28).
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	// AgentRole carries the execution role for this request ("orchestrator" or
 	// "subagent"). Routing uses it to apply role-specific model eligibility and
 	// diagnostics. Not sent to the provider.
