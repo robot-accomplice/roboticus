@@ -86,21 +86,21 @@ func normalizeToolCallStatus(status string) string {
 	return strings.ToLower(strings.TrimSpace(status))
 }
 
-// ToolCallStatusIsFrameworkFault reports whether this ledger status means the FRAMEWORK decided
-// the call would not proceed, as opposed to the model calling a tool badly or the tool failing.
+// ToolCallStatusIsFrameworkFault reports whether this ledger status means the FRAMEWORK refused
+// the call (policy denial, sandbox confinement, out-of-surface, readonly/source-read block), as
+// opposed to the model calling a tool badly, the tool failing, or the loop's anti-churn/replay
+// guard suppressing a redundant model call (GitHub #404).
 //
 // This is the predicate a benchmark needs before it can attribute a low score. Scoring a
 // framework refusal as model quality is not hypothetical: a Qwen2.5-Coder-7B CODING baseline fell
 // from 0.76 to 0.21 on 2026-08-04 because a refused write_file was indistinguishable from a model
-// that wrote nothing, and the collapsed figure replaced the last good baseline.
+// that wrote nothing, and the collapsed figure replaced the last good baseline. Conversely, a
+// model repeating search_files 15 times until the churn guard suppresses the duplicates is model
+// behavior, not a framework fault.
 //
 // It answers from the recorded status alone and never inspects the output text. Recovering this
 // from prose is the defect the typed vocabulary above replaced.
 func ToolCallStatusIsFrameworkFault(status string) bool {
-	norm := normalizeToolCallStatus(status)
-	if _, ok := toolCallDenialStatuses[norm]; ok {
-		return true
-	}
-	_, ok := toolCallSuppressionStatuses[norm]
+	_, ok := toolCallDenialStatuses[normalizeToolCallStatus(status)]
 	return ok
 }
