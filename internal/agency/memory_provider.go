@@ -3,10 +3,12 @@ package agency
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"kopos/internal/core"
 	"kopos/internal/textutil"
+	"kopos/internal/vecmath"
 )
 
 // memorySource is the narrow, consumer-declared port the memory provider depends
@@ -19,11 +21,21 @@ type memorySource interface {
 // safe proactive candidates. It observes memory only; execution remains
 // policy-gated and pipeline-owned.
 type MemoryProvider struct {
-	q memorySource
+	q        memorySource
+	embedder agencyEmbedder
 }
 
 func NewMemoryProvider(q memorySource) *MemoryProvider {
 	return &MemoryProvider{q: q}
+}
+
+// SetEmbedder injects (or clears) the semantic embedder used to rank proactive
+// memory candidates against active unresolved questions (KOP-42).
+func (p *MemoryProvider) SetEmbedder(embedder agencyEmbedder) {
+	if p == nil {
+		return
+	}
+	p.embedder = embedder
 }
 
 func (p *MemoryProvider) ProviderName() string {
@@ -35,17 +47,78 @@ func (p *MemoryProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) 
 		return nil, nil
 	}
 
-	var candidates []CandidateAction
-
-	if entries, err := p.q.ProactiveMemory(ctx); err != nil {
+	entries, err := p.q.ProactiveMemory(ctx)
+	if err != nil {
 		return nil, err
-	} else {
-		for _, m := range entries {
-			candidates = append(candidates, memoryCandidate(m.ID, m.SessionID, m.EntryType, m.Content, m.TaskID, m.Importance, m.CreatedAt))
-		}
+	}
+	entries = p.rankEntriesSemantically(ctx, entries)
+
+	var candidates []CandidateAction
+	for _, m := range entries {
+		candidates = append(candidates, memoryCandidate(m.ID, m.SessionID, m.EntryType, m.Content, m.TaskID, m.Importance, m.CreatedAt))
 	}
 
 	return candidates, nil
+}
+
+// rankEntriesSemantically keeps unresolved questions first and orders remaining
+// proactive memories by peak cosine similarity to those unresolved questions.
+// When no embedder is wired or no unresolved questions exist, returns entries
+// unchanged.
+func (p *MemoryProvider) rankEntriesSemantically(ctx context.Context, entries []core.AgencyMemoryRow) []core.AgencyMemoryRow {
+	if p.embedder == nil || len(entries) <= 1 {
+		return entries
+	}
+	var anchors []core.AgencyMemoryRow
+	var others []core.AgencyMemoryRow
+	for _, e := range entries {
+		if e.EntryType == "unresolved_question" {
+			anchors = append(anchors, e)
+		} else {
+			others = append(others, e)
+		}
+	}
+	if len(anchors) == 0 || len(others) <= 1 {
+		return entries
+	}
+	var anchorVecs [][]float32
+	for _, a := range anchors {
+		if vec, err := p.embedder.Embed(ctx, strings.TrimSpace(a.Content)); err == nil && len(vec) > 0 {
+			anchorVecs = append(anchorVecs, vec)
+		}
+	}
+	if len(anchorVecs) == 0 {
+		return entries
+	}
+	type scored struct {
+		row core.AgencyMemoryRow
+		sim float64
+		idx int
+	}
+	ranked := make([]scored, len(others))
+	for i, o := range others {
+		best := -1.0
+		if vec, err := p.embedder.Embed(ctx, strings.TrimSpace(o.Content)); err == nil && len(vec) > 0 {
+			for _, av := range anchorVecs {
+				if sim := vecmath.CosineSimilarity(av, vec); sim > best {
+					best = sim
+				}
+			}
+		}
+		ranked[i] = scored{row: o, sim: best, idx: i}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].sim != ranked[j].sim {
+			return ranked[i].sim > ranked[j].sim
+		}
+		return ranked[i].idx < ranked[j].idx
+	})
+	out := make([]core.AgencyMemoryRow, 0, len(entries))
+	out = append(out, anchors...)
+	for _, r := range ranked {
+		out = append(out, r.row)
+	}
+	return out
 }
 
 func memoryCandidate(id, sessionID, entryType, content, taskID string, importance int, createdAt string) CandidateAction {

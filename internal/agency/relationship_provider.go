@@ -3,9 +3,11 @@ package agency
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/vecmath"
 )
 
 // relationshipSource is the narrow, consumer-declared port the relationship
@@ -21,11 +23,24 @@ type relationshipSource interface {
 // write/external/sensitive intent, so under the default always_ask autonomy it is
 // propose-only — the operator decides whether to act.
 type RelationshipProvider struct {
-	q relationshipSource
+	q        relationshipSource
+	loops    openLoopSource
+	embedder agencyEmbedder
 }
 
 func NewRelationshipProvider(q relationshipSource) *RelationshipProvider {
 	return &RelationshipProvider{q: q}
+}
+
+// SetSemanticContext injects the open-loop source and embedder used to rank
+// dormant contacts by semantic relevance to active open loops (KOP-42).
+// Passing nil degrades gracefully to the repository's default order.
+func (p *RelationshipProvider) SetSemanticContext(loops openLoopSource, embedder agencyEmbedder) {
+	if p == nil {
+		return
+	}
+	p.loops = loops
+	p.embedder = embedder
 }
 
 func (p *RelationshipProvider) ProviderName() string {
@@ -41,12 +56,60 @@ func (p *RelationshipProvider) Candidates(ctx context.Context, cfg core.AgencyCo
 	if err != nil {
 		return nil, err
 	}
+	contacts = p.rankContactsSemantically(ctx, contacts)
 
 	var candidates []CandidateAction
 	for _, c := range contacts {
 		candidates = append(candidates, relationshipCandidate(c))
 	}
 	return candidates, nil
+}
+
+func (p *RelationshipProvider) rankContactsSemantically(ctx context.Context, contacts []core.AgencyDormantContactRow) []core.AgencyDormantContactRow {
+	if p.embedder == nil || p.loops == nil || len(contacts) <= 1 {
+		return contacts
+	}
+	loops, err := p.loops.OpenLoops(ctx)
+	if err != nil || len(loops) == 0 {
+		return contacts
+	}
+	var loopVecs [][]float32
+	for _, l := range loops {
+		if vec, err := p.embedder.Embed(ctx, strings.TrimSpace(l.Content)); err == nil && len(vec) > 0 {
+			loopVecs = append(loopVecs, vec)
+		}
+	}
+	if len(loopVecs) == 0 {
+		return contacts
+	}
+	type scored struct {
+		row core.AgencyDormantContactRow
+		sim float64
+		idx int
+	}
+	ranked := make([]scored, len(contacts))
+	for i, c := range contacts {
+		best := -1.0
+		if vec, err := p.embedder.Embed(ctx, contactName(c)); err == nil && len(vec) > 0 {
+			for _, lv := range loopVecs {
+				if sim := vecmath.CosineSimilarity(lv, vec); sim > best {
+					best = sim
+				}
+			}
+		}
+		ranked[i] = scored{row: c, sim: best, idx: i}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].sim != ranked[j].sim {
+			return ranked[i].sim > ranked[j].sim
+		}
+		return ranked[i].idx < ranked[j].idx
+	})
+	out := make([]core.AgencyDormantContactRow, len(contacts))
+	for i, r := range ranked {
+		out[i] = r.row
+	}
+	return out
 }
 
 func relationshipCandidate(c core.AgencyDormantContactRow) CandidateAction {
