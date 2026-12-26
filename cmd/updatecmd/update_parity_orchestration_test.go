@@ -16,7 +16,15 @@ import (
 	"kopos/internal/testutil"
 )
 
+func isolateUpdateDaemonEndpoint(t *testing.T) {
+	t.Helper()
+	orig := updateDaemonEndpointFunc
+	updateDaemonEndpointFunc = func(string) (string, string) { return "http://127.0.0.1:1", "" }
+	t.Cleanup(func() { updateDaemonEndpointFunc = orig })
+}
+
 func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {
+	isolateUpdateDaemonEndpoint(t)
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
@@ -156,6 +164,7 @@ func TestApplyRemovedLegacyConfigMigration(t *testing.T) {
 }
 
 func TestRunUpdateAll_DefaultModeDoesNotFailOnProviderPackMismatch(t *testing.T) {
+	isolateUpdateDaemonEndpoint(t)
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
@@ -242,6 +251,7 @@ func TestRunUpdateAll_DefaultModeDoesNotFailOnProviderPackMismatch(t *testing.T)
 }
 
 func TestRunUpdateAll_RefreshConfigStillFailsOnProviderPackMismatch(t *testing.T) {
+	isolateUpdateDaemonEndpoint(t)
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
