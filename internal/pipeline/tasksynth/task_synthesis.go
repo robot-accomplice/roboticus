@@ -101,7 +101,7 @@ func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills
 
 func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, cl classify.TurnClassification) (bool, string, bool) {
 	lower := strings.ToLower(content)
-	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity, cl.LeansScheduling())
+	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, unmatchedTokens, plannedAction, complexity, cl.LeansScheduling(), cl.LeansArtifactWrite())
 
 	if turntext.LooksLikePublicWebReadTurn(content, cl.LeansLiveWeb()) {
 		return false, "none", false
@@ -141,6 +141,9 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 		if schedulingAliasNeedsContinuity(lower, sessionTurns, cl.LeansScheduling()) {
 			return true, "scheduling_alias_continuity", false
 		}
+		if cl.LeansMemoryBackedAction() {
+			return true, "semantic_memory_backed_action", proceduralUncertainty
+		}
 		if taskNeedsPriorContext(lower) || taskNeedsEvidence(lower) {
 			return true, "continuity_or_evidence", proceduralUncertainty
 		}
@@ -176,11 +179,11 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	return false, "none", proceduralUncertainty
 }
 
-func appliedLearningHelpful(intent, content, lower string, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, leansScheduling bool) bool {
+func appliedLearningHelpful(intent, content, lower string, capabilityFit float64, unmatchedTokens []string, plannedAction, complexity string, leansScheduling, leansArtifactWrite bool) bool {
 	if intent != "task" {
 		return false
 	}
-	if leansScheduling {
+	if leansScheduling || leansArtifactWrite {
 		return false
 	}
 	if len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 {

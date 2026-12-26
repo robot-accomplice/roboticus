@@ -102,3 +102,54 @@ func TestSessionContinuity_UsesSemanticHeadWhenClassified(t *testing.T) {
 		t.Fatalf("expected quiet classified head not to fall back to English word list, got reason=%q", gotQuiet.RetrievalReason)
 	}
 }
+
+func TestMemoryBackedActionHead_ExtendsRetrievalOnTurn1(t *testing.T) {
+	const paraphrase = "take care of what I noted down for you"
+	if taskNeedsPriorContext(strings.ToLower(paraphrase)) || taskNeedsEvidence(strings.ToLower(paraphrase)) {
+		t.Fatalf("test premise broken: %q must miss lexical floor", paraphrase)
+	}
+	action := classify.TurnIntentActionThreshold + 0.01
+	firing := classify.TurnClassification{
+		Classified:         true,
+		IntentActionMargin: action,
+		MemoryActionMargin: classify.TurnMemoryActionThreshold + 0.01,
+	}
+	quiet := classify.TurnClassification{
+		Classified:         true,
+		IntentActionMargin: action,
+		MemoryActionMargin: classify.TurnMemoryActionThreshold - 0.01,
+	}
+
+	got := SynthesizeTaskStateClassified(paraphrase, 1, nil, firing)
+	if !got.RetrievalNeeded || got.RetrievalReason != "semantic_memory_backed_action" {
+		t.Fatalf("expected semantic_memory_backed_action on turn 1, got RetrievalNeeded=%v reason=%q", got.RetrievalNeeded, got.RetrievalReason)
+	}
+	gotQuiet := SynthesizeTaskStateClassified(paraphrase, 1, nil, quiet)
+	if gotQuiet.RetrievalReason == "semantic_memory_backed_action" {
+		t.Fatalf("quiet memory-action head must not produce semantic_memory_backed_action")
+	}
+}
+
+func TestArtifactWriteHead_SuppressesAppliedLearningUncertainty(t *testing.T) {
+	const prompt = "put together the quarterly summary and stash it for the engineering leadership team"
+	action := classify.TurnIntentActionThreshold + 0.01
+	quiet := classify.TurnClassification{
+		Classified:          true,
+		IntentActionMargin:  action,
+		ArtifactWriteMargin: classify.TurnArtifactWriteThreshold - 0.01,
+	}
+	firing := classify.TurnClassification{
+		Classified:          true,
+		IntentActionMargin:  action,
+		ArtifactWriteMargin: classify.TurnArtifactWriteThreshold + 0.01,
+	}
+
+	gotQuiet := SynthesizeTaskStateClassified(prompt, 1, nil, quiet)
+	if !gotQuiet.ProceduralUncertainty {
+		t.Fatalf("test premise broken: expected procedural uncertainty when artifact-write head is quiet")
+	}
+	gotFiring := SynthesizeTaskStateClassified(prompt, 1, nil, firing)
+	if gotFiring.ProceduralUncertainty {
+		t.Fatalf("expected firing artifact-write head to suppress applied-learning procedural uncertainty")
+	}
+}
