@@ -27,11 +27,18 @@ var vaultScanBootTimeout = 15 * time.Second
 
 func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.EmbeddingClient, vaultCache *vaultScanCache) *agency.Service {
 	candidates := db.NewAgencyCandidateRepository(store)
+	memoryProvider := agency.NewMemoryProvider(candidates)
+	relationshipProvider := agency.NewRelationshipProvider(candidates)
+	if embedClient != nil {
+		emb := &agencyVaultEmbedder{ec: embedClient}
+		memoryProvider.SetEmbedder(emb)
+		relationshipProvider.SetSemanticContext(&proactiveOpenLoops{candidates: candidates}, emb)
+	}
 	providers := []agency.CandidateProvider{
 		agency.NewSchedulerProvider(candidates),
 		agency.NewTaskProvider(candidates),
-		agency.NewMemoryProvider(candidates),
-		agency.NewRelationshipProvider(candidates),
+		memoryProvider,
+		relationshipProvider,
 		agency.NewInspirationProvider(db.NewInspirationRepository(store), cfg.Memory.Inspiration.Settings().Candidates),
 	}
 	// Vault provider (proactive episodic recall, "your vault is my map"): wired only
