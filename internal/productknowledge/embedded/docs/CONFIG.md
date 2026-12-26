@@ -6,55 +6,43 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 
 ---
 
-## `[agent]`: AgentConfig (`config_types.go:111`)
+## `[agent]`: AgentConfig (`config_types.go:105`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `name` | string | `"kopos"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:113` |
-| `id` | string | `"kopos-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:115` |
-| `workspace` | string | `"<dataDir>/workspace"` | n/a | Agent workspace root (tilde-expanded on load). | `config_types.go:117` |
-| `autonomy_max_react_turns` | int | `0` | n/a | Max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns). This is the operator's real lever on run length: a ceiling below ~30 ends a complex web workflow mid-flow. | `config_types.go:121` |
-| `tool_result_context_tokens` | int | `0` | n/a | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent that does not know content was withheld cannot ask for it and re-runs the tool instead. 0 = auto (1/8 of the model's window, else DefaultToolResultContextTokens); negative disables bounding entirely. | `config_types.go:128` |
-| `parallel_tool_workers` | int | `0` | n/a | Bounds how many parallel-safe tool calls from ONE model response run at once. 0 = auto (DefaultParallelToolWorkers); negative turns the feature off, so every call runs serially as before. | `config_types.go:132` |
-| `autonomy_max_turn_duration_seconds` | int | `90` | n/a | Per-turn wall-clock ceiling in seconds. Must be > 0. | `config_types.go:134` |
-| `log_level` | string | `"info"` | n/a | Zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info). | `config_types.go:136` |
-| `log_format` | string | `"console"` | n/a | Log output format: console (default, human-readable) \| json (structured, for log aggregation). | `config_types.go:138` |
-| `delegation_enabled` | bool | `true` | n/a | Enables subagent delegation; gates the delegation thresholds below. | `config_types.go:140` |
-| `delegation_min_complexity` | float64 | `0.35` | n/a | Min task complexity to delegate (with delegation_enabled). | `config_types.go:142` |
-| `delegation_min_utility_margin` | float64 | `0.15` | n/a | Min utility margin to delegate (Rust parity, 0.15 default), with delegation_enabled. | `config_types.go:144` |
-| `specialist_creation_requires_approval` | bool | `true` | n/a | Gates specialist-agent creation on approval (Rust parity, true default). | `config_types.go:146` |
-| `composition_policy` | string | `"propose"` | propose \| sequential \| parallel \| adaptive | Multi-agent orchestration strategy (empty -> default). | `config_types.go:148` |
-| `skill_creation_rigor` | string | `"validate"` | generate \| validate \| full | Rigor of the skill-creation pipeline (Rust parity; empty -> default). | `config_types.go:150` |
-| `output_validation_policy` | string | `"sample"` | strict \| sample \| off | Output-validation policy (Rust parity; empty -> default); gates output_validation_sample_rate. | `config_types.go:152` |
-| `output_validation_sample_rate` | float64 | `0.1` | n/a | Fraction of outputs validated under the sample policy (Rust parity, 0.1 default). | `config_types.go:154` |
-| `max_output_retries` | int | `2` | n/a | Max output-revalidation retries (Rust parity, 2 default). | `config_types.go:156` |
-| `retirement_success_threshold` | float64 | `0.7` | n/a | Success ratio below which a specialist is retired (Rust parity, 0.7 default), with retirement_min_delegations. | `config_types.go:158` |
-| `retirement_min_delegations` | int | `10` | n/a | Min delegations before retirement eligibility (Rust parity, 10 default). | `config_types.go:160` |
-| `slow_path_inform_enabled` | bool | `false` | n/a | Switches the proactive in-flight "still working" notice on and off. The notice exists for feedback_failure_ux_inform_not_giveup: a turn that runs long must not be silent. The cost is that it is FRAMEWORK text, not model text, and it is a SECOND outbound message for one prompt. On loyd 2026-11-20 both costs landed on one turn: the user read "Working through this now" and then, 8s later, the model's actual greeting. Default FALSE: the notice costs the user nothing but a silent wait, and latency may only be introduced when the value is undeniable. Turning it ON is the experiment. | `config_types.go:170` |
-| `mechanic_model` | string | `unset` | n/a | Model for the mechanic's background LLM callers: the workspace judge and the scratchpad distiller (empty -> default route). It was named grounding_judge_model until the per-turn grounding judge was deleted; the mechanic was the only surviving reader, so the key now names the subsystem that actually routes on it. | `config_types.go:176` |
-| `home_location` | string | `unset` | n/a | Agent's default physical location (e.g. "Zurich, Switzerland"). Empty means unset. Scheduled tasks authored from natural language may carry an unbound placeholder ("current location") that a web provider resolves to its own default (a datacenter city); at execution the scheduler binds such placeholders to this value so location-relative tasks target the real place. See internal/schedule/location_binding.go. | `config_types.go:183` |
+| `name` | string | `"kopos"` | n/a | Agent display name. Required (validateAgent). | `config_types.go:107` |
+| `id` | string | `"kopos-default"` | n/a | Agent identity id. Required (validateAgent). | `config_types.go:109` |
+| `workspace` | string | `"<dataDir>/workspace"` | n/a | Agent workspace root (tilde-expanded on load). | `config_types.go:111` |
+| `autonomy_max_react_turns` | int | `0` | n/a | Max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns). This is the operator's real lever on run length: a ceiling below ~30 ends a complex web workflow mid-flow. | `config_types.go:115` |
+| `tool_result_context_tokens` | int | `0` | n/a | Bounds what ONE tool result may inject into the model's context. Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent that does not know content was withheld cannot ask for it and re-runs the tool instead. 0 = auto (1/8 of the model's window, else DefaultToolResultContextTokens); negative disables bounding entirely. | `config_types.go:122` |
+| `parallel_tool_workers` | int | `0` | n/a | Bounds how many parallel-safe tool calls from ONE model response run at once. 0 = auto (DefaultParallelToolWorkers); negative turns the feature off, so every call runs serially as before. | `config_types.go:126` |
+| `autonomy_max_turn_duration_seconds` | int | `90` | n/a | Per-turn wall-clock ceiling in seconds. Must be > 0. | `config_types.go:128` |
+| `log_level` | string | `"info"` | n/a | Zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info). | `config_types.go:130` |
+| `log_format` | string | `"console"` | n/a | Log output format: console (default, human-readable) \| json (structured, for log aggregation). | `config_types.go:132` |
+| `delegation_enabled` | bool | `true` | n/a | Enables subagent delegation. | `config_types.go:134` |
+| `composition_policy` | string | `"propose"` | propose \| sequential \| parallel \| adaptive | Multi-agent orchestration strategy (empty -> default). | `config_types.go:136` |
+| `skill_creation_rigor` | string | `"validate"` | generate \| validate \| full | Rigor of the skill-creation pipeline (Rust parity; empty -> default). | `config_types.go:138` |
+| `output_validation_policy` | string | `"sample"` | strict \| sample \| off | Output-validation policy (Rust parity; empty -> default). | `config_types.go:140` |
+| `slow_path_inform_enabled` | bool | `false` | n/a | Switches the proactive in-flight "still working" notice on and off. The notice exists for feedback_failure_ux_inform_not_giveup: a turn that runs long must not be silent. The cost is that it is FRAMEWORK text, not model text, and it is a SECOND outbound message for one prompt. On loyd 2026-11-20 both costs landed on one turn: the user read "Working through this now" and then, 8s later, the model's actual greeting. Default FALSE: the notice costs the user nothing but a silent wait, and latency may only be introduced when the value is undeniable. Turning it ON is the experiment. | `config_types.go:150` |
+| `mechanic_model` | string | `unset` | n/a | Model for the mechanic's background LLM callers: the workspace judge and the scratchpad distiller (empty -> default route). It was named grounding_judge_model until the per-turn grounding judge was deleted; the mechanic was the only surviving reader, so the key now names the subsystem that actually routes on it. | `config_types.go:156` |
+| `home_location` | string | `unset` | n/a | Agent's default physical location (e.g. "Zurich, Switzerland"). Empty means unset. Scheduled tasks authored from natural language may carry an unbound placeholder ("current location") that a web provider resolves to its own default (a datacenter city); at execution the scheduler binds such placeholders to this value so location-relative tasks target the real place. See internal/schedule/location_binding.go. | `config_types.go:163` |
 
-## `[server]`: ServerConfig (`config_types.go:187`)
+## `[server]`: ServerConfig (`config_types.go:167`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `port` | int | `18789` | n/a | HTTP listen port. | `config_types.go:189` |
-| `bind` | string | `"localhost"` | n/a | Bind address. | `config_types.go:191` |
-| `log_dir` | string | `"<dataDir>/logs"` | n/a | Log directory (tilde-expanded). | `config_types.go:193` |
-| `cron_max_concurrency` | int | `8` | n/a | Max concurrent cron jobs. | `config_types.go:195` |
-| `api_key` | string | `unset` | n/a | HTTP API bearer key. When set, every /api request must present it in x-api-key or Authorization: Bearer; loopback alone is not enough. The dashboard page is served to loopback only and carries a single-use /ws ticket, so the operator keeps the dashboard without the key. CLI clients send it from --api-key or KOPOS_API_KEY. A local process can still load the dashboard and take its ticket: the key protects against non-loopback callers. Unset, the API admits loopback callers only. | `config_types.go:202` |
-| `log_max_days` | int | `7` | n/a | Log-file retention. | `config_types.go:204` |
-| `trusted_proxy_cidrs` | []string | `[]` | n/a | Proxies trusted for client-IP extraction. | `config_types.go:206` |
-| `rate_limit_requests` | int | `100` | n/a | Global request budget per window. (with `rate_limit_window_secs`) | `config_types.go:208` |
-| `rate_limit_window_secs` | int | `60` | n/a | Global rate-limit window. (with above) | `config_types.go:210` |
-| `per_ip_rate_limit_requests` | int | `300` | n/a | Per-IP request budget per window. | `config_types.go:212` |
-| `per_actor_rate_limit_requests` | int | `200` | n/a | Per-actor request budget per window. | `config_types.go:214` |
+| `port` | int | `18789` | n/a | HTTP listen port. | `config_types.go:169` |
+| `bind` | string | `"localhost"` | n/a | Bind address. | `config_types.go:171` |
+| `log_dir` | string | `"<dataDir>/logs"` | n/a | Log directory (tilde-expanded). | `config_types.go:173` |
+| `api_key` | string | `unset` | n/a | HTTP API bearer key. When set, every /api request must present it in x-api-key or Authorization: Bearer; loopback alone is not enough. The dashboard page is served to loopback only and carries a single-use /ws ticket, so the operator keeps the dashboard without the key. CLI clients send it from --api-key or KOPOS_API_KEY. A local process can still load the dashboard and take its ticket: the key protects against non-loopback callers. Unset, the API admits loopback callers only. | `config_types.go:180` |
+| `log_max_days` | int | `7` | n/a | Log-file retention. | `config_types.go:182` |
+| `trusted_proxy_cidrs` | []string | `[]` | n/a | Proxies trusted for client-IP extraction. | `config_types.go:184` |
 
-## `[database]`: DatabaseConfig (`config_types.go:218`)
+## `[database]`: DatabaseConfig (`config_types.go:188`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `path` | string | `"<dataDir>/kopos.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:220` |
+| `path` | string | `"<dataDir>/kopos.db"` | n/a | SQLite DB path (tilde-expanded); also derives `InstanceDir`. | `config_types.go:190` |
 
 ## `[models]`: ModelsConfig (`config_models.go:9`)
 
@@ -62,87 +50,95 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 |---|---|---|---|---|---|
 | `primary` | string | `"claude-sonnet-4-20250514"` | n/a | Primary model. Required. A `provider/model` spec whose provider is unknown is flagged as a dead ref (`config_dead_refs.go`). | `config_models.go:11` |
 | `fallbacks` | []string | `[]` | n/a | Ordered fallback models. (dead-ref scanned) | `config_models.go:13` |
-| `policy.<name>.state` | string | `unset` | enabled \| niche \| disabled \| benchmark_only | Policy decision for this model (e.g. whether it may be routed to). | `config_models.go:213` |
-| `policy.<name>.primary_reason_code` | string | `unset` | under_scrutiny \| latency_heavy \| latency_nonviable \| provider_instability \| hardware_mismatch | Single machine-readable code that most explains the state. | `config_models.go:215` |
-| `policy.<name>.reason_codes` | []string | `[]` | under_scrutiny \| latency_heavy \| latency_nonviable \| provider_instability \| hardware_mismatch | All machine-readable codes contributing to the state. | `config_models.go:217` |
-| `policy.<name>.human_reason` | string | `unset` | n/a | Operator-facing explanation of the state. | `config_models.go:219` |
-| `policy.<name>.evidence_refs` | []string | `[]` | n/a | Point at the recorded evidence behind the decision, so a policy state can be audited rather than taken on trust. | `config_models.go:222` |
-| `policy.<name>.source` | string | `unset` | configured_policy \| persisted_policy \| default | Records who set the policy (e.g. operator vs an automated evaluation). | `config_models.go:224` |
-| `policy.<name>.tier` | string | `unset` | n/a | Routing tier declared for this model, overriding the name-substring guess. The router otherwise infers tier from the model's NAME, which cannot know a model it has never seen: Qwen2.5-7B reads as "small" and a 30B-A3B MoE reads as "large" on its total parameters even though ~3B are active and it outruns the 7B. A substring table is a guess about a string; this is the operator stating the answer (KOP-17 (#248)). Unset means "keep guessing from the name", so declaring nothing changes nothing. | `config_models.go:233` |
-| `routing.mode` | string | `"auto"` | primary \| fallback \| auto \| routed \| metascore | Selects the routing strategy. Empty resolves to the default strategy; a non-empty value must name a known mode (validateRouting). | `config_models.go:261` |
-| `routing.confidence_threshold` | float64 | `0.9` | n/a | Router confidence below which it escalates to a stronger model. Must be in [0,1]. | `config_models.go:264` |
-| `routing.estimated_output_tokens` | int | `500` | n/a | Assumed completion length used when scoring cost/latency before a response exists. Must be >= 1 when set. | `config_models.go:267` |
-| `routing.accuracy_floor` | float64 | `0.5` | n/a | Minimum measured accuracy a model must hold to stay eligible. Must be in [0,1]. | `config_models.go:270` |
-| `routing.accuracy_min_obs` | int | `5` | n/a | How many recorded observations a model needs before its accuracy is trusted against the floor. Must be > 0 when set. | `config_models.go:273` |
-| `routing.latency_budget_fraction` | float64 | `1` | n/a | Share of the turn budget routing may spend on inference latency. Must be >= 0. | `config_models.go:276` |
-| `routing.cost_weight` | *float64 | `unset` | n/a | Overrides how heavily cost counts in the routing score. Nil uses the built-in weight (with cost_aware). | `config_models.go:279` |
-| `routing.cost_aware` | bool | `false` | n/a | Makes routing factor per-token cost into model selection. | `config_models.go:281` |
-| `routing.canary_fraction` | float64 | `0` | n/a | Share of traffic mirrored to canary_model. Must be in [0,1], and requires canary_model when > 0. | `config_models.go:284` |
-| `routing.canary_model` | string | `unset` | n/a | Model receiving canary traffic. Requires canary_fraction > 0 and must not appear in blocked_models. | `config_models.go:287` |
-| `routing.blocked_models` | []string | `[]` | n/a | Names models the router may never select. Entries must be non-empty. | `config_models.go:289` |
-| `routing.per_provider_timeout_seconds` | int | `30` | n/a | Bounds a single provider attempt before the router falls through. Must be >= 5. | `config_models.go:292` |
-| `routing.max_fallback_attempts` | int | `6` | n/a | Caps how many fallback providers are tried in one turn. Must be >= 1 when set. | `config_models.go:295` |
-| `routing.local_first` | bool | `true` | n/a | Prefers a local route over a cloud one when both are eligible. | `config_models.go:297` |
-| `role_eligibility.<name>.orchestrator` | bool | `false` | n/a | Marks this model eligible to run the operator-facing orchestrator turn. | `config_models.go:202` |
-| `role_eligibility.<name>.subagent` | bool | `false` | n/a | Marks this model eligible to run bounded subagent work. | `config_models.go:204` |
-| `role_eligibility.<name>.reason` | string | `unset` | n/a | Records why the eligibility was set, so a role restriction can be audited. | `config_models.go:206` |
-| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:417` |
-| `stream_by_default` | bool | `false` | n/a | Stream responses by default. | `config_models.go:19` |
-| `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:325` |
-| `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:327` |
-| `tiered_inference.escalation_latency_budget_ms` | int64 | `3000` | n/a | Bounds the extra latency an escalation may add (with enabled). | `config_subsystems.go:329` |
-| `timeouts` | map[string]int | `[]` | n/a | Overrides the per-request timeout in seconds, keyed by model name. | `config_models.go:22` |
-| `tool_blocklist` | []string | `[]` | n/a | Globally blocked tools. | `config_models.go:24` |
-| `tool_allowlist` | []string | `[]` | n/a | Global tool allowlist. | `config_models.go:26` |
-| `local_chat_host.enable` | bool | `false` | n/a | Turns the chat host on. Off by default; on its own it does nothing until a chat GGUF is also configured. NOT omitempty: config writes go through ApplyConfigPatch (a deep JSON merge), so an omitted key keeps the prior value. With omitempty, setting Enable=false dropped it from the patch and the merge left enable=true — disable silently no-opped (the sidecar restarted and kept serving). Marshaling false explicitly makes disable real. | `config_models.go:101` |
-| `local_chat_host.gguf.repo` | string | `unset` | n/a | HuggingFace repo id | `config_models.go:185` |
-| `local_chat_host.gguf.revision` | string | `unset` | n/a | immutable commit SHA (NOT a branch) | `config_models.go:186` |
-| `local_chat_host.gguf.file` | string | `unset` | n/a | file name within the repo | `config_models.go:187` |
-| `local_chat_host.gguf.sha256` | string | `unset` | n/a | lowercase hex SHA256 of the file content | `config_models.go:188` |
-| `local_chat_host.gguf.size` | int64 | `0` | n/a | expected byte size (pre-hash sanity check) | `config_models.go:189` |
-| `local_chat_host.gguf.url` | string | `unset` | n/a | URL, when set, is the explicit download URL for the pinned bytes, overriding the HuggingFace-derived resolve URL. Persisted so a model installed from an alternative source (e.g. Hugging Bay) re-provisions from that same source on the next daemon start instead of falling back to a HuggingFace URL it has no commit revision for. Mirrors llm.GGUFSpec.URL. | `config_models.go:195` |
-| `local_chat_host.threads` | int | `0` | n/a | Overrides the llama.cpp --threads (CPU generation threads) for the chat sidecar. 0 or unset = AUTO (scaled to the host's physical cores, the default); an explicit N pins it. The daemon clamps N to [1, logical cores] and warns if N exceeds physical cores (SMT siblings buy ~nothing for CPU inference). A fixed default throttled a large model on a many-core host. | `config_models.go:113` |
-| `local_chat_host.ctx_size` | int | `0` | n/a | Overrides the llama.cpp --ctx-size (context window) for the chat sidecar. 0 or unset = AUTO (the built-in default sized to a real agent prompt). A lower N shrinks the per-turn KV-cache footprint (a memory-pressure lever on a RAM-tight host); too low rejects real turns with HTTP 400 "exceeds context size". | `config_models.go:118` |
-| `local_chat_host.batch_size` | int | `0` | n/a | Overrides the llama.cpp --batch-size (logical prompt-ingest batch). 0 or unset = AUTO (the built-in default). | `config_models.go:121` |
-| `local_chat_host.ubatch_size` | int | `0` | n/a | Overrides the llama.cpp --ubatch-size (physical micro-batch). 0 or unset = AUTO (the built-in default). | `config_models.go:124` |
-| `local_chat_host.gpu_layers` | int | `0` | n/a | Overrides the llama.cpp --n-gpu-layers (layers offloaded to the GPU). 0 or unset = AUTO: no flag is passed, so llama.cpp uses its own default (full offload where a GPU backend — Metal/CUDA/ROCm/Vulkan — is present). Set N to CAP offload (e.g. when full offload over-commits a shared GPU). | `config_models.go:129` |
-| `local_chat_host.flash_attn` | *bool | `unset` | n/a | Overrides the llama.cpp --flash-attn (flash-attention kernel) for the chat sidecar. nil or unset = AUTO: on only where the bundled binary supports it reliably (macOS Metal), fail-safe OFF everywhere else because --flash-attn on an unsupported backend can fail the sidecar's launch. Set true to force it on (e.g. a Vulkan device known to support it) or false to force it off. | `config_models.go:135` |
-| `local_chat_host.reasoning_budget` | int | `0` | n/a | Overrides the llama.cpp --reasoning-budget (the max thinking tokens a "thinking" model may emit before it is forced to conclude). 0 or unset = AUTO: a conservative anti-runaway default derived from the ctx window, so a hybrid thinking model (Qwen3, GLM) cannot spend the WHOLE context window on reasoning_content and hit finish_reason=length with an EMPTY answer (the observed ~62s empty pass). -1 = UNLIMITED (restore the pre-cap behavior). N>0 pins the thinking-token cap. Paired with llama-server's --reasoning-budget-message so hitting the cap forces a graceful final answer instead of a hard cut. No effect on non-thinking models (they emit no reasoning to bound). Tuned per-model from soak evidence. | `config_models.go:145` |
-| `local_chat_host.repeat_penalty` | float64 | `0` | n/a | Overrides the llama.cpp --repeat-penalty (token repetition penalty). 0 or unset = AUTO: a mild anti-repetition default (defaultRepeatPenalty) so a weak local model cannot degenerate into repeating the same phrases — the token-level half of the group "quiet confidence storm" loop-cure (the other half is recall-hygiene: not storing/recalling greetings). 1.0 disables it; >1.0 strengthens it. Applies to the bundled chat sidecar's default sampling (honored by its completions endpoint when a request does not override it). Tuned per-model from soak evidence. | `config_models.go:153` |
-| `local_chat_host.enable_constrained_caller` | *bool | `unset` | n/a | Controls the LittleLamb constrained-call router: when a turn's native tool-calling emits no tool call (native + text-fallback both empty), the framework grammar-forces a single on-surface tool call via this sidecar's /completion endpoint, deterministically, instead of leaving tool-calling to each model's whim. It is the DEFAULT-ON deterministic tool-caller (nil = on) rather than an opt-in backstop; set it false to opt out. It only activates when Enable=true (it routes through THIS bundled sidecar's grammar endpoint) and is fail-open — it never replaces a valid tool call and never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches the FlashAttn convention above. | `config_models.go:164` |
-| `local_chat_host.extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled llama-server invocation after Kopos's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or ["--n-cpu-moe", "12"] for MoE expert CPU offload on a VRAM-limited discrete GPU, or ["--cache-type-k", "q8_0"]). Because llama-server parses flags left-to-right, later flags can also override any auto-derived default without rebuilding Kopos. | `config_models.go:170` |
-| `benchmark_workspace_retention_runs` | int | `0` | n/a | Bounds how many `models exercise` scratch workspaces are kept for triage before the oldest are pruned. A benchmark turn writes into a temporary workspace (never the operator's live one), so a model that invents a destination cannot litter production and a run's score cannot couple to whether that write happened to land. Retention is COUNT-based, not day-based: the requirement is a hard bound regardless of how often the benchmark runs, which an age window does not give. 0 = auto (DefaultBenchmarkWorkspaceRetentionRuns); any positive value keeps that many most-recent runs. | `config_models.go:37` |
+| `policy.<name>.state` | string | `unset` | enabled \| niche \| disabled \| benchmark_only | Policy decision for this model (e.g. whether it may be routed to). | `config_models.go:239` |
+| `policy.<name>.primary_reason_code` | string | `unset` | under_scrutiny \| latency_heavy \| latency_nonviable \| provider_instability \| hardware_mismatch | Single machine-readable code that most explains the state. | `config_models.go:241` |
+| `policy.<name>.reason_codes` | []string | `[]` | under_scrutiny \| latency_heavy \| latency_nonviable \| provider_instability \| hardware_mismatch | All machine-readable codes contributing to the state. | `config_models.go:243` |
+| `policy.<name>.human_reason` | string | `unset` | n/a | Operator-facing explanation of the state. | `config_models.go:245` |
+| `policy.<name>.evidence_refs` | []string | `[]` | n/a | Point at the recorded evidence behind the decision, so a policy state can be audited rather than taken on trust. | `config_models.go:248` |
+| `policy.<name>.source` | string | `unset` | configured_policy \| persisted_policy \| default | Records who set the policy (e.g. operator vs an automated evaluation). | `config_models.go:250` |
+| `policy.<name>.tier` | string | `unset` | n/a | Routing tier declared for this model, overriding the name-substring guess. The router otherwise infers tier from the model's NAME, which cannot know a model it has never seen: Qwen2.5-7B reads as "small" and a 30B-A3B MoE reads as "large" on its total parameters even though ~3B are active and it outruns the 7B. A substring table is a guess about a string; this is the operator stating the answer (KOP-17 (#248)). Unset means "keep guessing from the name", so declaring nothing changes nothing. | `config_models.go:259` |
+| `routing.mode` | string | `"auto"` | primary \| fallback \| auto \| routed \| metascore | Selects the routing strategy. Empty resolves to the default strategy; a non-empty value must name a known mode (validateRouting). | `config_models.go:287` |
+| `routing.accuracy_floor` | float64 | `0.5` | n/a | Minimum measured accuracy a model must hold to stay eligible. Must be in [0,1]. | `config_models.go:290` |
+| `routing.accuracy_min_obs` | int | `5` | n/a | How many recorded observations a model needs before its accuracy is trusted against the floor. Must be > 0 when set. | `config_models.go:293` |
+| `routing.latency_budget_fraction` | float64 | `1` | n/a | Share of the turn budget routing may spend on inference latency. Must be >= 0. | `config_models.go:296` |
+| `routing.cost_weight` | *float64 | `unset` | n/a | Overrides how heavily cost counts in the routing score. Nil uses the built-in weight (with cost_aware). | `config_models.go:299` |
+| `routing.cost_aware` | bool | `false` | n/a | Makes routing factor per-token cost into model selection. | `config_models.go:301` |
+| `routing.canary_fraction` | float64 | `0` | n/a | Share of traffic mirrored to canary_model. Must be in [0,1], and requires canary_model when > 0. | `config_models.go:304` |
+| `routing.canary_model` | string | `unset` | n/a | Model receiving canary traffic. Requires canary_fraction > 0 and must not appear in blocked_models. | `config_models.go:307` |
+| `routing.blocked_models` | []string | `[]` | n/a | Names models the router may never select. Entries must be non-empty. | `config_models.go:309` |
+| `routing.per_provider_timeout_seconds` | int | `30` | n/a | Bounds a single provider attempt before the router falls through. Must be >= 5. | `config_models.go:312` |
+| `routing.local_first` | bool | `true` | n/a | Prefers a local route over a cloud one when both are eligible. | `config_models.go:314` |
+| `role_eligibility.<name>.orchestrator` | bool | `false` | n/a | Marks this model eligible to run the operator-facing orchestrator turn. | `config_models.go:226` |
+| `role_eligibility.<name>.subagent` | bool | `false` | n/a | Marks this model eligible to run bounded subagent work. | `config_models.go:228` |
+| `role_eligibility.<name>.controller` | bool | `false` | n/a | Marks this model eligible for the auxiliary controller sidecar slot (KOP-59). | `config_models.go:230` |
+| `role_eligibility.<name>.reason` | string | `unset` | n/a | Records why the eligibility was set, so a role restriction can be audited. | `config_models.go:232` |
+| `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:437` |
+| `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:282` |
+| `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:284` |
+| `timeouts` | map[string]int | `[]` | n/a | Overrides the per-request timeout in seconds, keyed by model name. | `config_models.go:20` |
+| `tool_blocklist` | []string | `[]` | n/a | Globally blocked tools. | `config_models.go:22` |
+| `tool_allowlist` | []string | `[]` | n/a | Global tool allowlist. | `config_models.go:24` |
+| `local_chat_host.enable` | bool | `false` | n/a | Turns the chat host on. Off by default; on its own it does nothing until a chat GGUF is also configured. NOT omitempty: config writes go through ApplyConfigPatch (a deep JSON merge), so an omitted key keeps the prior value. With omitempty, setting Enable=false dropped it from the patch and the merge left enable=true — disable silently no-opped (the sidecar restarted and kept serving). Marshaling false explicitly makes disable real. | `config_models.go:110` |
+| `local_chat_host.gguf.repo` | string | `unset` | n/a | HuggingFace repo id | `config_models.go:209` |
+| `local_chat_host.gguf.revision` | string | `unset` | n/a | immutable commit SHA (NOT a branch) | `config_models.go:210` |
+| `local_chat_host.gguf.file` | string | `unset` | n/a | file name within the repo | `config_models.go:211` |
+| `local_chat_host.gguf.sha256` | string | `unset` | n/a | lowercase hex SHA256 of the file content | `config_models.go:212` |
+| `local_chat_host.gguf.size` | int64 | `0` | n/a | expected byte size (pre-hash sanity check) | `config_models.go:213` |
+| `local_chat_host.gguf.url` | string | `unset` | n/a | URL, when set, is the explicit download URL for the pinned bytes, overriding the HuggingFace-derived resolve URL. Persisted so a model installed from an alternative source (e.g. Hugging Bay) re-provisions from that same source on the next daemon start instead of falling back to a HuggingFace URL it has no commit revision for. Mirrors llm.GGUFSpec.URL. | `config_models.go:219` |
+| `local_chat_host.threads` | int | `0` | n/a | Overrides the llama.cpp --threads (CPU generation threads) for the chat sidecar. 0 or unset = AUTO (scaled to the host's physical cores, the default); an explicit N pins it. The daemon clamps N to [1, logical cores] and warns if N exceeds physical cores (SMT siblings buy ~nothing for CPU inference). A fixed default throttled a large model on a many-core host. | `config_models.go:122` |
+| `local_chat_host.ctx_size` | int | `0` | n/a | Overrides the llama.cpp --ctx-size (context window) for the chat sidecar. 0 or unset = AUTO (the built-in default sized to a real agent prompt). A lower N shrinks the per-turn KV-cache footprint (a memory-pressure lever on a RAM-tight host); too low rejects real turns with HTTP 400 "exceeds context size". | `config_models.go:127` |
+| `local_chat_host.batch_size` | int | `0` | n/a | Overrides the llama.cpp --batch-size (logical prompt-ingest batch). 0 or unset = AUTO (the built-in default). | `config_models.go:130` |
+| `local_chat_host.ubatch_size` | int | `0` | n/a | Overrides the llama.cpp --ubatch-size (physical micro-batch). 0 or unset = AUTO (the built-in default). | `config_models.go:133` |
+| `local_chat_host.gpu_layers` | int | `0` | n/a | Overrides the llama.cpp --n-gpu-layers (layers offloaded to the GPU). 0 or unset = AUTO: no flag is passed, so llama.cpp uses its own default (full offload where a GPU backend — Metal/CUDA/ROCm/Vulkan — is present). Set N to CAP offload (e.g. when full offload over-commits a shared GPU). | `config_models.go:138` |
+| `local_chat_host.flash_attn` | *bool | `unset` | n/a | Overrides the llama.cpp --flash-attn (flash-attention kernel) for the chat sidecar. nil or unset = AUTO: on only where the bundled binary supports it reliably (macOS Metal), fail-safe OFF everywhere else because --flash-attn on an unsupported backend can fail the sidecar's launch. Set true to force it on (e.g. a Vulkan device known to support it) or false to force it off. | `config_models.go:144` |
+| `local_chat_host.reasoning_budget` | int | `0` | n/a | Overrides the llama.cpp --reasoning-budget (the max thinking tokens a "thinking" model may emit before it is forced to conclude). 0 or unset = AUTO: a conservative anti-runaway default derived from the ctx window, so a hybrid thinking model (Qwen3, GLM) cannot spend the WHOLE context window on reasoning_content and hit finish_reason=length with an EMPTY answer (the observed ~62s empty pass). -1 = UNLIMITED (restore the pre-cap behavior). N>0 pins the thinking-token cap. Paired with llama-server's --reasoning-budget-message so hitting the cap forces a graceful final answer instead of a hard cut. No effect on non-thinking models (they emit no reasoning to bound). Tuned per-model from soak evidence. | `config_models.go:154` |
+| `local_chat_host.repeat_penalty` | float64 | `0` | n/a | Overrides the llama.cpp --repeat-penalty (token repetition penalty). 0 or unset = AUTO: a mild anti-repetition default (defaultRepeatPenalty) so a weak local model cannot degenerate into repeating the same phrases — the token-level half of the group "quiet confidence storm" loop-cure (the other half is recall-hygiene: not storing/recalling greetings). 1.0 disables it; >1.0 strengthens it. Applies to the bundled chat sidecar's default sampling (honored by its completions endpoint when a request does not override it). Tuned per-model from soak evidence. | `config_models.go:162` |
+| `local_chat_host.enable_constrained_caller` | *bool | `unset` | n/a | Controls the LittleLamb constrained-call router: when a turn's native tool-calling emits no tool call (native + text-fallback both empty), the framework grammar-forces a single on-surface tool call via this sidecar's /completion endpoint, deterministically, instead of leaving tool-calling to each model's whim. It is the DEFAULT-ON deterministic tool-caller (nil = on) rather than an opt-in backstop; set it false to opt out. It only activates when Enable=true (it routes through THIS bundled sidecar's grammar endpoint) and is fail-open — it never replaces a valid tool call and never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches the FlashAttn convention above. | `config_models.go:173` |
+| `local_chat_host.extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled llama-server invocation after Kopos's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or ["--n-cpu-moe", "12"] for MoE expert CPU offload on a VRAM-limited discrete GPU, or ["--cache-type-k", "q8_0"]). Because llama-server parses flags left-to-right, later flags can also override any auto-derived default without rebuilding Kopos. | `config_models.go:179` |
+| `controller.enable` | bool | `false` | n/a | Turns the auxiliary controller sidecar on when a GGUF is configured. Default: false. | `config_models.go:188` |
+| `controller.gguf.repo` | string | `unset` | n/a | HuggingFace repo id | `config_models.go:209` |
+| `controller.gguf.revision` | string | `unset` | n/a | immutable commit SHA (NOT a branch) | `config_models.go:210` |
+| `controller.gguf.file` | string | `unset` | n/a | file name within the repo | `config_models.go:211` |
+| `controller.gguf.sha256` | string | `unset` | n/a | lowercase hex SHA256 of the file content | `config_models.go:212` |
+| `controller.gguf.size` | int64 | `0` | n/a | expected byte size (pre-hash sanity check) | `config_models.go:213` |
+| `controller.gguf.url` | string | `unset` | n/a | URL, when set, is the explicit download URL for the pinned bytes, overriding the HuggingFace-derived resolve URL. Persisted so a model installed from an alternative source (e.g. Hugging Bay) re-provisions from that same source on the next daemon start instead of falling back to a HuggingFace URL it has no commit revision for. Mirrors llm.GGUFSpec.URL. | `config_models.go:219` |
+| `controller.threads` | int | `0` | n/a | Sets the CPU thread count for the controller sidecar (0 = auto). | `config_models.go:192` |
+| `controller.ctx_size` | int | `0` | n/a | Sets the controller sidecar context window in tokens (0 = default 2048). | `config_models.go:194` |
+| `gguf_cache_dir` | string | `unset` | n/a | Optionally points multiple instances at one shared GGUF weight cache directory instead of duplicating multi-GB weights per instance (KOP-173). Empty (default) keeps the instance-local <instanceDir>/embedder directory. | `config_models.go:32` |
+| `gguf_cache_read_only` | bool | `false` | n/a | Marks this instance as a non-primary consumer of GGUFCacheDir: it may read and SHA-verify cached weights, but never writes, downloads into, or garbage-collects the shared cache (KOP-173). | `config_models.go:36` |
+| `benchmark_workspace_retention_runs` | int | `0` | n/a | Bounds how many `models exercise` scratch workspaces are kept for triage before the oldest are pruned. A benchmark turn writes into a temporary workspace (never the operator's live one), so a model that invents a destination cannot litter production and a run's score cannot couple to whether that write happened to land. Retention is COUNT-based, not day-based: the requirement is a hard bound regardless of how often the benchmark runs, which an age window does not give. 0 = auto (DefaultBenchmarkWorkspaceRetentionRuns); any positive value keeps that many most-recent runs. | `config_models.go:46` |
 
-## `[providers.<name>]`: ProviderConfig (`config_models.go:301`)
+## `[providers.<name>]`: ProviderConfig (`config_models.go:318`)
 
 Defaults below are zero values: each entry is populated per-entry (operator config or the bundled pack), not from a single default instance.
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `url` | string | `unset` | n/a | Provider base URL. | `config_models.go:303` |
-| `tier` | string | `unset` | n/a | Provider tier label. | `config_models.go:305` |
-| `format` | string | `unset` | n/a | Wire-format id (e.g. openai-compat). | `config_models.go:307` |
-| `chat_path` | string | `unset` | n/a | Provider-relative chat-completions endpoint path. | `config_models.go:311` |
-| `balance_path` | string | `unset` | n/a | Provider-relative endpoint that reports remaining account credit (e.g. DeepSeek "/user/balance"). Optional: a provider without it does not support the `provider balance` command. Config-driven so no provider-name conditionals live in code. | `config_models.go:316` |
-| `embedding_path` | string | `unset` | n/a | Embedding endpoint path. | `config_models.go:318` |
-| `embedding_model` | string | `unset` | n/a | Embedding model id. | `config_models.go:320` |
-| `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:322` |
-| `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:324` |
-| `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:330` |
-| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:346` |
-| `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:348` |
-| `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:350` |
-| `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:352` |
-| `rpm_limit` | uint64 | `0` | n/a | Requests-per-minute limit. | `config_models.go:354` |
-| `auth_mode` | string | `unset` | n/a | Auth mode (e.g. oauth). (may pair with oauth fields) | `config_models.go:356` |
-| `oauth_client_id` | string | `unset` | n/a | OAuth client id. (with `auth_mode`) | `config_models.go:358` |
-| `oauth_redirect_uri` | string | `unset` | n/a | OAuth redirect URI. (with `auth_mode`) | `config_models.go:360` |
-| `api_key_ref` | string | `unset` | n/a | Keystore reference for the API key (keys never in TOML/env). | `config_models.go:362` |
-| `timeout_seconds` | int | `0` | n/a | Per-provider timeout. 0 = auto (the client's own default). | `config_models.go:364` |
-| `behavior.require_reasoning_content_for_tool_calls` | *bool | `unset` | n/a | Marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown. | `config_models.go:373` |
-| `behavior.reject_image_content` | *bool | `unset` | n/a | Marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped. | `config_models.go:375` |
-| `behavior.reject_required_tool_choice` | *bool | `unset` | n/a | Marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown. | `config_models.go:377` |
-| `behavior.fixed_temperature_models` | map[string]float64 | `[]` | n/a | Maps an exact model id served by this provider to the only temperature that model accepts; any other value is rejected at the wire. Keyed per MODEL, not per provider, because the constraint is not provider-wide: measured 2026-07-31 on https://api.moonshot.ai/v1, moonshot-v1-8k/-32k/-auto accept temperature 0 (HTTP 200) while kimi-k2.5/k2.6/k2.7-code/k3 reject it ("invalid temperature: only 1 is allowed for this model", HTTP 400). A provider-wide flag would strip determinism from the moonshot-v1 line. Exact ids only, never globs: a pattern like "kimi-*" would silently assert compatibility with unvetted future models we have no control over, and a false compatibility claim is worse than an honest gap. An undeclared model keeps its requested temperature and fails loudly at the provider rather than being guessed at. | `config_models.go:391` |
+| `url` | string | `unset` | n/a | Provider base URL. | `config_models.go:320` |
+| `tier` | string | `unset` | n/a | Provider tier label. | `config_models.go:322` |
+| `format` | string | `unset` | n/a | Wire-format id (e.g. openai-compat). | `config_models.go:324` |
+| `default_model` | string | `unset` | n/a | Default chat model spec for this provider, sourced from bundled_providers.toml / providers.toml rather than hardcoded in Go (KOP-216). | `config_models.go:327` |
+| `chat_path` | string | `unset` | n/a | Provider-relative chat-completions endpoint path. | `config_models.go:331` |
+| `balance_path` | string | `unset` | n/a | Provider-relative endpoint that reports remaining account credit (e.g. DeepSeek "/user/balance"). Optional: a provider without it does not support the `provider balance` command. Config-driven so no provider-name conditionals live in code. | `config_models.go:336` |
+| `embedding_path` | string | `unset` | n/a | Embedding endpoint path. | `config_models.go:338` |
+| `embedding_model` | string | `unset` | n/a | Embedding model id. | `config_models.go:340` |
+| `embedding_dimensions` | int | `0` | n/a | Embedding vector dimensions. | `config_models.go:342` |
+| `is_local` | bool | `false` | n/a | Marks a local provider (timeout/routing implications). | `config_models.go:344` |
+| `x402_enabled` | bool | `false` | n/a | Opts this provider into x402 micropayment-on-402. OFF by default: a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider that genuinely charges per call via x402, or a routine "out of credits" 402 is misread as a crypto payment request and an on-chain wallet payment is attempted. | `config_models.go:350` |
+| `unmetered_reason` | string | `unset` | n/a | Records WHY a non-local provider carries no per-token rate, for the case where per-token cost is not how the provider bills at all (a flat subscription capped by plan tier, for instance). It is the difference between a zero rate that is TRUE and a zero rate that is MISSING: without it, an unpriced paid provider is indistinguishable from a free local one, every call records cost 0.00, and the daily ceiling it should count against never fires. A provider whose spend genuinely cannot be measured must leave this EMPTY, so it is treated as unmeasurable and fails closed, rather than being waved through at zero. Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see core.LoadPricing and pricing.toml), because a rate on the provider block could not survive: a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which shadowed the shipped rates so completely that live instances priced ALL inference at zero and the daily spend ceiling could never fire. Keeping those keys here as a settable-but-unread surface would be worse than removing them: an operator would set a price and be silently wrong. | `config_models.go:366` |
+| `auth_header` | string | `unset` | n/a | Auth header name override. | `config_models.go:368` |
+| `extra_headers` | map[string]string | `[]` | n/a | Additional HTTP headers sent on every request to this provider. | `config_models.go:370` |
+| `tpm_limit` | uint64 | `0` | n/a | Tokens-per-minute limit. | `config_models.go:372` |
+| `rpm_limit` | uint64 | `0` | n/a | Requests-per-minute limit. | `config_models.go:374` |
+| `auth_mode` | string | `unset` | n/a | Auth mode (e.g. oauth). (may pair with oauth fields) | `config_models.go:376` |
+| `oauth_client_id` | string | `unset` | n/a | OAuth client id. (with `auth_mode`) | `config_models.go:378` |
+| `oauth_redirect_uri` | string | `unset` | n/a | OAuth redirect URI. (with `auth_mode`) | `config_models.go:380` |
+| `api_key_ref` | string | `unset` | n/a | Keystore reference for the API key (keys never in TOML/env). | `config_models.go:382` |
+| `timeout_seconds` | int | `0` | n/a | Per-provider timeout. 0 = auto (the client's own default). | `config_models.go:384` |
+| `behavior.require_reasoning_content_for_tool_calls` | *bool | `unset` | n/a | Marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown. | `config_models.go:393` |
+| `behavior.reject_image_content` | *bool | `unset` | n/a | Marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped. | `config_models.go:395` |
+| `behavior.reject_required_tool_choice` | *bool | `unset` | n/a | Marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown. | `config_models.go:397` |
+| `behavior.fixed_temperature_models` | map[string]float64 | `[]` | n/a | Maps an exact model id served by this provider to the only temperature that model accepts; any other value is rejected at the wire. Keyed per MODEL, not per provider, because the constraint is not provider-wide: measured 2026-07-31 on https://api.moonshot.ai/v1, moonshot-v1-8k/-32k/-auto accept temperature 0 (HTTP 200) while kimi-k2.5/k2.6/k2.7-code/k3 reject it ("invalid temperature: only 1 is allowed for this model", HTTP 400). A provider-wide flag would strip determinism from the moonshot-v1 line. Exact ids only, never globs: a pattern like "kimi-*" would silently assert compatibility with unvetted future models we have no control over, and a false compatibility claim is worse than an honest gap. An undeclared model keeps its requested temperature and fails loudly at the provider rather than being guessed at. | `config_models.go:411` |
 
 ## `providers_file` (`config.go:41`)
 
@@ -165,41 +161,40 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `embedder_extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled embedder llama-server invocation after Kopos's derived flags (for example ["--n-gpu-layers", "0"] or ["--threads", "4"]). Empty by default. | `config_defaults_memory.go:91` |
 | `hybrid_weight_override` | float64 | `0` | n/a | 0 = adaptive (default); >0 = manual override | `config_defaults_memory.go:92` |
 | `decay_half_life_days` | float64 | `7` | n/a | Memory decay half-life. | `config_defaults_memory.go:94` |
-| `similarity_threshold` | float64 | `0` | n/a | Similarity cutoff. | `config_defaults_memory.go:96` |
-| `reranker_min_score` | float64 | `0.1` | n/a | discard evidence below this (default 0.1) | `config_defaults_memory.go:97` |
-| `reranker_authority_boost` | float64 | `1.5` | n/a | canonical source multiplier (default 1.5) | `config_defaults_memory.go:98` |
-| `reranker_recency_penalty` | float64 | `0.8` | n/a | old entry multiplier (default 0.8) | `config_defaults_memory.go:99` |
-| `reranker_collapse_spread` | float64 | `0.05` | n/a | spread below which collapse detected (default 0.05) | `config_defaults_memory.go:100` |
-| `llm_reranker_enabled` | bool | `false` | n/a | Enables LLM reranker. (gates below) | `config_defaults_memory.go:102` |
-| `llm_reranker_min_candidates` | int | `5` | n/a | Min candidates to invoke LLM reranker. (with `enabled`) | `config_defaults_memory.go:104` |
-| `llm_reranker_max_candidates` | int | `8` | n/a | Max candidates to LLM reranker. (with `enabled`) | `config_defaults_memory.go:106` |
-| `llm_reranker_keep_top` | int | `5` | n/a | Keep-top after reranking. (with `enabled`) | `config_defaults_memory.go:108` |
-| `llm_reranker_model` | string | `unset` | n/a | LLM reranker model. (with `enabled`) | `config_defaults_memory.go:110` |
-| `embedding_backfill_batch` | int | `0` | n/a | Caps how many active-but-unembedded memories the consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default. Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more embed calls per cycle; lowering it eases load on a slow local embedder. | `config_defaults_memory.go:115` |
-| `recall_batch_max` | int | `0` | n/a | Bounds how many topics one batched recall_memory call may answer. Assembling context one fact per call is what makes a multi-step task expensive before any work starts; an unbounded batch trades that for a context-bloat problem, which is worse because it degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax). | `config_defaults_memory.go:120` |
-| `turn_budget_tokens` | int | `0` | n/a | Memory, in tokens, that one turn may retrieve. 0 = auto (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it. | `config_defaults_memory.go:123` |
-| `active_context_budget_tokens` | int | `0` | n/a | Token budget for the active working-memory fallback when full retrieval yields no context. 0 = auto (DefaultMemoryActiveContextBudgetTokens). | `config_defaults_memory.go:126` |
-| `tool_summary_max_chars` | int | `0` | n/a | Bounds characters retained when summarizing tool outputs and compacting memory entries. 0 = auto (DefaultMemoryToolSummaryMaxChars). | `config_defaults_memory.go:129` |
-| `complex_budget_factor` | float64 | `0` | n/a | Scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor). | `config_defaults_memory.go:131` |
-| `long_conversation_budget_factor` | float64 | `0` | n/a | Scales the turn budget in a session longer than long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor). | `config_defaults_memory.go:134` |
-| `long_conversation_turns` | int | `0` | n/a | Session length after which long_conversation_budget_factor applies. 0 = auto (DefaultMemoryLongConversationTurns). | `config_defaults_memory.go:137` |
-| `candidate_limit` | int | `0` | n/a | How many rows one search leg or tier query returns before fusion and ranking. 0 = auto (DefaultMemoryCandidateLimit). | `config_defaults_memory.go:140` |
-| `rrf_k` | float64 | `0` | n/a | K of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK). | `config_defaults_memory.go:142` |
-| `outside_rank_weight` | float64 | `0` | n/a | Scales the rank of a row from outside text (a mail, a web page) against a row of the principal's in the same memory tier, from 0 to 1. Lower keeps more of the principal's own memory in a small band. 0 = auto (DefaultMemoryOutsideRankWeight). | `config_defaults_memory.go:146` |
-| `evidence_tokens` | int | `0` | n/a | Expected tokens of one evidence item; it caps the items kept. 0 = auto (DefaultMemoryEvidenceTokens). | `config_defaults_memory.go:149` |
-| `evidence_min_items` | int | `0` | n/a | Fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems). | `config_defaults_memory.go:151` |
-| `working_scan_rows` | int | `0` | n/a | How many recent working-memory rows of a session are read. 0 = auto (DefaultMemoryWorkingScanRows). | `config_defaults_memory.go:154` |
-| `graph_scan_rows` | int | `0` | n/a | How many knowledge-graph facts are read before ranking. 0 = auto (DefaultMemoryGraphScanRows). | `config_defaults_memory.go:157` |
-| `ambient_hours` | int | `0` | n/a | How far back the recent episodic rows every turn gets as ambient context reach. 0 = auto (DefaultMemoryAmbientHours). | `config_defaults_memory.go:160` |
-| `ambient_rows` | int | `0` | n/a | How many recent episodic rows every turn gets as ambient context. 0 = auto (DefaultMemoryAmbientRows). | `config_defaults_memory.go:163` |
-| `procedural_stat_rows` | int | `0` | n/a | How many tool success counters the procedural tier reads. 0 = auto (DefaultMemoryProceduralStatRows). | `config_defaults_memory.go:166` |
-| `procedural_item_rows` | int | `0` | n/a | How many learned skills and procedural outcomes the procedural tier reads. 0 = auto (DefaultMemoryProceduralItemRows). | `config_defaults_memory.go:169` |
-| `skill_min_successes` | int | `0` | n/a | How often a learned skill must have worked to be recalled. 0 = auto (DefaultMemorySkillMinSuccesses). | `config_defaults_memory.go:172` |
-| `chars_per_token` | int | `0` | n/a | Converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken). | `config_defaults_memory.go:174` |
-| `filtered_search_rows` | int | `0` | n/a | How many rows the search returns per leg when a tier then keeps only its own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows). | `config_defaults_memory.go:177` |
-| `entity_context_facts` | int | `0` | n/a | How many of the latest facts that name a person, an organization or a place recall shows with it. 0 = auto (DefaultMemoryEntityContextFacts). | `config_defaults_memory.go:180` |
-| `contact_write_seconds` | int | `0` | n/a | Bounds one background write of recall contact (last_contacted_at), which runs after the turn's read. 0 = auto (DefaultMemoryContactWriteSeconds). | `config_defaults_memory.go:183` |
-| `principal_names` | []string | `[]` | n/a | Names of the principal. A fact that names one of them is about the principal: the name is never stored as a contact (dreaming plan F5). | `config_defaults_memory.go:186` |
+| `reranker_min_score` | float64 | `0.1` | n/a | discard evidence below this (default 0.1) | `config_defaults_memory.go:95` |
+| `reranker_authority_boost` | float64 | `1.5` | n/a | canonical source multiplier (default 1.5) | `config_defaults_memory.go:96` |
+| `reranker_recency_penalty` | float64 | `0.8` | n/a | old entry multiplier (default 0.8) | `config_defaults_memory.go:97` |
+| `reranker_collapse_spread` | float64 | `0.05` | n/a | spread below which collapse detected (default 0.05) | `config_defaults_memory.go:98` |
+| `llm_reranker_enabled` | bool | `false` | n/a | Enables LLM reranker. (gates below) | `config_defaults_memory.go:100` |
+| `llm_reranker_min_candidates` | int | `5` | n/a | Min candidates to invoke LLM reranker. (with `enabled`) | `config_defaults_memory.go:102` |
+| `llm_reranker_max_candidates` | int | `8` | n/a | Max candidates to LLM reranker. (with `enabled`) | `config_defaults_memory.go:104` |
+| `llm_reranker_keep_top` | int | `5` | n/a | Keep-top after reranking. (with `enabled`) | `config_defaults_memory.go:106` |
+| `llm_reranker_model` | string | `unset` | n/a | LLM reranker model. (with `enabled`) | `config_defaults_memory.go:108` |
+| `embedding_backfill_batch` | int | `0` | n/a | Caps how many active-but-unembedded memories the consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default. Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more embed calls per cycle; lowering it eases load on a slow local embedder. | `config_defaults_memory.go:113` |
+| `recall_batch_max` | int | `0` | n/a | Bounds how many topics one batched recall_memory call may answer. Assembling context one fact per call is what makes a multi-step task expensive before any work starts; an unbounded batch trades that for a context-bloat problem, which is worse because it degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax). | `config_defaults_memory.go:118` |
+| `turn_budget_tokens` | int | `0` | n/a | Memory, in tokens, that one turn may retrieve. 0 = auto (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it. | `config_defaults_memory.go:121` |
+| `active_context_budget_tokens` | int | `0` | n/a | Token budget for the active working-memory fallback when full retrieval yields no context. 0 = auto (DefaultMemoryActiveContextBudgetTokens). | `config_defaults_memory.go:124` |
+| `tool_summary_max_chars` | int | `0` | n/a | Bounds characters retained when summarizing tool outputs and compacting memory entries. 0 = auto (DefaultMemoryToolSummaryMaxChars). | `config_defaults_memory.go:127` |
+| `complex_budget_factor` | float64 | `0` | n/a | Scales the turn budget for a complex question. 0 = auto (DefaultMemoryComplexBudgetFactor). | `config_defaults_memory.go:129` |
+| `long_conversation_budget_factor` | float64 | `0` | n/a | Scales the turn budget in a session longer than long_conversation_turns. 0 = auto (DefaultMemoryLongConversationBudgetFactor). | `config_defaults_memory.go:132` |
+| `long_conversation_turns` | int | `0` | n/a | Session length after which long_conversation_budget_factor applies. 0 = auto (DefaultMemoryLongConversationTurns). | `config_defaults_memory.go:135` |
+| `candidate_limit` | int | `0` | n/a | How many rows one search leg or tier query returns before fusion and ranking. 0 = auto (DefaultMemoryCandidateLimit). | `config_defaults_memory.go:138` |
+| `rrf_k` | float64 | `0` | n/a | K of reciprocal rank fusion. 0 = auto (DefaultMemoryRRFK). | `config_defaults_memory.go:140` |
+| `outside_rank_weight` | float64 | `0` | n/a | Scales the rank of a row from outside text (a mail, a web page) against a row of the principal's in the same memory tier, from 0 to 1. Lower keeps more of the principal's own memory in a small band. 0 = auto (DefaultMemoryOutsideRankWeight). | `config_defaults_memory.go:144` |
+| `evidence_tokens` | int | `0` | n/a | Expected tokens of one evidence item; it caps the items kept. 0 = auto (DefaultMemoryEvidenceTokens). | `config_defaults_memory.go:147` |
+| `evidence_min_items` | int | `0` | n/a | Fewest evidence items kept. 0 = auto (DefaultMemoryEvidenceMinItems). | `config_defaults_memory.go:149` |
+| `working_scan_rows` | int | `0` | n/a | How many recent working-memory rows of a session are read. 0 = auto (DefaultMemoryWorkingScanRows). | `config_defaults_memory.go:152` |
+| `graph_scan_rows` | int | `0` | n/a | How many knowledge-graph facts are read before ranking. 0 = auto (DefaultMemoryGraphScanRows). | `config_defaults_memory.go:155` |
+| `ambient_hours` | int | `0` | n/a | How far back the recent episodic rows every turn gets as ambient context reach. 0 = auto (DefaultMemoryAmbientHours). | `config_defaults_memory.go:158` |
+| `ambient_rows` | int | `0` | n/a | How many recent episodic rows every turn gets as ambient context. 0 = auto (DefaultMemoryAmbientRows). | `config_defaults_memory.go:161` |
+| `procedural_stat_rows` | int | `0` | n/a | How many tool success counters the procedural tier reads. 0 = auto (DefaultMemoryProceduralStatRows). | `config_defaults_memory.go:164` |
+| `procedural_item_rows` | int | `0` | n/a | How many learned skills and procedural outcomes the procedural tier reads. 0 = auto (DefaultMemoryProceduralItemRows). | `config_defaults_memory.go:167` |
+| `skill_min_successes` | int | `0` | n/a | How often a learned skill must have worked to be recalled. 0 = auto (DefaultMemorySkillMinSuccesses). | `config_defaults_memory.go:170` |
+| `chars_per_token` | int | `0` | n/a | Converts the memory token budgets to characters. 0 = auto (DefaultMemoryCharsPerToken). | `config_defaults_memory.go:172` |
+| `filtered_search_rows` | int | `0` | n/a | How many rows the search returns per leg when a tier then keeps only its own table (procedural, relationship). 0 = auto (DefaultMemoryFilteredSearchRows). | `config_defaults_memory.go:175` |
+| `entity_context_facts` | int | `0` | n/a | How many of the latest facts that name a person, an organization or a place recall shows with it. 0 = auto (DefaultMemoryEntityContextFacts). | `config_defaults_memory.go:178` |
+| `contact_write_seconds` | int | `0` | n/a | Bounds one background write of recall contact (last_contacted_at), which runs after the turn's read. 0 = auto (DefaultMemoryContactWriteSeconds). | `config_defaults_memory.go:181` |
+| `principal_names` | []string | `[]` | n/a | Names of the principal. A fact that names one of them is about the principal: the name is never stored as a contact (dreaming plan F5). | `config_defaults_memory.go:184` |
 | `retention.decay_factor` | float64 | `0.995` | n/a | Per-consolidation-pass multiplier applied to semantic confidence. Must be in (0,1]; 1 means no decay. | `memory_retention.go:18` |
 | `retention.decay_floor` | float64 | `0.1` | n/a | Minimum semantic confidence that decay can reach. Must be in [0,1]. | `memory_retention.go:20` |
 | `retention.cold_days` | int | `90` | n/a | How many days an active memory may go without being recalled or reinforced before it is demoted to stale. 0 = never demote. | `memory_retention.go:22` |
@@ -210,122 +205,142 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `retention.override[].stale_days` | *int | `unset` | n/a | Overrides memory.retention.stale_days for this category. Unset inherits; 0 = never delete. | `memory_retention.go:39` |
 | `retention.override[].decay_factor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_factor. Semantic tier only. Unset inherits. | `memory_retention.go:41` |
 | `retention.override[].decay_floor` | *float64 | `unset` | n/a | Overrides memory.retention.decay_floor. Semantic tier only. Unset inherits. | `memory_retention.go:43` |
-| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_defaults_memory.go:282` |
-| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_defaults_memory.go:286` |
-| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_defaults_memory.go:288` |
-| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_defaults_memory.go:291` |
-| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_defaults_memory.go:294` |
-| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_defaults_memory.go:297` |
-| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_defaults_memory.go:300` |
-| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_defaults_memory.go:302` |
-| `fact_extraction.entity_facts_per_request` | int | `0` | n/a | How many extracted facts one entity typing request sends: the step that finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest. | `config_defaults_memory.go:305` |
-| `fact_extraction.entity_known_names` | int | `0` | n/a | How many of the names memory holds (most named first) an entity typing request lists, so the model can say that a new name is a nickname or another form of one of them. 0 = DefaultFactExtractionEntityKnownNames. | `config_defaults_memory.go:309` |
-| `episode_summary.disabled` | bool | `false` | n/a | Turns episode summaries off. Curation then records why the step did nothing. | `config_defaults_memory.go:368` |
-| `episode_summary.units_per_run` | int | `0` | n/a | How many turns one curation run summarizes. The rest wait for the next idle run. 0 = DefaultEpisodeSummaryUnitsPerRun. | `config_defaults_memory.go:371` |
-| `episode_summary.max_tokens` | int | `0` | n/a | Caps the reply of one summary request. 0 = DefaultEpisodeSummaryMaxTokens. | `config_defaults_memory.go:373` |
-| `episode_summary.context_messages` | int | `0` | n/a | How many earlier messages of the same sitting the request carries, so a follow-up gets its meaning. 0 = DefaultEpisodeSummaryContextMessages. | `config_defaults_memory.go:376` |
-| `episode_summary.context_runes` | int | `0` | n/a | How much of each message (the turn and its context) the request carries. 0 = DefaultEpisodeSummaryContextRunes. | `config_defaults_memory.go:379` |
-| `episode_summary.max_attempts` | int | `0` | n/a | How often a turn whose summary failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultEpisodeSummaryMaxAttempts. | `config_defaults_memory.go:382` |
-| `fact_durability.disabled` | bool | `false` | n/a | Turns the step off. Facts then stay undecided and decay as before. | `config_defaults_memory.go:427` |
-| `fact_durability.units_per_run` | int | `0` | n/a | How many facts one curation run decides. 0 = DefaultFactDurabilityUnitsPerRun. | `config_defaults_memory.go:429` |
-| `fact_durability.batch_size` | int | `0` | n/a | How many facts one decision request carries. 0 = DefaultFactDurabilityBatchSize. | `config_defaults_memory.go:431` |
-| `fact_durability.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactDurabilityMaxTokens. | `config_defaults_memory.go:433` |
-| `fact_durability.max_attempts` | int | `0` | n/a | How often a fact whose decision failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactDurabilityMaxAttempts. | `config_defaults_memory.go:436` |
-| `fact_durability.max_candidates` | int | `0` | n/a | How many older durable facts one supersession request shows with a new durable fact. 0 = DefaultFactDurabilityMaxCandidates. | `config_defaults_memory.go:439` |
-| `correction_capture.disabled` | bool | `false` | n/a | Turns the step off. No lesson is written. | `memory_retention.go:142` |
-| `correction_capture.units_per_run` | int | `0` | n/a | How many messages one curation run checks. 0 = DefaultCorrectionCaptureUnitsPerRun. | `memory_retention.go:144` |
-| `correction_capture.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultCorrectionCaptureMaxTokens. | `memory_retention.go:146` |
-| `correction_capture.max_attempts` | int | `0` | n/a | How often a message whose check failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultCorrectionCaptureMaxAttempts. | `memory_retention.go:149` |
-| `correction_capture.reply_window_minutes` | int | `0` | n/a | How long after an assistant reply a message can still correct it. 0 = DefaultCorrectionCaptureReplyWindowMinutes. | `memory_retention.go:152` |
-| `correction_capture.context_messages` | int | `0` | n/a | How many earlier messages of that window go with the check. 0 = DefaultCorrectionCaptureContextMessages. | `memory_retention.go:155` |
-| `correction_capture.context_runes` | int | `0` | n/a | Cuts each message of the check. 0 = DefaultCorrectionCaptureContextRunes. | `memory_retention.go:157` |
-| `correction_capture.echo_min_chars` | int | `0` | n/a | Shortest message that counts as a paste back when the assistant reply before it contains it. 0 = DefaultCorrectionCaptureEchoMinChars. | `memory_retention.go:160` |
-| `correction_capture.max_candidates` | int | `0` | n/a | How many earlier lessons one repeat request shows with a new lesson. 0 = DefaultCorrectionCaptureMaxCandidates. | `memory_retention.go:163` |
-| `correction_capture.recall_disabled` | bool | `false` | n/a | Stops lessons from reaching the turn. Curation still writes them. | `memory_retention.go:165` |
-| `correction_capture.recall_tokens` | int | `0` | n/a | Caps the lesson block of an operator turn. The block holds the newest lesson of each group, the most repeated first, and drops the rest. 0 = DefaultCorrectionCaptureRecallTokens. | `memory_retention.go:168` |
-| `correction_capture.recall_groups` | int | `0` | n/a | How many lesson groups one turn reads before the token cap applies. 0 = DefaultCorrectionCaptureRecallGroups. | `memory_retention.go:171` |
-| `source_extraction.disabled` | bool | `false` | n/a | Turns the step off. Curation then records why it did nothing. | `memory_retention.go:262` |
-| `source_extraction.units_per_run` | int | `0` | n/a | How many chunks one curation run sends. 0 = DefaultSourceExtractionUnitsPerRun. | `memory_retention.go:264` |
-| `source_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultSourceExtractionMaxTokens. | `memory_retention.go:266` |
-| `source_extraction.chunk_runes` | int | `0` | n/a | Length of one chunk of a tool result. 0 = DefaultSourceExtractionChunkRunes. | `memory_retention.go:268` |
-| `source_extraction.max_chunks` | int | `0` | n/a | How many chunks of one tool result are sent; the record of a longer result says how many chunks it had. 0 = DefaultSourceExtractionMaxChunks. | `memory_retention.go:271` |
-| `source_extraction.request_runes` | int | `0` | n/a | Cuts the principal's message that goes with each chunk. 0 = DefaultFactExtractionContextRunes. | `memory_retention.go:274` |
-| `source_extraction.max_attempts` | int | `0` | n/a | How often a chunk whose request failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `memory_retention.go:277` |
-| `source_extraction.source_name_runes` | int | `0` | n/a | Cuts the source name the model gives for a fact (a sender and a date, or a site). 0 = DefaultSourceExtractionSourceNameRunes. | `memory_retention.go:280` |
-| `source_extraction.match_word_runes` | int | `0` | n/a | Shortest word of a fact that counts when curation checks whether the fact came from the text or from the principal's request. 0 = DefaultSourceExtractionMatchWordRunes. | `memory_retention.go:283` |
-| `source_extraction.echo_min_words` | int | `0` | n/a | Shortest run of the principal's request words, in the request's order, that counts as the text repeating the request (a search page shows its own query). Curation reads such a run as the request, not as the text. 0 = DefaultSourceExtractionEchoMinWords. | `memory_retention.go:287` |
-| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_retention.go:352` |
-| `inspiration.episodes` | int | `0` | n/a | How many of the newest episodes the pass reads. | `memory_retention.go:367` |
-| `inspiration.facts` | int | `0` | n/a | How many of the newest facts the pass reads. | `memory_retention.go:369` |
-| `inspiration.open_loops` | int | `0` | n/a | How many of the newest open loops the pass reads. | `memory_retention.go:371` |
-| `inspiration.ideas_per_run` | int | `0` | n/a | Most ideas one pass keeps. The prompt states the same number. | `memory_retention.go:373` |
-| `inspiration.max_tokens` | int | `0` | n/a | Caps the reply of the pass. | `memory_retention.go:375` |
-| `inspiration.snippet_runes` | int | `0` | n/a | Cuts each episode, fact or loop in the request. | `memory_retention.go:377` |
-| `inspiration.candidates` | int | `0` | n/a | How many pending ideas agency reads on one tick. | `memory_retention.go:379` |
-| `inspiration.past_proposals` | int | `0` | n/a | How many of the newest accepted or rejected ideas the pass reads, so a rejected idea is not proposed again. | `memory_retention.go:381` |
-| `inspiration.open_loop_max_age_days` | int | `0` | n/a | Drops working_memory open loops older than this many days from reflection inputs. | `memory_retention.go:383` |
+| `fact_extraction.disabled` | bool | `false` | n/a | Turns fact extraction off. Curation then records why the step did nothing. | `config_defaults_memory.go:285` |
+| `fact_extraction.units_per_run` | int | `0` | n/a | How many principal messages one curation run extracts. The rest wait for the next idle run, so a large backlog (the first run on an existing store) never holds the model server for long. 0 = DefaultFactExtractionUnitsPerRun. | `config_defaults_memory.go:289` |
+| `fact_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one extraction request. 0 = DefaultFactExtractionMaxTokens. | `config_defaults_memory.go:291` |
+| `fact_extraction.context_runes` | int | `0` | n/a | How much of the assistant message before and after the principal message the request carries. 0 = DefaultFactExtractionContextRunes. | `config_defaults_memory.go:294` |
+| `fact_extraction.max_attempts` | int | `0` | n/a | How often a message whose extraction failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `config_defaults_memory.go:297` |
+| `fact_extraction.turn_poll_millis` | int | `0` | n/a | How often a running extraction request checks whether a turn started; when one did, the request is cancelled so the turn has the model server. 0 = DefaultFactExtractionTurnPollMillis. | `config_defaults_memory.go:300` |
+| `fact_extraction.images_disabled` | bool | `false` | n/a | Turns off the description of photos the principal sent. A photo message is then extracted from its text only, which for a photo without a caption is a placeholder. | `config_defaults_memory.go:303` |
+| `fact_extraction.image_max_tokens` | int | `0` | n/a | Caps the reply of one photo description request. 0 = DefaultFactExtractionImageMaxTokens. | `config_defaults_memory.go:305` |
+| `fact_extraction.entity_facts_per_request` | int | `0` | n/a | How many extracted facts one entity typing request sends: the step that finds the people, organizations and places a fact names. 0 = DefaultFactExtractionEntityFactsPerRequest. | `config_defaults_memory.go:308` |
+| `fact_extraction.entity_known_names` | int | `0` | n/a | How many of the names memory holds (most named first) an entity typing request lists, so the model can say that a new name is a nickname or another form of one of them. 0 = DefaultFactExtractionEntityKnownNames. | `config_defaults_memory.go:312` |
+| `episode_summary.disabled` | bool | `false` | n/a | Turns episode summaries off. Curation then records why the step did nothing. | `config_defaults_memory.go:371` |
+| `episode_summary.units_per_run` | int | `0` | n/a | How many turns one curation run summarizes. The rest wait for the next idle run. 0 = DefaultEpisodeSummaryUnitsPerRun. | `config_defaults_memory.go:374` |
+| `episode_summary.max_tokens` | int | `0` | n/a | Caps the reply of one summary request. 0 = DefaultEpisodeSummaryMaxTokens. | `config_defaults_memory.go:376` |
+| `episode_summary.context_messages` | int | `0` | n/a | How many earlier messages of the same sitting the request carries, so a follow-up gets its meaning. 0 = DefaultEpisodeSummaryContextMessages. | `config_defaults_memory.go:379` |
+| `episode_summary.context_runes` | int | `0` | n/a | How much of each message (the turn and its context) the request carries. 0 = DefaultEpisodeSummaryContextRunes. | `config_defaults_memory.go:382` |
+| `episode_summary.max_attempts` | int | `0` | n/a | How often a turn whose summary failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultEpisodeSummaryMaxAttempts. | `config_defaults_memory.go:385` |
+| `fact_durability.disabled` | bool | `false` | n/a | Turns the step off. Facts then stay undecided and decay as before. | `config_defaults_memory.go:430` |
+| `fact_durability.units_per_run` | int | `0` | n/a | How many facts one curation run decides. 0 = DefaultFactDurabilityUnitsPerRun. | `config_defaults_memory.go:432` |
+| `fact_durability.batch_size` | int | `0` | n/a | How many facts one decision request carries. 0 = DefaultFactDurabilityBatchSize. | `config_defaults_memory.go:434` |
+| `fact_durability.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultFactDurabilityMaxTokens. | `config_defaults_memory.go:436` |
+| `fact_durability.max_attempts` | int | `0` | n/a | How often a fact whose decision failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactDurabilityMaxAttempts. | `config_defaults_memory.go:439` |
+| `fact_durability.max_candidates` | int | `0` | n/a | How many older durable facts one supersession request shows with a new durable fact. 0 = DefaultFactDurabilityMaxCandidates. | `config_defaults_memory.go:442` |
+| `correction_capture.disabled` | bool | `false` | n/a | Turns the step off. No lesson is written. | `memory_retention.go:150` |
+| `correction_capture.units_per_run` | int | `0` | n/a | How many messages one curation run checks. 0 = DefaultCorrectionCaptureUnitsPerRun. | `memory_retention.go:152` |
+| `correction_capture.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultCorrectionCaptureMaxTokens. | `memory_retention.go:154` |
+| `correction_capture.max_attempts` | int | `0` | n/a | How often a message whose check failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultCorrectionCaptureMaxAttempts. | `memory_retention.go:157` |
+| `correction_capture.reply_window_minutes` | int | `0` | n/a | How long after an assistant reply a message can still correct it. 0 = DefaultCorrectionCaptureReplyWindowMinutes. | `memory_retention.go:160` |
+| `correction_capture.context_messages` | int | `0` | n/a | How many earlier messages of that window go with the check. 0 = DefaultCorrectionCaptureContextMessages. | `memory_retention.go:163` |
+| `correction_capture.context_runes` | int | `0` | n/a | Cuts each message of the check. 0 = DefaultCorrectionCaptureContextRunes. | `memory_retention.go:165` |
+| `correction_capture.echo_min_chars` | int | `0` | n/a | Shortest message that counts as a paste back when the assistant reply before it contains it. 0 = DefaultCorrectionCaptureEchoMinChars. | `memory_retention.go:168` |
+| `correction_capture.max_candidates` | int | `0` | n/a | How many earlier lessons one repeat request shows with a new lesson. 0 = DefaultCorrectionCaptureMaxCandidates. | `memory_retention.go:171` |
+| `correction_capture.recall_disabled` | bool | `false` | n/a | Stops lessons from reaching the turn. Curation still writes them. | `memory_retention.go:173` |
+| `correction_capture.recall_tokens` | int | `0` | n/a | Caps the lesson block of an operator turn. The block holds the newest lesson of each group, the most repeated first, and drops the rest. 0 = DefaultCorrectionCaptureRecallTokens. | `memory_retention.go:176` |
+| `correction_capture.recall_groups` | int | `0` | n/a | How many lesson groups one turn reads before the token cap applies. 0 = DefaultCorrectionCaptureRecallGroups. | `memory_retention.go:179` |
+| `source_extraction.disabled` | bool | `false` | n/a | Turns the step off. Curation then records why it did nothing. | `memory_retention.go:270` |
+| `source_extraction.units_per_run` | int | `0` | n/a | How many chunks one curation run sends. 0 = DefaultSourceExtractionUnitsPerRun. | `memory_retention.go:272` |
+| `source_extraction.max_tokens` | int | `0` | n/a | Caps the reply of one request. 0 = DefaultSourceExtractionMaxTokens. | `memory_retention.go:274` |
+| `source_extraction.chunk_runes` | int | `0` | n/a | Length of one chunk of a tool result. 0 = DefaultSourceExtractionChunkRunes. | `memory_retention.go:276` |
+| `source_extraction.max_chunks` | int | `0` | n/a | How many chunks of one tool result are sent; the record of a longer result says how many chunks it had. 0 = DefaultSourceExtractionMaxChunks. | `memory_retention.go:279` |
+| `source_extraction.request_runes` | int | `0` | n/a | Cuts the principal's message that goes with each chunk. 0 = DefaultFactExtractionContextRunes. | `memory_retention.go:282` |
+| `source_extraction.max_attempts` | int | `0` | n/a | How often a chunk whose request failed or did not parse is tried again. A request cancelled because a turn started is not an attempt. 0 = DefaultFactExtractionMaxAttempts. | `memory_retention.go:285` |
+| `source_extraction.source_name_runes` | int | `0` | n/a | Cuts the source name the model gives for a fact (a sender and a date, or a site). 0 = DefaultSourceExtractionSourceNameRunes. | `memory_retention.go:288` |
+| `source_extraction.match_word_runes` | int | `0` | n/a | Shortest word of a fact that counts when curation checks whether the fact came from the text or from the principal's request. 0 = DefaultSourceExtractionMatchWordRunes. | `memory_retention.go:291` |
+| `source_extraction.echo_min_words` | int | `0` | n/a | Shortest run of the principal's request words, in the request's order, that counts as the text repeating the request (a search page shows its own query). Curation reads such a run as the request, not as the text. 0 = DefaultSourceExtractionEchoMinWords. | `memory_retention.go:295` |
+| `review.expiry_hours` | int | `0` | n/a | How long a candidate waits for a decision before it expires. 0 = DefaultMemoryReviewExpiryHours. | `memory_retention.go:360` |
+| `inspiration.episodes` | int | `0` | n/a | How many of the newest episodes the pass reads. | `memory_retention.go:375` |
+| `inspiration.facts` | int | `0` | n/a | How many of the newest facts the pass reads. | `memory_retention.go:377` |
+| `inspiration.open_loops` | int | `0` | n/a | How many of the newest open loops the pass reads. | `memory_retention.go:379` |
+| `inspiration.ideas_per_run` | int | `0` | n/a | Most ideas one pass keeps. The prompt states the same number. | `memory_retention.go:381` |
+| `inspiration.max_tokens` | int | `0` | n/a | Caps the reply of the pass. | `memory_retention.go:383` |
+| `inspiration.snippet_runes` | int | `0` | n/a | Cuts each episode, fact or loop in the request. | `memory_retention.go:385` |
+| `inspiration.candidates` | int | `0` | n/a | How many pending ideas agency reads on one tick. | `memory_retention.go:387` |
+| `inspiration.past_proposals` | int | `0` | n/a | How many of the newest accepted or rejected ideas the pass reads, so a rejected idea is not proposed again. | `memory_retention.go:389` |
+| `inspiration.open_loop_max_age_days` | int | `0` | n/a | Drops working_memory open loops older than this many days from reflection inputs. | `memory_retention.go:391` |
+| `curation.min_interval_minutes` | int | `0` | n/a | n/a | `config_memory_curation.go:12` |
+| `curation.dedup_jaccard_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:13` |
+| `curation.dedup_batch_cap` | int | `0` | n/a | n/a | `config_memory_curation.go:14` |
+| `curation.promotion_group_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:15` |
+| `curation.min_promotion_group` | int | `0` | n/a | n/a | `config_memory_curation.go:16` |
+| `curation.max_distill_per_run` | int | `0` | n/a | n/a | `config_memory_curation.go:17` |
+| `curation.min_distill_support` | int | `0` | n/a | n/a | `config_memory_curation.go:18` |
+| `curation.min_fix_pattern_support` | int | `0` | n/a | n/a | `config_memory_curation.go:19` |
+| `curation.min_relation_distill_support` | int | `0` | n/a | n/a | `config_memory_curation.go:20` |
+| `curation.distilled_relation_confidence_cap` | float64 | `0` | n/a | n/a | `config_memory_curation.go:21` |
+| `curation.min_tool_efficacy_support` | int | `0` | n/a | n/a | `config_memory_curation.go:22` |
+| `curation.tool_efficacy_cluster_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:23` |
+| `curation.contradiction_scan_limit` | int | `0` | n/a | n/a | `config_memory_curation.go:24` |
+| `curation.contradiction_peer_limit` | int | `0` | n/a | n/a | `config_memory_curation.go:25` |
+| `curation.contradiction_subject_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:26` |
+| `curation.contradiction_cosine_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:27` |
+| `curation.subject_word_count` | int | `0` | n/a | n/a | `config_memory_curation.go:28` |
+| `curation.importance_decay_age_days` | int | `0` | n/a | n/a | `config_memory_curation.go:29` |
+| `curation.prune_semantic_confidence` | float64 | `0` | n/a | n/a | `config_memory_curation.go:30` |
+| `curation.prune_episodic_age_days` | int | `0` | n/a | n/a | `config_memory_curation.go:31` |
+| `curation.obsidian_stale_days` | int | `0` | n/a | n/a | `config_memory_curation.go:32` |
+| `curation.tier_sync_demoted_confidence` | float64 | `0` | n/a | n/a | `config_memory_curation.go:33` |
+| `curation.tier_sync_boost_step` | float64 | `0` | n/a | n/a | `config_memory_curation.go:34` |
+| `curation.tier_sync_boost_min_confidence` | float64 | `0` | n/a | n/a | `config_memory_curation.go:35` |
+| `curation.tier_sync_boost_age_days` | int | `0` | n/a | n/a | `config_memory_curation.go:36` |
 
-## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:426`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `heavy.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `heavy.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `standard.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `standard.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `standard_early.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `standard_early.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `early_session_turns` | int | `0` | n/a | How many turns count as early. 0 = auto (DefaultEarlySessionTurns). | `config_types.go:434` |
-| `widened.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `widened.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `conversational.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `conversational.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `context_setting.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `context_setting.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `inspection.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `inspection.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `delegation.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `delegation.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `analysis_authoring.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `analysis_authoring.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `web_read.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `web_read.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `memory_action.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `memory_action.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `source_code.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `source_code.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `scheduling.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `scheduling.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `artifact_write.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `artifact_write.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-| `direct_execution.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:419` |
-| `direct_execution.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:421` |
-
-## `[cache]`: CacheConfig (`config_types.go:242`)
+## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:385`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `prompt_compression` | bool | `false` | n/a | Enables prompt compression. (with target ratio) | `config_types.go:244` |
-| `compression_target_ratio` | float64 | `0.5` | n/a | Target compression ratio. (with above) | `config_types.go:246` |
-| `prompt_caching` | *bool | `unset` | n/a | Enables provider prompt caching (e.g. Anthropic cache_control breakpoints). Default on. | `config_types.go:248` |
-| `prompt_cache_ttl` | string | `"auto"` | n/a | Selects the Anthropic prompt cache TTL: "5m", "1h", or "auto" (default: "auto"). | `config_types.go:250` |
+| `heavy.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `heavy.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `standard.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `standard.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `standard_early.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `standard_early.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `early_session_turns` | int | `0` | n/a | How many turns count as early. 0 = auto (DefaultEarlySessionTurns). | `config_types.go:393` |
+| `widened.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `widened.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `conversational.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `conversational.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `context_setting.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `context_setting.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `inspection.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `inspection.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `delegation.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `delegation.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `analysis_authoring.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `analysis_authoring.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `web_read.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `web_read.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `memory_action.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `memory_action.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `source_code.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `source_code.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `scheduling.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `scheduling.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `artifact_write.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `artifact_write.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
+| `direct_execution.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:378` |
+| `direct_execution.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:380` |
 
-## `[treasury]`: TreasuryConfig (`config_types.go:259`)
+## `[cache]`: CacheConfig (`config_types.go:210`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `daily_cap` | float64 | `2000` | n/a | Daily spend cap. It is an ALIAS: on load it is resolved against `daily_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. Both names then report the enforced value, so a reader of either sees the cap that is really in force. | `config_types.go:264` |
-| `per_payment_cap` | float64 | `100` | n/a | Per-payment cap. | `config_types.go:266` |
-| `transfer_limit` | float64 | `500` | n/a | Per-hour transfer cap. It is an ALIAS: on load it is resolved against `hourly_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. | `config_types.go:270` |
-| `minimum_reserve` | float64 | `5` | n/a | Minimum wallet reserve. | `config_types.go:272` |
-| `hourly_transfer_limit` | float64 | `500` | n/a | Hourly transfer limit. | `config_types.go:274` |
-| `daily_transfer_limit` | float64 | `2000` | n/a | Daily transfer limit. | `config_types.go:276` |
-| `daily_inference_budget` | float64 | `50` | n/a | Daily LLM inference spend cap in USD. 0 = unset, no ceiling. ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in the process. On reaching it the run STOPS: the budget is a budget. There used to be an operator ask on attended runs, which blocked the inference call on an approval decision for up to approvals.timeout_seconds -- the whole turn budget, so the ask could cost more wall clock than the work it was rescuing. That wait is deleted. A spend total that cannot be read stops the turn too, rather than being read as zero spent. | `config_types.go:285` |
-| `revenue_swap.target_symbol` | string | `"USDC"` | n/a | Token symbol revenue is swapped into. | `config_subsystems.go:335` |
-| `revenue_swap.default_chain` | string | `"ETH"` | n/a | Chain used when a swap does not name one. | `config_subsystems.go:337` |
-| `revenue_swap.chains[].chain` | string | `unset` | n/a | Names the chain this swap route applies to. | `config_subsystems.go:344` |
-| `revenue_swap.chains[].target_contract_address` | string | `unset` | n/a | Token contract revenue is swapped into on this chain. | `config_subsystems.go:346` |
-| `revenue_swap.chains[].swap_contract_address` | string | `unset` | n/a | Swap/router contract used on this chain. | `config_subsystems.go:348` |
+| `prompt_compression` | bool | `false` | n/a | Enables prompt compression. (with target ratio) | `config_types.go:212` |
+| `compression_target_ratio` | float64 | `0.5` | n/a | Target compression ratio. (with above) | `config_types.go:214` |
+| `prompt_caching` | *bool | `unset` | n/a | Enables provider prompt caching (e.g. Anthropic cache_control breakpoints). Default on. | `config_types.go:216` |
+| `prompt_cache_ttl` | string | `"auto"` | n/a | Selects the Anthropic prompt cache TTL: "5m", "1h", or "auto" (default: "auto"). | `config_types.go:218` |
+
+## `[treasury]`: TreasuryConfig (`config_types.go:227`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `daily_cap` | float64 | `2000` | n/a | Daily spend cap. It is an ALIAS: on load it is resolved against `daily_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. Both names then report the enforced value, so a reader of either sees the cap that is really in force. | `config_types.go:232` |
+| `per_payment_cap` | float64 | `100` | n/a | Per-payment cap. | `config_types.go:234` |
+| `transfer_limit` | float64 | `500` | n/a | Per-hour transfer cap. It is an ALIAS: on load it is resolved against `hourly_transfer_limit`, the key the x402 gate actually enforces, and the MORE RESTRICTIVE of the two wins. | `config_types.go:238` |
+| `minimum_reserve` | float64 | `5` | n/a | Minimum wallet reserve. | `config_types.go:240` |
+| `hourly_transfer_limit` | float64 | `500` | n/a | Hourly transfer limit. | `config_types.go:242` |
+| `daily_transfer_limit` | float64 | `2000` | n/a | Daily transfer limit. | `config_types.go:244` |
+| `daily_inference_budget` | float64 | `50` | n/a | Daily LLM inference spend cap in USD. 0 = unset, no ceiling. ENFORCED at llm.Service.checkInferenceBudget, on every completion, for every service in the process. On reaching it the run STOPS: the budget is a budget. There used to be an operator ask on attended runs, which blocked the inference call on an approval decision for up to approvals.timeout_seconds -- the whole turn budget, so the ask could cost more wall clock than the work it was rescuing. That wait is deleted. A spend total that cannot be read stops the turn too, rather than being read as zero spent. | `config_types.go:253` |
 
 ## `[channels]`: ChannelsConfig (`config_channels.go:162`)
 
@@ -334,156 +349,149 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `telegram.enabled` | bool | `false` | n/a | Turns the Telegram adapter on. | `config_channels.go:192` |
 | `telegram.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:195` |
 | `telegram.allowed_chat_ids` | []int64 | `[]` | n/a | Restricts which Telegram chat ids may reach the agent. Empty allows none. | `config_channels.go:197` |
-| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout used when webhook_mode is false. | `config_channels.go:199` |
-| `telegram.webhook_mode` | bool | `false` | n/a | Receives updates via webhook instead of long polling; requires webhook_path. | `config_channels.go:201` |
-| `telegram.webhook_path` | string | `unset` | n/a | HTTP path the webhook is served on (with webhook_mode). | `config_channels.go:203` |
-| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls (with webhook_mode). | `config_channels.go:205` |
-| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:211` |
-| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:214` |
-| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:216` |
-| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:218` |
-| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:220` |
-| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:223` |
-| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:226` |
-| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:232` |
-| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:235` |
-| `discord.application_id` | string | `unset` | n/a | Discord application id the bot runs as. | `config_channels.go:237` |
-| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:239` |
+| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout. | `config_channels.go:199` |
+| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls. | `config_channels.go:201` |
+| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:207` |
+| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:210` |
+| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:212` |
+| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:214` |
+| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:216` |
+| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:219` |
+| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:222` |
+| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:228` |
+| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:231` |
+| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:233` |
 | `slack.enabled` | bool | `false` | n/a | Turns the Slack adapter on. | `config_channels_slack.go:23` |
 | `slack.mode` | string | `unset` | n/a | "user" (the EA's own Slack user account, not the operator's) or "bot" (the app's bot user). It has no default: an enabled Slack channel without a mode fails validation, and the daemon never falls back from one mode's token to the other's. The mode also sets the tools: slack_search_messages is registered in user mode only, because Slack refuses search with a bot token. Both modes register the write tools; slack_post_message and slack_add_reaction run only after a person approves each call. | `config_channels_slack.go:30` |
 | `slack.allowed_channel_ids` | []string | `[]` | n/a | Restricts which Slack conversation ids (C…, G…, D…) may reach the agent. A message passes when its conversation is listed here OR its sender is in allowed_user_ids. Both lists empty allows none. | `config_channels_slack.go:34` |
 | `slack.allowed_user_ids` | []string | `[]` | n/a | Restricts which Slack user ids (U…, W…) may reach the agent from any conversation the EA is in, including direct messages. | `config_channels_slack.go:37` |
-| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:245` |
-| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:247` |
-| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:249` |
-| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:251` |
-| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:467` |
-| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:470` |
-| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:473` |
-| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:476` |
-| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:478` |
-| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:480` |
-| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels.go:484` |
-| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels.go:488` |
-| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:491` |
-| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:494` |
-| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:497` |
-| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:499` |
-| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:257` |
-| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:259` |
-| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:261` |
-| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:265` |
-| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:267` |
-| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:269` |
-| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:271` |
-| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:273` |
-| `email.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (mail.DefaultSMTPPort, 587). | `config_channels.go:275` |
-| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:278` |
-| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:281` |
-| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:283` |
-| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:285` |
-| `email.authserv_id` | string | `unset` | n/a | Authserv-id of the receiving mail provider: the name that provider writes at the start of the Authentication-Results header it adds to every message (for example "mx.example.com"). Only the topmost Authentication-Results header carrying this id is read; every other one is ignored. There is no default. When it is empty NO inbound sender is authenticated, so inbound mail is always capped at Peer authority. A sender is authenticated only when the provider reports DMARC pass with alignment AND a local DKIM signature also passes, so dkim.enabled must be on as well. | `config_channels.go:293` |
-| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. 0 = auto (mail.DefaultPollIntervalSec, 30). | `config_channels.go:296` |
-| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:298` |
-| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:300` |
-| `email.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2), e.g. https://oauth2.googleapis.com/token or https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token. The refresh token comes from the keystore (email_oauth2_refresh_token). Empty disables refresh. | `config_channels.go:305` |
-| `email.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (email_oauth2_client_secret). | `config_channels.go:309` |
-| `email.imap_idle_enabled` | bool | `false` | n/a | Uses IMAP IDLE for push delivery instead of interval polling. | `config_channels.go:311` |
-| `email.accounts.<name>.imap_host` | string | `unset` | n/a | IMAP server hostname of this account. | `config_channels.go:326` |
-| `email.accounts.<name>.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:328` |
-| `email.accounts.<name>.imap_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:330` |
-| `email.accounts.<name>.pop3_host` | string | `unset` | n/a | POP3 server hostname. | `config_channels.go:332` |
-| `email.accounts.<name>.pop3_port` | int | `0` | n/a | POP3 server port. | `config_channels.go:334` |
-| `email.accounts.<name>.pop3_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:336` |
-| `email.accounts.<name>.smtp_host` | string | `unset` | n/a | SMTP server hostname of this account. | `config_channels.go:338` |
-| `email.accounts.<name>.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (587). | `config_channels.go:340` |
-| `email.accounts.<name>.smtp_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:342` |
-| `email.accounts.<name>.username` | string | `unset` | n/a | Mailbox account name used for auth. | `config_channels.go:344` |
-| `email.accounts.<name>.from_address` | string | `unset` | n/a | Address mail from this account is sent as. | `config_channels.go:346` |
-| `email.accounts.<name>.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:348` |
-| `email.accounts.<name>.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token. | `config_channels.go:350` |
-| `email.accounts.<name>.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token. | `config_channels.go:352` |
-| `email.accounts.<name>.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for. | `config_channels.go:354` |
-| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:442` |
-| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:444` |
-| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:446` |
-| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:448` |
-| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:450` |
-| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:452` |
-| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:454` |
-| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:456` |
-| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:458` |
+| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:239` |
+| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:241` |
+| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:243` |
+| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:245` |
+| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:459` |
+| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:462` |
+| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:465` |
+| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:468` |
+| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:470` |
+| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:472` |
+| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels.go:476` |
+| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels.go:480` |
+| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:483` |
+| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:486` |
+| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:489` |
+| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:491` |
+| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:251` |
+| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:253` |
+| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:255` |
+| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:259` |
+| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:261` |
+| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:263` |
+| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:265` |
+| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:267` |
+| `email.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (mail.DefaultSMTPPort, 587). | `config_channels.go:269` |
+| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:272` |
+| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:275` |
+| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:277` |
+| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:279` |
+| `email.authserv_id` | string | `unset` | n/a | Authserv-id of the receiving mail provider: the name that provider writes at the start of the Authentication-Results header it adds to every message (for example "mx.example.com"). Only the topmost Authentication-Results header carrying this id is read; every other one is ignored. There is no default. When it is empty NO inbound sender is authenticated, so inbound mail is always capped at Peer authority. A sender is authenticated only when the provider reports DMARC pass with alignment AND a local DKIM signature also passes, so dkim.enabled must be on as well. | `config_channels.go:287` |
+| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. 0 = auto (mail.DefaultPollIntervalSec, 30). | `config_channels.go:290` |
+| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:292` |
+| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:294` |
+| `email.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2), e.g. https://oauth2.googleapis.com/token or https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token. The refresh token comes from the keystore (email_oauth2_refresh_token). Empty disables refresh. | `config_channels.go:299` |
+| `email.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (email_oauth2_client_secret). | `config_channels.go:303` |
+| `email.accounts.<name>.imap_host` | string | `unset` | n/a | IMAP server hostname of this account. | `config_channels.go:318` |
+| `email.accounts.<name>.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:320` |
+| `email.accounts.<name>.imap_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:322` |
+| `email.accounts.<name>.pop3_host` | string | `unset` | n/a | POP3 server hostname. | `config_channels.go:324` |
+| `email.accounts.<name>.pop3_port` | int | `0` | n/a | POP3 server port. | `config_channels.go:326` |
+| `email.accounts.<name>.pop3_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:328` |
+| `email.accounts.<name>.smtp_host` | string | `unset` | n/a | SMTP server hostname of this account. | `config_channels.go:330` |
+| `email.accounts.<name>.smtp_port` | int | `0` | n/a | SMTP server port. 0 = auto (587). | `config_channels.go:332` |
+| `email.accounts.<name>.smtp_security` | string | `unset` | n/a | Auto, tls, plain or starttls. | `config_channels.go:334` |
+| `email.accounts.<name>.username` | string | `unset` | n/a | Mailbox account name used for auth. | `config_channels.go:336` |
+| `email.accounts.<name>.from_address` | string | `unset` | n/a | Address mail from this account is sent as. | `config_channels.go:338` |
+| `email.accounts.<name>.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:340` |
+| `email.accounts.<name>.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token. | `config_channels.go:342` |
+| `email.accounts.<name>.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token. | `config_channels.go:344` |
+| `email.accounts.<name>.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for. | `config_channels.go:346` |
+| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:434` |
+| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:436` |
+| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:438` |
+| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:440` |
+| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:442` |
+| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:444` |
+| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:446` |
+| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:448` |
+| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:450` |
 | `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:183` |
 
-## `[security]`: SecurityConfig (`config_types.go:345`)
+## `[security]`: SecurityConfig (`config_types.go:313`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `allowed_paths` | []string | `[]` | n/a | Filesystem allowlist (tilde-expanded; auto-augmented with vault + script paths in `NormalizePaths`). | `config_types.go:347` |
-| `interpreter_allow` | []string | `[]` | n/a | Allowed script interpreters (top-level). (no consumer found in scan (see A-4; `skills.allowed_interpreters` is the wired knob)) | `config_types.go:349` |
-| `script_allowed_paths` | []string | `[]` | n/a | Paths scripts may access. | `config_types.go:351` |
-| `threat_caution_ceiling` | string | `unset` | External \| Peer \| SelfGenerated | Authority cap when a message is judged "caution". Load-time heal converges invalid/legacy values to `External`. | `config_types.go:353` |
-| `allowlist_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to allowlisted peers. (healed + validated) | `config_types.go:355` |
-| `trusted_authority` | string | `"Operator"` | External \| Peer \| SelfGenerated \| Operator | Authority granted via trusted-sender grant. (healed + validated) | `config_types.go:357` |
-| `api_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to API/dashboard actors. (healed + validated) | `config_types.go:359` |
-| `script_fs_confinement` | bool | `false` | n/a | Confine scripts to workspace directory | `config_types.go:360` |
-| `untrusted_taint` | bool | `true` | n/a | Limits a turn after text that an outside author wrote enters it: mail, calendar, web pages, Slack reads and MCP results (KOP-311). A tainted turn cannot run a RiskDangerous tool, and an outward tool whose argument came from that text needs approval. Default true. false turns the gate off for this agent, and boot logs a warning. | `config_types.go:365` |
-| `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:369` |
-| `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:376` |
-| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:682` |
-| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:684` |
-| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:686` |
-| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:688` |
+| `allowed_paths` | []string | `[]` | n/a | Filesystem allowlist (tilde-expanded; auto-augmented with vault + script paths in `NormalizePaths`). | `config_types.go:315` |
+| `script_allowed_paths` | []string | `[]` | n/a | Paths scripts may access. | `config_types.go:317` |
+| `threat_caution_ceiling` | string | `unset` | External \| Peer \| SelfGenerated | Authority cap when a message is judged "caution". Load-time heal converges invalid/legacy values to `External`. | `config_types.go:319` |
+| `allowlist_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to allowlisted peers. (healed + validated) | `config_types.go:321` |
+| `trusted_authority` | string | `"Operator"` | External \| Peer \| SelfGenerated \| Operator | Authority granted via trusted-sender grant. (healed + validated) | `config_types.go:323` |
+| `api_authority` | string | `"Peer"` | External \| Peer \| SelfGenerated \| Operator | Authority granted to API/dashboard actors. (healed + validated) | `config_types.go:325` |
+| `untrusted_taint` | bool | `true` | n/a | Limits a turn after text that an outside author wrote enters it: mail, calendar, web pages, Slack reads and MCP results (KOP-311). A tainted turn cannot run a RiskDangerous tool, and an outward tool whose argument came from that text needs approval. Default true. false turns the gate off for this agent, and boot logs a warning. | `config_types.go:330` |
+| `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:334` |
+| `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:341` |
+| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:599` |
+| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:601` |
+| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:603` |
+| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:605` |
 
-## `[skills]`: SkillsConfig (`config_subsystems.go:92`)
+## `[skills]`: SkillsConfig (`config_subsystems.go:86`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `directory` | string | `unset` | n/a | Skills directory (tilde-expanded). | `config_subsystems.go:94` |
-| `watch_mode` | bool | `true` | n/a | Watches the skills dir for changes. | `config_subsystems.go:96` |
-| `script_timeout_seconds` | int | `30` | n/a | Per-script timeout. | `config_subsystems.go:98` |
-| `script_max_output_bytes` | int | `1048576` | n/a | Max script stdout captured. | `config_subsystems.go:100` |
-| `allowed_interpreters` | []string | `["sh", "bash", "python3", "node", "ruby", "perl", "pwsh", "gosh"]` | n/a | Allowed script interpreters (WIRED). | `config_subsystems.go:102` |
-| `sandbox_env` | bool | `true` | n/a | Has no effect since KOP-313: every script gets the child env allowlist plus sandbox.env_passthrough. It stays so existing configs load. | `config_subsystems.go:105` |
-| `hot_reload` | bool | `true` | n/a | Hot-reload skills. | `config_subsystems.go:107` |
-| `script_max_memory_bytes` | int64 | `268435456` | n/a | Per-script memory cap; overrides sandbox mem ceiling for scripts. (`ScriptSandboxConfig`) | `config_subsystems.go:109` |
-| `workspace_dir` | string | `unset` | n/a | Script workspace dir override. | `config_subsystems.go:111` |
+| `directory` | string | `unset` | n/a | Skills directory (tilde-expanded). | `config_subsystems.go:88` |
+| `watch_mode` | bool | `true` | n/a | Watches the skills dir for changes. | `config_subsystems.go:90` |
+| `script_timeout_seconds` | int | `30` | n/a | Per-script timeout. | `config_subsystems.go:92` |
+| `script_max_output_bytes` | int | `1048576` | n/a | Max script stdout captured. | `config_subsystems.go:94` |
+| `allowed_interpreters` | []string | `["sh", "bash", "python3", "node", "ruby", "perl", "pwsh", "gosh"]` | n/a | Allowed script interpreters (WIRED). | `config_subsystems.go:96` |
+| `sandbox_env` | bool | `true` | n/a | Has no effect since KOP-313: every script gets the child env allowlist plus sandbox.env_passthrough. It stays so existing configs load. | `config_subsystems.go:99` |
+| `hot_reload` | bool | `true` | n/a | Hot-reload skills. | `config_subsystems.go:101` |
+| `script_max_memory_bytes` | int64 | `268435456` | n/a | Per-script memory cap; overrides sandbox mem ceiling for scripts. (`ScriptSandboxConfig`) | `config_subsystems.go:103` |
+| `workspace_dir` | string | `unset` | n/a | Script workspace dir override. | `config_subsystems.go:105` |
 
-## `[session]`: SessionConfig (`config_types.go:224`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `scope_mode` | string | `"peer"` | agent \| peer \| group | Session scoping. | `config_types.go:226` |
-| `ttl_seconds` | int | `86400` | n/a | Session TTL. | `config_types.go:228` |
-| `reset_schedule` | string | `unset` | n/a | Optional session reset schedule. | `config_types.go:230` |
-| `tool_work_ledger_entries` | int | `0` | n/a | How many prior tool actions a rebuilt session replays to the model as work already done. Only user/assistant/system messages are persisted, so without this a session rebuilt after a suspend, restart, or approval has no record of what the agent actually did and redoes it. 0 = auto (DefaultToolWorkLedgerEntries); negative disables the ledger entirely. | `config_types.go:236` |
-
-## `[wallet]`: WalletConfig (`config_types.go:301`)
+## `[session]`: SessionConfig (`config_types.go:194`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `path` | string | `"<dataDir>/wallet.enc"` | n/a | Encrypted wallet file (tilde-expanded). | `config_types.go:303` |
-| `chain_id` | uint64 | `8453` | n/a | EVM chain id. | `config_types.go:305` |
-| `rpc_url` | string | `"https://mainnet.base.org"` | n/a | Chain RPC endpoint. (scheme+host validated (`validateWallet`)) | `config_types.go:307` |
-| `balance_poll_seconds` | int | `60` | n/a | 0 = disabled, default 60 | `config_types.go:308` |
-| `usdc_address` | string | `unset` | n/a | USDC ERC-20 contract for this chain, used by the x402 autonomous-payment minimum-reserve gate to read the spendable balance. When empty, the reserve gate is disabled (per-payment + hourly/daily still enforce) and the daemon warns at activation. | `config_types.go:313` |
-| `payment_confirmations` | int | `3` | n/a | How many blocks must hold a service payment before the request may enter payment_verified (the payment block counts as 1). Default 3. Verification also needs RPCURL and USDCAddress; without them every payment is refused. | `config_types.go:317` |
+| `scope_mode` | string | `"peer"` | agent \| peer \| group | Session scoping. | `config_types.go:196` |
+| `ttl_seconds` | int | `86400` | n/a | Session TTL. | `config_types.go:198` |
+| `tool_work_ledger_entries` | int | `0` | n/a | How many prior tool actions a rebuilt session replays to the model as work already done. Only user/assistant/system messages are persisted, so without this a session rebuilt after a suspend, restart, or approval has no record of what the agent actually did and redoes it. 0 = auto (DefaultToolWorkLedgerEntries); negative disables the ledger entirely. | `config_types.go:204` |
 
-## `[plugins]`: PluginsConfig (`config_types.go:321`)
+## `[wallet]`: WalletConfig (`config_types.go:269`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `dir` | string | `"<dataDir>/plugins"` | n/a | Plugin directory (tilde-expanded). | `config_types.go:323` |
-| `allow` | []string | `[]` | n/a | Plugin allowlist. | `config_types.go:325` |
-| `deny` | []string | `[]` | n/a | Plugin denylist. | `config_types.go:327` |
-| `strict_permissions` | bool | `true` | n/a | Enforces strict plugin permissions. | `config_types.go:329` |
-| `catalog_url` | string | `"https://kopos.ai/registry/plugins.json"` | n/a | Plugin catalog URL. | `config_types.go:331` |
+| `path` | string | `"<dataDir>/wallet.enc"` | n/a | Encrypted wallet file (tilde-expanded). | `config_types.go:271` |
+| `chain_id` | uint64 | `8453` | n/a | EVM chain id. | `config_types.go:273` |
+| `rpc_url` | string | `"https://mainnet.base.org"` | n/a | Chain RPC endpoint. (scheme+host validated (`validateWallet`)) | `config_types.go:275` |
+| `balance_poll_seconds` | int | `60` | n/a | 0 = disabled, default 60 | `config_types.go:276` |
+| `usdc_address` | string | `unset` | n/a | USDC ERC-20 contract for this chain, used by the x402 autonomous-payment minimum-reserve gate to read the spendable balance. When empty, the reserve gate is disabled (per-payment + hourly/daily still enforce) and the daemon warns at activation. | `config_types.go:281` |
+| `payment_confirmations` | int | `3` | n/a | How many blocks must hold a service payment before the request may enter payment_verified (the payment block counts as 1). Default 3. Verification also needs RPCURL and USDCAddress; without them every payment is refused. | `config_types.go:285` |
 
-## `[apps]`: AppsConfig (`config_types.go:337`)
+## `[plugins]`: PluginsConfig (`config_types.go:289`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `source` | string | `"https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"` | n/a | Installable-app package source. | `config_types.go:339` |
+| `dir` | string | `"<dataDir>/plugins"` | n/a | Plugin directory (tilde-expanded). | `config_types.go:291` |
+| `allow` | []string | `[]` | n/a | Plugin allowlist. | `config_types.go:293` |
+| `deny` | []string | `[]` | n/a | Plugin denylist. | `config_types.go:295` |
+| `strict_permissions` | bool | `true` | n/a | Enforces strict plugin permissions. | `config_types.go:297` |
+| `catalog_url` | string | `"https://kopos.ai/registry/plugins.json"` | n/a | Plugin catalog URL. | `config_types.go:299` |
+
+## `[apps]`: AppsConfig (`config_types.go:305`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `source` | string | `"https://github.com/Outrider-Labs/kopos-apps/archive/refs/heads/main.tar.gz"` | n/a | Installable-app package source. | `config_types.go:307` |
 
 ## `[approvals]`: ApprovalsConfig (`config_approvals.go:11`)
 
@@ -506,18 +514,15 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Abuse tracking. (gates below) | `config_types.go:91` |
-| `window_minutes` | int | `0` | n/a | Tracking window. (with `enabled`) | `config_types.go:93` |
-| `slowdown_threshold` | float64 | `0` | n/a | Score triggering slowdown. (with `enabled`) | `config_types.go:95` |
-| `quarantine_threshold` | float64 | `0` | n/a | Score triggering quarantine. (with `enabled`) | `config_types.go:97` |
+| `enabled` | bool | `false` | n/a | Abuse tracking. | `config_types.go:91` |
 
-## `[rate_limit]`: RateLimitConfig (`config_types.go:101`)
+## `[rate_limit]`: RateLimitConfig (`config_types.go:95`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Per-IP HTTP rate limiting. (gates below) | `config_types.go:103` |
-| `requests_per_window` | int | `0` | n/a | Requests per window. (with `enabled`) | `config_types.go:105` |
-| `window_seconds` | int | `0` | n/a | Window length. (with `enabled`) | `config_types.go:107` |
+| `enabled` | bool | `false` | n/a | Per-IP HTTP rate limiting. (gates below) | `config_types.go:97` |
+| `requests_per_window` | int | `0` | n/a | Requests per window. (with `enabled`) | `config_types.go:99` |
+| `window_seconds` | int | `0` | n/a | Window length. (with `enabled`) | `config_types.go:101` |
 
 ## `[agency]`: AgencyConfig (`agency_config.go:84`)
 
@@ -571,21 +576,19 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `servers[].oauth_client_id` | string | `unset` | n/a | Dynamically-registered client id used to refresh the OAuth token. Non-secret, so it persists in config while the token stays in the keystore (with oauth). | `config_types.go:83` |
 | `servers[].oauth_token_url` | string | `unset` | n/a | Token endpoint used to refresh the OAuth token (with oauth). | `config_types.go:85` |
 
-## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:651`)
+## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:572`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:653` |
-| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:655` |
-| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:658` |
-| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:661` |
-| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:663` |
-| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:665` |
-| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:667` |
-| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:669` |
-| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:671` |
-| `device_store_path` | string | `unset` | n/a | Where E2EE device/session keys persist across restarts (with e2ee_enabled). | `config_subsystems.go:673` |
-| `device_display_name` | string | `unset` | n/a | Client name other Matrix users see for this device. | `config_subsystems.go:675` |
+| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:574` |
+| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:576` |
+| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:579` |
+| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:582` |
+| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:584` |
+| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:586` |
+| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:588` |
+| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:590` |
+| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:592` |
 
 ## `[sandbox]`: SandboxCfg (`config_sandbox.go:15`)
 
@@ -598,40 +601,39 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `confine_scripts` | bool | `true` | n/a | Confines every plugin script: it may write only its plugin directory, a private TMPDIR, skills.workspace_dir and allowed_paths; a script refuses to run when confinement is unavailable. Independent of `enabled`: a plugin script is third-party code. (default true) | `config_sandbox.go:31` |
 | `env_passthrough` | []string | `[]` | n/a | Names environment variables a bash, script or MCP child keeps beyond the allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A KOPOS_ name never passes. Each passed name is logged; the value is not. (default empty) | `config_sandbox.go:35` |
 
-## `[retention]`: RetentionConfig (`config_subsystems.go:436`)
+## `[retention]`: RetentionConfig (`config_subsystems.go:359`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `financial_days` | int | `2555` | n/a | Bounds transactions, x402_payments, inference_costs, and service_requests (the sole record of payments RECEIVED for a service the agent sold). Default DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns (accounting/tax records typically must survive years). | `config_subsystems.go:441` |
-| `audit_days` | int | `730` | n/a | Bounds the authority/accountability trails: rbac_audit_events, policy_decisions, agency_decisions, approval_requests, consent_requests, and the app autonomy history, outcome and shadow tables (app_action_*). Default DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own authority, so shortening it below the advisory floor warns. | `config_subsystems.go:447` |
-| `security_days` | int | `365` | n/a | Bounds abuse_events (security forensics). Default DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which an incident can still be investigated. | `config_subsystems.go:451` |
-| `scratchpad_archive_days` | int | `90` | n/a | Bounds how long expired task scratchpads are kept as forensic documents (scratchpad_archive). Default DefaultScratchpadArchiveRetentionDays. Shortening it shrinks the window in which a failed multi-stage run can still be root-caused from its own recorded state. | `config_subsystems.go:456` |
+| `financial_days` | int | `2555` | n/a | Bounds transactions, x402_payments, inference_costs, and service_requests (the sole record of payments RECEIVED for a service the agent sold). Default DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns (accounting/tax records typically must survive years). | `config_subsystems.go:364` |
+| `audit_days` | int | `730` | n/a | Bounds the authority/accountability trails: rbac_audit_events, policy_decisions, agency_decisions, approval_requests, consent_requests, and the app autonomy history, outcome and shadow tables (app_action_*). Default DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own authority, so shortening it below the advisory floor warns. | `config_subsystems.go:370` |
+| `security_days` | int | `365` | n/a | Bounds abuse_events (security forensics). Default DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which an incident can still be investigated. | `config_subsystems.go:374` |
+| `scratchpad_archive_days` | int | `90` | n/a | Bounds how long expired task scratchpads are kept as forensic documents (scratchpad_archive). Default DefaultScratchpadArchiveRetentionDays. Shortening it shrinks the window in which a failed multi-stage run can still be root-caused from its own recorded state. | `config_subsystems.go:379` |
 
-## `[sessions]`: SessionsConfig (`config_subsystems.go:465`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `retention_days` | int | `90` | n/a | How long a DORMANT conversation is kept before the reaper deletes it and its turns/messages/telemetry. It applies only after a session has already gone expired (7 dormant days), so an active conversation is never on this clock. 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so a misconfigured value cannot wipe conversation history. | `config_subsystems.go:471` |
-| `history_rehydration_messages` | int | `0` | n/a | Bounds how many recent persisted session messages are reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages). | `config_subsystems.go:474` |
-
-## `[classifier]`: ClassifierConfig (`config_subsystems.go:623`)
+## `[sessions]`: SessionsConfig (`config_subsystems.go:388`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:625` |
-| `confidence_threshold` | float64 | `0` | n/a | Classifier confidence below which its label is not acted on (with enabled). | `config_subsystems.go:627` |
+| `retention_days` | int | `90` | n/a | How long a DORMANT conversation is kept before the reaper deletes it and its turns/messages/telemetry. It applies only after a session has already gone expired (7 dormant days), so an active conversation is never on this clock. 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so a misconfigured value cannot wipe conversation history. | `config_subsystems.go:394` |
+| `history_rehydration_messages` | int | `0` | n/a | Bounds how many recent persisted session messages are reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages). | `config_subsystems.go:397` |
 
-## `[planner]`: PlannerConfig (`config_subsystems.go:631`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:633` |
-
-## `[themes]`: ThemesConfig (`config_subsystems.go:637`)
+## `[classifier]`: ClassifierConfig (`config_subsystems.go:546`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `catalog_url` | string | `"https://kopos.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:639` |
+| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:548` |
+
+## `[planner]`: PlannerConfig (`config_subsystems.go:552`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:554` |
+
+## `[themes]`: ThemesConfig (`config_subsystems.go:558`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `catalog_url` | string | `"https://kopos.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:560` |
 
 ## `[dkim]`: DKIMConfig (`config_dkim.go:20`)
 
@@ -640,178 +642,155 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `enabled` | bool | `false` | n/a | Turns on local DKIM verification of each inbound email's DKIM-Signature headers, the second of the two sender checks. The first and primary check is the provider's Authentication-Results header, read only when channels.email.authserv_id is set. When this is off, local verification reports no result, so no sender is authenticated and inbound email stays capped at Peer authority. The check looks up public keys in DNS. | `config_dkim.go:26` |
 | `require_valid` | bool | `false` | n/a | Stored but INERT: nothing reads it. Mail that fails sender authentication is not rejected; it is delivered with its authority capped at Peer. | `config_dkim.go:29` |
 
-## `[cors]`: CORSConfig (`config_subsystems.go:643`)
+## `[cors]`: CORSConfig (`config_subsystems.go:564`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:645` |
-| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:647` |
+| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:566` |
+| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:568` |
 
-## `[heartbeat]`: HeartbeatConfig (`config_subsystems.go:167`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `interval_seconds` | int | `60` | n/a | Base heartbeat interval. | `config_subsystems.go:169` |
-| `treasury_interval_seconds` | int | `300` | n/a | Treasury loop cadence. | `config_subsystems.go:171` |
-| `memory_interval_seconds` | int | `60` | n/a | Memory loop cadence. | `config_subsystems.go:173` |
-| `maintenance_interval_seconds` | int | `60` | n/a | Maintenance loop cadence. | `config_subsystems.go:175` |
-| `session_interval_seconds` | int | `60` | n/a | Session loop cadence. | `config_subsystems.go:177` |
-| `discovery_interval_seconds` | int | `300` | n/a | Discovery loop cadence. | `config_subsystems.go:179` |
-
-## `[circuit_breaker]`: CircuitBreakerConfig (`config_types.go:388`)
+## `[heartbeat]`: HeartbeatConfig (`config_subsystems.go:149`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `threshold` | int | `3` | n/a | How many consecutive provider failures trip the breaker open. | `config_types.go:390` |
-| `window_seconds` | int | `60` | n/a | Rolling window over which failures are counted toward the threshold. | `config_types.go:392` |
-| `cooldown_seconds` | int | `60` | n/a | Initial wait before an open breaker retries the provider. | `config_types.go:394` |
-| `max_cooldown_seconds` | int | `900` | n/a | Caps the backoff so a breaker cannot wait indefinitely before re-probing. | `config_types.go:396` |
+| `interval_seconds` | int | `60` | n/a | Base heartbeat interval. | `config_subsystems.go:151` |
+| `treasury_interval_seconds` | int | `300` | n/a | Treasury loop cadence. | `config_subsystems.go:153` |
+| `memory_interval_seconds` | int | `60` | n/a | Memory loop cadence. | `config_subsystems.go:155` |
+| `maintenance_interval_seconds` | int | `60` | n/a | Maintenance loop cadence. | `config_subsystems.go:157` |
 
-## `[a2a]`: A2AConfig (`config_types.go:400`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:402` |
-| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:404` |
-| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:406` |
-| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:408` |
-| `require_on_chain_identity` | bool | `true` | n/a | Requires on-chain identity. | `config_types.go:410` |
-| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:412` |
-
-## `[context]`: ContextConfig (`config_subsystems.go:380`)
+## `[circuit_breaker]`: CircuitBreakerConfig (`config_types.go:353`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `max_tokens` | int | `128000` | n/a | Context-window token ceiling. | `config_subsystems.go:382` |
-| `soft_trim_ratio` | float64 | `0.8` | n/a | Soft-trim trigger ratio. | `config_subsystems.go:384` |
-| `hard_clear_ratio` | float64 | `0.95` | n/a | Hard-clear trigger ratio. | `config_subsystems.go:386` |
-| `preserve_recent` | int | `10` | n/a | Recent turns preserved on trim. | `config_subsystems.go:388` |
-| `checkpoint_enabled` | bool | `false` | n/a | Enables context checkpoints. (gates interval) | `config_subsystems.go:390` |
-| `checkpoint_interval_turns` | int | `10` | n/a | Turns between checkpoints. (with `enabled`) | `config_subsystems.go:392` |
+| `threshold` | int | `3` | n/a | How many consecutive provider failures trip the breaker open. | `config_types.go:355` |
+| `window_seconds` | int | `60` | n/a | Rolling window over which failures are counted toward the threshold. | `config_types.go:357` |
 
-## `[browser]`: BrowserConfig (`config_subsystems.go:231`)
+## `[a2a]`: A2AConfig (`config_types.go:361`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Opts the instance into the managed browser runtime: the native web-actuation tools (browser_navigate/read_page/screenshot/click/type/evaluate) and the /api/browser/* mutating routes light up only when this is true. Default false — the runtime attaches to an operator-launched Chrome over CDP, so it is opt-in rather than started on every daemon. | `config_subsystems.go:237` |
-| `mode` | string | `unset` | n/a | CODE-ENFORCED web-actuation posture: "shadow" (plan-only: read/observe run, all actuation is refused and staged — the DEFAULT), "assisted" (actuate, but the irreversible action is gated for approval), or "autonomous" (actuate freely, still subject to [approvals]). Empty or unknown FAIL-CLOSES to shadow — an unconfigured instance never auto-actuates. | `config_subsystems.go:242` |
-| `cdp_port` | int | `9222` | n/a | Chrome DevTools Protocol port. (with `enabled`) | `config_subsystems.go:244` |
-| `timeout_seconds` | int | `30` | n/a | Browser op timeout. (with `enabled`) | `config_subsystems.go:246` |
-| `profile_dir` | string | `unset` | n/a | Chrome profile dir. (with `enabled`) | `config_subsystems.go:248` |
-| `executable_path` | string | `unset` | n/a | Chrome executable. (with `enabled`) | `config_subsystems.go:250` |
-| `backend` | string | `"native_cdp"` | n/a | Browser backend. (with `enabled`) | `config_subsystems.go:252` |
-| `carbonyl_path` | string | `unset` | n/a | Carbonyl binary path. (with `backend=carbonyl`) | `config_subsystems.go:254` |
-| `carbonyl_args` | string | `unset` | n/a | Carbonyl args. (with `carbonyl`) | `config_subsystems.go:256` |
-| `headless` | bool | `true` | n/a | Headless mode. (with `enabled`) | `config_subsystems.go:258` |
-| `require_observed_navigation` | bool | `true` | n/a | Read-first navigation contract (default true): browser_navigate refuses a URL the agent has not observed on a page it read — permitting a site's first entry and any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first shaping cannot guess its way around the page. Set false to allow free-form navigation. | `config_subsystems.go:263` |
-| `receipt_retention_max_count` | int | `0` | n/a | Bounds how many actuation-receipt screenshots (<workspace>/receipts) are kept; the oldest beyond it are pruned. A receipt is the durable proof of an autonomous real-world action, so the retention window IS the audit-evidence window — do not leave it an undocumented ~4-day default an operator never chose. 0 uses DefaultReceiptRetentionMaxCount; a negative value disables pruning (keep everything — the operator owns their disk). | `config_subsystems.go:269` |
+| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:363` |
+| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:365` |
+| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:367` |
+| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:369` |
+| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:371` |
 
-## `[daemon]`: DaemonConfig (`config_subsystems.go:372`)
+## `[context]`: ContextConfig (`config_subsystems.go:315`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `auto_restart` | bool | `false` | n/a | Relaunches the daemon after an unexpected exit. | `config_subsystems.go:374` |
-| `pid_file` | string | `unset` | n/a | Where the daemon writes its process id (tilde-expanded). | `config_subsystems.go:376` |
+| `max_tokens` | int | `128000` | n/a | Context-window token ceiling. | `config_subsystems.go:317` |
+| `checkpoint_enabled` | bool | `false` | n/a | Enables context checkpoints. (gates interval) | `config_subsystems.go:319` |
+| `checkpoint_interval_turns` | int | `10` | n/a | Turns between checkpoints. (with `enabled`) | `config_subsystems.go:321` |
 
-## `[update]`: UpdateConfig (`config_subsystems.go:352`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Turns on automatic update checks. | `config_subsystems.go:354` |
-| `check_interval_hours` | int | `24` | n/a | How often an update check runs (with enabled). | `config_subsystems.go:356` |
-| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://kopos.ai/registry"] | `config_subsystems.go:357` |
-
-## `[tier_adapt]`: TierAdaptConfig (`config_subsystems.go:309`)
+## `[browser]`: BrowserConfig (`config_subsystems.go:196`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Adaptive model tiering. | `config_subsystems.go:311` |
-| `t1_strip_system` | bool | `false` | n/a | Strips the system prompt on T1. | `config_subsystems.go:313` |
-| `t1_condense_turns` | bool | `false` | n/a | Condenses turns on T1. | `config_subsystems.go:315` |
-| `t2_default_preamble` | string | `"Be concise and direct. Focus on accuracy."` | n/a | T2 default preamble. | `config_subsystems.go:317` |
-| `t3_t4_passthrough` | bool | `true` | n/a | Passthrough on T3/T4. | `config_subsystems.go:319` |
+| `enabled` | bool | `false` | n/a | Opts the instance into the managed browser runtime: the native web-actuation tools (browser_navigate/read_page/screenshot/click/type/evaluate) and the /api/browser/* mutating routes light up only when this is true. Default false — the runtime attaches to an operator-launched Chrome over CDP, so it is opt-in rather than started on every daemon. | `config_subsystems.go:202` |
+| `mode` | string | `unset` | n/a | CODE-ENFORCED web-actuation posture: "shadow" (plan-only: read/observe run, all actuation is refused and staged — the DEFAULT), "assisted" (actuate, but the irreversible action is gated for approval), or "autonomous" (actuate freely, still subject to [approvals]). Empty or unknown FAIL-CLOSES to shadow — an unconfigured instance never auto-actuates. | `config_subsystems.go:207` |
+| `cdp_port` | int | `9222` | n/a | Chrome DevTools Protocol port. (with `enabled`) | `config_subsystems.go:209` |
+| `timeout_seconds` | int | `30` | n/a | Browser op timeout. (with `enabled`) | `config_subsystems.go:211` |
+| `profile_dir` | string | `unset` | n/a | Chrome profile dir. (with `enabled`) | `config_subsystems.go:213` |
+| `executable_path` | string | `unset` | n/a | Chrome executable. (with `enabled`) | `config_subsystems.go:215` |
+| `backend` | string | `"native_cdp"` | n/a | Browser backend. (with `enabled`) | `config_subsystems.go:217` |
+| `carbonyl_path` | string | `unset` | n/a | Carbonyl binary path. (with `backend=carbonyl`) | `config_subsystems.go:219` |
+| `carbonyl_args` | string | `unset` | n/a | Carbonyl args. (with `carbonyl`) | `config_subsystems.go:221` |
+| `headless` | bool | `true` | n/a | Headless mode. (with `enabled`) | `config_subsystems.go:223` |
+| `require_observed_navigation` | bool | `true` | n/a | Read-first navigation contract (default true): browser_navigate refuses a URL the agent has not observed on a page it read — permitting a site's first entry and any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first shaping cannot guess its way around the page. Set false to allow free-form navigation. | `config_subsystems.go:228` |
+| `receipt_retention_max_count` | int | `0` | n/a | Bounds how many actuation-receipt screenshots (<workspace>/receipts) are kept; the oldest beyond it are pruned. A receipt is the durable proof of an autonomous real-world action, so the retention window IS the audit-evidence window — do not leave it an undocumented ~4-day default an operator never chose. 0 uses DefaultReceiptRetentionMaxCount; a negative value disables pruning (keep everything — the operator owns their disk). | `config_subsystems.go:234` |
 
-## `[personality]`: PersonalityConfig (`config_subsystems.go:299`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `os_path` | string | `unset` | n/a | Agent's base personality file (tilde-expanded). | `config_subsystems.go:301` |
-| `firmware_path` | string | `unset` | n/a | Operator-authored behavioural rules file layered over the base personality (tilde-expanded). | `config_subsystems.go:303` |
-| `operator_path` | string | `unset` | n/a | Operator-profile file describing who the agent works for (tilde-expanded). | `config_subsystems.go:305` |
-
-## `[digest]`: DigestConfig (`config_subsystems.go:135`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Turns on conversation digests. | `config_subsystems.go:137` |
-| `min_turns` | int | `3` | n/a | How many turns must accumulate before a digest is produced (with enabled). | `config_subsystems.go:139` |
-| `max_tokens` | int | `512` | n/a | Caps the size of a generated digest (with enabled). | `config_subsystems.go:141` |
-| `decay_half_life_days` | float64 | `7` | n/a | Half-life used to age older material out of a digest's weighting (with enabled). | `config_subsystems.go:143` |
-
-## `[compaction]`: CompactionConfig (`config_subsystems.go:155`)
+## `[daemon]`: DaemonConfig (`config_subsystems.go:309`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `use_digest` | bool | `true` | n/a | Compacts history into a rolling digest instead of dropping oldest turns. | `config_subsystems.go:157` |
-| `summary_enabled` | bool | `false` | n/a | Enables the optional cheap-model chaff and structured summary pass during compaction (default off). | `config_subsystems.go:159` |
-| `summary_model` | string | `unset` | n/a | Overrides the model used for compaction summaries when summary_enabled is true; empty falls back to the main route. | `config_subsystems.go:161` |
+| `pid_file` | string | `unset` | n/a | Where the daemon writes its process id (tilde-expanded). | `config_subsystems.go:311` |
 
-## `[learning]`: LearningConfig (`config_subsystems.go:115`)
+## `[update]`: UpdateConfig (`config_subsystems.go:291`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Pattern learning. | `config_subsystems.go:117` |
-| `min_sequence_length` | int | `3` | n/a | Min sequence length to learn. | `config_subsystems.go:119` |
-| `min_success_ratio` | float64 | `0.7` | n/a | Min success ratio to promote. | `config_subsystems.go:121` |
-| `priority_boost_on_success` | int | `5` | n/a | Priority boost on success. | `config_subsystems.go:123` |
-| `priority_decay_on_failure` | int | `10` | n/a | Priority decay on failure (2:1 asymmetry). | `config_subsystems.go:125` |
-| `max_learned_skills` | int | `100` | n/a | Cap on learned skills. | `config_subsystems.go:127` |
-| `stale_procedural_days` | int | `30` | n/a | Stale-procedural age. | `config_subsystems.go:129` |
-| `dead_skill_priority_threshold` | int | `0` | n/a | Priority below which a skill is dead. | `config_subsystems.go:131` |
+| `enabled` | bool | `true` | n/a | Turns on automatic update checks. | `config_subsystems.go:293` |
+| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://kopos.ai/registry"] | `config_subsystems.go:294` |
+
+## `[tier_adapt]`: TierAdaptConfig (`config_subsystems.go:274`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `false` | n/a | Adaptive model tiering. | `config_subsystems.go:276` |
+
+## `[personality]`: PersonalityConfig (`config_subsystems.go:264`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `os_path` | string | `unset` | n/a | Agent's base personality file (tilde-expanded). | `config_subsystems.go:266` |
+| `firmware_path` | string | `unset` | n/a | Operator-authored behavioural rules file layered over the base personality (tilde-expanded). | `config_subsystems.go:268` |
+| `operator_path` | string | `unset` | n/a | Operator-profile file describing who the agent works for (tilde-expanded). | `config_subsystems.go:270` |
+
+## `[digest]`: DigestConfig (`config_subsystems.go:119`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `true` | n/a | Turns on conversation digests. | `config_subsystems.go:121` |
+| `max_tokens` | int | `512` | n/a | Caps the size of a generated digest (with enabled). | `config_subsystems.go:123` |
+| `decay_half_life_days` | float64 | `7` | n/a | Half-life used to age older material out of a digest's weighting (with enabled). | `config_subsystems.go:125` |
+
+## `[compaction]`: CompactionConfig (`config_subsystems.go:137`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `use_digest` | bool | `true` | n/a | Compacts history into a rolling digest instead of dropping oldest turns. | `config_subsystems.go:139` |
+| `summary_enabled` | bool | `false` | n/a | Enables the optional cheap-model chaff and structured summary pass during compaction (default off). | `config_subsystems.go:141` |
+| `summary_model` | string | `unset` | n/a | Overrides the model used for compaction summaries when summary_enabled is true; empty falls back to the main route. | `config_subsystems.go:143` |
+
+## `[learning]`: LearningConfig (`config_subsystems.go:109`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `true` | n/a | Pattern learning. | `config_subsystems.go:111` |
+| `stale_procedural_days` | int | `30` | n/a | Stale-procedural age. | `config_subsystems.go:113` |
+| `dead_skill_priority_threshold` | int | `0` | n/a | Priority below which a skill is dead. | `config_subsystems.go:115` |
 
 ## `[multimodal]`: MultimodalConfig (`config_subsystems.go:48`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
 | `vision_enabled` | bool | `false` | n/a | Enables vision input. | `config_subsystems.go:50` |
-| `audio_enabled` | bool | `false` | n/a | Enables audio input. | `config_subsystems.go:52` |
-| `max_image_size_bytes` | int64 | `10485760` | n/a | Max image size. | `config_subsystems.go:54` |
-| `max_audio_size_bytes` | int64 | `26214400` | n/a | Max audio size. | `config_subsystems.go:56` |
-| `max_video_size_bytes` | int64 | `52428800` | n/a | Max video size. | `config_subsystems.go:58` |
-| `max_document_size_bytes` | int64 | `52428800` | n/a | Max document size. | `config_subsystems.go:60` |
-| `vision_model` | string | `unset` | n/a | Vision model. (with `vision`) | `config_subsystems.go:62` |
-| `transcription_model` | string | `unset` | n/a | Transcription model. (with `audio`) | `config_subsystems.go:64` |
-| `auto_transcribe_audio` | bool | `false` | n/a | Auto-transcribe audio. (with `audio`) | `config_subsystems.go:66` |
-| `auto_describe_images` | bool | `false` | n/a | Auto-describe images. (with `vision`) | `config_subsystems.go:68` |
+| `max_image_size_bytes` | int64 | `10485760` | n/a | Max image size. | `config_subsystems.go:52` |
+| `max_audio_size_bytes` | int64 | `26214400` | n/a | Max audio size. | `config_subsystems.go:54` |
+| `max_video_size_bytes` | int64 | `52428800` | n/a | Max video size. | `config_subsystems.go:56` |
+| `max_document_size_bytes` | int64 | `52428800` | n/a | Max document size. | `config_subsystems.go:58` |
+| `vision_model` | string | `unset` | n/a | Vision model. (with `vision`) | `config_subsystems.go:60` |
+| `auto_describe_images` | bool | `false` | n/a | Auto-describe images. (with `vision`) | `config_subsystems.go:62` |
 
-## `[voice]`: VoiceRuntimeConfig (`config_channels.go:368`)
+## `[voice]`: VoiceRuntimeConfig (`config_channels.go:360`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:370` |
-| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:372` |
-| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:374` |
-| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:376` |
-| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:378` |
-| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:380` |
-| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:382` |
-| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:384` |
-| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:386` |
-| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:388` |
-| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:390` |
-| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:400` |
-| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:403` |
-| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:407` |
-| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:410` |
-| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:413` |
-| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:418` |
-| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:421` |
-| `whisper_sidecar_extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled whisper-server invocation after Kopos's derived flags (for example ["--threads", "4"] or ["--language", "en"]). Empty by default. | `config_channels.go:425` |
-| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:427` |
-| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:429` |
-| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:431` |
-| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:433` |
-| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:435` |
+| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:362` |
+| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:364` |
+| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:366` |
+| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:368` |
+| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:370` |
+| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:372` |
+| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:374` |
+| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:376` |
+| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:378` |
+| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:380` |
+| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:382` |
+| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the kopos-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:392` |
+| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:395` |
+| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:399` |
+| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:402` |
+| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:405` |
+| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:410` |
+| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:413` |
+| `whisper_sidecar_extra_args` | []string | `[]` | n/a | Appends additional raw CLI arguments to the bundled whisper-server invocation after Kopos's derived flags (for example ["--threads", "4"] or ["--language", "en"]). Empty by default. | `config_channels.go:417` |
+| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:419` |
+| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:421` |
+| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:423` |
+| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:425` |
+| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:427` |
 
 ## `[listen]`: ListenConfig (`config_channels.go:31`)
 
@@ -830,103 +809,95 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `handle_timeout_seconds` | int | `0` | n/a | Bounds one segment's transcribe-plus-dispatch so a hung transcriber or a stalled pipeline run cannot block the capture loop forever. 0 uses DefaultListenHandleTimeoutSeconds. | `config_channels.go:64` |
 | `stt_backend` | string | `unset` | n/a | Selects the speech-to-text engine the always-on listen loop transcribes through. Empty resolves to DefaultListenSTTBackend ("local"), the platform-appropriate on-device engine, NOT the cloud [voice] default: an always-on ambient microphone transcribes locally by default so captured audio never leaves the machine without an explicit opt-in. An operator who deliberately wants cloud STT for the listen loop sets this to "openai"/"cloud". | `config_channels.go:71` |
 
-## `[camera]`: CameraConfig (`config_subsystems.go:74`)
+## `[camera]`: CameraConfig (`config_subsystems.go:68`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables runtime camera capture. | `config_subsystems.go:76` |
-| `default_provider` | string | `"runtime"` | n/a | Capture provider. | `config_subsystems.go:78` |
-| `default_device_id` | string | `unset` | n/a | Default camera device. | `config_subsystems.go:80` |
-| `require_consent` | bool | `true` | n/a | Requires consent per capture. | `config_subsystems.go:82` |
-| `max_capture_bytes` | int64 | `10485760` | n/a | Max capture size. | `config_subsystems.go:84` |
-| `default_retention` | string | `"ephemeral"` | n/a | Frame retention policy. | `config_subsystems.go:86` |
-| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. (empty resolves from PATH) | `config_subsystems.go:88` |
+| `enabled` | bool | `false` | n/a | Enables runtime camera capture. | `config_subsystems.go:70` |
+| `default_provider` | string | `"runtime"` | n/a | Capture provider. | `config_subsystems.go:72` |
+| `default_device_id` | string | `unset` | n/a | Default camera device. | `config_subsystems.go:74` |
+| `require_consent` | bool | `true` | n/a | Requires consent per capture. | `config_subsystems.go:76` |
+| `max_capture_bytes` | int64 | `10485760` | n/a | Max capture size. | `config_subsystems.go:78` |
+| `default_retention` | string | `"ephemeral"` | n/a | Frame retention policy. | `config_subsystems.go:80` |
+| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. (empty resolves from PATH) | `config_subsystems.go:82` |
 
-## `[knowledge]`: KnowledgeConfig (`config_subsystems.go:183`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `sources_dir` | string | `unset` | n/a | Directory holding knowledge sources (tilde-expanded). | `config_subsystems.go:185` |
-| `enabled` | bool | `false` | n/a | Turns on the knowledge-source ingestion subsystem. | `config_subsystems.go:187` |
-| `sources[].name` | string | `unset` | n/a | Identifies this knowledge source. | `config_subsystems.go:194` |
-| `sources[].source_type` | string | `unset` | n/a | "file", "url", "directory" | `config_subsystems.go:195` |
-| `sources[].path` | string | `unset` | n/a | Local filesystem path to ingest. Mutually exclusive with url. | `config_subsystems.go:197` |
-| `sources[].url` | string | `unset` | n/a | Remote source to ingest. Mutually exclusive with path. | `config_subsystems.go:199` |
-| `sources[].max_chunks` | int | `0` | n/a | Caps how many chunks this source contributes to the index. | `config_subsystems.go:201` |
-
-## `[workspace]`: WorkspaceCfg (`config_subsystems.go:205`)
+## `[knowledge]`: KnowledgeConfig (`config_subsystems.go:161`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `indexing_enabled` | bool | `false` | n/a | Enables workspace indexing. | `config_subsystems.go:207` |
-| `soul_versioning` | bool | `false` | n/a | Versions the soul/identity. (no consumer found in scan (A-4)) | `config_subsystems.go:209` |
-| `index_on_start` | bool | `false` | n/a | Indexes the workspace on daemon start. (no consumer found in scan (A-4)) | `config_subsystems.go:211` |
-| `watch_for_changes` | bool | `false` | n/a | Watches the workspace for changes. (no consumer found in scan (A-4)) | `config_subsystems.go:213` |
+| `sources_dir` | string | `unset` | n/a | Directory holding knowledge sources (tilde-expanded). | `config_subsystems.go:163` |
+| `enabled` | bool | `false` | n/a | Turns on the knowledge-source ingestion subsystem. | `config_subsystems.go:165` |
+| `sources[].name` | string | `unset` | n/a | Identifies this knowledge source. | `config_subsystems.go:172` |
+| `sources[].source_type` | string | `unset` | n/a | "file", "url", "directory" | `config_subsystems.go:173` |
+| `sources[].path` | string | `unset` | n/a | Local filesystem path to ingest. Mutually exclusive with url. | `config_subsystems.go:175` |
+| `sources[].url` | string | `unset` | n/a | Remote source to ingest. Mutually exclusive with path. | `config_subsystems.go:177` |
+| `sources[].max_chunks` | int | `0` | n/a | Caps how many chunks this source contributes to the index. | `config_subsystems.go:179` |
 
-## `[devices]`: DeviceConfig (`config_subsystems.go:396`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `pairing_enabled` | bool | `false` | n/a | Allows new devices to pair with this agent. | `config_subsystems.go:398` |
-
-## `[discovery]`: DiscoveryConfig (`config_subsystems.go:402`)
+## `[workspace]`: WorkspaceCfg (`config_subsystems.go:183`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `mdns_enabled` | bool | `false` | n/a | Advertises and discovers peers on the local network over mDNS. | `config_subsystems.go:404` |
 
-## `[obsidian]`: ObsidianConfig (`config_subsystems.go:217`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `vault_path` | string | `unset` | n/a | Obsidian vault (tilde-expanded; auto-detected from workspace when enabled + empty). (auto-adds to `security.allowed_paths`) | `config_subsystems.go:219` |
-| `enabled` | bool | `false` | n/a | Enables Obsidian integration. (triggers auto-detect) | `config_subsystems.go:221` |
-| `auto_detect_paths` | []string | `[]` | n/a | Extra vault-detection candidates. (with `enabled`) | `config_subsystems.go:223` |
-| `sync_on_start` | bool | `false` | n/a | Sync on start. (with `enabled`) | `config_subsystems.go:225` |
-| `auto_sync_interval_seconds` | int | `0` | n/a | Auto-sync interval. (with `enabled`) | `config_subsystems.go:227` |
-
-## `[backups]`: BackupsConfig (`config_subsystems.go:408`)
+## `[devices]`: DeviceConfig (`config_subsystems.go:325`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Enables backups. | `config_subsystems.go:410` |
-| `retention_days` | int | `30` | n/a | Backup retention. | `config_subsystems.go:412` |
-| `max_count` | int | `24` | n/a | Max backups kept. | `config_subsystems.go:414` |
-| `directory` | string | `unset` | n/a | Backup directory. | `config_subsystems.go:416` |
-| `database_snapshot_interval_minutes` | int | `360` | n/a | DB snapshot cadence. | `config_subsystems.go:418` |
-| `integrity_check_interval_minutes` | int | `60` | n/a | Integrity-check cadence. | `config_subsystems.go:420` |
 
-## `[mechanic]`: MechanicConfig (`config_subsystems.go:478`)
+## `[discovery]`: DiscoveryConfig (`config_subsystems.go:328`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `quarantine_retention_days` | int | `30` | n/a | Quarantine retention before reclaim. | `config_subsystems.go:480` |
-| `disk_db_snapshot_retention_count` | int | `0` | n/a | How many verified DB snapshots the disk domain keeps. 0 uses the code default. | `config_subsystems.go:489` |
-| `disk_corrupt_forensic_retention_count` | int | `0` | n/a | Corruption-forensic set keep count. | `config_subsystems.go:491` |
-| `disk_recovery_retention_count` | int | `0` | n/a | Recovery-snapshot dir keep count. | `config_subsystems.go:493` |
-| `disk_adhoc_backup_retention_count` | int | `0` | n/a | Ad-hoc/hand-named backup keep count. | `config_subsystems.go:495` |
-| `disk_reclaim_model_weights` | bool | `false` | n/a | Grants the disk domain authority to delete orphaned model weights (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and deciding to remove a model is the operator's call rather than routine hygiene. With this off the weights are still REPORTED as reclaimable and can still be removed by selecting them explicitly, so the space stays visible and the operator keeps the choice. | `config_subsystems.go:502` |
-| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:506` |
-| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:509` |
 
-## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:568`)
+## `[obsidian]`: ObsidianConfig (`config_subsystems.go:186`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:570` |
-| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:572` |
-| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:574` |
-| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:576` |
-| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:578` |
-| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:580` |
-| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:588` |
+| `vault_path` | string | `unset` | n/a | Obsidian vault (tilde-expanded; auto-detected from workspace when enabled + empty). (auto-adds to `security.allowed_paths`) | `config_subsystems.go:188` |
+| `enabled` | bool | `false` | n/a | Enables Obsidian integration. (triggers auto-detect) | `config_subsystems.go:190` |
+| `auto_detect_paths` | []string | `[]` | n/a | Extra vault-detection candidates. (with `enabled`) | `config_subsystems.go:192` |
 
-## `[budget]`: BudgetConfig (`config_types.go:291`)
+## `[backups]`: BackupsConfig (`config_subsystems.go:331`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `background_share` | float64 | `0` | n/a | Fraction (0..1) of daily_inference_budget that cron and subagent background work may consume. 0 disables the background split (uses full ceiling). | `config_types.go:294` |
-| `warn_at` | float64 | `0` | n/a | Fraction (0..1) of daily_inference_budget at which one operator warning is emitted per calendar day. 0 disables the warning threshold. | `config_types.go:297` |
+| `enabled` | bool | `true` | n/a | Enables backups. | `config_subsystems.go:333` |
+| `retention_days` | int | `30` | n/a | Backup retention. | `config_subsystems.go:335` |
+| `max_count` | int | `24` | n/a | Max backups kept. | `config_subsystems.go:337` |
+| `directory` | string | `unset` | n/a | Backup directory. | `config_subsystems.go:339` |
+| `database_snapshot_interval_minutes` | int | `360` | n/a | DB snapshot cadence. | `config_subsystems.go:341` |
+| `integrity_check_interval_minutes` | int | `60` | n/a | Integrity-check cadence. | `config_subsystems.go:343` |
+
+## `[mechanic]`: MechanicConfig (`config_subsystems.go:401`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `quarantine_retention_days` | int | `30` | n/a | Quarantine retention before reclaim. | `config_subsystems.go:403` |
+| `disk_db_snapshot_retention_count` | int | `0` | n/a | How many verified DB snapshots the disk domain keeps. 0 uses the code default. | `config_subsystems.go:412` |
+| `disk_corrupt_forensic_retention_count` | int | `0` | n/a | Corruption-forensic set keep count. | `config_subsystems.go:414` |
+| `disk_recovery_retention_count` | int | `0` | n/a | Recovery-snapshot dir keep count. | `config_subsystems.go:416` |
+| `disk_adhoc_backup_retention_count` | int | `0` | n/a | Ad-hoc/hand-named backup keep count. | `config_subsystems.go:418` |
+| `disk_reclaim_model_weights` | bool | `false` | n/a | Grants the disk domain authority to delete orphaned model weights (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and deciding to remove a model is the operator's call rather than routine hygiene. With this off the weights are still REPORTED as reclaimable and can still be removed by selecting them explicitly, so the space stays visible and the operator keeps the choice. | `config_subsystems.go:425` |
+| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:429` |
+| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:432` |
+
+## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:491`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:493` |
+| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:495` |
+| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:497` |
+| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:499` |
+| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:501` |
+| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:503` |
+| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:511` |
+
+## `[budget]`: BudgetConfig (`config_types.go:259`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `background_share` | float64 | `0` | n/a | Fraction (0..1) of daily_inference_budget that cron and subagent background work may consume. 0 disables the background split (uses full ceiling). | `config_types.go:262` |
+| `warn_at` | float64 | `0` | n/a | Fraction (0..1) of daily_inference_budget at which one operator warning is emitted per calendar day. 0 disables the warning threshold. | `config_types.go:265` |
 
 ## `[tool_search]`: ToolSearchConfig (`config_types.go:12`)
 
@@ -936,17 +907,17 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `token_budget` | int | `4000` | n/a | Cumulative token cap for the selected tool set. Rust default: 4000. Zero falls back to the default. | `config_types.go:19` |
 | `always_include` | []string | `["request_tools", "recall_memory", "get_tool_list", "search_capabilities"]` | n/a | Names tools pinned into the selected set regardless of score. Rust pins a 12-item operational-tools list at runtime (see the Rust implementation). Go pins only names that exist in Go's registry — pinning a name that isn't registered is a silent no-op and hides the intent. Go's default list is the functional analogue: memory recall primitives plus operational introspection tools. Names beyond Rust's list that exist in Go (e.g. get_subagent_status) are included because they serve the same purpose Rust's pinned tools serve — keeping memory + subagent/skill reach reachable at every turn regardless of the query. Empty list disables pinning entirely; the default list is applied when this field is unset. | `config_types.go:35` |
 
-## `[web_tools]`: WebToolsConfig (`config_subsystems.go:281`)
+## `[web_tools]`: WebToolsConfig (`config_subsystems.go:246`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `web_search_enabled` | bool | `false` | n/a | Enables `web_search` tool. (requires `web_search_url`) | `config_subsystems.go:283` |
-| `web_search_url` | string | `unset` | n/a | Search gateway. (with enabled) | `config_subsystems.go:285` |
-| `web_search_api_key` | string | `unset` | n/a | Search API key. (with url) | `config_subsystems.go:287` |
-| `http_fetch_enabled` | bool | `false` | n/a | Enables `http_fetch` tool. | `config_subsystems.go:289` |
-| `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:291` |
-| `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:293` |
-| `max_fetch_download_bytes` | int | `0` | n/a | Bounds bytes downloaded by http_fetch. 0 = auto (DefaultWebMaxFetchDownloadBytes). | `config_subsystems.go:295` |
+| `web_search_enabled` | bool | `false` | n/a | Enables `web_search` tool. (requires `web_search_url`) | `config_subsystems.go:248` |
+| `web_search_url` | string | `unset` | n/a | Search gateway. (with enabled) | `config_subsystems.go:250` |
+| `web_search_api_key` | string | `unset` | n/a | Search API key. (with url) | `config_subsystems.go:252` |
+| `http_fetch_enabled` | bool | `false` | n/a | Enables `http_fetch` tool. | `config_subsystems.go:254` |
+| `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:256` |
+| `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:258` |
+| `max_fetch_download_bytes` | int | `0` | n/a | Bounds bytes downloaded by http_fetch. 0 = auto (DefaultWebMaxFetchDownloadBytes). | `config_subsystems.go:260` |
 
 ## `[subagents]`: SubagentsConfig (`config.go:110`)
 

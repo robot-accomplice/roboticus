@@ -23,6 +23,9 @@ type ModelsConfig struct {
 	// ToolAllowlist is global tool allowlist.
 	ToolAllowlist []string            `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
 	LocalChatHost LocalChatHostConfig `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+	// Controller configures the optional auxiliary/controller llama.cpp sidecar slot (KOP-59).
+	// Disabled by default; never added to the chat provider fallback chain.
+	Controller ControllerHostConfig `json:"controller,omitempty" toml:"controller" mapstructure:"controller"`
 	// GGUFCacheDir optionally points multiple instances at one shared GGUF weight
 	// cache directory instead of duplicating multi-GB weights per instance (KOP-173).
 	// Empty (default) keeps the instance-local <instanceDir>/embedder directory.
@@ -176,6 +179,21 @@ type LocalChatHostConfig struct {
 	ExtraArgs []string `json:"extra_args,omitempty" toml:"extra_args" mapstructure:"extra_args"`
 }
 
+// ControllerHostConfig configures the optional auxiliary/controller llama.cpp
+// sidecar slot for small specialized controller models (KOP-59). It is disabled
+// by default and exposed as a dedicated client rather than a chat routing provider
+// so small models never pollute the chat fallback chain.
+type ControllerHostConfig struct {
+	// Enable turns the auxiliary controller sidecar on when a GGUF is configured. Default: false.
+	Enable bool `json:"enable" toml:"enable" mapstructure:"enable"`
+	// GGUF pins the controller model weights (repo, revision/url, file, sha256, size).
+	GGUF GGUFSpecConfig `json:"gguf,omitempty" toml:"gguf" mapstructure:"gguf"`
+	// Threads sets the CPU thread count for the controller sidecar (0 = auto).
+	Threads int `json:"threads,omitempty" toml:"threads" mapstructure:"threads"`
+	// CtxSize sets the controller sidecar context window in tokens (0 = default 2048).
+	CtxSize int `json:"ctx_size,omitempty" toml:"ctx_size" mapstructure:"ctx_size"`
+}
+
 // ConstrainedCallerActive reports whether the LittleLamb constrained tool-caller
 // should run for this host: default-ON whenever the bundled chat sidecar is enabled
 // (nil pointer = on), suppressed only by an explicit false. It can never be active
@@ -208,6 +226,8 @@ type ModelRoleConfig struct {
 	Orchestrator bool `json:"orchestrator" toml:"orchestrator" mapstructure:"orchestrator"`
 	// Subagent marks this model eligible to run bounded subagent work.
 	Subagent bool `json:"subagent" toml:"subagent" mapstructure:"subagent"`
+	// Controller marks this model eligible for the auxiliary controller sidecar slot (KOP-59).
+	Controller bool `json:"controller,omitempty" toml:"controller" mapstructure:"controller"`
 	// Reason records why the eligibility was set, so a role restriction can be audited.
 	Reason string `json:"reason,omitempty" toml:"reason" mapstructure:"reason"`
 }
