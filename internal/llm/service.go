@@ -66,6 +66,8 @@ type Service struct {
 	fundingObserver       func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
 	chatHostBackend       atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
 	declaredRoute         atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
+	shadowController      controllerCompleter                // optional auxiliary controller sidecar for shadow escalation (KOP-59), guarded by cfgMu
+	shadowControllerModel string
 }
 
 // ApplyHotConfig live-updates primary model, fallback chain, and daily
@@ -82,6 +84,29 @@ func (s *Service) ApplyHotConfig(primary string, fallbacks []string, dailyBudget
 	s.backgroundBudgetShare = bgShare
 	s.budgetWarnAt = warnAt
 	s.cfgMu.Unlock()
+}
+
+// SetShadowController binds or clears the optional auxiliary controller client
+// used for shadow-mode escalation evaluation (KOP-59). Passing nil disables
+// shadow evaluation.
+func (s *Service) SetShadowController(client controllerCompleter, model string) {
+	if s == nil {
+		return
+	}
+	s.cfgMu.Lock()
+	s.shadowController = client
+	s.shadowControllerModel = strings.TrimSpace(model)
+	s.cfgMu.Unlock()
+}
+
+func (s *Service) shadowControllerSnapshot() (controllerCompleter, string) {
+	if s == nil {
+		return nil, ""
+	}
+	s.cfgMu.RLock()
+	ctrl, model := s.shadowController, s.shadowControllerModel
+	s.cfgMu.RUnlock()
+	return ctrl, model
 }
 
 func (s *Service) getDailyInferenceBudget() float64 {
