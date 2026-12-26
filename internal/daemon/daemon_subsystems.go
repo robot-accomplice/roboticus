@@ -221,6 +221,11 @@ func (d *Daemon) run(ctx context.Context) {
 	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startChatSidecar(ctx)
 
+	// Bundled auxiliary/controller sidecar (KOP-59) — no-op unless enabled, a
+	// controller GGUF is configured, and the llama-server binary is provisioned;
+	// manages its own WaitGroup entry.
+	d.startControllerSidecar(ctx)
+
 	// Bundled whisper.cpp speech-to-text sidecar - no-op unless [voice]
 	// whisper_sidecar_enable is on, the pinned spec is complete, and whisper-server is
 	// provisioned; manages its own WaitGroup entries.
