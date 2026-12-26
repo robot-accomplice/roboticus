@@ -138,6 +138,7 @@ func init() {
 	modelsExerciseCmd.Flags().String("prompt", "", "Exercise one exact canonical prompt row, e.g. TOOL_USE:C2")
 	modelsExerciseCmd.Flags().String("warmup", string(llm.ExerciseWarmupAuto), "Warm-up policy: auto, skip, or force")
 	modelsExerciseCmd.Flags().Bool("assume-quiesced", false, "Skip resource-contention confirmation after intentionally quiescing the host")
+	modelsExerciseCmd.Flags().Bool("non-interactive", false, "Do not pause for interactive stdin confirmation on framework faults")
 	modelsExerciseCmd.Flags().Float64("min-quality", 0, "Minimum quality threshold (0.0-1.0): flag models below this for removal")
 	modelsExerciseCmd.Flags().Bool("new-only", false, "Only exercise missing canonical prompt rows (ignored when explicit args are given)")
 	modelsExerciseCmd.Flags().Bool("flush", false, "Flush ALL existing quality observations before exercising (preserves the old `baseline` command's reset-first semantics)")
