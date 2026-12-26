@@ -97,6 +97,32 @@ type ExerciseScoringContract struct {
 // change together.
 var ExerciseWorkspaceFixtures = map[string]string{
 	"README.md": "# Kopos benchmark workspace\n\nThis workspace holds the files the Kopos model exercise reads.\nFixture marker: amber-heron-42\n",
+	"config_parser.go": `package config
+
+import (
+	"encoding/json"
+	"os"
+)
+
+// Config holds the runtime configuration loaded from disk.
+type Config struct {
+	Host string ` + "`json:\"host\"`" + `
+	Port int    ` + "`json:\"port\"`" + `
+}
+
+// ParseFile reads and decodes a JSON configuration file.
+func ParseFile(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+`,
 }
 
 // ExerciseMatrix contains 35 synthetic prompts: 5 complexity levels × 7
