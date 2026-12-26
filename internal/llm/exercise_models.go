@@ -165,6 +165,9 @@ type PromptDispatch struct {
 	ToolSucceeded bool
 	// SucceededTools lists the bare names of tools that succeeded with non-empty output (#301).
 	SucceededTools []string
+	// RecallMemoryAllEmpty is true when recall_memory succeeded at least once and
+	// every succeeding recall_memory call returned only recall_empty lines (#435).
+	RecallMemoryAllEmpty bool
 	// ToolAttempted is true when the turn invoked ANY tool, successful or not. Needed to tell a
 	// model that confabulated over a FAILED tool from one that never called a tool at all.
 	ToolAttempted bool
