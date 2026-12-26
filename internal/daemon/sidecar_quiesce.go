@@ -22,8 +22,9 @@ const upgradeQuiesceAutoResume = 2 * time.Minute
 // sidecarQuiesceRecord notes which bundled llama-server sidecars a quiesce
 // stopped, so ResumeBundledSidecars relaunches exactly those and no others.
 type sidecarQuiesceRecord struct {
-	embedder bool
-	chat     bool
+	embedder   bool
+	chat       bool
+	controller bool
 }
 
 // names lists the quiesced sidecars for the control-response payload.
@@ -35,21 +36,25 @@ func (r sidecarQuiesceRecord) names() []string {
 	if r.chat {
 		n = append(n, "chat")
 	}
+	if r.controller {
+		n = append(n, "controller")
+	}
 	return n
 }
 
 // QuiesceBundledSidecars stops every RUNNING bundled llama-server sidecar
-// (embedder + chat) and waits for each to exit, releasing the files it had mapped
+// (embedder + chat + controller) and waits for each to exit, releasing the files it had mapped
 // (notably embedder/bin/libomp140.x86_64.dll on Windows, where an open handle
 // blocks replacement). It records which were running so ResumeBundledSidecars can
 // restore exactly those. A sidecar that is not running is skipped and not
 // recorded, so resume never launches a host the operator had disabled.
 func (d *Daemon) QuiesceBundledSidecars(ctx context.Context) sidecarQuiesceRecord {
-	// Embedder first, then chat: order does not matter for correctness (both must
-	// be down before the files are safe to overwrite), and both are waited on.
+	// Order does not matter for correctness (all must be down before the files are
+	// safe to overwrite), and each is waited on.
 	embedder := d.stopEmbedderSidecar(ctx)
 	chat := d.stopChatSidecar(ctx)
-	return sidecarQuiesceRecord{embedder: embedder, chat: chat}
+	controller := d.stopControllerSidecar(ctx)
+	return sidecarQuiesceRecord{embedder: embedder, chat: chat, controller: controller}
 }
 
 // QuiesceForUpgrade is the control-channel entry point `upgrade all` calls before
@@ -119,6 +124,9 @@ func (d *Daemon) ResumeBundledSidecars(rec sidecarQuiesceRecord) {
 	if rec.chat {
 		d.startChatSidecar(d.runtimeCtx)
 	}
+	if rec.controller {
+		d.startControllerSidecar(d.runtimeCtx)
+	}
 }
 
 // stopEmbedderSidecar cancels the running embedder sidecar (if any) and waits,
@@ -141,6 +149,16 @@ func (d *Daemon) stopChatSidecar(ctx context.Context) bool {
 	stop, done := d.chatSidecarStop, d.chatSidecarDone
 	d.chatSidecarStop, d.chatSidecarDone = nil, nil
 	d.chatSidecarMu.Unlock()
+	return stopAndWaitSidecar(ctx, stop, done)
+}
+
+// stopControllerSidecar cancels the running controller sidecar (if any) and
+// waits, bounded, for it to exit.
+func (d *Daemon) stopControllerSidecar(ctx context.Context) bool {
+	d.controllerSidecarMu.Lock()
+	stop, done := d.controllerSidecarStop, d.controllerSidecarDone
+	d.controllerSidecarStop, d.controllerSidecarDone = nil, nil
+	d.controllerSidecarMu.Unlock()
 	return stopAndWaitSidecar(ctx, stop, done)
 }
 

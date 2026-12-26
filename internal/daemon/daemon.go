@@ -56,8 +56,9 @@ type Daemon struct {
 	// wedged vault path would otherwise abandon another goroutine on the un-cancelable open per
 	// reconfig. Bounds the documented residual to one in-flight scan per process/path.
 	vaultScan       *vaultScanCache
-	embedderSidecar atomic.Pointer[proc.Supervisor]
-	chatSidecar     atomic.Pointer[proc.Supervisor]
+	embedderSidecar   atomic.Pointer[proc.Supervisor]
+	chatSidecar       atomic.Pointer[proc.Supervisor]
+	controllerSidecar atomic.Pointer[proc.Supervisor]
 	// whisperSidecar supervises the bundled whisper.cpp speech-to-text process;
 	// whisperSidecarStatus records why an ENABLED sidecar is not being supervised at
 	// all (artifacts missing, endpoint held by another process), so readiness can say
@@ -87,6 +88,11 @@ type Daemon struct {
 	embedderSidecarMu   sync.Mutex
 	embedderSidecarStop context.CancelFunc
 	embedderSidecarDone chan struct{}
+	// Controller-sidecar runtime lifecycle (KOP-59), mirroring the embedder fields
+	// so QuiesceBundledSidecars can stop-and-wait it cleanly during upgrades.
+	controllerSidecarMu   sync.Mutex
+	controllerSidecarStop context.CancelFunc
+	controllerSidecarDone chan struct{}
 	// toolEmbedMu coalesces overlapping tool-descriptor embedding passes into one
 	// in-flight pass plus at most one queued follow-up pass (#40).
 	toolEmbedMu      sync.Mutex
