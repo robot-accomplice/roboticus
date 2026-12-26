@@ -5,8 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"kopos/cmd/internal/testhelp"
+	"kopos/internal/testutil"
 )
 
 func TestCompareVersions(t *testing.T) {
@@ -305,19 +309,23 @@ func TestCheckForUpdate_404ClassifiedAsReleaseLookupFailure(t *testing.T) {
 }
 
 func TestRunUpdateMaintenance_DoesNotUseDaemonAPILoopback(t *testing.T) {
-	src, err := os.ReadFile("update.go")
-	if err != nil {
-		t.Fatalf("read update.go: %v", err)
+	home := t.TempDir()
+	testutil.SetHome(t, home)
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("update maintenance hit daemon API loopback: %s %s", r.Method, r.URL.Path)
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer cleanup()
+
+	cfgDir := filepath.Join(home, ".kopos")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	text := string(src)
-	for _, banned := range []string{
-		`APIGet("/api/health"`,
-		`APIGet("/api/config"`,
-		`APIGet("/api/keystore/status"`,
-		"func refreshOAuthTokens(",
-	} {
-		if strings.Contains(text, banned) {
-			t.Fatalf("update maintenance still contains daemon API/no-op path %q", banned)
-		}
+	cfgPath := filepath.Join(cfgDir, "kopos.toml")
+	if err := os.WriteFile(cfgPath, []byte("[server]\nport = 18789\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runUpdateMaintenance(cfgPath); err != nil {
+		t.Fatalf("runUpdateMaintenance: %v", err)
 	}
 }

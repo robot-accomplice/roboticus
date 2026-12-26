@@ -2,30 +2,35 @@ package updatecmd
 
 import (
 	"bytes"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"kopos/cmd/internal/testhelp"
 	"kopos/internal/keystore"
 	"kopos/internal/testutil"
 )
 
 func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {
-	src, err := os.ReadFile("auth.go")
-	if err != nil {
-		t.Fatalf("read auth.go: %v", err)
+	home := t.TempDir()
+	testutil.SetHome(t, home)
+	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("auth command hit daemon API loopback: %s %s", r.Method, r.URL.Path)
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer cleanup()
+
+	if err := storeProviderKey("openai", "sk-test-loopback"); err != nil {
+		t.Fatalf("storeProviderKey: %v", err)
 	}
-	text := string(src)
-	for _, banned := range []string{
-		`APIGet("/api/config"`,
-		`APIBaseURL()+"/api/providers/`,
-		`APIDelete("/api/providers/`,
-		`"/api/providers/`,
-	} {
-		if strings.Contains(text, banned) {
-			t.Fatalf("auth command still contains API loopback %q", banned)
-		}
+	if err := authStatusCmd.RunE(authStatusCmd, nil); err != nil {
+		t.Fatalf("auth status: %v", err)
+	}
+	if err := authLogoutCmd.RunE(authLogoutCmd, []string{"openai"}); err != nil {
+		t.Fatalf("auth logout: %v", err)
 	}
 }
 

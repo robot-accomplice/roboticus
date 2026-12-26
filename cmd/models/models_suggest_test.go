@@ -1,7 +1,6 @@
 package models
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -64,14 +63,20 @@ func TestSuggestRationale_MeasuredOnlyNoColdStartPriors(t *testing.T) {
 }
 
 func TestModelsSuggest_DoesNotUseColdStartPriors(t *testing.T) {
-	raw, err := os.ReadFile("models_suggest.go")
-	if err != nil {
-		t.Fatalf("read models_suggest.go: %v", err)
+	// Well-known cloud model names with no persisted scorecard observations must
+	// score identically to an unknown model of the same locality and cost — no
+	// cold-start prior boost from model name.
+	ranked := scoreAndRankModels([]modelEntry{
+		{name: "anthropic/claude-sonnet-4-6", local: false, costRate: 0},
+		{name: "openai/gpt-4o", local: false, costRate: 0},
+		{name: "custom/unknown-model", local: false, costRate: 0},
+	})
+	if len(ranked) != 3 {
+		t.Fatalf("len(ranked) = %d, want 3", len(ranked))
 	}
-	src := string(raw)
-	for _, banned := range []string{"LookupBaselineQuality", "BaselinePriorLabel"} {
-		if strings.Contains(src, banned) {
-			t.Fatalf("models_suggest.go must not use cold-start priors (%q)", banned)
+	for _, m := range ranked {
+		if m.score != unknownQualityScore {
+			t.Errorf("unmeasured model %s score = %.4f, want %.4f (no cold-start prior)", m.name, m.score, unknownQualityScore)
 		}
 	}
 }
