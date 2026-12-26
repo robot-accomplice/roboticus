@@ -259,31 +259,31 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `inspiration.candidates` | int | `0` | n/a | How many pending ideas agency reads on one tick. | `memory_retention.go:387` |
 | `inspiration.past_proposals` | int | `0` | n/a | How many of the newest accepted or rejected ideas the pass reads, so a rejected idea is not proposed again. | `memory_retention.go:389` |
 | `inspiration.open_loop_max_age_days` | int | `0` | n/a | Drops working_memory open loops older than this many days from reflection inputs. | `memory_retention.go:391` |
-| `curation.min_interval_minutes` | int | `0` | n/a | n/a | `config_memory_curation.go:12` |
-| `curation.dedup_jaccard_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:13` |
-| `curation.dedup_batch_cap` | int | `0` | n/a | n/a | `config_memory_curation.go:14` |
-| `curation.promotion_group_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:15` |
-| `curation.min_promotion_group` | int | `0` | n/a | n/a | `config_memory_curation.go:16` |
-| `curation.max_distill_per_run` | int | `0` | n/a | n/a | `config_memory_curation.go:17` |
-| `curation.min_distill_support` | int | `0` | n/a | n/a | `config_memory_curation.go:18` |
-| `curation.min_fix_pattern_support` | int | `0` | n/a | n/a | `config_memory_curation.go:19` |
-| `curation.min_relation_distill_support` | int | `0` | n/a | n/a | `config_memory_curation.go:20` |
-| `curation.distilled_relation_confidence_cap` | float64 | `0` | n/a | n/a | `config_memory_curation.go:21` |
-| `curation.min_tool_efficacy_support` | int | `0` | n/a | n/a | `config_memory_curation.go:22` |
-| `curation.tool_efficacy_cluster_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:23` |
-| `curation.contradiction_scan_limit` | int | `0` | n/a | n/a | `config_memory_curation.go:24` |
-| `curation.contradiction_peer_limit` | int | `0` | n/a | n/a | `config_memory_curation.go:25` |
-| `curation.contradiction_subject_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:26` |
-| `curation.contradiction_cosine_threshold` | float64 | `0` | n/a | n/a | `config_memory_curation.go:27` |
-| `curation.subject_word_count` | int | `0` | n/a | n/a | `config_memory_curation.go:28` |
-| `curation.importance_decay_age_days` | int | `0` | n/a | n/a | `config_memory_curation.go:29` |
-| `curation.prune_semantic_confidence` | float64 | `0` | n/a | n/a | `config_memory_curation.go:30` |
-| `curation.prune_episodic_age_days` | int | `0` | n/a | n/a | `config_memory_curation.go:31` |
-| `curation.obsidian_stale_days` | int | `0` | n/a | n/a | `config_memory_curation.go:32` |
-| `curation.tier_sync_demoted_confidence` | float64 | `0` | n/a | n/a | `config_memory_curation.go:33` |
-| `curation.tier_sync_boost_step` | float64 | `0` | n/a | n/a | `config_memory_curation.go:34` |
-| `curation.tier_sync_boost_min_confidence` | float64 | `0` | n/a | n/a | `config_memory_curation.go:35` |
-| `curation.tier_sync_boost_age_days` | int | `0` | n/a | n/a | `config_memory_curation.go:36` |
+| `curation.min_interval_minutes` | int | `0` | n/a | Sets the minimum minutes between curation runs (0 = DefaultCurationMinIntervalMinutes). | `config_memory_curation.go:13` |
+| `curation.dedup_jaccard_threshold` | float64 | `0` | n/a | Sets the Jaccard similarity floor for deduplicating memories (0 = DefaultCurationDedupJaccardThreshold). | `config_memory_curation.go:15` |
+| `curation.dedup_batch_cap` | int | `0` | n/a | Bounds how many memories one deduplication pass compares (0 = DefaultCurationDedupBatchCap). | `config_memory_curation.go:17` |
+| `curation.promotion_group_threshold` | float64 | `0` | n/a | Sets the similarity floor for grouping episodic entries for promotion (0 = DefaultCurationPromotionGroupThreshold). | `config_memory_curation.go:19` |
+| `curation.min_promotion_group` | int | `0` | n/a | Sets the minimum group size required before promoting episodic memories (0 = DefaultCurationMinPromotionGroup). | `config_memory_curation.go:21` |
+| `curation.max_distill_per_run` | int | `0` | n/a | Caps how many distilled memories one curation pass writes (0 = DefaultCurationMaxDistillPerRun). | `config_memory_curation.go:23` |
+| `curation.min_distill_support` | int | `0` | n/a | Sets the minimum supporting episodes required to distill a semantic memory (0 = DefaultCurationMinDistillSupport). | `config_memory_curation.go:25` |
+| `curation.min_fix_pattern_support` | int | `0` | n/a | Sets the minimum occurrences required to distill a fix pattern (0 = DefaultCurationMinFixPatternSupport). | `config_memory_curation.go:27` |
+| `curation.min_relation_distill_support` | int | `0` | n/a | Sets the minimum co-mentions required to distill a relationship fact (0 = DefaultCurationMinRelationDistillSupport). | `config_memory_curation.go:29` |
+| `curation.distilled_relation_confidence_cap` | float64 | `0` | n/a | Caps confidence on distilled relationship entries (0 = DefaultCurationDistilledRelationConfidenceCap). | `config_memory_curation.go:31` |
+| `curation.min_tool_efficacy_support` | int | `0` | n/a | Sets the minimum runs required to distill a tool-efficacy insight (0 = DefaultCurationMinToolEfficacySupport). | `config_memory_curation.go:33` |
+| `curation.tool_efficacy_cluster_threshold` | float64 | `0` | n/a | Sets the similarity floor for clustering tool-efficacy outcomes (0 = DefaultCurationToolEfficacyClusterThreshold). | `config_memory_curation.go:35` |
+| `curation.contradiction_scan_limit` | int | `0` | n/a | Caps how many recent memories are scanned for contradictions per run (0 = DefaultCurationContradictionScanLimit). | `config_memory_curation.go:37` |
+| `curation.contradiction_peer_limit` | int | `0` | n/a | Caps peer memories compared against each candidate during contradiction checks (0 = DefaultCurationContradictionPeerLimit). | `config_memory_curation.go:39` |
+| `curation.contradiction_subject_threshold` | float64 | `0` | n/a | Sets the subject-overlap floor for contradiction pairing (0 = DefaultCurationContradictionSubjectThreshold). | `config_memory_curation.go:41` |
+| `curation.contradiction_cosine_threshold` | float64 | `0` | n/a | Sets the embedding cosine floor for contradiction checks (0 = DefaultCurationContradictionCosineThreshold). | `config_memory_curation.go:43` |
+| `curation.subject_word_count` | int | `0` | n/a | Sets how many leading content words form a memory's subject signature (0 = DefaultCurationSubjectWordCount). | `config_memory_curation.go:45` |
+| `curation.importance_decay_age_days` | int | `0` | n/a | Sets the age in days after which unused memory importance decays (0 = DefaultCurationImportanceDecayAgeDays). | `config_memory_curation.go:47` |
+| `curation.prune_semantic_confidence` | float64 | `0` | n/a | Sets the confidence ceiling below which stale semantic memories are pruned (0 = DefaultCurationPruneSemanticConfidence). | `config_memory_curation.go:49` |
+| `curation.prune_episodic_age_days` | int | `0` | n/a | Sets the age in days after which low-value episodic memories are pruned (0 = DefaultCurationPruneEpisodicAgeDays). | `config_memory_curation.go:51` |
+| `curation.obsidian_stale_days` | int | `0` | n/a | Sets the age in days after which unrefreshed Obsidian vault links are treated as stale (0 = DefaultCurationObsidianStaleDays). | `config_memory_curation.go:53` |
+| `curation.tier_sync_demoted_confidence` | float64 | `0` | n/a | Sets the confidence floor assigned when a memory is demoted during tier sync (0 = DefaultCurationTierSyncDemotedConfidence). | `config_memory_curation.go:55` |
+| `curation.tier_sync_boost_step` | float64 | `0` | n/a | Sets the confidence increment applied when a memory is reinforced during tier sync (0 = DefaultCurationTierSyncBoostStep). | `config_memory_curation.go:57` |
+| `curation.tier_sync_boost_min_confidence` | float64 | `0` | n/a | Sets the minimum confidence eligible for tier-sync boosting (0 = DefaultCurationTierSyncBoostMinConfidence). | `config_memory_curation.go:59` |
+| `curation.tier_sync_boost_age_days` | int | `0` | n/a | Sets the minimum age in days before a memory is eligible for tier-sync boosting (0 = DefaultCurationTierSyncBoostAgeDays). | `config_memory_curation.go:61` |
 
 ## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:385`)
 
