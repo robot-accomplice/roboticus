@@ -91,10 +91,20 @@ func (d *Daemon) runControllerSidecar(ctx context.Context, binPath string, spec 
 			Health:    func(hctx context.Context) error { return probeControllerHealth(hctx, port) },
 			Preflight: proc.PortFree(port),
 			OnHealthy: func() {
+				if d.llm != nil {
+					if client, err := llm.ControllerClient(port); err == nil {
+						d.llm.SetShadowController(client, spec.File)
+					} else {
+						log.Warn().Err(err).Int("port", port).Msg("bundled controller sidecar healthy but client init failed")
+					}
+				}
 				log.Info().Int("port", port).Str("model", spec.File).
 					Msg("bundled controller sidecar healthy")
 			},
 			OnUnavailable: func() {
+				if d.llm != nil {
+					d.llm.SetShadowController(nil, "")
+				}
 				log.Warn().Int("port", port).Str("model", spec.File).
 					Msg("bundled controller sidecar unavailable")
 			},

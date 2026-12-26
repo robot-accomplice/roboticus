@@ -8,6 +8,8 @@ package llm
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"kopos/internal/core"
 
 	"github.com/rs/zerolog/log"
@@ -161,10 +163,14 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 
 	// Session-aware escalation: if this session has degraded quality, override
 	// the model with a higher-capability one from the fallback chain.
+	deterministicEscalate := false
+	deterministicReason := ""
 	if req.Model == "" && !req.NoEscalate && s.SessionEscalation != nil {
 		if sid := core.SessionIDFromCtx(ctx); sid != "" {
 			if shouldEsc, suggested := s.SessionEscalation.ShouldEscalate(sid); shouldEsc && suggested != "" {
 				req.Model = suggested
+				deterministicEscalate = true
+				deterministicReason = "session_escalation:" + suggested
 				log.Debug().Str("session", sid).Str("model", suggested).Msg("session escalation triggered")
 			}
 		}
@@ -183,6 +189,33 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 			req.Model = primary
 		}
 	}
+
+	// Shadow-mode auxiliary controller escalation evaluation (KOP-59). Runs
+	// asynchronously without blocking or mutating live routing.
+	if !req.NoEscalate {
+		if ctrl, ctrlModel := s.shadowControllerSnapshot(); ctrl != nil {
+			if turnText := lastUserMessageContent(req.Messages); turnText != "" {
+				in := ShadowEscalationInput{
+					TurnText:              turnText,
+					PrimaryRoute:          req.Model,
+					DeterministicEscalate: deterministicEscalate,
+					DeterministicReason:   deterministicReason,
+				}
+				go EvaluateShadowEscalation(context.WithoutCancel(ctx), ctrl, ctrlModel, in)
+			}
+		}
+	}
+}
+
+func lastUserMessageContent(msgs []Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			if text := strings.TrimSpace(msgs[i].Content); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
 }
 
 // routeModelFor is the model-selection decision with no side effects: no routing annotation, no

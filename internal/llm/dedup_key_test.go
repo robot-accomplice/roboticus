@@ -77,6 +77,13 @@ func mustHash(t *testing.T, req *Request) string {
 	return key
 }
 
+// requestFieldsOutsideDedupKey are Request fields that carry telemetry only and
+// never affect wire output, routing, or response content.
+var requestFieldsOutsideDedupKey = map[string]bool{
+	// OccupancyLedger records per-turn context-occupancy deltas for diagnostics (KOP-184).
+	"OccupancyLedger": true,
+}
+
 // Every Request field can change which model answers or what it says (wire fields,
 // tool choice, routing labels, route avoidance, timeouts, escalation). Two requests
 // that differ in any one of them must not share an in-flight call.
@@ -85,8 +92,8 @@ func TestHashRequest_EveryRequestFieldChangesTheKey(t *testing.T) {
 	typ := reflect.TypeOf(Request{})
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
-		if f.Name == "Model" || f.Name == "Messages" {
-			continue // covered by the base request and the Message test
+		if f.Name == "Model" || f.Name == "Messages" || requestFieldsOutsideDedupKey[f.Name] {
+			continue // covered by the base request, Message test, or telemetry-only
 		}
 		t.Run(f.Name, func(t *testing.T) {
 			req := dedupKeyBaseRequest()

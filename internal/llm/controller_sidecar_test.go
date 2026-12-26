@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"kopos/internal/core"
 )
@@ -107,5 +108,59 @@ func TestEvaluateShadowEscalation_RecordsAgreementDivergenceAndErrors(t *testing
 	}, "controller.gguf", ShadowEscalationInput{TurnText: "hi"})
 	if failed.Err == nil {
 		t.Fatal("expected error outcome when controller client fails")
+	}
+}
+
+type channelControllerCompleter struct {
+	called chan *Request
+	reply  string
+}
+
+func (c *channelControllerCompleter) Complete(_ context.Context, req *Request) (*Response, error) {
+	c.called <- req
+	return &Response{Content: c.reply}, nil
+}
+
+func TestResolveRequestModel_FiresShadowEscalationWithoutMutatingRoute(t *testing.T) {
+	svc, err := NewService(ServiceConfig{Primary: "bundled-llama.cpp/bundled-local"}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	ctrl := &channelControllerCompleter{
+		called: make(chan *Request, 1),
+		reply:  `{"escalate": true, "reason": "complex architecture question"}`,
+	}
+	svc.SetShadowController(ctrl, "controller-1b.gguf")
+
+	req := &Request{
+		Messages: []Message{{Role: "user", Content: "Design a distributed consensus protocol."}},
+	}
+	svc.resolveRequestModel(context.Background(), req)
+	if req.Model != "bundled-llama.cpp/bundled-local" {
+		t.Fatalf("req.Model = %q, want unchanged primary route", req.Model)
+	}
+
+	select {
+	case got := <-ctrl.called:
+		if got.Model != "controller-1b.gguf" {
+			t.Errorf("shadow request model = %q, want controller-1b.gguf", got.Model)
+		}
+		if !got.NoEscalate || !got.NoReasoning {
+			t.Errorf("shadow request must set NoEscalate and NoReasoning: %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected shadow escalation call to fire asynchronously")
+	}
+
+	// NoEscalate requests must never trigger the shadow controller.
+	noEscReq := &Request{
+		NoEscalate: true,
+		Messages:   []Message{{Role: "user", Content: "Internal background turn."}},
+	}
+	svc.resolveRequestModel(context.Background(), noEscReq)
+	select {
+	case unexpected := <-ctrl.called:
+		t.Fatalf("unexpected shadow call for NoEscalate request: %+v", unexpected)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
