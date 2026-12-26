@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"kopos/internal/channel"
 	"kopos/internal/core"
@@ -48,10 +49,18 @@ func (a *terminalFailureAdapter) Send(ctx context.Context, msg channel.OutboundM
 type daemonStubRunner struct {
 	inputs []pipeline.Input
 	result string
+	err    error
+	onRun  func()
 }
 
 func (r *daemonStubRunner) Run(_ context.Context, _ pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
 	r.inputs = append(r.inputs, input)
+	if r.onRun != nil {
+		r.onRun()
+	}
+	if r.err != nil {
+		return nil, r.err
+	}
 	return &pipeline.Outcome{SessionID: "s1", Content: r.result}, nil
 }
 
@@ -194,42 +203,97 @@ func TestClaimInboundForProcessing_FailsOpenWhenClaimCannotBeRecorded(t *testing
 	}
 }
 
+type typingRecordingAdapter struct {
+	mu           sync.Mutex
+	sent         []channel.OutboundMessage
+	typingCalls  int
+	typingSignal chan struct{}
+	events       []string
+}
+
+func (a *typingRecordingAdapter) PlatformName() string { return "telegram" }
+
+func (a *typingRecordingAdapter) Recv(ctx context.Context) (*channel.InboundMessage, error) {
+	return nil, nil
+}
+
+func (a *typingRecordingAdapter) Send(ctx context.Context, msg channel.OutboundMessage) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.sent = append(a.sent, msg)
+	a.events = append(a.events, "send")
+	return nil
+}
+
+func (a *typingRecordingAdapter) SendTyping(ctx context.Context, chatID string) {
+	a.mu.Lock()
+	a.typingCalls++
+	a.events = append(a.events, "typing")
+	sig := a.typingSignal
+	a.typingSignal = nil
+	a.mu.Unlock()
+	if sig != nil {
+		close(sig)
+	}
+}
+
 func TestHandleInbound_TerminalFailurePathStopsTypingBeforeReply(t *testing.T) {
-	source, err := os.ReadFile("daemon_handlers.go")
-	if err != nil {
-		t.Fatalf("read daemon_handlers.go: %v", err)
-	}
-	text := string(source)
+	router := channel.NewRouter(channel.NewDeliveryQueue(nil))
+	typingSeen := make(chan struct{})
+	adapter := &typingRecordingAdapter{typingSignal: typingSeen}
+	router.Register(adapter)
 
-	runIdx := strings.Index(text, "result, err := pipeline.RunPipeline")
-	closeIdx := strings.Index(text[runIdx:], "close(typingDone)")
-	if closeIdx >= 0 {
-		closeIdx += runIdx
+	terminalErr := core.WrapError(
+		core.ErrLLM,
+		"inference failed",
+		fmt.Errorf("%w: after bounded retries, last reason: internal detail", core.ErrGuardExhausted),
+	)
+	runner := &daemonStubRunner{
+		err: terminalErr,
+		onRun: func() {
+			select {
+			case <-typingSeen:
+			case <-time.After(2 * time.Second):
+				t.Error("expected typing indicator to start while pipeline runs")
+			}
+		},
 	}
-	errIdx := strings.Index(text[closeIdx:], "if err != nil {")
-	if errIdx >= 0 {
-		errIdx += closeIdx
-	}
-	replyIdx := strings.Index(text[errIdx:], "d.sendPipelineFailureReply(ctx, msg, err)")
-	if replyIdx >= 0 {
-		replyIdx += errIdx
-	}
-	presenterIdx := strings.Index(text, "pipeline.UserVisibleFailureMessage(err)")
 
-	for name, idx := range map[string]int{
-		"pipeline.RunPipeline":           runIdx,
-		"close(typingDone)":              closeIdx,
-		"if err != nil":                  errIdx,
-		"sendPipelineFailureReply":       replyIdx,
-		"UserVisibleFailureMessage(err)": presenterIdx,
-	} {
-		if idx < 0 {
-			t.Fatalf("%s not found in daemon handler source", name)
-		}
+	cfg := core.DefaultConfig()
+	cfg.Channels.Telegram = &core.TelegramConfig{AllowedChatIDs: []int64{111}}
+	d := &Daemon{
+		cfg:            &cfg,
+		pipe:           runner,
+		router:         router,
+		inboundDeduper: &daemonStubDeduper{},
 	}
-	if runIdx >= closeIdx || closeIdx >= errIdx || errIdx >= replyIdx {
-		t.Fatalf("terminal failure path order = run:%d close:%d err:%d reply:%d, want run -> close typing -> error branch -> reply",
-			runIdx, closeIdx, errIdx, replyIdx)
+
+	d.handleInbound(context.Background(), channel.InboundMessage{
+		ID:       "msg-fail-1",
+		Platform: "telegram",
+		SenderID: "99",
+		ChatID:   "111",
+		Content:  "check status",
+	})
+
+	adapter.mu.Lock()
+	defer adapter.mu.Unlock()
+	if adapter.typingCalls == 0 {
+		t.Fatal("expected at least one typing indicator call during pipeline execution")
+	}
+	if len(adapter.sent) != 1 {
+		t.Fatalf("sent messages = %d, want 1 terminal failure reply", len(adapter.sent))
+	}
+	if len(adapter.events) < 2 || adapter.events[0] != "typing" || adapter.events[len(adapter.events)-1] != "send" {
+		t.Fatalf("unexpected event order %v, want typing before final failure reply", adapter.events)
+	}
+	raw, ok := adapter.sent[0].Metadata["raw_content"].(string)
+	if !ok {
+		t.Fatalf("raw_content metadata missing: %#v", adapter.sent[0].Metadata)
+	}
+	want := pipeline.UserVisibleFailureMessage(terminalErr)
+	if raw != want {
+		t.Fatalf("failure reply = %q, want UserVisibleFailureMessage %q", raw, want)
 	}
 }
 

@@ -41,12 +41,23 @@ VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 0, 1200)`); err !=
 }
 
 func TestAdminModelsCmd_DoesNotUseModelsAvailableAPILoopback(t *testing.T) {
-	source, err := os.ReadFile("admin.go")
-	if err != nil {
-		t.Fatalf("read admin.go: %v", err)
-	}
-	if strings.Contains(string(source), "/api/models/available") {
-		t.Fatalf("admin models must not call /api/models/available")
+	withAdminModelsConfig(t)
+
+	callCount := 0
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"unexpected api call"}`))
+	}))
+	defer cleanup()
+
+	captureAdminStdout(t, func() {
+		if err := adminModelsCmd.RunE(adminModelsCmd, nil); err != nil {
+			t.Fatalf("admin models local inventory: %v", err)
+		}
+	})
+	if callCount != 0 {
+		t.Fatalf("admin models must not call API loopback; got %d call(s)", callCount)
 	}
 }
 
@@ -96,16 +107,6 @@ func TestAdminRosterSubagentsCmds_DoNotUseAgentInventoryAPILoopback(t *testing.T
 	}
 	if callCount != 0 {
 		t.Fatalf("admin roster/subagents must not call agent inventory API loopback; got %d call(s)", callCount)
-	}
-
-	source, err := os.ReadFile("admin.go")
-	if err != nil {
-		t.Fatalf("read admin.go: %v", err)
-	}
-	for _, banned := range []string{`/api/roster`, `/api/subagents`} {
-		if strings.Contains(string(source), banned) {
-			t.Fatalf("admin inventory retained API loopback marker %q", banned)
-		}
 	}
 }
 
