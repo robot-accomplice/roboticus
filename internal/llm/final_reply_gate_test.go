@@ -189,3 +189,38 @@ func TestStripEmptyCodeFences_PreservesAdjacentBlocks(t *testing.T) {
 		}
 	})
 }
+
+// #406: A growing/mutating phrase loop (e.g. qwen36 MEMORY_RECALL:C4) must be
+// rejected by the final-reply gate and scored as a quality failure by the
+// exercise grader instead of passing at 0.955 (A).
+func TestSanitizeAndValidateFinalReply_RejectsGrowingRepetitionLoop(t *testing.T) {
+	base := `I will search for "infrastructure migration risks mitigation strategies plan document approval committee members relationship graph data export format csv`
+	var b strings.Builder
+	b.WriteString("I will search the memory system for the infrastructure migration project.\n\n")
+	var acc []string
+	for i := 0; i < 15; i++ {
+		acc = append(acc, string(rune('a'+i%26))+"x")
+		b.WriteString(base)
+		b.WriteByte(' ')
+		b.WriteString(strings.Join(acc, " "))
+		b.WriteString("\".\n")
+	}
+	degenerate := b.String()
+
+	if _, ok, reason := SanitizeAndValidateFinalReply(degenerate); ok || reason != "degenerate_repetition_loop" {
+		t.Fatalf("SanitizeAndValidateFinalReply = (ok=%v, reason=%q), want (false, degenerate_repetition_loop)", ok, reason)
+	}
+
+	prompt := ExercisePrompt{
+		Intent:     IntentMemoryRecall,
+		Complexity: ComplexityExpert,
+		Prompt:     "Cross-reference your episodic and semantic memories about the infrastructure migration project.",
+	}
+	score, _, reasons := ScoreExerciseResponseWithReasons(prompt, degenerate, ResponseEvidence{})
+	if ExerciseRowPassed(score, nil) {
+		t.Fatalf("expected degenerated response to fail ExerciseRowPassed, got score=%.2f reasons=%v", score, reasons)
+	}
+	if !strings.Contains(strings.Join(reasons, "; "), "degenerate_repetition_loop") {
+		t.Fatalf("expected degenerate_repetition_loop in reasons, got %v", reasons)
+	}
+}

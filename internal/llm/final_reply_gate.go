@@ -75,10 +75,14 @@ func SanitizeAndValidateFinalReply(text string) (cleaned string, ok bool, reason
 		return "", false, "tool_call_markup"
 	}
 
-	// Reject severe repeated-line loops outside fenced code blocks (so valid code
-	// repeating `return 0, err` inside a code fence is never rejected).
+	// Reject severe repeated-line or growing n-gram loops outside fenced code
+	// blocks (so valid code repeating `return 0, err` inside a code fence is
+	// never rejected).
 	if hasRepeatedLineLoop(raw) {
 		return "", false, "repeated_line_loop"
+	}
+	if _, _, degenerate := hasDegenerateNgramLoop(stripFencesForLoopCheck(raw)); degenerate {
+		return "", false, "degenerate_repetition_loop"
 	}
 
 	s := stripNonAnswerScaffolding(raw)
@@ -114,6 +118,9 @@ func SanitizeAndValidateFinalReply(text string) (cleaned string, ok bool, reason
 	}
 	if hasRepeatedLineLoop(s) {
 		return "", false, "repeated_line_loop"
+	}
+	if _, _, degenerate := hasDegenerateNgramLoop(stripFencesForLoopCheck(s)); degenerate {
+		return "", false, "degenerate_repetition_loop"
 	}
 	return s, true, ""
 }
@@ -206,10 +213,14 @@ func looksLikeInternalEvidenceNotes(text string) bool {
 	return false
 }
 
+func stripFencesForLoopCheck(text string) string {
+	return fencedCodeBlockSplitRE.ReplaceAllString(text, "\n")
+}
+
 func hasRepeatedLineLoop(text string) bool {
 	// Do not count lines inside complete fenced code blocks so valid code
 	// containing repeated statements like `return 0, err` is never rejected.
-	outsideFences := fencedCodeBlockSplitRE.ReplaceAllString(text, "\n")
+	outsideFences := stripFencesForLoopCheck(text)
 	lines := strings.Split(outsideFences, "\n")
 	counts := make(map[string]int, len(lines))
 	nonEmpty := 0
