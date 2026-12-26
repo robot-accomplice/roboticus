@@ -13,9 +13,12 @@
 package memory
 
 import (
+	"context"
 	"strings"
 
 	"github.com/rs/zerolog/log"
+
+	"kopos/internal/llm"
 )
 
 // RetrievalTarget specifies a single memory tier to query with a specific mode.
@@ -39,17 +42,56 @@ type IntentSignal struct {
 }
 
 // Router selects memory tiers and retrieval modes based on intent and query signals.
-type Router struct{}
+type Router struct {
+	embedClient *llm.EmbeddingClient
+}
 
 // NewRouter creates a retrieval router.
 func NewRouter(_ int) *Router {
 	return &Router{}
 }
 
+// NewRouterWithEmbedder creates a retrieval router that prefers semantic
+// prototype similarity over keyword matching when an embedding client is
+// available (KOP-24).
+func NewRouterWithEmbedder(_ int, ec *llm.EmbeddingClient) *Router {
+	return &Router{embedClient: ec}
+}
+
+type routerQueryKind int
+
+const (
+	routerQueryNone routerQueryKind = iota
+	routerQueryTemporal
+	routerQueryProcedural
+	routerQueryRelationship
+	routerQueryPolicy
+	routerQueryDebugging
+)
+
+var routerQueryPrototypes = []struct {
+	kind  routerQueryKind
+	proto string
+}{
+	{routerQueryTemporal, "when did an event happen, timeline, previous occurrence, history, last time"},
+	{routerQueryProcedural, "how to perform steps, setup instructions, workflow procedure, guide, walkthrough"},
+	{routerQueryRelationship, "who owns or maintains a service, team member responsibility, dependencies, trust, interactions"},
+	{routerQueryPolicy, "company policy, compliance rule, security guidelines, what is permitted or required"},
+	{routerQueryDebugging, "debug software error, investigate failure, crash, panic, bug, outage diagnosis"},
+}
+
 // Plan produces a retrieval plan based on the query and intent signals.
 // The plan specifies which tiers to query, how to query them, and how
 // to allocate the token budget across tiers.
 func (r *Router) Plan(query string, intents []IntentSignal) RetrievalPlan {
+	return r.PlanWithContext(context.Background(), query, intents)
+}
+
+// PlanWithContext produces a retrieval plan using dominant intents, then
+// semantic embedding similarity against query prototypes when an embedding
+// client is configured (KOP-24), falling back to lexical signals only when
+// no semantic embedder is available.
+func (r *Router) PlanWithContext(ctx context.Context, query string, intents []IntentSignal) RetrievalPlan {
 	// Find dominant intent (highest confidence).
 	topIntent := ""
 	topConf := 0.0
@@ -74,7 +116,12 @@ func (r *Router) Plan(query string, intents []IntentSignal) RetrievalPlan {
 		return r.planCurrentEvents()
 	}
 
-	// Route by keyword signals when intent is ambiguous.
+	// Semantic prototype routing when an embedding client is available (KOP-24).
+	if kind := r.classifyQueryWithEmbeddings(ctx, query); kind != routerQueryNone {
+		return r.planForKind(kind)
+	}
+
+	// Lexical fallback when intent is ambiguous and no semantic embedder matched.
 	lower := strings.ToLower(query)
 
 	if containsAny(lower, "when did", "what happened", "last time", "previously", "history") {
@@ -95,6 +142,61 @@ func (r *Router) Plan(query string, intents []IntentSignal) RetrievalPlan {
 
 	// Default: semantic + episodic hybrid.
 	return r.planDefault()
+}
+
+func (r *Router) classifyQueryWithEmbeddings(ctx context.Context, query string) routerQueryKind {
+	if r == nil || r.embedClient == nil || r.embedClient.UsesFallback() || strings.TrimSpace(query) == "" {
+		return routerQueryNone
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	queryVec, err := r.embedClient.EmbedSingle(ctx, query, llm.TaskClassification)
+	if err != nil || len(queryVec) == 0 || r.embedClient.IsFallbackEmbedding(queryVec) {
+		return routerQueryNone
+	}
+	const (
+		minSimilarity = 0.35
+		minMargin     = 0.04
+	)
+	bestKind := routerQueryNone
+	bestSim := -1.0
+	secondSim := -1.0
+	for _, entry := range routerQueryPrototypes {
+		protoVec, err := r.embedClient.EmbedSingle(ctx, entry.proto, llm.TaskClassification)
+		if err != nil || len(protoVec) == 0 {
+			continue
+		}
+		sim := llm.CosineSimilarity(queryVec, protoVec)
+		if sim > bestSim {
+			secondSim = bestSim
+			bestSim = sim
+			bestKind = entry.kind
+		} else if sim > secondSim {
+			secondSim = sim
+		}
+	}
+	if bestSim >= minSimilarity && (secondSim < 0 || bestSim-secondSim >= minMargin) {
+		return bestKind
+	}
+	return routerQueryNone
+}
+
+func (r *Router) planForKind(kind routerQueryKind) RetrievalPlan {
+	switch kind {
+	case routerQueryTemporal:
+		return r.planTemporalQuery()
+	case routerQueryProcedural:
+		return r.planProceduralQuery()
+	case routerQueryRelationship:
+		return r.planRelationshipQuery()
+	case routerQueryPolicy:
+		return r.planPolicyQuery()
+	case routerQueryDebugging:
+		return r.planDebuggingQuery()
+	default:
+		return r.planDefault()
+	}
 }
 
 // --- Routing plans for specific query types ---

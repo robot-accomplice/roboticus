@@ -14,7 +14,7 @@ import (
 func (mr *Retriever) retrievePlannedEvidence(ctx context.Context, subgoals []Subgoal, router *Router, intents []IntentSignal, totalTokens int, queryEmbed []float32, corpusSize int) []Evidence {
 	var jobs []tierRetrievalJob
 	for subgoalIndex, sg := range subgoals {
-		plan := router.Plan(sg.Question, intents)
+		plan := router.PlanWithContext(ctx, sg.Question, intents)
 		for targetIndex, target := range plan.Targets {
 			tierBudget := int(float64(totalTokens) * target.Budget)
 			if tierBudget <= 0 {

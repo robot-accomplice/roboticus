@@ -271,7 +271,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	subgoals := Decompose(query)
 
 	// 2. Route each subgoal to the appropriate memory tiers.
-	router := NewRouter(corpusSize)
+	router := NewRouterWithEmbedder(corpusSize, mr.embedClient)
 	allEvidence := mr.retrievePlannedEvidence(ctx, subgoals, router, intentsFromContext(ctx), totalTokens, queryEmbed, corpusSize)
 	allEvidence = filterBenchmarkOriginEvidence(ctx, mr.store, sessionID, allEvidence)
 
