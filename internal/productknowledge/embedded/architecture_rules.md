@@ -838,3 +838,37 @@ The system SHOULD be considered healthy when:
 - capability seams are narrow
 - parity is inherited instead of hand-maintained
 - contributors can tell where code belongs without debate
+
+## 12. Package Naming and Small-Package Boundaries
+
+### Normative Requirements
+
+Packages under `internal/` that expose application seams MUST use one of five
+suffixes, each with a single responsibility:
+
+- `<domain>state`: read/write application service seams over durable store or
+  configuration state, shared by `internal/api`, `cmd/*`, and `internal/daemon`
+  so connectors never query SQLite or mutate config directly.
+- `<domain>view`: strictly read-only projection or snapshot seams for status
+  and observability surfaces. A `*view` package MUST NOT mutate state.
+- `<domain>runtime`: live adapters wrapping external, sidecar, or OS-level
+  subsystems (`browserruntime`, `calendarruntime`, `mailruntime`) behind narrow
+  ports.
+- `<domain>exec`: execution-bridge adapters (`agencyexec`) connecting a
+  decision layer to `internal/pipeline` without introducing an import cycle.
+- `<domain>control`: process-lifecycle and local control-plane adapters
+  (`daemoncontrol`).
+
+New seam packages MUST NOT invent overlapping suffixes (such as `*service`,
+`*manager`, or `*helper`) when one of the five suffixes above applies.
+
+### Rationale
+
+Several `*state`, `*view`, and `*runtime` packages contain one non-test file.
+They remain separate by design rather than being merged into a shared
+`internal/state` or `internal/view` package:
+
+- Merging unrelated domains into one package pulls every subsystem's imports
+  (database, LLM, browser, mail, calendar, wallet) into every consumer.
+- Narrow single-domain packages allow `internal/archfitness` import-graph gates
+  to enforce dependency direction per domain and keep ownership obvious.
