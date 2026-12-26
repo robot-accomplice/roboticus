@@ -370,9 +370,41 @@ func runExerciseIterations(
 			if stop := checkLocalExerciseStop(req, warmLocal, localProvider, outcome.OutcomeClass, &consecutiveUnreachable, &consecutiveSlow, unreachableLocalProviders, mr); stop {
 				return nil
 			}
+			if outcome.OutcomeClass == ExerciseOutcomeProviderUnreachable && (warmLocal || localProvider != "") {
+				waitForLocalSidecarRecovery(ctx, req, model)
+			}
 		}
 	}
 	return nil
+}
+
+var (
+	localSidecarRecoveryTimeout = 30 * time.Second
+	localSidecarRecoveryPoll    = 1 * time.Second
+)
+
+// waitForLocalSidecarRecovery polls ProbeModelState after a local sidecar
+// provider_unreachable failure so a transient sidecar crash/restart finishes
+// before the next benchmark row is dispatched (#425).
+func waitForLocalSidecarRecovery(ctx context.Context, req ExerciseRequest, model string) {
+	if req.SampleModelState == nil {
+		return
+	}
+	deadline := time.Now().Add(localSidecarRecoveryTimeout)
+	for {
+		snap := req.SampleModelState(ctx, model)
+		if snap == nil || !strings.EqualFold(snap.StateClass, "provider_unreachable") {
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(localSidecarRecoveryPoll):
+		}
+	}
 }
 
 func checkLocalExerciseStop(
