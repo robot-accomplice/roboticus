@@ -136,7 +136,7 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 		return score, nil, reasons
 	}
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
-		if hasDeclaredTaskFailure(lower) || !hasConcreteActionCompletionEvidence(lower) {
+		if !isVerifiedGroundedCapabilityGap(prompt, lower, ev) && (hasDeclaredTaskFailure(lower) || !hasConcreteActionCompletionEvidence(lower)) {
 			return capScore(score, 0.49, &reasons,
 				"capped: the action was blocked and no completion is evidenced"), nil, reasons
 		}
