@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -38,14 +37,19 @@ func TestCircuitResetCmd_UsesDaemonControlWebSocket(t *testing.T) {
 }
 
 func TestCircuitCmds_DoNotUseKoposAPILoopback(t *testing.T) {
-	raw, err := os.ReadFile("circuit.go")
-	if err != nil {
-		t.Fatalf("read circuit.go: %v", err)
+	var restCalls []string
+	server := newCircuitControlTestServerWithGuard(t, &restCalls)
+	defer server.Close()
+	withCircuitTestConfig(t, server.URL)
+
+	if err := circuitStatusCmd.RunE(circuitStatusCmd, nil); err != nil {
+		t.Fatalf("circuit status: %v", err)
 	}
-	for _, banned := range []string{`"/api/`, `"NonRESTControlUnavailable"`} {
-		if strings.Contains(string(raw), banned) {
-			t.Fatalf("circuit command retained forbidden marker %q", banned)
-		}
+	if err := circuitResetCmd.RunE(circuitResetCmd, []string{"anthropic"}); err != nil {
+		t.Fatalf("circuit reset: %v", err)
+	}
+	if len(restCalls) > 0 {
+		t.Fatalf("circuit commands called forbidden REST API loopback: %v", restCalls)
 	}
 }
 
@@ -56,8 +60,17 @@ func withCircuitTestConfig(t *testing.T, gatewayURL string) {
 }
 
 func newCircuitControlTestServer(t *testing.T) *httptest.Server {
+	return newCircuitControlTestServerWithGuard(t, nil)
+}
+
+func newCircuitControlTestServerWithGuard(t *testing.T, restCalls *[]string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if restCalls != nil && strings.HasPrefix(r.URL.Path, "/api/") {
+			*restCalls = append(*restCalls, r.Method+" "+r.URL.Path)
+			http.Error(w, "forbidden REST API loopback", http.StatusInternalServerError)
+			return
+		}
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Fatalf("accept websocket: %v", err)

@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,20 +143,31 @@ func TestModelsRemoveCmd_NotFound(t *testing.T) {
 }
 
 func TestModelsRemoveCmd_DoesNotUseModelsRemoveAPILoopback(t *testing.T) {
-	src, err := os.ReadFile("models_remove.go")
+	configPath := filepath.Join(t.TempDir(), "kopos.toml")
+	if err := os.WriteFile(configPath, []byte("[models]\nprimary = \"primary-model\"\nfallbacks = [\"fb-1\", \"fb-2\"]\n"), 0o600); err != nil {
+		t.Fatalf("write config fixture: %v", err)
+	}
+	withModelsRemoveConfig(t, configPath)
+
+	callCount := 0
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		http.Error(w, "forbidden API loopback", http.StatusInternalServerError)
+	}))
+	defer cleanup()
+
+	modelsRemoveCmd.SetContext(context.Background())
+	if err := modelsRemoveCmd.RunE(modelsRemoveCmd, []string{"fb-1"}); err != nil {
+		t.Fatalf("models remove local path: %v", err)
+	}
+	if callCount != 0 {
+		t.Fatalf("models remove must not call API loopback; got %d call(s)", callCount)
+	}
+	updated, err := os.ReadFile(configPath)
 	if err != nil {
-		t.Fatalf("read models_remove.go: %v", err)
+		t.Fatalf("read updated config: %v", err)
 	}
-	text := string(src)
-	for _, banned := range []string{
-		`APIPost("/api/models/remove"`,
-		`APIDelete("/api/models`,
-	} {
-		if strings.Contains(text, banned) {
-			t.Fatalf("models remove retained API loopback %q", banned)
-		}
-	}
-	if !strings.Contains(text, "core.RemoveModelFromRouting") {
-		t.Fatal("models remove missing local config removal seam")
+	if strings.Contains(string(updated), "fb-1") {
+		t.Fatalf("expected fb-1 to be removed from local config:\n%s", string(updated))
 	}
 }
