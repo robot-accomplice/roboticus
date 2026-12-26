@@ -98,6 +98,9 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 			payload["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 		}
 	}
+	if effort := strings.TrimSpace(req.ReasoningEffort); effort != "" {
+		payload["reasoning_effort"] = effort
+	}
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens
 	} else if c.provider != nil && c.provider.IsLocal {
