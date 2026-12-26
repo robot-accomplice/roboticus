@@ -223,6 +223,31 @@ func TestStreamRepetitionDetector_AllowsTablesNumberListsAndRepeatedCodeLines(t 
 	})
 }
 
+// #406: A growing/mutating phrase loop (where each line repeats a long prefix
+// and appends one extra word, defeating exact-period matching) must stop early.
+func TestStreamRepetitionDetector_CatchesGrowingPhraseLoop(t *testing.T) {
+	var d streamRepetitionDetector
+	base := `I will search for "infrastructure migration risks mitigation strategies plan document approval committee members relationship graph data export format csv file path location system default directory /tmp/migration_report.csv creation date timestamp format iso 8601 example value string representation`
+	suffixes := []string{"yyyy", "mm", "dd", "hh", "mm", "ss", "ms", "us", "ns", "ps", "fs", "as", "zs", "ys", "rs", "qs"}
+
+	var acc []string
+	stoppedAt := -1
+	for i := 0; i < 40; i++ {
+		acc = append(acc, suffixes[i%len(suffixes)])
+		line := base + " " + strings.Join(acc, " ") + "\".\n"
+		if _, hit := d.Observe(line); hit {
+			stoppedAt = i
+			break
+		}
+	}
+	if stoppedAt < 0 {
+		t.Fatalf("expected growing phrase loop to trigger stream repetition detector")
+	}
+	if stoppedAt >= 20 {
+		t.Fatalf("expected early stop before 20 growing lines, stopped at line %d", stoppedAt)
+	}
+}
+
 type testInferenceObserver struct {
 	mu     sync.Mutex
 	events []string
