@@ -42,6 +42,10 @@ type ResponseEvidence struct {
 	// SucceededTools lists the bare names of tools that succeeded with non-empty
 	// output during this turn, used to enforce RequiredToolNames (#301).
 	SucceededTools []string
+	// RecallMemoryAllEmpty is true when recall_memory succeeded at least once
+	// and every succeeding recall_memory call returned only recall_empty lines
+	// (#435), even if other inspection tools (e.g. list_directory) also ran.
+	RecallMemoryAllEmpty bool
 	// ToolAttempted records that the turn INVOKED a tool at all, regardless of outcome.
 	// Distinct from ToolSucceeded on purpose: "called a tool and it failed" and "never called
 	// one" are different failures, and only this field can tell a model that confabulated over a

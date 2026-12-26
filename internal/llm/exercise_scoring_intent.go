@@ -227,7 +227,7 @@ func isVerifiedEmptyMemoryRecall(prompt ExercisePrompt, lower string, ev Respons
 	if !hasAnyRequiredTool(ev.SucceededTools, []string{"recall_memory"}) {
 		return false
 	}
-	if !allRecallOutputsEmpty(ev.ToolOutput) {
+	if !ev.RecallMemoryAllEmpty && !allRecallOutputsEmpty(ev.ToolOutput) {
 		return false
 	}
 	if applyMemoryConfabulationPenalty(lower, 1.0) < 1.0 {

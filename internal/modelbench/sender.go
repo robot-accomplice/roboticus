@@ -40,10 +40,11 @@ func bareToolName(name string) string {
 // to disk (for the coding grader) and whether a value-bearing tool succeeded (for
 // the TOOL_USE grade). Read once so a single ledger pass populates both.
 type TurnToolEvidence struct {
-	WrittenArtifact string
-	ToolSucceeded   bool
-	SucceededTools  []string
-	ToolOutput      string
+	WrittenArtifact      string
+	ToolSucceeded        bool
+	SucceededTools       []string
+	RecallMemoryAllEmpty bool
+	ToolOutput           string
 	// ToolAttempted is true when the turn invoked any tool, successful or not.
 	ToolAttempted bool
 	// LedgerConsulted records that the ledger was actually read for this turn, so a consulted
@@ -120,6 +121,7 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 	defer func() { _ = rows.Close() }()
 	var parts, outputs []string
 	unreadable := 0
+	recallEmptyCount, recallNonEmptyCount := 0, 0
 	for rows.Next() {
 		var id, tid, toolName, argsJSON, output, status, createdAt string
 		var durationMs int64
@@ -130,9 +132,17 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		ev.ToolAttempted = true
 		if strings.EqualFold(strings.TrimSpace(status), "success") {
 			if strings.TrimSpace(output) != "" {
+				bare := bareToolName(toolName)
 				ev.ToolSucceeded = true
-				ev.SucceededTools = append(ev.SucceededTools, bareToolName(toolName))
+				ev.SucceededTools = append(ev.SucceededTools, bare)
 				outputs = append(outputs, output)
+				if bare == "recall_memory" {
+					if isAllRecallEmptyOutput(output) {
+						recallEmptyCount++
+					} else {
+						recallNonEmptyCount++
+					}
+				}
 			}
 		} else {
 			// Carried, not judged. durationMs was previously scanned and thrown away, which
@@ -168,8 +178,24 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		ev.LedgerFault = fmt.Sprintf("%d tool call(s) unreadable, invisible to grading", unreadable)
 	}
 	ev.WrittenArtifact = pickPrimaryArtifact(parts)
+	ev.RecallMemoryAllEmpty = recallEmptyCount > 0 && recallNonEmptyCount == 0
 	ev.ToolOutput = strings.Join(outputs, "\n")
 	return ev
+}
+
+func isAllRecallEmptyOutput(output string) bool {
+	seen := 0
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToLower(line), "recall_empty:") {
+			return false
+		}
+		seen++
+	}
+	return seen > 0
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -366,9 +392,10 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 		return llm.PromptDispatch{
 			ResponseText:     outcome.Content,
 			WrittenArtifact:  writtenArtifact,
-			ToolSucceeded:    toolEvidence.ToolSucceeded,
-			SucceededTools:   toolEvidence.SucceededTools,
-			ToolAttempted:    toolEvidence.ToolAttempted,
+			ToolSucceeded:        toolEvidence.ToolSucceeded,
+			SucceededTools:       toolEvidence.SucceededTools,
+			RecallMemoryAllEmpty: toolEvidence.RecallMemoryAllEmpty,
+			ToolAttempted:        toolEvidence.ToolAttempted,
 			ToolOutput:       toolEvidence.ToolOutput,
 			LedgerFault:      toolEvidence.LedgerFault,
 			LedgerConsulted:  toolEvidence.LedgerConsulted,

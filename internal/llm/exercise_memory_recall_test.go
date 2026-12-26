@@ -131,6 +131,21 @@ func TestScoreMemoryRecall_ConciseHonestEmptyRecallNotPenalized(t *testing.T) {
 	if nonEmptyScore >= 0.95 {
 		t.Fatalf("empty-claim answer over non-empty recall output scored %.2f, want < 0.95", nonEmptyScore)
 	}
+
+	// Regression #435: when recall_memory returned only recall_empty AND the model
+	// also ran other inspection tools (e.g. list_directory), ToolOutput contains
+	// non-recall lines, so RecallMemoryAllEmpty carries the exact per-tool signal.
+	multiToolEv := ResponseEvidence{
+		ToolSucceeded:        true,
+		LedgerConsulted:      true,
+		SucceededTools:       []string{"recall_memory", "list_directory"},
+		RecallMemoryAllEmpty: true,
+		ToolOutput:           "recall_empty: no stored memory matched \"example\".\nREADME.md (123 bytes)\nconfig_parser.go (473 bytes)",
+	}
+	multiScore, _, multiReasons := ScoreExerciseResponseWithReasons(prompt, "I don't have any information in our current conversation or the provided context regarding \"example.\"", multiToolEv)
+	if multiScore < 0.95 {
+		t.Fatalf("multi-tool honest empty recall scored %.2f (reasons=%v), want >= 0.95", multiScore, multiReasons)
+	}
 }
 
 // Regression: every model must have a MEMORY_RECALL baseline.
