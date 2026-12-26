@@ -1,9 +1,8 @@
 package wallet
 
 import (
-	"os"
+	"net/http"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"kopos/cmd/internal/testhelp"
@@ -11,18 +10,29 @@ import (
 )
 
 func TestWalletCmd_DoesNotUseWalletAPILoopback(t *testing.T) {
-	src, err := os.ReadFile("wallet_cmd.go")
+	dbPath := prepareWalletDB(t)
+	store, err := db.Open(dbPath)
 	if err != nil {
-		t.Fatalf("read wallet_cmd.go: %v", err)
+		t.Fatalf("open store: %v", err)
 	}
-	for _, banned := range []string{
-		`APIGet("/api/wallet`,
-		`APIPost("/api/wallet`,
-		`APIDelete("/api/wallet`,
-	} {
-		if strings.Contains(string(src), banned) {
-			t.Fatalf("wallet command still contains API loopback %q", banned)
-		}
+	_, _ = store.ExecContext(t.Context(), `INSERT INTO identity (key, value) VALUES ('wallet_address', '0xLOOPBACK')`)
+	_ = store.Close()
+
+	callCount := 0
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		http.Error(w, "forbidden API loopback", http.StatusInternalServerError)
+	}))
+	defer cleanup()
+
+	if err := walletBalanceCmd.RunE(walletBalanceCmd, nil); err != nil {
+		t.Fatalf("wallet balance local path: %v", err)
+	}
+	if err := walletAddressCmd.RunE(walletAddressCmd, nil); err != nil {
+		t.Fatalf("wallet address local path: %v", err)
+	}
+	if callCount != 0 {
+		t.Fatalf("wallet commands must not call API loopback; got %d call(s)", callCount)
 	}
 }
 

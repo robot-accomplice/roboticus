@@ -1,9 +1,9 @@
 package configcmd
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"kopos/cmd/internal/testhelp"
@@ -38,20 +38,23 @@ func TestConfigValidateCmd_DefaultConfig(t *testing.T) {
 }
 
 func TestConfigCmd_DoesNotUseConfigAPILoopback(t *testing.T) {
-	src, err := os.ReadFile("config_cmd.go")
-	if err != nil {
-		t.Fatalf("read config_cmd.go: %v", err)
+	testhelp.SetViper(t, "test.known.key", "hello-value")
+
+	callCount := 0
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		http.Error(w, "forbidden API loopback", http.StatusInternalServerError)
+	}))
+	defer cleanup()
+
+	if err := configGetCmd.RunE(configGetCmd, []string{"test.known.key"}); err != nil {
+		t.Fatalf("config get local path: %v", err)
 	}
-	text := string(src)
-	for _, banned := range []string{
-		`APIGet("/api/config`,
-		`APIPut("/api/config`,
-		`"/api/config/raw"`,
-		`"/api/config/capabilities"`,
-	} {
-		if strings.Contains(text, banned) {
-			t.Fatalf("config command still contains API loopback %q", banned)
-		}
+	if err := configValidateCmd.RunE(configValidateCmd, nil); err != nil {
+		t.Fatalf("config validate local path: %v", err)
+	}
+	if callCount != 0 {
+		t.Fatalf("config commands must not call API loopback; got %d call(s)", callCount)
 	}
 }
 
