@@ -25,18 +25,9 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
+	checksums, err := downloadAndVerifyReleaseChecksums(ctx, rel, false)
 	if err != nil {
-		return false, fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
-	}
-	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
-	if err != nil {
-		return false, fmt.Errorf("failed to download checksums: %w", err)
-	}
-	defer func() { _ = os.Remove(checksumPath) }()
-	checksums, err := update.ParseChecksumFile(checksumPath)
-	if err != nil {
-		return false, fmt.Errorf("failed to parse checksums: %w", err)
+		return false, err
 	}
 	expectedHash, ok := checksums[assetName]
 	if !ok {
@@ -163,18 +154,9 @@ func applyBundledSidecarRuntimeUpdate(ctx context.Context, rel LatestRelease, sp
 	if err != nil {
 		return false, err
 	}
-	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
+	checksums, err := downloadAndVerifyReleaseChecksums(ctx, rel, false)
 	if err != nil {
-		return false, fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
-	}
-	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
-	if err != nil {
-		return false, fmt.Errorf("failed to download checksums: %w", err)
-	}
-	defer func() { _ = os.Remove(checksumPath) }()
-	checksums, err := update.ParseChecksumFile(checksumPath)
-	if err != nil {
-		return false, fmt.Errorf("failed to parse checksums: %w", err)
+		return false, err
 	}
 	expectedHash, ok := checksums[assetName]
 	if !ok {
