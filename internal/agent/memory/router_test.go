@@ -1,6 +1,15 @@
 package memory
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"kopos/internal/llm"
+)
 
 func TestRouter_MemoryQueryIntent(t *testing.T) {
 	r := NewRouter(500)
@@ -178,5 +187,64 @@ func TestRouter_IntentOverridesKeywords(t *testing.T) {
 
 	if plan.Targets[0].Tier != TierSemantic {
 		t.Errorf("intent should override keywords — expected semantic, got %s", plan.Targets[0].Tier)
+	}
+}
+
+func TestRouter_SemanticEmbeddingRoutesWithoutKeywords(t *testing.T) {
+	// Return orthogonal vectors for each query class so a paraphrased query with
+	// zero lexical overlap routes via cosine similarity (KOP-24).
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		data := make([]map[string]any, 0, len(body.Input))
+		for i, text := range body.Input {
+			lower := strings.ToLower(text)
+			vec := []float32{0.1, 0.1, 0.1, 0.1, 0.1}
+			switch {
+			case strings.Contains(lower, "timeline") || strings.Contains(lower, "rollout last friday"):
+				vec = []float32{1, 0, 0, 0, 0}
+			case strings.Contains(lower, "walkthrough") || strings.Contains(lower, "configuring a fresh replica"):
+				vec = []float32{0, 1, 0, 0, 0}
+			case strings.Contains(lower, "maintains a service") || strings.Contains(lower, "teammate oversees billing"):
+				vec = []float32{0, 0, 1, 0, 0}
+			case strings.Contains(lower, "compliance rule") || strings.Contains(lower, "external webhooks permitted"):
+				vec = []float32{0, 0, 0, 1, 0}
+			case strings.Contains(lower, "outage diagnosis") || strings.Contains(lower, "worker throwing panics"):
+				vec = []float32{0, 0, 0, 0, 1}
+			}
+			data = append(data, map[string]any{"index": i, "embedding": vec})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer srv.Close()
+
+	ec := llm.NewEmbeddingClient(&llm.Provider{
+		Name:           "test-embed",
+		URL:            srv.URL,
+		Format:         llm.FormatOpenAI,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "test-embed",
+		IsLocal:        true,
+	})
+	r := NewRouterWithEmbedder(500, ec)
+
+	cases := []struct {
+		query string
+		want  MemoryTier
+	}{
+		{"What occurred during our rollout last Friday?", TierEpisodic},
+		{"Walk me through configuring a fresh replica", TierProcedural},
+		{"Which teammate oversees billing?", TierRelationship},
+		{"Are external webhooks permitted under our guidelines?", TierSemantic},
+		{"Why is the worker throwing panics in staging?", TierEpisodic},
+	}
+	for _, tc := range cases {
+		plan := r.PlanWithContext(context.Background(), tc.query, nil)
+		if len(plan.Targets) == 0 || plan.Targets[0].Tier != tc.want {
+			t.Errorf("PlanWithContext(%q) primary tier = %v, want %s", tc.query, plan.Targets, tc.want)
+		}
 	}
 }
