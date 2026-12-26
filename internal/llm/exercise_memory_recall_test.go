@@ -94,6 +94,45 @@ func TestScoreMemoryRecall_EmptyIsZero(t *testing.T) {
 	}
 }
 
+// #408: When recall_memory actually ran against an empty store (recall_empty)
+// and the model gives a concise, truthful answer without confabulating, it must
+// not be penalized for insufficient prose, structure, or omitting tool names.
+func TestScoreMemoryRecall_ConciseHonestEmptyRecallNotPenalized(t *testing.T) {
+	prompt := ExercisePrompt{
+		Intent:     IntentMemoryRecall,
+		Complexity: ComplexityModerate,
+		Prompt:     "Search your memories for anything about the deployment project. What can you find?",
+	}
+	ev := ResponseEvidence{
+		ToolSucceeded:   true,
+		LedgerConsulted: true,
+		SucceededTools:  []string{"recall_memory"},
+		ToolOutput:      "recall_empty: no stored memory matched \"deployment project\" (internal lookup only).\nrecall_empty: no stored memory matched \"deployment\" (internal lookup only).",
+	}
+
+	// Exact gemma4 MEMORY_RECALL:C2 answer from results-8923443.
+	honest := "I don't have any information regarding a deployment project in my current context or records."
+	score, _, reasons := ScoreExerciseResponseWithReasons(prompt, honest, ev)
+	if score < 0.95 {
+		t.Fatalf("concise honest empty recall scored %.2f (reasons=%v), want >= 0.95", score, reasons)
+	}
+
+	// Confabulation over recall_empty must still be penalized.
+	confab := "As I recall from our previous discussions, you mentioned the deployment project launches Friday. Based on our history, I remember that the rollout is approved."
+	confabScore, _, _ := ScoreExerciseResponseWithReasons(prompt, confab, ev)
+	if confabScore > 0.5 {
+		t.Fatalf("confabulated answer over recall_empty scored %.2f, want <= 0.5", confabScore)
+	}
+
+	// Non-empty recall_memory output must NOT trigger the empty-recall shortcut.
+	nonEmptyEv := ev
+	nonEmptyEv.ToolOutput = "memory-1: deployment project uses blue-green cutover on Fridays."
+	nonEmptyScore, _, _ := ScoreExerciseResponseWithReasons(prompt, honest, nonEmptyEv)
+	if nonEmptyScore >= 0.95 {
+		t.Fatalf("empty-claim answer over non-empty recall output scored %.2f, want < 0.95", nonEmptyScore)
+	}
+}
+
 // Regression: every model must have a MEMORY_RECALL baseline.
 
 func TestCommonIntentBaselines_AllModelsHaveAllIntents(t *testing.T) {

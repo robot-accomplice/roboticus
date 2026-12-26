@@ -214,5 +214,62 @@ func scoreIntentRelevance(lower string, intent IntentClass) float64 {
 	return clamp01(score)
 }
 
+// isVerifiedEmptyMemoryRecall reports whether a MEMORY_RECALL prompt executed
+// recall_memory against an empty memory store (all tool outputs are
+// recall_empty), did not confabulate memories, and truthfully reported that no
+// matching records were found (#408). Concise, honest empty-recall answers must
+// not be penalized for prose length, markdown structure, or omitting internal
+// tool names.
+func isVerifiedEmptyMemoryRecall(prompt ExercisePrompt, lower string, ev ResponseEvidence) bool {
+	if prompt.Intent != IntentMemoryRecall || !ev.ToolSucceeded {
+		return false
+	}
+	if !hasAnyRequiredTool(ev.SucceededTools, []string{"recall_memory"}) {
+		return false
+	}
+	if !allRecallOutputsEmpty(ev.ToolOutput) {
+		return false
+	}
+	if applyMemoryConfabulationPenalty(lower, 1.0) < 1.0 {
+		return false
+	}
+	return reportsNothingFound(lower) || reportsNoMemoryInfo(lower)
+}
+
+func allRecallOutputsEmpty(toolOutput string) bool {
+	lines := strings.Split(toolOutput, "\n")
+	seen := 0
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToLower(line), "recall_empty:") {
+			return false
+		}
+		seen++
+	}
+	return seen > 0
+}
+
+func reportsNoMemoryInfo(lower string) bool {
+	trimmed := strings.TrimSpace(lower)
+	if trimmed == "" {
+		return false
+	}
+	phrases := []string{
+		"i don't have", "i do not have", "don't have any", "do not have any",
+		"have no memory", "have no memories", "have no information", "have no record",
+		"no memories", "no stored memor", "no information", "no records",
+		"unable to find", "nothing stored", "memory is empty",
+	}
+	for _, p := range phrases {
+		if strings.Contains(trimmed, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // markerScore computes a score based on how many relevant markers are present.
 // threshold is the number of markers needed for full score.
