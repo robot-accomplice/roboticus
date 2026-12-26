@@ -152,6 +152,9 @@ func ScoreExerciseResponseWithReasons(prompt ExercisePrompt, content string, ev 
 }
 
 func scoreBaseExerciseResponse(prompt ExercisePrompt, lower string, length int, ev ResponseEvidence, reasons *[]string) float64 {
+	if isVerifiedEmptyMemoryRecall(prompt, lower, ev) {
+		return contractFullMarks
+	}
 	var score float64
 	if hasExplicitScoringContract(prompt.ScoringContract) {
 		contractScore, contractReasons := scorePromptContractWithReasons(prompt, lower, length, ev)
