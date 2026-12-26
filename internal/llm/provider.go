@@ -292,6 +292,9 @@ type Request struct {
 	// Used with ContextWindow to derive remaining output room for local providers.
 	// Not sent to the provider.
 	PromptTokens int `json:"-"`
+	// OccupancyLedger carries the live Context Occupancy System ledger for this
+	// request, including participant token mutations (KOP-184). Not sent to the provider.
+	OccupancyLedger *ContextLedger `json:"-"`
 	// AvoidRoutes lists "provider/model" routes the selector must SKIP for this
 	// request when a viable alternative exists — the agent loop populates it after a
 	// same-route no-progress churn so the next inference advances to a fallback route

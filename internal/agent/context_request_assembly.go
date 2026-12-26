@@ -470,13 +470,7 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	// messages or moves them, so the index of every pipeline-injected
 	// system note is unchanged after compression runs.
 	//
-	if cb.config.PromptCompression && !st.digestConsumed {
-		ratio := cb.config.CompressionTargetRatio
-		if ratio <= 0 {
-			ratio = defaultCompressionTargetRatio
-		}
-		CompressContextMessages(result, ratio)
-	}
+	ledger := cb.applyBackstopCompressionWithLedger(result, st)
 
 	// Length is controlled by generation-time SHAPING, not a hard max_tokens guillotine (which
 	// severed in-flight output before it reached an answer). Default no-limit; when response
@@ -498,9 +492,10 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		Tools:          cb.toolDefs,
 		ToolChoice:     requiredToolChoice(session, cb.toolDefs),
 		MaxTokens:      0, // no-limit: length is shaped in-prompt, not capped
-		ContextBudget:  st.budget,
-		ContextWindow:  cb.config.ModelContextWindow,
-		PromptTokens:   cb.estimateRequestTokens(result, cb.toolDefs),
+		ContextBudget:   st.budget,
+		ContextWindow:   cb.config.ModelContextWindow,
+		PromptTokens:    cb.estimateRequestTokens(result, cb.toolDefs),
+		OccupancyLedger: ledger,
 		IntentClass:    llmIntentClassForSession(session),
 		AgentRole:      session.AgentRole(),
 		TurnWeight:     session.TurnWeight(),

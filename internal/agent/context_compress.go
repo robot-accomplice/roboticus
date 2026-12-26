@@ -90,6 +90,30 @@ func isCompressibleHistoryMessage(msg llm.Message) bool {
 	return msg.Role == "assistant"
 }
 
+// applyBackstopCompressionWithLedger initializes the live ContextLedger for the
+// assembled request and, when PromptCompression is active, records the backstop
+// compression token delta (tokens_before, tokens_after, reclaimed) on the ledger
+// (KOP-184).
+func (cb *ContextBuilder) applyBackstopCompressionWithLedger(result []llm.Message, st *buildState) *llm.ContextLedger {
+	seedReq := &llm.Request{
+		Messages:      result,
+		Tools:         cb.toolDefs,
+		ContextBudget: st.budget,
+	}
+	ledger := llm.NewContextLedger(llm.RequestContextFootprint(seedReq))
+	if cb.config.PromptCompression && !st.digestConsumed {
+		ratio := cb.config.CompressionTargetRatio
+		if ratio <= 0 {
+			ratio = defaultCompressionTargetRatio
+		}
+		before := cb.estimateRequestTokens(result, cb.toolDefs)
+		CompressContextMessages(result, ratio)
+		after := cb.estimateRequestTokens(result, cb.toolDefs)
+		_ = ledger.Record("prompt_compression_backstop", llm.OccupancyStageBackstop, llm.ContextKindHistory, before, after)
+	}
+	return ledger
+}
+
 // consumeDigest replaces the older history covered by a runtime compaction digest
 // with the digest itself, preserving every message AFTER the covered prefix
 // verbatim — gap-free on an append-only session. It consumes the digest only when

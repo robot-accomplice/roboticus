@@ -127,4 +127,7 @@ func annotateContextFootprint(tr RoutingTracer, req *Request) {
 	tr.Annotate("inference.context_footprint.overhead_pct", fp.OverheadPercent)
 	tr.Annotate("inference.context_footprint.categories", fp.Categories)
 	tr.Annotate("inference.context_footprint.details", fp.Details)
+	if req.OccupancyLedger != nil && len(req.OccupancyLedger.Entries) > 0 {
+		tr.Annotate("inference.context_footprint.ledger_entries", req.OccupancyLedger.Entries)
+	}
 }
