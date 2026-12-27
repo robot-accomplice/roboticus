@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 
+	"kopos/internal/agent/policy"
 	"kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/pipeline/directturn"
@@ -54,31 +55,21 @@ func directStages() []directStage {
 	}
 }
 
-// directStageAuthorized mirrors authorityRule (internal/agent/policy/engine_rules.go).
-//
-// It is a MIRROR and must stay one: if the policy engine's thresholds change and this does
-// not, the direct path becomes the lax path again, which is the entire defect. The test
-// asserts both against the same cases.
+// directStageAuthorized delegates to policy.EvaluateAuthority so the direct path
+// executes the exact same authority-vs-risk rule as internal/agent/policy/engine_rules.go (#451).
 func directStageAuthorized(authority core.AuthorityLevel, risk tools.RiskLevel) bool {
-	switch risk {
-	case tools.RiskForbidden:
-		return authority == core.AuthorityOperator
-	case tools.RiskDangerous:
-		return authority >= core.AuthoritySelfGenerated
-	case tools.RiskCaution:
-		return authority >= core.AuthorityPeer
-	default:
-		return true
-	}
+	return policy.EvaluateAuthority(authority, risk).Allowed
 }
 
-// directStageAllowed is the one gate runDirectStages applies before each stage. A turn whose
-// sender may not instruct the EA (core.SecurityClaim.InstructionRefused) runs no direct stage,
-// RiskSafe ones included: the operator-only rule is about who instructs, not about
-// effect risk. Every other turn keeps the authority table above.
+// directStageAllowed checks whether a direct stage may run under the sender's security claim.
+// Delegates to policy.EvaluateDirectStage (readOnlySurface=false).
 func directStageAllowed(claim *core.SecurityClaim, risk tools.RiskLevel) bool {
-	if claim.InstructionRefused() {
-		return false
-	}
-	return directStageAuthorized(claim.Authority, risk)
+	return policy.EvaluateDirectStage(claim, risk, false).Allowed
+}
+
+// evaluateDirectStage is the single gate runDirectStages applies before each stage.
+// It delegates to policy.EvaluateDirectStage so operator-only, ReadOnlyToolSurface, and
+// authority-vs-risk rules stay in strict parity with the LLM tool-dispatch policy engine (#451).
+func evaluateDirectStage(claim *core.SecurityClaim, risk tools.RiskLevel, readOnlySurface bool) policy.DecisionResult {
+	return policy.EvaluateDirectStage(claim, risk, readOnlySurface)
 }
