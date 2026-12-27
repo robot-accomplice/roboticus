@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turntext"
 )
 
@@ -38,7 +39,7 @@ func parseDirectFileExistenceTarget(prompt string) (string, bool) {
 }
 
 func (rt Runtime) StageFileExistenceDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("file_existence_direct")
+	t.Trace.BeginStage(trace.StageFileExistenceDirect)
 	target, ok := parseDirectFileExistenceTarget(t.Content)
 	if !ok {
 		t.Trace.EndSpan("skipped")

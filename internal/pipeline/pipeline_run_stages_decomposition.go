@@ -23,7 +23,7 @@ import (
 // ── Stage 7: Decomposition gate + 7.5 task synthesis ──────────────────
 
 func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) {
-	pc.tr.BeginSpan("decomposition_gate")
+	pc.tr.BeginStage(trace.StageDecompositionGate)
 	p.inflight.Tasks.Start(pc.taskID, pc.msgID)
 	var verificationSubgoalsHint []string
 	if pc.cfg.DecompositionGate {
@@ -54,7 +54,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// state feature flag is disabled, otherwise context-setting turns can be
 	// exposed to mutating tools before guards ever get a chance to classify the
 	// speech act.
-	pc.tr.BeginSpan("task_synthesis")
+	pc.tr.BeginStage(trace.StageTaskSynthesis)
 	// Populate capability-bearing enabled skill lexicon from the same
 	// authoritative inventory the operator sees. Capability fit must not
 	// rely on whitespace-splitting raw skill names alone.

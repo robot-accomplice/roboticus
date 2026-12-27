@@ -13,12 +13,13 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/classify"
 	"kopos/internal/pipeline/inflight"
+	"kopos/internal/pipeline/trace"
 )
 
 // ── Stage 1: Input validation ──────────────────────────────────────────
 
 func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error {
-	pc.tr.BeginSpan("validation")
+	pc.tr.BeginStage(trace.StageValidation)
 
 	// Bot command early-exit marker: checked after session resolution (Stage 4b).
 	pc.isBotCommand = pc.cfg.BotCommandDispatch && len(pc.input.Content) > 0 && pc.input.Content[0] == '/'
@@ -126,7 +127,7 @@ func annotateValidationSpan(pc *pipelineContext) {
 // ── Stage 2: Injection defense ─────────────────────────────────────────
 
 func (p *Pipeline) stageInjectionDefense(_ context.Context, pc *pipelineContext) error {
-	pc.tr.BeginSpan("injection_defense")
+	pc.tr.BeginStage(trace.StageInjectionDefense)
 	if pc.cfg.InjectionDefense && p.injection != nil {
 		// Strip illegitimate inbound control markers unconditionally, before
 		// scoring: forged [BOUNDARY:<64hex>] trust markers AND chat-template /
@@ -161,7 +162,7 @@ func (p *Pipeline) stageInjectionDefense(_ context.Context, pc *pipelineContext)
 
 func (p *Pipeline) stageDedup(_ context.Context, pc *pipelineContext) error {
 	if pc.cfg.DedupTracking && p.inflight.Dedup != nil {
-		pc.tr.BeginSpan("dedup_check")
+		pc.tr.BeginStage(trace.StageDedupCheck)
 		pc.dedupFP = inflight.Fingerprint(pc.input.Content, pc.input.AgentID, pc.input.SessionID)
 		pc.tr.Annotate("fingerprint", pc.dedupFP)
 		if !p.inflight.Dedup.CheckAndTrack(pc.dedupFP) {
@@ -181,7 +182,7 @@ func (p *Pipeline) stageDedup(_ context.Context, pc *pipelineContext) error {
 // ── Stage 4: Session resolution + 4a consent + 4b bot command + short-followup ──
 
 func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("session_resolution")
+	pc.tr.BeginStage(trace.StageSessionResolution)
 	session, err := p.resolveSession(ctx, pc.cfg, pc.input)
 	if err != nil {
 		pc.tr.EndSpan("error")
@@ -236,7 +237,7 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 // ── Stage 5: User message storage ─────────────────────────────────────
 
 func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext) error {
-	pc.tr.BeginSpan("message_storage")
+	pc.tr.BeginStage(trace.StageMessageStorage)
 	pc.msgID = db.NewID()
 	storedContent := pc.operatorText()
 	topicTag := p.deriveTopicTag(pc.session, storedContent)

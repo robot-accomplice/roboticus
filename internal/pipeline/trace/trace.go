@@ -112,6 +112,11 @@ func (r *TraceRecorder) BackdateCurrentSpanForTest(d time.Duration) {
 	}
 }
 
+// BeginStage starts a timing span for a typed pipeline stage (#452).
+func (r *TraceRecorder) BeginStage(stage Stage) {
+	r.BeginSpan(string(stage))
+}
+
 // BeginSpan starts a named timing span. Any active span is auto-ended first.
 func (r *TraceRecorder) BeginSpan(name string) {
 	r.mu.Lock()

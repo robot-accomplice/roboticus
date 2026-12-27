@@ -29,7 +29,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 	// A sender who may not instruct the EA (core.SecurityClaim.InstructionRefused) cannot start
 	// delegated work: subtasks act without the policy engine that refuses their tool calls.
 	if pc.cfg.DelegatedExecution && !p.currentSettings().DelegationDisabled && !pc.secClaim.InstructionRefused() && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
-		pc.tr.BeginSpan("delegated_execution")
+		pc.tr.BeginStage(trace.StageDelegatedExecution)
 		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
 		if delegOutcome != nil && delegOutcome.Parked {
 			// A delegated subtask yielded for async approval: park the whole turn (the
@@ -84,7 +84,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 // ── Stage 10: Skill-first fulfillment ──────────────────────────────────
 
 func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("skill_dispatch")
+	pc.tr.BeginStage(trace.StageSkillDispatch)
 	// The turn id rides in ctx so a structured skill's tool chain can tie its audit rows to this turn.
 	dispatch := p.trySkillFirst(core.WithTurnID(ctx, pc.turnID), pc.cfg, pc.secClaim.Authority, pc.session, pc.content)
 	if dispatch == nil {
@@ -132,7 +132,7 @@ func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*O
 // ── Stage 11: Shortcut dispatch ────────────────────────────────────────
 
 func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("shortcut_dispatch")
+	pc.tr.BeginStage(trace.StageShortcutDispatch)
 	if pc.cfg.ShortcutsEnabled {
 		if result := p.tryShortcut(ctx, pc.session, pc.content, pc.correctionTurn, pc.cfg.ChannelLabel); result != nil {
 			pc.tr.Annotate("matched", true)
@@ -158,7 +158,7 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 // ── Stage 10.5: Runtime-owned scheduler direct mutations ────────────────
 
 func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("scheduler_direct_mutation")
+	pc.tr.BeginStage(trace.StageSchedulerDirectMutation)
 	lowerContent := strings.ToLower(strings.Join(strings.Fields(pc.content), " "))
 	if isSchedulerInventoryRequest(lowerContent) || isSchedulerInventoryContinuationRequest(lowerContent, pc.session) {
 		return p.runDirectSchedulerInventory(ctx, pc)

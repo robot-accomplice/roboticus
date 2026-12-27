@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
@@ -66,7 +67,7 @@ func pathBaseAnySeparator(value string) string {
 }
 
 func (rt Runtime) StageArchitectureInspectionDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("architecture_inspection_direct")
+	t.Trace.BeginStage(trace.StageArchitectureInspectionDirect)
 	intent, ok := parseDirectArchitectureInspectionIntent(t.Content, t.Session, rt.CurrentRoot)
 	if !ok {
 		t.Trace.EndSpan("skipped")

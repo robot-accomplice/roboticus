@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 )
 
 func isDirectRandomToolUseRequest(prompt string) bool {
@@ -20,7 +21,7 @@ func isDirectRandomToolUseRequest(prompt string) bool {
 }
 
 func (rt Runtime) StageToolActionDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("tool_action_direct")
+	t.Trace.BeginStage(trace.StageToolActionDirect)
 	if !isDirectRandomToolUseRequest(t.Content) {
 		t.Trace.EndSpan("skipped")
 		return nil, nil

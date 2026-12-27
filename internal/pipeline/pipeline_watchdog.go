@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog"
@@ -169,9 +170,13 @@ func logStageLiveness(logger *zerolog.Logger, turnID, stage string, live turndia
 	if llmRoute == "" {
 		llmRoute = "unknown"
 	}
-	logger.Warn().
+	ev := logger.Warn().
 		Str("turn_id", turnID).
-		Str("stage", stage).
+		Str("stage", stage)
+	if stageID := trace.StageDecimalID(stage); stageID != "" {
+		ev = ev.Str("stage_id", stageID)
+	}
+	ev.
 		Str("scope", live.Scope).
 		Str("phase", live.Phase).
 		Str("llm", llmRoute).

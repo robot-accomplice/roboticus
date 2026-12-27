@@ -38,7 +38,7 @@ func (p *Pipeline) stageToolPruning(ctx context.Context, pc *pipelineContext) {
 	if p.pruner == nil && !pc.policy.LightweightToolSurface {
 		return
 	}
-	pc.tr.BeginSpan("tool_pruning")
+	pc.tr.BeginStage(trace.StageToolPruning)
 	stats, err := applyToolPolicy(ctx, pc.policy, pc.session, p.pruner)
 	if err != nil {
 		log.Warn().Err(err).Str("session", pc.session.ID).
