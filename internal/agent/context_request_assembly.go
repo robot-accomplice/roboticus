@@ -145,6 +145,7 @@ func toolResultStub(name, callID, status string, failed bool) string {
 	}
 	return "[" + name + " ran earlier in this turn and " + outcome +
 		". Its output was removed to stay within the context window; it is still stored." + recall +
+		" Do not guess, reconstruct, or cite details from this removed output without retrieving it." +
 		" The step is DONE. Do not repeat it.]"
 }
 
