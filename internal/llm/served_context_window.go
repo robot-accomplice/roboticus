@@ -22,6 +22,12 @@ const (
 	servedWindowRefresh = 5 * time.Minute
 	// servedModelsPath is the OpenAI-compatible model listing, relative to the provider URL.
 	servedModelsPath = "/v1/models"
+	// servedPropsPath is llama-server's runtime properties endpoint, which exposes
+	// default_generation_settings.n_ctx when /v1/models omits the serving context window (#439).
+	servedPropsPath = "/props"
+	// singleModelServerKey stores the serving window for a single-model server (llama-server
+	// /props) so configured model aliases still resolve to the live serving n_ctx.
+	singleModelServerKey = "*"
 )
 
 // servedWindowCache holds the last probe of each local provider: model id -> window.
@@ -60,17 +66,22 @@ func (s *Service) servedContextWindow(routeSpec string) int {
 		}
 		s.servedWindows.entries[provider] = entry
 	}
-	return entry.windows[strings.ToLower(model)]
+	if w := entry.windows[strings.ToLower(model)]; w > 0 {
+		return w
+	}
+	return entry.windows[singleModelServerKey]
 }
 
 // probeServedWindows reads GET {url}/v1/models and returns model id -> serving window. Only fields
 // that name the window the server ACCEPTS count: context_length (Strata), max_model_len (vLLM) and
 // meta.n_ctx. llama.cpp's meta.n_ctx_train is the training window, not the serving one, and is
-// ignored.
+// ignored. When /v1/models yields no serving window, probeLlamaServerProps checks GET {url}/props
+// for llama-server's default_generation_settings.n_ctx (#439).
 func probeServedWindows(provider, baseURL string) map[string]int {
 	ctx, cancel := context.WithTimeout(context.Background(), servedWindowProbeTimeout)
 	defer cancel()
-	url := strings.TrimSuffix(strings.TrimSuffix(baseURL, "/"), "/v1") + servedModelsPath
+	base := strings.TrimSuffix(strings.TrimSuffix(baseURL, "/"), "/v1")
+	url := base + servedModelsPath
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil
@@ -108,8 +119,41 @@ func probeServedWindows(provider, baseURL string) map[string]int {
 			windows[strings.ToLower(m.ID)] = w
 		}
 	}
+	if len(windows) == 0 {
+		if nCtx, modelPath := probeLlamaServerProps(ctx, base); nCtx > 0 {
+			if modelPath != "" {
+				windows[strings.ToLower(modelPath)] = nCtx
+			}
+			windows[singleModelServerKey] = nCtx
+		}
+	}
 	// Recorded on every probe, so the window a turn was budgeted against can be traced to the
 	// server's own answer, not inferred.
 	log.Info().Str("provider", provider).Interface("windows", windows).Msg("served window probe: the local server reported its context window")
 	return windows
+}
+
+func probeLlamaServerProps(ctx context.Context, base string) (int, string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+servedPropsPath, nil)
+	if err != nil {
+		return 0, ""
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return 0, ""
+	}
+	var props struct {
+		ModelPath                 string `json:"model_path"`
+		DefaultGenerationSettings struct {
+			NCtx int `json:"n_ctx"`
+		} `json:"default_generation_settings"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&props) != nil {
+		return 0, ""
+	}
+	return props.DefaultGenerationSettings.NCtx, strings.TrimSpace(props.ModelPath)
 }

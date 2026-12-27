@@ -182,20 +182,63 @@ func looksLikePureToolCallText(text string) bool {
 		return true
 	}
 	// Check if the entire reply is a single JSON tool-call object.
-	if strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(trimmed), &obj); err == nil {
-			if _, ok := obj["tool_call"]; ok {
-				return true
+	if isJSONToolCallObject(trimmed) {
+		return true
+	}
+	// Check if the reply is a fenced JSON tool-call object with no real prose
+	// outside the fence (empty or promise-only lead-in like "Let me explore the
+	// codebase first." followed by ```json {"name": "list_directory", ...} ```).
+	// Legitimate answers that explain tool-call JSON syntax carry non-promise prose
+	// outside the fence and remain allowed (#438).
+	if fences := fencedCodeBlockSplitRE.FindAllString(trimmed, -1); len(fences) > 0 {
+		allToolCalls := true
+		for _, f := range fences {
+			if !isJSONToolCallObject(stripCodeFenceWrapper(f)) {
+				allToolCalls = false
+				break
 			}
-			if _, hasName := obj["name"]; hasName {
-				if _, hasArgs := obj["arguments"]; hasArgs && len(obj) <= 3 {
-					return true
-				}
+		}
+		if allToolCalls {
+			prose := strings.TrimSpace(fencedCodeBlockSplitRE.ReplaceAllString(trimmed, ""))
+			if prose == "" || IsPromiseOnlyReply(prose) || (len(prose) <= 120 && !strings.Contains(prose, "`")) {
+				return true
 			}
 		}
 	}
 	return false
+}
+
+func isJSONToolCallObject(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") {
+		return false
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+		return false
+	}
+	if _, ok := obj["tool_call"]; ok {
+		return true
+	}
+	if _, hasName := obj["name"]; hasName {
+		if _, hasArgs := obj["arguments"]; hasArgs && len(obj) <= 3 {
+			return true
+		}
+	}
+	return false
+}
+
+func stripCodeFenceWrapper(fence string) string {
+	s := strings.TrimSpace(fence)
+	if !strings.HasPrefix(s, "```") || !strings.HasSuffix(s, "```") {
+		return s
+	}
+	s = strings.TrimPrefix(s, "```")
+	if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+		s = s[nl+1:]
+	}
+	s = strings.TrimSuffix(s, "```")
+	return strings.TrimSpace(s)
 }
 
 func looksLikeInternalEvidenceNotes(text string) bool {

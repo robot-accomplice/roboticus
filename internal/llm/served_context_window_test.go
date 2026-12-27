@@ -38,6 +38,31 @@ func TestLocalProviderWindowComesFromTheServer(t *testing.T) {
 	}
 }
 
+// Standalone llama-server exposes n_ctx_train (not serving n_ctx) in /v1/models and reports
+// the live serving window in GET /props under default_generation_settings.n_ctx (#439).
+// Configured aliases (e.g. llama-cpp/qwen3-30b-a3b) must still resolve to that serving n_ctx.
+func TestLocalProviderWindowFallsBackToLlamaServerProps(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"/models/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf","meta":{"n_ctx_train":262144}}]}`))
+		case "/props":
+			_, _ = w.Write([]byte(`{"default_generation_settings":{"n_ctx":32768},"model_path":"/models/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := &Service{providers: map[string]*Client{
+		"llama-cpp": {provider: &Provider{Name: "llama-cpp", URL: srv.URL, IsLocal: true}},
+	}}
+	window, source := svc.ContextWindowForRoute("llama-cpp/qwen3-30b-a3b")
+	if window != 32768 || source != WindowSourceProvider {
+		t.Fatalf("window = (%d, %q), want (32768, %q): llama-server /props n_ctx", window, source, WindowSourceProvider)
+	}
+}
+
 // Controls: each case must fall back to the table, so the measured path is shown to be the
 // only thing that changed the answer above.
 func TestServedWindowFallsBackToTheTable(t *testing.T) {
