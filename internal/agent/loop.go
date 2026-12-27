@@ -7,6 +7,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/textutil"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -211,6 +212,7 @@ type Loop struct {
 	compactNextThink          bool              // set after finish_reason=length so the retry compacts before sending (KOP-498)
 	lastTruncatedPromptTok    int               // estimated tokens of the request that hit finish_reason=length
 	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
+	finalReplyErr             error             // per-turn: provider/transport error from requestFinalReply so Run does not mask it as empty_model_response (#449)
 	promiseContinuationUsed   bool              // per-turn: one continuation after a promise-only reply with no artifact write (#265)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
 	consecutiveToolErrors     map[string]int    // tool → consecutive errors regardless of args (#255)
@@ -415,6 +417,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	l.truncatedToolRetries = 0 // per-turn: truncated tool-call recoveries are bounded within a single Run
 	l.readOnlyExplorationStops = 0
 	l.finalReplyRequested = false
+	l.finalReplyErr = nil
 	l.promiseContinuationUsed = false
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
 	// Resume entry: when the resume driver has seeded a previously-yielded tool call onto the
@@ -439,6 +442,11 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			l.mu.Unlock()
 			final := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, final, "state_done.finalizeContent")
+			if strings.TrimSpace(final) == "" {
+				if err := l.finalReplyError(); err != nil {
+					return "", err
+				}
+			}
 			return final, nil
 		}
 		if l.suspended != nil {

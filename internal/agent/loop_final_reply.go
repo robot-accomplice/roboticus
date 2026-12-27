@@ -123,6 +123,11 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 			details)
 	}
 	if !usable {
+		if err != nil {
+			l.mu.Lock()
+			l.finalReplyErr = err
+			l.mu.Unlock()
+		}
 		if rejectReason != "" && rejectReason != "unreadable_machine_output" && strings.TrimSpace(rawText) != "" {
 			fallback := buildPromiseBlockerFallback(session, reason)
 			session.AddAssistantMessageWithPhase(fallback, nil, "reflect")
@@ -132,6 +137,12 @@ func (l *Loop) requestFinalReply(ctx context.Context, session *Session, reason s
 	}
 	session.AddAssistantMessageWithPhase(text, nil, "reflect")
 	return text
+}
+
+func (l *Loop) finalReplyError() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.finalReplyErr
 }
 
 // validateFinalReply is the single canonical gate for final replies across
