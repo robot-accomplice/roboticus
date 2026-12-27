@@ -63,6 +63,19 @@ func TestLocalProviderWindowFallsBackToLlamaServerProps(t *testing.T) {
 	}
 }
 
+// Standalone llama-server also reports meta.n_ctx in /v1/models keyed by the full GGUF path.
+// Configured model aliases must resolve to that single loaded GGUF's n_ctx (#439).
+func TestLocalProviderWindowResolvesGGUFPathAliasFromModels(t *testing.T) {
+	srv := modelsServer(t, `{"object":"list","data":[{"id":"/Users/jmachen/.kopos/embedder/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf","meta":{"n_ctx":32768,"n_ctx_train":262144}}]}`)
+	svc := &Service{providers: map[string]*Client{
+		"llama-cpp": {provider: &Provider{Name: "llama-cpp", URL: srv.URL, IsLocal: true}},
+	}}
+	window, source := svc.ContextWindowForRoute("llama-cpp/qwen3-30b-a3b")
+	if window != 32768 || source != WindowSourceProvider {
+		t.Fatalf("window = (%d, %q), want (32768, %q): single-model GGUF path alias", window, source, WindowSourceProvider)
+	}
+}
+
 // Controls: each case must fall back to the table, so the measured path is shown to be the
 // only thing that changed the answer above.
 func TestServedWindowFallsBackToTheTable(t *testing.T) {

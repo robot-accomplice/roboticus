@@ -163,7 +163,12 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	}
 
 	cfg := pipeline.PresetChannel(msg.Platform)
-	result, err := pipeline.RunPipeline(ctx, d.pipe, cfg, pipeline.Input{
+	progress := d.newTurnProgressRelay(msg.Platform, msg.ChatID)
+	runCtx := ctx
+	if progress != nil {
+		runCtx = core.WithTurnProgress(ctx, progress.OnStep)
+	}
+	result, err := pipeline.RunPipeline(runCtx, d.pipe, cfg, pipeline.Input{
 		Content:      prepared.Content,
 		ContentParts: markForwardedParts(msg, prepared.Content, prepared.Parts),
 		Platform:     msg.Platform,
@@ -174,6 +179,9 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		Claim:        claim,
 	})
 	close(typingDone) // Stop typing indicator loop (orDone).
+	if progress != nil {
+		progress.Close(ctx)
+	}
 	if err != nil {
 		log.Error().Err(err).Str("platform", msg.Platform).Msg("pipeline error")
 		d.sendPipelineFailureReply(ctx, msg, err)
