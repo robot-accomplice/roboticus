@@ -270,8 +270,9 @@ func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*O
 	// the authority rule is applied here against each stage's declared effect risk. See
 	// direct_stage_authority.go for why this is a table rather than a check inside the one
 	// stage a premortem happened to find.
+	readOnlySurface := pc.input.ReadOnlyToolSurface || (pc.session != nil && pc.session.ReadOnlyToolSurface())
 	for _, stage := range directStages() {
-		if !directStageAllowed(&pc.secClaim, stage.risk) {
+		if decision := evaluateDirectStage(&pc.secClaim, stage.risk, readOnlySurface); decision.Denied() {
 			// Skip rather than refuse: a stage that does not match its trigger returns
 			// (nil, nil) and the turn falls through to the model path, which then applies
 			// the SAME rule at loop_dispatch and produces a proper, explained denial. An
@@ -279,9 +280,12 @@ func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*O
 			// vocabulary invented here.
 			log.Debug().
 				Str("stage", stage.name).
+				Str("rule", decision.Rule).
+				Str("reason", decision.Reason).
 				Str("authority", pc.secClaim.Authority.String()).
 				Bool("instruction_refused", pc.secClaim.InstructionRefused()).
-				Msg("direct stage skipped: sender may not instruct the EA, or authority below the effect risk")
+				Bool("read_only_surface", readOnlySurface).
+				Msg("direct stage skipped by shared security policy")
 			continue
 		}
 		if out, err := stage.fn(p, ctx, pc); out != nil || err != nil {

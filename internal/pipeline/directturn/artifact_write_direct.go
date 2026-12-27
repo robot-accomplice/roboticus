@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/agent/policy"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -84,6 +85,14 @@ func (rt Runtime) StageArtifactWriteDirect(ctx context.Context, t Turn) (*Reply,
 		intent, ok = parseDirectArtifactWriteIntent(t.Content, t.Session)
 	}
 	if !ok {
+		t.Trace.EndSpan("skipped")
+		return nil, nil
+	}
+	// Parity with policy.pathProtectionRule (#451): decline protected destinations
+	// (.env, kopos.toml, wallet.json, traversal) so the turn falls through to the
+	// governed policy engine instead of writing them directly.
+	if decision := policy.CheckProtectedPath(intent.Path); decision.Denied() {
+		t.Trace.Annotate("policy_denied_rule", decision.Rule)
 		t.Trace.EndSpan("skipped")
 		return nil, nil
 	}

@@ -30,14 +30,55 @@ func (r *authorityRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) Deci
 		return Allow() // unknown tool handled elsewhere
 	}
 
-	risk := tool.Risk()
+	return EvaluateAuthority(req.Authority, tool.Risk())
+}
+
+// EvaluateAuthority applies the single canonical authority-vs-risk matrix shared by
+// both the LLM tool-dispatch policy engine (authorityRule) and direct pipeline stages.
+func EvaluateAuthority(authority core.AuthorityLevel, risk tools.RiskLevel) DecisionResult {
 	switch {
-	case risk == tools.RiskForbidden && req.Authority != core.AuthorityOperator:
+	case risk == tools.RiskForbidden && authority != core.AuthorityOperator:
 		return Deny("authority", "forbidden tools require operator authority")
-	case risk == tools.RiskDangerous && req.Authority < core.AuthoritySelfGenerated:
+	case risk == tools.RiskDangerous && authority < core.AuthoritySelfGenerated:
 		return Deny("authority", "dangerous tools require self-generated or higher authority")
-	case risk == tools.RiskCaution && req.Authority < core.AuthorityPeer:
+	case risk == tools.RiskCaution && authority < core.AuthorityPeer:
 		return Deny("authority", "caution tools require peer or higher authority")
+	default:
+		return Allow()
+	}
+}
+
+// EvaluateDirectStage evaluates whether a short-circuit pipeline stage may run for a turn.
+// It shares operatorOnlyRule and EvaluateAuthority with the LLM tool loop and additionally
+// enforces ReadOnlyToolSurface so mutating direct stages (risk > RiskSafe) cannot bypass
+// read-only confinement on autonomous or preset-restricted turns (#451).
+func EvaluateDirectStage(claim *core.SecurityClaim, risk tools.RiskLevel, readOnlySurface bool) DecisionResult {
+	if claim.InstructionRefused() {
+		return (&operatorOnlyRule{}).Evaluate(&ToolCallRequest{SecurityClaim: claim}, nil)
+	}
+	if readOnlySurface && risk > tools.RiskSafe {
+		return Deny("read_only_surface", "mutating direct stages are blocked on read-only turns")
+	}
+	var authority core.AuthorityLevel
+	if claim != nil {
+		authority = claim.Authority
+	}
+	return EvaluateAuthority(authority, risk)
+}
+
+// CheckProtectedPath checks a single path candidate against the policy engine's protected
+// path patterns and traversal rules. Shared by pathProtectionRule and direct file-write
+// stages so direct writes cannot bypass .env / kopos.toml / wallet.json protection (#451).
+func CheckProtectedPath(candidate string) DecisionResult {
+	lower := strings.ToLower(candidate)
+	for _, pattern := range protectedPatterns {
+		if strings.Contains(lower, pattern) {
+			return Deny("path_protection",
+				fmt.Sprintf("arguments reference protected path pattern %q", pattern))
+		}
+	}
+	if pathargs.LooksTraversal(candidate) {
+		return Deny("path_protection", "path traversal detected")
 	}
 	return Allow()
 }
