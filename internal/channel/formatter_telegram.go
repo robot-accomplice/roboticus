@@ -26,7 +26,10 @@ func (f *TelegramFormatter) Platform() string { return "telegram" }
 
 // telegramSpecialChars contains all characters that must be escaped in
 // Telegram MarkdownV2 text segments (outside of formatting delimiters).
-const telegramSpecialChars = `_*[]()~` + "`>#+-.=|{}!"
+// Backslash is MarkdownV2's own escape character, so an unescaped '\' in
+// plain text (such as a Windows path C:\code\roboticus) is consumed by
+// Telegram as an escape prefix and disappears from the rendered message.
+const telegramSpecialChars = `_*[]()~` + "`>#+-.=|{}!\\"
 
 // telegramEscapeCode escapes the two characters MarkdownV2 still reads inside a
 // pre or code block: the backtick, which would close the block early, and the
@@ -168,10 +171,13 @@ func telegramConvertInline(text string) string {
 
 	for i < n {
 		// Inline code: `code`
+		// CommonMark treats backslashes as literal inside inline code spans, so scan
+		// for the closing backtick literally (not skipping `\`), then escape `\` and `` ` ``
+		// per Telegram MarkdownV2's rule for code entities.
 		if chars[i] == '`' && i+1 < n {
-			if end, ok := findClosing(chars, i+1, '`'); ok {
+			if end, ok := findClosingLiteral(chars, i+1, '`'); ok {
 				b.WriteByte('`')
-				b.WriteString(string(chars[i+1 : end])) // no escaping inside code
+				b.WriteString(telegramEscapeCode(string(chars[i+1 : end])))
 				b.WriteByte('`')
 				i = end + 1
 				continue
@@ -276,6 +282,17 @@ func telegramConvertInline(text string) string {
 	}
 
 	return b.String()
+}
+
+// findClosingLiteral finds the next occurrence of delim starting at start
+// without treating backslashes as escapes (CommonMark inline code semantics).
+func findClosingLiteral(chars []rune, start int, delim rune) (int, bool) {
+	for i := start; i < len(chars); i++ {
+		if chars[i] == delim {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // findClosing finds the next occurrence of delim starting at start,
