@@ -142,8 +142,14 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	if len(resp.ToolCalls) > 0 {
 		narration := scrubControlSentinels(resp.Content)
 		session.AddAssistantMessageWithReasoning(narration, resp.ReasoningContent, resp.ToolCalls, "think")
-		if fn := core.TurnProgressFromContext(ctx); fn != nil && strings.TrimSpace(narration) != "" {
-			fn(ctx, turn, narration)
+		if fn := core.TurnProgressFromContext(ctx); fn != nil {
+			status := strings.TrimSpace(narration)
+			if status == "" && (llm.ModelHasSilentToolCalls(resp.Model) || llm.ModelHasSilentToolCalls(route)) {
+				status = formatToolCallProgressStatus(resp.ToolCalls)
+			}
+			if status != "" {
+				fn(ctx, turn, status)
+			}
 		}
 		return ActionAct, nil
 	}

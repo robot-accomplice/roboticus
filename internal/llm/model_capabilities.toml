@@ -142,9 +142,16 @@ match = "yi-"
 context_window = 4096
 
 [[families]]
-match = "gemma4"
-context_window = 8192
+match = "gemma-4"
+context_window = 131072
 tier = "large"
+silent_tool_calls = true
+
+[[families]]
+match = "gemma4"
+context_window = 131072
+tier = "large"
+silent_tool_calls = true
 
 [[families]]
 match = "gemma"
