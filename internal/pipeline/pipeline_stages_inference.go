@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"kopos/internal/core"
@@ -31,9 +32,10 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	ctx = p.recordPreInferenceDiagnostics(ctx, session, cfg, policy, turnID, dr)
 	annotateSelectedToolSurfaceForRCA(tr, session)
 
-	// Tag the caller (Rule 14) so a normal pipeline-turn inference failure is
-	// attributed to "pipeline" rather than recorded as an untagged-caller stack.
-	ctx = core.WithLLMCaller(ctx, core.LLMCallerPipeline)
+	// Tag the caller (Rule 14) so inference attribution and local-model turnPriority
+	// distinguish foreground user turns (core.LLMCallerPipeline) from background
+	// pipeline runs such as cron and agency, which must yield to a live user turn (#445).
+	ctx = core.WithLLMCaller(ctx, pipelineLLMCaller(ctx, cfg.ChannelLabel))
 	// Thread model override into context for the LLM service to read.
 	if cfg.ModelOverride != "" {
 		ctx = core.WithModelOverride(ctx, cfg.ModelOverride)
@@ -221,6 +223,22 @@ func turnTokenTotals(dr *turndiag.TurnDiagnosticsRecorder) (int, int) {
 	}
 	s := dr.SummarySnapshot()
 	return s.PromptTokensTotal, s.DecodeTokensTotal
+}
+
+// pipelineLLMCaller returns the LLM caller tag for a pipeline run. Foreground user
+// channels use core.LLMCallerPipeline so local-model turnPriority preempts background
+// work; autonomous background channels (cron, agency, heartbeat, background) use their
+// channel name so they yield to live user turns on single-slot local servers (#445).
+func pipelineLLMCaller(ctx context.Context, channelLabel string) string {
+	if existing := strings.TrimSpace(core.LLMCallerFromCtx(ctx)); existing != "" {
+		return existing
+	}
+	switch label := strings.ToLower(strings.TrimSpace(channelLabel)); label {
+	case "cron", "agency", "heartbeat", "background":
+		return label
+	default:
+		return core.LLMCallerPipeline
+	}
 }
 
 // contentOriginFor states the marker for a turn whose text the framework wrote, and nothing for a
