@@ -140,7 +140,11 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// the model narrated alongside the call is kept: the turn is not terminating here, so this
 	// content is not a candidate answer.
 	if len(resp.ToolCalls) > 0 {
-		session.AddAssistantMessageWithReasoning(scrubControlSentinels(resp.Content), resp.ReasoningContent, resp.ToolCalls, "think")
+		narration := scrubControlSentinels(resp.Content)
+		session.AddAssistantMessageWithReasoning(narration, resp.ReasoningContent, resp.ToolCalls, "think")
+		if fn := core.TurnProgressFromContext(ctx); fn != nil && strings.TrimSpace(narration) != "" {
+			fn(ctx, turn, narration)
+		}
 		return ActionAct, nil
 	}
 
