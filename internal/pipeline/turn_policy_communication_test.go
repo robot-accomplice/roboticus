@@ -170,3 +170,37 @@ func TestCommunicationObligation_NonSocialOrderKeepsTheObligation(t *testing.T) 
 		t.Errorf("want %s obligation, got %v", agenttools.OperationDataWrite, evidence)
 	}
 }
+
+// Recorded defect (local Mac, 2026-12-27, turn a8b61c7b): sharing past-tense background
+// context ("they told me that they were going to fund...") fired LeansCommunicationCommand
+// on a non-social turn and injected a missing-send-tool refusal (#457).
+func TestCommunicationObligation_ReportedSpeechNarrativeTakesNoObligation(t *testing.T) {
+	for _, prompt := range []string{
+		`This is also relevant because they told me that they were going to fund the development of Roboticus, but they wanted to rename it to "Copos".`,
+		"Here's the information about UAE. They told me they would cover relocation.",
+		"She told me that the contract is still under review.",
+	} {
+		policy := communicationPolicy(prompt, firingCommunicationHead())
+		if policy.RequireCommunication || policy.SuggestCommunication {
+			t.Errorf("narrative prompt %q took communication policy (require=%v suggest=%v)",
+				prompt, policy.RequireCommunication, policy.SuggestCommunication)
+		}
+		synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, firingCommunicationHead())
+		if evidence := requiredActionEvidenceForTurn(policy, synthesis); containsString(evidence, string(agenttools.OperationDataWrite)) {
+			t.Errorf("narrative prompt %q took %s obligation %v", prompt, agenttools.OperationDataWrite, evidence)
+		}
+	}
+}
+
+// Control: reported context paired with an explicit send imperative keeps the obligation.
+func TestCommunicationObligation_ReportedSpeechWithExplicitSendOrderKeepsObligation(t *testing.T) {
+	const prompt = "They told me the meeting moved; email Zack the updated time."
+	policy := communicationPolicy(prompt, firingCommunicationHead())
+	if !policy.RequireCommunication {
+		t.Fatalf("explicit send order after reported context lost RequireCommunication")
+	}
+	synthesis := tasksynth.SynthesizeTaskStateClassified(prompt, 2, nil, firingCommunicationHead())
+	if evidence := requiredActionEvidenceForTurn(policy, synthesis); !containsString(evidence, string(agenttools.OperationDataWrite)) {
+		t.Errorf("want %s obligation, got %v", agenttools.OperationDataWrite, evidence)
+	}
+}

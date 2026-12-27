@@ -113,7 +113,7 @@ func communicationExecutionNote(session *Session) string {
 	if len(selectedToolsByOperation(session, agenttools.OperationDataWrite)) > 0 {
 		return "This turn instructs you to send a message. Call the selected sending tool and finalize only from its observed result. Never state that a message was sent, or will be sent, without that result: if the send needs approval, say it is waiting for approval; if it failed, report the error."
 	}
-	return "This turn instructs you to send a message, but no message-sending tool is selected. Report that concrete tool-surface blocker. Do not state or imply that the message was sent or will be sent."
+	return "If this turn instructs you to send a message, no message-sending tool is selected: report that concrete tool-surface blocker and do not state or imply that the message was sent or will be sent. If the user is only sharing context or past events rather than asking you to send a message, answer normally without mentioning missing sending tools."
 }
 
 // conditionalCommunicationExecutionNote is the note for a turn where the communication head
