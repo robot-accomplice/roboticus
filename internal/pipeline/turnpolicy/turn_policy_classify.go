@@ -100,9 +100,45 @@ var communicationQuestionPrefixes = []string{
 // obligation leaves today's behavior, a false one stalls a turn that cannot discharge it.
 var communicationNegations = []string{"do not send", "don't send", "never send", "do not email", "don't email"}
 
+// communicationNarrativeMarkers identify past-tense reported speech or background
+// context (recorded 2026-12-27, turn a8b61c7b: "This is also relevant because they
+// told me that they were going to fund..."). These sit closer to the communication
+// command centroid ("tell the team...") than to the question centroid, so without a
+// veto they attach a false hard send obligation (#457). Suppressed only when the
+// turn does not also carry an explicit send imperative.
+var communicationNarrativeMarkers = []string{
+	"they told me", "he told me", "she told me", "told me that", "told us that",
+	"this is also relevant because", "here's the information about", "here is the information about",
+}
+
+// explicitSendImperativeMarkers preserve a genuine send order that happens to include
+// reported background context (e.g. "they told me the date moved, email Zack now").
+var explicitSendImperativeMarkers = []string{
+	"send ", "email ", "reply ", "forward ", "post ", "ping ", "tell ", "let ", "write back",
+}
+
+func isReportedNarrativeWithoutSendImperative(lower string) bool {
+	matchedNarrative := false
+	for _, marker := range communicationNarrativeMarkers {
+		if strings.Contains(lower, marker) {
+			matchedNarrative = true
+			break
+		}
+	}
+	if !matchedNarrative {
+		return false
+	}
+	for _, cmd := range explicitSendImperativeMarkers {
+		if strings.Contains(lower, cmd) {
+			return false
+		}
+	}
+	return true
+}
+
 // requiresCommunicationSend reports an instruction to send a message to an outside
 // recipient. Keyed on the COMMAND, not on the topic: a turn that merely mentions mail,
-// or asks whether sending is possible, is not a send turn.
+// asks whether sending is possible, or recounts reported speech is not a send turn.
 //
 // Two layers, in this order. The lexical vetoes above decide NO on their own. Only
 // then does the communication head decide YES. An unclassified turn (no embedder, or
@@ -121,6 +157,9 @@ func requiresCommunicationSend(lower string, cl classify.TurnClassification) boo
 		if strings.HasPrefix(trimmed, prefix) {
 			return false
 		}
+	}
+	if isReportedNarrativeWithoutSendImperative(trimmed) {
+		return false
 	}
 	return cl.LeansCommunicationCommand()
 }
