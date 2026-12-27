@@ -32,6 +32,9 @@ func (l *Loop) finalizeOnDeadline(ctx context.Context, session *Session, loopDur
 	content := l.finalizeContent(ctx, session)
 	l.recordTerminalSelection(ctx, session, content, "deadline.finalizeContent")
 	if strings.TrimSpace(content) == "" {
+		if err := l.finalReplyError(); err != nil {
+			return "", err
+		}
 		return "", core.WrapError(core.ErrLLM, "empty response", ErrEmptyResponse)
 	}
 	return content, nil
