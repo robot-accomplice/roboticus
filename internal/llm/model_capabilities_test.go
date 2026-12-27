@@ -34,3 +34,28 @@ func TestModelCapabilitiesCatalog_ValidEntriesAndTierResolution(t *testing.T) {
 		t.Fatalf("inferRouteTargetTier(unknown) = %v, want TierMedium default", got)
 	}
 }
+
+func TestModelHasSilentToolCalls_Gemma4Profile(t *testing.T) {
+	for _, model := range []string{
+		"llama-cpp/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf",
+		"/Users/jmachen/.kopos/embedder/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf",
+		"ollama/gemma4",
+		"gemma-4-26b-a4b",
+	} {
+		if !ModelHasSilentToolCalls(model) {
+			t.Errorf("ModelHasSilentToolCalls(%q) = false, want true from Gemma 4 profile", model)
+		}
+		if got := ContextWindowForModel(model); got != 131072 {
+			t.Errorf("ContextWindowForModel(%q) = %d, want 131072", model, got)
+		}
+	}
+	for _, model := range []string{
+		"llama-cpp/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf",
+		"anthropic/claude-sonnet-4",
+		"unknown/model",
+	} {
+		if ModelHasSilentToolCalls(model) {
+			t.Errorf("ModelHasSilentToolCalls(%q) = true, want false", model)
+		}
+	}
+}

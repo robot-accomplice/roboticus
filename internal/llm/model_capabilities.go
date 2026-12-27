@@ -12,9 +12,10 @@ import (
 var bundledModelCapabilitiesTOML string
 
 type modelCapabilityEntry struct {
-	Match         string `toml:"match"`
-	ContextWindow int    `toml:"context_window"`
-	Tier          string `toml:"tier"`
+	Match           string `toml:"match"`
+	ContextWindow   int    `toml:"context_window"`
+	Tier            string `toml:"tier"`
+	SilentToolCalls bool   `toml:"silent_tool_calls"`
 }
 
 type modelCapabilityCatalog struct {
@@ -61,4 +62,23 @@ func catalogTierForModel(model string) (ModelTier, bool) {
 		}
 	}
 	return TierMedium, false
+}
+
+// ModelHasSilentToolCalls reports whether the declared family profile in
+// model_capabilities.toml marks model as emitting empty assistant content alongside
+// structured tool calls (e.g. Gemma 4, which keeps thoughts in reasoning_content) (#447).
+func ModelHasSilentToolCalls(model string) bool {
+	norm := normalizeModelForCapabilityLookup(model)
+	if norm == "" {
+		return false
+	}
+	for _, entry := range loadModelCapabilities() {
+		if entry.Match == "" {
+			continue
+		}
+		if strings.Contains(norm, entry.Match) {
+			return entry.SilentToolCalls
+		}
+	}
+	return false
 }
