@@ -35,7 +35,7 @@ func (p *Pipeline) stageHippocampusSummary(ctx context.Context, pc *pipelineCont
 	if p.store == nil {
 		return
 	}
-	pc.tr.BeginSpan("hippocampus_summary")
+	pc.tr.BeginStage(trace.StageHippocampusSummary)
 	registry := db.NewHippocampusRegistry(p.store)
 	summary, err := registry.CompactSummary(ctx)
 	if err != nil {
@@ -61,7 +61,7 @@ func (p *Pipeline) stageHippocampusSummary(ctx context.Context, pc *pipelineCont
 // ── Stage 11.75: Prepare for inference ─────────────────────────────────
 
 func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContext) {
-	pc.tr.BeginSpan("prepare_inference")
+	pc.tr.BeginStage(trace.StagePrepareInference)
 
 	// Configured-access grounding: when the turn asks about integration access,
 	// inject the authoritative runtime facts into the model prompt so the model
@@ -184,7 +184,7 @@ func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContex
 // ── Stage 12: Inference ────────────────────────────────────────────────
 
 func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("inference")
+	pc.tr.BeginStage(trace.StageInference)
 	ctx = llm.WithRoutingTracer(ctx, pc.tr)
 	ctx = WithDiagnosticsRecorder(ctx, pc.dr)
 	ctx = WithTurnEnvelopePolicy(ctx, pc.policy)

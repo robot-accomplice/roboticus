@@ -11,6 +11,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turntext"
 )
 
@@ -44,7 +45,7 @@ func parseDirectFilesystemListingIntent(prompt string) (directFilesystemListingI
 }
 
 func (rt Runtime) StageFilesystemListingDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("filesystem_listing_direct")
+	t.Trace.BeginStage(trace.StageFilesystemListingDirect)
 	intent, ok := parseDirectFilesystemListingIntent(t.Content)
 	if !ok {
 		t.Trace.EndSpan("skipped")

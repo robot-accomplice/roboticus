@@ -12,6 +12,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
@@ -97,7 +98,7 @@ func findSessionAliasPath(sess *session.Session, marker string) string {
 }
 
 func (rt Runtime) StageFilesystemCountDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("filesystem_count_direct")
+	t.Trace.BeginStage(trace.StageFilesystemCountDirect)
 	req, ok := parseDirectMarkdownCountRequest(t.Content, t.Session, rt.CurrentRoot)
 	if !ok {
 		t.Trace.EndSpan("skipped")

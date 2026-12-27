@@ -11,6 +11,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turntext"
 )
 
@@ -31,7 +32,7 @@ func parseDirectFileDistributionTarget(prompt string) (string, bool) {
 }
 
 func (rt Runtime) StageFilesystemDistributionDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("filesystem_distribution_direct")
+	t.Trace.BeginStage(trace.StageFilesystemDistributionDirect)
 	target, ok := parseDirectFileDistributionTarget(t.Content)
 	if !ok {
 		t.Trace.EndSpan("skipped")

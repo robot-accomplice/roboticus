@@ -20,7 +20,7 @@ import (
 // ── Stage 8: Authority resolution ──────────────────────────────────────
 
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
-	pc.tr.BeginSpan("authority_resolution")
+	pc.tr.BeginStage(trace.StageAuthorityResolution)
 	secClaimCfg := p.currentSettings().SecurityClaim
 	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, secClaimCfg)
 	// Cron creator cap: a cron run can never exceed the authority of whoever created or last
@@ -139,7 +139,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 }
 
 func (p *Pipeline) runMemoryRetrievalPass(ctx context.Context, pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy) {
-	pc.tr.BeginSpan("memory_retrieval")
+	pc.tr.BeginStage(trace.StageMemoryRetrieval)
 	// M3.2: attach the active trace recorder to ctx so memory tier
 	// methods can emit per-tier "retrieval.path.<tier>" annotations.
 	// TraceRecorder satisfies memory.RetrievalTracer structurally.
@@ -218,7 +218,7 @@ func annotateRetrievedMemoryTiers(pc *pipelineContext, retrievalStrat tasksynth.
 
 func (p *Pipeline) recordSkippedMemoryRetrieval(pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy) {
 	// A skipped retrieval is a decision too. Record it, so a turn that got no memory says why.
-	pc.tr.BeginSpan("memory_retrieval")
+	pc.tr.BeginStage(trace.StageMemoryRetrieval)
 	trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, 0)
 	reason := retrievalStrat.Reason
 	if p.retriever == nil {

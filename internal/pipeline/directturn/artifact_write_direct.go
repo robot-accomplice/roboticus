@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/pipeline/artifacts"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
@@ -79,7 +80,7 @@ func expectedArtifactExactContentForPath(specs []artifacts.ExpectedArtifactSpec,
 }
 
 func (rt Runtime) StageArtifactWriteDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("artifact_write_direct")
+	t.Trace.BeginStage(trace.StageArtifactWriteDirect)
 	intent, ok := parseDirectArtifactWriteIntent(t.StoredContent, t.Session)
 	if !ok {
 		intent, ok = parseDirectArtifactWriteIntent(t.Content, t.Session)

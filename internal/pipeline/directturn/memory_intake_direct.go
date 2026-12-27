@@ -10,6 +10,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turntext"
 )
 
@@ -30,7 +31,7 @@ func parseDirectMemoryIntakeTarget(prompt string) (string, bool) {
 }
 
 func (rt Runtime) StageMemoryIntakeDirect(ctx context.Context, t Turn) (*Reply, error) {
-	t.Trace.BeginSpan("memory_intake_direct")
+	t.Trace.BeginStage(trace.StageMemoryIntakeDirect)
 	target, ok := parseDirectMemoryIntakeTarget(t.Content)
 	if !ok {
 		t.Trace.EndSpan("skipped")
