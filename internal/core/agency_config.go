@@ -28,14 +28,14 @@ import (
 var KnownAgencyScopes = []string{"scheduler", "tasks", "memory", "relationship", "vault"}
 
 // KnownAgencyActionClasses is the authoritative set of action classes the
-// providers emit: the read-only analysis classes (observe/summarize/diagnose)
-// plus queue_scheduler_job. It is the single source of truth for config
-// validation — an AllowedActionClasses entry outside it is accepted-but-
+// providers emit: the read-only analysis classes (observe/summarize/diagnose),
+// queue_scheduler_job, and propose_idea. It is the single source of truth for
+// config validation — an AllowedActionClasses entry outside it is accepted-but-
 // meaningless and gives false assurance, so validation rejects it. Membership
-// does NOT imply an executor exists: queue_scheduler_job is a known, emittable
-// class with no executor and is degraded to propose_only at classification
-// (agency.HasExecutor, the D4 gate).
-var KnownAgencyActionClasses = []string{"observe", "summarize", "diagnose", "queue_scheduler_job"}
+// does NOT imply an executor exists: queue_scheduler_job and propose_idea are
+// known, emittable classes with no executor and are degraded to propose_only at
+// classification (agency.HasExecutor, the D4 gate).
+var KnownAgencyActionClasses = []string{"observe", "summarize", "diagnose", "queue_scheduler_job", "propose_idea"}
 
 // IsKnownAgencyScope / IsKnownAgencyActionClass back config validation against
 // the authoritative sets above (case-insensitive, trimmed).
