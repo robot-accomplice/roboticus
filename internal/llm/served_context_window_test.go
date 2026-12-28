@@ -66,7 +66,7 @@ func TestLocalProviderWindowFallsBackToLlamaServerProps(t *testing.T) {
 // Standalone llama-server also reports meta.n_ctx in /v1/models keyed by the full GGUF path.
 // Configured model aliases must resolve to that single loaded GGUF's n_ctx (#439).
 func TestLocalProviderWindowResolvesGGUFPathAliasFromModels(t *testing.T) {
-	srv := modelsServer(t, `{"object":"list","data":[{"id":"/Users/jmachen/.kopos/embedder/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf","meta":{"n_ctx":32768,"n_ctx_train":262144}}]}`)
+	srv := modelsServer(t, `{"object":"list","data":[{"id":"/Users/operator/.kopos/embedder/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf","meta":{"n_ctx":32768,"n_ctx_train":262144}}]}`)
 	svc := &Service{providers: map[string]*Client{
 		"llama-cpp": {provider: &Provider{Name: "llama-cpp", URL: srv.URL, IsLocal: true}},
 	}}

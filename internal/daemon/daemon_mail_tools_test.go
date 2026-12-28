@@ -30,8 +30,8 @@ func imapSim(t *testing.T, mb *mailsim.Mailbox) int {
 // each simulator holds a message the other does not.
 func TestRegisterMailToolsRoutesEachAccountToItsOwnServer(t *testing.T) {
 	primary, work := mailsim.NewMailbox(), mailsim.NewMailbox()
-	primary.Inject("zack@kustum.ae", "Primary only", "in the primary mailbox")
-	work.Inject("ana@kustum.ae", "Work only", "in the work mailbox")
+	primary.Inject("zack@example.com", "Primary only", "in the primary mailbox")
+	work.Inject("ana@example.com", "Work only", "in the work mailbox")
 
 	emailCfg := &core.EmailConfig{
 		Enabled: true, IMAPHost: "127.0.0.1", IMAPPort: imapSim(t, primary), IMAPSecurity: core.MailSecurityPlain,

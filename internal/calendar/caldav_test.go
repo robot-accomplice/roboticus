@@ -37,11 +37,11 @@ const recordedMultistatus = `<?xml version="1.0" encoding="utf-8" ?>
         <cal:calendar-data>BEGIN:VCALENDAR&#13;
 VERSION:2.0&#13;
 BEGIN:VEVENT&#13;
-UID:standup@kustum.ae&#13;
+UID:standup@example.com&#13;
 DTSTART:20261116T060000Z&#13;
 DTEND:20261116T061500Z&#13;
 SUMMARY:Daily standup&#13;
-ORGANIZER:mailto:zack@kustum.ae&#13;
+ORGANIZER:mailto:zack@example.com&#13;
 STATUS:CONFIRMED&#13;
 END:VEVENT&#13;
 END:VCALENDAR&#13;
@@ -62,7 +62,7 @@ END:VCALENDAR&#13;
         <cal:calendar-data>BEGIN:VCALENDAR&#13;
 VERSION:2.0&#13;
 BEGIN:VEVENT&#13;
-UID:review@kustum.ae&#13;
+UID:review@example.com&#13;
 DTSTART:20261116T090000Z&#13;
 DTEND:20261116T100000Z&#13;
 SUMMARY:Design review&#13;
@@ -82,7 +82,7 @@ const emptyMultistatus = `<?xml version="1.0" encoding="utf-8" ?>
 const singleEventResource = "BEGIN:VCALENDAR\r\n" +
 	"VERSION:2.0\r\n" +
 	"BEGIN:VEVENT\r\n" +
-	"UID:review@kustum.ae\r\n" +
+	"UID:review@example.com\r\n" +
 	"DTSTART:20261116T090000Z\r\n" +
 	"DTEND:20261116T100000Z\r\n" +
 	"SUMMARY:Design review\r\n" +
@@ -174,8 +174,8 @@ func TestClient_ListEventsReturnsEveryEventWithItsHrefAndETag(t *testing.T) {
 	}
 
 	first := objects[0].Event
-	if first.UID != "standup@kustum.ae" {
-		t.Errorf("first uid is %q, want %q", first.UID, "standup@kustum.ae")
+	if first.UID != "standup@example.com" {
+		t.Errorf("first uid is %q, want %q", first.UID, "standup@example.com")
 	}
 	if first.Title != "Daily standup" {
 		t.Errorf("first title is %q, want %q", first.Title, "Daily standup")
@@ -399,8 +399,8 @@ func TestClient_GetEventReturnsTheEventAndItsETag(t *testing.T) {
 	if got.ETag != "etag-review-7" {
 		t.Errorf("etag is %q, want %q", got.ETag, "etag-review-7")
 	}
-	if got.Event.UID != "review@kustum.ae" {
-		t.Errorf("uid is %q, want %q", got.Event.UID, "review@kustum.ae")
+	if got.Event.UID != "review@example.com" {
+		t.Errorf("uid is %q, want %q", got.Event.UID, "review@example.com")
 	}
 	if got.Href != "/calendars/zack/default/review.ics" {
 		t.Errorf("href is %q, want the href that was asked for", got.Href)
@@ -593,7 +593,7 @@ func TestClient_GetEventAcceptsAPathParameterThatHidesNothing(t *testing.T) {
 func TestClient_GetEventAcceptsAnEncodedAtSign(t *testing.T) {
 	srv, seen := newTestServer(t, http.StatusOK, nil, singleEventResource)
 	client := testClient(t, srv, func(c *Config) {
-		c.CalendarURL = srv.URL + "/calendars/zack%40kustum.ae/default/"
+		c.CalendarURL = srv.URL + "/calendars/zack%40example.com/default/"
 	})
 
 	if _, err := client.GetEvent(context.Background(), "review.ics"); err != nil {

@@ -1589,7 +1589,7 @@
       "evidence": [
         "internal/agent/tools/builtins_search.go:245 (BashTool, request_tools-loadable, never reached for CLI skills)",
         "[security] interpreter_allow/allowed_paths/tool_allowed_paths empty + deny_on_empty_allowlist; bash = only shell primitive",
-        "F23 (operator 2026-06-26): execution must be authority-gated on the INVOKING SENDER being in trusted_sender_ids (8086033392/6149965749), NOT arbitrary group members — the safe middle"
+        "F23 (operator 2026-06-26): execution must be authority-gated on the INVOKING SENDER being in trusted_sender_ids (1000000001/6149965749), NOT arbitrary group members — the safe middle"
       ],
       "targetReleaseId": "v1-3-8"
     },

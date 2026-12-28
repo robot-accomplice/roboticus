@@ -16,7 +16,7 @@ import (
 // RECORDED (suite at c914f0db, long_mixed_topic_continuity, session e9e6bcb9): the roadmap search,
 // exact recorded input and output. pipeline/workledger holds the full recorded enumeration set.
 var recordedRoadmapSearch = db.ToolWorkRow{ToolName: "glob_files", Status: "success",
-	Input:  `{"pattern": "**/*roadmap*", "limit": 10, "path": "/Users/jmachen/code/outrider/kopos-engine/docs"}`,
+	Input:  `{"pattern": "**/*roadmap*", "limit": 10, "path": "/Users/operator/code/outrider/kopos-engine/docs"}`,
 	Output: "../../../../../code/outrider/kopos-engine/docs/architext/data/roadmap.json\n../../../../../code/outrider/kopos-engine/docs/parity-forensics/v1.0.7-roadmap.md"}
 
 // 0 means auto (the operator's convention), and a negative is the explicit opt-out. Reading 0

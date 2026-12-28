@@ -7,8 +7,8 @@ import (
 
 // Telegram MarkdownV2 treats '\' as an escape prefix in both plain text and
 // code entities. Unescaped backslashes in Windows paths (C:\code\roboticus,
-// C:\Users\jonat\.roboticus\workspace) were silently stripped by Telegram into
-// "C:coderoboticus" and "C:Usersjonat.roboticusworkspace" (#453).
+// C:\Users\operator\.roboticus\workspace) were silently stripped by Telegram into
+// "C:coderoboticus" and "C:Usersoperator.roboticusworkspace" (#453).
 func TestTelegramFormatter_WindowsPathsPreserveBackslashes(t *testing.T) {
 	f := &TelegramFormatter{}
 
@@ -24,13 +24,13 @@ func TestTelegramFormatter_WindowsPathsPreserveBackslashes(t *testing.T) {
 		},
 		{
 			name:  "parenthesized Windows path with dotfile",
-			input: `clone into my workspace (C:\Users\jonat\.roboticus\workspace).`,
-			want:  `clone into my workspace \(C:\\Users\\jonat\\\.roboticus\\workspace\)\.`,
+			input: `clone into my workspace (C:\Users\operator\.roboticus\workspace).`,
+			want:  `clone into my workspace \(C:\\Users\\operator\\\.roboticus\\workspace\)\.`,
 		},
 		{
 			name:  "inline code Windows path",
-			input: "Check `C:\\code\\roboticus` and `C:\\Users\\jonat\\.roboticus\\workspace`.",
-			want:  "Check `C:\\\\code\\\\roboticus` and `C:\\\\Users\\\\jonat\\\\.roboticus\\\\workspace`\\.",
+			input: "Check `C:\\code\\roboticus` and `C:\\Users\\operator\\.roboticus\\workspace`.",
+			want:  "Check `C:\\\\code\\\\roboticus` and `C:\\\\Users\\\\operator\\\\.roboticus\\\\workspace`\\.",
 		},
 		{
 			name:  "inline code ending with trailing backslash",
@@ -61,13 +61,13 @@ func TestTelegramFormatter_WindowsPathsPreserveBackslashes(t *testing.T) {
 
 func TestTelegramFormatter_CodeBlockWindowsPathPreservesBackslashes(t *testing.T) {
 	f := &TelegramFormatter{}
-	in := "```\nC:\\Users\\jonat\\.roboticus\\workspace\n```"
+	in := "```\nC:\\Users\\operator\\.roboticus\\workspace\n```"
 	got := f.Format(in)
-	want := "```\nC:\\\\Users\\\\jonat\\\\.roboticus\\\\workspace\n```"
+	want := "```\nC:\\\\Users\\\\operator\\\\.roboticus\\\\workspace\n```"
 	if got != want {
 		t.Errorf("Format(%q)\n got: %q\nwant: %q", in, got, want)
 	}
-	if !strings.Contains(got, `C:\\Users\\jonat\\.roboticus\\workspace`) {
+	if !strings.Contains(got, `C:\\Users\\operator\\.roboticus\\workspace`) {
 		t.Errorf("expected double-escaped backslashes inside code block, got %q", got)
 	}
 }

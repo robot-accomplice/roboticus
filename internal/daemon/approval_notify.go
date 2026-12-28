@@ -95,7 +95,7 @@ func (n approvalNotifier) isOperator(platform, id string) bool {
 //
 // This file used to guess, by expanding a bare entry to one route per registered adapter.
 // Measured on loyd 2026-11-23: one approval produced EIGHT notices for two operator ids. Two
-// arrived. Two bounced from Gmail with 553 "the recipient address <8086033392> is not a valid
+// arrived. Two bounced from Gmail with 553 "the recipient address <1000000001> is not a valid
 // RFC 5321 address". One bounced from Telegram with 400 "chat not found". Three more logged
 // "approval notice sent" for ids that cannot have matched anything (Jon, 2026-11-23).
 //

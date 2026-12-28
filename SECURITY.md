@@ -10,7 +10,7 @@ version; older minors are not patched in place.
 | Latest released minor | Yes |
 | Anything older | No, upgrade to the latest release |
 
-Check your version with `kopos version`, and see [releases](https://github.com/Outrider-Labs/kopos-engine/releases)
+Check your version with `kopos version`, and see [releases](https://github.com/robot-accomplice/roboticus/releases)
 for what is current.
 
 ## Reporting a vulnerability
@@ -18,12 +18,7 @@ for what is current.
 Please report security issues privately. Do not open a public issue, pull request, or discussion
 for a suspected vulnerability.
 
-Two ways to reach us, in order of preference:
-
-1. **GitHub private vulnerability reporting**, via the Security tab on this repository. This keeps
-   the report, the discussion, and the eventual advisory in one place.
-2. **Email jon@outrider.ae**, if you would rather not use GitHub or the report needs
-   attachments that do not belong in an issue tracker.
+Report vulnerabilities through **GitHub private vulnerability reporting** via the Security tab on this repository. This keeps the report, the discussion, and the eventual advisory in one place.
 
 You will get an acknowledgement that a human has read the report. Kopos is maintained by a
 small team, so we do not promise a fixed response or remediation window. We would rather tell you

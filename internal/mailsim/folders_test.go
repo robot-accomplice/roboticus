@@ -13,12 +13,12 @@ import (
 // sequence number would shift, and the agent would read or move the wrong mail.
 func TestReadByUIDSurvivesAMoveOutOfTheFolder(t *testing.T) {
 	mb := NewMailbox()
-	first := mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
-	second := mb.Inject("ana@kustum.ae", "Travel", "Flights are booked.")
+	first := mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
+	second := mb.Inject("ana@example.com", "Travel", "Flights are booked.")
 	if err := mb.AddFolder("Projects", ""); err != nil {
 		t.Fatalf("AddFolder: %v", err)
 	}
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae", "ana@kustum.ae"})
+	_, svc := startIMAP(t, mb, []string{"zack@example.com", "ana@example.com"})
 	ctx := context.Background()
 
 	if err := svc.MoveMail(ctx, "INBOX", first, "Projects"); err != nil {
@@ -41,12 +41,12 @@ func TestReadByUIDSurvivesAMoveOutOfTheFolder(t *testing.T) {
 // poll would skip a message the operator has not yet had delivered.
 func TestSearchAndReadLeaveTheMessageUnseen(t *testing.T) {
 	mb := NewMailbox()
-	uid := mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
-	mb.Inject("ana@kustum.ae", "Travel", "Flights are booked.")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	uid := mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
+	mb.Inject("ana@example.com", "Travel", "Flights are booked.")
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 	ctx := context.Background()
 
-	found, err := svc.SearchMail(ctx, mail.SearchQuery{From: "zack@kustum.ae"})
+	found, err := svc.SearchMail(ctx, mail.SearchQuery{From: "zack@example.com"})
 	if err != nil {
 		t.Fatalf("SearchMail: %v", err)
 	}
@@ -63,11 +63,11 @@ func TestSearchAndReadLeaveTheMessageUnseen(t *testing.T) {
 
 func TestArchiveMovesToTheSpecialUseArchiveFolder(t *testing.T) {
 	mb := NewMailbox()
-	uid := mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
+	uid := mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
 	if err := mb.AddFolder("All Mail Archive", `\Archive`); err != nil {
 		t.Fatalf("AddFolder: %v", err)
 	}
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	dest, err := svc.ArchiveMail(context.Background(), "INBOX", uid)
 	if err != nil {
@@ -88,8 +88,8 @@ func TestArchiveMovesToTheSpecialUseArchiveFolder(t *testing.T) {
 // or fill a folder the operator does not watch, so archive must fail loud.
 func TestArchiveWithoutAnArchiveFolderFailsLoud(t *testing.T) {
 	mb := NewMailbox()
-	uid := mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	uid := mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	_, err := svc.ArchiveMail(context.Background(), "INBOX", uid)
 	if err == nil || !strings.Contains(err.Error(), `\Archive`) {
@@ -102,11 +102,11 @@ func TestArchiveWithoutAnArchiveFolderFailsLoud(t *testing.T) {
 
 func TestMoveOfAMissingUIDFails(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
+	mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
 	if err := mb.AddFolder("Projects", ""); err != nil {
 		t.Fatalf("AddFolder: %v", err)
 	}
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	err := svc.MoveMail(context.Background(), "INBOX", 99, "Projects")
 	if err == nil || !strings.Contains(err.Error(), "99") {
@@ -147,12 +147,12 @@ func TestListFoldersReportsSpecialUse(t *testing.T) {
 // be the real IMAP UID and not a sequence number.
 func TestPollRecordsTheRealUID(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Old", "old")
-	uid := mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
+	mb.Inject("zack@example.com", "Old", "old")
+	uid := mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
 	if err := mb.AddFolder("Projects", ""); err != nil {
 		t.Fatalf("AddFolder: %v", err)
 	}
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 	ctx := context.Background()
 	if err := svc.MoveMail(ctx, "INBOX", 1, "Projects"); err != nil {
 		t.Fatalf("MoveMail: %v", err)

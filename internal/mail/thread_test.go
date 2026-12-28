@@ -76,8 +76,8 @@ func threadedHeader() []string {
 		"From: Sender <Sender@Example.com>",
 		"Subject: Re: Budget",
 		"Message-ID: <in-2@example.com>",
-		"In-Reply-To: <out-1@kustum.ae>",
-		"References: <root@example.com> <out-1@kustum.ae>",
+		"In-Reply-To: <out-1@example.com>",
+		"References: <root@example.com> <out-1@example.com>",
 		"Content-Type: text/plain",
 		"",
 	}
@@ -94,8 +94,8 @@ func assertInboundRecorded(t *testing.T, store ThreadStore) {
 		ThreadID:      "<root@example.com>",
 		Direction:     DirectionInbound,
 		Correspondent: "sender@example.com",
-		InReplyTo:     "<out-1@kustum.ae>",
-		References:    []string{"<root@example.com>", "<out-1@kustum.ae>"},
+		InReplyTo:     "<out-1@example.com>",
+		References:    []string{"<root@example.com>", "<out-1@example.com>"},
 		Subject:       "Re: Budget",
 	}
 	if !reflect.DeepEqual(rec, want) {
@@ -153,8 +153,8 @@ func TestImapFetchReadsTheThreadHeaders(t *testing.T) {
 	}
 	want := threadHeaders{
 		MessageID:  "<in-2@example.com>",
-		InReplyTo:  "<out-1@kustum.ae>",
-		References: []string{"<root@example.com>", "<out-1@kustum.ae>"},
+		InReplyTo:  "<out-1@example.com>",
+		References: []string{"<root@example.com>", "<out-1@example.com>"},
 	}
 	if !reflect.DeepEqual(m.Thread, want) {
 		t.Errorf("Thread = %+v, want %+v", m.Thread, want)

@@ -20,8 +20,8 @@ uid = "standup"
 summary = "Daily standup"
 start = 2026-03-02T09:00:00Z
 end = 2026-03-02T09:15:00Z
-organizer = "zack@kustum.ae"
-attendees = ["zack@kustum.ae"]
+organizer = "zack@example.com"
+attendees = ["zack@example.com"]
 `
 
 // calSimConfig mirrors the part of the engine config the block fills. The test

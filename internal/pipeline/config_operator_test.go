@@ -12,9 +12,9 @@ import (
 // topped out at Peer (allowlist grant only).
 func TestResolveSecurityClaim_OperatorIdentity_YieldsOperator(t *testing.T) {
 	claim := &ChannelClaimContext{
-		SenderID: "8086033392", ChatID: "8086033392", Platform: "telegram",
+		SenderID: "1000000001", ChatID: "1000000001", Platform: "telegram",
 		SenderInAllowlist: true, AllowlistConfigured: true,
-		OperatorSenderIDs: []string{"8086033392"},
+		OperatorSenderIDs: []string{"1000000001"},
 	}
 	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityOperator {
@@ -28,7 +28,7 @@ func TestResolveSecurityClaim_NonOperatorPeer_StaysPeer(t *testing.T) {
 	claim := &ChannelClaimContext{
 		SenderID: "someone-else", ChatID: "other", Platform: "telegram",
 		SenderInAllowlist: true, AllowlistConfigured: true,
-		OperatorSenderIDs: []string{"8086033392"},
+		OperatorSenderIDs: []string{"1000000001"},
 	}
 	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityPeer {

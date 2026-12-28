@@ -39,16 +39,16 @@ func (s *scriptedSource) Invalidate() {
 
 func oauthService(imapPort, smtpPort int, src mail.TokenSource) *mail.Service {
 	return mail.NewService(mail.Config{
-		FromAddress:    "assistant@kustum.ae",
+		FromAddress:    "assistant@example.com",
 		IMAPHost:       "127.0.0.1",
 		IMAPPort:       imapPort,
 		IMAPSecurity:   mail.SecurityPlain,
 		SMTPHost:       "127.0.0.1",
 		SMTPPort:       smtpPort,
 		SMTPSecurity:   mail.SecurityPlain,
-		Username:       "assistant@kustum.ae",
+		Username:       "assistant@example.com",
 		TokenSource:    src,
-		AllowedSenders: []string{"zack@kustum.ae"},
+		AllowedSenders: []string{"zack@example.com"},
 	})
 }
 
@@ -57,8 +57,8 @@ func oauthService(imapPort, smtpPort int, src mail.TokenSource) *mail.Service {
 // server's "+" challenge after the failure must not hang the client.
 func TestXOAuth2PollInvalidatesARejectedTokenAndTheNextPollRecovers(t *testing.T) {
 	mb := NewMailbox()
-	mb.RequireBearer("assistant@kustum.ae", "fresh")
-	mb.Inject("zack@kustum.ae", "Board pack", "Please review.")
+	mb.RequireBearer("assistant@example.com", "fresh")
+	mb.Inject("zack@example.com", "Board pack", "Please review.")
 	srv, err := ListenIMAP(mb, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestXOAuth2PollInvalidatesARejectedTokenAndTheNextPollRecovers(t *testing.T
 // rejected token must be classed not-accepted (nothing went out), so send_email may retry.
 func TestXOAuth2SendUsesTheBearerTokenAndRecoversFromARejectedOne(t *testing.T) {
 	mb := NewMailbox()
-	mb.RequireBearer("assistant@kustum.ae", "fresh")
+	mb.RequireBearer("assistant@example.com", "fresh")
 	srv, err := ListenSMTP(mb, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestXOAuth2SendUsesTheBearerTokenAndRecoversFromARejectedOne(t *testing.T) 
 	t.Cleanup(func() { _ = srv.Close() })
 	src := &scriptedSource{tokens: []string{"revoked", "fresh"}}
 	svc := oauthService(0, srv.Port(), src)
-	msg := mail.OutboundMessage{To: "zack@kustum.ae", Body: "Reviewed.", Metadata: map[string]any{"subject": "Re: Board pack"}}
+	msg := mail.OutboundMessage{To: "zack@example.com", Body: "Reviewed.", Metadata: map[string]any{"subject": "Re: Board pack"}}
 
 	err = svc.Send(context.Background(), msg)
 	if !errors.Is(err, mail.ErrSendNotAccepted) {
@@ -120,7 +120,7 @@ func TestXOAuth2SendUsesTheBearerTokenAndRecoversFromARejectedOne(t *testing.T) 
 // the caller with the provider's reason, not a generic auth error.
 func TestXOAuth2RefreshFailureIsSurfaced(t *testing.T) {
 	mb := NewMailbox()
-	mb.RequireBearer("assistant@kustum.ae", "fresh")
+	mb.RequireBearer("assistant@example.com", "fresh")
 	srv, err := ListenIMAP(mb, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestXOAuth2RefreshFailureIsSurfaced(t *testing.T) {
 // password path and prove nothing about XOAUTH2.
 func TestRequireBearerRefusesPasswordLogin(t *testing.T) {
 	mb := NewMailbox()
-	mb.RequireBearer("assistant@kustum.ae", "fresh")
+	mb.RequireBearer("assistant@example.com", "fresh")
 	_, svc := startIMAP(t, mb, nil)
 	if _, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{IMAPSearch: mail.IMAPSearchUnseen}); err == nil {
 		t.Fatal("password LOGIN succeeded against a bearer-only mailbox")

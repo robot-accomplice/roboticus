@@ -17,16 +17,16 @@ import (
 // the only answer that named them. The outputs below are the exact recorded tool outputs.
 var recordedEnumerations = []db.ToolWorkRow{
 	{ToolName: "glob_files", Status: "success",
-		Input:  `{"path":"/Users/jmachen/code/outrider/kopos-engine/docs","pattern":"**/*.md"}`,
+		Input:  `{"path":"/Users/operator/code/outrider/kopos-engine/docs","pattern":"**/*.md"}`,
 		Output: "count=173"},
 	{ToolName: "glob_files", Status: "success",
-		Input:  `{"pattern": "**/*roadmap*", "limit": 10, "path": "/Users/jmachen/code/outrider/kopos-engine/docs"}`,
+		Input:  `{"pattern": "**/*roadmap*", "limit": 10, "path": "/Users/operator/code/outrider/kopos-engine/docs"}`,
 		Output: "../../../../../code/outrider/kopos-engine/docs/architext/data/roadmap.json\n../../../../../code/outrider/kopos-engine/docs/parity-forensics/v1.0.7-roadmap.md"},
 	{ToolName: "glob_files", Status: "success",
-		Input:  `{"path":"/Users/jmachen/code/outrider/kopos-engine/docs","pattern":"**/*architecture*.md"}`,
-		Output: "architecture docs under /Users/jmachen/code/outrider/kopos-engine/docs:\n/Users/jmachen/code/outrider/kopos-engine/docs/architecture-rules-diagrams.md\n/Users/jmachen/code/outrider/kopos-engine/docs/memory-architecture-spec.md"},
+		Input:  `{"path":"/Users/operator/code/outrider/kopos-engine/docs","pattern":"**/*architecture*.md"}`,
+		Output: "architecture docs under /Users/operator/code/outrider/kopos-engine/docs:\n/Users/operator/code/outrider/kopos-engine/docs/architecture-rules-diagrams.md\n/Users/operator/code/outrider/kopos-engine/docs/memory-architecture-spec.md"},
 	{ToolName: "list_directory", Status: "success",
-		Input:  `{"path": "/Users/jmachen/code/outrider/kopos-engine"}`,
+		Input:  `{"path": "/Users/operator/code/outrider/kopos-engine"}`,
 		Output: ".DS_Store (6148 bytes)\n.claude/\n.codex/\n.git/\nAGENTS.md (13485 bytes)\nARCHITECTURE.md (19061 bytes)\nCHANGELOG.md (135867 bytes)\ncmd/\ndocs/\ninternal/\nscripts/"},
 }
 
@@ -103,7 +103,7 @@ func TestToolWorkLedger_TruncatedOutputCountIsAMinimum(t *testing.T) {
 // the list is incomplete, not a file name; it was rendered as one.
 func TestToolWorkLedger_LimitHeaderIsNotAFindingAndMakesTheCountAMinimum(t *testing.T) {
 	ledger := Build([]db.ToolWorkRow{{ToolName: "glob_files", Status: "success",
-		Input:  `{"pattern": "**/*.md", "limit": 50, "path": "/Users/jmachen/code/outrider/kopos-engine/docs"}`,
+		Input:  `{"pattern": "**/*.md", "limit": 50, "path": "/Users/operator/code/outrider/kopos-engine/docs"}`,
 		Output: "matched at least 50 files; showing first 50 due to limit\n../../../../../code/outrider/kopos-engine/docs/CONFIG.md\n../../../../../code/outrider/kopos-engine/docs/README.md"}})
 	if strings.Contains(ledger, "matched at least") {
 		t.Errorf("the limit header was rendered as a finding:\n%s", ledger)

@@ -11,9 +11,9 @@ import "testing"
 func TestComposeClaim_OperatorIdentity_YieldsOperator(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
 	ctx := &ChannelClaimContext{
-		SenderID: "8086033392", ChatID: "8086033392", Channel: "telegram",
+		SenderID: "1000000001", ChatID: "1000000001", Channel: "telegram",
 		SenderInAllowlist: true, AllowlistConfigured: true,
-		OperatorSenderIDs: []string{"8086033392"},
+		OperatorSenderIDs: []string{"1000000001"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
 	if claim.Authority != AuthorityOperator {
@@ -47,7 +47,7 @@ func TestComposeClaim_NonOperatorAllowlistedPeer_StaysPeer(t *testing.T) {
 	ctx := &ChannelClaimContext{
 		SenderID: "someone-else", ChatID: "other-chat", Channel: "telegram",
 		SenderInAllowlist: true, AllowlistConfigured: true,
-		OperatorSenderIDs: []string{"8086033392"},
+		OperatorSenderIDs: []string{"1000000001"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
 	if claim.Authority != AuthorityPeer {

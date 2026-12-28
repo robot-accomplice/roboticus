@@ -14,23 +14,23 @@ func TestMailMessages_LatestWithReturnsTheNewestRecordWhole(t *testing.T) {
 	ctx := context.Background()
 
 	older := MailMessageRow{MessageID: "<a@x>", ThreadID: "<a@x>", Direction: "inbound",
-		Correspondent: "zack@kustum.ae", Subject: "Budget"}
+		Correspondent: "zack@example.com", Subject: "Budget"}
 	newer := MailMessageRow{MessageID: "<b@x>", ThreadID: "<a@x>", Direction: "outbound",
-		Correspondent: "zack@kustum.ae", InReplyTo: "<a@x>", References: []string{"<a@x>"}, Subject: "Re: Budget"}
+		Correspondent: "zack@example.com", InReplyTo: "<a@x>", References: []string{"<a@x>"}, Subject: "Re: Budget"}
 	for _, r := range []MailMessageRow{older, newer} {
 		if err := tm.RecordMessage(ctx, r); err != nil {
 			t.Fatalf("RecordMessage: %v", err)
 		}
 	}
 
-	got, ok, err := tm.LatestWith(ctx, "zack@kustum.ae")
+	got, ok, err := tm.LatestWith(ctx, "zack@example.com")
 	if err != nil || !ok {
 		t.Fatalf("LatestWith = %v, %v", ok, err)
 	}
 	if !reflect.DeepEqual(got, newer) {
 		t.Errorf("LatestWith = %+v\nwant          %+v", got, newer)
 	}
-	if _, ok, _ := tm.LatestWith(ctx, "nobody@kustum.ae"); ok {
+	if _, ok, _ := tm.LatestWith(ctx, "nobody@example.com"); ok {
 		t.Error("LatestWith found a record for a correspondent with no mail")
 	}
 }
@@ -43,14 +43,14 @@ func TestMailMessages_ARepeatedMessageIDKeepsTheFirstRecord(t *testing.T) {
 	tm := NewMailMessages(store)
 	ctx := context.Background()
 
-	first := MailMessageRow{MessageID: "<a@x>", ThreadID: "<a@x>", Direction: "inbound", Correspondent: "zack@kustum.ae"}
-	second := MailMessageRow{MessageID: "<b@x>", ThreadID: "<a@x>", Direction: "outbound", Correspondent: "zack@kustum.ae"}
+	first := MailMessageRow{MessageID: "<a@x>", ThreadID: "<a@x>", Direction: "inbound", Correspondent: "zack@example.com"}
+	second := MailMessageRow{MessageID: "<b@x>", ThreadID: "<a@x>", Direction: "outbound", Correspondent: "zack@example.com"}
 	for _, r := range []MailMessageRow{first, second, first} {
 		if err := tm.RecordMessage(ctx, r); err != nil {
 			t.Fatalf("RecordMessage: %v", err)
 		}
 	}
-	got, _, _ := tm.LatestWith(ctx, "zack@kustum.ae")
+	got, _, _ := tm.LatestWith(ctx, "zack@example.com")
 	if got.MessageID != "<b@x>" {
 		t.Errorf("LatestWith = %q, want <b@x>: a repeated old message became the newest", got.MessageID)
 	}
@@ -66,26 +66,26 @@ func TestMailMessages_ForAccountKeepsEachMailboxApart(t *testing.T) {
 	work := primary.ForAccount("work")
 	ctx := context.Background()
 
-	shared := MailMessageRow{MessageID: "<cc@x>", ThreadID: "<cc@x>", Direction: "inbound", Correspondent: "zack@kustum.ae"}
+	shared := MailMessageRow{MessageID: "<cc@x>", ThreadID: "<cc@x>", Direction: "inbound", Correspondent: "zack@example.com"}
 	if err := primary.RecordMessage(ctx, shared); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := work.LatestWith(ctx, "zack@kustum.ae"); ok {
+	if _, ok, _ := work.LatestWith(ctx, "zack@example.com"); ok {
 		t.Fatal("the work account saw a message that only the primary account recorded")
 	}
 	if err := work.RecordMessage(ctx, shared); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok, _ := work.LatestWith(ctx, "zack@kustum.ae"); !ok || got.MessageID != "<cc@x>" {
+	if got, ok, _ := work.LatestWith(ctx, "zack@example.com"); !ok || got.MessageID != "<cc@x>" {
 		t.Fatalf("work LatestWith = %+v, %v: a Message-ID the primary holds was dropped for the work account", got, ok)
 	}
 
-	reply := MailMessageRow{MessageID: "<w@x>", ThreadID: "<cc@x>", Direction: "outbound", Correspondent: "zack@kustum.ae", InReplyTo: "<cc@x>"}
+	reply := MailMessageRow{MessageID: "<w@x>", ThreadID: "<cc@x>", Direction: "outbound", Correspondent: "zack@example.com", InReplyTo: "<cc@x>"}
 	if err := work.RecordMessage(ctx, reply); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []*MailMessages{primary, primary.ForAccount(""), primary.ForAccount("default")} {
-		if got, _, _ := s.LatestWith(ctx, "zack@kustum.ae"); got.MessageID != "<cc@x>" {
+		if got, _, _ := s.LatestWith(ctx, "zack@example.com"); got.MessageID != "<cc@x>" {
 			t.Errorf("primary LatestWith = %q, want <cc@x>: the work reply leaked into the primary thread", got.MessageID)
 		}
 	}

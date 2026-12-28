@@ -14,12 +14,12 @@ func TestFormatToolCallProgressStatus(t *testing.T) {
 	}{
 		{
 			name: "read_file uses basename",
-			call: llm.ToolCall{Function: llm.ToolCallFunc{Name: "read_file", Arguments: `{"path":"/Users/jmachen/code/outrider/kopos-engine/internal/pipeline/action_gate.go"}`}},
+			call: llm.ToolCall{Function: llm.ToolCallFunc{Name: "read_file", Arguments: `{"path":"/Users/operator/code/outrider/kopos-engine/internal/pipeline/action_gate.go"}`}},
 			want: "Reading action_gate.go…",
 		},
 		{
 			name: "list_directory uses dir basename",
-			call: llm.ToolCall{Function: llm.ToolCallFunc{Name: "list_directory", Arguments: `{"path":"/Users/jmachen/code/outrider/kopos-engine/internal/pipeline"}`}},
+			call: llm.ToolCall{Function: llm.ToolCallFunc{Name: "list_directory", Arguments: `{"path":"/Users/operator/code/outrider/kopos-engine/internal/pipeline"}`}},
 			want: "Inspecting pipeline…",
 		},
 		{

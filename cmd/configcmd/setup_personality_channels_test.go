@@ -57,7 +57,7 @@ func TestRunPersonalityWizard_WritesAllFourFilesAndPassesStrictCheck(t *testing.
 		"Jon Machen",        // operator name
 		"Founder",           // operator role
 		"Asia/Dubai",        // timezone
-		"jon@outrider.ae",   // email
+		"jon@example.com",   // email
 		"work",              // email label
 		"Ship v1.7, Keep CI green",
 		"Concise updates",
@@ -86,7 +86,7 @@ func TestRunPersonalityWizard_WritesAllFourFilesAndPassesStrictCheck(t *testing.
 	if err != nil {
 		t.Fatalf("LoadOperatorConfig: %v", err)
 	}
-	if op.Identity.Name != "Jon Machen" || len(op.Identity.Emails) != 1 || op.Identity.Emails[0].Address != "jon@outrider.ae" {
+	if op.Identity.Name != "Jon Machen" || len(op.Identity.Emails) != 1 || op.Identity.Emails[0].Address != "jon@example.com" {
 		t.Fatalf("unexpected OPERATOR.toml content: %+v", op)
 	}
 
@@ -112,11 +112,11 @@ func TestRunGuidedChannelSetup_ConnectsTelegramAndEmailAndReportsStatus(t *testi
 	in := strings.NewReader(strings.Join([]string{
 		"telegram,email",  // channels to connect
 		"tg-secret-token", // telegram token
-		"8086033392",      // telegram allowed chat id
+		"1000000001",      // telegram allowed chat id
 		"gmail",           // email preset
-		"duncan@outrider.ae",
+		"duncan@example.com",
 		"", // from_address default
-		"jon@outrider.ae",
+		"jon@example.com",
 		"mx.google.com",
 		"password",
 		"gmail-app-password",

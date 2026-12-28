@@ -7,6 +7,6 @@ recall_empty: no stored memory matched "flight destination weather" (internal lo
 
 recall_memory found 2 stored value(s) for "rustormy weather CLI city":
 1. bash: Minimal neofetch-like weather CLI Usage: rustormy [OPTIONS] Options: -c, --city City name (required if lat/lon not provided) -y, --lat Latitude (requi (recall id: 7011a146bd59f7fee6d71690dc9fc362)
-2. bash: /Users/jmachen/.cargo/bin/rustormy Minimal neofetch-like weather CLI Usage: rustormy [OPTIONS] Options: -c, --city City name (required if lat/lon not (recall id: 1a2d1b501fbcd883250533bc2bbd0af2)
+2. bash: /Users/operator/.cargo/bin/rustormy Minimal neofetch-like weather CLI Usage: rustormy [OPTIONS] Options: -c, --city City name (required if lat/lon not (recall id: 1a2d1b501fbcd883250533bc2bbd0af2)
 
 recall_empty: no stored memory matched "We’re on easyjet flight EZS1467" (internal lookup only).

@@ -213,7 +213,7 @@ func requiredActionEvidenceForTurnPolicy(policy turnpolicy.TurnEnvelopePolicy) [
 	// A send-imperative turn requires data-write evidence, so a turn that only
 	// ANNOUNCES a send cannot finalize. Recorded (loyd 2026-11-18, Duncan Idaho): the
 	// operator said "approved!  send it with me in CC"; the model replied "Sure, I will
-	// send the email to zack@outrider.ae with you in CC now." with finish_reason stop
+	// send the email to zack@example.com with you in CC now." with finish_reason stop
 	// and zero tool calls, and no tool_calls, approval_requests or mail_outbox row was
 	// written. The agent-side evidence guard could not catch it because this function
 	// returned an EMPTY list for that turn: nothing in the policy ever set a data_write

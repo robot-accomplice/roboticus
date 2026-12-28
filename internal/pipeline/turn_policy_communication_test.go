@@ -31,7 +31,7 @@ func firingCommunicationHead() classify.TurnClassification {
 
 // Recorded defect (loyd, 2026-11-18 19:35:36 +04, Duncan Idaho): the user said
 // "approved!  send it with me in CC"; the model answered "Sure, I will send the
-// email to zack@outrider.ae with you in CC now." with finish_reason=stop and
+// email to zack@example.com with you in CC now." with finish_reason=stop and
 // tool_calls=0, and that answer reached the operator. No tool_calls,
 // approval_requests or mail_outbox row exists for that turn.
 //
@@ -46,8 +46,8 @@ func firingCommunicationHead() classify.TurnClassification {
 func TestRequiredActionEvidence_SendCommandRequiresDataWriteProof(t *testing.T) {
 	for _, prompt := range []string{
 		"approved!  send it with me in CC",
-		"send a test email to jon@outrider.ae",
-		"send the email to zack@outrider.ae with me in CC",
+		"send a test email to jon@example.com",
+		"send the email to zack@example.com with me in CC",
 		"email zack the quarterly report",
 		"reply to that message and copy me",
 		"post that update in slack",
@@ -95,7 +95,7 @@ func TestRequiredActionEvidence_LexicalVetoBeatsAFiringHead(t *testing.T) {
 // outage fail-closed: the turn loses the obligation, never gains a false one.
 func TestRequiredActionEvidence_UnclassifiedTurnTakesNoSendObligation(t *testing.T) {
 	for _, prompt := range []string{
-		"send a test email to jon@outrider.ae",
+		"send a test email to jon@example.com",
 		"Greet me briefly.",
 	} {
 		policy := communicationPolicy(prompt, classify.TurnClassification{})

@@ -19,7 +19,7 @@ func TestSaveDraftLandsInTheDraftsFolderAndIsNotSent(t *testing.T) {
 	}
 	_, svc := startIMAP(t, mb, nil)
 
-	draft, err := svc.SaveDraft(context.Background(), "zack@kustum.ae", "Board pack", "Line one.\nLine two.")
+	draft, err := svc.SaveDraft(context.Background(), "zack@example.com", "Board pack", "Line one.\nLine two.")
 	if err != nil {
 		t.Fatalf("SaveDraft: %v", err)
 	}
@@ -29,8 +29,8 @@ func TestSaveDraftLandsInTheDraftsFolderAndIsNotSent(t *testing.T) {
 		t.Fatalf("Drafts holds %d messages, want 1", len(msgs))
 	}
 	got := msgs[0]
-	if !got.Draft || got.To != "zack@kustum.ae" || got.Subject != "Board pack" {
-		t.Fatalf("draft = %+v, want a \\Draft to zack@kustum.ae with subject Board pack", got)
+	if !got.Draft || got.To != "zack@example.com" || got.Subject != "Board pack" {
+		t.Fatalf("draft = %+v, want a \\Draft to zack@example.com with subject Board pack", got)
 	}
 	if !strings.Contains(got.Body, "Line one.") || !strings.Contains(got.Body, "Line two.") {
 		t.Fatalf("draft body %q lost a line", got.Body)
@@ -52,7 +52,7 @@ func TestSaveDraftFailsWithoutADraftsFolder(t *testing.T) {
 	}
 	_, svc := startIMAP(t, mb, nil)
 
-	_, err := svc.SaveDraft(context.Background(), "zack@kustum.ae", "s", "b")
+	_, err := svc.SaveDraft(context.Background(), "zack@example.com", "s", "b")
 	if err == nil || !strings.Contains(err.Error(), `\Drafts`) {
 		t.Fatalf("err = %v, want a refusal that names \\Drafts", err)
 	}
@@ -70,7 +70,7 @@ func TestSaveDraftRefusesALineBreakInAHeader(t *testing.T) {
 	}
 	_, svc := startIMAP(t, mb, nil)
 
-	_, err := svc.SaveDraft(context.Background(), "zack@kustum.ae", "Hi\r\nBcc: eve@example.com", "b")
+	_, err := svc.SaveDraft(context.Background(), "zack@example.com", "Hi\r\nBcc: eve@example.com", "b")
 	if !errors.Is(err, mail.ErrUnsafeHeader) {
 		t.Fatalf("err = %v, want ErrUnsafeHeader", err)
 	}
@@ -83,17 +83,17 @@ func TestSaveDraftRefusesALineBreakInAHeader(t *testing.T) {
 // from the mail client continues the conversation.
 func TestSaveDraftThreadsToTheLatestInboundMessage(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
+	mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
 	if err := mb.AddFolder("Drafts", `\Drafts`); err != nil {
 		t.Fatalf("AddFolder: %v", err)
 	}
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 	ctx := context.Background()
 	if _, err := svc.PollOnceWithOptions(ctx, mail.PollOptions{IMAPSearch: mail.IMAPSearchAll}); err != nil {
 		t.Fatalf("poll: %v", err)
 	}
 
-	if _, err := svc.SaveDraft(ctx, "zack@kustum.ae", "Re: Budget", "Confirmed."); err != nil {
+	if _, err := svc.SaveDraft(ctx, "zack@example.com", "Re: Budget", "Confirmed."); err != nil {
 		t.Fatalf("SaveDraft: %v", err)
 	}
 	msgs := mb.FolderMessages("Drafts")
