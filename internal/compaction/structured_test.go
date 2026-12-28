@@ -65,6 +65,22 @@ func TestStructuredIterativeDigest_PreservesPMNarrativeAndProof(t *testing.T) {
 	if !strings.Contains(nextSummary, "Previous digest:") || !strings.Contains(nextSummary, "Tag v2.4.1 and publish artifacts") {
 		t.Fatalf("iterative digest did not carry previous digest + updated next steps:\n%s", nextSummary)
 	}
+
+	// Third iterative pass must NOT nest "Previous digest:" recursively (max 1 level).
+	third, err := eng.Compact(context.Background(), window, 512, CompactOptions{
+		Structured: StructuredContext{
+			Goal:           "Ship release v2.4.1 by 2026-12-20",
+			NextSteps:      []string{"Verify published checksums"},
+			PreviousDigest: nextSummary,
+		},
+	})
+	if err != nil {
+		t.Fatalf("third CompactWithOptions: %v", err)
+	}
+	thirdSummary := ExtractStructuredSummary(third.Messages)
+	if got := strings.Count(thirdSummary, "Previous digest:"); got != 1 {
+		t.Fatalf("iterative digest must cap Previous digest nesting at 1 level, got %d:\n%s", got, thirdSummary)
+	}
 }
 
 func TestHostileSummarizer_CannotDropLoadBearingTokens(t *testing.T) {

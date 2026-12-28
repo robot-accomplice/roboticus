@@ -101,10 +101,33 @@ func formatStructuredContext(sc StructuredContext) string {
 	writeSection("Progress", sc.Progress)
 	writeSection("Decisions", sc.Decisions)
 	writeSection("Next steps", sc.NextSteps)
-	if prev := strings.TrimSpace(sc.PreviousDigest); prev != "" {
+	if prev := boundPreviousDigest(sc.PreviousDigest); prev != "" {
 		b.WriteString("Previous digest:\n")
 		b.WriteString(prev)
 		b.WriteByte('\n')
 	}
 	return strings.TrimSpace(b.String())
+}
+
+const maxPreviousDigestRunes = 600
+
+// boundPreviousDigest strips any nested "Previous digest:" chain so deterministic
+// compaction never snowballs into an unbounded multi-level Russian-doll digest across
+// turns, and bounds the carried prior summary to maxPreviousDigestRunes.
+func boundPreviousDigest(raw string) string {
+	prev := strings.TrimSpace(raw)
+	if prev == "" {
+		return ""
+	}
+	if idx := strings.Index(prev, "Previous digest:"); idx >= 0 {
+		prev = strings.TrimSpace(prev[:idx])
+	}
+	if prev == "" {
+		return ""
+	}
+	runes := []rune(prev)
+	if len(runes) > maxPreviousDigestRunes {
+		return strings.TrimSpace(string(runes[:maxPreviousDigestRunes])) + "..."
+	}
+	return prev
 }

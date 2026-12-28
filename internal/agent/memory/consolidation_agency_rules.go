@@ -12,6 +12,7 @@ import (
 	"kopos/internal/agency"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 const (
@@ -145,7 +146,8 @@ func (p *ConsolidationPipeline) extractAgencyRuleCandidate(
 	start := time.Now()
 	userMsg := safeUTF8Truncate(strings.TrimSpace(cand.Content), agencyRuleMessageMaxRunes)
 	byTurn := p.yieldingCall(ctx, p.FactExtraction.TurnPoll, func(reqCtx context.Context) {
-		call, callErr = p.FactExtractor.ExtractFacts(reqCtx, FactRequest{
+		bgCtx := llm.WithCostSource(reqCtx, "background", "memory_agency_rules")
+		call, callErr = p.FactExtractor.ExtractFacts(bgCtx, FactRequest{
 			System:    sysPrompt,
 			User:      userMsg,
 			MaxTokens: agencyRulePromptMaxTokens,

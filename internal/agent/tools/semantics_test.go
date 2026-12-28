@@ -122,6 +122,35 @@ func TestBrowserCohesionSet(t *testing.T) {
 	}
 }
 
+func TestWorkspaceReadCohesionSet(t *testing.T) {
+	asSet := func(ss []string) map[string]bool {
+		m := map[string]bool{}
+		for _, s := range ss {
+			m[s] = true
+		}
+		return m
+	}
+	// When read_file is selected alone, glob_files and list_directory travel with it
+	// so the model does not hydrate them one by one mid-turn and bust the KV cache.
+	got := asSet(WorkspaceReadCohesionSet([]string{"read_file", "request_tools", "recall_memory"}))
+	for _, want := range []string{"glob_files", "list_directory"} {
+		if !got[want] {
+			t.Errorf("read_file cohesion must add %q; got %v", want, got)
+		}
+	}
+	if got["read_file"] {
+		t.Error("cohesion must not re-add read_file when already present")
+	}
+	// Non-workspace turns must not pull in workspace inspection tools.
+	if add := WorkspaceReadCohesionSet([]string{"recall_memory", "web_search"}); len(add) != 0 {
+		t.Errorf("cohesion must not fire without a workspace-read tool; got %v", add)
+	}
+	// Complete set present -> nothing to add.
+	if add := WorkspaceReadCohesionSet([]string{"read_file", "glob_files", "list_directory"}); len(add) != 0 {
+		t.Errorf("complete workspace-read set needs no additions; got %v", add)
+	}
+}
+
 func TestComposeSkillIsNotReadOnly(t *testing.T) {
 	// compose-skill is RiskDangerous and persists/updates a skill artifact, so it
 	// must be blocked under a read-only agency surface, not admitted as inventory.

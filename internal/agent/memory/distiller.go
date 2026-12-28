@@ -43,6 +43,7 @@ func (d *ServiceDistiller) Distill(ctx context.Context, entries []string) (strin
 	if strings.TrimSpace(core.LLMCallerFromCtx(callCtx)) == "" {
 		callCtx = core.WithLLMCaller(callCtx, "memory_distillation")
 	}
+	callCtx = llm.WithCostSource(callCtx, "background", "memory_distillation")
 	resp, err := d.LLMSvc.Complete(callCtx, &llm.Request{
 		Model:     d.LLMSvc.MaintenanceModel(),
 		AgentRole: "subagent",
