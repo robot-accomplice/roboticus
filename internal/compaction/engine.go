@@ -48,7 +48,10 @@ func (e *Engine) Compact(ctx context.Context, window []llm.Message, budget int, 
 	source := append([]llm.Message(nil), window...)
 	loadBearing := loadBearingTokens(source)
 
-	digestMsgs := e.assemble(ctx, source, budget)
+	digestMsgs := e.assemble(ctx, source, budget, opt)
+	if opt.DeduplicateAssistantEchoes == nil || *opt.DeduplicateAssistantEchoes {
+		digestMsgs = deduplicateAssistantEchoes(digestMsgs)
+	}
 	if hdr, ok := e.buildStructuredSummaryMessage(ctx, opt.Structured, opt.MaxPreviousDigestRunes); ok {
 		digestMsgs = append([]llm.Message{hdr}, digestMsgs...)
 	}
@@ -92,20 +95,30 @@ func (e *Engine) Compact(ctx context.Context, window []llm.Message, budget int, 
 // no textual content are kept as-is (their structure / observed evidence is not
 // elastic prose); textual messages have wheat preserved verbatim and chaff
 // compressed.
-func (e *Engine) assemble(ctx context.Context, window []llm.Message, budget int) []llm.Message {
+func (e *Engine) assemble(ctx context.Context, window []llm.Message, budget int, opt CompactOptions) []llm.Message {
+	userVerbatimMax := opt.UserVerbatimMaxRunes
+	if userVerbatimMax == 0 {
+		userVerbatimMax = defaultUserVerbatimMaxRunes
+	}
 	out := make([]llm.Message, 0, len(window))
 	for _, m := range window {
 		if len(m.ToolCalls) > 0 || strings.TrimSpace(m.Content) == "" {
 			out = append(out, m)
 			continue
 		}
-		// A user turn is never chaff: it carries what was asked, the names the user gave things
-		// and the constraints they set, none of which the proof can see (it checks digits, IDs
-		// and paths). Reduced to its first words it lost exactly the facts a later turn asks
-		// about (long_mixed_topic_continuity, 2026-10-02). Same rule as
-		// agent.CompressContextMessages: user messages are returned unchanged.
+		// Short/normal user turns stay 100% verbatim so asks, names, and constraints
+		// are never truncated (long_mixed_topic_continuity). Long older user turns
+		// (> userVerbatimMax runes) keep the opening sentence plus every sentence
+		// carrying a load-bearing fact, backticked identifier, proper noun, or
+		// constraint/directive keyword, dropping pure framing prose.
 		if m.Role == "user" {
-			out = append(out, m)
+			if userVerbatimMax < 0 || len([]rune(m.Content)) <= userVerbatimMax {
+				out = append(out, m)
+				continue
+			}
+			nm := m
+			nm.Content = compactLongUserContent(m.Content)
+			out = append(out, nm)
 			continue
 		}
 		compact := e.compactContent(ctx, m.Content, budget)

@@ -33,9 +33,11 @@ func (sc StructuredContext) IsEmpty() bool {
 
 // CompactOptions configures an iterative structured compaction pass.
 type CompactOptions struct {
-	Structured             StructuredContext
-	ModelName              string
-	MaxPreviousDigestRunes int // 0 uses defaultMaxPreviousDigestRunes
+	Structured                StructuredContext
+	ModelName                 string
+	MaxPreviousDigestRunes    int   // 0 uses defaultMaxPreviousDigestRunes
+	UserVerbatimMaxRunes      int   // 0 uses defaultUserVerbatimMaxRunes; <0 disables long-user compaction
+	DeduplicateAssistantEchoes *bool // nil defaults to true
 }
 
 // ExtractStructuredSummary finds the previous structured digest header in a prior

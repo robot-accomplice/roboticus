@@ -66,6 +66,8 @@ type Manager struct {
 	compactionKeepRecent          int
 	compactionBudgetTokens        int
 	compactionMaxPrevDigestRunes  int
+	compactionUserVerbatimMax     int
+	compactionDedupAssistant      *bool
 }
 
 // NewManager creates a memory manager with the given config.
@@ -91,12 +93,15 @@ func (mm *Manager) SetCompactionSummarizer(completer llm.Completer, model string
 	mm.compactionSummaryEnabled = enabled
 }
 
-// SetCompactionTuning configures the runtime compaction window, token budget, and
-// carried previous-digest rune cap (0 falls back to package defaults).
-func (mm *Manager) SetCompactionTuning(keepRecent, budgetTokens, maxPrevDigestRunes int) {
+// SetCompactionTuning configures the runtime compaction window, token budget,
+// carried previous-digest rune cap, user verbatim threshold, and assistant echo
+// deduplication (0 falls back to package defaults).
+func (mm *Manager) SetCompactionTuning(keepRecent, budgetTokens, maxPrevDigestRunes, userVerbatimMaxRunes int, dedupAssistantEchoes bool) {
 	mm.compactionKeepRecent = keepRecent
 	mm.compactionBudgetTokens = budgetTokens
 	mm.compactionMaxPrevDigestRunes = maxPrevDigestRunes
+	mm.compactionUserVerbatimMax = userVerbatimMaxRunes
+	mm.compactionDedupAssistant = &dedupAssistantEchoes
 }
 
 // embedAndStore generates an embedding for content and persists it to the

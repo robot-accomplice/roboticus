@@ -10,6 +10,7 @@ const (
 	DefaultCompactionKeepRecentMessages      = 4
 	DefaultCompactionBudgetTokens            = 1024
 	DefaultCompactionMaxPreviousDigestRunes  = 600
+	DefaultCompactionUserVerbatimMaxRunes    = 240
 )
 
 // EffectiveActiveContextBudgetTokens returns the token budget for the active
@@ -55,4 +56,22 @@ func (c CompactionConfig) EffectiveBudgetTokens() int {
 // EffectiveMaxPreviousDigestRunes returns the rune cap for carried prior digest summaries.
 func (c CompactionConfig) EffectiveMaxPreviousDigestRunes() int {
 	return orDefault(c.MaxPreviousDigestRunes, DefaultCompactionMaxPreviousDigestRunes)
+}
+
+// EffectiveUserVerbatimMaxRunes returns the rune threshold below which older user messages
+// stay 100% verbatim. A negative value disables long-user compaction.
+func (c CompactionConfig) EffectiveUserVerbatimMaxRunes() int {
+	if c.UserVerbatimMaxRunes < 0 {
+		return c.UserVerbatimMaxRunes
+	}
+	return orDefault(c.UserVerbatimMaxRunes, DefaultCompactionUserVerbatimMaxRunes)
+}
+
+// EffectiveDeduplicateAssistantEchoes reports whether older assistant sentences that only
+// repeat facts already present in a newer digest message should be dropped (default true).
+func (c CompactionConfig) EffectiveDeduplicateAssistantEchoes() bool {
+	if c.DeduplicateAssistantEchoes == nil {
+		return true
+	}
+	return *c.DeduplicateAssistantEchoes
 }
