@@ -132,6 +132,9 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 	if strings.TrimSpace(cfg.DestinationTarget) != "" {
 		sections = append(sections, "## Destination Target\n"+cfg.DestinationTarget+"\n")
 	}
+	if strings.TrimSpace(cfg.SiblingSessionActivity) != "" {
+		sections = append(sections, "## Concurrent Sibling Sessions\n"+strings.TrimSpace(cfg.SiblingSessionActivity)+"\n")
+	}
 	if strings.TrimSpace(cfg.ToolProfile) == "focused_analysis_authoring" {
 		sections = append(sections, buildAnalysisAuthoringBlock(cfg))
 	}

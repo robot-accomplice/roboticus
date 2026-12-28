@@ -54,6 +54,8 @@ type PromptConfig struct {
 	ToolSurfaceCannotWiden    bool                 // frozen surface without request_tools (SurfaceWidenAllowed is false): ## Tool Use omits the discovery orders; constant for the session, so the stable prefix stays byte-stable
 	IdentityFields            []string             // NAMES ONLY of keystore identity references (identity.email, ...) the agent may inject via browser_type identity_ref; never values
 	CredentialFields          []string             // NAMES ONLY of keystore credential references (credential.portal_password, ...) the agent may inject via browser_type credential_ref; never values
+	SiblingSessionActivity    string               // dynamic-tail note summarizing concurrent or recently completed sibling turns for the same operator scope (empty when idle)
+	SiblingAwarenessWindowMin int                  // minutes back to check sibling session turns (0 = disabled when explicitly negative in config; wired from sessions.sibling_awareness_window_minutes)
 }
 
 // BuildSystemPrompt constructs the full system prompt from config sections.

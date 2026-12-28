@@ -276,9 +276,10 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 		Model:            cfg.Models.Primary,
 		ToolNames:        tools.Names(),
 		ToolDescs:        tools.NamesWithDescriptions(),
-		BoundaryKey:      boundaryKey,
-		IdentityFields:   identityFieldCatalog(ks),
-		CredentialFields: credentialFieldCatalog(ks),
+		BoundaryKey:               boundaryKey,
+		IdentityFields:            identityFieldCatalog(ks),
+		CredentialFields:          credentialFieldCatalog(ks),
+		SiblingAwarenessWindowMin: cfg.Sessions.EffectiveSiblingAwarenessWindowMinutes(),
 	}
 	if len(loadedSkills) > 0 {
 		bootStep(7, bootSteps, "Skills loaded")

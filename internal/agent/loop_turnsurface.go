@@ -4,6 +4,8 @@ package agent
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -21,7 +23,16 @@ func singleInspectionRoot(session *Session) string {
 	if len(roots) != 1 {
 		return ""
 	}
-	return strings.TrimSpace(roots[0])
+	root := strings.TrimSpace(roots[0])
+	if root == "" {
+		return ""
+	}
+	// If the prompt named a single file (for example /workspace/OS.toml), directory
+	// tools like glob_files and list_directory need its parent directory, not the file.
+	if info, err := os.Stat(root); err == nil && !info.IsDir() {
+		return filepath.Dir(root)
+	}
+	return root
 }
 
 func (l *Loop) failedToolCallCount(callKey string) int {
