@@ -105,3 +105,40 @@ func TestRequestToolsTool_UnknownWithNoCloseMatchFallsBackToCatalog(t *testing.T
 		t.Fatalf("must point at the full catalog when it cannot suggest, got %q", res.Output)
 	}
 }
+
+func TestRequestToolsTool_CoHydratesWorkspaceReadWorkingSet(t *testing.T) {
+	registered := map[string]bool{
+		"list_directory": true,
+		"read_file":      true,
+		"glob_files":     true,
+	}
+	hydrated := map[string]bool{}
+	tctx := &Context{
+		RequestTools: func(names []string) (loaded, unknown []string) {
+			for _, n := range names {
+				if registered[n] && !hydrated[n] {
+					hydrated[n] = true
+					loaded = append(loaded, n)
+				} else if !registered[n] {
+					unknown = append(unknown, n)
+				}
+			}
+			return loaded, unknown
+		},
+	}
+	res, err := (&RequestToolsTool{}).Execute(context.Background(), `{"names":["list_directory"]}`, tctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, want := range []string{"list_directory", "read_file", "glob_files"} {
+		if !hydrated[want] {
+			t.Errorf("co-hydration must hydrate %q alongside list_directory", want)
+		}
+		if !strings.Contains(res.Output, want) {
+			t.Errorf("output must report %q as hydrated, got %q", want, res.Output)
+		}
+	}
+	if strings.Contains(res.Output, "Not in the catalog") {
+		t.Errorf("must not report unknown tools for clean co-hydration, got %q", res.Output)
+	}
+}
