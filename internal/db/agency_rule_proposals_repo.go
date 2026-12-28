@@ -69,6 +69,15 @@ func (r *AgencyRuleProposalsRepository) PendingMessages(ctx context.Context, lim
 		  JOIN sessions s ON s.id = m.session_id
 		  LEFT JOIN agency_rule_extraction_log l ON l.message_id = m.id
 		 WHERE m.role = 'user'`+nonBenchmarkScopeSQL("s")+`
+		   AND COALESCE(s.non_interactive, 0) = 0
+		   AND (s.scope_key IS NULL OR (
+		        s.scope_key NOT LIKE 'agency:%'
+		    AND s.scope_key NOT LIKE 'cron:%'
+		    AND s.scope_key NOT LIKE 'heartbeat:%'
+		    AND s.scope_key NOT LIKE 'subagent:%'
+		    AND s.scope_key NOT LIKE 'mechanic:%'
+		    AND s.scope_key NOT LIKE 'system:%'
+		   ))
 		   AND TRIM(COALESCE(m.content, '')) != ''
 		   AND l.message_id IS NULL
 		 ORDER BY m.created_at DESC

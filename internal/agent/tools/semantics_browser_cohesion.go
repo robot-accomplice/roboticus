@@ -57,3 +57,37 @@ func BrowserCohesionSet(selected []string) []string {
 	}
 	return add
 }
+
+// workspaceReadWorkingSet is the cohesive read-only workspace-inspection set.
+// Inspecting a repo or workspace requires listing/finding files before reading them.
+// Pruning glob_files or list_directory while keeping read_file forces the model to
+// call request_tools one by one mid-turn, which mutates the tool-schema prefix and
+// busts the entire llama.cpp KV cache (measured +115s/+135s per hydration on prod).
+var workspaceReadWorkingSet = []string{"read_file", "glob_files", "list_directory"}
+
+// WorkspaceReadCohesionSet returns the missing read-only workspace inspection tools
+// whenever any member of workspaceReadWorkingSet is already on the selected surface.
+func WorkspaceReadCohesionSet(selected []string) []string {
+	hasWorkspaceRead := false
+	present := make(map[string]struct{}, len(selected))
+	for _, n := range selected {
+		l := strings.ToLower(strings.TrimSpace(n))
+		present[l] = struct{}{}
+		for _, w := range workspaceReadWorkingSet {
+			if l == w {
+				hasWorkspaceRead = true
+				break
+			}
+		}
+	}
+	if !hasWorkspaceRead {
+		return nil
+	}
+	var add []string
+	for _, n := range workspaceReadWorkingSet {
+		if _, ok := present[n]; !ok {
+			add = append(add, n)
+		}
+	}
+	return add
+}

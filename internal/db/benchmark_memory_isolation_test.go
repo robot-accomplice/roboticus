@@ -107,4 +107,35 @@ func TestBenchmarkSessionsExcludedFromMemoryCuration(t *testing.T) {
 	if !sawChat {
 		t.Fatal("negative control failed: AgencyRuleProposalsRepository.PendingMessages did not return normal chat session")
 	}
+
+	// 5. Agency rule extraction must also skip internal agency/cron/non-interactive sessions
+	// so synthetic system/agency prompts are never scanned as principal standing rules.
+	for _, internal := range []struct {
+		id, scope string
+		nonInt    int
+	}{
+		{"sess-agency", "agency:eval:1", 0},
+		{"sess-cron", "cron:job-1", 0},
+		{"sess-nonint", "telegram:nonint", 1},
+	} {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO sessions (id, agent_id, scope_key, status, non_interactive) VALUES (?, 'agent-1', ?, 'active', ?)`,
+			internal.id, internal.scope, internal.nonInt); err != nil {
+			t.Fatalf("insert internal session %s: %v", internal.id, err)
+		}
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, 'user', 'Scope: memory Action class: internal prompt')`,
+			"msg-"+internal.id, internal.id); err != nil {
+			t.Fatalf("insert internal message %s: %v", internal.id, err)
+		}
+	}
+	proposals2, err := NewAgencyRuleProposalsRepository(store).PendingMessages(ctx, 50)
+	if err != nil {
+		t.Fatalf("PendingMessages (internal scope check): %v", err)
+	}
+	for _, p := range proposals2 {
+		if p.SessionID == "sess-agency" || p.SessionID == "sess-cron" || p.SessionID == "sess-nonint" {
+			t.Fatalf("PendingMessages returned internal/non-interactive session %q", p.SessionID)
+		}
+	}
 }

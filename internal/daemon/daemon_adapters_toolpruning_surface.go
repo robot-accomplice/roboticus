@@ -48,21 +48,27 @@ func (a *prunerAdapter) MandatoryFloorDefs() []llm.ToolDef {
 	return defs
 }
 
-// CohesionDefs implements pipeline.CohesionProvider: when any native browser tool is on the selected
-// surface, return the rest of the native browser working set (read_page/navigate/click/type) so the
-// browser is delivered as a coherent capability rather than a prunable fragment. Only registered tools
-// are returned (DefFor yields a zero-value def for an unregistered name, which is filtered), so a
-// build/config without the browser adds nothing. Empty when no native browser tool is selected.
+// CohesionDefs implements pipeline.CohesionProvider: when any tool from a cohesive working set
+// (native browser or read-only workspace inspection) is on the selected surface, return the rest
+// of that working set so the capability is delivered whole instead of forcing mid-turn
+// request_tools hydrations that mutate the tool prefix and bust the KV cache.
 func (a *prunerAdapter) CohesionDefs(selectedNames []string) []llm.ToolDef {
 	if a == nil || a.tools == nil {
 		return nil
 	}
-	add := agenttools.BrowserCohesionSet(selectedNames)
+	add := make([]string, 0, 8)
+	add = append(add, agenttools.BrowserCohesionSet(selectedNames)...)
+	add = append(add, agenttools.WorkspaceReadCohesionSet(selectedNames)...)
 	if len(add) == 0 {
 		return nil
 	}
+	seen := make(map[string]struct{}, len(add))
 	defs := make([]llm.ToolDef, 0, len(add))
 	for _, name := range add {
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
 		if def := a.tools.DefFor(name); def.Function.Name != "" {
 			defs = append(defs, def)
 		}
