@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,6 +65,11 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 
 	data, err := readToolFile(tctx, resolved)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if hints := suggestClosestSiblingFiles(resolved, 5); len(hints) > 0 {
+				return nil, fmt.Errorf("%w (closest matches in %s: %s)", err, filepath.Base(filepath.Dir(resolved)), strings.Join(hints, ", "))
+			}
+		}
 		return nil, err
 	}
 
@@ -387,6 +393,11 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 
 	data, err := readToolFile(tctx, resolved)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if hints := suggestClosestSiblingFiles(resolved, 5); len(hints) > 0 {
+				return nil, fmt.Errorf("%w (closest matches in %s: %s)", err, filepath.Base(filepath.Dir(resolved)), strings.Join(hints, ", "))
+			}
+		}
 		return nil, err
 	}
 
