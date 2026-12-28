@@ -58,7 +58,7 @@ func TestBuildFrictionReport_AggregatesLatencyContextChatterAndFailures(t *testi
 		}
 	}
 
-	insertDiag("d1", "t1", "ok", 1000, 800, 150, 2, 0, 0, 0, 4000, 1200, "low", "low", "")
+	insertDiag("d1", "t1", "ok", 1000, 800, 150, 2, 0, 0, 0, 4000, 1200, "medium", "low", "")
 	insertDiag("d2", "t2", "ok", 3000, 2600, 200, 4, 1, 0, 1, 8000, 1600, "high", "low", "guard_retry")
 	insertDiag("d3", "t3", "error", 5000, 4500, 300, 1, 2, 1, 0, 12000, 2000, "critical", "high", "guard_retry")
 

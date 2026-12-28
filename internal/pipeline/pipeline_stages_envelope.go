@@ -210,11 +210,13 @@ const (
 // the rating ignored the window it was rating against.
 func classifyContextPressure(tokens, tools, window int) string {
 	if window > 0 {
+		// tokens already includes toolSchemaTokens(selectedTools), so ratio measures
+		// both conversation and hydrated tool schemas against the real window (#461).
 		ratio := float64(tokens) / float64(window)
 		switch {
-		case ratio >= contextPressureHighRatio || tools >= contextPressureHighTools:
+		case ratio >= contextPressureHighRatio:
 			return "high"
-		case ratio >= contextPressureMediumRatio || tools >= contextPressureMediumTools:
+		case ratio >= contextPressureMediumRatio:
 			return "medium"
 		default:
 			return "low"
