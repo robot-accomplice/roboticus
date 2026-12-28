@@ -16,17 +16,11 @@ type ChaffSummarizer interface {
 	Summarize(ctx context.Context, chaff string) (string, error)
 }
 
-// chaffWordKeep is the number of leading words retained by the deterministic
-// chaff reduction used when no ChaffSummarizer is injected. Chaff is filler by
-// definition, so a short lead is enough to keep the digest readable without a
-// model round-trip.
-const chaffWordKeep = 4
-
 // reduceChaff compresses a chaff span. With a summarizer it delegates (and falls
 // back to deterministic reduction on error or empty result so a failing model
-// never enlarges the digest or stalls the pipeline). With nil it performs a
-// deterministic, model-free reduction: keep the first few words and drop the
-// rest. Either way the output is treated as untrusted — the proof re-checks it.
+// never enlarges the digest or stalls the pipeline). With nil it drops pure
+// filler chaff deterministically. Either way the output is treated as untrusted
+// — the proof re-checks every load-bearing token downstream.
 func reduceChaff(ctx context.Context, s ChaffSummarizer, chaff string) string {
 	trimmed := strings.TrimSpace(chaff)
 	if trimmed == "" {
@@ -48,11 +42,10 @@ func reduceChaff(ctx context.Context, s ChaffSummarizer, chaff string) string {
 	return deterministicChaffReduce(trimmed)
 }
 
-// deterministicChaffReduce keeps the first chaffWordKeep words verbatim.
-func deterministicChaffReduce(chaff string) string {
-	fields := strings.Fields(chaff)
-	if len(fields) <= chaffWordKeep {
-		return chaff
-	}
-	return strings.Join(fields[:chaffWordKeep], " ")
+// deterministicChaffReduce drops pure filler chaff spans when no ChaffSummarizer is
+// configured. Non-load-bearing assistant filler sentences add tokens and broken
+// fragments without carrying facts; load-bearing wheat spans and user turns are
+// preserved verbatim by the spine and verified by the proof pass.
+func deterministicChaffReduce(_ string) string {
+	return ""
 }

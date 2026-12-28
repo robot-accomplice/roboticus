@@ -122,20 +122,31 @@ func (cb *ContextBuilder) applyBackstopCompressionWithLedger(result []llm.Messag
 // caller falls back to the normal compression path. The digest already preserved
 // every load-bearing token from messages[:sourceMessages] (compaction.Engine proof).
 func consumeDigest(messages, digest []llm.Message, sourceMessages int, boundaryFP string) ([]llm.Message, bool) {
-	if len(digest) == 0 || sourceMessages <= 0 || sourceMessages > len(messages) {
+	if len(digest) == 0 || sourceMessages <= 0 || sourceMessages > len(messages) || boundaryFP == "" {
 		return messages, false
 	}
 	// IDENTITY ANCHOR (not a bare count): the digest covers messages[:sourceMessages]
-	// AS THEY WERE at produce time. Verify the boundary (last-covered) message still
-	// sits at that index. A front-slide — messages aged out of the reloaded window —
-	// shifts the boundary to a lower index, so this fingerprint check fails and we fall
-	// back to the ladder instead of splicing at a stale count and DROPPING live,
-	// uncovered messages. Empty fingerprint (legacy digest) is treated as unsafe.
-	if boundaryFP == "" || compaction.MessageFingerprint(messages[sourceMessages-1]) != boundaryFP {
+	// AS THEY WERE at produce time. Fast path: check index sourceMessages-1 directly.
+	// If the reloaded window slid forward by a few turns (front messages aged out),
+	// scan backward within messages[:sourceMessages] for the exact anchor message so
+	// we still splice cleanly without dropping any uncovered live message. If the
+	// anchor is absent, fall back safely.
+	spliceAt := -1
+	if compaction.MessageFingerprint(messages[sourceMessages-1]) == boundaryFP {
+		spliceAt = sourceMessages
+	} else {
+		for i := sourceMessages - 2; i >= 0; i-- {
+			if compaction.MessageFingerprint(messages[i]) == boundaryFP {
+				spliceAt = i + 1
+				break
+			}
+		}
+	}
+	if spliceAt <= 0 {
 		return messages, false
 	}
-	out := make([]llm.Message, 0, len(digest)+len(messages)-sourceMessages)
+	out := make([]llm.Message, 0, len(digest)+len(messages)-spliceAt)
 	out = append(out, digest...)
-	out = append(out, messages[sourceMessages:]...)
+	out = append(out, messages[spliceAt:]...)
 	return out, true
 }
