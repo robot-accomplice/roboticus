@@ -129,6 +129,33 @@ func TestPipeline_SchedulerInventoryContinuationUsesRuntimeInventory(t *testing.
 	}
 }
 
+// Regression (#463): an unrelated message containing "redundant" must not be hijacked
+// by stageSchedulerDirectMutation just because an older turn in the session mentioned
+// cron jobs, nor when the prompt is a long technical notice.
+func TestSchedulerInventoryContinuation_DoesNotHijackUnrelatedOrLongTurns(t *testing.T) {
+	// Case 1: older cron turn separated by an unrelated exchange.
+	sess := NewSession("s-stale", "test", "api")
+	sess.AddUserMessage("list the existing cronjobs")
+	sess.AddAssistantMessage("Cron jobs:\n- daily-briefing", nil)
+	sess.AddUserMessage("let's talk about context pressure")
+	sess.AddAssistantMessage("context pressure looks healthy", nil)
+	sess.AddUserMessage("that check seems redundant")
+	if isSchedulerInventoryContinuationRequest("that check seems redundant", sess) {
+		t.Fatal("stale cron turn from an earlier topic must not hijack an unrelated follow-up")
+	}
+
+	// Case 2: long multi-sentence deployment notice immediately after a cron turn.
+	sessRecent := NewSession("s-long", "test", "api")
+	sessRecent.AddUserMessage("list the existing cronjobs")
+	sessRecent.AddAssistantMessage("Cron jobs:\n- daily-briefing", nil)
+	longNotice := "deployment notice from gemini: both hosts are now live on develop commit a7609e26. " +
+		"removed the redundant tools >= 8 override from classifyContextPressure because assembled tokens already include tool schemas."
+	sessRecent.AddUserMessage(longNotice)
+	if isSchedulerInventoryContinuationRequest(longNotice, sessRecent) {
+		t.Fatal("long technical briefing containing 'redundant' must not be hijacked as a cron continuation")
+	}
+}
+
 func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	store := testutil.TempStore(t)
 	tr := trace.NewTraceRecorder()
