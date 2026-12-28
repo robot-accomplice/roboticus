@@ -31,6 +31,11 @@ Direct pipeline stages and the LLM tool loop share one unified
 authority checks, protected-path restrictions, or read-only tool surfaces that
 bind the tool loop.
 
+`FIRMWARE.toml` is read-only to the agent (`read_file` allowed; `write_file`,
+`edit_file`, `bash`, and direct writes denied) so core safety rules remain
+operator-only. `OS.toml` remains agent-writable so the agent can update its own
+personality and operating preferences when instructed.
+
 ## Claiming Your Channel
 
 Kopos recognizes its operator by configured sender/chat IDs

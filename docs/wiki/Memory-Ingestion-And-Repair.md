@@ -15,6 +15,26 @@ The agent should not rely on copied documentation chunks in semantic memory as
 authoritative product knowledge. Product knowledge comes from source-backed
 documentation snapshots and runtime evidence.
 
+## Tiered Session History, Compaction, And Sibling Awareness
+
+Session rehydration uses a bounded raw tail (`sessions.history_rehydration_messages`,
+default `16`) paired with a structured compaction digest for older turns. The
+compaction splice scans backward for the digest boundary anchor across sliding
+windows, drops single-line assistant filler chaff, and deduplicates repeated
+assistant echoes.
+
+Every compaction parameter is configurable under `[compaction]` in `kopos.toml`:
+
+- `keep_recent_messages` (default `4`): verbatim tail preserved outside the digest.
+- `budget_tokens` (default `1024`): token ceiling for the compacted digest.
+- `max_previous_digest_runes` (default `600`): caps single-level previous-digest nesting.
+- `deduplicate_assistant_echoes` (default `true`): drops repeated assistant statements across turns.
+- `user_verbatim_max_runes` (default `240`; `< 0` disables): compresses long user turns into a constraint/entity spine.
+
+Concurrent sessions for the same agent and scope share a short grounding notice
+(`sessions.sibling_awareness_window_minutes`, default `5`; `< 0` disables) so
+active sessions know when a sibling session wrote recent memory.
+
 ## Built-in Text-Understanding (Embedding) Engine
 
 Recall and semantic search depend on turning text into comparison vectors. Since
