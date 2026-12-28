@@ -245,6 +245,9 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	cfg.FailedSources = sess.PriorFailedSourcesSummary()
 	cfg.PriorToolWork = sess.PriorToolWorkSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
+	if !cfg.IsSubagent && store != nil && sess != nil && cfg.SiblingAwarenessWindowMin > 0 {
+		cfg.SiblingSessionActivity = formatSiblingSessionActivity(ctx, store, sess.AgentID, sess.ID, cfg.SiblingAwarenessWindowMin)
+	}
 	cfg.ToolProfile = sess.TurnToolProfile()
 	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
 	// Split the prompt so the STABLE prefix is HMAC-wrapped INDEPENDENTLY and stays
@@ -393,4 +396,21 @@ func truncateForNote(s string, maxLen int) string {
 		return textutil.TruncateBytes(s, maxLen)
 	}
 	return textutil.TruncateBytesWithSuffix(s, maxLen, "...")
+}
+
+func formatSiblingSessionActivity(ctx context.Context, store *db.Store, agentID, sessionID string, windowMin int) string {
+	items, err := store.RecentSiblingActivity(ctx, agentID, sessionID, windowMin, 3)
+	if err != nil || len(items) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Another session for this operator is active or just completed (memory ingestion may still be settling; check recall_memory if relevant):\n")
+	for _, item := range items {
+		shortID := item.SessionID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		fmt.Fprintf(&sb, "- [%s] session=%s channel=%s: %s\n", item.Status, shortID, item.Channel, item.TopicPreview)
+	}
+	return strings.TrimSpace(sb.String())
 }

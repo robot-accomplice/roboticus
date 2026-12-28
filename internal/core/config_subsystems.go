@@ -405,6 +405,10 @@ type SessionsConfig struct {
 	// HistoryRehydrationMessages bounds how many recent persisted session messages are
 	// reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages).
 	HistoryRehydrationMessages int `json:"history_rehydration_messages" toml:"history_rehydration_messages" mapstructure:"history_rehydration_messages"`
+	// SiblingAwarenessWindowMinutes bounds how many minutes back a session looks for
+	// concurrent or recently completed sibling sessions of the same operator to surface
+	// in the dynamic grounding tail (0 = auto, DefaultSessionSiblingAwarenessWindowMinutes; negative disables).
+	SiblingAwarenessWindowMinutes int `json:"sibling_awareness_window_minutes" toml:"sibling_awareness_window_minutes" mapstructure:"sibling_awareness_window_minutes"`
 }
 
 // MechanicConfig holds local repair and quarantine settings.

@@ -7,10 +7,11 @@ const (
 	DefaultMemoryToolSummaryMaxChars         = 150
 	DefaultSessionHistoryRehydrationMessages = 16
 	DefaultWebMaxFetchDownloadBytes          = 256 * 1024
-	DefaultCompactionKeepRecentMessages      = 4
-	DefaultCompactionBudgetTokens            = 1024
-	DefaultCompactionMaxPreviousDigestRunes  = 600
-	DefaultCompactionUserVerbatimMaxRunes    = 240
+	DefaultCompactionKeepRecentMessages         = 4
+	DefaultCompactionBudgetTokens               = 1024
+	DefaultCompactionMaxPreviousDigestRunes     = 600
+	DefaultCompactionUserVerbatimMaxRunes       = 240
+	DefaultSessionSiblingAwarenessWindowMinutes = 5
 )
 
 // EffectiveActiveContextBudgetTokens returns the token budget for the active
@@ -32,6 +33,15 @@ func (s SessionsConfig) EffectiveHistoryRehydrationMessages() int {
 		return DefaultSessionHistoryRehydrationMessages
 	}
 	return s.HistoryRehydrationMessages
+}
+
+// EffectiveSiblingAwarenessWindowMinutes returns how many minutes back a session
+// checks for recently completed sibling sessions (0 = auto; negative disables).
+func (s SessionsConfig) EffectiveSiblingAwarenessWindowMinutes() int {
+	if s.SiblingAwarenessWindowMinutes < 0 {
+		return 0
+	}
+	return orDefault(s.SiblingAwarenessWindowMinutes, DefaultSessionSiblingAwarenessWindowMinutes)
 }
 
 // EffectiveMaxFetchDownloadBytes returns the byte download cap for http_fetch.
