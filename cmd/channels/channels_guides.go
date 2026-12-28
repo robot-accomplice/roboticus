@@ -110,7 +110,6 @@ proposed_slot_count = 3
 	"discord": `[channels.discord]
 enabled = true
 token_ref = "discord_bot_token"
-application_id = ""
 allowed_guild_ids = []
 
 # Store your bot token in the local keystore (no echo):
