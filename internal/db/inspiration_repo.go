@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -78,17 +79,40 @@ func NewInspirationRepository(store *Store) *InspirationRepository {
 
 // LoadReflectionInputs gathers recent active episodes, active semantic facts, and open working
 // memory loops (unresolved questions, goals, assumptions) so reflection ideas can cite real IDs.
-func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpisodes, maxFacts, maxLoops int, openLoopMaxAgeDays ...int) (ReflectionInputs, error) {
+// Optional maxAgeDays[0] bounds working_memory open-loop age (default DefaultInspirationOpenLoopMaxAgeDays);
+// optional maxAgeDays[1] bounds episodic/semantic evidence age (0 = default DefaultInspirationEvidenceMaxAgeDays, <0 = unlimited).
+func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpisodes, maxFacts, maxLoops int, maxAgeDays ...int) (ReflectionInputs, error) {
 	var out ReflectionInputs
 	if r.store == nil {
 		return out, nil
 	}
+	evidenceMaxAge := core.DefaultInspirationEvidenceMaxAgeDays
+	if len(maxAgeDays) > 1 {
+		if maxAgeDays[1] < 0 {
+			evidenceMaxAge = 0
+		} else if maxAgeDays[1] > 0 {
+			evidenceMaxAge = maxAgeDays[1]
+		}
+	}
 	if maxEpisodes > 0 {
-		rows, err := r.store.QueryContext(ctx, `
-			SELECT id, COALESCE(classification, 'episode'), content
-			  FROM episodic_memory
-			 WHERE memory_state IN ('active', 'promoted')
-			 ORDER BY created_at DESC LIMIT ?`, maxEpisodes)
+		var (
+			rows *sql.Rows
+			err  error
+		)
+		if evidenceMaxAge > 0 {
+			rows, err = r.store.QueryContext(ctx, `
+				SELECT id, COALESCE(classification, 'episode'), content
+				  FROM episodic_memory
+				 WHERE memory_state IN ('active', 'promoted')
+				   AND created_at >= datetime('now', '-' || ? || ' days')
+				 ORDER BY created_at DESC LIMIT ?`, evidenceMaxAge, maxEpisodes)
+		} else {
+			rows, err = r.store.QueryContext(ctx, `
+				SELECT id, COALESCE(classification, 'episode'), content
+				  FROM episodic_memory
+				 WHERE memory_state IN ('active', 'promoted')
+				 ORDER BY created_at DESC LIMIT ?`, maxEpisodes)
+		}
 		if err != nil {
 			return out, err
 		}
@@ -103,11 +127,24 @@ func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpi
 		_ = rows.Close()
 	}
 	if maxFacts > 0 {
-		rows, err := r.store.QueryContext(ctx, `
-			SELECT id, COALESCE(category, 'fact'), value
-			  FROM semantic_memory
-			 WHERE memory_state = 'active'
-			 ORDER BY updated_at DESC LIMIT ?`, maxFacts)
+		var (
+			rows *sql.Rows
+			err  error
+		)
+		if evidenceMaxAge > 0 {
+			rows, err = r.store.QueryContext(ctx, `
+				SELECT id, COALESCE(category, 'fact'), value
+				  FROM semantic_memory
+				 WHERE memory_state = 'active'
+				   AND updated_at >= datetime('now', '-' || ? || ' days')
+				 ORDER BY updated_at DESC LIMIT ?`, evidenceMaxAge, maxFacts)
+		} else {
+			rows, err = r.store.QueryContext(ctx, `
+				SELECT id, COALESCE(category, 'fact'), value
+				  FROM semantic_memory
+				 WHERE memory_state = 'active'
+				 ORDER BY updated_at DESC LIMIT ?`, maxFacts)
+		}
 		if err != nil {
 			return out, err
 		}
@@ -122,16 +159,16 @@ func (r *InspirationRepository) LoadReflectionInputs(ctx context.Context, maxEpi
 		_ = rows.Close()
 	}
 	if maxLoops > 0 {
-		maxAgeDays := core.DefaultInspirationOpenLoopMaxAgeDays
-		if len(openLoopMaxAgeDays) > 0 && openLoopMaxAgeDays[0] > 0 {
-			maxAgeDays = openLoopMaxAgeDays[0]
+		loopMaxAge := core.DefaultInspirationOpenLoopMaxAgeDays
+		if len(maxAgeDays) > 0 && maxAgeDays[0] > 0 {
+			loopMaxAge = maxAgeDays[0]
 		}
 		rows, err := r.store.QueryContext(ctx, `
 			SELECT id, entry_type, content
 			  FROM working_memory
 			 WHERE entry_type IN ('unresolved_question', 'goal', 'assumption')
 			   AND created_at >= datetime('now', '-' || ? || ' days')
-			 ORDER BY importance DESC, created_at DESC LIMIT ?`, maxAgeDays, maxLoops)
+			 ORDER BY importance DESC, created_at DESC LIMIT ?`, loopMaxAge, maxLoops)
 		if err != nil {
 			return out, err
 		}
@@ -262,6 +299,43 @@ func (r *InspirationRepository) RecentDecidedIdeas(ctx context.Context, limit in
 			return nil, err
 		}
 		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// InspirationDedupCandidate is a recently proposed idea (any status) used to suppress
+// rephrased or same-evidence duplicate proposals during reflection.
+type InspirationDedupCandidate struct {
+	Title        string
+	NextStep     string
+	EvidenceRefs []string
+}
+
+// RecentIdeasForDedup returns all inspiration_ideas created within the last lookbackHours
+// (across all statuses: pending, surfaced, accepted, rejected) for duplicate suppression.
+func (r *InspirationRepository) RecentIdeasForDedup(ctx context.Context, lookbackHours int) ([]InspirationDedupCandidate, error) {
+	if r.store == nil || lookbackHours <= 0 {
+		return nil, nil
+	}
+	cutoffMs := time.Now().Add(-time.Duration(lookbackHours) * time.Hour).UnixMilli()
+	rows, err := r.store.QueryContext(ctx, `
+		SELECT title, next_step, evidence_json
+		  FROM inspiration_ideas
+		 WHERE created_at >= ?
+		 ORDER BY created_at DESC`, cutoffMs)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []InspirationDedupCandidate
+	for rows.Next() {
+		var c InspirationDedupCandidate
+		var evJSON string
+		if err := rows.Scan(&c.Title, &c.NextStep, &evJSON); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(evJSON), &c.EvidenceRefs)
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }
