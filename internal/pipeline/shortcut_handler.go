@@ -203,6 +203,8 @@ func schedulerRedundancyContinuationShaped(lower string) bool {
 	}...)
 }
 
+const maxSchedulerContinuationWords = 24
+
 func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
 	if sess == nil {
 		return false
@@ -210,10 +212,33 @@ func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
 	if !schedulerRedundancyContinuationShaped(lower) {
 		return false
 	}
-	for i := len(sess.Messages()) - 1; i >= 0; i-- {
-		msg := sess.Messages()[i]
+	// A scheduler continuation ("are they redundant?", "if they don't do different
+	// things, they're likely redundant") is a short follow-up, not a multi-sentence
+	// technical briefing that happens to contain the word "redundant" (#463).
+	if len(strings.Fields(lower)) > maxSchedulerContinuationWords {
+		return false
+	}
+	msgs := sess.Messages()
+	end := len(msgs) - 1
+	// Skip the current user turn if Stage 5 already appended it to the session.
+	if end >= 0 && strings.EqualFold(msgs[end].Role, "user") {
+		end--
+	}
+	// Only inspect the immediately preceding exchange (assistant reply + its user
+	// prompt), never arbitrary older mentions of "cron job" from earlier topics (#463).
+	checked := 0
+	for i := end; i >= 0 && checked < 2; i-- {
+		msg := msgs[i]
+		role := strings.ToLower(strings.TrimSpace(msg.Role))
+		if role != "assistant" && role != "user" {
+			continue
+		}
+		checked++
 		text := strings.ToLower(msg.Content)
-		if isSchedulerInventoryRequest(text) || strings.Contains(text, "cron jobs:") || strings.Contains(text, "cron job") {
+		if role == "assistant" && strings.Contains(text, "cron jobs:") {
+			return true
+		}
+		if role == "user" && isSchedulerInventoryRequest(text) {
 			return true
 		}
 	}
