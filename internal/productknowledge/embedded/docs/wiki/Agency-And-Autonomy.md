@@ -75,6 +75,25 @@ Scheduler jobs, dashboard controls, and connectors can trigger or display
 agency behavior. They do not decide what is allowed or execute business logic
 themselves.
 
+## Proactive Idea Proposals And Dedup
+
+When `[agency.outreach]` is enabled (`enabled = true`), Kopos admits the
+`propose_idea` action class in `propose_only` mode so Dreaming Phase 3
+reflection ideas can reach configured outreach channels without requiring
+manual inclusion in `agency.allowed_action_classes`.
+
+To prevent stale or duplicate outreach, `[memory.inspiration]` provides
+configurable filters in `kopos.toml`:
+
+- `open_loop_max_age_days` (default `3`): drops older `working_memory` open loops.
+- `evidence_max_age_days` (default `7`; `< 0` disables): drops older episodic and semantic evidence.
+- `dedup_lookback_hours` (default `72`; `< 0` disables): suppresses ideas that cite only evidence already pitched in recent `inspiration_ideas` (any status).
+- `dedup_similarity_threshold` (default `0.45`; `< 0` disables): suppresses rephrased duplicate titles/next steps by Jaccard token overlap.
+
+Per-turn loop guards are also configurable under `[agent]` (`max_read_only_exploration`
+and `read_only_hard_cap`, hot-reloadable) so local models do not spend long turns
+in read-only exploration loops.
+
 ## Troubleshooting
 
 - If Kopos does nothing, check whether agency is disabled or the allowed

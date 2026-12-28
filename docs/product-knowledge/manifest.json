@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "pack_version": "1.7.0.0",
+  "pack_version": "1.7.0.1",
   "release": "v1.7.0",
   "authority": "source_backed",
   "rules": [
