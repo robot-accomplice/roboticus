@@ -131,15 +131,10 @@ func TestParseDirectCronAliasCreateIntent(t *testing.T) {
 	}
 }
 
-func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
+func TestPipeline_SchedulerInventoryRoutesThroughInference(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
-	if _, err := store.ExecContext(ctx,
-		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode)
-		 VALUES ('cron-inventory-test', 'news_threat_monitor', 1, 'cron', '0 6 * * *', 'test', '{"task":"Review threat news"}', 'none')`); err != nil {
-		t.Fatalf("insert cron job: %v", err)
-	}
-	exec := &failIfCalledExecutor{}
+	exec := &stubExecutor{response: "Model handled cron inventory via CronTool"}
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
@@ -152,18 +147,8 @@ func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	if !strings.Contains(outcome.Content, "news_threat_monitor") || !strings.Contains(outcome.Content, "schedule=0 6 * * *") {
-		t.Fatalf("unexpected inventory content: %q", outcome.Content)
-	}
-	calls, err := db.NewToolsRepository(store).ListByTurn(ctx, outcome.TurnID)
-	if err != nil {
-		t.Fatalf("list tool proof: %v", err)
-	}
-	if len(calls) != 1 || calls[0].ToolName != "cron" || calls[0].Status != "success" || !strings.Contains(calls[0].Output, "Cron jobs") {
-		t.Fatalf("unexpected inventory proof row: %#v", calls)
+	if outcome.Content != "Model handled cron inventory via CronTool" {
+		t.Fatalf("unexpected content: %q (must reach inference instead of direct short-circuit)", outcome.Content)
 	}
 }
 
