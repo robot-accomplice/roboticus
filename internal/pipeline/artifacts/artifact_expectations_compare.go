@@ -2,7 +2,13 @@
 package artifacts
 
 import (
+	"regexp"
 	"strings"
+)
+
+var (
+	inPlaceEditVerbPattern       = regexp.MustCompile(`(?i)\b(?:update|edit|modify|rewrite|patch|append\s+to|change|fix)\s+(?:(?:your|the|my|this|that)\s+)*(?:own\s+)?(?:file\s+)?(` + artifactPathPatternSource + `)\b`)
+	inPlacePronounFollowPattern  = regexp.MustCompile(`(?i)^[\s,.;:-]*(?:first[\s,.;:-]*)?(?:and\s+|then\s+)(?:update|edit|modify|rewrite|patch|change|fix)\s+it\b`)
 )
 
 func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) []string {
@@ -16,11 +22,11 @@ func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) 
 	}
 	var refs []string
 	seen := make(map[string]struct{})
-	for _, match := range sourceArtifactRefPattern.FindAllStringSubmatch(prompt, -1) {
-		if len(match) < 2 {
+	for _, idx := range sourceArtifactRefPattern.FindAllStringSubmatchIndex(prompt, -1) {
+		if len(idx) < 4 {
 			continue
 		}
-		path := strings.TrimSpace(match[1])
+		path := strings.TrimSpace(prompt[idx[2]:idx[3]])
 		key := normalizeArtifactPath(path)
 		if key == "" {
 			continue
@@ -34,6 +40,9 @@ func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) 
 				continue
 			}
 		}
+		if isInPlaceEditTarget(prompt, key, base, idx[1]) {
+			continue
+		}
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -41,6 +50,34 @@ func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) 
 		refs = append(refs, path)
 	}
 	return refs
+}
+
+// isInPlaceEditTarget reports whether the prompt explicitly asks to modify the
+// same file in place (e.g. "update OS.toml" or "Read /path/OS.toml first, then
+// update it"), so it is not locked as a read-only SourceInput.
+func isInPlaceEditTarget(prompt, normPath, base string, matchEnd int) bool {
+	if matchEnd >= 0 && matchEnd < len(prompt) {
+		tail := prompt[matchEnd:]
+		if len(tail) > 80 {
+			tail = tail[:80]
+		}
+		if inPlacePronounFollowPattern.MatchString(tail) {
+			return true
+		}
+	}
+	for _, m := range inPlaceEditVerbPattern.FindAllStringSubmatch(prompt, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		editKey := normalizeArtifactPath(strings.TrimSpace(m[1]))
+		if editKey == "" {
+			continue
+		}
+		if editKey == normPath || (base != "" && ArtifactBaseName(editKey) == base) {
+			return true
+		}
+	}
+	return false
 }
 
 func recordArtifactSupport(path string, supported, supportedBase map[string]struct{}) {
