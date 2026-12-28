@@ -67,14 +67,21 @@ func EvaluateDirectStage(claim *core.SecurityClaim, risk tools.RiskLevel, readOn
 }
 
 // CheckProtectedPath checks a single path candidate against the policy engine's protected
-// path patterns and traversal rules. Shared by pathProtectionRule and direct file-write
-// stages so direct writes cannot bypass .env / kopos.toml / wallet.json protection (#451).
+// path patterns (including operator-only write-protected files like FIRMWARE.toml) and
+// traversal rules. Shared by pathProtectionRule and direct file-write stages so direct
+// writes cannot bypass .env / kopos.toml / wallet.json / FIRMWARE.toml protection (#451).
 func CheckProtectedPath(candidate string) DecisionResult {
 	lower := strings.ToLower(candidate)
 	for _, pattern := range protectedPatterns {
 		if strings.Contains(lower, pattern) {
 			return Deny("path_protection",
 				fmt.Sprintf("arguments reference protected path pattern %q", pattern))
+		}
+	}
+	for _, pattern := range writeProtectedPatterns {
+		if strings.Contains(lower, pattern) {
+			return Deny("path_protection",
+				fmt.Sprintf("arguments attempt to modify operator-only file %q", pattern))
 		}
 	}
 	if pathargs.LooksTraversal(candidate) {
@@ -133,6 +140,13 @@ var protectedPatterns = []string{
 	"config-overrides.toml",
 }
 
+// writeProtectedPatterns are operator-owned files the agent may read for self-awareness
+// (e.g., FIRMWARE.toml guardrails) but must never modify via write/edit/shell tools.
+// OS.toml is intentionally excluded so the agent can evolve its own personality/voice.
+var writeProtectedPatterns = []string{
+	"firmware.toml",
+}
+
 func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
 	candidates := pathProtectionCandidates(req)
 	// A declared write sink: its destination is inspected whatever its shape, and a call with no
@@ -166,6 +180,16 @@ func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry)
 			if strings.Contains(strings.ToLower(candidate), pattern) {
 				return Deny("path_protection",
 					fmt.Sprintf("arguments reference protected path pattern %q", pattern))
+			}
+		}
+	}
+	if !tools.IsReadOnlyExploration(req.ToolName) {
+		for _, pattern := range writeProtectedPatterns {
+			for _, candidate := range scanned {
+				if strings.Contains(strings.ToLower(candidate), pattern) {
+					return Deny("path_protection",
+						fmt.Sprintf("arguments attempt to modify operator-only file %q", pattern))
+				}
 			}
 		}
 	}
