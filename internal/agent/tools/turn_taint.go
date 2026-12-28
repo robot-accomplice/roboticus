@@ -31,6 +31,7 @@ var ownTextTools = map[string]bool{
 	"validate_config":      true,
 	"list_sessions":        true,
 	"list_recent_turns":    true,
+	"get_friction_report":  true,
 	"get_turn_diagnostics": true,
 	"get_turn_trace":       true,
 	"get_routing_status":   true,
