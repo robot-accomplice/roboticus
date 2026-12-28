@@ -170,7 +170,8 @@ func OperationClassForName(name string) OperationClass {
 		//     the model never reads it. slackCallFailed takes the same position.
 		// The tool never reads a message, so no path can return what another person
 		// wrote. Add it to thirdPartyTextTools the day a read path is added.
-		toolNameChannelSend:
+		toolNameChannelSend,
+		toolNameForgetMemory:
 		return OperationDataWrite
 	case "web_search", toolNameHTTPFetch, "fetch_url", "fetchurl", "ghola",
 		toolNameBrowserNavigate, "browser_read_page", "browser_link_graph", "browser_screenshot",
