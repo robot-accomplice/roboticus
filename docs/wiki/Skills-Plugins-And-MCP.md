@@ -21,6 +21,10 @@ whitespace), and runs nothing that is not in an enabled skill's `cli_allowlist`,
 failing closed when unconfigured. Its threat surface is a strict subset of the
 bash tool, which is why it can be granted where a general shell should not be.
 
+Built-in filesystem tools (`read_file` and `edit_file`) suggest the closest
+sibling filenames when a target file does not exist (`ENOENT`), helping the
+agent recover from minor filename typos without extra directory scans.
+
 ## Plugins
 
 Plugins are executable or packaged extensions. A plugin install must have a
