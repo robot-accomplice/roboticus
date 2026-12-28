@@ -72,11 +72,11 @@ func TestSanitizeAndValidateFinalReply_RejectsNonAnswerDrafts(t *testing.T) {
 		},
 		{
 			name:  "fenced JSON tool call alone (#438)",
-			input: "```json\n{\"name\": \"list_directory\", \"arguments\": {\"path\": \"/Users/jmachen/code/outrider/kopos-engine\"}}\n```",
+			input: "```json\n{\"name\": \"list_directory\", \"arguments\": {\"path\": \"/Users/operator/code/outrider/kopos-engine\"}}\n```",
 		},
 		{
 			name:  "promise lead-in plus fenced JSON tool call (#438)",
-			input: "Let me explore the codebase first.\n\n```json\n{\"name\": \"list_directory\", \"arguments\": {\"path\": \"/Users/jmachen/code/outrider/kopos-engine\"}}\n```",
+			input: "Let me explore the codebase first.\n\n```json\n{\"name\": \"list_directory\", \"arguments\": {\"path\": \"/Users/operator/code/outrider/kopos-engine\"}}\n```",
 		},
 	}
 

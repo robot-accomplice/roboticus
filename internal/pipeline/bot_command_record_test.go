@@ -123,9 +123,9 @@ func TestBotCommand_ResolvesOperatorAuthorityBeforeDispatch(t *testing.T) {
 	pc.session.Authority = core.AuthorityExternal // fresh session before Stage 8
 	pc.input.Content = "/confirm-rule f2b4a4dd"
 	pc.input.Claim = &ChannelClaimContext{
-		SenderID:          "8086033392",
+		SenderID:          "1000000001",
 		Platform:          "telegram",
-		OperatorSenderIDs: []string{"telegram:8086033392"},
+		OperatorSenderIDs: []string{"telegram:1000000001"},
 	}
 
 	result, matched := p.handleBotCommand(context.Background(), pc)
@@ -152,7 +152,7 @@ func TestBotCommand_DoesNotLeakStaleOperatorAuthorityToNonOperator(t *testing.T)
 	pc.input.Claim = &ChannelClaimContext{
 		SenderID:          "9999999999",
 		Platform:          "telegram",
-		OperatorSenderIDs: []string{"telegram:8086033392"},
+		OperatorSenderIDs: []string{"telegram:1000000001"},
 	}
 
 	result, matched := p.handleBotCommand(context.Background(), pc)

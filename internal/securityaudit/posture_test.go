@@ -63,7 +63,7 @@ func TestAuditPosture_EnabledChannelWithoutOperatorWarns(t *testing.T) {
 		t.Fatalf("expected LevelWarn naming telegram, got %+v", f)
 	}
 
-	cfg.Security.OperatorSenderIDs = []string{"telegram:8086033392"}
+	cfg.Security.OperatorSenderIDs = []string{"telegram:1000000001"}
 	f = findCheck(AuditPosture(cfg, "", testKeystore(t)), "Operator identity")
 	if f.Level != LevelOK {
 		t.Fatalf("expected LevelOK once operator_sender_ids is set, got %+v", f)

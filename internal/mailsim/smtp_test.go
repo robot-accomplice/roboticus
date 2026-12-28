@@ -21,7 +21,7 @@ func startSMTP(t *testing.T, mb *Mailbox) (*SMTPServer, *mail.Service) {
 	t.Cleanup(func() { _ = srv.Close() })
 
 	return srv, mail.NewService(mail.Config{
-		FromAddress: "assistant@kustum.ae",
+		FromAddress: "assistant@example.com",
 		SMTPHost:    "127.0.0.1",
 		SMTPPort:    srv.Port(),
 		// Plain, because the simulator holds no certificate. Port 0 also keeps the
@@ -37,7 +37,7 @@ func TestSendReachesTheMailbox(t *testing.T) {
 	_, svc := startSMTP(t, mb)
 
 	err := svc.Send(context.Background(), mail.OutboundMessage{
-		To:       "zack@kustum.ae",
+		To:       "zack@example.com",
 		Body:     "The board pack is attached.",
 		Metadata: map[string]any{"subject": "Board pack"},
 	})
@@ -50,7 +50,7 @@ func TestSendReachesTheMailbox(t *testing.T) {
 		t.Fatalf("Sent() = %+v, want exactly one message", sent)
 	}
 	got := sent[0]
-	if got.To != "zack@kustum.ae" || got.From != "assistant@kustum.ae" {
+	if got.To != "zack@example.com" || got.From != "assistant@example.com" {
 		t.Fatalf("envelope = %s -> %s, want the configured sender and the message recipient", got.From, got.To)
 	}
 	if got.Subject != "Board pack" {

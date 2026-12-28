@@ -38,4 +38,4 @@ func TestExpandShortFollowup_CancelledActionHasNoRankingFocus(t *testing.T) {
 	}
 }
 
-const recordedDraftReply = "I've found the draft email to zack@outrider.ae. Here is the full content:\n\n```\nTo: zack@outrider.ae\nSubject: EA setup instructions\nDate: Wed, 18 Nov 2026 09:55:18 +0000\n\nHi Zack,\n\nI will be sending a follow-up email with instructions on setting up your EA later today.\n\nBest regards,\nJon\n```\n\nShall I send it now with you in CC?"
+const recordedDraftReply = "I've found the draft email to zack@example.com. Here is the full content:\n\n```\nTo: zack@example.com\nSubject: EA setup instructions\nDate: Wed, 18 Nov 2026 09:55:18 +0000\n\nHi Zack,\n\nI will be sending a follow-up email with instructions on setting up your EA later today.\n\nBest regards,\nJon\n```\n\nShall I send it now with you in CC?"

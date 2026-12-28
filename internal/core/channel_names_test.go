@@ -67,22 +67,22 @@ func TestSplitQualifiedAddress_AColonInsideAnIDIsNotASeparator(t *testing.T) {
 // qualified entries existed, so it must keep granting Operator on any platform. A qualified entry
 // names one platform, so it must not grant Operator on another.
 func TestMatchesOperatorIdentity_QualifiedEntryBindsToItsPlatform(t *testing.T) {
-	bare := []string{"8086033392"}
-	if !MatchesOperatorIdentity("telegram", "8086033392", "", bare) {
+	bare := []string{"1000000001"}
+	if !MatchesOperatorIdentity("telegram", "1000000001", "", bare) {
 		t.Error("a bare entry stopped matching: every existing config would lose operator authority")
 	}
-	if !MatchesOperatorIdentity("discord", "8086033392", "", bare) {
+	if !MatchesOperatorIdentity("discord", "1000000001", "", bare) {
 		t.Error("a bare entry is not an address, so it must match on any platform")
 	}
 
-	qualified := []string{"telegram:8086033392"}
-	if !MatchesOperatorIdentity("telegram", "8086033392", "", qualified) {
+	qualified := []string{"telegram:1000000001"}
+	if !MatchesOperatorIdentity("telegram", "1000000001", "", qualified) {
 		t.Error("a qualified entry did not match its own platform")
 	}
-	if MatchesOperatorIdentity("discord", "8086033392", "", qualified) {
+	if MatchesOperatorIdentity("discord", "1000000001", "", qualified) {
 		t.Error("a telegram entry granted operator authority on Discord")
 	}
-	if MatchesOperatorIdentity("", "8086033392", "", qualified) {
+	if MatchesOperatorIdentity("", "1000000001", "", qualified) {
 		t.Error("a qualified entry matched a sender whose platform is unknown")
 	}
 }

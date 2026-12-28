@@ -83,7 +83,7 @@ func TestExtractEntities_ProseWordsAreNeverEntities(t *testing.T) {
 	for _, text := range []string{
 		"I'm going to send it. Send it with me in CC'ed please.",
 		"Which one? Ask Zack over Slack.",
-		"Greetings Duncan, check outrider.ae for Sarah Chen.",
+		"Greetings Duncan, check example.com for Sarah Chen.",
 	} {
 		if got := extractEntities(text); len(got) != 0 {
 			t.Errorf("extractEntities(%q) = %v, want no entities from prose", text, got)

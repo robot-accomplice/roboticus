@@ -45,7 +45,7 @@ func (f *fakeMailbox) ListFolders(context.Context) ([]mail.MailFolder, error) {
 // The agent acts on a message by the UID that search_mail prints. Without the
 // UID in the output, read_mail and move_mail have nothing to act on.
 func TestSearchMailPrintsTheUIDAndCapsTheLimit(t *testing.T) {
-	fake := &fakeMailbox{found: []mail.MailSummary{{UID: 42, From: "zack@kustum.ae", Subject: "Budget", Date: "Mon, 16 Nov 2026"}}}
+	fake := &fakeMailbox{found: []mail.MailSummary{{UID: 42, From: "zack@example.com", Subject: "Budget", Date: "Mon, 16 Nov 2026"}}}
 	tool := &SearchMailTool{Mailbox: fake}
 
 	res, err := tool.Execute(context.Background(), `{"folder":"Projects","from":"zack","limit":9999}`, nil)
@@ -58,7 +58,7 @@ func TestSearchMailPrintsTheUIDAndCapsTheLimit(t *testing.T) {
 	if fake.gotQuery.Limit != mail.MaxSearchLimit {
 		t.Fatalf("limit = %d, want the cap %d", fake.gotQuery.Limit, mail.MaxSearchLimit)
 	}
-	for _, want := range []string{"uid 42", "zack@kustum.ae", "Budget"} {
+	for _, want := range []string{"uid 42", "zack@example.com", "Budget"} {
 		if !strings.Contains(res.Output, want) {
 			t.Fatalf("output lacks %q:\n%s", want, res.Output)
 		}
@@ -73,7 +73,7 @@ func TestReadMailNeedsAUID(t *testing.T) {
 }
 
 func TestReadMailShowsTheBody(t *testing.T) {
-	fake := &fakeMailbox{item: mail.MailItem{UID: 7, Folder: "INBOX", From: "ana@kustum.ae", Subject: "Travel", Body: "Flights are booked."}}
+	fake := &fakeMailbox{item: mail.MailItem{UID: 7, Folder: "INBOX", From: "ana@example.com", Subject: "Travel", Body: "Flights are booked."}}
 	res, err := (&ReadMailTool{Mailbox: fake}).Execute(context.Background(), `{"uid":7}`, nil)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)

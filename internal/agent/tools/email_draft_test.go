@@ -27,11 +27,11 @@ func (f *fakeDrafter) SaveDraft(_ context.Context, to, _, _ string) (mail.DraftR
 func TestDraftEmailReportsTheFolderAndDoesNotClaimASend(t *testing.T) {
 	fake := &fakeDrafter{result: mail.DraftResult{Folder: "[Gmail]/Drafts", UID: 12}}
 	res, err := (&DraftEmailTool{Drafter: fake}).Execute(context.Background(),
-		`{"to":"Zack <zack@kustum.ae>","subject":"Board pack","body":"Attached."}`, nil)
+		`{"to":"Zack <zack@example.com>","subject":"Board pack","body":"Attached."}`, nil)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if fake.to != "zack@kustum.ae" {
+	if fake.to != "zack@example.com" {
 		t.Fatalf("drafter got to = %q, want the bare address", fake.to)
 	}
 	if !strings.Contains(res.Output, "[Gmail]/Drafts") || strings.Contains(strings.ToLower(res.Output), "sent") {
@@ -55,7 +55,7 @@ func TestDraftEmailRefusesAnInvalidRecipient(t *testing.T) {
 func TestDraftEmailSurfacesTheMailboxError(t *testing.T) {
 	fake := &fakeDrafter{err: errors.New(`no folder is marked \Drafts`)}
 	_, err := (&DraftEmailTool{Drafter: fake}).Execute(context.Background(),
-		`{"to":"zack@kustum.ae","subject":"s","body":"b"}`, nil)
+		`{"to":"zack@example.com","subject":"s","body":"b"}`, nil)
 	if err == nil || !strings.Contains(err.Error(), `\Drafts`) {
 		t.Fatalf("err = %v, want the mailbox error", err)
 	}

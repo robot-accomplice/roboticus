@@ -20,14 +20,14 @@ func TestTurnLifecycle_ForcedKillReconcilesAndRecordsToolEvidence(t *testing.T) 
 
 	repo := NewSessionRepository(store)
 	sid := NewID()
-	if err := repo.CreateSession(ctx, sid, "duncan", "telegram:8086033392"); err != nil {
+	if err := repo.CreateSession(ctx, sid, "duncan", "telegram:1000000001"); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	turnID := NewID()
 	if err := repo.CreateTurn(ctx, turnID, sid); err != nil {
 		t.Fatalf("CreateTurn: %v", err)
 	}
-	if err := store.MarkTurnRunning(ctx, turnID, sid, "pid-dead-1234", "telegram", "8086033392", "send the status email and create a note"); err != nil {
+	if err := store.MarkTurnRunning(ctx, turnID, sid, "pid-dead-1234", "telegram", "1000000001", "send the status email and create a note"); err != nil {
 		t.Fatalf("MarkTurnRunning: %v", err)
 	}
 

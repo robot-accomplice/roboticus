@@ -86,7 +86,7 @@ func TestConnectAndDisconnect_Telegram(t *testing.T) {
 	cfgPath := setupIsolatedChannelConfig(t)
 
 	var out bytes.Buffer
-	in := strings.NewReader("123456:ABC-test-token\n8086033392\n")
+	in := strings.NewReader("123456:ABC-test-token\n1000000001\n")
 	if err := ConnectChannel(context.Background(), "telegram", in, &out); err != nil {
 		t.Fatalf("ConnectChannel(telegram): %v", err)
 	}
@@ -101,17 +101,17 @@ func TestConnectAndDisconnect_Telegram(t *testing.T) {
 	if loaded.Channels.Telegram == nil || !loaded.Channels.Telegram.Enabled {
 		t.Fatalf("telegram config not enabled: %+v", loaded.Channels.Telegram)
 	}
-	if len(loaded.Channels.Telegram.AllowedChatIDs) != 1 || loaded.Channels.Telegram.AllowedChatIDs[0] != 8086033392 {
-		t.Fatalf("allowed_chat_ids = %v, want [8086033392]", loaded.Channels.Telegram.AllowedChatIDs)
+	if len(loaded.Channels.Telegram.AllowedChatIDs) != 1 || loaded.Channels.Telegram.AllowedChatIDs[0] != 1000000001 {
+		t.Fatalf("allowed_chat_ids = %v, want [1000000001]", loaded.Channels.Telegram.AllowedChatIDs)
 	}
 	foundOp := false
 	for _, id := range loaded.Security.OperatorSenderIDs {
-		if id == "telegram:8086033392" {
+		if id == "telegram:1000000001" {
 			foundOp = true
 		}
 	}
 	if !foundOp {
-		t.Fatalf("operator_sender_ids = %v, want telegram:8086033392", loaded.Security.OperatorSenderIDs)
+		t.Fatalf("operator_sender_ids = %v, want telegram:1000000001", loaded.Security.OperatorSenderIDs)
 	}
 
 	ks, err := keystore.OpenKeystoreMachineForConfig(&loaded)
@@ -156,14 +156,14 @@ func TestConnectChannel_SlackUserModeAndEmailAndCalendar(t *testing.T) {
 
 	// 2. Email Gmail preset
 	out.Reset()
-	emailIn := strings.NewReader("gmail\nduncan@outrider.ae\n\njon@outrider.ae\nmx.google.com\npassword\napp-pass-secret\n")
+	emailIn := strings.NewReader("gmail\nduncan@example.com\n\njon@example.com\nmx.google.com\npassword\napp-pass-secret\n")
 	if err := ConnectChannel(context.Background(), "email", emailIn, &out); err != nil {
 		t.Fatalf("ConnectChannel(email): %v", err)
 	}
 
 	// 3. Calendar
 	out.Reset()
-	calIn := strings.NewReader("https://apidata.googleusercontent.com/caldav/v2/duncan@outrider.ae/events\nduncan@outrider.ae\nAsia/Dubai\nMon-Fri 09:00-17:00\n3\npassword\ncal-pass-secret\n")
+	calIn := strings.NewReader("https://apidata.googleusercontent.com/caldav/v2/duncan@example.com/events\nduncan@example.com\nAsia/Dubai\nMon-Fri 09:00-17:00\n3\npassword\ncal-pass-secret\n")
 	if err := ConnectChannel(context.Background(), "calendar", calIn, &out); err != nil {
 		t.Fatalf("ConnectChannel(calendar): %v", err)
 	}

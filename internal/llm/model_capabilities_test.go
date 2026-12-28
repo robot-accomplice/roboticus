@@ -38,7 +38,7 @@ func TestModelCapabilitiesCatalog_ValidEntriesAndTierResolution(t *testing.T) {
 func TestModelHasSilentToolCalls_Gemma4Profile(t *testing.T) {
 	for _, model := range []string{
 		"llama-cpp/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf",
-		"/Users/jmachen/.kopos/embedder/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf",
+		"/Users/operator/.kopos/embedder/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf",
 		"ollama/gemma4",
 		"gemma-4-26b-a4b",
 	} {

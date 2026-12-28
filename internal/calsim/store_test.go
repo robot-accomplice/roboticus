@@ -14,8 +14,8 @@ uid = "standup"
 summary = "Daily standup"
 start = 2026-03-02T09:00:00Z
 end = 2026-03-02T09:15:00Z
-organizer = "zack@kustum.ae"
-attendees = ["zack@kustum.ae", "ops@kustum.ae"]
+organizer = "zack@example.com"
+attendees = ["zack@example.com", "ops@example.com"]
 
 [[event]]
 href = "review.ics"
@@ -60,7 +60,7 @@ func TestLoadFixtureSeedsTheStore(t *testing.T) {
 		t.Errorf("the second href is %q, want %q", got, "review.ics")
 	}
 
-	for _, want := range []string{"BEGIN:VCALENDAR", "UID:standup", "SUMMARY:Daily standup", "ORGANIZER:mailto:zack@kustum.ae"} {
+	for _, want := range []string{"BEGIN:VCALENDAR", "UID:standup", "SUMMARY:Daily standup", "ORGANIZER:mailto:zack@example.com"} {
 		if !strings.Contains(resources[0].Data, want) {
 			t.Errorf("the first resource does not carry %q:\n%s", want, resources[0].Data)
 		}

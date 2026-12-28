@@ -31,7 +31,7 @@ func (f *fakeProgressAdapter) DeleteProgressMessage(_ context.Context, _, msgID 
 func TestTurnProgressRelay_StrictAntiNarrationGatesAndLifecycle(t *testing.T) {
 	now := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
 	adapter := &fakeProgressAdapter{}
-	relay := newTurnProgressRelayWithClock(adapter, "telegram", "8086033392", func() time.Time { return now })
+	relay := newTurnProgressRelayWithClock(adapter, "telegram", "1000000001", func() time.Time { return now })
 	ctx := context.Background()
 
 	// Step 1 is always silent (no narration on single-step turns), even after 30s.

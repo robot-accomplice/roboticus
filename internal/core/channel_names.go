@@ -86,7 +86,7 @@ func ChannelIsConnector(name string) bool {
 }
 
 // AddressPlatformSep separates the platform from the id in a qualified address, as in
-// "telegram:8086033392". A bare id is NOT an address: no channel adapter exposes a membership
+// "telegram:1000000001". A bare id is NOT an address: no channel adapter exposes a membership
 // test, so nothing can work out which platform owns a bare id.
 const AddressPlatformSep = ":"
 

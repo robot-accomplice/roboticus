@@ -8,7 +8,7 @@ import (
 
 const sampleFixture = `
 [[inbox]]
-from = "zack@kustum.ae"
+from = "zack@example.com"
 subject = "Board pack"
 body = "Please review the board pack."
 
@@ -49,13 +49,13 @@ func TestLoadFixture(t *testing.T) {
 		t.Fatalf("unseen search = %v, want both seeded messages", got)
 	}
 	msg, ok := mb.Fetch(1)
-	if !ok || msg.From != "zack@kustum.ae" || msg.Subject != "Board pack" {
+	if !ok || msg.From != "zack@example.com" || msg.Subject != "Board pack" {
 		t.Fatalf("Fetch(1) = %+v ok=%v, want the first seeded message", msg, ok)
 	}
 
 	// Senders feeds allowed_senders, where a duplicate would be noise. The two
 	// fixture entries differ only in case, so one address must come back.
-	if got := mb.Senders(); len(got) != 1 || got[0] != "zack@kustum.ae" {
+	if got := mb.Senders(); len(got) != 1 || got[0] != "zack@example.com" {
 		t.Fatalf("Senders() = %v, want one address folded by case", got)
 	}
 }

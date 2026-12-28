@@ -198,9 +198,9 @@ func ClaimSecurityConfigFromConfig(cfg *Config) ClaimSecurityConfig {
 //
 // AN ENTRY MAY BE QUALIFIED OR BARE, and the two mean different things.
 //
-//   - A QUALIFIED entry, "telegram:8086033392", matches on that platform only. It is a
+//   - A QUALIFIED entry, "telegram:1000000001", matches on that platform only. It is a
 //     full address, so it also tells the daemon where to send a notice.
-//   - A BARE entry, "8086033392", matches the id on ANY platform. It is not an address:
+//   - A BARE entry, "1000000001", matches the id on ANY platform. It is not an address:
 //     no channel adapter exposes a membership test, so nothing can work out which
 //     platform owns it. Every config written before qualified entries existed is bare,
 //     and keeps working exactly as before.

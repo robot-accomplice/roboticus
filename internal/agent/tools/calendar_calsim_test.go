@@ -26,7 +26,7 @@ func calsimTools(t *testing.T) (*calsim.Store, []Tool) {
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 	loc := dubaiLoc(t)
-	client, err := calendar.NewClient(calendar.Config{CalendarURL: srv.CalendarURL(), Identity: "zack@kustum.ae", Floating: loc})
+	client, err := calendar.NewClient(calendar.Config{CalendarURL: srv.CalendarURL(), Identity: "zack@example.com", Floating: loc})
 	if err != nil {
 		t.Fatal(err)
 	}

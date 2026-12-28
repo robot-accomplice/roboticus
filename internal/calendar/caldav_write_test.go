@@ -34,7 +34,7 @@ const recordedInvitation = "BEGIN:VCALENDAR\r\n" +
 	"ORGANIZER:mailto:chair@example.com\r\n" +
 	"ATTENDEE;CN=\"Chair, The\";ROLE=CHAIR;PARTSTAT=ACCEPTED:mailto:chair@example.com\r\n" +
 	"ATTENDEE;CN=Zack Gleeson;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:\r\n" +
-	" zack@kustum.ae\r\n" +
+	" zack@example.com\r\n" +
 	"BEGIN:VALARM\r\n" +
 	"ACTION:DISPLAY\r\n" +
 	"TRIGGER:-PT10M\r\n" +
@@ -49,12 +49,12 @@ const recordedInvitation = "BEGIN:VCALENDAR\r\n" +
 	// The principal organizes the moved occurrence. An ORGANIZER line carries
 	// the same address as the ATTENDEE line and must not be answered: only an
 	// ATTENDEE holds a PARTSTAT.
-	"ORGANIZER:mailto:zack@kustum.ae\r\n" +
-	"ATTENDEE;CN=Zack Gleeson;ROLE=REQ-PARTICIPANT:mailto:zack@kustum.ae\r\n" +
+	"ORGANIZER:mailto:zack@example.com\r\n" +
+	"ATTENDEE;CN=Zack Gleeson;ROLE=REQ-PARTICIPANT:mailto:zack@example.com\r\n" +
 	"END:VEVENT\r\n" +
 	"END:VCALENDAR\r\n"
 
-const testIdentity = "zack@kustum.ae"
+const testIdentity = "zack@example.com"
 
 // scriptedRequest is one request as the server received it, headers included.
 type scriptedRequest struct {
@@ -424,7 +424,7 @@ func TestClient_ReplyWritesThePartStatAndKeepsEverythingElse(t *testing.T) {
 
 	// Both components are answered. A series carries its overrides in one
 	// resource, and an answer on the first component leaves the rest unanswered.
-	if n := strings.Count(body, "PARTSTAT=ACCEPTED:mailto:zack@kustum.ae"); n != 2 {
+	if n := strings.Count(body, "PARTSTAT=ACCEPTED:mailto:zack@example.com"); n != 2 {
 		t.Errorf("%d of the 2 components answered:\n%s", n, body)
 	}
 	if strings.Contains(body, "NEEDS-ACTION") {
@@ -439,7 +439,7 @@ func TestClient_ReplyWritesThePartStatAndKeepsEverythingElse(t *testing.T) {
 		"BEGIN:VALARM",
 		"TRIGGER:-PT10M",
 		"RECURRENCE-ID:20261123T090000Z",
-		"ORGANIZER:mailto:zack@kustum.ae",
+		"ORGANIZER:mailto:zack@example.com",
 		"METHOD:REQUEST",
 		"PRODID:-//Example Corp//Scheduler//EN",
 	} {
@@ -472,7 +472,7 @@ func TestClient_ReplyAddsThePartStatWhenTheLineCarriesNone(t *testing.T) {
 	}
 
 	body := unfoldedBody((*seen)[1].Body)
-	if !strings.Contains(body, "ROLE=REQ-PARTICIPANT;PARTSTAT=TENTATIVE:mailto:zack@kustum.ae") {
+	if !strings.Contains(body, "ROLE=REQ-PARTICIPANT;PARTSTAT=TENTATIVE:mailto:zack@example.com") {
 		t.Errorf("the line that carried no PARTSTAT was not answered:\n%s", body)
 	}
 }

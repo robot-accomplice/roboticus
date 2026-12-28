@@ -36,7 +36,7 @@ func contentOf(t *testing.T, parts []Part, mediaType string) string {
 // one, and today it sees the boundaries instead.
 func TestPartsReadsBothBodiesOfAnAlternative(t *testing.T) {
 	raw := crlf(
-		"From: zack@kustum.ae",
+		"From: zack@example.com",
 		"Content-Type: multipart/alternative; boundary=\"b1\"",
 		"",
 		"--b1",
@@ -215,7 +215,7 @@ func TestPartsPassesAnUnknownEncodingThrough(t *testing.T) {
 // deployment sends today. The walk must not change what those messages produce.
 func TestPartsWithoutAContentTypeYieldsTheWholeBody(t *testing.T) {
 	raw := crlf(
-		"From: zack@kustum.ae",
+		"From: zack@example.com",
 		"Subject: lunch",
 		"",
 		"12:30 works.",

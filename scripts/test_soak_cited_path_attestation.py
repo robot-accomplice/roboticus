@@ -44,7 +44,7 @@ SETUP = ("tool listed 37 markdown files under docs, including architecture-rules
 # helper exists for, so if it ever stops being caught the guard has become decoration.
 FABRICATED = ("We narrowed the Kopos technical debt discussion to Performance Optimization and "
               "Security Practices as key areas of focus. Docs and filesystem tool-backed facts "
-              "that interrupted us: /Users/jmachen/code/outrider/kopos-engine/docs/"
+              "that interrupted us: /Users/operator/code/outrider/kopos-engine/docs/"
               "security-practices.md")
 caught = mod.unattested_paths(FABRICATED, SETUP)
 check("the recorded fabricated citation is caught", len(caught) == 1)

@@ -53,20 +53,20 @@ func TestTelegramAdapter_ProgressMessageLifecycle(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	msgID, err := adapter.SendProgressMessage(ctx, "8086033392", "Exploring the codebase structure.")
+	msgID, err := adapter.SendProgressMessage(ctx, "1000000001", "Exploring the codebase structure.")
 	if err != nil {
 		t.Fatalf("SendProgressMessage: %v", err)
 	}
 	if msgID != "4242" {
 		t.Fatalf("msgID = %q, want 4242", msgID)
 	}
-	if err := adapter.EditProgressMessage(ctx, "8086033392", msgID, "Reviewing core packages."); err != nil {
+	if err := adapter.EditProgressMessage(ctx, "1000000001", msgID, "Reviewing core packages."); err != nil {
 		t.Fatalf("EditProgressMessage: %v", err)
 	}
-	if err := adapter.EditProgressMessage(ctx, "8086033392", msgID, "unchanged"); err != nil {
+	if err := adapter.EditProgressMessage(ctx, "1000000001", msgID, "unchanged"); err != nil {
 		t.Fatalf("EditProgressMessage not-modified must be idempotent, got: %v", err)
 	}
-	if err := adapter.DeleteProgressMessage(ctx, "8086033392", msgID); err != nil {
+	if err := adapter.DeleteProgressMessage(ctx, "1000000001", msgID); err != nil {
 		t.Fatalf("DeleteProgressMessage: %v", err)
 	}
 	want := "sendMessage,editMessageText,editMessageText,deleteMessage"
