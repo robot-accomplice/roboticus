@@ -243,10 +243,10 @@ func (rq *RouteQueries) BuildFrictionReport(ctx context.Context, hours int) (*Fr
 
 func isElevatedPressure(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "", "none", "low", "normal", "ok":
-		return false
-	default:
+	case "high", "critical":
 		return true
+	default:
+		return false
 	}
 }
 

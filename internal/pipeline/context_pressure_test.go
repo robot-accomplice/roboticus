@@ -104,3 +104,19 @@ func TestContextPressure_ScalesWithTheResolvedWindow(t *testing.T) {
 		t.Fatal("the rating must differ between a 16384-token and a 200000-token window; it is window-blind")
 	}
 }
+
+// Recorded 2026-12-28 (#461): 40/40 medium/high context_pressure turns on a 65536-token
+// local host were triggered solely by tools >= 8 / 15 even though assembled tokens (which
+// already include toolSchemaTokens) were only 4%–21% of the window.
+func TestContextPressure_KnownWindowIgnoresToolCountOverride(t *testing.T) {
+	if got := classifyContextPressure(2743, 18, 65536); got != "low" {
+		t.Fatalf("2743 tokens (4.2%% of 65536) with 18 tools must rate low, got %q", got)
+	}
+	if got := classifyContextPressure(13855, 12, 65536); got != "low" {
+		t.Fatalf("13855 tokens (21.1%% of 65536) with 12 tools must rate low, got %q", got)
+	}
+	// Unknown window (0) still keeps the tool-count fallback.
+	if got := classifyContextPressure(1000, 15, 0); got != "high" {
+		t.Fatalf("unknown window with 15 tools must fall back to high, got %q", got)
+	}
+}
