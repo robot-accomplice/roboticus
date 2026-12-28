@@ -41,3 +41,22 @@ func TestFormatToolCallProgressStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestToolCallProgressStatus_SilentToolCallModelSuppressesReasoningSpillover(t *testing.T) {
+	calls := []llm.ToolCall{{
+		Function: llm.ToolCallFunc{Name: "get_tool_list", Arguments: `{"query":"runtime context"}`},
+	}}
+	spilled := "`? Let's try to find `ARCHITECTURE.md`... Wait, the user is asking..."
+	got := toolCallProgressStatus("gemma-4-26B-A4B-it-uncensored-heretic.i1-IQ4_XS.gguf", "llama-cpp/gemma-4-26B", spilled, calls)
+	if got == spilled {
+		t.Fatalf("silent_tool_calls model leaked reasoning spillover to live progress: %q", got)
+	}
+	if got != "Running get tool list…" {
+		t.Fatalf("got %q, want deterministic tool progress label %q", got, "Running get tool list…")
+	}
+
+	// Non-silent models still pass through their intentional narration.
+	if gotCloud := toolCallProgressStatus("claude-sonnet-4-5", "anthropic/claude-sonnet-4-5", "Checking pipeline stages.", calls); gotCloud != "Checking pipeline stages." {
+		t.Fatalf("non-silent model narration = %q, want %q", gotCloud, "Checking pipeline stages.")
+	}
+}
