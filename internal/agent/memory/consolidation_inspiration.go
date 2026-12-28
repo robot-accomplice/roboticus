@@ -11,6 +11,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 )
 
@@ -124,7 +125,11 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		return 0
 	}
 	repo := db.NewInspirationRepository(store)
-	inputs, err := repo.LoadReflectionInputs(ctx, p.Inspiration.Episodes, p.Inspiration.Facts, p.Inspiration.OpenLoops, p.Inspiration.OpenLoopMaxAgeDays)
+	evidenceMaxAge := p.Inspiration.EvidenceMaxAgeDays
+	if evidenceMaxAge == 0 {
+		evidenceMaxAge = -1 // Settings() maps negative config to 0 (unlimited); preserve unlimited for LoadReflectionInputs.
+	}
+	inputs, err := repo.LoadReflectionInputs(ctx, p.Inspiration.Episodes, p.Inspiration.Facts, p.Inspiration.OpenLoops, p.Inspiration.OpenLoopMaxAgeDays, evidenceMaxAge)
 	if err != nil {
 		log.Warn().Err(err).Msg("inspiration reflection: load inputs failed")
 		notePhase(ctx, phaseInspirationName, 0, "load inputs failed: "+err.Error())
@@ -176,7 +181,7 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		logRow.Error = callErr.Error()
 		notePhase(ctx, phaseInspirationName, inputs.Total(), "model call failed: "+callErr.Error())
 	default:
-		written = persistGroundedInspirationIdeas(ctx, repo, call, inputs.Total(), p.Inspiration.IdeasPerRun, validRefs, &logRow)
+		written = persistGroundedInspirationIdeas(ctx, repo, call, inputs.Total(), p.Inspiration, validRefs, &logRow)
 	}
 
 	if rerr := repo.RecordReflectionLog(ctx, logRow); rerr != nil {
@@ -189,21 +194,41 @@ func persistGroundedInspirationIdeas(
 	ctx context.Context,
 	repo *db.InspirationRepository,
 	call FactCall,
-	inputTotal, maxIdeas int,
+	inputTotal int,
+	settings core.InspirationSettings,
 	validRefs map[string]bool,
 	logRow *db.InspirationLogRow,
 ) int {
-	ideas, parsed := ParseInspirationReply(call.Response, maxIdeas)
+	ideas, parsed := ParseInspirationReply(call.Response, settings.IdeasPerRun)
 	if !parsed {
 		logRow.Status = "unparsed"
 		notePhase(ctx, phaseInspirationName, inputTotal, "model reply was not valid inspiration JSON")
 		return 0
 	}
+	var priorRecent []db.InspirationDedupCandidate
+	if settings.DedupLookbackHours > 0 {
+		var rerr error
+		priorRecent, rerr = repo.RecentIdeasForDedup(ctx, settings.DedupLookbackHours)
+		if rerr != nil {
+			log.Warn().Err(rerr).Msg("inspiration reflection: load recent ideas for dedup failed")
+		}
+	}
+	var batchSeen []db.InspirationDedupCandidate
 	written := 0
 	for _, idea := range ideas {
 		verified := filterVerifiedEvidenceRefs(idea.Evidence, validRefs)
 		// Guardrail: never store an ungrounded idea with zero verified evidence citations.
 		if len(verified) == 0 {
+			continue
+		}
+		cand := db.InspirationDedupCandidate{
+			Title:        idea.Title,
+			NextStep:     idea.NextStep,
+			EvidenceRefs: verified,
+		}
+		if settings.DedupLookbackHours > 0 &&
+			(isDuplicateInspirationIdea(cand, priorRecent, settings.DedupSimilarityThreshold) ||
+				isTokenDuplicateInspirationIdea(cand, batchSeen, settings.DedupSimilarityThreshold)) {
 			continue
 		}
 		inserted, ierr := repo.InsertIdea(ctx, db.InspirationIdeaRow{
@@ -221,6 +246,7 @@ func persistGroundedInspirationIdeas(
 		}
 		if inserted {
 			written++
+			batchSeen = append(batchSeen, cand)
 		}
 	}
 	if written == 0 {

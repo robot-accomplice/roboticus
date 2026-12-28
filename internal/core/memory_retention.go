@@ -389,37 +389,75 @@ type MemoryInspirationConfig struct {
 	PastProposals int `json:"past_proposals" toml:"past_proposals" mapstructure:"past_proposals"`
 	// OpenLoopMaxAgeDays drops working_memory open loops older than this many days from reflection inputs.
 	OpenLoopMaxAgeDays int `json:"open_loop_max_age_days" toml:"open_loop_max_age_days" mapstructure:"open_loop_max_age_days"`
+	// EvidenceMaxAgeDays drops episodic and semantic memory older than this many days from reflection inputs.
+	// 0 = auto (DefaultInspirationEvidenceMaxAgeDays); negative disables age filtering.
+	EvidenceMaxAgeDays int `json:"evidence_max_age_days" toml:"evidence_max_age_days" mapstructure:"evidence_max_age_days"`
+	// DedupLookbackHours bounds how many hours back newly proposed ideas are compared against existing
+	// inspiration_ideas (any status) for duplicate evidence refs or topic overlap.
+	// 0 = auto (DefaultInspirationDedupLookbackHours); negative disables lookback dedup.
+	DedupLookbackHours int `json:"dedup_lookback_hours" toml:"dedup_lookback_hours" mapstructure:"dedup_lookback_hours"`
+	// DedupSimilarityThreshold is the Jaccard token-overlap threshold [0, 1] on normalized title + next_step
+	// above which a candidate idea is dropped as a rephrased duplicate of a recent idea.
+	// 0 = auto (DefaultInspirationDedupSimilarityThreshold); negative disables token-overlap dedup.
+	DedupSimilarityThreshold float64 `json:"dedup_similarity_threshold" toml:"dedup_similarity_threshold" mapstructure:"dedup_similarity_threshold"`
 }
 
 // Defaults of memory.inspiration.
 const (
-	DefaultInspirationEpisodes           = 12
-	DefaultInspirationFacts              = 20
-	DefaultInspirationOpenLoops          = 10
-	DefaultInspirationIdeasPerRun        = 3
-	DefaultInspirationMaxTokens          = 700
-	DefaultInspirationSnippetRunes       = 240
-	DefaultInspirationCandidates         = 5
-	DefaultInspirationPastProposals      = 10
-	DefaultInspirationOpenLoopMaxAgeDays = 3
+	DefaultInspirationEpisodes                 = 12
+	DefaultInspirationFacts                    = 20
+	DefaultInspirationOpenLoops                = 10
+	DefaultInspirationIdeasPerRun              = 3
+	DefaultInspirationMaxTokens                = 700
+	DefaultInspirationSnippetRunes             = 240
+	DefaultInspirationCandidates               = 5
+	DefaultInspirationPastProposals            = 10
+	DefaultInspirationOpenLoopMaxAgeDays       = 3
+	DefaultInspirationEvidenceMaxAgeDays       = 7
+	DefaultInspirationDedupLookbackHours       = 72
+	DefaultInspirationDedupSimilarityThreshold = 0.45
 )
 
 // InspirationSettings is MemoryInspirationConfig with every 0 = default key resolved.
 type InspirationSettings struct {
 	Episodes, Facts, OpenLoops, IdeasPerRun, MaxTokens, SnippetRunes, Candidates, PastProposals, OpenLoopMaxAgeDays int
+	EvidenceMaxAgeDays                                                                                              int
+	DedupLookbackHours                                                                                              int
+	DedupSimilarityThreshold                                                                                        float64
 }
 
 // Settings resolves the defaults, so they live in one place.
 func (c MemoryInspirationConfig) Settings() InspirationSettings {
+	evidenceMaxAge := c.EvidenceMaxAgeDays
+	if evidenceMaxAge == 0 {
+		evidenceMaxAge = DefaultInspirationEvidenceMaxAgeDays
+	} else if evidenceMaxAge < 0 {
+		evidenceMaxAge = 0
+	}
+	dedupLookback := c.DedupLookbackHours
+	if dedupLookback == 0 {
+		dedupLookback = DefaultInspirationDedupLookbackHours
+	} else if dedupLookback < 0 {
+		dedupLookback = 0
+	}
+	dedupSim := c.DedupSimilarityThreshold
+	if dedupSim == 0 {
+		dedupSim = DefaultInspirationDedupSimilarityThreshold
+	} else if dedupSim < 0 {
+		dedupSim = 0
+	}
 	return InspirationSettings{
-		Episodes:           orDefault(c.Episodes, DefaultInspirationEpisodes),
-		Facts:              orDefault(c.Facts, DefaultInspirationFacts),
-		OpenLoops:          orDefault(c.OpenLoops, DefaultInspirationOpenLoops),
-		IdeasPerRun:        orDefault(c.IdeasPerRun, DefaultInspirationIdeasPerRun),
-		MaxTokens:          orDefault(c.MaxTokens, DefaultInspirationMaxTokens),
-		SnippetRunes:       orDefault(c.SnippetRunes, DefaultInspirationSnippetRunes),
-		Candidates:         orDefault(c.Candidates, DefaultInspirationCandidates),
-		PastProposals:      orDefault(c.PastProposals, DefaultInspirationPastProposals),
-		OpenLoopMaxAgeDays: orDefault(c.OpenLoopMaxAgeDays, DefaultInspirationOpenLoopMaxAgeDays),
+		Episodes:                 orDefault(c.Episodes, DefaultInspirationEpisodes),
+		Facts:                    orDefault(c.Facts, DefaultInspirationFacts),
+		OpenLoops:                orDefault(c.OpenLoops, DefaultInspirationOpenLoops),
+		IdeasPerRun:              orDefault(c.IdeasPerRun, DefaultInspirationIdeasPerRun),
+		MaxTokens:                orDefault(c.MaxTokens, DefaultInspirationMaxTokens),
+		SnippetRunes:             orDefault(c.SnippetRunes, DefaultInspirationSnippetRunes),
+		Candidates:               orDefault(c.Candidates, DefaultInspirationCandidates),
+		PastProposals:            orDefault(c.PastProposals, DefaultInspirationPastProposals),
+		OpenLoopMaxAgeDays:       orDefault(c.OpenLoopMaxAgeDays, DefaultInspirationOpenLoopMaxAgeDays),
+		EvidenceMaxAgeDays:       evidenceMaxAge,
+		DedupLookbackHours:       dedupLookback,
+		DedupSimilarityThreshold: dedupSim,
 	}
 }
