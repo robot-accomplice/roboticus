@@ -112,9 +112,11 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		budgetTokens = compactionBudgetTokens
 	}
 	opts := compaction.CompactOptions{
-		Structured:             mm.buildCompactionStructuredContext(ctx, sessionID),
-		ModelName:              modelName,
-		MaxPreviousDigestRunes: mm.compactionMaxPrevDigestRunes,
+		Structured:                 mm.buildCompactionStructuredContext(ctx, sessionID),
+		ModelName:                  modelName,
+		MaxPreviousDigestRunes:     mm.compactionMaxPrevDigestRunes,
+		UserVerbatimMaxRunes:       mm.compactionUserVerbatimMax,
+		DeduplicateAssistantEchoes: mm.compactionDedupAssistant,
 	}
 	digest, err := engine.Compact(ctx, window, budgetTokens, opts)
 	if err != nil {

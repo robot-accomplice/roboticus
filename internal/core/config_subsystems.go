@@ -147,6 +147,10 @@ type CompactionConfig struct {
 	BudgetTokens int `json:"budget_tokens" toml:"budget_tokens" mapstructure:"budget_tokens"`
 	// MaxPreviousDigestRunes caps the carried prior digest summary length in runes during deterministic compaction (0 = auto, DefaultCompactionMaxPreviousDigestRunes).
 	MaxPreviousDigestRunes int `json:"max_previous_digest_runes" toml:"max_previous_digest_runes" mapstructure:"max_previous_digest_runes"`
+	// UserVerbatimMaxRunes keeps older user messages up to this rune length 100% verbatim; longer older user messages apply the constraint/entity spine (0 = auto, DefaultCompactionUserVerbatimMaxRunes; negative disables long-user compaction).
+	UserVerbatimMaxRunes int `json:"user_verbatim_max_runes" toml:"user_verbatim_max_runes" mapstructure:"user_verbatim_max_runes"`
+	// DeduplicateAssistantEchoes drops older assistant sentences whose load-bearing facts are already covered by a newer message in the same digest (nil = auto, true).
+	DeduplicateAssistantEchoes *bool `json:"deduplicate_assistant_echoes,omitempty" toml:"deduplicate_assistant_echoes,omitempty" mapstructure:"deduplicate_assistant_echoes"`
 }
 
 // HeartbeatConfig holds heartbeat timing settings.

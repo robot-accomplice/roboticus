@@ -341,6 +341,8 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 		cfg.Compaction.EffectiveKeepRecentMessages(),
 		cfg.Compaction.EffectiveBudgetTokens(),
 		cfg.Compaction.EffectiveMaxPreviousDigestRunes(),
+		cfg.Compaction.EffectiveUserVerbatimMaxRunes(),
+		cfg.Compaction.EffectiveDeduplicateAssistantEchoes(),
 	)
 	retriever.SetEmbeddingClient(embedClient)
 	retriever.SetCompleter(llmSvc)
