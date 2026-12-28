@@ -5,7 +5,7 @@ package core
 const (
 	DefaultMemoryActiveContextBudgetTokens   = 512
 	DefaultMemoryToolSummaryMaxChars         = 150
-	DefaultSessionHistoryRehydrationMessages = 50
+	DefaultSessionHistoryRehydrationMessages = 16
 	DefaultWebMaxFetchDownloadBytes          = 256 * 1024
 )
 
