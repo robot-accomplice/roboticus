@@ -420,6 +420,7 @@ func benchmarkToolRegistry(ctx context.Context, cfg *core.Config, store *db.Stor
 	tools.Register(&agenttools.FetchAssetTool{})
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays, &cfg.Memory.Retention))
 	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
+	tools.Register(agenttools.NewMemoryForgetTool(store))
 	tools.Register(agenttools.NewScratchpadTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))

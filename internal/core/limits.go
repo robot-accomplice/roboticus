@@ -52,6 +52,14 @@ const (
 	// up front (brief, profile, artifact locations), not for bulk retrieval.
 	DefaultMemoryRecallBatchMax = 8
 
+	// Forget-memory tool blast-radius bounds: operator-only supersession of poisoned or mistaken
+	// recall entries requires at least MinForgetMemoryQueryRunes characters for substring queries
+	// and refuses to mutate more than max_matches (default DefaultForgetMemoryMaxMatches, ceiling
+	// MaxForgetMemoryMatches) in one call.
+	DefaultForgetMemoryMaxMatches = 10
+	MaxForgetMemoryMatches        = 25
+	MinForgetMemoryQueryRunes     = 3
+
 	// Memory retrieval defaults (memory.turn_budget_tokens and the keys after it). These are the values
 	// that were literals in the retrieval path before they became settings; an instance that sets
 	// nothing gets exactly this behaviour. Each key is 0 = auto (this value).
