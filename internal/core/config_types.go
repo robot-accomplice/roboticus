@@ -114,6 +114,16 @@ type AgentConfig struct {
 	// workflow mid-flow.
 	AutonomyMaxReactTurns int `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
 
+	// MaxReadOnlyExploration caps consecutive read-only exploration calls on direct execution
+	// turns before the loop stops gathering and tells the model to act or answer.
+	// 0 = auto (DefaultMaxReadOnlyExploration); negative disables the streak guard.
+	MaxReadOnlyExploration int `json:"max_read_only_exploration" toml:"max_read_only_exploration" mapstructure:"max_read_only_exploration"`
+
+	// ReadOnlyHardCap caps total read-only tool calls per turn across every intent before
+	// suppression forces the model to conclude. 0 = auto (DefaultReadOnlyHardCapMultiplier *
+	// effective max_read_only_exploration); negative disables the hard cap.
+	ReadOnlyHardCap int `json:"read_only_hard_cap" toml:"read_only_hard_cap" mapstructure:"read_only_hard_cap"`
+
 	// ToolResultContextTokens bounds what ONE tool result may inject into the model's context.
 	// Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent
 	// that does not know content was withheld cannot ask for it and re-runs the tool instead.

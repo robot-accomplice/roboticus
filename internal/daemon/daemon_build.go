@@ -158,6 +158,8 @@ func (b *daemonBuilder) phasePipeline() error {
 		useDigest:                b.cfg.Compaction.UseDigest,
 		maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 		maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
+		maxReadOnlyExploration:   b.cfg.Agent.MaxReadOnlyExploration,
+		readOnlyHardCap:          b.cfg.Agent.ReadOnlyHardCap,
 		toolResultContextTokens:  b.cfg.Agent.ToolResultContextTokens,
 		parallelToolWorkers:      b.cfg.Agent.ParallelToolWorkers,
 		overflowParker:           newScratchpadOverflowParker(b.store),

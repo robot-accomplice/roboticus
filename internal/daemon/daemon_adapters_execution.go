@@ -46,8 +46,10 @@ type executorAdapter struct {
 	memoryBudgets   map[string]float64
 	cacheCfg        *core.CacheConfig
 	useDigest       bool
-	maxTurnDuration time.Duration
-	maxReactTurns   int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
+	maxTurnDuration        time.Duration
+	maxReactTurns          int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
+	maxReadOnlyExploration int // agent.max_read_only_exploration; 0 = auto, <0 = disabled
+	readOnlyHardCap        int // agent.read_only_hard_cap; 0 = auto (3*max_read_only_exploration), <0 = disabled
 	// toolResultContextTokens bounds what one tool result may inject into context
 	// (agent.tool_result_context_tokens; 0 = auto, negative disables).
 	toolResultContextTokens int
@@ -142,6 +144,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 
 	a.cfgMu.RLock()
 	maxReactTurns := a.maxReactTurns
+	maxReadOnlyExploration := a.maxReadOnlyExploration
+	readOnlyHardCap := a.readOnlyHardCap
 	toolResultContextTokens := a.toolResultContextTokens
 	parallelToolWorkers := a.parallelToolWorkers
 	maxTurnDuration := a.maxTurnDuration
@@ -154,6 +158,12 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(maxReactTurns, loopCfg.MaxTurns)
+	if maxReadOnlyExploration < 0 {
+		loopCfg.MaxReadOnlyExploration = 0
+	} else if maxReadOnlyExploration > 0 {
+		loopCfg.MaxReadOnlyExploration = maxReadOnlyExploration
+	}
+	loopCfg.ReadOnlyHardCap = readOnlyHardCap
 	loopCfg.ToolResultContextTokens = toolResultContextTokens
 	loopCfg.ParallelToolWorkers = parallelToolWorkers
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
@@ -212,6 +222,8 @@ func (a *executorAdapter) ApplyHotConfig(next *core.Config) {
 	}
 	a.cfgMu.Lock()
 	a.maxReactTurns = next.Agent.AutonomyMaxReactTurns
+	a.maxReadOnlyExploration = next.Agent.MaxReadOnlyExploration
+	a.readOnlyHardCap = next.Agent.ReadOnlyHardCap
 	a.maxTurnDuration = time.Duration(next.Agent.AutonomyMaxTurnDurationSecs) * time.Second
 	a.toolResultContextTokens = next.Agent.ToolResultContextTokens
 	a.parallelToolWorkers = next.Agent.ParallelToolWorkers
