@@ -45,6 +45,15 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 		return &Result{Output: "Tool hydration is unavailable in this context."}, nil
 	}
 	loaded, unknown := tctx.RequestTools(names)
+	if len(loaded) > 0 {
+		cohesion := make([]string, 0, 8)
+		cohesion = append(cohesion, BrowserCohesionSet(loaded)...)
+		cohesion = append(cohesion, WorkspaceReadCohesionSet(loaded)...)
+		if len(cohesion) > 0 {
+			extraLoaded, _ := tctx.RequestTools(cohesion)
+			loaded = append(loaded, extraLoaded...)
+		}
+	}
 	var b strings.Builder
 	if len(loaded) > 0 {
 		// Factual tool-surface status, NOT an imperative: an earlier imperative
