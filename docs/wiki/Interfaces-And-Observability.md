@@ -61,8 +61,10 @@ or blocked by auth should not be labeled healthy.
 
 ## Per-Turn Traces
 
-Kopos records bounded per-turn diagnostic captures. To read the assembled
-prompt a turn actually saw:
+Kopos records bounded per-turn diagnostic captures. Every pipeline stage carries
+a typed `trace.Stage` enum and decimal `stage_id` recorded in stage watchdog and
+span diagnostics so stage transitions are unambiguous in logs and traces. To read
+the assembled prompt a turn actually saw:
 
 ```bash
 kopos traces prompt <turn_id>
@@ -75,6 +77,30 @@ clipped). Pass a turn ID, or use `--session` to walk the most-recent turns of a
 session (`--limit` bounds how many). The role distinguishes raw history (prior
 user/assistant turns) from injected recall (system/context messages), which is
 what makes a history-bleed diagnosable from recorded state rather than guesswork.
+
+## Self-Audit Telemetry (`get_friction_report`)
+
+The agent has a read-only `get_friction_report` introspection tool that computes
+a deterministic operational summary over a lookback window directly from the
+SQLite route and tool records. It reports:
+
+- window-relative `context_pressure` saturation (`high` and `critical` turns)
+- P95 turn latency
+- tool chatter ratio (tool calls per turn)
+- per-tool error and suppression counts
+- guard retries and abandoned attempts
+
+Operators and the agent can use this report to identify real runtime bottlenecks
+from recorded state instead of guessing.
+
+## Channel Progress Narration And Replies
+
+During long turns on supported channels (such as Telegram), Kopos emits
+edit-in-place progress narration so the user sees active work without reply
+spam. Telegram connectors preserve quoted reply-to-message context so the agent
+sees both the referenced message and the new reply, and escape backslashes in
+MarkdownV2 plain text and inline code so Windows paths and code snippets render
+intact.
 
 ## Wallet And Safety
 

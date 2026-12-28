@@ -89,6 +89,46 @@ func TestService_SurfacesCorruptFetchedPack_ThenFallsBackToEmbedded(t *testing.T
 	}
 }
 
+// A leftover on-disk pack from an older release (for example v1.4.0 in ~/.kopos/product-knowledge)
+// must NOT silently shadow a newer embedded pack compiled into the upgraded binary.
+func TestService_PrefersNewerEmbeddedPackOverStaleDiskPack(t *testing.T) {
+	root := t.TempDir()
+	pkDir := filepath.Join(root, "docs", "product-knowledge")
+	if err := os.MkdirAll(pkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "docs", "wiki"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	staleManifest := `{"schema_version":"0.1.0","pack_version":"1.4.0.0","release":"v1.4.0","authority":"source_backed",` +
+		`"rules":["do_not_store_derivable_content","cli_inventory_derives_from_help"],` +
+		`"sources":[{"id":"wiki-home","path":"docs/wiki/Home.md","audience":"operator","surfaces":["wiki"],"categories":["overview"]}],` +
+		`"derivations":[{"id":"cli-root-help","kind":"cli_help","command":["kopos","--help"],"categories":["cli"]}],` +
+		`"required_categories":["overview","cli"]}`
+	if err := os.WriteFile(filepath.Join(pkDir, "manifest.json"), []byte(staleManifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "wiki", "Home.md"), []byte("# Stale Home\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = zerolog.New(&buf)
+	defer func() { log.Logger = prev }()
+
+	svc, err := NewServiceFromCandidates([]string{root})
+	if err != nil {
+		t.Fatalf("NewServiceFromCandidates: %v", err)
+	}
+	if svc.Root() != "embedded" {
+		t.Fatalf("expected newer embedded pack to win over stale v1.4.0 disk pack, got root %q", svc.Root())
+	}
+	if !strings.Contains(buf.String(), "older than the embedded pack") {
+		t.Errorf("stale disk pack override must be logged; log was: %q", buf.String())
+	}
+}
+
 // The embedded mirror is a generated artifact (scripts/gen-embedded-pack.sh). This is the
 // ANTI-ROT drift gate: it compares the embedded copies byte-for-byte against the CURRENT repo
 // manifest + every source it declares, and asserts the mirror carries nothing stale/extra. Any
