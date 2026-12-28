@@ -190,61 +190,6 @@ func isSchedulerInventoryRequest(lower string) bool {
 	}...)
 }
 
-// schedulerRedundancyContinuationShaped reports whether a prompt has the
-// redundancy/overlap follow-up shape ("are they redundant?", "do they do
-// different things?"). Shape only — callers must pair it with real scheduler
-// context (session history here; parsed prior inventory in the
-// unsupported-identifier guard) before treating the turn as a scheduler
-// continuation.
-func schedulerRedundancyContinuationShaped(lower string) bool {
-	return turntext.ContainsAny(" "+lower+" ", []string{
-		" redundant", " redundancy", " different things", " different thing",
-		" likely redundant", " overlap", " duplicate",
-	}...)
-}
-
-const maxSchedulerContinuationWords = 24
-
-func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
-	if sess == nil {
-		return false
-	}
-	if !schedulerRedundancyContinuationShaped(lower) {
-		return false
-	}
-	// A scheduler continuation ("are they redundant?", "if they don't do different
-	// things, they're likely redundant") is a short follow-up, not a multi-sentence
-	// technical briefing that happens to contain the word "redundant" (#463).
-	if len(strings.Fields(lower)) > maxSchedulerContinuationWords {
-		return false
-	}
-	msgs := sess.Messages()
-	end := len(msgs) - 1
-	// Skip the current user turn if Stage 5 already appended it to the session.
-	if end >= 0 && strings.EqualFold(msgs[end].Role, "user") {
-		end--
-	}
-	// Only inspect the immediately preceding exchange (assistant reply + its user
-	// prompt), never arbitrary older mentions of "cron job" from earlier topics (#463).
-	checked := 0
-	for i := end; i >= 0 && checked < 2; i-- {
-		msg := msgs[i]
-		role := strings.ToLower(strings.TrimSpace(msg.Role))
-		if role != "assistant" && role != "user" {
-			continue
-		}
-		checked++
-		text := strings.ToLower(msg.Content)
-		if role == "assistant" && strings.Contains(text, "cron jobs:") {
-			return true
-		}
-		if role == "user" && isSchedulerInventoryRequest(text) {
-			return true
-		}
-	}
-	return false
-}
-
 // ── DispatchShortcut ──────────────────────────────────────────────────────
 // Rich context shortcut dispatcher. Evaluates all handlers, picks the
 // highest-confidence match, and returns the result with tracing metadata.

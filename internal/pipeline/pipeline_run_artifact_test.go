@@ -102,57 +102,29 @@ func TestPipeline_MemoryIntakeDirectProducesCandidateDispositions(t *testing.T) 
 	}
 }
 
-func TestPipeline_SchedulerInventoryContinuationUsesRuntimeInventory(t *testing.T) {
+// Regression (#465): natural-language cron inventory questions and follow-ups
+// containing words like "redundant" must route through the normal LLM loop
+// (CronTool) rather than short-circuiting in stageSchedulerDirectMutation.
+func TestPipeline_SchedulerInventoryRoutesToInferenceInsteadOfDirectHijack(t *testing.T) {
 	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
+	exec := &stubExecutor{response: "Handled by model"}
 	pipe := New(PipelineDeps{Store: store, Executor: exec})
-	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "list the existing cronjobs",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("setup run: %v", err)
-	}
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		SessionID: first.SessionID,
-		Content:   "if they don't do different things, they're likely redundant",
-		AgentID:   "test",
-	})
-	if err != nil {
-		t.Fatalf("follow-up run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	if !strings.Contains(outcome.Content, "Cron jobs") {
-		t.Fatalf("expected runtime cron inventory, got %q", outcome.Content)
-	}
-}
 
-// Regression (#463): an unrelated message containing "redundant" must not be hijacked
-// by stageSchedulerDirectMutation just because an older turn in the session mentioned
-// cron jobs, nor when the prompt is a long technical notice.
-func TestSchedulerInventoryContinuation_DoesNotHijackUnrelatedOrLongTurns(t *testing.T) {
-	// Case 1: older cron turn separated by an unrelated exchange.
-	sess := NewSession("s-stale", "test", "api")
-	sess.AddUserMessage("list the existing cronjobs")
-	sess.AddAssistantMessage("Cron jobs:\n- daily-briefing", nil)
-	sess.AddUserMessage("let's talk about context pressure")
-	sess.AddAssistantMessage("context pressure looks healthy", nil)
-	sess.AddUserMessage("that check seems redundant")
-	if isSchedulerInventoryContinuationRequest("that check seems redundant", sess) {
-		t.Fatal("stale cron turn from an earlier topic must not hijack an unrelated follow-up")
-	}
-
-	// Case 2: long multi-sentence deployment notice immediately after a cron turn.
-	sessRecent := NewSession("s-long", "test", "api")
-	sessRecent.AddUserMessage("list the existing cronjobs")
-	sessRecent.AddAssistantMessage("Cron jobs:\n- daily-briefing", nil)
-	longNotice := "deployment notice from gemini: both hosts are now live on develop commit a7609e26. " +
-		"removed the redundant tools >= 8 override from classifyContextPressure because assembled tokens already include tool schemas."
-	sessRecent.AddUserMessage(longNotice)
-	if isSchedulerInventoryContinuationRequest(longNotice, sessRecent) {
-		t.Fatal("long technical briefing containing 'redundant' must not be hijacked as a cron continuation")
+	for _, prompt := range []string{
+		"list the existing cronjobs",
+		"if they don't do different things, they're likely redundant",
+		"Deployment notice: check the cron history fix for redundant triggers.",
+	} {
+		outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+			Content: prompt,
+			AgentID: "test",
+		})
+		if err != nil {
+			t.Fatalf("prompt %q: %v", prompt, err)
+		}
+		if outcome.Content != "Handled by model" {
+			t.Errorf("prompt %q was hijacked before inference: got %q", prompt, outcome.Content)
+		}
 	}
 }
 
