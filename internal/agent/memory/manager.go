@@ -60,9 +60,12 @@ type Manager struct {
 	store                    *db.Store
 	errBus                   *errbus.ErrorBus
 	embedClient              *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
-	compactionCompleter      llm.Completer
-	compactionModel          string
-	compactionSummaryEnabled bool
+	compactionCompleter           llm.Completer
+	compactionModel               string
+	compactionSummaryEnabled      bool
+	compactionKeepRecent          int
+	compactionBudgetTokens        int
+	compactionMaxPrevDigestRunes  int
 }
 
 // NewManager creates a memory manager with the given config.
@@ -86,6 +89,14 @@ func (mm *Manager) SetCompactionSummarizer(completer llm.Completer, model string
 	mm.compactionCompleter = completer
 	mm.compactionModel = strings.TrimSpace(model)
 	mm.compactionSummaryEnabled = enabled
+}
+
+// SetCompactionTuning configures the runtime compaction window, token budget, and
+// carried previous-digest rune cap (0 falls back to package defaults).
+func (mm *Manager) SetCompactionTuning(keepRecent, budgetTokens, maxPrevDigestRunes int) {
+	mm.compactionKeepRecent = keepRecent
+	mm.compactionBudgetTokens = budgetTokens
+	mm.compactionMaxPrevDigestRunes = maxPrevDigestRunes
 }
 
 // embedAndStore generates an embedding for content and persists it to the

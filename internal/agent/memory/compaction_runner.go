@@ -85,7 +85,11 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		messages = append(messages, llm.Message{Role: r.Role, Content: r.Content})
 	}
 
-	window := compactionOlderWindow(messages)
+	keepRecent := mm.compactionKeepRecent
+	if keepRecent <= 0 {
+		keepRecent = compactionKeepRecentTurns
+	}
+	window := compactionOlderWindowWithKeep(messages, keepRecent)
 	if len(window) < compactionMinWindow {
 		return
 	}
@@ -103,11 +107,16 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		}
 	}
 
-	opts := compaction.CompactOptions{
-		Structured: mm.buildCompactionStructuredContext(ctx, sessionID),
-		ModelName:  modelName,
+	budgetTokens := mm.compactionBudgetTokens
+	if budgetTokens <= 0 {
+		budgetTokens = compactionBudgetTokens
 	}
-	digest, err := engine.Compact(ctx, window, compactionBudgetTokens, opts)
+	opts := compaction.CompactOptions{
+		Structured:             mm.buildCompactionStructuredContext(ctx, sessionID),
+		ModelName:              modelName,
+		MaxPreviousDigestRunes: mm.compactionMaxPrevDigestRunes,
+	}
+	digest, err := engine.Compact(ctx, window, budgetTokens, opts)
 	if err != nil {
 		if mm.errBus != nil {
 			mm.errBus.ReportIfErr(err, "memory", "compaction_digest", errbus.SevWarning)
@@ -170,8 +179,15 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 // portion eligible for compaction into a digest. The recent tail is kept verbatim
 // by the live turn and never compacted here.
 func compactionOlderWindow(messages []llm.Message) []llm.Message {
-	if len(messages) <= compactionKeepRecentTurns {
+	return compactionOlderWindowWithKeep(messages, compactionKeepRecentTurns)
+}
+
+func compactionOlderWindowWithKeep(messages []llm.Message, keepRecent int) []llm.Message {
+	if keepRecent <= 0 {
+		keepRecent = compactionKeepRecentTurns
+	}
+	if len(messages) <= keepRecent {
 		return nil
 	}
-	return messages[:len(messages)-compactionKeepRecentTurns]
+	return messages[:len(messages)-keepRecent]
 }

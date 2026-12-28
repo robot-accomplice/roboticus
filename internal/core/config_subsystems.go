@@ -141,6 +141,12 @@ type CompactionConfig struct {
 	SummaryEnabled bool `json:"summary_enabled" toml:"summary_enabled" mapstructure:"summary_enabled"`
 	// SummaryModel overrides the model used for compaction summaries when summary_enabled is true; empty falls back to the main route.
 	SummaryModel string `json:"summary_model" toml:"summary_model" mapstructure:"summary_model"`
+	// KeepRecentMessages is the number of most-recent session messages kept verbatim outside the compaction window (0 = auto, DefaultCompactionKeepRecentMessages).
+	KeepRecentMessages int `json:"keep_recent_messages" toml:"keep_recent_messages" mapstructure:"keep_recent_messages"`
+	// BudgetTokens is the advisory token budget for compaction chaff compression (0 = auto, DefaultCompactionBudgetTokens).
+	BudgetTokens int `json:"budget_tokens" toml:"budget_tokens" mapstructure:"budget_tokens"`
+	// MaxPreviousDigestRunes caps the carried prior digest summary length in runes during deterministic compaction (0 = auto, DefaultCompactionMaxPreviousDigestRunes).
+	MaxPreviousDigestRunes int `json:"max_previous_digest_runes" toml:"max_previous_digest_runes" mapstructure:"max_previous_digest_runes"`
 }
 
 // HeartbeatConfig holds heartbeat timing settings.
