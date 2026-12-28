@@ -33,8 +33,9 @@ func (sc StructuredContext) IsEmpty() bool {
 
 // CompactOptions configures an iterative structured compaction pass.
 type CompactOptions struct {
-	Structured StructuredContext
-	ModelName  string
+	Structured             StructuredContext
+	ModelName              string
+	MaxPreviousDigestRunes int // 0 uses defaultMaxPreviousDigestRunes
 }
 
 // ExtractStructuredSummary finds the previous structured digest header in a prior
@@ -52,12 +53,12 @@ func ExtractStructuredSummary(msgs []llm.Message) string {
 // section deterministically, merging any previous digest iteratively. When an optional
 // ChaffSummarizer is configured, it may condense the narrative; the fact-preservation
 // proof always runs AFTER this message is assembled so no load-bearing token can be lost.
-func (e *Engine) buildStructuredSummaryMessage(ctx context.Context, sc StructuredContext) (llm.Message, bool) {
+func (e *Engine) buildStructuredSummaryMessage(ctx context.Context, sc StructuredContext, maxPrevRunes int) (llm.Message, bool) {
 	if sc.IsEmpty() {
 		return llm.Message{}, false
 	}
 
-	deterministic := formatStructuredContext(sc)
+	deterministic := formatStructuredContext(sc, maxPrevRunes)
 	body := deterministic
 	if e.summarizer != nil && strings.TrimSpace(deterministic) != "" {
 		prompt := "Update this structured session digest concisely while keeping Goal, Progress, Decisions, and Next steps:\n" + deterministic
@@ -76,7 +77,7 @@ func (e *Engine) buildStructuredSummaryMessage(ctx context.Context, sc Structure
 	}, true
 }
 
-func formatStructuredContext(sc StructuredContext) string {
+func formatStructuredContext(sc StructuredContext, maxPrevRunes int) string {
 	var b strings.Builder
 	writeSection := func(label string, items []string) {
 		var clean []string
@@ -101,7 +102,7 @@ func formatStructuredContext(sc StructuredContext) string {
 	writeSection("Progress", sc.Progress)
 	writeSection("Decisions", sc.Decisions)
 	writeSection("Next steps", sc.NextSteps)
-	if prev := boundPreviousDigest(sc.PreviousDigest); prev != "" {
+	if prev := boundPreviousDigest(sc.PreviousDigest, maxPrevRunes); prev != "" {
 		b.WriteString("Previous digest:\n")
 		b.WriteString(prev)
 		b.WriteByte('\n')
@@ -109,12 +110,13 @@ func formatStructuredContext(sc StructuredContext) string {
 	return strings.TrimSpace(b.String())
 }
 
-const maxPreviousDigestRunes = 600
+const defaultMaxPreviousDigestRunes = 600
 
 // boundPreviousDigest strips any nested "Previous digest:" chain so deterministic
 // compaction never snowballs into an unbounded multi-level Russian-doll digest across
-// turns, and bounds the carried prior summary to maxPreviousDigestRunes.
-func boundPreviousDigest(raw string) string {
+// turns, and bounds the carried prior summary to maxRunes (defaulting to
+// defaultMaxPreviousDigestRunes when <= 0).
+func boundPreviousDigest(raw string, maxRunes int) string {
 	prev := strings.TrimSpace(raw)
 	if prev == "" {
 		return ""
@@ -125,9 +127,12 @@ func boundPreviousDigest(raw string) string {
 	if prev == "" {
 		return ""
 	}
+	if maxRunes <= 0 {
+		maxRunes = defaultMaxPreviousDigestRunes
+	}
 	runes := []rune(prev)
-	if len(runes) > maxPreviousDigestRunes {
-		return strings.TrimSpace(string(runes[:maxPreviousDigestRunes])) + "..."
+	if len(runes) > maxRunes {
+		return strings.TrimSpace(string(runes[:maxRunes])) + "..."
 	}
 	return prev
 }

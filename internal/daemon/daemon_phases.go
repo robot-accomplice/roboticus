@@ -337,6 +337,11 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 	// episodic and semantic memories are embedded at ingestion time.
 	memMgr.SetEmbeddingClient(embedClient)
 	memMgr.SetCompactionSummarizer(llmSvc, cfg.Compaction.SummaryModel, cfg.Compaction.SummaryEnabled)
+	memMgr.SetCompactionTuning(
+		cfg.Compaction.EffectiveKeepRecentMessages(),
+		cfg.Compaction.EffectiveBudgetTokens(),
+		cfg.Compaction.EffectiveMaxPreviousDigestRunes(),
+	)
 	retriever.SetEmbeddingClient(embedClient)
 	retriever.SetCompleter(llmSvc)
 	// Wire session summary promotion: when a session is archived,

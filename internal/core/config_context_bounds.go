@@ -7,6 +7,9 @@ const (
 	DefaultMemoryToolSummaryMaxChars         = 150
 	DefaultSessionHistoryRehydrationMessages = 16
 	DefaultWebMaxFetchDownloadBytes          = 256 * 1024
+	DefaultCompactionKeepRecentMessages      = 4
+	DefaultCompactionBudgetTokens            = 1024
+	DefaultCompactionMaxPreviousDigestRunes  = 600
 )
 
 // EffectiveActiveContextBudgetTokens returns the token budget for the active
@@ -36,4 +39,20 @@ func (w WebToolsConfig) EffectiveMaxFetchDownloadBytes() int {
 		return DefaultWebMaxFetchDownloadBytes
 	}
 	return w.MaxFetchDownloadBytes
+}
+
+// EffectiveKeepRecentMessages returns how many most-recent messages stay verbatim
+// outside the compaction window.
+func (c CompactionConfig) EffectiveKeepRecentMessages() int {
+	return orDefault(c.KeepRecentMessages, DefaultCompactionKeepRecentMessages)
+}
+
+// EffectiveBudgetTokens returns the advisory token budget for compaction chaff compression.
+func (c CompactionConfig) EffectiveBudgetTokens() int {
+	return orDefault(c.BudgetTokens, DefaultCompactionBudgetTokens)
+}
+
+// EffectiveMaxPreviousDigestRunes returns the rune cap for carried prior digest summaries.
+func (c CompactionConfig) EffectiveMaxPreviousDigestRunes() int {
+	return orDefault(c.MaxPreviousDigestRunes, DefaultCompactionMaxPreviousDigestRunes)
 }

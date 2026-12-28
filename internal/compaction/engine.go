@@ -49,7 +49,7 @@ func (e *Engine) Compact(ctx context.Context, window []llm.Message, budget int, 
 	loadBearing := loadBearingTokens(source)
 
 	digestMsgs := e.assemble(ctx, source, budget)
-	if hdr, ok := e.buildStructuredSummaryMessage(ctx, opt.Structured); ok {
+	if hdr, ok := e.buildStructuredSummaryMessage(ctx, opt.Structured, opt.MaxPreviousDigestRunes); ok {
 		digestMsgs = append([]llm.Message{hdr}, digestMsgs...)
 	}
 
