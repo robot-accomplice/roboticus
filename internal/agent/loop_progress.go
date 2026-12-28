@@ -204,8 +204,7 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 	// Hard per-turn cap across EVERY tool profile and intent (inspection and
 	// memory-action turns included) so a model cannot burn unlimited read-only
 	// calls until timeout (#261).
-	if l.config.MaxReadOnlyExploration > 0 {
-		hardLimit := 3 * l.config.MaxReadOnlyExploration
+	if hardLimit := l.effectiveReadOnlyHardCap(); hardLimit > 0 {
 		if totalReadOnly >= hardLimit {
 			return readOnlyGuardTrigger{
 				fired:   true,
@@ -238,6 +237,22 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 		}
 	}
 	return readOnlyGuardTrigger{}
+}
+
+// effectiveReadOnlyHardCap resolves the per-turn total read-only tool call ceiling:
+// negative disables the cap, positive pins it explicitly, and 0 derives
+// DefaultReadOnlyHardCapMultiplier * MaxReadOnlyExploration when exploration capping is active.
+func (l *Loop) effectiveReadOnlyHardCap() int {
+	if l.config.ReadOnlyHardCap < 0 {
+		return 0
+	}
+	if l.config.ReadOnlyHardCap > 0 {
+		return l.config.ReadOnlyHardCap
+	}
+	if l.config.MaxReadOnlyExploration > 0 {
+		return core.DefaultReadOnlyHardCapMultiplier * l.config.MaxReadOnlyExploration
+	}
+	return 0
 }
 
 func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName string, result *agenttools.Result) {

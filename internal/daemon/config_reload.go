@@ -181,6 +181,8 @@ func (r executionReloader) ApplyConfig(_ context.Context, _, next *core.Config) 
 func (executionReloader) OwnedConfigFields() []string {
 	return []string{
 		"agent.autonomy_max_react_turns",
+		"agent.max_read_only_exploration",
+		"agent.read_only_hard_cap",
 		"agent.autonomy_max_turn_duration_seconds",
 		"agent.tool_result_context_tokens",
 		"agent.parallel_tool_workers",

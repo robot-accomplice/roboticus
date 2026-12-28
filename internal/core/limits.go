@@ -31,6 +31,14 @@ const (
 	// source for that number -- it must never be re-spelled as a literal in the loop.
 	DefaultMaxReactTurns = 100
 
+	// DefaultMaxReadOnlyExploration is the consecutive read-only exploration call ceiling on
+	// execute_directly turns when agent.max_read_only_exploration is 0 (auto).
+	DefaultMaxReadOnlyExploration = 4
+
+	// DefaultReadOnlyHardCapMultiplier derives the per-turn total read-only call ceiling
+	// (3 * effective max_read_only_exploration) when agent.read_only_hard_cap is 0 (auto).
+	DefaultReadOnlyHardCapMultiplier = 3
+
 	// DefaultToolWorkLedgerEntries is how many prior tool actions a rebuilt session replays to the
 	// model as "already done" when session.tool_work_ledger_entries is 0 (auto). It bounds a real
 	// tradeoff: too few and a resumed long workflow redoes steps it already completed; too many and

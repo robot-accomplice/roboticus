@@ -172,12 +172,16 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		defer p.inflight.Dedup.Release(pc.dedupFP)
 	}
 
-	releaseSessionLock := p.acquireSessionSerializationLock(pc.cfg, pc.input)
+	heldSessionID, releaseSessionLock := p.acquireSessionSerializationLock(ctx, pc.cfg, pc.input)
 	defer releaseSessionLock()
 
 	// Stage 4: session resolution, consent, bot command, short-followup.
 	if out, err := p.stageSessionResolution(ctx, pc); out != nil || err != nil {
 		return out, err
+	}
+	if pc.session != nil && pc.session.ID != "" && pc.session.ID != heldSessionID {
+		releaseResolvedLock := p.sessionLocks.Acquire("session:" + pc.session.ID)
+		defer releaseResolvedLock()
 	}
 
 	// Stage 5-6: message storage + turn creation, in one transaction.
@@ -317,18 +321,45 @@ func (p *Pipeline) notifyPipelineCompletion(pc *pipelineContext, outcome *Outcom
 	p.dashNotify("agent_idle", map[string]string{"agent_id": pc.input.AgentID})
 }
 
-func (p *Pipeline) acquireSessionSerializationLock(cfg Config, input Input) func() {
+func (p *Pipeline) acquireSessionSerializationLock(ctx context.Context, cfg Config, input Input) (string, func()) {
 	key := pipelineSessionSerializationKey(cfg, input)
 	if key == "" {
-		return func() {}
+		return "", func() {}
 	}
 	start := time.Now()
-	release := p.sessionLocks.Acquire(key)
+	releasePrimary := p.sessionLocks.Acquire(key)
 	// Recorded on every turn, waited or not, so a skipped lock and an uncontended lock are told
 	// apart in the log: the missing lock on chat turns was invisible because nothing logged it.
 	log.Info().Str("lock_scope", strings.SplitN(key, ":", 2)[0]).Int64("waited_ms", time.Since(start).Milliseconds()).
 		Msg("session lock taken: turns of one session run one at a time")
-	return release
+
+	if cfg.SessionResolution == SessionFromBody {
+		return strings.TrimSpace(input.SessionID), releasePrimary
+	}
+	if cfg.SessionResolution == SessionFromChannel && p.store != nil {
+		scope := fmt.Sprintf("%s:%s", input.Platform, input.ChatID)
+		var sessionID string
+		err := p.store.QueryRowContext(ctx,
+			`SELECT id FROM sessions WHERE agent_id = ? AND scope_key = ? AND status = 'active'
+			 ORDER BY created_at DESC LIMIT 1`,
+			input.AgentID, scope,
+		).Scan(&sessionID)
+		if err == nil && strings.TrimSpace(sessionID) != "" {
+			// Lock ordering invariant: channel:* always precedes session:*. Acquiring the canonical
+			// session:<id> lock here before stageSessionResolution prevents a channel turn and an
+			// API turn targeting the same session_id from running concurrently against the same
+			// session history and local model slot.
+			sessStart := time.Now()
+			releaseSession := p.sessionLocks.Acquire("session:" + sessionID)
+			log.Info().Str("lock_scope", "session").Int64("waited_ms", time.Since(sessStart).Milliseconds()).
+				Msg("session lock taken: channel turn serialized with canonical session id")
+			return sessionID, func() {
+				releaseSession()
+				releasePrimary()
+			}
+		}
+	}
+	return "", releasePrimary
 }
 
 func pipelineSessionSerializationKey(cfg Config, input Input) string {

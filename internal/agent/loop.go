@@ -86,6 +86,7 @@ type LoopConfig struct {
 	LoopWindow             int           // Sliding window size for loop detection
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
 	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
+	ReadOnlyHardCap        int           // Total read-only tool calls per turn before hard suppression (0 = auto 3*MaxReadOnlyExploration, <0 = disabled)
 	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
 	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
 	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
@@ -134,7 +135,7 @@ func DefaultLoopConfig() LoopConfig {
 		IdleThreshold:          3,
 		LoopWindow:             3,
 		MaxSameRouteNoProgress: 2,
-		MaxReadOnlyExploration: 4,
+		MaxReadOnlyExploration: core.DefaultMaxReadOnlyExploration,
 	}
 }
 

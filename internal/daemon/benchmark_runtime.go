@@ -338,6 +338,8 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			useDigest:                false,
 			maxTurnDuration:          time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            cfg.Agent.AutonomyMaxReactTurns,
+			maxReadOnlyExploration:   cfg.Agent.MaxReadOnlyExploration,
+			readOnlyHardCap:          cfg.Agent.ReadOnlyHardCap,
 			toolResultContextTokens:  cfg.Agent.ToolResultContextTokens,
 			parallelToolWorkers:      cfg.Agent.ParallelToolWorkers,
 			overflowParker:           newScratchpadOverflowParker(p.store),
