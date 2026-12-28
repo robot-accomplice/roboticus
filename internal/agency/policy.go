@@ -73,7 +73,7 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 		return withDecision(decision, DispositionBlocked, "candidate summary is required")
 	case decision.Scope == "" || !contains(p.cfg.AllowedScopes, decision.Scope):
 		return withDecision(decision, DispositionBlocked, "candidate scope is not allowed")
-	case decision.ActionClass == "" || !contains(p.cfg.AllowedActionClasses, decision.ActionClass):
+	case decision.ActionClass == "" || (!contains(p.cfg.AllowedActionClasses, decision.ActionClass) && !(decision.ActionClass == ActionClassProposeIdea && p.cfg.Outreach.Enabled)):
 		return withDecision(decision, DispositionBlocked, "candidate action class is not allowed")
 	case len(decision.EvidenceRefs) == 0:
 		return withDecision(decision, DispositionProposeOnly, "candidate lacks durable evidence")
