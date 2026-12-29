@@ -3,13 +3,18 @@
 package tools
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/core"
+	"kopos/internal/db"
 )
-
 
 // renderMemoryIndex formats the collected entries into the injected index block.
 func renderMemoryIndex(entries []memoryIndexEntry) string {
@@ -125,3 +130,61 @@ func normalizeQueries(queries []string, single string, maxLen int) []string {
 //
 // A topic that finds nothing is reported as empty rather than omitted. Silently dropping it would
 // make a missing fact indistinguishable from one that was never asked for, and the agent would have
+
+// capRecallOutput bounds a recall_memory output in bytes (0 = DefaultMemoryRecallMaxOutputBytes,
+// negative disables capping) at a UTF-8 rune boundary with an explicit narrowing hint.
+func capRecallOutput(out string, configuredMaxBytes int) string {
+	if configuredMaxBytes < 0 {
+		return out
+	}
+	maxBytes := configuredMaxBytes
+	if maxBytes == 0 {
+		maxBytes = core.DefaultMemoryRecallMaxOutputBytes
+	}
+	if len(out) <= maxBytes {
+		return out
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(out[cut]) {
+		cut--
+	}
+	return out[:cut] + fmt.Sprintf("\n[truncated at %d of %d bytes; narrow your query or fetch a specific memory_id]", cut, len(out))
+}
+
+func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int, tctx *Context) *Result {
+	var b strings.Builder
+	facts := make([]map[string]json.RawMessage, 0, len(queries))
+	outside := false
+	found := 0
+	for _, q := range queries {
+		results := filterBenchmarkOrigins(searchMemories(ctx, t.store, q, limit), tctx)
+		outside = outside || anyOutsideRow(results)
+		if len(results) > 0 {
+			found++
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(renderMemoryResults(q, results))
+		if env := buildMemoryFactEnvelope(results); env != nil {
+			qj, _ := json.Marshal(q)
+			facts = append(facts, map[string]json.RawMessage{"query": qj, "facts": env})
+		}
+	}
+	log.Debug().Int("queries", len(queries)).Int("with_results", found).
+		Msg("batched memory recall answered several topics in one call")
+	meta, err := json.Marshal(map[string]any{"batch": facts, "queries": len(queries), "answered": found})
+	if err != nil {
+		meta = nil
+	}
+	return &Result{Output: b.String(), Metadata: meta, Source: "builtin", OutsideAuthor: outside}
+}
+
+func (t *MemoryRecallTool) recalledRowOutside(ctx context.Context, table, id string) bool {
+	outside, err := db.NewFactRepository(t.store).RowIsOutside(ctx, table, id)
+	if err != nil {
+		log.Warn().Err(err).Str("table", table).Str("id", id).Msg("recall: could not read whether a row is outside text; it limits the turn")
+		return true
+	}
+	return outside
+}

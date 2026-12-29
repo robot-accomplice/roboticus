@@ -169,6 +169,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		receiptRetentionMaxCount: b.cfg.Browser.ReceiptRetentionMaxCount,
 		listDirectoryMaxEntries:  b.cfg.Agent.ListDirectoryMaxEntries,
 		readFileMaxBytes:         b.cfg.Agent.ReadFileMaxBytes,
+		defaultAgentID:           b.cfg.Agent.ID,
 		browserActuation:         browserActuationLabel(b.cfg.Browser),
 		bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
 		bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,

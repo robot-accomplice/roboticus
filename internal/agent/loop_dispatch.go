@@ -263,9 +263,13 @@ func (l *Loop) fileBackupLedger(session *Session) *agenttools.TurnFileBackupLedg
 }
 
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
+	agentID := strings.TrimSpace(session.AgentID)
+	if agentID == "" {
+		agentID = l.config.DefaultAgentID
+	}
 	return &ToolContext{
 		SessionID:                session.ID,
-		AgentID:                  session.AgentID,
+		AgentID:                  agentID,
 		AgentName:                session.AgentName,
 		Workspace:                session.Workspace,
 		PathAnchor:               singleInspectionRoot(session),
@@ -283,6 +287,7 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		ReceiptRetentionMaxCount: l.config.ReceiptRetentionMaxCount,
 		ListDirectoryMaxEntries:  l.config.ListDirectoryMaxEntries,
 		ReadFileMaxBytes:         l.config.ReadFileMaxBytes,
+		RecalledToolCallIDs:      &l.recallDedup,
 		BrowserActuation:         l.config.BrowserActuation,
 		BashUnconfined:           l.config.BashUnconfined,
 		BashExtraWritableRoots:   l.config.BashExtraWritableRoots,

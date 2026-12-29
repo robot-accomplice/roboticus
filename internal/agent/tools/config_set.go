@@ -52,6 +52,7 @@ var agentProtectedConfigSections = map[string]bool{
 	"sandbox":   true, // execution containment
 	"workspace": true, // filesystem path confinement
 	"plugins":   true, // code-execution surface
+	"scheduler": true, // autonomous cron turn ceiling and reasoning posture
 	// skills holds the VALUES the script/plugin containment is actually built from, even though
 	// the sections NAMED after that boundary are the ones above. skills.sandbox_env once made
 	// core.buildScriptEnvironment hand os.Environ() to the script child (fixed in KOP-313, the flag

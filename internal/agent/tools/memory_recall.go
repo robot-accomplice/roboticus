@@ -32,6 +32,8 @@ type MemoryRecallTool struct {
 	store *db.Store
 	// batchMax bounds one batched recall (memory.recall_batch_max; 0 = auto).
 	batchMax int
+	// maxOutputBytes bounds one recall_memory output (memory.recall_max_output_bytes; 0 = auto, <0 = unlimited).
+	maxOutputBytes int
 }
 
 // NewMemoryRecallTool creates a memory recall tool.
@@ -43,6 +45,11 @@ func NewMemoryRecallTool(store *db.Store) *MemoryRecallTool {
 // (memory.recall_batch_max). 0 leaves it at the auto default.
 func NewMemoryRecallToolWithBatchMax(store *db.Store, batchMax int) *MemoryRecallTool {
 	return &MemoryRecallTool{store: store, batchMax: batchMax}
+}
+
+// NewMemoryRecallToolWithOptions builds the tool with configured batch and output-byte caps.
+func NewMemoryRecallToolWithOptions(store *db.Store, batchMax, maxOutputBytes int) *MemoryRecallTool {
+	return &MemoryRecallTool{store: store, batchMax: batchMax, maxOutputBytes: maxOutputBytes}
 }
 
 func (t *MemoryRecallTool) Name() string { return toolNameRecallMemory }
@@ -106,7 +113,19 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	// return a plain error naming the unknown id and listing valid ids; never fall back to a
 	// topic search (#263).
 	if toolCallID := strings.TrimSpace(args.ToolCallID); toolCallID != "" {
+		if tctx != nil && tctx.RecalledToolCallIDs != nil {
+			if _, seen := tctx.RecalledToolCallIDs.Load(toolCallID); seen {
+				return &Result{
+					Output: fmt.Sprintf("Already retrieved tool_call_id %q earlier in this turn; use the result already in this conversation.", toolCallID),
+					Source: "builtin",
+				}, nil
+			}
+		}
 		if out, ok := t.recallToolOutput(ctx, toolCallID, tctx); ok {
+			if tctx != nil && tctx.RecalledToolCallIDs != nil {
+				tctx.RecalledToolCallIDs.Store(toolCallID, true)
+			}
+			out.Output = capRecallOutput(out.Output, t.maxOutputBytes)
 			return out, nil
 		}
 		validIDs := t.listSessionToolCallIDs(ctx, tctx)
@@ -123,6 +142,7 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	// 1. Precise id wins.
 	if strings.TrimSpace(args.MemoryID) != "" {
 		if out, ok := t.recallByID(ctx, args.MemoryID, tctx); ok {
+			out.Output = capRecallOutput(out.Output, t.maxOutputBytes)
 			return out, nil
 		}
 		// 2. id miss with no topic: dead end -> retry-by-topic guidance.
@@ -139,7 +159,9 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	// recall_memory following itself 33 times with a DIFFERENT query each time -- not a retry, an
 	// agent gathering. One call now answers the whole set.
 	if batch := normalizeQueries(args.Queries, args.Query, t.batchMax); len(batch) > 1 {
-		return t.recallBatch(ctx, batch, args.Limit, tctx), nil
+		res := t.recallBatch(ctx, batch, args.Limit, tctx)
+		res.Output = capRecallOutput(res.Output, t.maxOutputBytes)
+		return res, nil
 	} else if len(batch) == 1 {
 		args.Query = batch[0]
 	}
@@ -150,7 +172,7 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	}
 	results := filterBenchmarkOrigins(searchMemories(ctx, t.store, args.Query, args.Limit), tctx)
 	return &Result{
-		Output:        renderMemoryResults(args.Query, results),
+		Output:        capRecallOutput(renderMemoryResults(args.Query, results), t.maxOutputBytes),
 		Metadata:      buildMemoryFactEnvelope(results),
 		Source:        "builtin",
 		OutsideAuthor: anyOutsideRow(results),
@@ -446,45 +468,4 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 		}
 	}
 	return entries
-}
-// no way to know it still lacks something.
-func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int, tctx *Context) *Result {
-	var b strings.Builder
-	facts := make([]map[string]json.RawMessage, 0, len(queries))
-	outside := false
-	found := 0
-	for _, q := range queries {
-		results := filterBenchmarkOrigins(searchMemories(ctx, t.store, q, limit), tctx)
-		outside = outside || anyOutsideRow(results)
-		if len(results) > 0 {
-			found++
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString(renderMemoryResults(q, results))
-		if env := buildMemoryFactEnvelope(results); env != nil {
-			qj, _ := json.Marshal(q)
-			facts = append(facts, map[string]json.RawMessage{"query": qj, "facts": env})
-		}
-	}
-	log.Debug().Int("queries", len(queries)).Int("with_results", found).
-		Msg("batched memory recall answered several topics in one call")
-	meta, err := json.Marshal(map[string]any{"batch": facts, "queries": len(queries), "answered": found})
-	if err != nil {
-		meta = nil // the answers matter; a metadata encoding failure must not lose them
-	}
-	return &Result{Output: b.String(), Metadata: meta, Source: "builtin", OutsideAuthor: outside}
-}
-
-// recalledRowOutside reports whether a row recalled by id holds text an outside author wrote, so
-// the result limits the turn (KOP-311, dreaming plan F6). db.RowIsOutside knows each table's test.
-// A failed lookup fails closed.
-func (t *MemoryRecallTool) recalledRowOutside(ctx context.Context, table, id string) bool {
-	outside, err := db.NewFactRepository(t.store).RowIsOutside(ctx, table, id)
-	if err != nil {
-		log.Warn().Err(err).Str("table", table).Str("id", id).Msg("recall: could not read whether a row is outside text; it limits the turn")
-		return true
-	}
-	return outside
 }

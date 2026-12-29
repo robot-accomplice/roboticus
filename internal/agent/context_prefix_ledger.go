@@ -35,15 +35,15 @@ import (
 const maxPromptLedgerSessions = 64
 
 type promptLedgerEntry struct {
-	messages  []llm.Message          // the request as last built for the session
-	history   []ledgerHistoryMessage // the session history the request was built from
-	head      [32]byte               // the fixed head: system prompt, tool catalog and lessons
-	coreHead  [32]byte               // system prompt and lessons only (excludes tool catalog)
-	tools     [32]byte               // tool schemas, which render ahead of every message
-	toolDefs  []llm.ToolDef   // exact tool schemas sent on the previous request
-	toolMap   map[string][32]byte    // tool name -> digest of its ToolDefinition
-	context   [32]byte               // retrieved context the model last received
-	used      uint64
+	messages []llm.Message          // the request as last built for the session
+	history  []ledgerHistoryMessage // the session history the request was built from
+	head     [32]byte               // the fixed head: system prompt, tool catalog and lessons
+	coreHead [32]byte               // system prompt and lessons only (excludes tool catalog)
+	tools    [32]byte               // tool schemas, which render ahead of every message
+	toolDefs []llm.ToolDef          // exact tool schemas sent on the previous request
+	toolMap  map[string][32]byte    // tool name -> digest of its ToolDefinition
+	context  [32]byte               // retrieved context the model last received
+	used     uint64
 }
 
 // ledgerHistoryMessage is one session message as the ledger compares it.
@@ -105,7 +105,8 @@ func (cb *ContextBuilder) ledgerCanExtend(session *Session, history []llm.Messag
 	head, coreHead, _, _ := splitPreamble(st.result)
 	toolsDigest := digestOf(cb.toolDefs)
 	sameTools := head == prev.head && toolsDigest == prev.tools
-	reusableSuperset := coreHead == prev.coreHead && len(cb.toolDefs) > 0 && surfaceWidenAllowed(session) && toolsSubsetOf(cb.toolDefs, prev.toolMap)
+	reusableSuperset := coreHead == prev.coreHead && len(cb.toolDefs) > 0 && surfaceWidenAllowed(session) &&
+		(toolsSubsetOf(cb.toolDefs, prev.toolMap) || canReusePriorToolsOnLightFollowUp(session, prev))
 	if !sameTools && !reusableSuperset {
 		return false
 	}
@@ -174,7 +175,8 @@ func (cb *ContextBuilder) extendPrevious(session *Session, prev *promptLedgerEnt
 		// fresh.Tools and toolCatalog to shift while system prompt + lessons stay identical),
 		// keep the previous turn's tool superset and catalog so the local KV cache stays warm.
 		// Never widen a tools-off request or a frozen/non-widenable surface.
-		if coreHead == prev.coreHead && len(fresh.Tools) > 0 && surfaceWidenAllowed(session) && toolsSubsetOf(fresh.Tools, prev.toolMap) {
+		if coreHead == prev.coreHead && len(fresh.Tools) > 0 && surfaceWidenAllowed(session) &&
+			(toolsSubsetOf(fresh.Tools, prev.toolMap) || canReusePriorToolsOnLightFollowUp(session, prev)) {
 			effectiveHead = prev.head
 			effectiveToolsDigest = prev.tools
 			effectiveToolDefs = slices.Clone(prev.toolDefs)
@@ -251,6 +253,18 @@ func toolsSubsetOf(sub []llm.ToolDef, sup map[string][32]byte) bool {
 		}
 	}
 	return true
+}
+
+// canReusePriorToolsOnLightFollowUp keeps Turn 1's tool surface on light or
+// conversational follow-ups so speculative tool expansion does not invalidate
+// the local KV cache (request_tools remains resident-native for on-demand hydration).
+func canReusePriorToolsOnLightFollowUp(session *Session, prev *promptLedgerEntry) bool {
+	if session == nil || prev == nil || len(prev.toolDefs) == 0 {
+		return false
+	}
+	weight := session.TurnWeight()
+	intent := session.TaskIntent()
+	return weight == "light" || intent == "conversational"
 }
 
 // coveredHistory returns how many leading messages of the current history the previous request

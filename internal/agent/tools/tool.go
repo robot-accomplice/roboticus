@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"sync"
 
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -112,6 +113,9 @@ type Context struct {
 	ListDirectoryMaxEntries int
 	// ReadFileMaxBytes bounds unpaginated read_file bytes (0 = DefaultReadFileMaxBytes, <0 = unlimited).
 	ReadFileMaxBytes int
+	// RecalledToolCallIDs tracks tool_call_ids already returned by recall_memory in this turn
+	// so repeat identical lookups return a 1-line pointer instead of duplicating 4-6 KB.
+	RecalledToolCallIDs *sync.Map
 
 	// ConsentConfirmed reports whether an interactive per-call human confirmation actually cleared
 	// THIS tool call - i.e. an ENABLED approval gate approved it. It is false when approvals are

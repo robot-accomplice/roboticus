@@ -88,6 +88,7 @@ type LoopConfig struct {
 	ReceiptRetentionMaxCount int
 	ListDirectoryMaxEntries  int
 	ReadFileMaxBytes         int
+	DefaultAgentID           string
 	// BrowserActuation is the effective browser posture, passed into each turn's ToolContext so the
 	// agent can see whether actuation really executes before it plans around it.
 	BrowserActuation string

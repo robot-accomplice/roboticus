@@ -83,24 +83,25 @@ type Loop struct {
 	readOnlyExplorationStreak int
 	totalReadOnlyCalls        int             // per-turn cumulative read-only calls across all profiles (#261)
 	recalledEvidenceIDs       map[string]bool // tool_call_ids already recalled via recall_memory in this turn
+	recallDedup               sync.Map        // thread-safe tool_call_id dedup passed to recall_memory ToolContext
 	unchangedReadOnlyStreak   int
 	unchangedReadOnlyByTool   map[string]int             // per-tool unchanged read-only result streak (#210)
 	seenReadOnlyArgs          map[string]map[string]bool // tool -> canonical args seen in this turn (#243)
 	hydratedTools             map[string]bool            // tools loaded via request_tools in this turn (#259)
 	ranTools                  map[string]bool            // tools that have executed at least once in this turn (#259)
-	readOnlyExplorationStops  int               // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
-	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
-	truncatedToolRetries      int               // per-turn count of finish_reason=length truncated tool-call recoveries (#221)
-	compactNextThink          bool              // set after finish_reason=length so the retry compacts before sending (KOP-498)
-	lastTruncatedPromptTok    int               // estimated tokens of the request that hit finish_reason=length
-	finalReplyRequested       bool              // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
-	finalReplyErr             error             // per-turn: provider/transport error from requestFinalReply so Run does not mask it as empty_model_response (#449)
-	promiseContinuationUsed   bool              // per-turn: one continuation after a promise-only reply with no artifact write (#265)
-	failedCalls               map[string]int    // tool+params → failure count (error dedup)
-	consecutiveToolErrors     map[string]int    // tool → consecutive errors regardless of args (#255)
-	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
-	seenToolResults           map[string]int    // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
-	traceEntries              []ReactTraceEntry // flight recorder
+	readOnlyExplorationStops  int                        // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
+	lengthRetries             int                        // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
+	truncatedToolRetries      int                        // per-turn count of finish_reason=length truncated tool-call recoveries (#221)
+	compactNextThink          bool                       // set after finish_reason=length so the retry compacts before sending (KOP-498)
+	lastTruncatedPromptTok    int                        // estimated tokens of the request that hit finish_reason=length
+	finalReplyRequested       bool                       // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
+	finalReplyErr             error                      // per-turn: provider/transport error from requestFinalReply so Run does not mask it as empty_model_response (#449)
+	promiseContinuationUsed   bool                       // per-turn: one continuation after a promise-only reply with no artifact write (#265)
+	failedCalls               map[string]int             // tool+params → failure count (error dedup)
+	consecutiveToolErrors     map[string]int             // tool → consecutive errors regardless of args (#255)
+	successfulCalls           map[string]int             // protected resource/effect fingerprint → prior successes in this turn
+	seenToolResults           map[string]int             // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
+	traceEntries              []ReactTraceEntry          // flight recorder
 	turnFileBackups           *agenttools.TurnFileBackupLedger
 	doneReason                string
 	promptInventoryRecorded   bool          // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
