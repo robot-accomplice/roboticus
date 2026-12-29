@@ -19,22 +19,6 @@ var (
 	specialistSeatIntents   = []IntentClass{IntentCoding, IntentExecution}
 )
 
-// SeatIntents returns the canonical intent classes that define a seat.
-func SeatIntents(seat ModelSeat) []IntentClass {
-	switch seat {
-	case SeatCommunicator:
-		out := make([]IntentClass, len(communicatorSeatIntents))
-		copy(out, communicatorSeatIntents)
-		return out
-	case SeatSpecialist:
-		out := make([]IntentClass, len(specialistSeatIntents))
-		copy(out, specialistSeatIntents)
-		return out
-	default:
-		return nil
-	}
-}
-
 // SeatFitness reports role-weighted quality scores derived from per-intent
 // benchmark evidence. Missing intents are excluded from the denominator and
 // surfaced via Observed/Total so partial coverage is never disguised as zero.

@@ -94,12 +94,12 @@ func Golden(t testing.TB, name string, v any) {
 	for _, p := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		wantSet[p] = true
 		if !gotSet[p] {
-			t.Errorf("%s: wire shape lost %s — API clients and the dashboard read it", name, p)
+			t.Errorf("%s: wire shape lost %s (API clients and the dashboard read it)", name, p)
 		}
 	}
 	for _, p := range got {
 		if !wantSet[p] {
-			t.Errorf("%s: wire shape gained %s — an unreviewed API change", name, p)
+			t.Errorf("%s: wire shape gained %s (an unreviewed API change)", name, p)
 		}
 	}
 }

@@ -52,7 +52,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		// modal and invalidate every subsequent DOM ref. Defer any follow-up OperationWebActuate
 		// call in the same batch until browser_read_page observes the updated page.
 		if browserClickExecuted && agenttools.OperationClassForName(tc.Function.Name) == agenttools.OperationWebActuate {
-			output := "[Deferred — read page first]: a prior browser_click in this batch may have changed the page or DOM refs. Call browser_read_page to observe the updated page before performing the next browser action."
+			output := "[Deferred: read page first]: a prior browser_click in this batch may have changed the page or DOM refs. Call browser_read_page to observe the updated page before performing the next browser action."
 			l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, ledgervocab.ToolCallStatusSuppressed, false, 0)
 			continue
 		}

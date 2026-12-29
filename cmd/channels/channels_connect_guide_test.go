@@ -14,6 +14,7 @@ import (
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
 	"kopos/internal/keystore"
+	"kopos/internal/testutil"
 )
 
 // TestChannelGuides_AllSnippetsLoadWithZeroUnknownKeysAndValidate pins KOP-386:
@@ -58,7 +59,7 @@ func TestChannelGuides_AllSnippetsLoadWithZeroUnknownKeysAndValidate(t *testing.
 func setupIsolatedChannelConfig(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	testutil.SetHome(t, dir)
 	cfgPath := filepath.Join(dir, "kopos.toml")
 	cfg := core.DefaultConfig()
 	cfg.ProvidersFile = ""

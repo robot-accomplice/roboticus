@@ -138,12 +138,28 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkMacOSSpeechAuthorization(ctx, &report, &analysis)
 	d.checkFFmpegCapture(&report, &analysis)
 	d.checkEmbedderTier(ctx, &report, &analysis)
+	d.checkControllerSidecar(&report, &analysis)
 	d.checkMailCredentials(&report, &analysis)
 	d.checkStrandedBrowsers(&report, &analysis, d.liveProfile, d.profileRoots)
 	d.checkWalletReadiness(&report, &analysis)
 
 	report.Detail = analysis
 	return report, nil
+}
+
+// checkControllerSidecar reports when models.controller.enable is true but the bundled
+// llama-server binary is missing or not executable, so the shadow controller cannot start.
+func (d capabilityDomain) checkControllerSidecar(report *DomainReport, _ *CapabilityAnalysis) {
+	if _, enabled := llm.EffectiveControllerHost(d.cfg); !enabled {
+		return
+	}
+	binPath := llm.SidecarBinaryPath(d.cfg)
+	if _, err := llm.EnsureSidecarBinaryExecutable(binPath); err != nil {
+		report.Proposed = append(report.Proposed, Action{
+			Summary:     fmt.Sprintf("models.controller is enabled but the bundled llama-server binary at %q is unavailable: %v", binPath, err),
+			Remediation: "run `kopos models provision-embedder` to provision llama-server, or set models.controller.enable = false",
+		})
+	}
 }
 
 // checkOAuthGrants reports MCP servers whose OAuth grant is missing or expired.

@@ -56,19 +56,6 @@ type RevenueOpportunityFilter struct {
 	Limit    int
 }
 
-// StrategyAggregate summarizes opportunities grouped by strategy.
-type StrategyAggregate struct {
-	Strategy             string
-	Count                int
-	TotalExpectedRevenue float64
-}
-
-// StatusCount summarizes opportunity counts by status.
-type StatusCount struct {
-	Status string
-	Count  int
-}
-
 // RevenueRepository handles revenue opportunity and feedback persistence.
 // All queries go through the Querier interface (centralized connection pool).
 type RevenueRepository struct {

@@ -4,6 +4,8 @@ package artifacts
 import (
 	"regexp"
 	"strings"
+
+	"kopos/internal/textutil"
 )
 
 var (
@@ -57,10 +59,7 @@ func classifySourceArtifactRefs(prompt string, expected []ExpectedArtifactSpec) 
 // update it"), so it is not locked as a read-only SourceInput.
 func isInPlaceEditTarget(prompt, normPath, base string, matchEnd int) bool {
 	if matchEnd >= 0 && matchEnd < len(prompt) {
-		tail := prompt[matchEnd:]
-		if len(tail) > 80 {
-			tail = tail[:80]
-		}
+		tail := textutil.TruncateBytes(prompt[matchEnd:], 80)
 		if inPlacePronounFollowPattern.MatchString(tail) {
 			return true
 		}

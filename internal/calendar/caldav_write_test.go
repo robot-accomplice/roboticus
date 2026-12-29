@@ -525,7 +525,7 @@ func TestClient_ReplyAcceptsAnIdentityWrittenAsAMailtoURI(t *testing.T) {
 
 	// The engine's calendar settings may spell the identity either way, and a
 	// reply that silently matched nothing would report success and write nothing.
-	c := testClient(t, srv, func(cfg *Config) { cfg.Identity = "mailto:Zack@Kustum.ae" })
+	c := testClient(t, srv, func(cfg *Config) { cfg.Identity = "mailto:Zack@Example.COM" })
 	if _, err := c.Reply(context.Background(),
 		"/calendars/zack/default/review.ics", "etag-1", PartStatDeclined); err != nil {
 		t.Fatalf("Reply: %v", err)

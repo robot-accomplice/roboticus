@@ -162,7 +162,7 @@ func suggestRationale(m modelEntry) string {
 		costLabel = fmt.Sprintf("$%.6f/tok", m.costRate)
 	}
 	if !m.measured.known {
-		return fmt.Sprintf("%s; %s; unmeasured — run 'kopos models exercise %s'",
+		return fmt.Sprintf("%s; %s; unmeasured: run 'kopos models exercise %s'",
 			locality, costLabel, m.name)
 	}
 	rationale := fmt.Sprintf("%s; %s; measured quality %.0f%% (%d obs)",

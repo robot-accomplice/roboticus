@@ -13,6 +13,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/testutil"
 )
 
 // TestRenameAgent_UpdatesConfigAndAllPersonalityFiles verifies KOP-389:
@@ -20,7 +21,7 @@ import (
 // cleanly, passes strict personality validation, and prints restart guidance.
 func TestRenameAgent_UpdatesConfigAndAllPersonalityFiles(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	testutil.SetHome(t, dir)
 	cfgPath := filepath.Join(dir, "kopos.toml")
 	wsDir := filepath.Join(dir, "workspace")
 	if err := os.MkdirAll(wsDir, 0o755); err != nil {

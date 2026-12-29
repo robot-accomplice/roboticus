@@ -129,6 +129,8 @@ var subsystemCoverage = map[string]coverageEntry{
 	"archive":          {coverageStateless, "", "pure tar/zip extraction with a caller-supplied mode policy; it owns nothing it writes, and the artifacts it unpacks are reclaimed by the disk domain under update, packupdate and pkgfetch"},
 	"ledgervocab":      {coverageStateless, "", "a standard-library-only leaf holding the tool_calls.status and exercise result_class vocabulary plus pure predicates over it; the rows that carry those values are reaped by the database domain"},
 	"errbus":           {coverageStateless, "", "an in-memory fan-out bus: subscribers receive errors while the process runs and nothing is written down, so no stored state can drift"},
+	"events":           {coverageStateless, "", "an in-memory config-lifecycle event bus with no persistence, matching errbus"},
+	"testutil":         {coverageStateless, "", "test-only fixture and temp-store helpers; never imported by production code"},
 	"ratelimit":        {coverageStateless, "", "an in-memory token bucket rebuilt at every start; it holds no durable counter, so there is nothing that can drift between runs"},
 
 	// ── KNOWN GAPS: these can drift and nothing watches them ─────────────────────────────────

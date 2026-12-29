@@ -16,12 +16,13 @@ import (
 	_ "modernc.org/sqlite"
 
 	"kopos/internal/db"
+	"kopos/internal/testutil"
 )
 
 func setupSafeUpdateTestEnv(t *testing.T) (homeDir, execPath, configPath string) {
 	t.Helper()
 	homeDir = t.TempDir()
-	t.Setenv("HOME", homeDir)
+	testutil.SetHome(t, homeDir)
 	t.Setenv("KOPOS_HOME", homeDir)
 
 	execPath = filepath.Join(homeDir, "bin", "kopos")

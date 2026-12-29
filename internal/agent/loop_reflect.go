@@ -196,7 +196,7 @@ func (l *Loop) buildToolsOffRequest(ctx context.Context, sess *Session, instruct
 }
 
 const (
-	toolsOffEvidenceHeader = "EVIDENCE COLLECTED DURING THIS TURN (reference notes only — answer the user in plain prose; do not imitate this format):"
+	toolsOffEvidenceHeader = "EVIDENCE COLLECTED DURING THIS TURN (reference notes only; answer the user in plain prose and do not imitate this format):"
 	toolsOffToolUseBlock   = "---\n## Tool Use\nTools are disabled for this final reply. Answer directly in plain language using only the observed results in this conversation.\n---\n"
 )
 
