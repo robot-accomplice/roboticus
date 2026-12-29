@@ -55,3 +55,44 @@ func TestInferenceBudget_BackgroundShareStopsCronWhileInteractivePasses(t *testi
 		t.Fatalf("budget warnings = %d, want 1 (once per day)", warnings)
 	}
 }
+
+func TestCostSourceBackground_PreservedAndRecordsLocalCacheN(t *testing.T) {
+	ctx := WithCostSource(context.Background(), CostSourceBackground, "memory_fact_extraction")
+	src, job := CostSourceFromContext(ctx)
+	if src != CostSourceBackground || job != "memory_fact_extraction" {
+		t.Fatalf("CostSourceFromContext = (%q, %q), want (%q, %q)", src, job, CostSourceBackground, "memory_fact_extraction")
+	}
+	if !isBackgroundCostSource(CostSourceBackground) {
+		t.Fatal("CostSourceBackground must count as a background cost source")
+	}
+
+	store := testutil.TempStore(t)
+	svc := &Service{
+		store: store,
+		providers: map[string]*Client{
+			"llama-cpp": {provider: &Provider{Name: "llama-cpp", IsLocal: true}},
+		},
+	}
+	resp := &Response{
+		ID:    "resp-local-1",
+		Model: "gemma-4",
+		Usage: Usage{InputTokens: 10000, OutputTokens: 200},
+	}
+	raw := []byte(`{"timings":{"cache_n":8500,"prompt_n":1500,"prompt_ms":100,"predicted_n":200,"predicted_ms":500}}`)
+	if tmg, ok := ParseRuntimeTimings(raw); ok && tmg.CacheN > 0 {
+		resp.Usage.CacheReadTokens = tmg.CacheN
+	}
+	svc.recordCostWithMeta(ctx, "llama-cpp", resp, CostMetadata{TurnID: "turn-local-1", Latency: 1200})
+
+	var gotSrc, gotJob string
+	var gotCache int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT source, COALESCE(job_id, ''), cache_read_tokens FROM inference_costs WHERE turn_id = 'turn-local-1'`,
+	).Scan(&gotSrc, &gotJob, &gotCache); err != nil {
+		t.Fatalf("query inference_costs: %v", err)
+	}
+	if gotSrc != CostSourceBackground || gotJob != "memory_fact_extraction" || gotCache != 8500 {
+		t.Fatalf("recorded (source=%q, job=%q, cache_read_tokens=%d), want (%q, %q, 8500)",
+			gotSrc, gotJob, gotCache, CostSourceBackground, "memory_fact_extraction")
+	}
+}

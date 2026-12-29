@@ -107,7 +107,43 @@ func TestWirePrefix_RecordsAChangeOfTools(t *testing.T) {
 	sendLocal(t, client, obs, &Request{Messages: msgs})
 
 	d := wirePrefixEvents(obs)[0].details
-	if d["tools_changed"] != true {
+	if d["tools_changed"] != true || d["diff_cause"] != "tools_changed" || d["append_only"] != false {
 		t.Fatalf("a request without the previous request's tools must be recorded as tools_changed, got %v", d)
+	}
+}
+
+func TestWirePrefix_ClassifiesDiffCausesAndLostBytes(t *testing.T) {
+	// 1. Interleaved background caller replacing interactive system prompt at byte < 64.
+	client := wirePrefixClient(t, "http://wire-prefix-causes")
+	obs := &recordingObserver{}
+	sendLocal(t, client, obs, &Request{Messages: []Message{
+		{Role: "system", Content: "You are reviewing recent episodes for idle inspiration."},
+		{Role: "user", Content: "reflect"},
+	}})
+	sendLocal(t, client, obs, &Request{Messages: []Message{
+		{Role: "system", Content: "<<<TRUST_BOUNDARY:abc>>>\n## Identity\nYou are Duncan."},
+		{Role: "user", Content: "hello"},
+	}})
+	// 2. Tail overlay replaced (only last message changes).
+	sendLocal(t, client, obs, &Request{Messages: []Message{
+		{Role: "system", Content: "<<<TRUST_BOUNDARY:abc>>>\n## Identity\nYou are Duncan."},
+		{Role: "user", Content: "hello\n\nREMAINING WORK"},
+	}})
+
+	events := wirePrefixEvents(obs)
+	if len(events) != 2 {
+		t.Fatalf("want 2 events, got %d", len(events))
+	}
+	if events[0].details["diff_cause"] != "interleaved_caller_eviction" {
+		t.Fatalf("event 0 diff_cause = %v, want interleaved_caller_eviction", events[0].details["diff_cause"])
+	}
+	if lost, _ := events[0].details["lost_prefix_bytes"].(int); lost <= 0 {
+		t.Fatalf("event 0 lost_prefix_bytes = %v, want > 0", events[0].details["lost_prefix_bytes"])
+	}
+	if events[1].details["diff_cause"] != "tail_overlay_replaced" {
+		t.Fatalf("event 1 diff_cause = %v, want tail_overlay_replaced", events[1].details["diff_cause"])
+	}
+	if pct, _ := events[1].details["prefix_reuse_pct"].(int); pct < 50 {
+		t.Fatalf("event 1 prefix_reuse_pct = %d, want >= 50", pct)
 	}
 }

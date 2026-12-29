@@ -72,12 +72,13 @@ func (c *Client) recordWirePrefix(ctx context.Context, serverURL string, body []
 
 func compareWire(prev wireSnapshot, messages []json.RawMessage, tools json.RawMessage) map[string]any {
 	prevAll, newAll := joinRaw(prev.messages), joinRaw(messages)
+	toolsChanged := !bytes.Equal(prev.tools, tools)
 	details := map[string]any{
 		"previous_messages": len(prev.messages),
 		"messages":          len(messages),
 		"previous_bytes":    len(prevAll),
 		"bytes":             len(newAll),
-		"tools_changed":     !bytes.Equal(prev.tools, tools),
+		"tools_changed":     toolsChanged,
 	}
 	diverged, common := -1, 0
 	for i, m := range prev.messages {
@@ -90,9 +91,17 @@ func compareWire(prev wireSnapshot, messages []json.RawMessage, tools json.RawMe
 		}
 		common += len(m)
 	}
-	details["append_only"] = diverged < 0
+	lostBytes := max(0, len(prevAll)-common)
+	reusePct := 100
+	if len(prevAll) > 0 {
+		reusePct = (common * 100) / len(prevAll)
+	}
+	details["append_only"] = diverged < 0 && !toolsChanged
 	details["diverged_message"] = diverged
 	details["common_prefix_bytes"] = common
+	details["lost_prefix_bytes"] = lostBytes
+	details["prefix_reuse_pct"] = reusePct
+	details["diff_cause"] = classifyWirePrefixDiff(diverged, len(prev.messages), common, toolsChanged)
 	if diverged < 0 {
 		return details
 	}
@@ -106,6 +115,32 @@ func compareWire(prev wireSnapshot, messages []json.RawMessage, tools json.RawMe
 	details["around_previous"] = quoteAround(prevAll, common)
 	details["around_new"] = quoteAround(newAll, common)
 	return details
+}
+
+const wirePrefixInterleavedCallerMaxCommonBytes = 64
+
+// classifyWirePrefixDiff names the primary cause of a KV-cache prefix break so
+// operators can group cache misses in SQL without hand-parsing text snippets.
+func classifyWirePrefixDiff(diverged, prevMsgCount, commonBytes int, toolsChanged bool) string {
+	if diverged < 0 {
+		if toolsChanged {
+			return "tools_changed"
+		}
+		return "append_only"
+	}
+	if diverged == 0 && commonBytes < wirePrefixInterleavedCallerMaxCommonBytes {
+		return "interleaved_caller_eviction"
+	}
+	if toolsChanged {
+		return "tools_changed"
+	}
+	if diverged == 0 {
+		return "system_prompt_changed"
+	}
+	if diverged == prevMsgCount-1 {
+		return "tail_overlay_replaced"
+	}
+	return "mid_history_changed"
 }
 
 func joinRaw(msgs []json.RawMessage) []byte {

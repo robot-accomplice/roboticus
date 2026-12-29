@@ -26,7 +26,7 @@ func (rq *RouteQueries) DailyBackgroundInferenceSpend(ctx context.Context) (floa
 	err := rq.q.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(cost), 0) FROM inference_costs
 		 WHERE date(created_at) = date('now')
-		   AND COALESCE(source, 'interactive') IN ('cron', 'subagent', 'agency')`,
+		   AND COALESCE(source, 'interactive') IN ('cron', 'subagent', 'agency', 'background')`,
 	).Scan(&total)
 	return total, err
 }

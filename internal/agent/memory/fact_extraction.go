@@ -212,6 +212,9 @@ func (e *ServiceFactExtractor) ExtractFacts(ctx context.Context, req FactRequest
 		caller = "memory_curation"
 	}
 	callCtx := core.WithLLMCaller(ctx, caller)
+	if src, _ := llm.CostSourceFromContext(callCtx); src == "" || src == llm.CostSourceInteractive {
+		callCtx = llm.WithCostSource(callCtx, llm.CostSourceBackground, caller)
+	}
 	sent, _ := json.Marshal(r)
 	call := FactCall{Model: r.Model, Request: string(sent)}
 	resp, err := e.LLMSvc.Complete(callCtx, r)
