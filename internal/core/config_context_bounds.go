@@ -11,7 +11,7 @@ const (
 	DefaultCompactionBudgetTokens               = 1024
 	DefaultCompactionMaxPreviousDigestRunes     = 600
 	DefaultCompactionUserVerbatimMaxRunes       = 240
-	DefaultSessionSiblingAwarenessWindowMinutes = 5
+	DefaultSessionSiblingAwarenessWindowMinutes = 30
 )
 
 // EffectiveActiveContextBudgetTokens returns the token budget for the active

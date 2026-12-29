@@ -330,6 +330,7 @@ func expandShortFollowupClassified(session *Session, content string, topicDiverg
 
 	isGreetingResumeOffer := pending != nil &&
 		isSocial &&
+		!isExplicitImperativeInstruction(content) &&
 		!isSarcasm && !isContradiction && !isExplicitCorrection &&
 		!isRetryClarification && !isFollowup && !isReferentialExecution &&
 		!isStructuralActionReference && !isStateContinuation
@@ -350,4 +351,30 @@ func expandShortFollowupClassified(session *Session, content string, topicDiverg
 	return buildFollowupContextMessage(session, content, previousAssistant, pending,
 		isSarcasm, isContradiction, isExplicitCorrection, isRetryClarification,
 		isReferentialExecution, isStructuralActionReference, isStateContinuation)
+}
+
+var explicitImperativePrefixes = []string{
+	"reply ", "answer ", "say ", "respond ", "return ", "output ",
+	"list ", "show ", "tell ", "explain ", "describe ", "summarize ",
+	"check ", "run ", "write ", "read ", "find ", "search ", "forget ",
+}
+
+// isExplicitImperativeInstruction reports whether content is a direct command or
+// format directive (such as "Reply with one word: confirmed.") that must never be
+// hijacked by the social-greeting resume offer even when an embedding classifier
+// scores a word inside it close to social prototypes.
+func isExplicitImperativeInstruction(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	if strings.Contains(lower, ":") {
+		return true
+	}
+	for _, p := range explicitImperativePrefixes {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
 }

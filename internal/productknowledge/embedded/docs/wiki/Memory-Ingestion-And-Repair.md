@@ -32,8 +32,20 @@ Every compaction parameter is configurable under `[compaction]` in `kopos.toml`:
 - `user_verbatim_max_runes` (default `240`; `< 0` disables): compresses long user turns into a constraint/entity spine.
 
 Concurrent sessions for the same agent and scope share a short grounding notice
-(`sessions.sibling_awareness_window_minutes`, default `5`; `< 0` disables) so
-active sessions know when a sibling session wrote recent memory.
+(`sessions.sibling_awareness_window_minutes`, default `30`; `< 0` disables) so
+active and recently rotated sessions know what was just discussed or written to
+memory.
+
+## Forgetting Mistaken Recall (`forget_memory`)
+
+Operators can instruct the agent to purge mistaken, outdated, or typo-corrupted
+recall using the operator-only `forget_memory` tool (`core.AuthorityOperator`
+required; blocked on read-only surfaces and autonomous runs). Authoritative rows
+in `episodic_memory` and `semantic_memory` are marked `memory_state = 'superseded'`
+(never hard-deleted), while their derived `memory_index` and `embeddings` entries
+are removed so semantic search stops resurfacing them. The tool supports
+`dry_run = true`, requires a `reason`, and enforces a `max_matches` blast-radius
+ceiling (default `10`, max `25`).
 
 ## Built-in Text-Understanding (Embedding) Engine
 

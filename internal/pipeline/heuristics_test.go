@@ -466,3 +466,21 @@ func TestExpandShortFollowupClassified_UsesSemanticSocialHead(t *testing.T) {
 		t.Fatalf("expected semantic social greeting to offer resume without executing, got %q", e.content)
 	}
 }
+
+func TestExpandShortFollowup_ExplicitImperativeNotHijackedAsSocialGreeting(t *testing.T) {
+	sess := newTestSession("s-imp")
+	sess.AddUserMessage("Reply with one sentence: confirm you can read this probe.")
+	sess.AddAssistantMessage("The next step is to confirm the probe.", nil)
+
+	socialCl := classify.TurnClassification{
+		Classified:         true,
+		IntentSocialMargin: classify.TurnIntentSocialThreshold + 0.05,
+	}
+	e := expandShortFollowupClassified(sess, "Reply with one word: confirmed.", nil, socialCl)
+	if strings.Contains(e.content, "offer to resume") {
+		t.Fatalf("explicit imperative must not be hijacked as a social greeting resume offer: %q", e.content)
+	}
+	if e.content != "Reply with one word: confirmed." {
+		t.Fatalf("explicit imperative content altered: got %q", e.content)
+	}
+}
