@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -32,16 +33,26 @@ var ErrYieldedToTurn = errors.New("background inference yielded to a user turn o
 // Remote routes are not gated. A cloud provider serves calls in parallel, so a background call
 // there costs the turn nothing.
 type turnPriority struct {
-	mu         sync.Mutex
-	turns      int
-	nextID     uint64
-	background map[uint64]context.CancelCauseFunc
+	mu              sync.Mutex
+	turns           int
+	nextID          uint64
+	background      map[uint64]context.CancelCauseFunc
+	idleCooldown    time.Duration
+	lastTurnEndedAt time.Time
+	now             func() time.Time
+}
+
+func (tp *turnPriority) clock() time.Time {
+	if tp.now != nil {
+		return tp.now()
+	}
+	return time.Now()
 }
 
 // enter registers one attempt on a route and returns the context to send it with and the release
 // func to call when the attempt ends. A turn attempt on a local route cancels every background
 // attempt in flight and holds new ones off until it ends. A background attempt on a local route is
-// refused with ErrYieldedToTurn while a turn attempt runs.
+// refused with ErrYieldedToTurn while a turn attempt runs or during the post-turn idle cooldown.
 func (tp *turnPriority) enter(ctx context.Context, local bool) (context.Context, func(), error) {
 	if !local {
 		return ctx, func() {}, nil
@@ -65,6 +76,7 @@ func (tp *turnPriority) enter(ctx context.Context, local bool) (context.Context,
 			once.Do(func() {
 				tp.mu.Lock()
 				tp.turns--
+				tp.lastTurnEndedAt = tp.clock()
 				tp.mu.Unlock()
 			})
 		}, nil
@@ -74,6 +86,12 @@ func (tp *turnPriority) enter(ctx context.Context, local bool) (context.Context,
 		if tp.turns > 0 {
 			log.Info().Str("llm_caller", caller).Msg("turn priority: background inference refused while a user turn uses the local model")
 			return ctx, func() {}, ErrYieldedToTurn
+		}
+		if tp.idleCooldown > 0 && !tp.lastTurnEndedAt.IsZero() {
+			if rem := tp.idleCooldown - tp.clock().Sub(tp.lastTurnEndedAt); rem > 0 {
+				log.Debug().Str("llm_caller", caller).Int("remaining_s", int(rem.Seconds())+1).Msg("turn priority: background inference deferred during local interactive cooldown")
+				return ctx, func() {}, ErrYieldedToTurn
+			}
 		}
 		if tp.background == nil {
 			tp.background = make(map[uint64]context.CancelCauseFunc)

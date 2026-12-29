@@ -48,11 +48,13 @@ func (t *ReadFileTool) Description() string {
 }
 func (t *ReadFileTool) Risk() RiskLevel { return RiskCaution }
 func (t *ReadFileTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed path"}},"required":["path"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed path"},"offset":{"type":"integer","description":"Optional 1-based start line for paginated reads"},"limit":{"type":"integer","description":"Optional max lines to return when paginating"}},"required":["path"]}`)
 }
 func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Path string `json:"path"`
+		Path   string `json:"path"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
@@ -80,8 +82,10 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, fmt.Errorf("%s is %s, not readable text: %s", args.Path, description, remedy)
 	}
 
-	proof := NewArtifactReadProof("workspace_file", args.Path, string(data))
-	return &Result{Output: string(data), Metadata: proof.Metadata()}, nil
+	fullText := string(data)
+	out := paginateReadFileOutput(fullText, args.Offset, args.Limit, effectiveReadFileMaxBytes(tctx.ReadFileMaxBytes))
+	proof := NewArtifactReadProof("workspace_file", args.Path, fullText)
+	return &Result{Output: out, Metadata: proof.Metadata()}, nil
 }
 
 func sameResolvedPath(a, b string) bool {

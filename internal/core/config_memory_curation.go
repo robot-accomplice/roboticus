@@ -21,6 +21,8 @@ type MemoryCurationConfig struct {
 	MinPromotionGroup int `json:"min_promotion_group" toml:"min_promotion_group" mapstructure:"min_promotion_group"`
 	// MaxDistillPerRun caps how many distilled memories one curation pass writes (0 = DefaultCurationMaxDistillPerRun).
 	MaxDistillPerRun int `json:"max_distill_per_run" toml:"max_distill_per_run" mapstructure:"max_distill_per_run"`
+	// MaxDistillEventChars caps each event entry passed to memory distillation in runes (0 = DefaultCurationMaxDistillEventChars).
+	MaxDistillEventChars int `json:"max_distill_event_chars" toml:"max_distill_event_chars" mapstructure:"max_distill_event_chars"`
 	// MinDistillSupport sets the minimum supporting episodes required to distill a semantic memory (0 = DefaultCurationMinDistillSupport).
 	MinDistillSupport int `json:"min_distill_support" toml:"min_distill_support" mapstructure:"min_distill_support"`
 	// MinFixPatternSupport sets the minimum occurrences required to distill a fix pattern (0 = DefaultCurationMinFixPatternSupport).
@@ -70,6 +72,7 @@ const (
 	DefaultCurationPromotionGroupThreshold        = 0.5
 	DefaultCurationMinPromotionGroup              = 3
 	DefaultCurationMaxDistillPerRun               = 5
+	DefaultCurationMaxDistillEventChars           = 400
 	DefaultCurationMinDistillSupport              = 3
 	DefaultCurationMinFixPatternSupport           = 2
 	DefaultCurationMinRelationDistillSupport      = 3
@@ -99,6 +102,7 @@ type CurationSettings struct {
 	PromotionGroupThreshold        float64
 	MinPromotionGroup              int
 	MaxDistillPerRun               int
+	MaxDistillEventChars           int
 	MinDistillSupport              int
 	MinFixPatternSupport           int
 	MinRelationDistillSupport      int
@@ -129,6 +133,7 @@ func (c MemoryCurationConfig) Settings() CurationSettings {
 		PromotionGroupThreshold:        orDefault(c.PromotionGroupThreshold, DefaultCurationPromotionGroupThreshold),
 		MinPromotionGroup:              orDefault(c.MinPromotionGroup, DefaultCurationMinPromotionGroup),
 		MaxDistillPerRun:               orDefault(c.MaxDistillPerRun, DefaultCurationMaxDistillPerRun),
+		MaxDistillEventChars:           orDefault(c.MaxDistillEventChars, DefaultCurationMaxDistillEventChars),
 		MinDistillSupport:              orDefault(c.MinDistillSupport, DefaultCurationMinDistillSupport),
 		MinFixPatternSupport:           orDefault(c.MinFixPatternSupport, DefaultCurationMinFixPatternSupport),
 		MinRelationDistillSupport:      orDefault(c.MinRelationDistillSupport, DefaultCurationMinRelationDistillSupport),
@@ -167,6 +172,7 @@ func (c MemoryCurationConfig) validate() error {
 		{"curation.promotion_group_threshold", c.PromotionGroupThreshold},
 		{"curation.min_promotion_group", float64(c.MinPromotionGroup)},
 		{"curation.max_distill_per_run", float64(c.MaxDistillPerRun)},
+		{"curation.max_distill_event_chars", float64(c.MaxDistillEventChars)},
 		{"curation.min_distill_support", float64(c.MinDistillSupport)},
 		{"curation.min_fix_pattern_support", float64(c.MinFixPatternSupport)},
 		{"curation.min_relation_distill_support", float64(c.MinRelationDistillSupport)},

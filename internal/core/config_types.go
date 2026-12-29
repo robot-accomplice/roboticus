@@ -41,9 +41,15 @@ type ToolSearchConfig struct {
 	CatalogDescMaxRunes int `json:"catalog_desc_max_runes,omitempty" toml:"catalog_desc_max_runes" mapstructure:"catalog_desc_max_runes"`
 }
 
-// DefaultToolCatalogDescMaxRunes is the default rune cap per unselected tool
-// description in the prompt's Tool catalog when catalog_desc_max_runes is 0.
-const DefaultToolCatalogDescMaxRunes = 80
+const (
+	// DefaultToolCatalogDescMaxRunes is the default rune cap per unselected tool
+	// description in the prompt's Tool catalog when catalog_desc_max_runes is 0.
+	DefaultToolCatalogDescMaxRunes = 80
+	// DefaultListDirectoryMaxEntries is the default entry cap for list_directory.
+	DefaultListDirectoryMaxEntries = 60
+	// DefaultReadFileMaxBytes is the default byte cap for unpaginated read_file.
+	DefaultReadFileMaxBytes = 12288
+)
 
 // MCPConfig holds MCP (Model Context Protocol) server configuration.
 type MCPConfig struct {
@@ -140,6 +146,12 @@ type AgentConfig struct {
 	// 0 = auto (1/8 of the model's window, else DefaultToolResultContextTokens); negative disables
 	// bounding entirely.
 	ToolResultContextTokens int `json:"tool_result_context_tokens" toml:"tool_result_context_tokens" mapstructure:"tool_result_context_tokens"`
+	// ListDirectoryMaxEntries caps entries returned by list_directory before adding a pagination hint.
+	// 0 = auto (DefaultListDirectoryMaxEntries); negative disables the cap.
+	ListDirectoryMaxEntries int `json:"list_directory_max_entries" toml:"list_directory_max_entries" mapstructure:"list_directory_max_entries"`
+	// ReadFileMaxBytes caps bytes returned by an unpaginated read_file call before adding a pagination hint.
+	// 0 = auto (DefaultReadFileMaxBytes); negative disables the cap.
+	ReadFileMaxBytes int `json:"read_file_max_bytes" toml:"read_file_max_bytes" mapstructure:"read_file_max_bytes"`
 	// ParallelToolWorkers bounds how many parallel-safe tool calls from ONE model response run at
 	// once. 0 = auto (DefaultParallelToolWorkers); negative turns the feature off, so every call
 	// runs serially as before.

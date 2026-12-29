@@ -55,7 +55,9 @@ type executorAdapter struct {
 	// (agent.tool_result_context_tokens; 0 = auto, negative disables).
 	toolResultContextTokens int
 	// parallelToolWorkers bounds concurrent parallel-safe tool calls per response (agent.parallel_tool_workers).
-	parallelToolWorkers int
+	parallelToolWorkers     int
+	listDirectoryMaxEntries int
+	readFileMaxBytes        int
 	// router backs the per-run UserInformer: the loop's channel back to the user for the
 	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
 	router *channel.Router
@@ -153,6 +155,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	maxTurnDuration := a.maxTurnDuration
 	threatCautionCeiling := a.threatCautionCeiling
 	receiptRetentionMaxCount := a.receiptRetentionMaxCount
+	listDirectoryMaxEntries := a.listDirectoryMaxEntries
+	readFileMaxBytes := a.readFileMaxBytes
 	bashExtraWritableRoots := append([]string(nil), a.bashExtraWritableRoots...)
 	protectedPaths := append([]string(nil), a.protectedPaths...)
 	untrustedTaintOff := a.untrustedTaintOff
@@ -180,6 +184,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
 	loopCfg.ThreatCautionCeiling = threatCautionCeiling
 	loopCfg.ReceiptRetentionMaxCount = receiptRetentionMaxCount
+	loopCfg.ListDirectoryMaxEntries = listDirectoryMaxEntries
+	loopCfg.ReadFileMaxBytes = readFileMaxBytes
 	loopCfg.BrowserActuation = a.browserActuation
 	loopCfg.BashUnconfined = a.bashUnconfined
 	loopCfg.BashExtraWritableRoots = bashExtraWritableRoots
@@ -237,6 +243,8 @@ func (a *executorAdapter) ApplyHotConfig(next *core.Config) {
 	a.parallelToolWorkers = next.Agent.ParallelToolWorkers
 	a.threatCautionCeiling = core.ClaimSecurityConfigFromConfig(next).ThreatCautionCeiling
 	a.receiptRetentionMaxCount = next.Browser.ReceiptRetentionMaxCount
+	a.listDirectoryMaxEntries = next.Agent.ListDirectoryMaxEntries
+	a.readFileMaxBytes = next.Agent.ReadFileMaxBytes
 	a.bashExtraWritableRoots = append([]string(nil), next.Sandbox.AllowedPaths...)
 	a.protectedPaths = append([]string(nil), next.ProtectedPaths()...)
 	a.untrustedTaintOff = !next.Security.UntrustedTaint

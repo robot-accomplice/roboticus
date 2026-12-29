@@ -108,6 +108,10 @@ type Context struct {
 	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
 	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
 	ReceiptRetentionMaxCount int
+	// ListDirectoryMaxEntries bounds list_directory entries (0 = DefaultListDirectoryMaxEntries, <0 = unlimited).
+	ListDirectoryMaxEntries int
+	// ReadFileMaxBytes bounds unpaginated read_file bytes (0 = DefaultReadFileMaxBytes, <0 = unlimited).
+	ReadFileMaxBytes int
 
 	// ConsentConfirmed reports whether an interactive per-call human confirmation actually cleared
 	// THIS tool call - i.e. an ENABLED approval gate approved it. It is false when approvals are

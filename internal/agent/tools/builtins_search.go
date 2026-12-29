@@ -26,11 +26,13 @@ func (t *ListDirectoryTool) Description() string {
 }
 func (t *ListDirectoryTool) Risk() RiskLevel { return RiskCaution }
 func (t *ListDirectoryTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."}},"required":[]}`)
+	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."},"offset":{"type":"integer","description":"0-based entry offset for pagination","default":0},"limit":{"type":"integer","description":"Maximum entries to return (0 uses configured default)"}},"required":[]}`)
 }
 func (t *ListDirectoryTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Path string `json:"path"`
+		Path   string `json:"path"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
 	}
 	args.Path = "."
 	if params != "" {
@@ -47,8 +49,22 @@ func (t *ListDirectoryTool) Execute(_ context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("failed to read directory: %w", err)
 	}
 
+	total := len(entries)
+	start := max(args.Offset, 0)
+	if start > total {
+		start = total
+	}
+	limit := args.Limit
+	if limit <= 0 {
+		limit = effectiveListDirectoryMaxEntries(tctx.ListDirectoryMaxEntries)
+	}
+	end := total
+	if limit > 0 && start+limit < end {
+		end = start + limit
+	}
+
 	var b strings.Builder
-	for _, e := range entries {
+	for _, e := range entries[start:end] {
 		if e.IsDir() {
 			b.WriteString(e.Name() + "/\n")
 		} else {
@@ -60,7 +76,10 @@ func (t *ListDirectoryTool) Execute(_ context.Context, params string, tctx *Cont
 			}
 		}
 	}
-	proof := NewInspectionProof("directory_listing", t.Name(), args.Path, len(entries))
+	if end < total {
+		fmt.Fprintf(&b, "[showing %d-%d of %d entries; pass offset=%d, a subdirectory, or use glob_files to narrow results]\n", start+1, end, total, end)
+	}
+	proof := NewInspectionProof("directory_listing", t.Name(), args.Path, total)
 	return &Result{Output: b.String(), Metadata: proof.Metadata()}, nil
 }
 
@@ -158,6 +177,14 @@ func (t *SearchFilesTool) Execute(_ context.Context, params string, tctx *Contex
 	})
 
 	if len(results) == 0 {
+		if terms := multiWordSearchTerms(query); len(terms) >= 2 {
+			fallback := searchFilesMultiTerm(tctx, resolved, terms, args.CaseSensitive, args.Limit)
+			if len(fallback) > 0 {
+				header := fmt.Sprintf("no exact phrase matches for %q; showing %d multi-term fallback match(es):", args.Query, len(fallback))
+				proof := NewInspectionProof("content_search", t.Name(), args.Path, len(fallback)).WithQuery(args.Query)
+				return &Result{Output: header + "\n" + strings.Join(fallback, "\n"), Metadata: proof.Metadata()}, nil
+			}
+		}
 		proof := NewInspectionProof("content_search", t.Name(), args.Path, 0).WithQuery(args.Query)
 		return &Result{Output: "no matches found", Metadata: proof.Metadata()}, nil
 	}

@@ -3,6 +3,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -184,6 +185,10 @@ func (p *ConsolidationPipeline) distillEpisodeGroup(ctx context.Context, entries
 	}
 	distilled, err := p.Distiller.Distill(ctx, groupTexts)
 	if err != nil {
+		if errors.Is(err, ErrTrivialDistillCluster) {
+			log.Debug().Msg("consolidation: skipped trivial/error-only distillation cluster")
+			return "", false
+		}
 		log.Warn().Err(err).Msg("consolidation: LLM distillation failed, group waits for the next run")
 		return "", true
 	}

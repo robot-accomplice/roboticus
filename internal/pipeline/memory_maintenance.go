@@ -75,7 +75,10 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 			pipe.EmbedClient = o.EmbedClient
 		}
 		if o.LLMService != nil {
-			pipe.Distiller = &agentmemory.ServiceDistiller{LLMSvc: o.LLMService}
+			pipe.Distiller = &agentmemory.ServiceDistiller{
+				LLMSvc:        o.LLMService,
+				MaxEventChars: o.Curation.Settings().MaxDistillEventChars,
+			}
 			pipe.FactExtractor = &agentmemory.ServiceFactExtractor{LLMSvc: o.LLMService}
 			pipe.ImageDescriber = &agentmemory.ServiceImageDescriber{LLMSvc: o.LLMService}
 		}
