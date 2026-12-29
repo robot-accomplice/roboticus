@@ -191,7 +191,7 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 // localTimeLine renders the clock with the weekday named. The model does not work the weekday out
 // from a date reliably (TestLocalTimeLine_NamesTheWeekday).
 func localTimeLine(now time.Time) string {
-	return fmt.Sprintf("\n### Current Time\n- Local time: %s, %s\n", now.Weekday(), now.Format(time.RFC3339))
+	return fmt.Sprintf("\n### Current Time\n- Local time: %s, %s\n", now.Weekday(), now.Truncate(time.Minute).Format(time.RFC3339))
 }
 
 func buildAnalysisAuthoringBlock(cfg PromptConfig) string {

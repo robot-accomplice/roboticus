@@ -156,6 +156,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		bundledChatCtxSize:       resolveChatTuning(b.cfg).CtxSize,
 		cacheCfg:                 &b.cfg.Cache,
 		useDigest:                b.cfg.Compaction.UseDigest,
+		lightTurnNoReasoning:     b.cfg.Models.LightTurnNoReasoning,
 		maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 		maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
 		maxReadOnlyExploration:   b.cfg.Agent.MaxReadOnlyExploration,
@@ -192,7 +193,8 @@ func (b *daemonBuilder) phasePipeline() error {
 		Ingestor: &ingestorAdapter{m: b.memMgr},
 		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},
 		Streamer: &streamAdapter{
-			bundledChatCtxSize: resolveChatTuning(b.cfg).CtxSize,
+			bundledChatCtxSize:   resolveChatTuning(b.cfg).CtxSize,
+			lightTurnNoReasoning: b.cfg.Models.LightTurnNoReasoning,
 			llmSvc:             b.llmSvc,
 			store:              b.store,
 			tools:              b.tools,

@@ -76,6 +76,10 @@ type ContextConfig struct {
 	// sensible behavior when they explicitly enable the experimental
 	// benchmark-only gate but have not tuned the ratio yet.
 	CompressionTargetRatio float64
+
+	// LightTurnNoReasoning sets NoReasoning on light conversational turns
+	// (TurnWeight="light" && TaskIntent="conversation") for local hybrid-reasoning models.
+	LightTurnNoReasoning bool
 }
 
 // defaultCharsPerToken is the estimator ratio when the config sets none. 4 chars per token
@@ -92,9 +96,18 @@ func DefaultContextConfig() ContextConfig {
 		SoulMaxContextPct: 0.4,
 		SoftTrimRatio:     0.8,
 		HardClearRatio:    0.95,
-		CharsPerToken:     defaultCharsPerToken,
-		AntiFadeAfter:     10,
+		CharsPerToken:        defaultCharsPerToken,
+		AntiFadeAfter:        10,
+		LightTurnNoReasoning: true,
 	}
+}
+
+// SetLightTurnNoReasoning configures whether light conversational turns set NoReasoning on local models.
+func (cb *ContextBuilder) SetLightTurnNoReasoning(enabled bool) {
+	if cb == nil {
+		return
+	}
+	cb.config.LightTurnNoReasoning = enabled
 }
 
 // defaultInputBudgetFraction reserves ~25% of the model window for output when

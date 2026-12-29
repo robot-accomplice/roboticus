@@ -474,5 +474,6 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		TurnWeight:     session.TurnWeight(),
 		TaskIntent:     session.TaskIntent(),
 		TaskComplexity: session.TaskComplexity(),
+		NoReasoning:    cb.config.LightTurnNoReasoning && session.TurnWeight() == "light" && session.TaskIntent() == "conversation",
 	}
 }

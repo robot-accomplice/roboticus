@@ -44,6 +44,10 @@ type ModelsConfig struct {
 	// (DefaultBenchmarkWorkspaceRetentionRuns); any positive value keeps that many
 	// most-recent runs.
 	BenchmarkWorkspaceRetentionRuns int `json:"benchmark_workspace_retention_runs,omitempty" toml:"benchmark_workspace_retention_runs" mapstructure:"benchmark_workspace_retention_runs"`
+	// LightTurnNoReasoning disables the thinking phase (NoReasoning) on light
+	// conversational turns (TurnWeight="light", TaskIntent="conversation") for local
+	// hybrid-reasoning models, preventing 500+ token reasoning overhead on brief replies.
+	LightTurnNoReasoning bool `json:"light_turn_no_reasoning" toml:"light_turn_no_reasoning" mapstructure:"light_turn_no_reasoning"`
 }
 
 // DefaultBenchmarkWorkspaceRetentionRuns is how many `models exercise` scratch

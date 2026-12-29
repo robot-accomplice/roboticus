@@ -125,6 +125,12 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 		return 0
 	}
 	repo := db.NewInspirationRepository(store)
+	if p.Inspiration.MaxPendingIdeas > 0 {
+		if pendingCount, perr := repo.CountPendingIdeas(ctx); perr == nil && pendingCount >= p.Inspiration.MaxPendingIdeas {
+			notePhase(ctx, phaseInspirationName, 0, fmt.Sprintf("skipped: pending idea backlog (%d) reached cap (%d)", pendingCount, p.Inspiration.MaxPendingIdeas))
+			return 0
+		}
+	}
 	evidenceMaxAge := p.Inspiration.EvidenceMaxAgeDays
 	if evidenceMaxAge == 0 {
 		evidenceMaxAge = -1 // Settings() maps negative config to 0 (unlimited); preserve unlimited for LoadReflectionInputs.
@@ -148,6 +154,10 @@ func (p *ConsolidationPipeline) phaseInspirationReflection(ctx context.Context, 
 	}
 
 	userPrompt, validRefs := formatReflectionInput(inputs, p.Inspiration.SnippetRunes)
+	if lastReq, lerr := repo.LastReflectionRequest(ctx); lerr == nil && lastReq != "" && lastReq == userPrompt {
+		notePhase(ctx, phaseInspirationName, inputs.Total(), "skipped: reflection inputs unchanged since last run")
+		return 0
+	}
 	var call FactCall
 	var callErr error
 	start := time.Now()

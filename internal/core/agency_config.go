@@ -57,6 +57,7 @@ func containsAgencyFold(values []string, needle string) bool {
 
 const (
 	DefaultAgencyCloudBudgetWindowHours = 24
+	DefaultAgencyMaxExecutionTurns      = 8
 )
 
 // AgencyLevel constants.
@@ -94,6 +95,9 @@ type AgencyConfig struct {
 	CadenceMinutes int `json:"cadence_minutes" toml:"cadence_minutes" mapstructure:"cadence_minutes"`
 	// MaxConcurrentTasks is max concurrent agency tasks.
 	MaxConcurrentTasks int `json:"max_concurrent_tasks" toml:"max_concurrent_tasks" mapstructure:"max_concurrent_tasks"`
+	// MaxExecutionTurns caps ReAct loop iterations per autonomous agency execution turn
+	// (0 = auto DefaultAgencyMaxExecutionTurns; negative = inherit agent.autonomy_max_react_turns).
+	MaxExecutionTurns int `json:"max_execution_turns" toml:"max_execution_turns" mapstructure:"max_execution_turns"`
 	// CloudTokenDailyLimit is the per-window paid-cloud token cap for agency turns.
 	// When both cloud_token_daily_limit and cloud_cost_daily_limit are 0 (default),
 	// agency runs on local models only and refuses cloud fallback.
@@ -145,6 +149,19 @@ type AgencyConfig struct {
 	// observe/summarize/diagnose checks every cadence tick, so paying a cloud
 	// provider for them is the recurring autonomous-cost burn.
 	PreferLocalModel bool `json:"prefer_local_model" toml:"prefer_local_model" mapstructure:"prefer_local_model"`
+}
+
+// EffectiveMaxExecutionTurns resolves agency.max_execution_turns: 0 defaults to
+// DefaultAgencyMaxExecutionTurns, positive uses the configured cap, negative disables
+// the agency-specific cap (inheriting agent.autonomy_max_react_turns).
+func (c AgencyConfig) EffectiveMaxExecutionTurns() int {
+	if c.MaxExecutionTurns < 0 {
+		return 0
+	}
+	if c.MaxExecutionTurns == 0 {
+		return DefaultAgencyMaxExecutionTurns
+	}
+	return c.MaxExecutionTurns
 }
 
 // ValidAgencyLevels / ValidAutonomyLevels / ValidAgencyNotificationPolicies are

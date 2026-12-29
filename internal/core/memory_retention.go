@@ -400,6 +400,9 @@ type MemoryInspirationConfig struct {
 	// above which a candidate idea is dropped as a rephrased duplicate of a recent idea.
 	// 0 = auto (DefaultInspirationDedupSimilarityThreshold); negative disables token-overlap dedup.
 	DedupSimilarityThreshold float64 `json:"dedup_similarity_threshold" toml:"dedup_similarity_threshold" mapstructure:"dedup_similarity_threshold"`
+	// MaxPendingIdeas pauses new idle inspiration reflection passes once pending inspiration_ideas
+	// reach or exceed this count (0 = auto DefaultInspirationMaxPendingIdeas; negative = unlimited).
+	MaxPendingIdeas int `json:"max_pending_ideas" toml:"max_pending_ideas" mapstructure:"max_pending_ideas"`
 }
 
 // Defaults of memory.inspiration.
@@ -416,6 +419,7 @@ const (
 	DefaultInspirationEvidenceMaxAgeDays       = 7
 	DefaultInspirationDedupLookbackHours       = 72
 	DefaultInspirationDedupSimilarityThreshold = 0.45
+	DefaultInspirationMaxPendingIdeas          = 15
 )
 
 // InspirationSettings is MemoryInspirationConfig with every 0 = default key resolved.
@@ -424,6 +428,7 @@ type InspirationSettings struct {
 	EvidenceMaxAgeDays                                                                                              int
 	DedupLookbackHours                                                                                              int
 	DedupSimilarityThreshold                                                                                        float64
+	MaxPendingIdeas                                                                                                 int
 }
 
 // Settings resolves the defaults, so they live in one place.
@@ -446,6 +451,12 @@ func (c MemoryInspirationConfig) Settings() InspirationSettings {
 	} else if dedupSim < 0 {
 		dedupSim = 0
 	}
+	maxPending := c.MaxPendingIdeas
+	if maxPending == 0 {
+		maxPending = DefaultInspirationMaxPendingIdeas
+	} else if maxPending < 0 {
+		maxPending = 0
+	}
 	return InspirationSettings{
 		Episodes:                 orDefault(c.Episodes, DefaultInspirationEpisodes),
 		Facts:                    orDefault(c.Facts, DefaultInspirationFacts),
@@ -459,5 +470,6 @@ func (c MemoryInspirationConfig) Settings() InspirationSettings {
 		EvidenceMaxAgeDays:       evidenceMaxAge,
 		DedupLookbackHours:       dedupLookback,
 		DedupSimilarityThreshold: dedupSim,
+		MaxPendingIdeas:          maxPending,
 	}
 }

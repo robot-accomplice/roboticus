@@ -347,3 +347,30 @@ func (r *InspirationRepository) MarkIdeaStatus(ctx context.Context, id, status s
 		status, time.Now().UnixMilli(), id)
 	return err
 }
+
+// CountPendingIdeas returns the number of inspiration_ideas currently in status='pending'.
+func (r *InspirationRepository) CountPendingIdeas(ctx context.Context) (int, error) {
+	if r.store == nil {
+		return 0, nil
+	}
+	var count int
+	err := r.store.QueryRowContext(ctx, `SELECT COUNT(*) FROM inspiration_ideas WHERE status = 'pending'`).Scan(&count)
+	return count, err
+}
+
+// LastReflectionRequest returns the rendered request text from the most recent completed
+// ("ok" or "empty") inspiration_log entry, or "" if none exists.
+func (r *InspirationRepository) LastReflectionRequest(ctx context.Context) (string, error) {
+	if r.store == nil {
+		return "", nil
+	}
+	var req string
+	err := r.store.QueryRowContext(ctx, `
+		SELECT request FROM inspiration_log
+		 WHERE status IN ('ok', 'empty')
+		 ORDER BY updated_at DESC, rowid DESC LIMIT 1`).Scan(&req)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return req, err
+}
