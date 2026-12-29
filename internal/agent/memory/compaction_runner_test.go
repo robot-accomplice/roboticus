@@ -93,7 +93,7 @@ func buildDigestableSession(t *testing.T, store *db.Store) *session.Session {
 	// Older window (will be compacted): includes a load-bearing count.
 	add("user", "How many markdown files are under docs?")
 	add("assistant", "I scanned the tree. There are 160 markdown files under docs.")
-	for i := 0; i < 6; i++ {
+	for i := 0; i < 5; i++ {
 		add("user", "Tell me more about the project, please, with lots of filler context.")
 		add("assistant", "Sure, here is a long elaboration with filler content and prose.")
 	}

@@ -84,24 +84,29 @@ func readPipelineRunFiles(t *testing.T) string {
 func TestMandate_PipelineOwnsAllDocumentedStages(t *testing.T) {
 	content := readPipelineRunFiles(t)
 
-	// Extract documented stages from the Run() docstring.
-	docStages := []string{
-		"validation",
-		"injection_defense",
-		"dedup_check",
-		"session_resolution",
-		"message_storage",
-		"decomposition_gate",
-		"authority_resolution",
-		"skill_dispatch",
-		"shortcut_dispatch",
-		"inference",
+	// Extract documented stages from the Run() docstring and verify each has a
+	// matching typed BeginStage(trace.Stage...) or BeginSpan("...") call.
+	docStages := []struct {
+		name     string
+		constant string
+	}{
+		{"validation", "trace.StageValidation"},
+		{"injection_defense", "trace.StageInjectionDefense"},
+		{"dedup_check", "trace.StageDedupCheck"},
+		{"session_resolution", "trace.StageSessionResolution"},
+		{"message_storage", "trace.StageMessageStorage"},
+		{"decomposition_gate", "trace.StageDecompositionGate"},
+		{"authority_resolution", "trace.StageAuthorityResolution"},
+		{"skill_dispatch", "trace.StageSkillDispatch"},
+		{"shortcut_dispatch", "trace.StageShortcutDispatch"},
+		{"inference", "trace.StageInference"},
 	}
 
 	for _, stage := range docStages {
-		spanCall := `BeginSpan("` + stage + `")`
-		if !strings.Contains(content, spanCall) {
-			t.Errorf("pipeline.go documents stage %q but has no BeginSpan(%q) call (Rule 4.2)", stage, stage)
+		spanCall := `BeginSpan("` + stage.name + `")`
+		stageCall := `BeginStage(` + stage.constant + `)`
+		if !strings.Contains(content, spanCall) && !strings.Contains(content, stageCall) {
+			t.Errorf("pipeline.go documents stage %q but has neither %s nor %s (Rule 4.2)", stage.name, stageCall, spanCall)
 		}
 	}
 }

@@ -26,11 +26,12 @@ func TestBehaviorSoak_MixedToolAndConversationContinuity25Turns(t *testing.T) {
 	ingestor := &continuitySoakIngestor{}
 
 	pipe := New(PipelineDeps{
-		Store:    store,
-		Executor: exec,
-		Ingestor: ingestor,
-		Guards:   guards.DefaultGuardChain(),
-		BGWorker: testutil.BGWorker(t, 8),
+		Store:                      store,
+		Executor:                   exec,
+		Ingestor:                   ingestor,
+		Guards:                     guards.DefaultGuardChain(),
+		BGWorker:                   testutil.BGWorker(t, 8),
+		HistoryRehydrationMessages: 50, // Test asserts raw 25-turn (50-message) continuity without a digest.
 	})
 
 	var sessionID string
