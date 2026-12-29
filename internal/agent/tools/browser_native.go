@@ -152,7 +152,7 @@ func runBrowserAction(ctx context.Context, tctx *Context, action *browser.Browse
 
 type BrowserNavigateTool struct{}
 
-func (t *BrowserNavigateTool) Name() string { return "browser_navigate" }
+func (t *BrowserNavigateTool) Name() string { return toolNameBrowserNavigate }
 func (t *BrowserNavigateTool) Description() string {
 	return "Navigate the managed browser to an http/https URL and load the page. Use browser_read_page or browser_screenshot afterwards to observe the result."
 }
@@ -176,7 +176,7 @@ func (t *BrowserNavigateTool) Execute(ctx context.Context, params string, tctx *
 	// leaves an RCA trail without breaking intentional internal navigation.
 	note := ""
 	if internal, reason := browser.ClassifyNavigateHost(p.URL); internal {
-		log.Warn().Str("tool", "browser_navigate").Str("url", p.URL).Str("reason", reason).
+		log.Warn().Str("tool", toolNameBrowserNavigate).Str("url", p.URL).Str("reason", reason).
 			Msg("browser navigating to internal/metadata host (allowed; SSRF-shaped)")
 		note = fmt.Sprintf(" (note: internal target: %s)", reason)
 	}
@@ -201,7 +201,7 @@ func (t *BrowserReadPageTool) Name() string { return "browser_read_page" }
 // promised "extracted text" would be advertising a field the map no longer carries -- the tool
 // equivalent of an invented success.
 func (t *BrowserReadPageTool) Description() string {
-	return "Read the current page in the managed browser as an ACTIONABLE MAP: its url, title, and a bounded list of every visible element you can click or enter text into, each with a stable `ref` (e0, e1, ...), its tag/role, and its name (an input's name is its LABEL). ALWAYS call this before a browser_click, browser_type, or browser_set_file_input, and act ONLY on a ref you can see in the latest result -- do not guess a ref, and do not assume a form appeared at the next refs in sequence. This returns NO page prose: to read what the page SAYS (to summarize it, extract facts, or read a description), call browser_read_text."
+	return "Read the current page in the managed browser as an ACTIONABLE MAP: its url, title, and a bounded list of every visible element you can click or enter text into, each with a stable `ref` (e.g. edf1, e0do, ...), its tag/role, and its name (an input's name is its LABEL). ALWAYS call this before a browser_click, browser_type, or browser_set_file_input, and act ONLY on a ref you can see in the latest result -- do not guess a ref. For input/file elements, use browser_set_file_input (never browser_type). This returns NO page prose: to read what the page SAYS (to summarize it, extract facts, or read a description), call browser_read_text."
 }
 
 func (t *BrowserReadPageTool) Risk() RiskLevel { return RiskCaution }

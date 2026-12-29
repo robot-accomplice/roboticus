@@ -28,7 +28,7 @@ var agentPermittedConfigSections = map[string]bool{
 	// Behaviour and preference: what the agent sounds like, how it thinks, what it remembers.
 	"agent": true, "personality": true, "themes": true, "memory": true, "models": true,
 	"planner": true, "classifier": true, "learning": true, "digest": true, "compaction": true,
-	"context": true, "context_budget": true, "tool_search": true, "tier_adapt": true,
+	"context": true, "context_budget": true, "turn_envelopes": true, "tool_search": true, "tier_adapt": true,
 	"cache": true, "multimodal": true, "voice": true, "knowledge": true, "obsidian": true,
 	"session": true, "sessions": true, "heartbeat": true, "mechanic": true, "agency": true,
 

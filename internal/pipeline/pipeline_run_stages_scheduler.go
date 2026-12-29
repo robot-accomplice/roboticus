@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/cronstate"
 	"kopos/internal/db"
-	"strings"
+	"kopos/internal/pipeline/directturn"
+	"kopos/internal/pipeline/trace"
 
 	"github.com/rs/zerolog/log"
 )
@@ -19,14 +22,14 @@ import (
 
 func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	// agent.delegation_enabled=false must actually STOP dispatch, not just hide the
-	// advertised "delegate-tasks" capability. delegationDisabled is the zero-value-
+	// advertised "delegate-tasks" capability. settings.DelegationDisabled is the zero-value-
 	// preserving inversion (unset = enabled, so existing/test callers are unchanged);
 	// the daemon sets it from !cfg.Agent.DelegationEnabled. A real "pause subagent
 	// delegation" lever, gating the dispatch the preset's DelegatedExecution allows.
 	// A sender who may not instruct the EA (core.SecurityClaim.InstructionRefused) cannot start
 	// delegated work: subtasks act without the policy engine that refuses their tool calls.
-	if pc.cfg.DelegatedExecution && !p.delegationDisabled && !pc.secClaim.InstructionRefused() && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
-		pc.tr.BeginSpan("delegated_execution")
+	if pc.cfg.DelegatedExecution && !p.currentSettings().DelegationDisabled && !pc.secClaim.InstructionRefused() && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
+		pc.tr.BeginStage(trace.StageDelegatedExecution)
 		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
 		if delegOutcome != nil && delegOutcome.Parked {
 			// A delegated subtask yielded for async approval: park the whole turn (the
@@ -35,7 +38,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 			return nil, agent.ErrTurnSuspended
 		}
 		if delegOutcome != nil {
-			AnnotateDelegationTrace(pc.tr, pc.input.AgentID, len(pc.decomp.Subtasks), "decomposition_gate")
+			trace.AnnotateDelegationTrace(pc.tr, pc.input.AgentID, len(pc.decomp.Subtasks), "decomposition_gate")
 			if delegOutcome.Complete {
 				pc.tr.Annotate("delegation_complete", true)
 				pc.tr.EndSpan("ok")
@@ -81,7 +84,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 // ── Stage 10: Skill-first fulfillment ──────────────────────────────────
 
 func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("skill_dispatch")
+	pc.tr.BeginStage(trace.StageSkillDispatch)
 	// The turn id rides in ctx so a structured skill's tool chain can tie its audit rows to this turn.
 	dispatch := p.trySkillFirst(core.WithTurnID(ctx, pc.turnID), pc.cfg, pc.secClaim.Authority, pc.session, pc.content)
 	if dispatch == nil {
@@ -129,7 +132,7 @@ func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*O
 // ── Stage 11: Shortcut dispatch ────────────────────────────────────────
 
 func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("shortcut_dispatch")
+	pc.tr.BeginStage(trace.StageShortcutDispatch)
 	if pc.cfg.ShortcutsEnabled {
 		if result := p.tryShortcut(ctx, pc.session, pc.content, pc.correctionTurn, pc.cfg.ChannelLabel); result != nil {
 			pc.tr.Annotate("matched", true)
@@ -155,11 +158,7 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 // ── Stage 10.5: Runtime-owned scheduler direct mutations ────────────────
 
 func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("scheduler_direct_mutation")
-	lowerContent := strings.ToLower(strings.Join(strings.Fields(pc.content), " "))
-	if isSchedulerInventoryRequest(lowerContent) || isSchedulerInventoryContinuationRequest(lowerContent, pc.session) {
-		return p.runDirectSchedulerInventory(ctx, pc)
-	}
+	pc.tr.BeginStage(trace.StageSchedulerDirectMutation)
 	intent, ok := parseDirectCronCreateIntent(pc.content)
 	if !ok {
 		intent, ok = parseDirectCronAliasCreateIntent(pc.content, pc.session)
@@ -199,7 +198,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 		if errors.Is(err, cronstate.ErrInvalidDeliveryTarget) || errors.Is(err, db.ErrInvalidCronJob) {
 			pc.tr.EndSpan("blocked")
 			blocked := fmt.Sprintf("I couldn't schedule `%s`: it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
-			return p.completeDirectTurn(ctx, pc, blocked, ModelRuntimeScheduler)
+			return p.completeDirectTurn(ctx, pc, blocked, directturn.ModelRuntimeScheduler)
 		}
 		pc.tr.EndSpan("error")
 		return nil, err
@@ -224,86 +223,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 			},
 		)
 	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
-}
-
-func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	if p.store == nil {
-		pc.tr.EndSpan("error")
-		return nil, core.NewError(core.ErrConfig, "database store not available for scheduler inventory")
-	}
-	rows, err := p.store.QueryContext(ctx,
-		`SELECT name, schedule_expr, enabled, COALESCE(payload_json, ''),
-		        last_run_at, COALESCE(last_status, ''), next_run_at
-		   FROM cron_jobs
-		  ORDER BY name ASC
-		  LIMIT 20`)
-	if err != nil {
-		pc.tr.EndSpan("error")
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var b strings.Builder
-	b.WriteString("Cron jobs:\n")
-	count := 0
-	for rows.Next() {
-		var name, schedule, payload, lastStatus string
-		var lastRunMs, nextRunMs *int64
-		var enabled bool
-		if err := rows.Scan(&name, &schedule, &enabled, &payload, &lastRunMs, &lastStatus, &nextRunMs); err != nil {
-			pc.tr.EndSpan("error")
-			return nil, err
-		}
-		task := schedulerPayloadTask(payload)
-		state := "disabled"
-		if enabled {
-			state = "enabled"
-		}
-		// Surface real EXECUTION status so the agent reports actual run history
-		// instead of inferring "functioning as designed" from configuration.
-		lastRunDisp := db.EpochMsText(lastRunMs)
-		if lastRunDisp == "" {
-			lastRunDisp = "never"
-		}
-		lastStatusDisp := lastStatus
-		if lastStatusDisp == "" {
-			lastStatusDisp = "unknown"
-		}
-		nextRunDisp := db.EpochMsText(nextRunMs)
-		if nextRunDisp == "" {
-			nextRunDisp = "unscheduled"
-		}
-		count++
-		fmt.Fprintf(&b, "- `%s` schedule=%s status=%s task=%s last_run=%s last_status=%s next_run=%s\n",
-			name, schedule, state, task, lastRunDisp, lastStatusDisp, nextRunDisp)
-	}
-	if err := rows.Err(); err != nil {
-		pc.tr.EndSpan("error")
-		return nil, err
-	}
-	if count == 0 {
-		b.WriteString("No cron jobs found.")
-	}
-	content := strings.TrimSpace(b.String())
-	if err := p.recordSchedulerDirectToolProof(ctx, pc, "list", map[string]any{
-		"runtime_direct": true,
-		"limit":          20,
-	}, content); err != nil {
-		pc.tr.EndSpan("error")
-		return nil, err
-	}
-	pc.tr.Annotate("matched", true)
-	pc.tr.Annotate("scheduler_inventory_count", count)
-	pc.tr.EndSpan("ok")
-	if pc.dr != nil {
-		pc.dr.RecordEvent("scheduler_direct_inventory", "ok",
-			"scheduler inventory request executed by runtime",
-			"The pipeline read scheduler state directly through the centralized scheduler store and recorded cron evidence for RCA and soak verification.",
-			map[string]any{"count": count},
-		)
-	}
-	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
+	return p.completeDirectTurn(ctx, pc, content, directturn.ModelRuntimeScheduler)
 }
 
 func (p *Pipeline) recordSchedulerDirectMutationProof(ctx context.Context, pc *pipelineContext, intent directCronCreateIntent, jobID, output string) error {
@@ -337,17 +257,4 @@ func (p *Pipeline) recordSchedulerDirectToolProof(ctx context.Context, pc *pipel
 		Status:     "success",
 		DurationMs: 0,
 	})
-}
-
-func schedulerPayloadTask(payload string) string {
-	var body map[string]any
-	if err := json.Unmarshal([]byte(payload), &body); err == nil {
-		if task, ok := body["task"].(string); ok && strings.TrimSpace(task) != "" {
-			return strings.TrimSpace(task)
-		}
-	}
-	if strings.TrimSpace(payload) == "" {
-		return "(no task payload)"
-	}
-	return strings.TrimSpace(payload)
 }

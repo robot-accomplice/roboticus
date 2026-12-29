@@ -12,7 +12,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // mailSendFixtureTool stands in for a "mail send" tool: no production mail tool exists (mail is a

@@ -3,8 +3,6 @@ package tools
 import (
 	"encoding/json"
 	"strings"
-
-	"kopos/internal/pathargs"
 )
 
 // OperationClass captures the kind of real-world effect a tool can have.
@@ -43,6 +41,11 @@ const (
 	// Treated as read-only exploration; admitted in inspection and
 	// analysis-authoring profiles where external context is useful.
 	OperationWebRead OperationClass = "web_read"
+	// OperationWebActuate covers mutating browser interactions (clicking, typing,
+	// form-filling, file uploads, script evaluation, tab close). Kept distinct from
+	// OperationExecution (shell/bash) so web-actuation turns enforce their own
+	// required-action-evidence and priority rules without pulling in bash (KOP-83).
+	OperationWebActuate OperationClass = "web_actuate"
 
 	ReplayUnknown   ReplayClass = "unknown"
 	ReplaySafe      ReplayClass = "safe"
@@ -95,11 +98,11 @@ func OperationClassForName(name string) OperationClass {
 		return OperationRuntimeContextRead
 	case "glob_files", "list_directory", "search_files", "inventory_projects":
 		return OperationWorkspaceInspect
-	case "get_channel_health", "read_inbox", "recommend_local_model",
-		"search_mail", "read_mail", "list_mail_folders",
+	case "get_channel_health", toolNameReadInbox, "recommend_local_model",
+		toolNameSearchMail, "read_mail", toolNameListMailFolders,
 		// The calendar reads were classified nowhere, so they fell to
 		// OperationUnknown. filterReadOnlyToolDefs fails CLOSED, so that dropped all
-		// three from EVERY read-only surface, and toolAllowedForPolicy rejects
+		// three from EVERY read-only surface, and turnpolicy.ToolAllowedForPolicy rejects
 		// OperationUnknown on every focused profile, so they were invisible there too.
 		// The EA could not read the diary it was built to manage. Same defect shape as
 		// browser_close_tab below.
@@ -119,11 +122,11 @@ func OperationClassForName(name string) OperationClass {
 		// get_tool_list is request_tools' sibling: both describe the agent's OWN tool
 		// surface and neither observes anything about the world. It was classified
 		// nowhere, so it fell to OperationUnknown and was invisible to
-		// DescribesAgentItself -- which is how "No tools match \"sum\". Try a broader
+		// the answer filters -- which is how "No tools match \"sum\". Try a broader
 		// query" was joined into a user's answer to "What is 2+2? One word."
 		"request_tools", "get_tool_list", SearchCapabilitiesName:
 		return OperationCapabilityInventory
-	case "recall_memory", "get_memory_stats",
+	case toolNameRecallMemory, "get_memory_stats",
 		"query_knowledge_graph", "find_workflow",
 		"search_kopos_product_knowledge":
 		return OperationMemoryRead
@@ -138,7 +141,7 @@ func OperationClassForName(name string) OperationClass {
 		// move_mail and archive_mail change where the operator finds mail;
 		// send_email writes a message that cannot be taken back; draft_email
 		// writes a message into the operator's mailbox.
-		"move_mail", "archive_mail", "send_email", "draft_email",
+		"move_mail", "archive_mail", toolNameSendEmail, "draft_email",
 		// Slack writes act as the EA in Slack. Their output is ids Slack returns, not
 		// third-party text.
 		"slack_post_message", "slack_add_reaction", "slack_join_channel", "slack_open_dm",
@@ -151,7 +154,7 @@ func OperationClassForName(name string) OperationClass {
 		// organizer and attendee addresses that other people wrote. OperationDataWrite
 		// is exempt in ReturnsThirdPartyText, so all three are listed in
 		// thirdPartyTextTools to keep the untrusted label.
-		"calendar_create_event", "calendar_update_event", "calendar_cancel_event",
+		toolNameCalendarCreateEvent, "calendar_update_event", "calendar_cancel_event",
 		// channel_send starts a message as the EA on a chat channel, so a person sees
 		// it. It has four return paths and NONE of them carries third-party text, so
 		// it is deliberately NOT in thirdPartyTextTools:
@@ -165,24 +168,24 @@ func OperationClassForName(name string) OperationClass {
 		//     the model never reads it. slackCallFailed takes the same position.
 		// The tool never reads a message, so no path can return what another person
 		// wrote. Add it to thirdPartyTextTools the day a read path is added.
-		"channel_send":
+		toolNameChannelSend,
+		toolNameForgetMemory:
 		return OperationDataWrite
-	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
-		"browser_navigate", "browser_read_page", "browser_screenshot",
+	case "web_search", toolNameHTTPFetch, "fetch_url", "fetchurl", "ghola",
+		toolNameBrowserNavigate, "browser_read_page", "browser_link_graph", "browser_screenshot",
 		"browser_snapshot", "browser_take_screenshot",
 		"browser_wait_for", "browser_tabs", "browser_switch_tab", "browser_console_messages",
 		"browser_network_requests", "browser_get_source":
 		// browser_switch_tab only changes which already-open tab is active so the agent can OBSERVE
 		// it -- a read/observe operation, available on read-only surfaces. (browser_tabs lists them.)
 		return OperationWebRead
-	case "browser_click", "browser_type", "browser_fill_form", "browser_press_key",
+	case toolNameBrowserClick, toolNameBrowserType, "browser_fill_form", "browser_press_key",
 		"browser_select_option", "browser_hover", "browser_evaluate",
 		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload",
-		"browser_close_tab":
-		// browser_close_tab mutates browser state (destroys a tab), so it is execution-tier and off
-		// read-only surfaces -- previously it (and browser_switch_tab) fell through to
-		// OperationUnknown and was dropped from EVERY read-only surface silently.
-		return OperationExecution
+		"browser_set_file_input", toolNameBrowserCloseTab:
+		// Browser actuation mutates browser/page state, so it stays off read-only
+		// surfaces and carries its own OperationWebActuate evidence class (KOP-83).
+		return OperationWebActuate
 	default:
 		return OperationUnknown
 	}
@@ -232,7 +235,7 @@ func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, 
 	if !strings.EqualFold(trimmed, "web_search") && sourceReadTargetKey(trimmed) != "" {
 		return trimmed, false
 	}
-	for _, candidate := range []string{"http_fetch", "fetch_url", "fetchurl", "ghola"} {
+	for _, candidate := range []string{toolNameHTTPFetch, "fetch_url", "fetchurl", "ghola"} {
 		for _, selectedName := range selected {
 			if strings.EqualFold(strings.TrimSpace(selectedName), candidate) {
 				return strings.TrimSpace(selectedName), true
@@ -244,20 +247,20 @@ func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, 
 
 var toolNameAliases = map[string][]string{
 	"artifact_write": {"write_file", "obsidian_write", "edit_file"},
-	"web_fetch":      {"http_fetch", "fetch_url", "fetchurl"},
+	"web_fetch":      {toolNameHTTPFetch, "fetch_url", "fetchurl"},
 	// Email: models reach for the integration NAME (Proton Bridge) or a guessed
 	// verb instead of the real read_inbox tool, then narrate the resulting
 	// "tool not available" block as a capability denial (field bug: "check my
 	// email" dead-ended on a hallucinated proton_bridge call).
-	"proton_bridge": {"read_inbox"},
-	"proton-bridge": {"read_inbox"},
-	"check_email":   {"read_inbox"},
-	"check_emails":  {"read_inbox"},
-	"read_email":    {"read_inbox"},
-	"read_emails":   {"read_inbox"},
-	"get_email":     {"read_inbox"},
-	"get_emails":    {"read_inbox"},
-	"check_inbox":   {"read_inbox"},
+	"proton_bridge": {toolNameReadInbox},
+	"proton-bridge": {toolNameReadInbox},
+	"check_email":   {toolNameReadInbox},
+	"check_emails":  {toolNameReadInbox},
+	"read_email":    {toolNameReadInbox},
+	"read_emails":   {toolNameReadInbox},
+	"get_email":     {toolNameReadInbox},
+	"get_emails":    {toolNameReadInbox},
+	"check_inbox":   {toolNameReadInbox},
 }
 
 // KnownRegisteredAlias maps a model-facing tool name (e.g. an integration NAME
@@ -291,7 +294,7 @@ func KnownRegisteredAlias(requested string, isRegistered func(string) bool) (str
 // valid ref) is legitimate recovery, not replay-risky non-idempotent work. Replay protection is for
 // submit/send/pay style effects (browser_click can submit, so it stays protected), not field fills.
 var idempotentActuations = map[string]struct{}{
-	"browser_type": {}, "browser_fill_form": {}, "browser_select_option": {}, "browser_set_file_input": {},
+	toolNameBrowserType: {}, "browser_fill_form": {}, "browser_select_option": {}, "browser_set_file_input": {},
 }
 
 func ReplayClassForName(name string) ReplayClass {
@@ -313,6 +316,7 @@ func ReplayClassForName(name string) ReplayClass {
 		OperationAuthorityWrite,
 		OperationScheduling,
 		OperationExecution,
+		OperationWebActuate,
 		OperationDelegation,
 		OperationDataWrite:
 		return ReplayProtected
@@ -333,143 +337,24 @@ func RequiresReplayProtection(name string) bool {
 	return ReplayClassForName(name) == ReplayProtected
 }
 
-type ReplayFingerprint struct {
-	Key      string
-	Resource string
-}
-
-// ReplayFingerprintForCall resolves the protected resource/effect identity for
-// a tool call. The loop uses this instead of raw argument equality when
-// deciding whether a successful side effect may be replayed inside the same
-// turn.
-func ReplayFingerprintForCall(name, normalizedArgs string) ReplayFingerprint {
-	key, resource := replayFingerprintKeyForOperation(OperationClassForName(name), normalizedArgs, nil)
-	if key == "" {
-		key = strings.TrimSpace(strings.ToLower(name)) + ":" + canonicalArgumentShape(normalizedArgs)
+// RequiresReplayProtectionForCall refines RequiresReplayProtection using the
+// call's arguments for multi-action tools whose read-only actions (such as
+// cron list and cron history) must never be blocked as side-effecting replays (#241).
+func RequiresReplayProtectionForCall(name, normalizedArgs string) bool {
+	if !RequiresReplayProtection(name) {
+		return false
 	}
-	return ReplayFingerprint{Key: key, Resource: resource}
-}
-
-// ReplayFingerprintForResult resolves the authoritative protected
-// resource/effect identity after a successful tool execution. Typed artifact
-// proof, when present, outranks call arguments.
-func ReplayFingerprintForResult(name, normalizedArgs string, metadata json.RawMessage) ReplayFingerprint {
-	if proof, ok := ParseArtifactProof(metadata); ok {
-		path := strings.TrimSpace(strings.ToLower(proof.Path))
-		if path != "" {
-			key := string(OperationArtifactWrite) + ":" + path
-			return ReplayFingerprint{Key: key, Resource: proof.Path}
+	if strings.EqualFold(strings.TrimSpace(name), "cron") {
+		var args struct {
+			Action     string `json:"action"`
+			Subcommand string `json:"subcommand"`
 		}
-	}
-	return ReplayFingerprintForCall(name, normalizedArgs)
-}
-
-func IsReadOnlyExploration(name string) bool {
-	switch OperationClassForName(name) {
-	case OperationInspection,
-		OperationRuntimeContextRead,
-		OperationArtifactRead,
-		OperationWorkspaceInspect,
-		OperationCapabilityInventory,
-		OperationTaskInspection,
-		OperationMemoryRead,
-		OperationDataRead,
-		OperationWebRead:
-		return true
-	default:
-		return false
-	}
-}
-
-func MakesExecutionProgress(name string) bool {
-	switch OperationClassForName(name) {
-	case OperationArtifactWrite,
-		OperationAuthorityWrite,
-		OperationScheduling,
-		OperationExecution,
-		OperationDelegation,
-		OperationDataWrite,
-		OperationConfigWrite:
-		return true
-	default:
-		return false
-	}
-}
-
-func replayFingerprintKeyForOperation(op OperationClass, rawArgs string, metadata json.RawMessage) (string, string) {
-	switch op {
-	case OperationArtifactWrite:
-		if proof, ok := ParseArtifactProof(metadata); ok {
-			path := strings.TrimSpace(strings.ToLower(proof.Path))
-			if path != "" {
-				return string(op) + ":" + path, proof.Path
+		if json.Unmarshal([]byte(normalizedArgs), &args) == nil {
+			action := normalizeCronAction(args.Action, args.Subcommand)
+			if action == cronActionList || action == cronActionHistory {
+				return false
 			}
 		}
-		if path := firstSemanticResource(rawArgs, pathargs.FileAliases...); path != "" {
-			return string(op) + ":" + path, path
-		}
-	case OperationAuthorityWrite:
-		if resource := firstSemanticResource(rawArgs, "key", "name", "target", "target_id", "id"); resource != "" {
-			return string(op) + ":" + resource, resource
-		}
 	}
-	return "", ""
-}
-
-func firstSemanticResource(rawArgs string, keys ...string) string {
-	parsed := parseJSONMap(rawArgs)
-	if len(parsed) == 0 {
-		return ""
-	}
-	for _, key := range keys {
-		value, ok := parsed[key]
-		if !ok {
-			continue
-		}
-		if text := strings.TrimSpace(toStringValue(value)); text != "" {
-			return strings.ToLower(text)
-		}
-	}
-	return ""
-}
-
-func parseJSONMap(raw string) map[string]any {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return nil
-	}
-	return decoded
-}
-
-func toStringValue(v any) string {
-	switch value := v.(type) {
-	case string:
-		return value
-	default:
-		buf, err := json.Marshal(value)
-		if err != nil {
-			return ""
-		}
-		return string(buf)
-	}
-}
-
-func canonicalArgumentShape(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	var decoded any
-	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return strings.ToLower(raw)
-	}
-	buf, err := json.Marshal(decoded)
-	if err != nil {
-		return strings.ToLower(raw)
-	}
-	return strings.ToLower(string(buf))
+	return true
 }

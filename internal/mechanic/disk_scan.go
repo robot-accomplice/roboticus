@@ -8,6 +8,7 @@
 package mechanic
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -372,6 +373,20 @@ func isChromeProfileDir(dir string) bool {
 	return true
 }
 
+// ownerLivenessFunc answers whether a live browser holds a profile, with the evidence. The gather
+// takes it as a parameter so that a test of the identity, marker and idle gates does not depend on
+// what else runs on the host. Production passes browser.ProfileOwnerLiveness.
+type ownerLivenessFunc func(profileDir string) (browser.OwnerLiveness, string)
+
+// SkippedProfile is a managed browser profile the orphan scan found and did not propose, with the
+// reason. The owner gate reads the host process table at scan time, so a profile it keeps leaves no
+// other trace. Without this record, "kept because a process was unreadable" cannot be told apart
+// from "never found".
+type SkippedProfile struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
 // gatherOrphanedBrowserProfiles returns managed Chrome profiles that are not the one the browser
 // will actually use.
 //
@@ -392,12 +407,15 @@ func isChromeProfileDir(dir string) bool {
 //     untouched on disk, looking exactly like an abandoned one).
 //
 // roots are the shallow trees a managed profile can live in (instance dir, workspace). Search
-// depth is 1: a managed profile is always a direct child of one of those.
-func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle time.Duration, now time.Time) ([]reclaimEntry, error) {
+// depth is 1: a managed profile is always a direct child of one of those. The second result is every
+// managed profile found and not proposed, with the gate that kept it.
+func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle time.Duration, now time.Time, owner ownerLivenessFunc) ([]reclaimEntry, []SkippedProfile, error) {
 	live := cleanAbs(liveProfile)
 	cutoff := now.Add(-minIdle)
 	seen := map[string]bool{}
 	var out []reclaimEntry
+	var skipped []SkippedProfile
+	skip := func(path, reason string) { skipped = append(skipped, SkippedProfile{Path: path, Reason: reason}) }
 	for _, root := range roots {
 		root = strings.TrimSpace(root)
 		if root == "" {
@@ -408,7 +426,7 @@ func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle t
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, err
+			return nil, nil, err
 		}
 		for _, e := range entries {
 			if !e.IsDir() || e.Name() != browserruntime.ManagedProfileDirName {
@@ -416,18 +434,31 @@ func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle t
 			}
 			path := filepath.Join(root, e.Name())
 			abs := cleanAbs(path)
-			if abs == live || seen[abs] || !isChromeProfileDir(path) {
+			switch {
+			case seen[abs]:
+				continue // the same profile through a second root; it is already proposed
+			case abs == live:
+				skip(path, "live profile")
+				continue
+			case !isChromeProfileDir(path):
+				skip(path, "no Chrome profile markers")
 				continue
 			}
 			re := fileEntry(path, e)
-			if re == nil || !re.ModTime.Before(cutoff) {
+			if re == nil {
+				skip(path, "entry info does not read")
+				continue
+			}
+			if !re.ModTime.Before(cutoff) {
+				skip(path, fmt.Sprintf("modified %s, inside the %s idle floor", re.ModTime.Format(time.RFC3339), minIdle))
 				continue
 			}
 			// Only a PROVEN-gone owner authorises deleting a profile. Unknown is not gone: the
 			// previous bool could not tell them apart and this path read "cannot tell" as
 			// "nobody home", which is how a live logged-in browser's profile became reclaimable.
 			// See browser.OwnerLiveness for why the third state exists.
-			if browser.ProfileOwnerLiveness(path) != browser.OwnerGone {
+			if state, evidence := owner(path); state != browser.OwnerGone {
+				skip(path, fmt.Sprintf("owner %s: %s", state, evidence))
 				continue
 			}
 			seen[abs] = true
@@ -435,7 +466,7 @@ func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle t
 			out = append(out, *re)
 		}
 	}
-	return out, nil
+	return out, skipped, nil
 }
 
 // cleanAbs normalizes a path for identity comparison. The comparison it feeds decides what is

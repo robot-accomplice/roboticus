@@ -5,6 +5,9 @@ import (
 	"context"
 	"time"
 
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
+
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
@@ -78,7 +81,7 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, pc *pipelineContext, do
 		// interval has elapsed. Prevents both spam (every
 		// probe) and silence (only on transitions).
 		if cs.Name != lastLoggedSpan || time.Since(lastLogTime) >= stageLivenessProbeInterval {
-			live := LivenessSnapshot{
+			live := turndiag.LivenessSnapshot{
 				Scope:    "stage",
 				Phase:    "orchestration_wait",
 				Message:  "pipeline stage exceeded the liveness threshold",
@@ -100,7 +103,7 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, pc *pipelineContext, do
 			// the turn is still working (cold-start aware), once per turn. Fired
 			// before the operator log so a slow-but-not-failed turn is never silent
 			// to the user until it completes or times out.
-			p.slowPathInform(ctx, pc)
+			p.slowPathInform(ctx, pc, live)
 			logStageLiveness(&log.Logger, pc.turnID, cs.Name, live, runningFor)
 			if dr != nil {
 				dr.RecordEvent("stage_liveness_warning", "error",
@@ -128,7 +131,7 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, pc *pipelineContext, do
 	}
 }
 
-func livenessRunningFor(live LivenessSnapshot, fallback time.Duration) time.Duration {
+func livenessRunningFor(live turndiag.LivenessSnapshot, fallback time.Duration) time.Duration {
 	if live.Details == nil {
 		return fallback
 	}
@@ -155,7 +158,7 @@ func (p *Pipeline) dashNotify(eventType string, data any) {
 // (a cron turn and a user turn can wait on the same local model), and without turn_id the line
 // "waiting on a later model call in the same turn" was attributed to the wrong turn during the
 // 2026-09-30 RCA. The logger is a parameter so the line can be asserted without the 20s threshold.
-func logStageLiveness(logger *zerolog.Logger, turnID, stage string, live LivenessSnapshot, runningFor time.Duration) {
+func logStageLiveness(logger *zerolog.Logger, turnID, stage string, live turndiag.LivenessSnapshot, runningFor time.Duration) {
 	provider, _ := live.Details["provider"].(string)
 	model, _ := live.Details["model"].(string)
 	modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
@@ -167,9 +170,13 @@ func logStageLiveness(logger *zerolog.Logger, turnID, stage string, live Livenes
 	if llmRoute == "" {
 		llmRoute = "unknown"
 	}
-	logger.Warn().
+	ev := logger.Warn().
 		Str("turn_id", turnID).
-		Str("stage", stage).
+		Str("stage", stage)
+	if stageID := trace.StageDecimalID(stage); stageID != "" {
+		ev = ev.Str("stage_id", stageID)
+	}
+	ev.
 		Str("scope", live.Scope).
 		Str("phase", live.Phase).
 		Str("llm", llmRoute).

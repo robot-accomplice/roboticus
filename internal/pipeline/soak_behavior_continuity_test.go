@@ -11,7 +11,9 @@ import (
 	"time"
 
 	agenttools "kopos/internal/agent/tools"
-	"kopos/testutil"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turnpolicy"
+	"kopos/internal/testutil"
 )
 
 // normal broad-to-narrow operator flow that exposed the recent regressions:
@@ -24,11 +26,12 @@ func TestBehaviorSoak_MixedToolAndConversationContinuity25Turns(t *testing.T) {
 	ingestor := &continuitySoakIngestor{}
 
 	pipe := New(PipelineDeps{
-		Store:    store,
-		Executor: exec,
-		Ingestor: ingestor,
-		Guards:   DefaultGuardChain(),
-		BGWorker: testutil.BGWorker(t, 8),
+		Store:                      store,
+		Executor:                   exec,
+		Ingestor:                   ingestor,
+		Guards:                     guards.DefaultGuardChain(),
+		BGWorker:                   testutil.BGWorker(t, 8),
+		HistoryRehydrationMessages: 50, // Test asserts raw 25-turn (50-message) continuity without a digest.
 	})
 
 	var sessionID string
@@ -104,7 +107,7 @@ type continuitySoakExecutor struct {
 
 type behaviorScenarioExecutor struct {
 	response    string
-	toolResults []ToolResultEntry
+	toolResults []guards.ToolResultEntry
 }
 
 func (e *behaviorScenarioExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
@@ -113,7 +116,7 @@ func (e *behaviorScenarioExecutor) RunLoop(_ context.Context, session *Session) 
 			"scenario-tool-"+strconv.Itoa(i),
 			tr.ToolName,
 			tr.Output,
-			toolResultSignalsFailure(tr),
+			guards.ToolResultSignalsFailure(tr),
 		)
 	}
 	content := e.response
@@ -144,7 +147,7 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 		expectSessionContains("architecture documents", "ghola", "Playwright", "pending extraction")(e.t, session)
 	}
 	if strings.Contains(latest, "review all of the subdirectories associated with the project") {
-		expectTurnToolProfile(ToolProfileFocusedInspection)(e.t, session)
+		expectTurnToolProfile(turnpolicy.ToolProfileFocusedInspection)(e.t, session)
 	}
 
 	if strings.Contains(latest, "where are the architecture documents") {
@@ -373,7 +376,7 @@ func expectSessionContains(markers ...string) func(*testing.T, *Session) {
 	}
 }
 
-func expectTurnToolProfile(profile ToolProfile) func(*testing.T, *Session) {
+func expectTurnToolProfile(profile turnpolicy.ToolProfile) func(*testing.T, *Session) {
 	return func(t *testing.T, sess *Session) {
 		t.Helper()
 		if got := sess.TurnToolProfile(); got != string(profile) {

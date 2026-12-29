@@ -25,8 +25,17 @@ func TestMarshalAnthropic(t *testing.T) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if raw["system"] != "You are helpful." {
-		t.Errorf("system = %v", raw["system"])
+	sysBlocks, ok := raw["system"].([]any)
+	if !ok || len(sysBlocks) != 1 {
+		t.Fatalf("system = %T (%v), want 1 cached text block", raw["system"], raw["system"])
+	}
+	block, ok := sysBlocks[0].(map[string]any)
+	if !ok || block["type"] != "text" || block["text"] != "You are helpful." {
+		t.Errorf("system[0] = %v, want text block \"You are helpful.\"", sysBlocks[0])
+	}
+	cc, ok := block["cache_control"].(map[string]any)
+	if !ok || cc["type"] != "ephemeral" {
+		t.Errorf("system[0].cache_control = %v, want ephemeral cache_control", block["cache_control"])
 	}
 	msgs := raw["messages"].([]any)
 	if len(msgs) != 1 {

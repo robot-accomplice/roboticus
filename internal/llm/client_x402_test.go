@@ -17,7 +17,7 @@ type mockPaymentHandler struct {
 	calls  atomic.Int32
 }
 
-func (m *mockPaymentHandler) HandlePayment(_ []byte) (string, error) {
+func (m *mockPaymentHandler) HandlePayment(_ context.Context, _ []byte) (string, error) {
 	m.calls.Add(1)
 	return m.header, m.err
 }
@@ -254,7 +254,8 @@ func TestClient_Stream_402NotX402EnabledNoPayment(t *testing.T) {
 	chunks, errs := client.Stream(context.Background(), &Request{
 		Model: "deepseek/deepseek-v4-pro", Messages: []Message{{Role: "user", Content: "hi"}},
 	})
-	for range chunks {
+	for chunk := range chunks {
+		_ = chunk
 	}
 	var gotErr bool
 	for range errs {

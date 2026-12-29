@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // THE WINDOW THIS CLOSES. KOP-110 (#344) gave outbound mail a PRIMARY KEY on its idempotency key, so the

@@ -3,18 +3,22 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/core"
-	"kopos/internal/llm"
 	"math"
 	"strings"
+
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
 
-func modelIdentityFromInferenceTrace(tr *TraceRecorder, fallback string) string {
+func modelIdentityFromInferenceTrace(tr *trace.TraceRecorder, fallback string) string {
 	for _, key := range []string{
-		TraceNSInference + ".routing.winner",
-		TraceNSInference + ".model",
+		trace.TraceNSInference + ".routing.winner",
+		trace.TraceNSInference + ".model",
 	} {
 		if v := traceStringMetadata(tr, key); v != "" {
 			return v
@@ -23,7 +27,7 @@ func modelIdentityFromInferenceTrace(tr *TraceRecorder, fallback string) string 
 	return strings.TrimSpace(fallback)
 }
 
-func traceStringMetadata(tr *TraceRecorder, key string) string {
+func traceStringMetadata(tr *trace.TraceRecorder, key string) string {
 	if tr == nil {
 		return ""
 	}
@@ -31,7 +35,7 @@ func traceStringMetadata(tr *TraceRecorder, key string) string {
 	return strings.TrimSpace(v)
 }
 
-func annotateSelectedToolSurfaceForRCA(tr *TraceRecorder, session *Session) {
+func annotateSelectedToolSurfaceForRCA(tr *trace.TraceRecorder, session *Session) {
 	if tr == nil || session == nil {
 		return
 	}
@@ -43,13 +47,13 @@ func annotateSelectedToolSurfaceForRCA(tr *TraceRecorder, session *Session) {
 			names = append(names, name)
 		}
 	}
-	tr.Annotate(TraceNSInference+".routing.request_tool_count", len(selected))
-	tr.Annotate(TraceNSInference+".routing.selected_tool_count", len(selected))
-	tr.Annotate(TraceNSInference+".routing.selected_tools", names)
-	tr.Annotate(TraceNSInference+".routing.tool_count_source", "session.selected_tool_defs")
+	tr.Annotate(trace.TraceNSInference+".routing.request_tool_count", len(selected))
+	tr.Annotate(trace.TraceNSInference+".routing.selected_tool_count", len(selected))
+	tr.Annotate(trace.TraceNSInference+".routing.selected_tools", names)
+	tr.Annotate(trace.TraceNSInference+".routing.tool_count_source", "session.selected_tool_defs")
 }
 
-func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnosticsRecorder {
+func concreteDiagnosticsRecorderFromContext(ctx context.Context) *turndiag.TurnDiagnosticsRecorder {
 	if ctx == nil {
 		return nil
 	}
@@ -57,13 +61,13 @@ func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnostic
 	if v == nil {
 		return nil
 	}
-	dr, _ := v.(*TurnDiagnosticsRecorder)
+	dr, _ := v.(*turndiag.TurnDiagnosticsRecorder)
 	return dr
 }
 
 type diagnosticsRecorderKey struct{}
 
-func WithDiagnosticsRecorder(ctx context.Context, dr *TurnDiagnosticsRecorder) context.Context {
+func WithDiagnosticsRecorder(ctx context.Context, dr *turndiag.TurnDiagnosticsRecorder) context.Context {
 	if dr == nil {
 		return ctx
 	}
@@ -72,19 +76,19 @@ func WithDiagnosticsRecorder(ctx context.Context, dr *TurnDiagnosticsRecorder) c
 
 type turnEnvelopePolicyKey struct{}
 
-func WithTurnEnvelopePolicy(ctx context.Context, policy TurnEnvelopePolicy) context.Context {
+func WithTurnEnvelopePolicy(ctx context.Context, policy turnpolicy.TurnEnvelopePolicy) context.Context {
 	return context.WithValue(ctx, turnEnvelopePolicyKey{}, policy)
 }
 
-func turnEnvelopePolicyFromContext(ctx context.Context) TurnEnvelopePolicy {
+func turnEnvelopePolicyFromContext(ctx context.Context) turnpolicy.TurnEnvelopePolicy {
 	if ctx == nil {
-		return TurnEnvelopePolicy{}
+		return turnpolicy.TurnEnvelopePolicy{}
 	}
 	v := ctx.Value(turnEnvelopePolicyKey{})
 	if v == nil {
-		return TurnEnvelopePolicy{}
+		return turnpolicy.TurnEnvelopePolicy{}
 	}
-	policy, _ := v.(TurnEnvelopePolicy)
+	policy, _ := v.(turnpolicy.TurnEnvelopePolicy)
 	return policy
 }
 
@@ -98,13 +102,13 @@ func turnEnvelopePolicyFromContext(ctx context.Context) TurnEnvelopePolicy {
 // widen trigger. Returns false (no widen) for non-light / non-expandable
 // envelopes — a full surface already exposes the tool, so there is nothing to
 // widen.
-func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy TurnEnvelopePolicy, dr *TurnDiagnosticsRecorder) bool {
+func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy turnpolicy.TurnEnvelopePolicy, dr *turndiag.TurnDiagnosticsRecorder) bool {
 	// Fire for any NARROW per-turn surface (a light budget OR a focused admission
 	// list / tool cap), not only the light band: a focused envelope can withhold a
 	// real registered tool the model needs just as a light budget can, and the model
 	// must not stay hard-blocked for the whole turn. A full default surface already
 	// exposes every tool, so there is nothing to widen.
-	if session == nil || !policy.AllowRetryExpansion || !policy.allowsToolSurfaceWiden() {
+	if session == nil || !policy.AllowRetryExpansion || !policy.AllowsToolSurfaceWiden() {
 		return false
 	}
 	blockedTools := append([]string(nil), session.OffSurfaceRealToolBlockedTools()...)
@@ -112,7 +116,7 @@ func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session 
 		return false
 	}
 	expanded := policy.Expanded()
-	if _, err := expanded.applyToolPolicy(ctx, session, p.pruner); err != nil {
+	if _, err := applyToolPolicy(ctx, expanded, session, p.pruner); err != nil {
 		log.Debug().Err(err).Str("session", session.ID).Msg("tool-not-selected envelope expansion tool policy failed")
 	}
 	if dr != nil {
@@ -206,11 +210,13 @@ const (
 // the rating ignored the window it was rating against.
 func classifyContextPressure(tokens, tools, window int) string {
 	if window > 0 {
+		// tokens already includes toolSchemaTokens(selectedTools), so ratio measures
+		// both conversation and hydrated tool schemas against the real window (#461).
 		ratio := float64(tokens) / float64(window)
 		switch {
-		case ratio >= contextPressureHighRatio || tools >= contextPressureHighTools:
+		case ratio >= contextPressureHighRatio:
 			return "high"
-		case ratio >= contextPressureMediumRatio || tools >= contextPressureMediumTools:
+		case ratio >= contextPressureMediumRatio:
 			return "medium"
 		default:
 			return "low"

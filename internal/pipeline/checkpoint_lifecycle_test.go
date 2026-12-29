@@ -5,8 +5,9 @@ import (
 	"testing"
 
 	"kopos/internal/db"
+	"kopos/internal/pipeline/turnsettings"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestMaybeCheckpoint_UsesRepositoryShape(t *testing.T) {
@@ -114,7 +115,7 @@ func TestMaybeCheckpoint_HonorsDisabledPolicy(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:            store,
 		BGWorker:         testutil.BGWorker(t, 2),
-		CheckpointPolicy: &CheckpointPolicy{Enabled: false, IntervalTurns: 10},
+		CheckpointPolicy: &turnsettings.CheckpointPolicy{Enabled: false, IntervalTurns: 10},
 	})
 
 	sess := session.New("sess-ckpt-disabled", "agent-3", "TestBot")
@@ -152,7 +153,7 @@ func TestMaybeCheckpoint_HonorsConfiguredInterval(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:            store,
 		BGWorker:         testutil.BGWorker(t, 2),
-		CheckpointPolicy: &CheckpointPolicy{Enabled: true, IntervalTurns: 3},
+		CheckpointPolicy: &turnsettings.CheckpointPolicy{Enabled: true, IntervalTurns: 3},
 	})
 
 	sess := session.New("sess-ckpt-interval", "agent-4", "TestBot")

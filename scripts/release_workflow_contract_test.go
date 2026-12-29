@@ -111,21 +111,13 @@ func TestReleaseWorkflowReusesOnlyExactTreeMatchedCIEvidence(t *testing.T) {
 }
 
 func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
-	testDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("cwd: %v", err)
-	}
-	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
-	raw, err := os.ReadFile(workflowPath)
-	if err != nil {
-		t.Fatalf("read release workflow: %v", err)
-	}
-	workflow := string(raw)
+	workflow := piperReleaseSources(t)
 
 	required := []string{
 		"Build bundled Piper voice runtime",
 		"PIPER_RELEASE_TAG=\"2023.11.14-2\"",
-		"piper_macos_aarch64.tar.gz",
+		"piper_macos_x64.tar.gz",
+		"build-piper-darwin-arm64.sh", // darwin/arm64 is built from source: the upstream asset is x86_64
 		"piper_windows_amd64.zip",
 		"en_US-lessac-low.onnx",
 		"kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
@@ -159,7 +151,7 @@ func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
 
 	required := []string{
 		"Build bundled embedder sidecar runtime",
-		"LLAMA_TAG=\"b9632\"",
+		"LLAMA_TAG=\"b13603\"",
 		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
@@ -211,21 +203,13 @@ func TestReleaseWorkflowDoesNotBundleGPUBinary(t *testing.T) {
 // names the binary's @rpath load commands request, or macOS piper aborts at
 // launch with a dyld missing-library error.
 func TestReleaseWorkflowVendorsMacOSPiperDylibs(t *testing.T) {
-	testDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("cwd: %v", err)
-	}
-	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
-	raw, err := os.ReadFile(workflowPath)
-	if err != nil {
-		t.Fatalf("read release workflow: %v", err)
-	}
-	workflow := string(raw)
+	workflow := piperReleaseSources(t)
 
 	required := []string{
 		"piper-phonemize",                  // the dylib source project
 		"2023.11.14-4",                     // pinned piper-phonemize release
-		"piper-phonemize_macos_x64.tar.gz", // x86_64 dylibs (both darwin assets ship x86_64 piper)
+		"piper-phonemize_macos_x64.tar.gz", // x86_64 dylibs for the upstream darwin/amd64 binary
+		"libucd",                           // the arm64 source build ships the lib libespeak-ng links
 		"libespeak-ng.1.dylib",             // leaf-name symlink the binary requests
 		"libpiper_phonemize.1.dylib",       // leaf-name symlink the binary requests
 		".dSYM",                            // dSYM duplicate must be excluded when copying libonnxruntime.1.14.1.dylib
@@ -275,7 +259,6 @@ func TestReleaseWorkflowVerifiesLlamaAssetChecksums(t *testing.T) {
 	pinnedAssets := []string{
 		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz",
-		"llama-${LLAMA_TAG}-bin-macos-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
 		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz",
@@ -384,5 +367,47 @@ func TestReleaseWorkflowRefusesOpenReleaseTruthBlockers(t *testing.T) {
 	if preflightIndex >= stepIndex || stepIndex >= nextJobIndex {
 		t.Fatalf("Release Truth blocker step must be inside release_preflight (preflight=%d, step=%d, nextJob=%d)",
 			preflightIndex, stepIndex, nextJobIndex)
+	}
+}
+
+// piperReleaseSources returns the release workflow together with the scripts its Piper steps run,
+// because the Piper runtime build moved out of the workflow into those scripts.
+func piperReleaseSources(t *testing.T) string {
+	t.Helper()
+	var all strings.Builder
+	for _, rel := range []string{"../.github/workflows/release.yml", "build-voice-runtime.sh", "build-piper-darwin-arm64.sh"} {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		all.Write(raw)
+		all.WriteString("\n")
+	}
+	return all.String()
+}
+
+// Decision D (docs/decisions/2026-12-09-memory-search.md) chose DuckDB (C10) for the vector leg,
+// which requires CGO_ENABLED=1. Pin the release workflow so released binaries do not silently
+// fall back to the slower CGO_ENABLED=0 row-store vector scan.
+func TestReleaseWorkflowBuildsWithCGOForDuckDB(t *testing.T) {
+	raw, err := os.ReadFile("../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatalf("read release.yml: %v", err)
+	}
+	yml := string(raw)
+	for _, needle := range []string{
+		`runs-on: ${{ matrix.runner }}`,
+		`CGO_ENABLED: "1"`,
+		`aarch64-linux-gnu-gcc`,
+		`x86_64-w64-mingw32-gcc`,
+		`runner: macos-latest`,
+		`shasum -a 256`,
+	} {
+		if !strings.Contains(yml, needle) {
+			t.Errorf("release.yml missing required CGO DuckDB release build contract %q", needle)
+		}
+	}
+	if strings.Contains(yml, `CGO_ENABLED: "0"`) {
+		t.Error("release.yml must not disable CGO in release builds (Decision D requires DuckDB vector store)")
 	}
 }

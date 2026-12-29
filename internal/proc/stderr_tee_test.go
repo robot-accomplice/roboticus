@@ -3,6 +3,7 @@ package proc
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -40,12 +41,10 @@ func TestStderrTee_ReceivesOutputOfAHealthyChild(t *testing.T) {
 	const limit = 64
 	tee := &safeBuf{}
 
-	// 40 lines of 20 bytes each: far more than the 64-byte ring.
-	script := `i=0; while [ $i -lt 40 ]; do echo "line-$i-padpadpadpad" 1>&2; i=$((i+1)); done; exit 0`
-
 	p, err := Start(context.Background(), Options{
-		Command:     "/bin/sh",
-		Args:        []string{"-c", script},
+		Command:     os.Args[0],
+		Args:        []string{"-test.run=^TestHelperProcess$"},
+		Env:         map[string]string{"GO_PROC_HELPER": "tee-lines"}, // 40 lines: far more than the 64-byte ring
 		StderrLimit: limit,
 		StderrTee:   tee,
 	})
@@ -80,8 +79,9 @@ func TestStderrTee_ReceivesOutputOfAHealthyChild(t *testing.T) {
 // when unset. Every caller that does not set EnvSidecarLogDir takes this path.
 func TestStderrTee_NilTeeKeepsTheRing(t *testing.T) {
 	p, err := Start(context.Background(), Options{
-		Command: "/bin/sh",
-		Args:    []string{"-c", `echo "boom" 1>&2; exit 0`},
+		Command: os.Args[0],
+		Args:    []string{"-test.run=^TestHelperProcess$"},
+		Env:     map[string]string{"GO_PROC_HELPER": "stderr-ok"},
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)

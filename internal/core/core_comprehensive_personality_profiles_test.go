@@ -71,8 +71,8 @@ func TestLoadFirmwareConfig_DefaultOnMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing file should return defaults: %v", err)
 	}
-	if cfg.Approvals.SpendingThreshold != 50.0 {
-		t.Errorf("default spending_threshold = %f, want 50.0", cfg.Approvals.SpendingThreshold)
+	if len(cfg.Rules) == 0 {
+		t.Error("missing file should return the default rules")
 	}
 }
 
@@ -81,10 +81,6 @@ func TestLoadFirmwareConfig_CustomFile(t *testing.T) {
 
 	// Use MarshalTOML-compatible keys by round-tripping.
 	fw := FirmwareConfig{
-		Approvals: FirmwareApprovals{
-			SpendingThreshold:   100.0,
-			RequireConfirmation: "always",
-		},
 		Rules: []FirmwareRule{
 			{RuleType: "must", Rule: "be helpful"},
 			{RuleType: "must_not", Rule: "be rude"},
@@ -94,6 +90,8 @@ func TestLoadFirmwareConfig_CustomFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A file written before KOP-391 still has an [approvals] table. It must keep loading.
+	data = append([]byte("[approvals]\nspending_threshold = 100.0\nrequire_confirmation = \"always\"\n\n"), data...)
 	if err := os.WriteFile(filepath.Join(dir, "FIRMWARE.toml"), data, 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +99,6 @@ func TestLoadFirmwareConfig_CustomFile(t *testing.T) {
 	cfg, err := LoadFirmwareConfig(dir, "")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
-	}
-	if cfg.Approvals.SpendingThreshold != 100.0 {
-		t.Errorf("spending_threshold = %f, want 100.0", cfg.Approvals.SpendingThreshold)
 	}
 	if len(cfg.Rules) != 2 {
 		t.Fatalf("rules count = %d, want 2", len(cfg.Rules))
@@ -236,18 +231,6 @@ func TestProfileRegistry_ConfigDir(t *testing.T) {
 	}
 }
 
-func TestProfileRegistry_ActiveFallsBackToDefault(t *testing.T) {
-	base := t.TempDir()
-	reg := NewProfileRegistry(base)
-	// Manually deactivate default (edge case).
-	reg.profiles["default"].Active = false
-
-	active := reg.Active()
-	if active.Name != "Default" {
-		t.Errorf("should fall back to default, got %q", active.Name)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // personality.go — DefaultOsConfig, DefaultFirmwareConfig
 // ---------------------------------------------------------------------------
@@ -264,12 +247,6 @@ func TestDefaultOsConfig(t *testing.T) {
 
 func TestDefaultFirmwareConfig(t *testing.T) {
 	cfg := DefaultFirmwareConfig()
-	if cfg.Approvals.SpendingThreshold != 50.0 {
-		t.Errorf("default spending threshold = %f", cfg.Approvals.SpendingThreshold)
-	}
-	if cfg.Approvals.RequireConfirmation != "risky" {
-		t.Errorf("default require_confirmation = %q", cfg.Approvals.RequireConfirmation)
-	}
 	if len(cfg.Rules) == 0 {
 		t.Fatal("default firmware should include an immutable user-agent contract")
 	}

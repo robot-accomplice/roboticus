@@ -68,6 +68,13 @@ func TestDaemon_StopTimeout(t *testing.T) {
 
 	// Simulate a stuck goroutine by adding to wg without decrementing.
 	d.wg.Add(1)
+	// Stop skips the store close after a drain timeout (KOP-440), so the test closes it. On
+	// Windows an open database file makes the TempDir cleanup fail. This cleanup is registered
+	// after t.TempDir, so it runs first.
+	t.Cleanup(func() {
+		d.wg.Done()
+		_ = d.store.Close()
+	})
 
 	// Set up a cancel func so Stop tries to cancel.
 	ctx, cancel := context.WithCancel(context.Background())

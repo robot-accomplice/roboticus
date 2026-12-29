@@ -2,12 +2,18 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/botcmd"
+	"kopos/internal/pipeline/inflight"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // A bot command is an ANSWERED TURN and must leave the same record behind as any other.
@@ -82,22 +88,81 @@ func newBotCommandFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 		t.Fatalf("seed session: %v", err)
 	}
 
-	h := &BotCommandHandler{commands: map[string]CommandFunc{
-		"fixture": func(_ context.Context, _ string, s *Session) (*Outcome, error) {
-			return &Outcome{SessionID: s.ID, Content: "handled"}, nil
-		},
-	}}
+	h := botcmd.NewBotCommandHandler(nil, nil)
+	h.Register("fixture", func(_ context.Context, _ string, s *Session) (*botcmd.Reply, error) {
+		return &botcmd.Reply{SessionID: s.ID, Content: "handled"}, nil
+	})
 
-	p := &Pipeline{store: store, tasks: NewTaskTracker(), botCmds: h}
+	p := &Pipeline{store: store, inflight: inflight.Trackers{Tasks: inflight.NewTaskTracker()}, botCmds: h}
+	p.settings.SecurityClaim = core.DefaultClaimSecurityConfig()
 	pc := &pipelineContext{
 		cfg:       Config{ChannelLabel: "test"},
 		start:     time.Now(),
-		tr:        NewTraceRecorder(),
-		dr:        NewTurnDiagnosticsRecorder(sess.ID, "", "test"),
+		tr:        trace.NewTraceRecorder(),
+		dr:        turndiag.NewTurnDiagnosticsRecorder(sess.ID, "", "test"),
 		session:   sess,
 		procGroup: proc.NewTurnGroup(),
 	}
 	pc.input.Content = "/fixture"
 	pc.isBotCommand = true
 	return p, pc
+}
+
+func TestBotCommand_ResolvesOperatorAuthorityBeforeDispatch(t *testing.T) {
+	p, pc := newBotCommandFixture(t)
+	var confirmedID string
+	p.botCmds.SetAgencyChat(botcmd.AgencyChat{
+		RuleAnswerer: func(_ context.Context, id string, yes bool, _ string) (string, error) {
+			if yes {
+				confirmedID = id
+			}
+			return "confirmed " + id, nil
+		},
+	})
+	pc.cfg.AuthorityMode = AuthorityChannel
+	pc.session.Authority = core.AuthorityExternal // fresh session before Stage 8
+	pc.input.Content = "/confirm-rule f2b4a4dd"
+	pc.input.Claim = &ChannelClaimContext{
+		SenderID:          "1000000001",
+		Platform:          "telegram",
+		OperatorSenderIDs: []string{"telegram:1000000001"},
+	}
+
+	result, matched := p.handleBotCommand(context.Background(), pc)
+	if !matched || result == nil {
+		t.Fatalf("expected /confirm-rule to match; matched=%v result=%v", matched, result)
+	}
+	if confirmedID != "f2b4a4dd" {
+		t.Fatalf("operator /confirm-rule was rejected: confirmedID=%q content=%q", confirmedID, result.Content)
+	}
+}
+
+func TestBotCommand_DoesNotLeakStaleOperatorAuthorityToNonOperator(t *testing.T) {
+	p, pc := newBotCommandFixture(t)
+	called := false
+	p.botCmds.SetAgencyChat(botcmd.AgencyChat{
+		RuleAnswerer: func(_ context.Context, id string, _ bool, _ string) (string, error) {
+			called = true
+			return "confirmed " + id, nil
+		},
+	})
+	pc.cfg.AuthorityMode = AuthorityChannel
+	pc.session.Authority = core.AuthorityOperator // stale from an earlier operator turn
+	pc.input.Content = "/confirm-rule f2b4a4dd"
+	pc.input.Claim = &ChannelClaimContext{
+		SenderID:          "9999999999",
+		Platform:          "telegram",
+		OperatorSenderIDs: []string{"telegram:1000000001"},
+	}
+
+	result, matched := p.handleBotCommand(context.Background(), pc)
+	if !matched || result == nil {
+		t.Fatalf("expected /confirm-rule to match; matched=%v result=%v", matched, result)
+	}
+	if called {
+		t.Fatal("non-operator must not inherit stale Operator authority on a bot command")
+	}
+	if !strings.Contains(strings.ToLower(result.Content), "operator authority") {
+		t.Fatalf("expected operator authority refusal, got %q", result.Content)
+	}
 }

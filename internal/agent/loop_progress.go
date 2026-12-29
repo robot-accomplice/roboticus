@@ -5,9 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"time"
-
-	"github.com/rs/zerolog/log"
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
@@ -144,38 +141,199 @@ func (l *Loop) recordSameRouteStreakRecovered(ctx context.Context, route string,
 		})
 }
 
-func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, tc llm.ToolCall) bool {
-	if !isDirectExecutionTurn(session) {
-		return false
+type readOnlyGuardTrigger struct {
+	fired   bool
+	guard   string
+	counter int
+	limit   int
+}
+
+func (l *Loop) recordReadOnlyArgs(toolName, args string) {
+	key := agenttools.ReplayFingerprintForCall(toolName, args).Key
+	l.mu.Lock()
+	if l.seenReadOnlyArgs == nil {
+		l.seenReadOnlyArgs = make(map[string]map[string]bool)
 	}
-	if !agenttools.IsReadOnlyExploration(tc.Function.Name) || recallsGatheredEvidence(session, tc) {
-		return false
+	if l.seenReadOnlyArgs[toolName] == nil {
+		l.seenReadOnlyArgs[toolName] = make(map[string]bool)
+	}
+	l.seenReadOnlyArgs[toolName][key] = true
+	l.mu.Unlock()
+}
+
+func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) readOnlyGuardTrigger {
+	if !agenttools.IsReadOnlyExploration(tc.Function.Name) {
+		return readOnlyGuardTrigger{}
+	}
+	if recallsGatheredEvidence(session, tc) {
+		l.mu.Lock()
+		alreadyRecalled := l.hasRecalledEvidenceLocked(tc)
+		l.mu.Unlock()
+		if !alreadyRecalled {
+			return readOnlyGuardTrigger{}
+		}
+	}
+	argKey := agenttools.ReplayFingerprintForCall(tc.Function.Name, tc.Function.Arguments).Key
+	l.mu.Lock()
+	unchangedForTool := l.unchangedReadOnlyByTool[tc.Function.Name]
+	seenForTool := l.seenReadOnlyArgs[tc.Function.Name]
+	hasSeenArgs := len(seenForTool) > 0
+	argAlreadySeen := seenForTool[argKey]
+	explorationStreak := l.readOnlyExplorationStreak
+	totalReadOnly := l.totalReadOnlyCalls
+	l.mu.Unlock()
+	if unchangedForTool >= unchangedReadOnlyHardLimit {
+		// Hard ceiling on identical-hash results from one tool regardless of
+		// arguments so varying patterns returning the same empty output cannot
+		// loop forever (#261).
+		return readOnlyGuardTrigger{
+			fired:   true,
+			guard:   "unchanged_result_hard_cap",
+			counter: unchangedForTool,
+			limit:   unchangedReadOnlyHardLimit,
+		}
+	}
+	if unchangedForTool >= unchangedReadOnlyChurnLimit {
+		// Allow a call with arguments never seen in this turn to run once so a
+		// new query/pattern is not permanently blocked by an earlier pattern's
+		// unchanged-result streak (#243).
+		if !hasSeenArgs || argAlreadySeen {
+			return readOnlyGuardTrigger{
+				fired:   true,
+				guard:   "unchanged_result",
+				counter: unchangedForTool,
+				limit:   unchangedReadOnlyChurnLimit,
+			}
+		}
+	}
+	// Hard per-turn cap across EVERY tool profile and intent (inspection and
+	// memory-action turns included) so a model cannot burn unlimited read-only
+	// calls until timeout (#261).
+	if hardLimit := l.effectiveReadOnlyHardCap(); hardLimit > 0 {
+		if totalReadOnly >= hardLimit {
+			return readOnlyGuardTrigger{
+				fired:   true,
+				guard:   "read_only_hard_cap",
+				counter: totalReadOnly,
+				limit:   hardLimit,
+			}
+		}
+	}
+	if !isDirectExecutionTurn(session) || isReadOnlyInspectionRequest(session) {
+		return readOnlyGuardTrigger{}
+	}
+	// Do not suppress tool-discovery calls (request_tools, get_tool_list, etc.) or
+	// the first call to a tool hydrated via request_tools in this turn (#259).
+	if isToolDiscoveryCall(tc.Function.Name) ||
+		l.isFirstCallToHydratedTool(tc.Function.Name) {
+		return readOnlyGuardTrigger{}
 	}
 	threshold := l.config.MaxReadOnlyExploration
 	if threshold <= 0 {
-		return false
+		return readOnlyGuardTrigger{}
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.readOnlyExplorationStreak >= threshold
+	if explorationStreak >= threshold {
+		return readOnlyGuardTrigger{
+			fired:   true,
+			guard:   "exploration_streak",
+			counter: explorationStreak,
+			limit:   threshold,
+		}
+	}
+	return readOnlyGuardTrigger{}
+}
+
+// effectiveReadOnlyHardCap resolves the per-turn total read-only tool call ceiling:
+// negative disables the cap, positive pins it explicitly, and 0 derives
+// DefaultReadOnlyHardCapMultiplier * MaxReadOnlyExploration when exploration capping is active.
+func (l *Loop) effectiveReadOnlyHardCap() int {
+	if l.config.ReadOnlyHardCap < 0 {
+		return 0
+	}
+	if l.config.ReadOnlyHardCap > 0 {
+		return l.config.ReadOnlyHardCap
+	}
+	if l.config.MaxReadOnlyExploration > 0 {
+		return core.DefaultReadOnlyHardCapMultiplier * l.config.MaxReadOnlyExploration
+	}
+	return 0
 }
 
 func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName string, result *agenttools.Result) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.ranTools == nil {
+		l.ranTools = make(map[string]bool)
+	}
+	l.ranTools[strings.ToLower(strings.TrimSpace(toolName))] = true
 	switch {
-	case recallsGatheredEvidence(session, tc):
-		// Reading back evidence the turn already gathered is neither exploration nor execution
-		// progress, so the streak stays where it was.
+	case l.isFirstGatheredEvidenceRecall(session, tc):
+		// Reading back a withheld tool result once is neither exploration nor execution
+		// progress, so the streak stays where it was. Repeated recalls of the same
+		// tool_call_id fall through and count as read-only exploration.
+	case strings.EqualFold(strings.TrimSpace(toolName), "echo"):
+		// echo is a diagnostic no-op, never execution progress (#257).
+	case result != nil && result.Outcome == agenttools.OutcomeFailed:
+		// A failed call is never execution progress; failed read-only calls still count
+		// toward exploration bounds so alternating failing read-only tools cannot loop forever.
+		if agenttools.IsReadOnlyExploration(toolName) {
+			l.readOnlyExplorationStreak++
+			l.totalReadOnlyCalls++
+		}
 	case agenttools.MakesExecutionProgress(toolName):
 		l.readOnlyExplorationStreak = 0
 	case inspectionEvidenceCountsAsProgress(session, toolName, result):
 		l.readOnlyExplorationStreak = 0
+		if agenttools.IsReadOnlyExploration(toolName) {
+			l.totalReadOnlyCalls++
+		}
+	case isToolDiscoveryCall(toolName):
+		l.totalReadOnlyCalls++
 	case agenttools.IsReadOnlyExploration(toolName):
 		l.readOnlyExplorationStreak++
+		l.totalReadOnlyCalls++
 	default:
 		l.readOnlyExplorationStreak = 0
 	}
+}
+
+// hasRecalledEvidenceLocked reports whether tc's tool_call_id was already recalled in this turn.
+// Caller holds l.mu.
+func (l *Loop) hasRecalledEvidenceLocked(tc llm.ToolCall) bool {
+	var args struct {
+		ToolCallID string `json:"tool_call_id"`
+	}
+	if json.Unmarshal([]byte(tc.Function.Arguments), &args) != nil {
+		return false
+	}
+	id := strings.TrimSpace(args.ToolCallID)
+	return id != "" && l.recalledEvidenceIDs[id]
+}
+
+// isFirstGatheredEvidenceRecall returns true only on the first recall_memory call for a given
+// withheld tool_call_id in this turn. Caller holds l.mu.
+func (l *Loop) isFirstGatheredEvidenceRecall(session *Session, tc llm.ToolCall) bool {
+	if !recallsGatheredEvidence(session, tc) {
+		return false
+	}
+	var args struct {
+		ToolCallID string `json:"tool_call_id"`
+	}
+	if json.Unmarshal([]byte(tc.Function.Arguments), &args) != nil {
+		return false
+	}
+	id := strings.TrimSpace(args.ToolCallID)
+	if id == "" {
+		return false
+	}
+	if l.recalledEvidenceIDs == nil {
+		l.recalledEvidenceIDs = make(map[string]bool)
+	}
+	if l.recalledEvidenceIDs[id] {
+		return false
+	}
+	l.recalledEvidenceIDs[id] = true
+	return true
 }
 
 // recallsGatheredEvidence reports whether tc is a recall_memory call that names, by tool_call_id, a
@@ -246,6 +404,7 @@ func (l *Loop) resetReadOnlyExploration() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.readOnlyExplorationStreak = 0
+	l.unchangedReadOnlyStreak = 0
 }
 
 func (l *Loop) currentReadOnlyExplorationStreak() int {
@@ -269,209 +428,70 @@ func isDirectExecutionTurn(session *Session) bool {
 	}
 }
 
-// detectLoop checks if the same tool+params has been called repeatedly.
-func (l *Loop) detectLoop(toolName, params string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	call := recentCall{tool: toolName, params: params}
-	l.recentCalls = append(l.recentCalls, call)
-
-	// Keep only the window.
-	if len(l.recentCalls) > l.config.LoopWindow {
-		l.recentCalls = l.recentCalls[len(l.recentCalls)-l.config.LoopWindow:]
-	}
-
-	// All entries in window must match for loop detection.
-	if len(l.recentCalls) < l.config.LoopWindow {
+// isReadOnlyInspectionRequest reports whether the user's request is itself a read-only
+// search, list, find, or inspection task where read-only tool calls ARE the requested
+// action rather than procrastination before acting (#239).
+func isReadOnlyInspectionRequest(session *Session) bool {
+	if session == nil {
 		return false
 	}
-
-	first := l.recentCalls[0]
-	for _, c := range l.recentCalls[1:] {
-		if c.tool != first.tool || c.params != first.params {
+	switch strings.TrimSpace(session.TurnToolProfile()) {
+	case "focused_inspection", "focused_source_code":
+		return true
+	}
+	var userText string
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" && strings.TrimSpace(msgs[i].Content) != "" {
+			userText = strings.ToLower(msgs[i].Content)
+			break
+		}
+	}
+	if userText == "" {
+		return false
+	}
+	mutatingCues := []string{
+		"write", "create", "edit", "modify", "update", "delete", "remove",
+		"fix", "refactor", "implement", "build", "send", "schedule", "deploy",
+		"replace", "patch", "add a", "add an",
+	}
+	for _, cue := range mutatingCues {
+		if hasWordCue(userText, cue) {
 			return false
 		}
 	}
-	return true
-}
-
-func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord) {
-	if rec.ToolName == "" {
-		return
+	readOnlyCues := []string{
+		"search", "find", "list", "inspect", "scan", "grep", "locate",
+		"show me", "check", "look up", "look for",
 	}
-	// PII/secret-safe persistence (D2): tool INPUT is an audit field, never replayed, so scrub
-	// credential shapes and registered operator literals out of it before it reaches durable storage
-	// (state.db tool_calls) — the tool already ran with the real args; only the recorded copy is redacted.
-	rec.Input = agenttools.RedactToolInput(rec.Input)
-	obs := llm.InferenceObserverFromContext(ctx)
-	if obs != nil {
-		obs.IncrementSummaryCounter("tool_call_count", 1)
-		// TIMED, not a bare milestone: a milestone's duration is the gap since the previous
-		// event ended, which for this event would be the tool's OWN execution time -- work the
-		// framework waited on, not work it did. Anything summing duration_ms by event_type (the
-		// soak harness derives framework latency exactly that way) would then bill tool time to
-		// the framework, or, when the gap collapses to zero, report a tool that took no time at
-		// all. Stamping the measured elapsed here keeps one meaning for duration_ms -- the cost
-		// of the work this event reports -- and makes the NEXT milestone's gap start from the
-		// tool's end, so the dispatch overhead around it still lands on the framework.
-		obs.RecordTimedEvent("tool_call_finished", rec.Status,
-			"tool execution recorded",
-			"A tool call finished for this turn.",
-			time.Now().Add(-time.Duration(rec.DurationMs)*time.Millisecond), "",
-			toolFinishedEventDetails(rec),
-		)
-	}
-	if l.recorder == nil {
-		return
-	}
-	if err := l.recorder.RecordToolExecution(ctx, rec); err != nil {
-		// Fail-loud: a lost tool_calls row silently undercounts tool-call metrics
-		// (Rule 14 / no-silent-failures). Surface it in the turn's diagnostic trail,
-		// not only in a log line, so the recording gap is reconstructable from state.
-		log.Warn().Err(err).Str("tool", rec.ToolName).Str("turn", rec.TurnID).Msg("failed to persist tool execution record")
-		if obs != nil {
-			obs.RecordEvent("tool_call_record_persist_failed", "error",
-				"tool execution record failed to persist",
-				"A completed tool call could not be saved, so tool-call metrics may undercount for this turn.",
-				map[string]any{
-					"tool_call_id": rec.ToolCallID,
-					"tool_name":    rec.ToolName,
-					"status":       rec.Status,
-					"error":        err.Error(),
-				},
-			)
+	for _, cue := range readOnlyCues {
+		if hasWordCue(userText, cue) {
+			return true
 		}
 	}
+	return false
 }
 
-func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc llm.ToolCall, toolName, input, output, status string, isError bool, durationMs int64) {
-	// Bound EVERY tool's result, not one tool by name. The read_page compaction below is a smarter,
-	// ref-aware specialization; this is the general policy whose absence let a 256 KiB http_fetch
-	// result -- 33x the read_page result that earned that bespoke fix -- into context ten times.
-	output = l.boundToolResultForContext(ctx, session, toolName, output, isError)
-	// The typed status travels with the result. Every enforcement site above already computed it
-	// (denied, denied_sandbox, blocked_*, out_of_surface, invalid_arguments, ...); dropping it here
-	// is what forced the guard chain to recover a denial by matching phrases in the output.
-	session.AddToolResultWithStatus(tc.ID, toolName, output, status, isError)
-	l.reclaimSupersededReads(ctx, session, toolName, isError)
-	l.recordToolExecution(ctx, ToolExecutionRecord{
-		TurnID:     core.TurnIDFromCtx(ctx),
-		ToolCallID: tc.ID,
-		ToolName:   toolName,
-		Input:      input,
-		Output:     output,
-		Status:     status,
-		DurationMs: durationMs,
-	})
-}
-
-// boundToolResultForContext applies the per-result context budget to any tool's output, parking the
-// overflow so it stays retrievable. Returns what the model should see.
-//
-// An ERROR result is never bounded: error text is short by nature, and it is the one output whose
-// tail (the actual cause) matters more than its head. Trimming a failure to make room would hide
-// the reason the turn is in trouble.
-func (l *Loop) boundToolResultForContext(ctx context.Context, session *Session, toolName, output string, isError bool) string {
-	if isError || l.config.ToolResultContextTokens < 0 {
-		return output
+// hasWordCue reports whether lower contains phrase bounded by non-letter/digit characters
+// (or string edges), preventing false positives like "checklist" matching "list" and false
+// negatives like "delete." missing "delete ".
+func hasWordCue(lower, phrase string) bool {
+	isWord := func(b byte) bool {
+		return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
 	}
-	budget := ToolResultTokenBudget(l.config.ToolResultContextTokens, l.modelContextWindow())
-	bounded, overflow := BoundToolResultToTokens(output, budget)
-	if overflow == "" {
-		return output
-	}
-
-	reference := ""
-	if l.overflowParker != nil {
-		ref, err := l.overflowParker.ParkToolOverflow(ctx, session.ID, toolName, overflow)
-		if err != nil {
-			// Fail LOUD in the record but keep the turn running on the bounded head: losing the
-			// overflow degrades the answer, while aborting the turn loses it outright.
-			log.Warn().Err(err).Str("tool", toolName).Int("overflow_bytes", len(overflow)).
-				Msg("could not park oversized tool output; the remainder is unavailable to this turn")
-		} else {
-			reference = ref
+	start := 0
+	for {
+		idx := strings.Index(lower[start:], phrase)
+		if idx < 0 {
+			return false
 		}
+		abs := start + idx
+		leftOK := abs == 0 || !isWord(lower[abs-1])
+		end := abs + len(phrase)
+		rightOK := end == len(lower) || !isWord(lower[end])
+		if leftOK && rightOK {
+			return true
+		}
+		start = abs + 1
 	}
-
-	// Record it: a mid-turn context mutation an RCA must be able to see, for the same reason the
-	// read_page compaction records one ("why did the answer miss what was on page 3?").
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("tool_result_bounded", "info",
-			"an oversized tool result was bounded and its remainder parked",
-			"The tool returned more than one result's share of the model's context. The framework kept the head, parked the remainder on the task scratchpad, and told the agent where to read it, so the content is neither lost nor re-fetched at full size.",
-			map[string]any{
-				"tool": toolName, "budget_tokens": budget, "total_bytes": len(output), "kept_bytes": len(bounded),
-				"overflow_bytes": len(overflow), "reference": reference,
-			})
-	}
-	return bounded + ToolOverflowNotice(toolName, len(bounded), len(overflow), reference)
-}
-
-// modelContextWindow is the resolved model's input window, or 0 when unknown. One accessor because
-// two callers now need it -- compaction's keep-text policy and the per-tool admission bound -- and a
-// duplicated nil-check is how they drift apart.
-func (l *Loop) modelContextWindow() int {
-	if l.context == nil {
-		return 0
-	}
-	return l.context.ModelContextWindow()
-}
-
-// modelContextWindowSource mirrors modelContextWindow for the window's provenance.
-func (l *Loop) modelContextWindowSource() string {
-	if l.context == nil {
-		return ""
-	}
-	return l.context.ModelContextWindowSource()
-}
-
-// modelContextWindowRoute mirrors modelContextWindow for the spec the window was resolved for.
-func (l *Loop) modelContextWindowRoute() string {
-	if l.context == nil {
-		return ""
-	}
-	return l.context.ModelContextWindowRoute()
-}
-
-// sidecarCtxSize mirrors modelContextWindow for the bundled chat host's --ctx-size.
-func (l *Loop) sidecarCtxSize() int {
-	if l.context == nil {
-		return 0
-	}
-	return l.context.SidecarCtxSize()
-}
-
-// toolFinishedEventDetails builds the tool_call_finished payload. A FAILED call additionally
-// carries the arguments it was given and the reason it refused.
-//
-// Those two fields were absent, and their absence made a release-blocking defect undiagnosable.
-// Measured 2026-08-04: every failing write_file on the Qwen2.5-Coder-7B CODING rows recorded
-// exactly {"duration_ms":1,"status":"error","tool_call_id":...,"tool_name":"write_file"} -- so the
-// path the model tried to write, and the sandbox's reason for refusing it, existed nowhere. The
-// only substantive account left was the MODEL's: "It seems there's a configuration issue with the
-// allowed_paths setting". That narration is not evidence, and it misdirected the diagnosis;
-// allowed_paths was in fact correct. `status=error` alone says a tool refused without saying why,
-// which is not a diagnosis, it is a prompt to guess.
-//
-// FAILURE ONLY, deliberately. A successful call's arguments are already durable in
-// state.db tool_calls, and copying every payload onto every event would bury the failures in the
-// trail that exists to make them findable.
-//
-// rec.Input has already been through agenttools.RedactToolInput at the caller, so credential
-// shapes and operator literals are scrubbed before they reach this event -- a diagnostic must not
-// become the place secrets leak.
-func toolFinishedEventDetails(rec ToolExecutionRecord) map[string]any {
-	details := map[string]any{
-		"tool_call_id": rec.ToolCallID,
-		"tool_name":    rec.ToolName,
-		"status":       rec.Status,
-		"duration_ms":  rec.DurationMs,
-	}
-	if rec.Status == "error" {
-		details["tool_input"] = rec.Input
-		details["error"] = rec.Output
-	}
-	return details
 }

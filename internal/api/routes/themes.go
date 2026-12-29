@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/themestate"
 )
@@ -24,7 +25,7 @@ func GetThemeCatalog(store *db.Store) http.HandlerFunc {
 	}
 }
 
-func InstallCatalogTheme(store *db.Store) http.HandlerFunc {
+func InstallCatalogTheme(store *db.Store, cfg *core.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID string `json:"id"`
@@ -33,7 +34,7 @@ func InstallCatalogTheme(store *db.Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		theme, err := themestate.InstallCatalogTheme(r.Context(), store, req.ID)
+		theme, err := themestate.InstallCatalogTheme(r.Context(), store, cfg, req.ID)
 		if errors.Is(err, themestate.ErrInvalidThemeRequest) {
 			writeError(w, http.StatusBadRequest, "id required")
 			return

@@ -6,22 +6,6 @@ import (
 	"testing"
 )
 
-func TestSkillManifest_DefaultValues(t *testing.T) {
-	m := DefaultSkillManifest()
-	if m.Priority != 5 {
-		t.Errorf("expected priority 5, got %d", m.Priority)
-	}
-	if m.RiskLevel != RiskLevelCaution {
-		t.Errorf("expected RiskLevelCaution, got %v", m.RiskLevel)
-	}
-	if m.Version != "0.0.0" {
-		t.Errorf("expected version 0.0.0, got %s", m.Version)
-	}
-	if m.Author != "local" {
-		t.Errorf("expected author local, got %s", m.Author)
-	}
-}
-
 func TestSkillManifest_JSONRoundTrip(t *testing.T) {
 	m := SkillManifest{
 		Name:        "test-skill",
@@ -77,13 +61,6 @@ func TestSkillManifest_CLIAllowlistJSON(t *testing.T) {
 	empty, _ := json.Marshal(SkillManifest{Name: "no-cli"})
 	if strings.Contains(string(empty), "cli_allowlist") {
 		t.Fatalf("empty allowlist should omit the key, got %s", empty)
-	}
-}
-
-func TestInstructionSkill_DefaultValues(t *testing.T) {
-	s := DefaultInstructionSkill()
-	if s.Priority != 5 {
-		t.Errorf("expected priority 5, got %d", s.Priority)
 	}
 }
 

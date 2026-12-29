@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"kopos/internal/db"
 	"kopos/internal/textutil"
 )
 
@@ -67,7 +68,24 @@ func (t *MemoryRecallTool) recallToolOutput(ctx context.Context, toolCallID stri
 		note = "\n[truncated: this result was removed from context for its size in the first place]"
 	}
 	return &Result{
-		Output: "Recalled output of " + toolName + " (tool_call_id " + toolCallID + ", " + status + "):\n" + body + note,
+		Output: recalledOutputPrefix + toolName + " (tool_call_id " + toolCallID + ", " + status + "):\n" + body + note,
 		Source: "builtin",
+		// The stored output of a mail or web read is still that outside author's text: recalling it
+		// by id must limit the turn as the first read did (KOP-311).
+		OutsideAuthor: TaintsTurn(toolName) || StoredOutputMayBeOutside(toolName),
 	}, true
+}
+
+// recalledOutputPrefix opens a recall-by-id result: the recalled tool's name, its id and status,
+// then the stored output on the next line.
+const recalledOutputPrefix = "Recalled output of "
+
+// listSessionToolCallIDs returns up to 20 valid tool_call_ids recorded for the
+// caller's session so an unknown tool_call_id miss can report the exact valid
+// handles rather than falling back to an unrelated topic search (#263).
+func (t *MemoryRecallTool) listSessionToolCallIDs(ctx context.Context, tctx *Context) []string {
+	if t.store == nil || tctx == nil {
+		return nil
+	}
+	return db.ListSessionToolCallIDs(ctx, t.store, tctx.SessionID, 20)
 }

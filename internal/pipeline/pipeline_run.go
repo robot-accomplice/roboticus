@@ -4,11 +4,14 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/proc"
 	"strings"
 	"time"
+
+	"kopos/internal/core"
+	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/proc"
 
 	"github.com/rs/zerolog/log"
 )
@@ -53,6 +56,8 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// CRITICAL writer (never yields the serialized writer) — the user is waiting on
 	// it. Diagnostics writes inside the pipeline run on their own persistenceContext
 	// and stay tagged "diagnostics" (background), so they remain separable here.
+	turnsInFlight.Add(1)
+	defer turnsInFlight.Add(-1)
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
 	input = withPresetToolSurface(cfg, input)
 
@@ -60,8 +65,8 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		cfg:        cfg,
 		input:      input,
 		start:      time.Now(),
-		tr:         NewTraceRecorder(),
-		dr:         NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+		tr:         trace.NewTraceRecorder(),
+		dr:         turndiag.NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
 		procGroup:  proc.NewTurnGroup(),
 		rateLimits: llm.NewRateLimitCollector(),
 	}
@@ -92,7 +97,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// without anyone remembering. See TurnError.
 	defer func() {
 		if pc.session != nil {
-			err = annotateTurnError(err, pc.session.ID, pc.turnID)
+			err = turndiag.AnnotateTurnError(err, pc.session.ID, pc.turnID)
 		}
 	}()
 	// Every exit path ends the turn here: success, error and cancellation alike. See
@@ -142,6 +147,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// before the watchdog starts and before any stage runs, so every descendant context has it.
 	pc.humanWait = &core.HumanWait{}
 	ctx = core.WithHumanWait(ctx, pc.humanWait)
+	// Deduplicate identical (version, task, text) EmbedSingle calls across turn classifiers,
+	// follow-up checks, and retrieval stages within a single turn.
+	ctx = llm.WithEmbedCache(ctx)
 
 	watchdogDone := make(chan struct{})
 	go p.runStageWatchdog(ctx, pc, watchdogDone)
@@ -161,15 +169,19 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		return nil, err
 	}
 	if pc.dedupFP != "" {
-		defer p.dedup.Release(pc.dedupFP)
+		defer p.inflight.Dedup.Release(pc.dedupFP)
 	}
 
-	releaseSessionLock := p.acquireSessionSerializationLock(pc.cfg, pc.input)
+	heldSessionID, releaseSessionLock := p.acquireSessionSerializationLock(ctx, pc.cfg, pc.input)
 	defer releaseSessionLock()
 
 	// Stage 4: session resolution, consent, bot command, short-followup.
 	if out, err := p.stageSessionResolution(ctx, pc); out != nil || err != nil {
 		return out, err
+	}
+	if pc.session != nil && pc.session.ID != "" && pc.session.ID != heldSessionID {
+		releaseResolvedLock := p.sessionLocks.Acquire("session:" + pc.session.ID)
+		defer releaseResolvedLock()
 	}
 
 	// Stage 5-6: message storage + turn creation, in one transaction.
@@ -180,8 +192,8 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// The turn id now exists (stage 6). Register the run's cancel under it so a barge-in or an
 	// operator stop can cancel THIS turn by id. Registration waits for a non-empty turn id: a
 	// pre-turn abort has nothing to cancel and an empty-key entry would be un-clearable junk.
-	if pc.turnID != "" && p.turnCanceller != nil && pc.cancelRun != nil {
-		pc.cancelToken, _ = p.turnCanceller.Register(pc.turnID, pc.cancelRun)
+	if pc.turnID != "" && p.inflight.Canceller != nil && pc.cancelRun != nil {
+		pc.cancelToken, _ = p.inflight.Canceller.Register(pc.turnID, pc.cancelRun)
 	}
 
 	// Stage 7 + 7.5: decomposition gate + task synthesis.
@@ -189,6 +201,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 
 	// Stage 8 + 8.5: authority + memory retrieval.
 	p.stageAuthority(ctx, pc)
+	p.recordMessageAuthority(ctx, pc)
 	p.stageMemoryRetrieval(ctx, pc)
 
 	// Stage 9: delegated execution (may return early).
@@ -261,8 +274,9 @@ func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*O
 	// the authority rule is applied here against each stage's declared effect risk. See
 	// direct_stage_authority.go for why this is a table rather than a check inside the one
 	// stage a premortem happened to find.
+	readOnlySurface := pc.input.ReadOnlyToolSurface || (pc.session != nil && pc.session.ReadOnlyToolSurface())
 	for _, stage := range directStages() {
-		if !directStageAllowed(&pc.secClaim, stage.risk) {
+		if decision := evaluateDirectStage(&pc.secClaim, stage.risk, readOnlySurface); decision.Denied() {
 			// Skip rather than refuse: a stage that does not match its trigger returns
 			// (nil, nil) and the turn falls through to the model path, which then applies
 			// the SAME rule at loop_dispatch and produces a proper, explained denial. An
@@ -270,9 +284,12 @@ func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*O
 			// vocabulary invented here.
 			log.Debug().
 				Str("stage", stage.name).
+				Str("rule", decision.Rule).
+				Str("reason", decision.Reason).
 				Str("authority", pc.secClaim.Authority.String()).
 				Bool("instruction_refused", pc.secClaim.InstructionRefused()).
-				Msg("direct stage skipped: sender may not instruct the EA, or authority below the effect risk")
+				Bool("read_only_surface", readOnlySurface).
+				Msg("direct stage skipped by shared security policy")
 			continue
 		}
 		if out, err := stage.fn(p, ctx, pc); out != nil || err != nil {
@@ -304,40 +321,49 @@ func (p *Pipeline) notifyPipelineCompletion(pc *pipelineContext, outcome *Outcom
 	p.dashNotify("agent_idle", map[string]string{"agent_id": pc.input.AgentID})
 }
 
-func (p *Pipeline) acquireSessionSerializationLock(cfg Config, input Input) func() {
+func (p *Pipeline) acquireSessionSerializationLock(ctx context.Context, cfg Config, input Input) (string, func()) {
 	key := pipelineSessionSerializationKey(cfg, input)
 	if key == "" {
-		return func() {}
+		return "", func() {}
 	}
-	p.sessionLocksMu.Lock()
-	if p.sessionLocks == nil {
-		p.sessionLocks = make(map[string]*pipelineSessionLock)
-	}
-	lock := p.sessionLocks[key]
-	if lock == nil {
-		lock = &pipelineSessionLock{}
-		p.sessionLocks[key] = lock
-	}
-	lock.refs++
-	p.sessionLocksMu.Unlock()
+	start := time.Now()
+	releasePrimary := p.sessionLocks.Acquire(key)
+	// Recorded on every turn, waited or not, so a skipped lock and an uncontended lock are told
+	// apart in the log: the missing lock on chat turns was invisible because nothing logged it.
+	log.Info().Str("lock_scope", strings.SplitN(key, ":", 2)[0]).Int64("waited_ms", time.Since(start).Milliseconds()).
+		Msg("session lock taken: turns of one session run one at a time")
 
-	lock.mu.Lock()
-	return func() {
-		lock.mu.Unlock()
-		p.sessionLocksMu.Lock()
-		lock.refs--
-		if lock.refs == 0 {
-			delete(p.sessionLocks, key)
-		}
-		p.sessionLocksMu.Unlock()
+	if cfg.SessionResolution == SessionFromBody {
+		return strings.TrimSpace(input.SessionID), releasePrimary
 	}
+	if cfg.SessionResolution == SessionFromChannel && p.store != nil {
+		scope := fmt.Sprintf("%s:%s", input.Platform, input.ChatID)
+		sessionID, err := p.store.FindActiveSessionIDByScope(ctx, input.AgentID, scope)
+		if err == nil && sessionID != "" {
+			// Lock ordering invariant: channel:* always precedes session:*. Acquiring the canonical
+			// session:<id> lock here before stageSessionResolution prevents a channel turn and an
+			// API turn targeting the same session_id from running concurrently against the same
+			// session history and local model slot.
+			sessStart := time.Now()
+			releaseSession := p.sessionLocks.Acquire("session:" + sessionID)
+			log.Info().Str("lock_scope", "session").Int64("waited_ms", time.Since(sessStart).Milliseconds()).
+				Msg("session lock taken: channel turn serialized with canonical session id")
+			return sessionID, func() {
+				releaseSession()
+				releasePrimary()
+			}
+		}
+	}
+	return "", releasePrimary
 }
 
 func pipelineSessionSerializationKey(cfg Config, input Input) string {
 	switch cfg.SessionResolution {
 	case SessionFromChannel:
-		if strings.TrimSpace(input.AgentID) == "" ||
-			strings.TrimSpace(input.Platform) == "" ||
+		// AgentID may be empty: the chat channels send none, and session resolution then finds
+		// the session by an empty agent_id. Requiring it here skipped the lock for every chat turn, so
+		// two messages 10 s apart ran two concurrent pipelines in one session.
+		if strings.TrimSpace(input.Platform) == "" ||
 			strings.TrimSpace(input.ChatID) == "" {
 			return ""
 		}

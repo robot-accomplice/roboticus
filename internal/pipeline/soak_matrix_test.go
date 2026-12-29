@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 type soakCase struct {
@@ -94,7 +94,7 @@ func TestSoakMatrix_KnownFailureModes(t *testing.T) {
 					t.Errorf("/help should list commands, got %q", o.Content)
 				}
 			},
-			controllingPath: "bot_commands.go:TryHandle",
+			controllingPath: "botcmd/bot_commands.go:TryHandle",
 		},
 		{
 			name:    "normal_inference",
@@ -219,7 +219,7 @@ func TestSoakMatrix_DedupRejects(t *testing.T) {
 		_ = err
 	}
 
-	<-errCh // Wait for first call.
+	t.Logf("first call returned %v", <-errCh) // wait for it; its result is not what this test checks
 }
 
 // TestSoakMatrix_TopicTagDerived verifies messages are stored with topic tags.

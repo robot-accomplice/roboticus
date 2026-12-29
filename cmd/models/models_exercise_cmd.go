@@ -139,6 +139,7 @@ scored latency averages. Cloud models skip warm-up.`,
 			}
 		}
 		assumeQuiesced, _ := cmd.Flags().GetBool("assume-quiesced")
+		nonInteractive, _ := cmd.Flags().GetBool("non-interactive")
 		cloudParallelism, _ := cmd.Flags().GetInt("cloud-parallelism")
 		if cloudParallelism < 1 {
 			cloudParallelism = 1
@@ -312,7 +313,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		// continues and every faulted row still carries its FrameworkFault. Blocking an
 		// unattended sweep forever on an unanswerable prompt would be a worse failure than the
 		// one being reported.
-		if stdinIsTerminal() {
+		if !nonInteractive && stdinIsTerminal() {
 			runCtx = llm.WithBenchmarkFaultAuthorizer(runCtx, newBenchmarkFaultPrompt(os.Stdin, os.Stdout))
 		}
 		var (
@@ -331,8 +332,8 @@ scored latency averages. Cloud models skip warm-up.`,
 				Models:        []string{plan.Model},
 				PromptFilters: plan.PromptFilters,
 				Iterations:    iterations,
-				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
-				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface()),
+				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface(), runtime.NewTurnWorkspace),
+				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name, pipeline.PresetBenchmarkControlSurface(), runtime.NewTurnWorkspace),
 				OnPromptHeader: func(totalPrompts int) {
 					mu.Lock()
 					defer mu.Unlock()

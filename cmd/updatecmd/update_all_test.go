@@ -19,7 +19,7 @@ import (
 	"testing"
 
 	"kopos/internal/update"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestBinaryName(t *testing.T) {

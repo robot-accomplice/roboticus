@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"kopos/internal/textutil"
 	"mime/multipart"
 	"net/http"
 	"strings"
@@ -32,9 +33,10 @@ func (t *TelegramAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	}
 
 	if raw, ok := rawOutboundContent(msg); ok {
-		for _, rawChunk := range chunkText(raw, 4096) {
+		rawChunks := chunkText(raw, 4096)
+		for i, rawChunk := range rawChunks {
 			formattedChunk := FormatFor("telegram").Format(rawChunk)
-			if err := t.sendMessage(ctx, msg.RecipientID, formattedChunk, rawChunk); err != nil {
+			if err := t.sendMessage(ctx, msg.RecipientID, formattedChunk, rawChunk, lastChunkMarkup(msg, i, len(rawChunks))); err != nil {
 				return err
 			}
 		}
@@ -42,8 +44,8 @@ func (t *TelegramAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	}
 
 	chunks := chunkText(msg.Content, 4096)
-	for _, chunk := range chunks {
-		if err := t.sendMessage(ctx, msg.RecipientID, chunk, telegramUnescapeMarkdownV2(chunk)); err != nil {
+	for i, chunk := range chunks {
+		if err := t.sendMessage(ctx, msg.RecipientID, chunk, telegramUnescapeMarkdownV2(chunk), lastChunkMarkup(msg, i, len(chunks))); err != nil {
 			return err
 		}
 	}
@@ -73,7 +75,7 @@ func (t *TelegramAdapter) sendVoice(ctx context.Context, chatID, caption string,
 	}
 	if trimmed := strings.TrimSpace(caption); trimmed != "" {
 		if len(trimmed) > 1024 {
-			trimmed = trimmed[:1024]
+			trimmed = textutil.TruncateBytes(trimmed, 1024)
 		}
 		if err := writer.WriteField("caption", trimmed); err != nil {
 			return err
@@ -148,20 +150,24 @@ func telegramUnescapeMarkdownV2(text string) string {
 	return b.String()
 }
 
-func (t *TelegramAdapter) sendMessage(ctx context.Context, chatID, text, plainFallback string) error {
+// sendMessage sends one chunk. markup, when not nil, is the reply_markup (the approval buttons).
+func (t *TelegramAdapter) sendMessage(ctx context.Context, chatID, text, plainFallback string, markup any) error {
 	// Try MarkdownV2 first.
-	err := t.postMessage(ctx, chatID, text, "MarkdownV2")
+	err := t.postMessage(ctx, chatID, text, "MarkdownV2", markup)
 	if err != nil {
 		// Fallback to plain text.
-		return t.postMessage(ctx, chatID, plainFallback, "")
+		return t.postMessage(ctx, chatID, plainFallback, "", markup)
 	}
 	return nil
 }
 
-func (t *TelegramAdapter) postMessage(ctx context.Context, chatID, text, parseMode string) error {
+func (t *TelegramAdapter) postMessage(ctx context.Context, chatID, text, parseMode string, markup any) error {
 	payload := map[string]any{
 		"chat_id": chatID,
 		"text":    text,
+	}
+	if markup != nil {
+		payload["reply_markup"] = markup
 	}
 	if parseMode != "" {
 		payload["parse_mode"] = parseMode

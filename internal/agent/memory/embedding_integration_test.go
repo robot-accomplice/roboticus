@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestIntegration_RealEmbeddingProvider exercises the full memory pipeline with
@@ -102,7 +102,7 @@ func TestIntegration_RealEmbeddingProvider(t *testing.T) {
 	}
 
 	// Test 5: Contradiction detection with subject similarity.
-	sim := subjectSimilarity("the system uses Docker containers", "the system uses Podman containers")
+	sim := subjectSimilarity("the system uses Docker containers", "the system uses Podman containers", 5)
 	t.Logf("  subject_similarity(Docker, Podman) = %.4f", sim)
 	if sim < 0.5 {
 		t.Error("same-subject contradiction should have high subject similarity")

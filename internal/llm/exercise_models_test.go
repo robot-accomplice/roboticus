@@ -141,7 +141,7 @@ func TestExerciseModels_FiltersToExactPromptRow(t *testing.T) {
 	if len(dispatched) != 1 {
 		t.Fatalf("dispatched prompts = %d, want 1", len(dispatched))
 	}
-	want := "Look up how many sessions were created today by querying the database."
+	want := "Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1."
 	if dispatched[0] != want {
 		t.Fatalf("dispatched prompt = %q, want %q", dispatched[0], want)
 	}

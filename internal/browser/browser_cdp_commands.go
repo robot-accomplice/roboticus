@@ -16,7 +16,7 @@ func (b *Browser) cdpURL(path string) string {
 
 func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionNavigate, Error: "no CDP session"}
+		return ActionResult{Action: ActionNavigate, Error: errNoCDPSession}
 	}
 	// Read-first contract: refuse a URL the agent never observed (a fabricated deep link), steering it
 	// to read the page and follow a real ref. The first entry to a site and any observed link pass.
@@ -59,11 +59,11 @@ func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 
 func (b *Browser) cdpEvaluate(ctx context.Context, script string) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionEvaluate, Error: "no CDP session"}
+		return ActionResult{Action: ActionEvaluate, Error: errNoCDPSession}
 	}
 	result, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    script,
-		"returnByValue": true,
+		cdpParamExpression:    script,
+		cdpParamReturnByValue: true,
 	})
 	if err != nil {
 		return ActionResult{Action: ActionEvaluate, Error: err.Error()}
@@ -103,7 +103,7 @@ func evalExceptionText(result json.RawMessage) string {
 
 func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionScreenshot, Error: "no CDP session"}
+		return ActionResult{Action: ActionScreenshot, Error: errNoCDPSession}
 	}
 	result, err := b.session.SendCommand(ctx, "Page.captureScreenshot", map[string]string{"format": "png"})
 	if err != nil {
@@ -150,9 +150,21 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 // label on a de/fr/it site is not. Whether example-filing.test sets it is UNMEASURED -- the form needs an
 // authenticated session -- so it is an additional signal, never a required one, and its presence in a
 // real read_page result is how we find out.
+// Non-ordinal element ref generation (KOP-89): sequential refs (e0, e1, ..., e33, e34)
+// invite positional reasoning where a model that just acted on e33 guesses e34..e41 as
+// "the next thing". Mapping DOM index n through a bijective affine permutation mod 36^3
+// (gcd(29759, 46656) = 1) produces compact, deterministic, collision-free 4-char refs
+// (e.g. edf1, e0do, encb) with no sequential adjacency between neighboring DOM elements.
+const (
+	refPermMultiplier = 29759
+	refPermOffset     = 17389
+	refPermModulus    = 46656 // 36^3
+)
+
 const readPageJS = `(function(){
   var out={url:document.URL,title:document.title,elements:[]};
   document.querySelectorAll('[data-rbt-ref]').forEach(function(el){el.removeAttribute('data-rbt-ref')});
+  function mkRef(i){var s=((i*29759+17389)%46656).toString(36);while(s.length<3)s='0'+s;return 'e'+s;}
   var sel='a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=true],summary';
   var els=document.querySelectorAll(sel),n=0,cap=150;
   for(var i=0;i<els.length&&n<cap;i++){
@@ -161,7 +173,7 @@ const readPageJS = `(function(){
     var st=getComputedStyle(el);
     if(st.visibility==='hidden'||st.display==='none')continue;
     if(el.disabled)continue;
-    var ref='e'+n;el.setAttribute('data-rbt-ref',ref);
+    var ref=mkRef(n);el.setAttribute('data-rbt-ref',ref);
     var lbl='';
     // Label resolution applies to FORM CONTROLS only. Running it for every element lets an <a> or
     // <button> nested inside a <label> inherit that label's text: a link inside a consent checkbox's
@@ -251,7 +263,7 @@ func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
 // the page's content is the same fabricated success in a different costume.
 func (b *Browser) cdpReadText(ctx context.Context) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionReadText, Error: "no CDP session"}
+		return ActionResult{Action: ActionReadText, Error: errNoCDPSession}
 	}
 	b.waitForPageSettled(ctx)
 	res := b.cdpEvaluate(ctx, readTextJS)
@@ -394,7 +406,7 @@ func (b *Browser) recoverStaleRef(ctx context.Context, res ActionResult) ActionR
 // focus()/blur() bracket the edit like a real user so on-focus/on-blur validators fire.
 func (b *Browser) cdpGetCookies(ctx context.Context) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionGetCookies, Error: "no CDP session"}
+		return ActionResult{Action: ActionGetCookies, Error: errNoCDPSession}
 	}
 	result, err := b.session.SendCommand(ctx, "Network.getCookies", nil)
 	if err != nil {
@@ -405,7 +417,7 @@ func (b *Browser) cdpGetCookies(ctx context.Context) ActionResult {
 
 func (b *Browser) cdpSimpleCommand(ctx context.Context, method string, kind ActionKind) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: kind, Error: "no CDP session"}
+		return ActionResult{Action: kind, Error: errNoCDPSession}
 	}
 	_, err := b.session.SendCommand(ctx, method, nil)
 	if err != nil {
@@ -434,7 +446,7 @@ func (b *Browser) ListTargets() ([]PageInfo, error) {
 
 	var pages []PageInfo
 	for _, t := range targets {
-		if t.Type == "page" {
+		if t.Type == cdpTargetTypePage {
 			pages = append(pages, PageInfo{ID: t.ID, URL: t.URL, Title: t.Title})
 		}
 	}

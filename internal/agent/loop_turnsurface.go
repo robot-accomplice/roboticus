@@ -4,6 +4,8 @@ package agent
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -21,34 +23,16 @@ func singleInspectionRoot(session *Session) string {
 	if len(roots) != 1 {
 		return ""
 	}
-	return strings.TrimSpace(roots[0])
-}
-
-func (l *Loop) terminateReadOnlyExploration(ctx context.Context, session *Session, tc llm.ToolCall) {
-	streak := l.currentReadOnlyExplorationStreak()
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("loop_terminated", "error",
-			"terminated exploratory read-only tool churn",
-			"The framework stopped repeated read-only exploration because the turn was not making execution progress.",
-			map[string]any{
-				"reason_code":         "exploratory_tool_churn",
-				"tool_name":           tc.Function.Name,
-				"tool_call_id":        tc.ID,
-				"tool_arguments":      llBoundedSnippet(agenttools.RedactToolInput(tc.Function.Arguments), 800),
-				"operation_class":     string(agenttools.OperationClassForName(tc.Function.Name)),
-				"exploration_streak":  streak,
-				"repeat_threshold":    max(1, l.config.MaxReadOnlyExploration),
-				"task_intent":         session.TaskIntent(),
-				"task_planned_action": session.TaskPlannedAction(),
-			},
-		)
-		obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
+	root := strings.TrimSpace(roots[0])
+	if root == "" {
+		return ""
 	}
-	l.terminate("loop terminated: exploratory read-only tool churn")
-	session.AddAssistantMessage(
-		"I stopped because this direct execution turn kept gathering context without taking action. The framework treated that as exploratory churn instead of continuing to spend tool calls.",
-		nil,
-	)
+	// If the prompt named a single file (for example /workspace/OS.toml), directory
+	// tools like glob_files and list_directory need its parent directory, not the file.
+	if info, err := os.Stat(root); err == nil && !info.IsDir() {
+		return filepath.Dir(root)
+	}
+	return root
 }
 
 func (l *Loop) failedToolCallCount(callKey string) int {
@@ -165,12 +149,19 @@ func constrainRequestToolsForArtifactWritePhase(session *Session, req *llm.Reque
 		return "", false, ""
 	}
 	writeTools := make([]llm.ToolDef, 0, len(req.Tools))
+	hasWriteTool := false
 	for _, def := range req.Tools {
-		if agenttools.WritesPersistentArtifact(strings.TrimSpace(def.Function.Name)) {
+		name := strings.TrimSpace(def.Function.Name)
+		if agenttools.WritesPersistentArtifact(name) {
+			writeTools = append(writeTools, def)
+			hasWriteTool = true
+		} else if name == "read_file" {
+			// Keep read_file alongside write tools so a read-then-write turn
+			// never loses its ability to read the source file first.
 			writeTools = append(writeTools, def)
 		}
 	}
-	if len(writeTools) == 0 {
+	if !hasWriteTool {
 		// The turn owes artifact-write evidence and NO tool on the surface can produce it.
 		// This phase narrows rather than appends, so there is nothing to fall back on.
 		// Report the gap and leave the turn alone: a directive that demands an impossible

@@ -6,11 +6,23 @@ import (
 	"context"
 	"errors"
 	"kopos/internal/core"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
+)
+
+// Shared inference-attempt diagnostic keys and reason codes.
+const (
+	attemptKeyReasonCode       = "reason_code"
+	attemptKeyLatencyMs        = "latency_ms"
+	attemptKeyHostResources    = "host_resources"
+	attemptKeyResourceSnapshot = "resource_snapshot"
+	attemptKeyLLMCaller        = "llm_caller"
+	attemptReasonTimeout       = "provider_timeout"
+	attemptReasonPressure      = "resource_pressure"
+	attemptEventFallback       = "fallback_triggered"
 )
 
 // finalizeSuccessfulAttempt tags the response with provider metadata, applies
@@ -57,46 +69,57 @@ func (s *Service) recordDeliveredObservations(req *Request, resp *Response, late
 // Rule 13: on loyd (turn 0d2e2cba, 2026-11-18) rejected attempts recorded no
 // tokens, so the turn's real prompt cost was hidden.
 func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm providerModel, latencyMs int64, qScore float64, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte, status string) {
+	timings, hasTimings := ParseRuntimeTimings(rawResponse)
+	if resp != nil && resp.Usage.CacheReadTokens == 0 && hasTimings && timings.CacheN > 0 {
+		resp.Usage.CacheReadTokens = timings.CacheN
+	}
 	// The cost row carries the turn id from the context. Before this, every
 	// inference_costs row had an empty turn_id. Read the value now: the
 	// background worker runs with its own context.
 	pName := pm.provider
+	costSource, costJobID := CostSourceFromContext(ctx)
 	costMeta := CostMetadata{
 		TurnID:  core.TurnIDFromCtx(ctx),
 		Latency: latencyMs,
 		Quality: qScore,
 	}
-	s.bgWorker.Submit("recordCost", func(ctx context.Context) {
-		s.recordCostWithMeta(ctx, pName, resp, costMeta)
+	s.bgWorker.Submit("recordCost", func(bgCtx context.Context) {
+		s.recordCostWithMeta(WithCostSource(bgCtx, costSource, costJobID), pName, resp, costMeta)
 	})
 
-	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Str("status", status).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64("latency_ms", latencyMs).Msg("inference completed")
+	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Str("status", status).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64(attemptKeyLatencyMs, latencyMs).Msg("inference completed")
 	if obs == nil {
 		return
 	}
-	attemptEndResources := hostresources.Sample(ctx)
+	attemptEndResources := hostsampler.Sample(ctx)
 	details := map[string]any{
-		"provider":       pm.provider,
-		"model":          resp.Model,
-		"tokens_in":      resp.Usage.InputTokens,
-		"tokens_out":     resp.Usage.OutputTokens,
-		"latency_ms":     latencyMs,
-		"is_local":       resp.IsLocal,
-		"finish_reason":  resp.FinishReason,
-		"host_resources": attemptEndResources,
+		"provider":              pm.provider,
+		"model":                 resp.Model,
+		"tokens_in":             resp.Usage.InputTokens,
+		"tokens_out":            resp.Usage.OutputTokens,
+		attemptKeyLatencyMs:     latencyMs,
+		"is_local":              resp.IsLocal,
+		"finish_reason":         resp.FinishReason,
+		attemptKeyHostResources: attemptEndResources,
+	}
+	if resp.Usage.CacheCreationTokens > 0 {
+		details["cache_creation_tokens"] = resp.Usage.CacheCreationTokens
+	}
+	if resp.Usage.CacheReadTokens > 0 {
+		details["cache_read_tokens"] = resp.Usage.CacheReadTokens
 	}
 	// Surface the runtime's own phase split as first-class fields so two questions are
 	// queryable per attempt: single-slot prefix-cache reuse (cache_n reused / prompt_n
 	// re-evaluated), and WHERE THE LATENCY WENT (prompt evaluation against generation).
 	// Both were recoverable before only by re-parsing the raw provider response.
-	if t, ok := ParseRuntimeTimings(rawResponse); ok {
-		details["kv_cache_n"] = t.CacheN
-		details["kv_prompt_n"] = t.PromptN
-		details["kv_prompt_ms"] = t.PromptMs
-		details["prefill_tokens_per_sec"] = t.PromptPerSecond
-		details["decode_n"] = t.PredictedN
-		details["decode_ms"] = t.PredictedMs
-		details["decode_tokens_per_sec"] = t.PredictedPerSecond
+	if hasTimings {
+		details["kv_cache_n"] = timings.CacheN
+		details["kv_prompt_n"] = timings.PromptN
+		details["kv_prompt_ms"] = timings.PromptMs
+		details["prefill_tokens_per_sec"] = timings.PromptPerSecond
+		details["decode_n"] = timings.PredictedN
+		details["decode_ms"] = timings.PredictedMs
+		details["decode_tokens_per_sec"] = timings.PredictedPerSecond
 	}
 	addTraceEnvelope(details, "provider_response", rawResponse)
 	summary, userSummary := "inference attempt succeeded", "One model candidate completed successfully."
@@ -104,7 +127,7 @@ func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm pro
 		summary, userSummary = "inference attempt "+status, "One model candidate answered, and the system did not deliver that answer."
 	}
 	obs.RecordTimedEvent("model_attempt_finished", status, summary, userSummary, start, parentEventID, details)
-	obs.SetSummaryField("resource_snapshot", attemptEndResources)
+	obs.SetSummaryField(attemptKeyResourceSnapshot, attemptEndResources)
 }
 
 // recordFinalRoute records which route produced the delivered response.
@@ -141,7 +164,7 @@ func isDeadlineTimeoutError(err error) bool {
 		return false
 	}
 	reason, _ := classifyInferenceError(err)
-	return reason == "provider_timeout"
+	return reason == attemptReasonTimeout
 }
 
 // breakerActionForError decides whether a failed attempt counts against the
@@ -180,7 +203,7 @@ func inferenceTimeoutStage(rawResponse []byte) string {
 }
 
 func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker, isLocal, hasFallbackRemaining bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
-	attemptEndResources := hostresources.Sample(ctx)
+	attemptEndResources := hostsampler.Sample(ctx)
 	// Distinguish permanent errors from transient failures.
 	// Credit exhaustion permanently trips the breaker — 402 means
 	// the account genuinely can't pay.
@@ -228,11 +251,11 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 	if obs != nil {
 		reasonCode, pressure := classifyInferenceError(err)
 		details := map[string]any{
-			"provider":       pm.provider,
-			"model":          pm.model,
-			"error":          err.Error(),
-			"reason_code":    reasonCode,
-			"host_resources": attemptEndResources,
+			"provider":              pm.provider,
+			"model":                 pm.model,
+			"error":                 err.Error(),
+			attemptKeyReasonCode:    reasonCode,
+			attemptKeyHostResources: attemptEndResources,
 		}
 		// Deadline-timeout self-diagnosis (Rule 14): record WHERE the time went and
 		// how long elapsed, so a "provider_timeout" is diagnosable from this one
@@ -240,6 +263,10 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		if isDeadlineTimeoutError(err) {
 			details["timeout_stage"] = inferenceTimeoutStage(rawResponse)
 			details["elapsed_ms"] = time.Since(start).Milliseconds()
+			if dl, ok := ctx.Deadline(); ok {
+				details["deadline_at"] = dl.UTC().Format(time.RFC3339)
+				details["deadline_overrun_ms"] = time.Since(dl).Milliseconds()
+			}
 		}
 		addTraceEnvelope(details, "provider_response", rawResponse)
 		// Attach the EXACT request bytes that failed so the failure record is
@@ -266,25 +293,25 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		// 157.7s attempt that ended in a provider 400 was attributed to the framework, making that
 		// turn read as 60.3% framework-bound when the framework spent ~1s of it. 173s across the
 		// run. Same class as e6753b01, which fixed it for calls killed in flight.
-		details["latency_ms"] = time.Since(start).Milliseconds()
+		details[attemptKeyLatencyMs] = time.Since(start).Milliseconds()
 		obs.RecordTimedEvent("model_attempt_finished", "error",
 			"inference attempt failed",
 			eventDescription,
 			start, parentEventID, details,
 		)
-		obs.SetSummaryField("resource_pressure", pressure)
-		obs.SetSummaryField("resource_snapshot", attemptEndResources)
+		obs.SetSummaryField(attemptReasonPressure, pressure)
+		obs.SetSummaryField(attemptKeyResourceSnapshot, attemptEndResources)
 		obs.SetSummaryField("primary_diagnosis", inferPrimaryDiagnosis(reasonCode))
 		obs.SetSummaryField("diagnosis_confidence", 0.72)
 		if !req.NoEscalate {
-			obs.RecordEvent("fallback_triggered", "error",
+			obs.RecordEvent(attemptEventFallback, "error",
 				"fallback triggered after provider/model failure",
 				"The system switched to another model because the previous one failed.",
 				map[string]any{
-					"provider":    pm.provider,
-					"model":       pm.model,
-					"reason_code": reasonCode,
-					"llm_caller":  callerTag(ctx),
+					"provider":           pm.provider,
+					"model":              pm.model,
+					attemptKeyReasonCode: reasonCode,
+					attemptKeyLLMCaller:  callerTag(ctx),
 				},
 			)
 		}
@@ -299,14 +326,14 @@ func (s *Service) recordAttemptStarted(ctx context.Context, obs InferenceObserve
 	if obs == nil {
 		return ""
 	}
-	attemptStartResources := hostresources.Sample(ctx)
+	attemptStartResources := hostsampler.Sample(ctx)
 	details := map[string]any{
-		"provider":       pm.provider,
-		"model":          pm.model,
-		"tools":          len(inferReq.Tools),
-		"tool_names":     toolNames(inferReq.Tools),
-		"host_resources": attemptStartResources,
-		"llm_caller":     callerTag(ctx),
+		"provider":              pm.provider,
+		"model":                 pm.model,
+		"tools":                 len(inferReq.Tools),
+		"tool_names":            toolNames(inferReq.Tools),
+		attemptKeyHostResources: attemptStartResources,
+		attemptKeyLLMCaller:     callerTag(ctx),
 	}
 	// KOP-201 (Rule 13): the size of THIS attempt against THIS route's window.
 	//
@@ -338,7 +365,7 @@ func (s *Service) recordAttemptStarted(ctx context.Context, obs InferenceObserve
 		details,
 	)
 	obs.IncrementSummaryCounter("inference_attempts", 1)
-	obs.SetSummaryField("resource_snapshot", attemptStartResources)
+	obs.SetSummaryField(attemptKeyResourceSnapshot, attemptStartResources)
 	// The messages actually sent, after context assembly, on the complete AND stream paths. The turn
 	// summary keeps the last attempt; each attempt event above keeps its own exact wire body.
 	// Only the turn's own inference writes it: a judge in the same turn shares this observer and
@@ -357,31 +384,6 @@ func toolNames(tools []ToolDef) []string {
 		names[i] = t.Function.Name
 	}
 	return names
-}
-
-// completePreparedWithToolRetry runs a prepared inference call and, for
-// no-escalate (direct measurement) requests that the provider rejects due to
-// unsupported structured tools, retries the same target once without tools so
-// the benchmark measures the model instead of a pre-call eligibility failure.
-// It returns the request body that produced the returned result so a failed
-// attempt's diagnostic record carries the EXACT bytes the provider rejected —
-// in the no-tools retry case that is the re-prepared body, not the original.
-// Behavior-preserving extraction from completeWithFallback.
-func completePreparedWithToolRetry(ctx context.Context, client *Client, req *Request, pm providerModel, inferReq Request, prepared *preparedRequest) (*Response, []byte, []byte, error) {
-	requestBody := prepared.body
-	resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.Model, inferReq.ModelCallTimeout)
-	if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
-		log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
-		retryReq := inferReq
-		retryReq.Tools = nil
-		retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
-		if prepErr != nil {
-			return resp, nil, requestBody, prepErr
-		}
-		requestBody = retryPrepared.body
-		resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.Model, retryReq.ModelCallTimeout)
-	}
-	return resp, rawResponse, requestBody, err
 }
 
 // prepareInferenceAttempt builds the per-provider inference request, applies
@@ -411,6 +413,12 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 	if inferReq.ModelCallTimeout <= 0 {
 		inferReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 	}
+	if window, _ := s.ContextWindowForRoute(pm.provider + "/" + pm.model); window > 0 {
+		inferReq.ContextWindow = window
+	}
+	if inferReq.PromptTokens <= 0 {
+		inferReq.PromptTokens = RequestTokens(&inferReq)
+	}
 	if err := s.preprocessImagesForTextOnlyRoute(ctx, &inferReq, client, pm); err != nil {
 		if req.NoEscalate {
 			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider image preprocessing failed")
@@ -419,21 +427,21 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 		}
 		if obs := inferenceObserverFromContext(ctx); obs != nil {
 			reasonCode, pressure := classifyInferenceError(err)
-			obs.RecordEvent("fallback_triggered", "error",
+			obs.RecordEvent(attemptEventFallback, "error",
 				"fallback triggered during vision preprocessing",
 				"The system could not convert image evidence for a text-only model route.",
 				map[string]any{
-					"provider":    pm.provider,
-					"model":       pm.model,
-					"reason_code": reasonCode,
-					"llm_caller":  callerTag(ctx),
+					"provider":           pm.provider,
+					"model":              pm.model,
+					attemptKeyReasonCode: reasonCode,
+					attemptKeyLLMCaller:  callerTag(ctx),
 				},
 			)
-			obs.SetSummaryField("resource_pressure", pressure)
+			obs.SetSummaryField(attemptReasonPressure, pressure)
 		}
 		return nil, inferReq, err, true
 	}
-	prepared, err := client.prepareRequest(&inferReq, false)
+	prepared, err := client.prepareRequest(&inferReq, client.shouldStreamComplete())
 	if err != nil {
 		if req.NoEscalate {
 			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider request preparation failed")
@@ -443,20 +451,20 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 		if obs := inferenceObserverFromContext(ctx); obs != nil {
 			reasonCode, pressure := classifyInferenceError(err)
 			if !req.NoEscalate {
-				obs.RecordEvent("fallback_triggered", "error",
+				obs.RecordEvent(attemptEventFallback, "error",
 					"fallback triggered before provider call",
 					"The system could not safely serialize the provider request, so it switched to another model.",
 					map[string]any{
-						"provider":    pm.provider,
-						"model":       pm.model,
-						"reason_code": reasonCode,
+						"provider":           pm.provider,
+						"model":              pm.model,
+						attemptKeyReasonCode: reasonCode,
 					},
 				)
 				if hasFallbackRemaining {
 					obs.IncrementSummaryCounter("fallback_count", 1)
 				}
 			}
-			obs.SetSummaryField("resource_pressure", pressure)
+			obs.SetSummaryField(attemptReasonPressure, pressure)
 		}
 		return nil, inferReq, err, true
 	}
@@ -480,11 +488,11 @@ func recordAbandonedAttempt(obs InferenceObserver, pm providerModel, err error, 
 		"inference attempt abandoned: caller cancelled",
 		"The request stopped before the model answered.",
 		start, parentEventID, map[string]any{
-			"provider":    pm.provider,
-			"model":       pm.model,
-			"error":       err.Error(),
-			"reason_code": "caller_cancelled",
-			"latency_ms":  time.Since(start).Milliseconds(),
+			"provider":           pm.provider,
+			"model":              pm.model,
+			"error":              err.Error(),
+			attemptKeyReasonCode: "caller_cancelled",
+			attemptKeyLatencyMs:  time.Since(start).Milliseconds(),
 		},
 	)
 }

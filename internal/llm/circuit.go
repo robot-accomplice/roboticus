@@ -1,11 +1,8 @@
 package llm
 
 import (
-	"context"
 	"sync"
 	"time"
-
-	"kopos/internal/core"
 )
 
 // CircuitState represents the breaker state.
@@ -357,42 +354,4 @@ func (cb *CircuitBreaker) TryPreemptiveHalfOpen() bool {
 	cb.halfOpenUsed = 0
 	cb.lastTripped = time.Now()
 	return true
-}
-
-// WithBreaker wraps a Completer with circuit breaker protection.
-func WithBreaker(c Completer, cb *CircuitBreaker) Completer {
-	return &breakerCompleter{inner: c, cb: cb}
-}
-
-type breakerCompleter struct {
-	inner Completer
-	cb    *CircuitBreaker
-}
-
-func (bc *breakerCompleter) Complete(ctx context.Context, req *Request) (*Response, error) {
-	if !bc.cb.Allow() {
-		return nil, core.NewError(core.ErrLLM, "circuit breaker open")
-	}
-	resp, err := bc.inner.Complete(ctx, req)
-	if err != nil {
-		bc.cb.RecordFailure()
-		return nil, err
-	}
-	bc.cb.RecordSuccess()
-	return resp, nil
-}
-
-func (bc *breakerCompleter) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, <-chan error) {
-	if !bc.cb.Allow() {
-		chunks := make(chan StreamChunk)
-		errs := make(chan error, 1)
-		close(chunks)
-		errs <- core.NewError(core.ErrLLM, "circuit breaker open")
-		close(errs)
-		return chunks, errs
-	}
-	// We record success/failure based on whether the stream starts without error.
-	// A full implementation would also track mid-stream failures.
-	chunks, errs := bc.inner.Stream(ctx, req)
-	return chunks, errs
 }

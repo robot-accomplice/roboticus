@@ -13,6 +13,12 @@ func TestMemoryProvider_CandidatesFromExecutiveAndHighImportanceMemory(t *testin
 	store := openAgencyProviderStore(t)
 	ctx := context.Background()
 	if _, err := store.ExecContext(ctx, `
+INSERT INTO sessions (id, agent_id, scope_key) VALUES
+  ('session-1', 'default', 'test-1'),
+  ('session-2', 'default', 'test-2')`); err != nil {
+		t.Fatalf("seed sessions: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `
 INSERT INTO working_memory (id, session_id, entry_type, content, importance, task_id, created_at)
 VALUES
   ('mem-question', 'session-1', 'unresolved_question', 'Which route still needs evidence?', 8, 'task-1', datetime('now')),

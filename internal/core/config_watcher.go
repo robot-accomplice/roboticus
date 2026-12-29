@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 )
 
 // ConfigWatcher monitors a config file for changes, delegating the full
@@ -199,4 +200,41 @@ func (w *ConfigWatcher) pollLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// ConfigHolder publishes immutable *Config snapshots for lock-free concurrent reads.
+// Writers replace the snapshot pointer via Store instead of mutating a shared *Config
+// struct in place, preventing torn reads and map/slice races across HTTP, WS, and daemon
+// goroutines.
+type ConfigHolder struct {
+	ptr atomic.Pointer[Config]
+}
+
+// NewConfigHolder creates a ConfigHolder seeded with a copy of initial (may be nil).
+func NewConfigHolder(initial *Config) *ConfigHolder {
+	h := &ConfigHolder{}
+	h.Store(initial)
+	return h
+}
+
+// Current returns the latest published *Config snapshot, or nil if unset.
+// Callers must treat the returned *Config as read-only.
+func (h *ConfigHolder) Current() *Config {
+	if h == nil {
+		return nil
+	}
+	return h.ptr.Load()
+}
+
+// Store copies cfg and publishes it as the new immutable *Config snapshot.
+func (h *ConfigHolder) Store(cfg *Config) {
+	if h == nil {
+		return
+	}
+	if cfg == nil {
+		h.ptr.Store(nil)
+		return
+	}
+	cp := *cfg
+	h.ptr.Store(&cp)
 }

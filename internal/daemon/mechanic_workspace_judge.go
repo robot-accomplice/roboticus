@@ -23,10 +23,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/mechanic"
 )
@@ -42,7 +42,7 @@ import (
 //
 // It reuses llm.ProvidersFromConfig and the same newMechanicWorkspaceJudge adapter
 // the daemon heartbeat uses, so the CLI and daemon judges are identical.
-func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) mechanic.WorkspaceJudge {
+func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *keystore.Keystore) mechanic.WorkspaceJudge {
 	if cfg == nil {
 		return nil
 	}
@@ -108,98 +108,6 @@ func effectiveLLMRerankerModel(cfg *core.Config) string {
 	return cfg.Models.Primary
 }
 
-// maintenanceWorkspaceJudge returns the workspace judge for the maintenance
-// heartbeat, or nil when the judge's call would route to a slow local model — the
-// confirmed delayed-start 6s inference storm (RCA 2026-06-26, pinned by the
-// caller-id goroutine stack). See BuildMechanicWorkspaceJudgeFromConfig.
-func (d *Daemon) maintenanceWorkspaceJudge() mechanic.WorkspaceJudge {
-	if d.llm == nil {
-		return nil
-	}
-	// Never route hygiene classification to cloud: run ONLY when the judge's call
-	// routes to a local model (ClassifyFile pins it there with NoEscalate). When the
-	// route is not local, degrade to mechanical-only rather than escalate to a paid
-	// provider (operator directive; the inverted old gate is what let the heartbeat
-	// hammer OpenRouter). See BuildMechanicWorkspaceJudgeFromConfig.
-	if !d.llm.RouteIsLocal(effectiveWorkspaceJudgeModel(d.cfg)) {
-		return nil
-	}
-	// Route-health skip: even on a local route, never classify files while the bundled
-	// chat host is present but NOT yet healthy (mid-load). Judging on a loading model is
-	// the worst-case contention on the single serial slot (recorded: judge calls
-	// collided with a cold load and stretched a user turn to ~296s).
-	if state := d.ChatSidecarState(); state != "" && state != "healthy" {
-		return nil
-	}
-	inner := newMechanicWorkspaceJudge(d.llm, effectiveWorkspaceJudgeModel(d.cfg))
-	if inner == nil {
-		return nil
-	}
-	// Memoize verdicts across heartbeats so a STABLE file is judged by the LLM at most
-	// once instead of every ~60s cycle — the flood that starved the single serial local
-	// slot (recorded: 63 deadline-timeouts in 11 min). Correct regardless of which slot
-	// the judge lands on.
-	return cachingWorkspaceJudge{inner: inner, cache: d.workspaceVerdictCache()}
-}
-
-// workspaceVerdictCache lazily builds the process-lifetime verdict cache.
-func (d *Daemon) workspaceVerdictCache() *workspaceJudgeVerdictCache {
-	d.workspaceJudgeCacheMu.Lock()
-	defer d.workspaceJudgeCacheMu.Unlock()
-	if d.workspaceJudgeCache == nil {
-		d.workspaceJudgeCache = &workspaceJudgeVerdictCache{verdicts: make(map[string]mechanic.FileVerdict)}
-	}
-	return d.workspaceJudgeCache
-}
-
-// workspaceJudgeVerdictCache memoizes file verdicts keyed by content-identity
-// (path + size + mtime), so re-running the workspace domain each maintenance
-// heartbeat re-judges only files that actually changed.
-type workspaceJudgeVerdictCache struct {
-	mu       sync.Mutex
-	verdicts map[string]mechanic.FileVerdict
-}
-
-func (c *workspaceJudgeVerdictCache) get(key string) (mechanic.FileVerdict, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	v, ok := c.verdicts[key]
-	return v, ok
-}
-
-func (c *workspaceJudgeVerdictCache) put(key string, v mechanic.FileVerdict) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.verdicts[key] = v
-}
-
-// workspaceVerdictCacheKey identifies a file by path + coarse content facts. Any real
-// edit (size or mtime change) yields a new key and re-judges; a stable file hits.
-func workspaceVerdictCacheKey(ev mechanic.FileEvidence) string {
-	return fmt.Sprintf("%s|%d|%d", ev.RelPath, ev.SizeBytes, ev.ModTime.UnixNano())
-}
-
-// cachingWorkspaceJudge wraps a WorkspaceJudge with the memoization above. Errors are
-// NOT cached (fail-safe: a transient judge error retries next cycle rather than
-// sticking a file as unclassified).
-type cachingWorkspaceJudge struct {
-	inner mechanic.WorkspaceJudge
-	cache *workspaceJudgeVerdictCache
-}
-
-func (j cachingWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.FileEvidence) (mechanic.FileVerdict, error) {
-	key := workspaceVerdictCacheKey(ev)
-	if v, ok := j.cache.get(key); ok {
-		return v, nil
-	}
-	v, err := j.inner.ClassifyFile(ctx, ev)
-	if err != nil {
-		return v, err
-	}
-	j.cache.put(key, v)
-	return v, nil
-}
-
 // workspaceJudgeTimeout bounds one classification call. Mirrors the grounding
 // judge's default; the workspace judge is off the agent turn entirely, so a tight
 // bound keeps the propose pass responsive and the LLM cost capped.
@@ -240,7 +148,10 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 	// Tag the caller (Rule 14) so a failed maintenance classification is attributable
 	// by name in the inference-failure log instead of dumping a throttled goroutine
 	// stack from an "untagged" caller.
-	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "mechanic_workspace_judge"), workspaceJudgeTimeout)
+	cctx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "mechanic_workspace_judge"), llm.CostSourceBackground, "mechanic_workspace_judge"),
+		workspaceJudgeTimeout,
+	)
 	defer cancel()
 
 	var b strings.Builder
@@ -255,9 +166,10 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 		Model: j.model,
 		// NoEscalate pins this hygiene call to its (local) route with no fallback
 		// fan-out, so it can NEVER escalate to a paid cloud provider — the caller only
-		// wires this judge when the route is local (see maintenanceWorkspaceJudge /
+		// wires this judge when the route is local (see
 		// BuildMechanicWorkspaceJudgeFromConfig). Belt-and-suspenders for that gate.
-		NoEscalate: true,
+		NoEscalate:  true,
+		NoReasoning: true,
 		Messages: []llm.Message{
 			{Role: "system", Content: workspaceJudgeSystemPrompt},
 			{Role: "user", Content: b.String()},
@@ -271,7 +183,11 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 	// caller registry in ARCHITECTURE.md.
 	resp, err := j.llm.Complete(cctx, req)
 	if err != nil {
-		return keep, nil
+		// Return the error, not a verdict: the file was not judged. A timeout or a yield to a
+		// user turn returned (keep, nil) before, so cachingWorkspaceJudge stored "working file"
+		// for every file a slow route timed out on, and the pass went on to the next file and
+		// timed out again. The caller still keeps the file (judgeDetritus never proposes on error).
+		return keep, err
 	}
 	if resp == nil {
 		return keep, nil

@@ -53,125 +53,59 @@ type IntentBaseline struct {
 // recommend` still surfaces measured ExerciseScorecard evidence. Regenerate after a
 // fresh exercise: `kopos models reseed-baselines` (DeriveIntentBaselinesFromScorecard).
 var CommonIntentBaselines = []IntentBaseline{
-	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CODING", Quality: 0.4100},
-	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CONVERSATION", Quality: 0.8980},
-	{Model: "deepseek/deepseek-v4-flash", IntentClass: "DELEGATION", Quality: 0.8387},
-	{Model: "deepseek/deepseek-v4-flash", IntentClass: "EXECUTION", Quality: 0.8291},
-	{Model: "deepseek/deepseek-v4-flash", IntentClass: "INTROSPECTION", Quality: 0.8250},
-	{Model: "deepseek/deepseek-v4-flash", IntentClass: "MEMORY_RECALL", Quality: 0.8923},
-	{Model: "deepseek/deepseek-v4-flash", IntentClass: "TOOL_USE", Quality: 0.6266},
-	{Model: "deepseek/deepseek-v4-pro", IntentClass: "CODING", Quality: 1.0000},
-	{Model: "deepseek/deepseek-v4-pro", IntentClass: "CONVERSATION", Quality: 0.9550},
-	{Model: "deepseek/deepseek-v4-pro", IntentClass: "EXECUTION", Quality: 0.9550},
-	{Model: "deepseek/deepseek-v4-pro", IntentClass: "INTROSPECTION", Quality: 0.8110},
-	{Model: "deepseek/deepseek-v4-pro", IntentClass: "MEMORY_RECALL", Quality: 0.8830},
-	{Model: "deepseek/deepseek-v4-pro", IntentClass: "TOOL_USE", Quality: 0.8290},
-	{Model: "llama-cpp/phi-4-mini", IntentClass: "CODING", Quality: 0.0333},
-	{Model: "llama-cpp/phi-4-mini", IntentClass: "CONVERSATION", Quality: 0.9298},
-	{Model: "llama-cpp/phi-4-mini", IntentClass: "DELEGATION", Quality: 0.9119},
-	{Model: "llama-cpp/phi-4-mini", IntentClass: "EXECUTION", Quality: 0.8500},
-	{Model: "llama-cpp/phi-4-mini", IntentClass: "INTROSPECTION", Quality: 0.8690},
-	{Model: "llama-cpp/phi-4-mini", IntentClass: "MEMORY_RECALL", Quality: 0.8241},
-	{Model: "llama-cpp/phi-4-mini", IntentClass: "TOOL_USE", Quality: 0.6061},
-	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "CONVERSATION", Quality: 0.9325},
-	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "DELEGATION", Quality: 0.8350},
-	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "EXECUTION", Quality: 0.8350},
-	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "MEMORY_RECALL", Quality: 0.9002},
-	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "TOOL_USE", Quality: 0.8590},
-	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "CODING", Quality: 0.9000},
-	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "CONVERSATION", Quality: 0.9437},
-	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "DELEGATION", Quality: 0.9550},
-	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "EXECUTION", Quality: 0.8950},
-	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "MEMORY_RECALL", Quality: 0.7990},
-	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "TOOL_USE", Quality: 0.6490},
-	{Model: "moonshot/kimi-k2.6", IntentClass: "CODING", Quality: 0.4100},
-	{Model: "moonshot/kimi-k2.6", IntentClass: "CONVERSATION", Quality: 0.9344},
-	{Model: "moonshot/kimi-k2.6", IntentClass: "DELEGATION", Quality: 0.9205},
-	{Model: "moonshot/kimi-k2.6", IntentClass: "EXECUTION", Quality: 0.8380},
-	{Model: "moonshot/kimi-k2.6", IntentClass: "INTROSPECTION", Quality: 0.8160},
-	{Model: "moonshot/kimi-k2.6", IntentClass: "MEMORY_RECALL", Quality: 0.8005},
-	{Model: "moonshot/kimi-k2.6", IntentClass: "TOOL_USE", Quality: 0.6327},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: intentLabelCoding, Quality: 0.4100},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: intentLabelConversation, Quality: 0.8980},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: intentLabelDelegation, Quality: 0.8387},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: intentLabelExecution, Quality: 0.8291},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: intentLabelIntrospection, Quality: 0.8250},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: intentLabelMemoryRecall, Quality: 0.8923},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: intentLabelToolUse, Quality: 0.6266},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: intentLabelCoding, Quality: 1.0000},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: intentLabelConversation, Quality: 0.9550},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: intentLabelExecution, Quality: 0.9550},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: intentLabelIntrospection, Quality: 0.8110},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: intentLabelMemoryRecall, Quality: 0.8830},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: intentLabelToolUse, Quality: 0.8290},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: intentLabelCoding, Quality: 0.0333},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: intentLabelConversation, Quality: 0.9298},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: intentLabelDelegation, Quality: 0.9119},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: intentLabelExecution, Quality: 0.8500},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: intentLabelIntrospection, Quality: 0.8690},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: intentLabelMemoryRecall, Quality: 0.8241},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: intentLabelToolUse, Quality: 0.6061},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: intentLabelConversation, Quality: 0.9325},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: intentLabelDelegation, Quality: 0.8350},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: intentLabelExecution, Quality: 0.8350},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: intentLabelMemoryRecall, Quality: 0.9002},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: intentLabelToolUse, Quality: 0.8590},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: intentLabelCoding, Quality: 0.9000},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: intentLabelConversation, Quality: 0.9437},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: intentLabelDelegation, Quality: 0.9550},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: intentLabelExecution, Quality: 0.8950},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: intentLabelMemoryRecall, Quality: 0.7990},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: intentLabelToolUse, Quality: 0.6490},
+	{Model: "moonshot/kimi-k2.6", IntentClass: intentLabelCoding, Quality: 0.4100},
+	{Model: "moonshot/kimi-k2.6", IntentClass: intentLabelConversation, Quality: 0.9344},
+	{Model: "moonshot/kimi-k2.6", IntentClass: intentLabelDelegation, Quality: 0.9205},
+	{Model: "moonshot/kimi-k2.6", IntentClass: intentLabelExecution, Quality: 0.8380},
+	{Model: "moonshot/kimi-k2.6", IntentClass: intentLabelIntrospection, Quality: 0.8160},
+	{Model: "moonshot/kimi-k2.6", IntentClass: intentLabelMemoryRecall, Quality: 0.8005},
+	{Model: "moonshot/kimi-k2.6", IntentClass: intentLabelToolUse, Quality: 0.6327},
 }
 
 // CommonModelBaselines provides the legacy 6-axis view for display purposes.
 // Derived from CommonIntentBaselines by averaging intent-class quality scores.
 var CommonModelBaselines = buildLegacyBaselines()
 
-// BaselineQualityInfo holds aggregated quality data for a model from baselines.
-type BaselineQualityInfo struct {
-	Known       bool               // true if model has baseline data
-	AvgQuality  float64            // average across all intent classes
-	ByIntent    map[string]float64 // per-intent quality scores
-	BestIntent  string             // intent class with highest quality
-	WorstIntent string             // intent class with lowest quality
-}
-
 // bareModelName strips the provider prefix from a model spec, returning the
 // model after the LAST '/' (e.g. "ollama/gemma3:13b" -> "gemma3:13b",
 // "openrouter/anthropic/claude" -> "claude"). Shared by every baseline lookup so
-// they agree: LookupBaselineQuality previously used strings.Index (first '/') and
-// disagreed with the LastIndex-based lookups on a provider/org/model spec.
+// they agree.
 func bareModelName(model string) string {
 	if idx := strings.LastIndex(model, "/"); idx >= 0 {
 		return model[idx+1:]
 	}
 	return model
-}
-
-// LookupBaselineQuality returns aggregated quality info for a model from
-// CommonIntentBaselines. Tries exact match first, then bare model name
-// (without provider prefix). Returns Known=false if no baseline data exists.
-func LookupBaselineQuality(model string) BaselineQualityInfo {
-	// A baseline measured under a DIFFERENT grading regime is not evidence about this
-	// build's models -- it is a number produced by a grader that no longer exists. Using
-	// one is worse than having none: an absent prior falls back to the neutral no-evidence
-	// default, whereas a stale prior actively misroutes with the authority of a measurement.
-	// Concretely, the shipped CODING numbers were produced by the grader v1.6.0 REPAIRED --
-	// the one that scored correct file-written code near zero -- so the bundled local model
-	// carried a 0.0333 coding prior while any model with no data at all got 0.5.
-	if !baselineRegimeCurrent() {
-		return BaselineQualityInfo{Known: false, AvgQuality: 0}
-	}
-	byIntent := make(map[string]float64)
-	for _, b := range CommonIntentBaselines {
-		if b.Model == model {
-			byIntent[b.IntentClass] = b.Quality
-		}
-	}
-	// Fallback: try bare model name (strip provider prefix).
-	if len(byIntent) == 0 {
-		bare := bareModelName(model)
-		for _, b := range CommonIntentBaselines {
-			if bareModelName(b.Model) == bare {
-				byIntent[b.IntentClass] = b.Quality
-			}
-		}
-	}
-	if len(byIntent) == 0 {
-		return BaselineQualityInfo{Known: false, AvgQuality: 0}
-	}
-
-	sum := 0.0
-	bestQ, worstQ := 0.0, 1.0
-	var bestI, worstI string
-	for intent, q := range byIntent {
-		sum += q
-		if q >= bestQ {
-			bestQ = q
-			bestI = intent
-		}
-		if q <= worstQ {
-			worstQ = q
-			worstI = intent
-		}
-	}
-	return BaselineQualityInfo{
-		Known:       true,
-		AvgQuality:  sum / float64(len(byIntent)),
-		ByIntent:    byIntent,
-		BestIntent:  bestI,
-		WorstIntent: worstI,
-	}
 }
 
 // ExerciseResult holds the outcome of a single exercise prompt.

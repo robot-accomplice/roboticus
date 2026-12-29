@@ -1,9 +1,19 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
 	"strings"
 	"testing"
 )
+
+func ContextualizeShortFollowup(session *Session, content string) (string, bool) {
+	return contextualizeShortFollowup(session, content, nil)
+}
+
+func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
+	e := expandShortFollowup(session, content, topicDiverges)
+	return e.content, e.correction
+}
 
 func TestIsShortFollowupForPreviousReply(t *testing.T) {
 	tests := []struct {
@@ -433,4 +443,89 @@ func TestContextualizeShortFollowup_NoHistory(t *testing.T) {
 
 func newTestSession(id string) *Session {
 	return NewSession(id, "test-agent", "Test Agent")
+}
+
+// TestExpandShortFollowupClassified_UsesSemanticSocialHead verifies KOP-24: when
+// TurnClassification is populated, cl.LeansSocial() replaces the English
+// isGreetingOrSocialOpener word list so non-English greetings offer to resume
+// pending work instead of auto-executing it.
+func TestExpandShortFollowupClassified_UsesSemanticSocialHead(t *testing.T) {
+	sess := newTestSession("s-semantic-social")
+	sess.AddUserMessage("Send the weekly report.")
+	sess.AddAssistantMessage("The next step is to send the weekly report to the team.", nil)
+
+	socialCl := classify.TurnClassification{
+		Classified:         true,
+		IntentSocialMargin: classify.TurnIntentSocialThreshold + 0.05,
+	}
+	e := expandShortFollowupClassified(sess, "Bonjour!", nil, socialCl)
+	if e.correction {
+		t.Fatal("semantic social greeting must not be flagged as correction")
+	}
+	if !strings.Contains(e.content, "offer to resume that task; do NOT execute it") {
+		t.Fatalf("expected semantic social greeting to offer resume without executing, got %q", e.content)
+	}
+}
+
+func TestExpandShortFollowup_ExplicitImperativeNotHijackedAsSocialGreeting(t *testing.T) {
+	sess := newTestSession("s-imp")
+	sess.AddUserMessage("Reply with one sentence: confirm you can read this probe.")
+	sess.AddAssistantMessage("The next step is to confirm the probe.", nil)
+
+	socialCl := classify.TurnClassification{
+		Classified:         true,
+		IntentSocialMargin: classify.TurnIntentSocialThreshold + 0.05,
+	}
+	e := expandShortFollowupClassified(sess, "Reply with one word: confirmed.", nil, socialCl)
+	if strings.Contains(e.content, "offer to resume") {
+		t.Fatalf("explicit imperative must not be hijacked as a social greeting resume offer: %q", e.content)
+	}
+	if e.content != "Reply with one word: confirmed." {
+		t.Fatalf("explicit imperative content altered: got %q", e.content)
+	}
+}
+
+func TestIsExplicitImperativeInstruction_PoliteAndDirectiveColon(t *testing.T) {
+	for _, wantTrue := range []string{
+		"Reply with one word: confirmed.",
+		"please delete the old draft",
+		"can you fix the failing test",
+		"hi, update the config file",
+		"Hey! Continue with the deployment",
+	} {
+		if !isExplicitImperativeInstruction(wantTrue) {
+			t.Errorf("isExplicitImperativeInstruction(%q) = false, want true", wantTrue)
+		}
+	}
+	for _, wantFalse := range []string{
+		"good morning :)",
+		"hey, 9:30 already",
+		"hello there",
+		"hi!",
+	} {
+		if isExplicitImperativeInstruction(wantFalse) {
+			t.Errorf("isExplicitImperativeInstruction(%q) = true, want false", wantFalse)
+		}
+	}
+}
+
+func TestIsShortExplicitCorrectionFollowup_DoesNotHijackNegatedImperatives(t *testing.T) {
+	for _, wantFalse := range []string{
+		"Hey, please reply with the exact token SMOKE_RETEST_2_OK and nothing else. Do not call any tools.",
+		"I am not sure, can you check?",
+		"Please do not overwrite the file.",
+	} {
+		if isShortExplicitCorrectionFollowup(wantFalse) {
+			t.Errorf("isShortExplicitCorrectionFollowup(%q) = true, want false", wantFalse)
+		}
+	}
+	for _, wantTrue := range []string{
+		"Madeira, not Madrid.",
+		"I meant the staging database.",
+		"I mean the second file.",
+	} {
+		if !isShortExplicitCorrectionFollowup(wantTrue) {
+			t.Errorf("isShortExplicitCorrectionFollowup(%q) = false, want true", wantTrue)
+		}
+	}
 }

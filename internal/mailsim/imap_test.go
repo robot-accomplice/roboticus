@@ -18,7 +18,7 @@ func startIMAP(t *testing.T, mb *Mailbox, allowed []string) (*IMAPServer, *mail.
 	t.Cleanup(func() { _ = srv.Close() })
 
 	return srv, mail.NewService(mail.Config{
-		FromAddress: "assistant@kustum.ae",
+		FromAddress: "assistant@example.com",
 		IMAPHost:    "127.0.0.1",
 		IMAPPort:    srv.Port(),
 		// Plain, because the simulator holds no certificate. An ephemeral port
@@ -37,8 +37,8 @@ func startIMAP(t *testing.T, mb *Mailbox, allowed []string) (*IMAPServer, *mail.
 // sender, the subject and the body intact.
 func TestPollDeliversTheInboxMessage(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Board pack", "Please review the board pack.")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	mb.Inject("zack@example.com", "Board pack", "Please review the board pack.")
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	report, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{
 		IMAPSearch: mail.IMAPSearchUnseen,
@@ -58,7 +58,7 @@ func TestPollDeliversTheInboxMessage(t *testing.T) {
 	if msg == nil {
 		t.Fatal("Recv returned nothing although the poll reported a delivery")
 	}
-	if msg.From != "zack@kustum.ae" || msg.Subject != "Board pack" {
+	if msg.From != "zack@example.com" || msg.Subject != "Board pack" {
 		t.Fatalf("message = %+v, want the seeded sender and subject", msg)
 	}
 	if msg.Body != "Please review the board pack." {
@@ -70,8 +70,8 @@ func TestPollDeliversTheInboxMessage(t *testing.T) {
 // without that the engine would re-deliver the same message on every cycle.
 func TestSecondPollFindsNothingAfterStoreSeen(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Board pack", "body")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	mb.Inject("zack@example.com", "Board pack", "body")
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 	opts := mail.PollOptions{IMAPSearch: mail.IMAPSearchUnseen, MarkSeen: true}
 
 	if _, err := svc.PollOnceWithOptions(context.Background(), opts); err != nil {
@@ -101,7 +101,7 @@ func TestSecondPollFindsNothingAfterStoreSeen(t *testing.T) {
 func TestPollDropsASenderOutsideTheAllowlist(t *testing.T) {
 	mb := NewMailbox()
 	mb.Inject("stranger@example.com", "Hello", "body")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	report, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{
 		IMAPSearch: mail.IMAPSearchUnseen,
@@ -121,8 +121,8 @@ func TestPollDropsASenderOutsideTheAllowlist(t *testing.T) {
 // so a multi-line body is where a block marker or a terminator goes wrong.
 func TestMultiLineBodySurvivesTheFetch(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Agenda", "First line.\nSecond line.\n\nFourth line.")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	mb.Inject("zack@example.com", "Agenda", "First line.\nSecond line.\n\nFourth line.")
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	if _, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{IMAPSearch: mail.IMAPSearchUnseen}); err != nil {
 		t.Fatalf("PollOnceWithOptions: %v", err)
@@ -142,8 +142,8 @@ func TestMultiLineBodySurvivesTheFetch(t *testing.T) {
 // poll must fetch with BODY.PEEK and set \Seen only by its own STORE.
 func TestPollWithoutMarkSeenLeavesTheMessageUnseen(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Board pack", "body")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	mb.Inject("zack@example.com", "Board pack", "body")
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	report, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{IMAPSearch: mail.IMAPSearchUnseen})
 	if err != nil || report.Delivered != 1 {
@@ -160,7 +160,7 @@ func TestPollWithoutMarkSeenLeavesTheMessageUnseen(t *testing.T) {
 func TestPollMarksASkippedSenderSeen(t *testing.T) {
 	mb := NewMailbox()
 	mb.Inject("stranger@example.com", "Hello", "body")
-	_, svc := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	_, svc := startIMAP(t, mb, []string{"zack@example.com"})
 
 	report, err := svc.PollOnceWithOptions(context.Background(), mail.PollOptions{
 		IMAPSearch: mail.IMAPSearchUnseen,

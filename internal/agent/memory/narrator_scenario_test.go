@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestNarratorScenario_RealisticBackfill simulates the narrator production database:

@@ -1,10 +1,11 @@
 # Kopos — local tasks aligned with `.github/workflows/ci.yml`
 #
-# CI uses golangci-lint v2.14.0 (see workflow). Install: https://golangci-lint.run/welcome/install/
+# CI uses the newest golangci-lint release (see workflow); scripts/golangci-pin.sh requires the
+# same one locally. Install: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 #
-# The pin is COUPLED TO go.mod: golangci-lint refuses to load its config when the Go version it
-# was built with is lower than the version the module targets. Installing whatever is newest is
-# not automatically safe either, and the same coupling bites other tools: govulncheck v1.4.0 was
+# golangci-lint refuses to load its config when the Go version it was built with is lower than
+# the version the module targets, so an old build breaks when go.mod moves. The same coupling
+# bites other tools: govulncheck v1.4.0 was
 # built with go1.26 and failed every package on this go1.27 module with "package requires newer
 # Go version", which reads as a scan result and is a stale binary. Check the tool's BUILD Go, not
 # its runtime Go, when a tool reports something odd about the whole tree at once.
@@ -75,6 +76,11 @@ lint:
 # Every CI check in one run; continues after a failure and reports every failing step.
 local-ci:
     bash scripts/local-ci.sh
+
+# Dashboard browser tests in headless Chrome (set KOPOS_CHROME if Chrome is not found).
+# Add -update-app-fingerprint after an intended App change.
+browser-test *args:
+    go test -tags browser -run '^TestBrowser_' -count=1 -timeout 10m ./internal/api/ {{args}}
 
 # Run this before a batch, not `local-ci` after every commit. A stale generated artifact
 # otherwise fails inside `go test -race ./...`, half an hour into a local-ci run.

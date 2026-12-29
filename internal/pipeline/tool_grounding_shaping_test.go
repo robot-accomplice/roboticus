@@ -1,6 +1,10 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/perception"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turnpolicy"
 	"strings"
 	"testing"
 )
@@ -16,12 +20,12 @@ func TestToolGroundedTurn_ShapesFirstRequestWithoutForcing(t *testing.T) {
 	pc := &pipelineContext{
 		session: sess,
 		content: "what changed in the repo today?",
-		tr:      NewTraceRecorder(),
-		policy:  TurnEnvelopePolicy{Weight: TurnWeightStandard},
+		tr:      trace.NewTraceRecorder(),
+		policy:  turnpolicy.TurnEnvelopePolicy{Weight: turnpolicy.TurnWeightStandard},
 	}
-	grounded := TurnClassification{RequiresToolMargin: TurnRequiresToolThreshold + 0.01}
+	grounded := classify.TurnClassification{RequiresToolMargin: classify.TurnRequiresToolThreshold + 0.01}
 
-	pipe.populateSessionVerificationHints(pc, PerceptionArtifact{}, grounded, nil)
+	pipe.populateSessionVerificationHints(pc, perception.PerceptionArtifact{}, grounded, nil)
 	if sess.ConsumeForceToolCall() {
 		t.Fatal("tool-grounded turn armed tool_choice=required; the verdict must shape, not force")
 	}
@@ -35,17 +39,17 @@ func TestToolGroundedTurn_ShapesFirstRequestWithoutForcing(t *testing.T) {
 // note must come from the classifier verdict, never from the prompt's words.
 func TestToolGroundedTurn_NoNoteWhenNotGrounded(t *testing.T) {
 	for name, tc := range map[string]struct {
-		weight TurnWeight
+		weight turnpolicy.TurnWeight
 		margin float64
 	}{
-		"light turn":   {TurnWeightLight, TurnRequiresToolThreshold + 0.01},
-		"not grounded": {TurnWeightStandard, TurnRequiresToolThreshold - 0.01},
+		"light turn":   {turnpolicy.TurnWeightLight, classify.TurnRequiresToolThreshold + 0.01},
+		"not grounded": {turnpolicy.TurnWeightStandard, classify.TurnRequiresToolThreshold - 0.01},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pipe := New(PipelineDeps{})
 			sess := NewSession("sess-ungrounded", "agent-1", "Test")
-			pc := &pipelineContext{session: sess, content: "what changed in the repo today?", tr: NewTraceRecorder(), policy: TurnEnvelopePolicy{Weight: tc.weight}}
-			pipe.populateSessionVerificationHints(pc, PerceptionArtifact{}, TurnClassification{RequiresToolMargin: tc.margin}, nil)
+			pc := &pipelineContext{session: sess, content: "what changed in the repo today?", tr: trace.NewTraceRecorder(), policy: turnpolicy.TurnEnvelopePolicy{Weight: tc.weight}}
+			pipe.populateSessionVerificationHints(pc, perception.PerceptionArtifact{}, classify.TurnClassification{RequiresToolMargin: tc.margin}, nil)
 			pipe.stageToolExecutionNote(pc)
 			if strings.Contains(sess.TurnExecutionNote(), toolGroundingExecutionNote) {
 				t.Fatalf("note added without a grounding verdict: %q", sess.TurnExecutionNote())

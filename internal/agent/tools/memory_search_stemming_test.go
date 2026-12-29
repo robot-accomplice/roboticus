@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestSearchMemories_MatchesMorphologicalVariant pins the memory-grounding

@@ -151,10 +151,10 @@ func Open(dbPath string) (*Store, error) {
 		_ = s.Close()
 		return nil, err
 	}
-	if _, err := s.maybeRepairDerivedCorruption(context.Background(), fmt.Errorf("database disk image is malformed")); err != nil {
-		_ = s.Close()
-		return nil, err
-	}
+	// No integrity scan here: PRAGMA quick_check reads the whole file (0.7 s cold on a 114 MB
+	// store, growing with it) and every CLI command opens the store. A step above that hits a
+	// malformed error repairs it (runStartupStepWithDerivedRepair), and the daemon's integrity
+	// task runs on its first tick, then every backups.integrity_check_interval_minutes.
 
 	// Tighten permissions on the DB file and (best-effort) the parent
 	// directory. Done AFTER schema init so we know SQLite has actually
@@ -387,19 +387,19 @@ func (s *Store) Ready(ctx context.Context) error {
 // TruncateAllData deletes all rows from every data table, preserving schema_version.
 func (s *Store) TruncateAllData() error {
 	tables := []string{
-		"session_messages", "turns", "tool_calls", "policy_decisions",
-		"working_memory", "episodic_memory", "semantic_memory",
-		"procedural_memory", "relationship_memory", "knowledge_facts",
+		tableSessionMessages, "turns", "tool_calls", "policy_decisions",
+		"working_memory", tableEpisodicMemory, tableSemanticMemory,
+		tableProceduralMemory, "relationship_memory", tableKnowledgeFacts,
 		"tasks", "cron_runs", "cron_jobs",
 		"transactions", "service_requests", "revenue_opportunities", "revenue_feedback",
 		"inference_costs",
 		"identity", "os_personality_history", "metric_snapshots",
 		"discovered_agents", "paired_devices", "skills", "delivery_queue",
-		"approval_requests", "plugins", "embeddings", "sub_agents",
+		tableApprovalRequests, "plugins", "embeddings", "sub_agents",
 		"context_checkpoints", "hippocampus", "turn_feedback",
 		"context_snapshots", "model_selection_events", "shadow_routing_predictions",
 		"abuse_events", "learned_skills", "memory_index", "consolidation_log",
-		"hygiene_log", "pipeline_traces", "react_traces",
+		"hygiene_log", tablePipelineTraces, "react_traces",
 		"heartbeat_task_results",
 		"agency_decisions", "agency_evaluations",
 		"agent_tasks", "task_steps", "task_events", "agent_delegation_outcomes",

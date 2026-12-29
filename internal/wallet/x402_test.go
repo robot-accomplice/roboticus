@@ -113,7 +113,7 @@ func TestHandlePayment_Success(t *testing.T) {
 		ChainID:   8453,
 	})
 	h := NewX402HandlerWithWallet(w)
-	header, err := h.HandlePayment(body)
+	header, err := h.HandlePayment(context.Background(), body)
 	if err != nil {
 		t.Fatalf("HandlePayment: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestHandlePayment_ExceedsMaxAmount(t *testing.T) {
 		ChainID:   8453,
 	})
 	h := NewX402HandlerWithWallet(w)
-	_, err = h.HandlePayment(body)
+	_, err = h.HandlePayment(context.Background(), body)
 	if err == nil {
 		t.Fatal("expected error for amount exceeding the per-payment cap")
 	}
@@ -149,7 +149,7 @@ func TestHandlePayment_NoWallet(t *testing.T) {
 		ChainID:   8453,
 	})
 	h := NewX402Handler() // no wallet
-	_, err := h.HandlePayment(body)
+	_, err := h.HandlePayment(context.Background(), body)
 	if err == nil {
 		t.Fatal("expected error when no wallet configured")
 	}
@@ -169,7 +169,7 @@ func TestHandlePayment_ExactMaxAmount(t *testing.T) {
 		ChainID:   8453,
 	})
 	h := NewX402HandlerWithWallet(w)
-	header, err := h.HandlePayment(body)
+	header, err := h.HandlePayment(context.Background(), body)
 	if err != nil {
 		t.Fatalf("HandlePayment at exact limit: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestHandlePayment_Gated_HourlyBudgetRejects(t *testing.T) {
 	ledger := &fakeLedger{sumCents: 499} // $4.99 already spent this hour
 	h := NewX402HandlerGated(w, policy, ledger, nil)
 	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
-	_, err = h.HandlePayment(body)
+	_, err = h.HandlePayment(context.Background(), body)
 	if err == nil || !strings.Contains(err.Error(), "hourly limit") {
 		t.Fatalf("expected hourly-limit rejection, got %v", err)
 	}
@@ -265,7 +265,7 @@ func TestHandlePayment_Gated_RecordsAuthorizedSpend(t *testing.T) {
 	ledger := &fakeLedger{sumCents: 0}
 	h := NewX402HandlerGated(w, policy, ledger, nil)
 	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
-	if _, err := h.HandlePayment(body); err != nil {
+	if _, err := h.HandlePayment(context.Background(), body); err != nil {
 		t.Fatalf("HandlePayment: %v", err)
 	}
 	if len(ledger.recorded) != 1 || ledger.recorded[0] != 50 {
@@ -286,8 +286,65 @@ func TestHandlePayment_Gated_ReserveFloor(t *testing.T) {
 	bal := func(_ context.Context) (Money, error) { return MoneyFromCents(1020), nil }
 	h := NewX402HandlerGated(w, policy, nil, bal)
 	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
-	_, err = h.HandlePayment(body)
+	_, err = h.HandlePayment(context.Background(), body)
 	if err == nil || !strings.Contains(err.Error(), "reserve") {
 		t.Fatalf("expected reserve-floor rejection, got %v", err)
+	}
+}
+
+// TestHandlePayment_CancelledContextAborts verifies that a cancelled caller context
+// stops x402 payment authorization before checking balance or recording spend.
+func TestHandlePayment_CancelledContextAborts(t *testing.T) {
+	w, err := NewWallet(WalletConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := NewTreasuryPolicy(TreasuryConfig{PerPaymentCap: 100, MinimumReserve: 1.0})
+	ledger := &fakeLedger{sumCents: 0}
+	balanceCalled := false
+	bal := func(_ context.Context) (Money, error) {
+		balanceCalled = true
+		return MoneyFromCents(10000), nil
+	}
+	h := NewX402HandlerGated(w, policy, ledger, bal)
+	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.HandlePayment(ctx, body); err == nil {
+		t.Fatal("expected cancelled context to abort HandlePayment")
+	}
+	if balanceCalled {
+		t.Error("balance RPC should not be called when caller context is already cancelled")
+	}
+	if len(ledger.recorded) != 0 {
+		t.Errorf("cancelled payment must not record spend, got %v", ledger.recorded)
+	}
+}
+
+// TestHandlePayment_PropagatesCallerContext verifies that the caller's context
+// reaches the balance accessor rather than being replaced with context.Background.
+func TestHandlePayment_PropagatesCallerContext(t *testing.T) {
+	w, err := NewWallet(WalletConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type ctxKey struct{}
+	wantVal := "turn-ctx-431"
+	ctx := context.WithValue(context.Background(), ctxKey{}, wantVal)
+
+	var gotVal any
+	bal := func(c context.Context) (Money, error) {
+		gotVal = c.Value(ctxKey{})
+		return MoneyFromCents(10000), nil
+	}
+	policy := NewTreasuryPolicy(TreasuryConfig{PerPaymentCap: 100, MinimumReserve: 1.0})
+	h := NewX402HandlerGated(w, policy, nil, bal)
+	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
+	if _, err := h.HandlePayment(ctx, body); err != nil {
+		t.Fatalf("HandlePayment: %v", err)
+	}
+	if gotVal != wantVal {
+		t.Errorf("balance accessor saw context value %v, want %q", gotVal, wantVal)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"kopos/internal/browserruntime"
 	"kopos/internal/core"
 	"kopos/internal/proc"
+	"kopos/internal/proc/procinspect"
 )
 
 // Recording the browser's PID at spawn turns "is a Chrome stranded?" from a port probe into a
@@ -95,7 +96,7 @@ func liveHelperPID(t *testing.T, profileDir string) int {
 	// either flaky or slow. The condition is the production predicate itself, so a pass here
 	// means the scan can genuinely see the helper.
 	observable := func() bool {
-		cmdline, readable := proc.CommandLine(pid)
+		cmdline, readable := procinspect.CommandLine(pid)
 		return readable && browser.CommandLineNamesProfile(cmdline, profileDir)
 	}
 	tick := time.NewTicker(time.Millisecond)
@@ -205,12 +206,12 @@ func TestGatherOrphanedBrowserProfiles_SkipsAProfileWhoseBrowserIsStillRunning(t
 	pid := liveHelperPID(t, dir)
 	writeProfileWithOwner(t, root, 240*time.Hour, &browser.OwnerRecord{Port: 9222, PID: pid})
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 0 {
-		t.Fatalf("a profile whose recorded browser (pid %d) is ALIVE must never be reclaimed; got %+v", pid, got)
+		t.Fatalf("a profile whose recorded browser (pid %d) is ALIVE must never be reclaimed; got %+v; skipped %+v", pid, got, skipped)
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Errorf("the profile must still be there: %v", err)
@@ -223,12 +224,12 @@ func TestGatherOrphanedBrowserProfiles_ReclaimsOnceTheBrowserHasExited(t *testin
 	root := t.TempDir()
 	writeProfileWithOwner(t, root, 240*time.Hour, &browser.OwnerRecord{Port: 9222, PID: deadPID(t)})
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("with its browser gone the profile is abandoned and reclaimable; got %+v", got)
+		t.Fatalf("with its browser gone the profile is abandoned and reclaimable; got %+v; skipped %+v", got, skipped)
 	}
 }
 
@@ -253,13 +254,13 @@ func TestGatherOrphanedBrowserProfiles_LegacyMarkerWithALiveBrowserIsNotReclaime
 	// The legacy form: a bare port, no PID. The process is real and holds the profile regardless.
 	writeLegacyMarker(t, dir, 240*time.Hour)
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 0 {
 		t.Fatalf("a profile a LIVE browser (pid %d) still holds must never be reclaimed, marker format "+
-			"notwithstanding: the record's silence is not the process's absence; got %+v", pid, got)
+			"notwithstanding: the record's silence is not the process's absence; got %+v; skipped %+v", pid, got, skipped)
 	}
 }
 
@@ -272,13 +273,13 @@ func TestGatherOrphanedBrowserProfiles_LegacyMarkerWithNoBrowserIsStillReclaimed
 	dir := writeProfileWithOwner(t, root, 240*time.Hour, nil)
 	writeLegacyMarker(t, dir, 240*time.Hour)
 
-	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	got, skipped, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now(), browser.ProfileOwnerLiveness)
 	if err != nil {
 		t.Fatalf("gather: %v", err)
 	}
 	if len(got) != 1 {
 		t.Fatalf("no live process names this profile, so it is genuinely abandoned and must still be "+
-			"reclaimable; got %+v", got)
+			"reclaimable; got %+v; skipped %+v", got, skipped)
 	}
 }
 
@@ -326,7 +327,14 @@ func TestCheckStrandedBrowsers_ReportsABrowserNothingWillEverAdopt(t *testing.T)
 	d.checkStrandedBrowsers(&report, &a, dir, []string{root})
 
 	if len(report.Proposed) != 1 {
-		t.Fatalf("a live browser with the browser disabled is stranded; got %+v", report.Proposed)
+		// This failed once under the all-packages race run and never alone. Record each input the
+		// check skips on, read again now, so the next failure names the step that came back empty.
+		cmdline, readable := procinspect.CommandLine(pid)
+		rec, recOK := browser.ReadOwnerRecord(dir)
+		t.Fatalf("a live browser with the browser disabled is stranded; got %+v\n"+
+			"now: alive=%v cmdline_readable=%v names_profile=%v cmdline=%q owner_record=%+v owner_record_ok=%v BrowserPIDsChecked=%d",
+			report.Proposed, proc.IsAlive(pid), readable, browser.CommandLineNamesProfile(cmdline, dir),
+			cmdline, rec, recOK, a.BrowserPIDsChecked)
 	}
 	if len(a.StrandedBrowserPIDs) != 1 || a.StrandedBrowserPIDs[0] != pid {
 		t.Errorf("the analysis must carry the exact pid %d; got %v", pid, a.StrandedBrowserPIDs)

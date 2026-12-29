@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/testutil"
 )
 
 // TestFinalizeStream_StoresAssistantMessage verifies that FinalizeStream
@@ -137,7 +138,7 @@ func TestFinalizeStream_RejectsEmptyAssistantContent(t *testing.T) {
 		TurnID:            "turn-stream-empty",
 		streamSession:     sess,
 		streamConfig:      cfgPtr(PresetStreaming()),
-		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-empty", "streaming"),
+		streamDiagnostics: turndiag.NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-empty", "streaming"),
 	}
 
 	if err := pipe.FinalizeStream(ctx, outcome, "   \n\t"); err == nil {
@@ -205,7 +206,7 @@ func TestFinalizeStream_RejectsSystemPromptLeak(t *testing.T) {
 		TurnID:            "turn-stream-contract",
 		streamSession:     sess,
 		streamConfig:      cfgPtr(PresetStreaming()),
-		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-contract", "streaming"),
+		streamDiagnostics: turndiag.NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-contract", "streaming"),
 		StreamRequest: &llm.Request{
 			Model: "bundled-llama.cpp/test-3b",
 			Messages: []llm.Message{
@@ -377,7 +378,7 @@ func (ti *testIngestor) WasCalled() bool {
 // rides on that context, every streamed model call is invisible to the turn's record: on 2026-09-30 a
 // 59-second streamed turn was stored with inference_attempts=0 and no final_model.
 func TestOutcome_StreamContextCarriesTheTurnRecorder(t *testing.T) {
-	dr := NewTurnDiagnosticsRecorder("s", "t", "streaming")
+	dr := turndiag.NewTurnDiagnosticsRecorder("s", "t", "streaming")
 	o := &Outcome{streamDiagnostics: dr}
 	got := llm.InferenceObserverFromContext(o.StreamContext(context.Background()))
 	if got != dr {
@@ -416,7 +417,7 @@ func TestStreamedTurn_StoresItsModelCall(t *testing.T) {
 	outcome := &Outcome{
 		SessionID: sess.ID, MessageID: "m1", Stream: true, TurnID: "turn-stream-attempt",
 		streamSession: sess, streamConfig: cfgPtr(PresetStreaming()),
-		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-attempt", "streaming"),
+		streamDiagnostics: turndiag.NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-attempt", "streaming"),
 		StreamRequest:     &llm.Request{Model: "stream-provider/gpt-stream", Messages: []llm.Message{{Role: "user", Content: "hello"}}},
 	}
 
@@ -468,12 +469,13 @@ func TestStreamedTurn_StoresAFailedModelCall(t *testing.T) {
 	outcome := &Outcome{
 		SessionID: sess.ID, Stream: true, TurnID: "turn-stream-fail",
 		streamSession: sess, streamConfig: cfgPtr(PresetStreaming()),
-		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-fail", "streaming"),
+		streamDiagnostics: turndiag.NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-fail", "streaming"),
 		StreamRequest:     &llm.Request{Model: "stream-provider/gpt-stream", Messages: []llm.Message{{Role: "user", Content: "hello"}}},
 	}
 
 	chunks, errs := svc.Stream(outcome.StreamContext(ctx), outcome.StreamRequest)
-	for range chunks {
+	for chunk := range chunks {
+		_ = chunk
 	}
 	streamErr := <-errs
 	if streamErr == nil {

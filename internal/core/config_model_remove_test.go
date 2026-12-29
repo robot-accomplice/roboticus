@@ -4,10 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRemoveModelFromRouting_RemovesFallbackPreservesPrimary(t *testing.T) {
@@ -145,7 +146,7 @@ func TestRemoveModelFromRouting_ClearsPerModelSettings(t *testing.T) {
 				"fb-1": map[string]any{"orchestrator": false, "subagent": true},
 			},
 			"model_overrides": map[string]any{
-				"fb-1": map[string]any{"max_tokens": 4096},
+				"fb-1": map[string]any{"provider": "openai"},
 			},
 			"timeouts": map[string]any{
 				"fb-1": 180,
@@ -273,5 +274,38 @@ func TestRemoveModelFromRouting_NotFound(t *testing.T) {
 	_, err := core.RemoveModelFromRouting(context.Background(), store, "missing-model")
 	if err == nil {
 		t.Fatal("expected not-found error")
+	}
+}
+
+func TestModelOverride_RejectsRemovedTuningKeysAndKeepsProvider(t *testing.T) {
+	dir := t.TempDir()
+	for _, field := range []string{"max_tokens = 4096", "temperature = 0.7", "top_p = 0.9", "timeout_seconds = 180"} {
+		keyName := strings.Split(field, " ")[0]
+		p := filepath.Join(dir, keyName+".toml")
+		raw := "[models]\nprimary = \"openai/gpt-4o\"\n[models.model_overrides.\"gpt-4o\"]\n" + field + "\n"
+		if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := core.LoadConfigFromFile(p); err == nil {
+			t.Fatalf("expected removed key %s to fail config load, got nil", keyName)
+		} else if !strings.Contains(err.Error(), keyName) {
+			t.Fatalf("expected error to name %q, got: %v", keyName, err)
+		}
+	}
+
+	okPath := filepath.Join(dir, "ok.toml")
+	okRaw := "[models]\nprimary = \"openai/gpt-4o\"\n[models.model_overrides.\"gpt-4o\"]\nprovider = \"openai\"\n[models.timeouts]\n\"gpt-4o\" = 90\n"
+	if err := os.WriteFile(okPath, []byte(okRaw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := core.LoadConfigFromFile(okPath)
+	if err != nil {
+		t.Fatalf("valid provider override + timeouts failed: %v", err)
+	}
+	if got := cfg.Models.ResolveModelProvider("gpt-4o"); got != "openai" {
+		t.Fatalf("ResolveModelProvider = %q, want openai", got)
+	}
+	if got := cfg.Models.ResolveModelTimeout("gpt-4o"); got != 90 {
+		t.Fatalf("ResolveModelTimeout = %d, want 90", got)
 	}
 }

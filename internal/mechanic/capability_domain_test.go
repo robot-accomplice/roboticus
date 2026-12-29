@@ -224,15 +224,31 @@ func TestCapability_NonLoopbackBindIsReportedAsPostureNotDefect(t *testing.T) {
 
 // Loopback binds must be silent, in every form an operator writes them. A bare "::1" is the case
 // that matters most (KOP-429): splitting at the last colon read it as host "::" with port "1",
-// which reported the IPv6 loopback as exposed.
+// which reported the IPv6 loopback as exposed. An empty bind listens on all interfaces and is NOT
+// loopback (KOP-462), so it is tested separately below.
 func TestCapability_LoopbackBindsAreSilent(t *testing.T) {
-	for _, bind := range []string{"127.0.0.1:8080", "localhost:8080", "[::1]:8080", "127.0.0.1", "::1", "127.0.0.2", ""} {
+	for _, bind := range []string{"127.0.0.1:8080", "localhost:8080", "[::1]:8080", "127.0.0.1", "::1", "127.0.0.2"} {
 		store, cfg, ctx := capabilityFixture(t, 0)
 		cfg.Server.Bind = bind
 		report, _ := (capabilityDomain{store: store, cfg: cfg}).Repair(ctx, false)
 		if a := report.Detail.(CapabilityAnalysis); a.ExposedBind != "" {
 			t.Errorf("bind %q was reported as exposed", bind)
 		}
+	}
+}
+
+// Empty bind listens on every interface (net.JoinHostPort("", port) == ":port"), matching the
+// boot advisory's netguard.IsLoopbackHost("") == false verdict (KOP-462).
+func TestCapability_EmptyBindIsReportedAsExposed(t *testing.T) {
+	store, cfg, ctx := capabilityFixture(t, 0)
+	cfg.Server.Bind = ""
+	report, _ := (capabilityDomain{store: store, cfg: cfg}).Repair(ctx, false)
+	a := report.Detail.(CapabilityAnalysis)
+	if a.ExposedBind == "" {
+		t.Fatal("empty server.bind must be reported as exposed, not silent")
+	}
+	if !strings.Contains(summaries(report), "not loopback") {
+		t.Errorf("expected non-loopback posture summary, got:\n%s", summaries(report))
 	}
 }
 

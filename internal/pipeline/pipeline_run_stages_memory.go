@@ -10,6 +10,9 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
@@ -17,8 +20,9 @@ import (
 // ── Stage 8: Authority resolution ──────────────────────────────────────
 
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
-	pc.tr.BeginSpan("authority_resolution")
-	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, p.securityClaimCfg)
+	pc.tr.BeginStage(trace.StageAuthorityResolution)
+	secClaimCfg := p.currentSettings().SecurityClaim
+	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, secClaimCfg)
 	// Cron creator cap: a cron run can never exceed the authority of whoever created or last
 	// changed the job. Applied to the RESOLVED claim, whatever path produced it, for the same
 	// reason the caution cap below is: a cap applied inside one resolution branch is bypassed
@@ -33,7 +37,7 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	// authority + RiskCaution tools on injection-suspicious input while the config path was
 	// downgraded to External — privilege escalation in the wrong direction.
 	if pc.threatCaution {
-		if capped, changed := applyThreatCautionCeiling(pc.secClaim.Authority, p.securityClaimCfg.ThreatCautionCeiling); changed {
+		if capped, changed := applyThreatCautionCeiling(pc.secClaim.Authority, secClaimCfg.ThreatCautionCeiling); changed {
 			pc.secClaim.Authority = capped
 			pc.secClaim.ThreatDowngraded = true
 			log.Warn().Str("session", pc.session.ID).Str("ceiling", capped.String()).Msg("authority reduced due to injection caution")
@@ -97,9 +101,12 @@ func applyThreatCautionCeiling(authority, ceiling core.AuthorityLevel) (core.Aut
 // ── Stage 8.5: Memory retrieval ────────────────────────────────────────
 
 func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext) {
-	retrievalStrat := DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), 2048)
+	ctx = core.WithChannelLabel(ctx, pc.cfg.ChannelLabel)
+	ctx = core.WithSessionID(ctx, pc.session.ID)
+	p.recallLessons(ctx, pc)
+	retrievalStrat := tasksynth.DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), p.currentSettings().MemoryBudget)
 	if !pc.policy.AllowRetrieval {
-		retrievalStrat = RetrievalStrategy{
+		retrievalStrat = tasksynth.RetrievalStrategy{
 			Strategy: "none",
 			Budget:   0,
 			Reason:   "turn envelope policy selected a lightweight first pass",
@@ -110,7 +117,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// When the turn envelope explicitly disables retrieval, long-term memory
 	// handles must stay out of the prompt; otherwise stale prior episodes can
 	// steer a focused action surface away from the current request.
-	if pc.policy.AllowRetrieval && p.store != nil && !shouldKeepSocialTurnAmbientContextMinimal(pc.policy, pc.synthesis) {
+	if pc.policy.AllowRetrieval && p.store != nil && !turnpolicy.ShouldKeepSocialTurnAmbientContextMinimal(pc.policy, pc.synthesis) {
 		// Usefulness gate (#1): inject the index only when it has real rows. The old "No
 		// memories stored yet" fallback was itself echoable scaffold (a weak model could parrot
 		// it as its answer); an absent block is strictly better — the recall_memory tool stays
@@ -120,73 +127,108 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		}
 	}
 
+	// Set on every turn, nil when the band holds no outside-author row (session/recalled_outside.go).
+	pc.session.SetRecalledOutside(nil)
 	if p.retriever != nil && retrievalStrat.Strategy != "none" {
-		pc.tr.BeginSpan("memory_retrieval")
-		// M3.2: attach the active trace recorder to ctx so memory tier
-		// methods can emit per-tier "retrieval.path.<tier>" annotations.
-		// TraceRecorder satisfies memory.RetrievalTracer structurally.
-		ctx = agentmemory.WithRetrievalTracer(ctx, pc.tr)
-		// v1.0.6 P2-C: attach a typed-evidence sink so the retriever
-		// hands back a structured view of the assembly. The executive-
-		// subgoal and reflection writers read this instead of parsing the
-		// rendered memory text for "[Retrieved Evidence]", "[Gaps]", etc.
-		// markers. Nil-safe in every direction: retriever drops on empty
-		// assembly, readers skip when no typed artifact landed.
-		evidenceSink := &agentmemory.EvidenceSink{}
-		ctx = agentmemory.WithEvidenceSink(ctx, evidenceSink)
-		pc.memoryBlock = p.retriever.Retrieve(ctx, pc.session.ID, pc.content, retrievalStrat.Budget)
-		if pc.memoryBlock != "" {
-			pc.session.SetMemoryContext(pc.memoryBlock)
-		}
-		if evidenceSink.Evidence != nil {
-			pc.session.SetVerificationEvidence(evidenceSink.Evidence)
-		}
-		fragmentCount := 0
-		if pc.memoryBlock != "" {
-			fragmentCount = strings.Count(pc.memoryBlock, "---") + 1
-		}
-
-		isSubagent, err := db.IsSubagentName(ctx, db.QuerierOrNil(p.store), pc.session.AgentID)
-		if err != nil {
-			log.Warn().Err(err).Str("agent_id", pc.session.AgentID).Msg("subagent role lookup failed during personality reinforcement check")
-		}
-
-		// Personality reinforcement on early turns (Rust parity) is reserved for
-		// the operator-facing orchestrator. Subagents are execution workers and
-		// should not receive persona reinforcement.
-		if pc.memoryBlock == "" && pc.session.TurnCount() <= 3 && !isSubagent {
-			personalityBoost := "[Identity Reinforcement] This is an early turn in the conversation. " +
-				"Your personality, voice, and behavioral directives from the system prompt are " +
-				"your PRIMARY guide for tone, style, and approach. Embody them fully. Do not " +
-				"fall back to generic AI assistant behavior. Respond as the character defined in " +
-				"your system prompt, not as a generic helpful assistant."
-			pc.session.AddSystemMessage(personalityBoost)
-			pc.tr.Annotate("personality_boost", true)
-		}
-
-		AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, fragmentCount)
-
-		// Enriched memory trace: tier breakdown and budget consumption.
-		tiersQueried := []string{retrievalStrat.Strategy}
-		hitsPerTier := map[string]int{retrievalStrat.Strategy: fragmentCount}
-		budgetConsumed := 0
-		if pc.memoryBlock != "" {
-			budgetConsumed = llm.EstimateTokens(pc.memoryBlock)
-			for _, tier := range []string{"episodic", "semantic", "working", "procedural"} {
-				count := strings.Count(pc.memoryBlock, "["+tier+"]")
-				if count > 0 {
-					if _, exists := hitsPerTier[tier]; !exists {
-						tiersQueried = append(tiersQueried, tier)
-					}
-					hitsPerTier[tier] = count
-				}
-			}
-		}
-		AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
-		pc.tr.Annotate(TraceNSRetrieval+".reason", retrievalStrat.Reason)
-		pc.tr.EndSpan("ok")
+		p.runMemoryRetrievalPass(ctx, pc, retrievalStrat)
+	} else {
+		p.recordSkippedMemoryRetrieval(pc, retrievalStrat)
 	}
 
+	p.populateActiveMemoryFallback(ctx, pc)
+}
+
+func (p *Pipeline) runMemoryRetrievalPass(ctx context.Context, pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy) {
+	pc.tr.BeginStage(trace.StageMemoryRetrieval)
+	// M3.2: attach the active trace recorder to ctx so memory tier
+	// methods can emit per-tier "retrieval.path.<tier>" annotations.
+	// TraceRecorder satisfies memory.RetrievalTracer structurally.
+	ctx = agentmemory.WithRetrievalTracer(ctx, pc.tr)
+	// v1.0.6 P2-C: attach a typed-evidence sink so the retriever
+	// hands back a structured view of the assembly. The executive-
+	// subgoal and reflection writers read this instead of parsing the
+	// rendered memory text for "[Retrieved Evidence]", "[Gaps]", etc.
+	// markers. Nil-safe in every direction: retriever drops on empty
+	// assembly, readers skip when no typed artifact landed.
+	evidenceSink := &agentmemory.EvidenceSink{}
+	ctx = agentmemory.WithEvidenceSink(ctx, evidenceSink)
+	pc.memoryBlock = p.retriever.Retrieve(ctx, pc.session.ID, pc.content, retrievalStrat.Budget)
+	if pc.memoryBlock != "" {
+		pc.session.SetMemoryContext(pc.memoryBlock)
+	}
+	if evidenceSink.Evidence != nil {
+		pc.session.SetVerificationEvidence(evidenceSink.Evidence)
+	}
+	pc.session.SetRecalledOutside(evidenceSink.Outside)
+	fragmentCount := 0
+	if pc.memoryBlock != "" {
+		fragmentCount = strings.Count(pc.memoryBlock, "---") + 1
+	}
+
+	p.maybeBoostEarlyTurnPersonality(ctx, pc)
+	annotateRetrievedMemoryTiers(pc, retrievalStrat, fragmentCount)
+	pc.tr.EndSpan("ok")
+}
+
+func (p *Pipeline) maybeBoostEarlyTurnPersonality(ctx context.Context, pc *pipelineContext) {
+	if pc.memoryBlock != "" || pc.session.TurnCount() > 3 {
+		return
+	}
+	isSubagent, err := db.IsSubagentName(ctx, db.QuerierOrNil(p.store), pc.session.AgentID)
+	if err != nil {
+		log.Warn().Err(err).Str("agent_id", pc.session.AgentID).Msg("subagent role lookup failed during personality reinforcement check")
+	}
+	// Personality reinforcement on early turns (Rust parity) is reserved for
+	// the operator-facing orchestrator. Subagents are execution workers and
+	// should not receive persona reinforcement.
+	if isSubagent {
+		return
+	}
+	personalityBoost := "[Identity Reinforcement] This is an early turn in the conversation. " +
+		"Your personality, voice, and behavioral directives from the system prompt are " +
+		"your PRIMARY guide for tone, style, and approach. Embody them fully. Do not " +
+		"fall back to generic AI assistant behavior. Respond as the character defined in " +
+		"your system prompt, not as a generic helpful assistant."
+	pc.session.AddSystemMessage(personalityBoost)
+	pc.tr.Annotate("personality_boost", true)
+}
+
+func annotateRetrievedMemoryTiers(pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy, fragmentCount int) {
+	trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, fragmentCount)
+
+	// Enriched memory trace: tier breakdown and budget consumption.
+	tiersQueried := []string{retrievalStrat.Strategy}
+	hitsPerTier := map[string]int{retrievalStrat.Strategy: fragmentCount}
+	budgetConsumed := 0
+	if pc.memoryBlock != "" {
+		budgetConsumed = llm.EstimateTokens(pc.memoryBlock)
+		for _, tier := range []string{"episodic", "semantic", "working", "procedural"} {
+			count := strings.Count(pc.memoryBlock, "["+tier+"]")
+			if count > 0 {
+				if _, exists := hitsPerTier[tier]; !exists {
+					tiersQueried = append(tiersQueried, tier)
+				}
+				hitsPerTier[tier] = count
+			}
+		}
+	}
+	trace.AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
+	pc.tr.Annotate(trace.TraceNSRetrieval+".reason", retrievalStrat.Reason)
+}
+
+func (p *Pipeline) recordSkippedMemoryRetrieval(pc *pipelineContext, retrievalStrat tasksynth.RetrievalStrategy) {
+	// A skipped retrieval is a decision too. Record it, so a turn that got no memory says why.
+	pc.tr.BeginStage(trace.StageMemoryRetrieval)
+	trace.AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, 0)
+	reason := retrievalStrat.Reason
+	if p.retriever == nil {
+		reason = "no memory retriever is configured"
+	}
+	pc.tr.Annotate(trace.TraceNSRetrieval+".reason", reason)
+	pc.tr.EndSpan("skipped")
+}
+
+func (p *Pipeline) populateActiveMemoryFallback(ctx context.Context, pc *pipelineContext) {
 	// Working/ambient fallback — runs ONLY when full retrieval did not populate
 	// MemoryContext (strategy=="none", or Retrieve found no evidence). It used to run
 	// UNCONDITIONALLY before Retrieve and was immediately overwritten — a wasted
@@ -196,11 +238,16 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// single assembly. Guards match the prior pre-render exactly (AllowRetrieval +
 	// retriever present); when retrieval succeeded its block already carries working+
 	// ambient state, so skipping the fallback loses nothing.
-	if pc.policy.AllowRetrieval && p.retriever != nil && strings.TrimSpace(pc.session.MemoryContext()) == "" {
-		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
-			pc.session.SetMemoryContext(activeContext)
-			pc.tr.Annotate(TraceNSRetrieval+".active_context", true)
-		}
+	if !pc.policy.AllowRetrieval || p.retriever == nil || strings.TrimSpace(pc.session.MemoryContext()) != "" {
+		return
+	}
+	activeBudget := p.currentSettings().ActiveContextBudget
+	if activeBudget <= 0 {
+		activeBudget = core.DefaultMemoryActiveContextBudgetTokens
+	}
+	if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, activeBudget); activeContext != "" {
+		pc.session.SetMemoryContext(activeContext)
+		pc.tr.Annotate(trace.TraceNSRetrieval+".active_context", true)
 	}
 }
 
@@ -214,4 +261,29 @@ func retrieveActiveMemoryContext(ctx context.Context, retriever MemoryRetriever,
 		return ""
 	}
 	return active.RetrieveActiveContext(ctx, sessionID, budget)
+}
+
+// recordMessageAuthority stores the authority resolved for the turn's user message. Idle curation
+// reads it: only a fact the principal stated (operator authority) can become durable
+// (docs/design/dreaming-durable-facts.md). A failed write leaves the message with no record, which
+// curation treats as not the principal's, so a failure can only withhold durability, never grant it.
+func (p *Pipeline) recordMessageAuthority(ctx context.Context, pc *pipelineContext) {
+	if pc.msgID == "" || p.store == nil {
+		return
+	}
+	if err := db.NewSessionRepository(p.store).RecordMessageAuthority(ctx, pc.msgID, pc.secClaim.Authority.String()); err != nil {
+		log.Warn().Err(err).Str("message_id", pc.msgID).Msg("could not record the message authority; its facts cannot become durable")
+	}
+}
+
+// recallLessons sets the turn's lesson block: the principal's lessons on an operator turn, none on
+// any other. It runs on every turn, whatever the retrieval strategy, because the block is part of the
+// prompt's fixed head: a block that came and went with the strategy would change the head and cost
+// the prompt cache on the turns between.
+func (p *Pipeline) recallLessons(ctx context.Context, pc *pipelineContext) {
+	block := ""
+	if pc.session.Authority == core.AuthorityOperator {
+		block = agentmemory.RecallLessons(agentmemory.WithRetrievalTracer(ctx, pc.tr), p.store, p.currentSettings().LessonRecall).Block
+	}
+	pc.session.SetLessons(block)
 }

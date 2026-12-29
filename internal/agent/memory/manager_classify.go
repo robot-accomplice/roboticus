@@ -136,7 +136,33 @@ func shouldSkipVolatileToolEventMemory(content string) bool {
 	if lower == "" {
 		return true
 	}
-	if isToolFailure(lower) || strings.Contains(lower, "rejected]") {
+	// summarizeToolOutput prepends a "toolname: " label; strip it first so prefix
+	// checks like isToolFailure and framework-notice checks work on both raw tool
+	// output and summarized "toolname: output" strings (#325).
+	body := lower
+	if i := strings.Index(body, ": "); i >= 0 && i < 24 {
+		body = strings.TrimSpace(body[i+2:])
+	}
+	if isToolFailure(lower) || isToolFailure(body) {
+		return true
+	}
+	// Kopos framework control messages (suppressed replays, denials, loop guards)
+	// are runtime plumbing, never durable facts (#325).
+	for _, marker := range []string{
+		"rejected]",
+		"suppressed]:",
+		"denied]",
+		"duplicate replay",
+		"permission denied",
+		"policy denied",
+		"error: not run",
+		"stop repeating it",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	if strings.HasPrefix(body, "not run") {
 		return true
 	}
 	for _, marker := range []string{
@@ -148,11 +174,6 @@ func shouldSkipVolatileToolEventMemory(content string) bool {
 		}
 	}
 	// Raw HTTP status lines / header dumps are evidence plumbing, not knowledge.
-	// summarizeToolOutput prepends a "toolname: " label, so strip that first.
-	body := lower
-	if i := strings.Index(body, ": "); i >= 0 && i < 24 {
-		body = strings.TrimSpace(body[i+2:])
-	}
 	if strings.HasPrefix(body, "http/") ||
 		strings.HasPrefix(body, "http 2") || strings.HasPrefix(body, "http 3") ||
 		strings.HasPrefix(body, "http 4") || strings.HasPrefix(body, "http 5") {
@@ -293,25 +314,35 @@ func stripLeadingPhrase(s string, phrases []string) (string, bool) {
 	return strings.TrimPrefix(strings.TrimPrefix(s, best), " "), true
 }
 
-// summarizeToolOutput produces a human-readable summary of a tool's output.
+// summarizeToolOutput produces a human-readable summary of a tool's output
+// using the default character cap.
 func summarizeToolOutput(toolName, content string) string {
+	return summarizeToolOutputWithLimit(toolName, content, core.DefaultMemoryToolSummaryMaxChars)
+}
+
+// summarizeToolOutputWithLimit produces a human-readable summary of a tool's
+// output capped to maxChars (non-positive uses core.DefaultMemoryToolSummaryMaxChars).
+func summarizeToolOutputWithLimit(toolName, content string, maxChars int) string {
+	if maxChars <= 0 {
+		maxChars = core.DefaultMemoryToolSummaryMaxChars
+	}
 	trimmed := strings.TrimSpace(content)
 	if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
-		if s, ok := summarizeJSON(toolName, trimmed); ok {
+		if s, ok := summarizeJSON(toolName, trimmed, maxChars); ok {
 			return s
 		}
 	}
 	if text, isHTML := textutil.HTMLToText(content); isHTML {
 		content = text
 	}
-	return toolName + ": " + safeUTF8Truncate(content, 150)
+	return toolName + ": " + safeUTF8Truncate(content, maxChars)
 }
 
 // summarizeJSON attempts to parse content as JSON and returns a concise summary.
-func summarizeJSON(toolName, content string) (string, bool) {
+func summarizeJSON(toolName, content string, maxChars int) (string, bool) {
 	var arr []json.RawMessage
 	if json.Unmarshal([]byte(content), &arr) == nil {
-		return safeUTF8Truncate(fmt.Sprintf("%s: %d items returned", toolName, len(arr)), 150), true
+		return safeUTF8Truncate(fmt.Sprintf("%s: %d items returned", toolName, len(arr)), maxChars), true
 	}
 
 	var obj map[string]json.RawMessage
@@ -324,7 +355,7 @@ func summarizeJSON(toolName, content string) (string, bool) {
 		if json.Unmarshal(raw, &errMsg) != nil {
 			errMsg = strings.Trim(string(raw), `"`)
 		}
-		return safeUTF8Truncate(fmt.Sprintf("%s: error: %s", toolName, errMsg), 150), true
+		return safeUTF8Truncate(fmt.Sprintf("%s: error: %s", toolName, errMsg), maxChars), true
 	}
 
 	if raw, ok := obj["status"]; ok {
@@ -332,7 +363,7 @@ func summarizeJSON(toolName, content string) (string, bool) {
 		if json.Unmarshal(raw, &status) != nil {
 			status = strings.Trim(string(raw), `"`)
 		}
-		return safeUTF8Truncate(fmt.Sprintf("%s: status=%s", toolName, status), 150), true
+		return safeUTF8Truncate(fmt.Sprintf("%s: status=%s", toolName, status), maxChars), true
 	}
 
 	keys := make([]string, 0, len(obj))
@@ -341,35 +372,5 @@ func summarizeJSON(toolName, content string) (string, bool) {
 	}
 	sort.Strings(keys)
 	keyList := strings.Join(keys, ", ")
-	return safeUTF8Truncate(fmt.Sprintf("%s: {%s}", toolName, keyList), 150), true
-}
-
-func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return safeUTF8Truncate(s, maxLen) + "..."
-}
-
-// extractFirstSentence returns the first sentence.
-func extractFirstSentence(s string) string {
-	for i, r := range s {
-		if r == '.' || r == '?' || r == '!' || r == '\n' {
-			// A period inside a title ("Dr.", "Prof.") is not a sentence end —
-			// do not truncate "...is Dr. Priya Venkataraman" to "...is Dr".
-			if r == '.' && endsWithTitleAbbreviation(s[:i]) {
-				continue
-			}
-			if i > 0 {
-				return s[:i]
-			}
-		}
-		if i > 100 {
-			return safeUTF8Truncate(s, 100)
-		}
-	}
-	if len(s) > 100 {
-		return safeUTF8Truncate(s, 100)
-	}
-	return s
+	return safeUTF8Truncate(fmt.Sprintf("%s: {%s}", toolName, keyList), maxChars), true
 }

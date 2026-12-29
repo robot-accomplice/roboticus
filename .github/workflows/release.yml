@@ -22,7 +22,9 @@
 #   v2025.04.02   — first release of the day
 #   v2025.04.02.1 — same-day patch
 #
-# All binaries are statically linked (CGO_ENABLED=0, pure-Go SQLite).
+# All release binaries are built with CGO_ENABLED=1 so the embedded DuckDB
+# vector index (Decision D) is active on every platform; pure-Go CGO_ENABLED=0
+# remains supported for local cross-compile checks.
 # ============================================================================
 
 name: Release
@@ -43,9 +45,10 @@ concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
   cancel-in-progress: false
 
+# Read-only by default. A job that needs more asks for it, so a compromised step in an
+# unrelated job cannot write to the repository (KOP-163).
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 env:
   GO_VERSION_FILE: go.mod
@@ -176,6 +179,9 @@ jobs:
   test:
     name: Pre-release Validation
     needs: [release_preflight]
+    permissions:
+      contents: read
+      actions: read # gh run list: reuse green CI evidence
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -292,8 +298,8 @@ jobs:
   build:
     name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
     needs: [test]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     strategy:
       fail-fast: true
       matrix:
@@ -301,18 +307,38 @@ jobs:
           - goos: linux
             goarch: amd64
             suffix: ""
+            runner: ubuntu-latest
+            cc: ""
+            cxx: ""
+            cross_pkgs: ""
           - goos: linux
             goarch: arm64
             suffix: ""
+            runner: ubuntu-latest
+            cc: aarch64-linux-gnu-gcc
+            cxx: aarch64-linux-gnu-g++
+            cross_pkgs: "gcc-aarch64-linux-gnu g++-aarch64-linux-gnu"
           - goos: darwin
             goarch: amd64
             suffix: ""
+            runner: macos-latest
+            cc: ""
+            cxx: ""
+            cross_pkgs: ""
           - goos: darwin
             goarch: arm64
             suffix: ""
+            runner: macos-latest
+            cc: ""
+            cxx: ""
+            cross_pkgs: ""
           - goos: windows
             goarch: amd64
             suffix: ".exe"
+            runner: ubuntu-latest
+            cc: x86_64-w64-mingw32-gcc
+            cxx: x86_64-w64-mingw32-g++
+            cross_pkgs: "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64"
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -324,21 +350,34 @@ jobs:
         with:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
+      - name: Install C/C++ cross-compiler
+        if: ${{ matrix.cross_pkgs != '' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${{ matrix.cross_pkgs }}
+
       - name: Extract version from tag
         id: version
         run: echo "version=${TAG_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Build binary and package
         env:
-          CGO_ENABLED: "0"
+          CGO_ENABLED: "1"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
           SUFFIX: ${{ matrix.suffix }}
           BUILD_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_SIGNING_PUBLIC_KEY_HEX: ${{ secrets.RELEASE_SIGNING_PUBLIC_KEY_HEX }}
         run: |
           BINARY_NAME="kopos${SUFFIX}"
+          LDFLAGS="-s -w -X kopos/internal/version.Version=${BUILD_VERSION} -X kopos/cmd/internal/cmdutil.Version=${BUILD_VERSION} -X kopos/internal/daemon.version=${BUILD_VERSION}"
+          if [ -n "${RELEASE_SIGNING_PUBLIC_KEY_HEX}" ]; then
+            LDFLAGS="${LDFLAGS} -X kopos/internal/update.PinnedReleasePublicKeyHex=${RELEASE_SIGNING_PUBLIC_KEY_HEX}"
+          fi
           go build -trimpath \
-            -ldflags="-s -w -X kopos/internal/version.Version=${BUILD_VERSION} -X kopos/cmd/internal/cmdutil.Version=${BUILD_VERSION} -X kopos/internal/daemon.version=${BUILD_VERSION}" \
+            -ldflags="${LDFLAGS}" \
             -o "${BINARY_NAME}" .
 
           RAW_NAME="kopos-${GOOS}-${GOARCH}${SUFFIX}"
@@ -362,80 +401,9 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           BUILD_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-
-          PIPER_RELEASE_TAG="2023.11.14-2"
-          PIPER_BASE_URL="https://github.com/rhasspy/piper/releases/download/${PIPER_RELEASE_TAG}"
-          PIPER_MODEL_BASE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/low"
-
-          case "${GOOS}/${GOARCH}" in
-            linux/amd64) PIPER_ASSET="piper_linux_x86_64.tar.gz" ;;
-            linux/arm64) PIPER_ASSET="piper_linux_aarch64.tar.gz" ;;
-            darwin/amd64) PIPER_ASSET="piper_macos_x64.tar.gz" ;;
-            darwin/arm64) PIPER_ASSET="piper_macos_aarch64.tar.gz" ;;
-            windows/amd64) PIPER_ASSET="piper_windows_amd64.zip" ;;
-            *)
-              echo "unsupported Piper voice runtime platform: ${GOOS}/${GOARCH}" >&2
-              exit 1
-              ;;
-          esac
-
-          WORK_DIR="$(mktemp -d)"
-          trap 'rm -rf "${WORK_DIR}"' EXIT
-          mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin" "${WORK_DIR}/runtime/models/piper"
-
-          curl -fsSL "${PIPER_BASE_URL}/${PIPER_ASSET}" -o "${WORK_DIR}/${PIPER_ASSET}"
-          if [[ "${PIPER_ASSET}" == *.zip ]]; then
-            unzip -q "${WORK_DIR}/${PIPER_ASSET}" -d "${WORK_DIR}/extract"
-          else
-            tar xzf "${WORK_DIR}/${PIPER_ASSET}" -C "${WORK_DIR}/extract"
-          fi
-
-          if [ -d "${WORK_DIR}/extract/piper" ]; then
-            cp -R "${WORK_DIR}/extract/piper/." "${WORK_DIR}/runtime/bin/"
-          else
-            cp -R "${WORK_DIR}/extract/." "${WORK_DIR}/runtime/bin/"
-          fi
-
-          # Upstream rhasspy/piper macOS tarballs ship the piper binary but omit
-          # its @rpath runtime dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime),
-          # so vendor them from rhasspy/piper-phonemize. Both darwin assets carry an
-          # x86_64 piper binary, so the x64 dylibs serve both arches. kopos points
-          # DYLD_LIBRARY_PATH at this bin dir at launch (internal/voice/piper.go), and
-          # the binary references its libs by leaf name via @rpath, so the dylibs are
-          # exposed under the exact leaf names it requests.
-          if [ "${GOOS}" = "darwin" ]; then
-            PIPER_PHONEMIZE_TAG="2023.11.14-4"
-            PHZ_URL="https://github.com/rhasspy/piper-phonemize/releases/download/${PIPER_PHONEMIZE_TAG}/piper-phonemize_macos_x64.tar.gz"
-            curl -fsSL "${PHZ_URL}" -o "${WORK_DIR}/piper-phonemize.tar.gz"
-            mkdir -p "${WORK_DIR}/phz"
-            tar xzf "${WORK_DIR}/piper-phonemize.tar.gz" -C "${WORK_DIR}/phz"
-            # Copy only real dylibs; never the .dSYM debug companion, which shares the
-            # libonnxruntime.1.14.1.dylib leaf name but is an unloadable mach-o file.
-            find "${WORK_DIR}/phz" -path '*.dSYM*' -prune -o -type f \
-              \( -name 'libespeak-ng*.dylib' -o -name 'libpiper_phonemize*.dylib' -o -name 'libonnxruntime.1.14.1.dylib' \) \
-              -exec cp {} "${WORK_DIR}/runtime/bin/" \;
-            (
-              cd "${WORK_DIR}/runtime/bin"
-              ln -sf libespeak-ng.1.52.0.1.dylib libespeak-ng.1.dylib
-              ln -sf libpiper_phonemize.1.2.0.dylib libpiper_phonemize.1.dylib
-            )
-          fi
-
-          curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx" \
-            -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx"
-          curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx.json" \
-            -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx.json"
-
-          OS_NAME="${GOOS}"
-          ARCH_NAME="${GOARCH}"
-          ARCHIVE_BASE="kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}"
-          if [ "${GOOS}" = "windows" ]; then
-            (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
-          else
-            tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
-          fi
+        # darwin/arm64 is built from source on the macOS job build-voice-darwin-arm64.
+        if: ${{ !(matrix.goos == 'darwin' && matrix.goarch == 'arm64') }}
+        run: bash scripts/build-voice-runtime.sh
 
       - name: Build bundled embedder sidecar runtime
         env:
@@ -448,7 +416,7 @@ jobs:
           # Pinned llama.cpp build tag. Bumping it is a deliberate, tested change
           # (the bundled embedder's vector output must stay calibrated), never a
           # float — same discipline as the Piper tag above.
-          LLAMA_TAG="b9632"
+          LLAMA_TAG="b13603"
           LLAMA_BASE_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}"
 
           # Supply-chain integrity: each fetched llama.cpp asset is pinned to the
@@ -462,21 +430,21 @@ jobs:
           # A stale or missing pin fails the build rather than shipping unverified.
           llama_asset_sha256() {
             case "$1" in
-              llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz)          echo "6453261957c3665617d4d58be4749e2e09fd1f8a5b25b497f4c9c55d273ee38c" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz)        echo "6ad93855bce7a74d701706e47f68c6edbdb35d6d74d3786ef4eea66390676106" ;;
-              llama-${LLAMA_TAG}-bin-macos-x64.tar.gz)           echo "7c40760ec7a1c9b843b2d197d60aa50a22f4826406cf6271c2cc910409856a5f" ;;
-              llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz)         echo "dcdc393cb2cca4a23423f3eeed9f2dba4462c98c58191c6ce6a2c65d4bdd4d92" ;;
-              llama-${LLAMA_TAG}-bin-win-cpu-x64.zip)            echo "b835d5c5155dd2a5ed748a0351debf2ede0dc9f808757e0429f8700a11832dcd" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz)   echo "c87a0508dbd87ef8eb5f3841f0a4d85a5ee3a6e716b4c208d20a08def8f79fb9" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz) echo "56be780d59e24ddd28328d9dcd432e02d9620fe731d95f85e188933acd58381d" ;;
-              llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip)         echo "90b914ff48167370190477ff3f54fd2c4eb034a305b943913eaa310eda78793d" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz)               echo "6d45bc2528480e48b12708ca6432321987ffa984f7dbecbe53376ee93987e715" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz)             echo "762e8cc7107cc3d9a0714d8ea8be648cadf69b14c2290878d040c9b31c70b15e" ;;
+              llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz)              echo "31e72f2d28112a66f9e74eba0fee6a46d84c58bcd55a7d61022d164d59a79287" ;;
+              llama-${LLAMA_TAG}-bin-win-cpu-x64.zip)                 echo "e6fe60f28035115261acb700709151f354750a941258ba544184abfe185f8aee" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz)        echo "06a00889d3c78ba3420eb9923051837fb66951243c4786eff6c7991521511d7d" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz)      echo "22e6ce8e3e03c31a77fef9987885f400a1122e84293fc2b446a0cefe86db96e5" ;;
+              llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip)              echo "a29d9bf366af4c9f0c4d712990ebe2f867567b616746e66c341cc75465271b70" ;;
               # Vendor-native GPU backends (provisioned on demand per detected vendor — never bundled).
-              llama-${LLAMA_TAG}-bin-ubuntu-rocm-7.2-x64.tar.gz) echo "e740af074cf3c64c48e4e69c8b9f1c673c3fcf54bebe5d3f3a34706062f25203" ;;
-              llama-${LLAMA_TAG}-bin-ubuntu-sycl-fp16-x64.tar.gz) echo "d171ddf5dd224713f9ba3dc2e6a50fe3281c3353db861e66a1e8bf2f6fb2854a" ;;
-              llama-${LLAMA_TAG}-bin-win-cuda-12.4-x64.zip)      echo "0eb3bb780d99d19dca3d438a8b841abfd932d25f5dfe4d9e30e4e9e3dc4b2c78" ;;
-              cudart-llama-bin-win-cuda-12.4-x64.zip)            echo "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6" ;;
-              llama-${LLAMA_TAG}-bin-win-hip-radeon-x64.zip)     echo "86955004c294db609b5a80b4a56e20355d3dc4d6ed9d2844bffe6c0751005c08" ;;
-              llama-${LLAMA_TAG}-bin-win-sycl-x64.zip)           echo "89fbf62692601df25c7b56215dc0e75728be93e4d08ec4c59badaaebdbfa4e09" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz)     echo "5d0b6fbadda08ef57338fc03775922fb560d9c5dff59cafeb8c157e709eb0827" ;;
+              cudart-llama-${LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz) echo "9f80dac6f196780cc5eb58780275e250aabd0b6710108cd2e6f7af7201257f3b" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-sycl-fp16-x64.tar.gz)     echo "0f8f2e13ed971f468fa9ddba3679b5a7997164f01cc388d55342570b7ac6c19d" ;;
+              llama-${LLAMA_TAG}-bin-win-cuda-12.4-x64.zip)           echo "a4233b55ba70efcdc54b57880601374696dca3e9b6cc47f040b7233011004139" ;;
+              cudart-llama-bin-win-cuda-12.4-x64.zip)                 echo "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6" ;;
+              llama-${LLAMA_TAG}-bin-win-rocm-10.0-x64.zip)           echo "a9e1a0c86aac0cef1af1cd528be65b8f00ad2c76699a6414d3f5c5efd723c261" ;;
+              llama-${LLAMA_TAG}-bin-win-sycl-x64.zip)                echo "df17444186eee26311c6723a1e04b00acdeb324124bc18b5ac411050675b2395" ;;
               *) echo "" ;;
             esac
           }
@@ -487,7 +455,11 @@ jobs:
               echo "FATAL: no pinned SHA256 for ${name} (llama.cpp ${LLAMA_TAG}); refusing to bundle an unverified binary" >&2
               exit 1
             fi
-            got="$(sha256sum "${file}" | awk '{print $1}')"
+            if command -v sha256sum >/dev/null 2>&1; then
+              got="$(sha256sum "${file}" | awk '{print $1}')"
+            else
+              got="$(shasum -a 256 "${file}" | awk '{print $1}')"
+            fi
             if [ "${got}" != "${want}" ]; then
               echo "FATAL: SHA256 mismatch for ${name}: got ${got}, want ${want}" >&2
               exit 1
@@ -500,7 +472,10 @@ jobs:
           case "${GOOS}/${GOARCH}" in
             linux/amd64)   LLAMA_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz" ;;
             linux/arm64)   LLAMA_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz" ;;
-            darwin/amd64)  LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-x64.tar.gz" ;;
+            darwin/amd64)
+              echo "Skipping bundled llama.cpp embedder for darwin/amd64: upstream llama.cpp ${LLAMA_TAG} no longer publishes macos-x64 binaries."
+              exit 0
+              ;;
             darwin/arm64)  LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz" ;;
             windows/amd64) LLAMA_ASSET="llama-${LLAMA_TAG}-bin-win-cpu-x64.zip" ;;
             *)
@@ -513,7 +488,7 @@ jobs:
           trap 'rm -rf "${WORK_DIR}"' EXIT
           mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin"
 
-          curl -fsSL "${LLAMA_BASE_URL}/${LLAMA_ASSET}" -o "${WORK_DIR}/${LLAMA_ASSET}"
+          curl --proto '=https' --tlsv1.2 -fsSL "${LLAMA_BASE_URL}/${LLAMA_ASSET}" -o "${WORK_DIR}/${LLAMA_ASSET}"
           verify_llama_asset "${WORK_DIR}/${LLAMA_ASSET}" "${LLAMA_ASSET}"
           if [[ "${LLAMA_ASSET}" == *.zip ]]; then
             unzip -q "${WORK_DIR}/${LLAMA_ASSET}" -d "${WORK_DIR}/extract"
@@ -617,7 +592,7 @@ jobs:
           trap 'rm -rf "${WORK_DIR}"' EXIT
           mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin"
 
-          curl -fsSL "${WHISPER_BASE_URL}/${WHISPER_ASSET}" -o "${WORK_DIR}/${WHISPER_ASSET}"
+          curl --proto '=https' --tlsv1.2 -fsSL "${WHISPER_BASE_URL}/${WHISPER_ASSET}" -o "${WORK_DIR}/${WHISPER_ASSET}"
           GOT_SHA="$(sha256sum "${WORK_DIR}/${WHISPER_ASSET}" | awk '{print $1}')"
           if [ "${GOT_SHA}" != "${WANT_SHA}" ]; then
             echo "FATAL: SHA256 mismatch for ${WHISPER_ASSET}: got ${GOT_SHA}, want ${WANT_SHA}" >&2
@@ -721,9 +696,44 @@ jobs:
           path: artifacts/
           retention-days: 7
 
+  build-voice-darwin-arm64:
+    # WHY a macOS runner: upstream Piper has no native arm64 macOS binary (its
+    # piper_macos_aarch64.tar.gz holds x86_64, which fails with "bad CPU type" on a Mac without
+    # Rosetta), so this runtime is built from pinned sources, which needs macOS. It emits the same
+    # kopos-voice-piper-<version>-darwin-arm64.tar.gz the ubuntu build job emits for the others.
+    name: Build Piper voice runtime (darwin/arm64)
+    needs: [test]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Extract version from tag
+        id: version
+        run: echo "version=${TAG_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build bundled Piper voice runtime
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/build-voice-runtime.sh
+
+      - name: Upload voice runtime artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: kopos-voice-piper-darwin-arm64
+          path: artifacts/
+          retention-days: 7
+
   release:
     name: Publish Release
-    needs: [build, build-speech]
+    needs: [build, build-speech, build-voice-darwin-arm64]
+    permissions:
+      contents: write # gh release create and upload
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -748,6 +758,14 @@ jobs:
         run: |
           sha256sum kopos-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Sign SHA-256 checksums (Ed25519)
+        if: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_HEX != '' }}
+        env:
+          RELEASE_SIGNING_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_HEX }}
+        run: |
+          go run ./cmd/sign-release --file dist/SHA256SUMS.txt --out dist/SHA256SUMS.txt.sig
+          ls -lh dist/SHA256SUMS.txt.sig
 
       - name: Generate changelog from commits
         id: changelog
@@ -815,12 +833,16 @@ jobs:
             fi
           fi
 
-          gh release upload "${TAG_NAME}" \
-            dist/kopos-* \
-            dist/SHA256SUMS.txt \
-            scripts/install.sh \
-            scripts/install.ps1 \
-            --clobber
+          upload_files=(
+            dist/kopos-*
+            dist/SHA256SUMS.txt
+            scripts/install.sh
+            scripts/install.ps1
+          )
+          if [ -f dist/SHA256SUMS.txt.sig ]; then
+            upload_files+=(dist/SHA256SUMS.txt.sig)
+          fi
+          gh release upload "${TAG_NAME}" "${upload_files[@]}" --clobber
 
       - name: Verify live release object and assets
         env:
@@ -1137,7 +1159,7 @@ jobs:
               }]
             }')
 
-          curl -fsSL -H "Content-Type: application/json" \
+          curl --proto '=https' --tlsv1.2 -fsSL -H "Content-Type: application/json" \
             -d "$payload" \
             "$DISCORD_WEBHOOK"
 

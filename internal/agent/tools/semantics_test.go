@@ -69,7 +69,9 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		{"browser_screenshot", OperationWebRead}, // native screenshot (distinct from the MCP browser_take_screenshot name)
 		{"browser_snapshot", OperationWebRead},
 		{"browser_get_source", OperationWebRead},
-		{"browser_click", OperationExecution},
+		{"browser_click", OperationWebActuate},
+		{"browser_type", OperationWebActuate},
+		{"browser_set_file_input", OperationWebActuate},
 	}
 	for _, c := range cases {
 		if got := OperationClassForName(c.name); got != c.want {
@@ -117,6 +119,35 @@ func TestBrowserCohesionSet(t *testing.T) {
 	// MCP Playwright browser tools are an external backend, not force-cohered by the native set.
 	if IsNativeBrowserTool("mcp__playwright__browser_navigate") {
 		t.Error("namespaced MCP browser tools must not count as native")
+	}
+}
+
+func TestWorkspaceReadCohesionSet(t *testing.T) {
+	asSet := func(ss []string) map[string]bool {
+		m := map[string]bool{}
+		for _, s := range ss {
+			m[s] = true
+		}
+		return m
+	}
+	// When read_file is selected alone, glob_files and list_directory travel with it
+	// so the model does not hydrate them one by one mid-turn and bust the KV cache.
+	got := asSet(WorkspaceReadCohesionSet([]string{"read_file", "request_tools", "recall_memory"}))
+	for _, want := range []string{"glob_files", "list_directory"} {
+		if !got[want] {
+			t.Errorf("read_file cohesion must add %q; got %v", want, got)
+		}
+	}
+	if got["read_file"] {
+		t.Error("cohesion must not re-add read_file when already present")
+	}
+	// Non-workspace turns must not pull in workspace inspection tools.
+	if add := WorkspaceReadCohesionSet([]string{"recall_memory", "web_search"}); len(add) != 0 {
+		t.Errorf("cohesion must not fire without a workspace-read tool; got %v", add)
+	}
+	// Complete set present -> nothing to add.
+	if add := WorkspaceReadCohesionSet([]string{"read_file", "glob_files", "list_directory"}); len(add) != 0 {
+		t.Errorf("complete workspace-read set needs no additions; got %v", add)
 	}
 }
 
@@ -312,15 +343,19 @@ func TestReplayClassForName_DataWriteIsProtected(t *testing.T) {
 	}
 }
 
-func TestReplayFingerprintForCall_ArtifactWriteUsesPathIdentity(t *testing.T) {
+func TestReplayFingerprintForCall_ArtifactWriteUsesPathAndContentHash(t *testing.T) {
 	first := ReplayFingerprintForCall("obsidian_write", `{"path":"Note.md","content":"# first"}`)
-	second := ReplayFingerprintForCall("obsidian_write", `{"path":"note.md","content":"# second"}`)
+	same := ReplayFingerprintForCall("obsidian_write", `{"path":"note.md","content":"# first"}`)
+	different := ReplayFingerprintForCall("obsidian_write", `{"path":"note.md","content":"# second"}`)
 
 	if first.Key == "" {
 		t.Fatal("expected non-empty fingerprint key")
 	}
-	if first.Key != second.Key {
-		t.Fatalf("fingerprint mismatch: %q vs %q", first.Key, second.Key)
+	if first.Key != same.Key {
+		t.Fatalf("same path+content fingerprint mismatch: %q vs %q", first.Key, same.Key)
+	}
+	if first.Key == different.Key {
+		t.Fatalf("different content to same path must produce distinct replay keys, both got %q", first.Key)
 	}
 	if first.Resource != "note.md" {
 		t.Fatalf("resource = %q, want note.md", first.Resource)
@@ -331,8 +366,9 @@ func TestReplayFingerprintForResult_PrefersArtifactProof(t *testing.T) {
 	proof := NewArtifactProof("workspace_file", "tmp/out.txt", "hello", false)
 	fp := ReplayFingerprintForResult("write_file", `{"path":"tmp/ignored.txt","content":"hello"}`, proof.Metadata())
 
-	if fp.Key != "artifact_write:tmp/out.txt" {
-		t.Fatalf("key = %q, want artifact_write:tmp/out.txt", fp.Key)
+	wantKey := "artifact_write:tmp/out.txt:" + proof.ContentSHA256
+	if fp.Key != wantKey {
+		t.Fatalf("key = %q, want %q", fp.Key, wantKey)
 	}
 	if fp.Resource != "tmp/out.txt" {
 		t.Fatalf("resource = %q, want tmp/out.txt", fp.Resource)
@@ -368,7 +404,7 @@ func TestOperationClassForName_StripsMCPNamespace(t *testing.T) {
 	}{
 		{"mcp__playwright__browser_navigate", OperationWebRead},
 		{"mcp__playwright__browser_snapshot", OperationWebRead},
-		{"mcp__playwright__browser_click", OperationExecution},
+		{"mcp__playwright__browser_click", OperationWebActuate},
 		{"browser_navigate", OperationWebRead},                   // bare still classifies
 		{"http_fetch", OperationWebRead},                         // non-MCP unaffected
 		{"mcp__feedoracle__some_unknown_tool", OperationUnknown}, // genuinely unknown stays unknown
@@ -446,8 +482,8 @@ func TestClassifyOperation_TabTools(t *testing.T) {
 	if got := OperationClassForName("browser_switch_tab"); got != OperationWebRead {
 		t.Errorf("browser_switch_tab classified %v, want OperationWebRead (observe another open tab)", got)
 	}
-	if got := OperationClassForName("browser_close_tab"); got != OperationExecution {
-		t.Errorf("browser_close_tab classified %v, want OperationExecution (mutates browser state)", got)
+	if got := OperationClassForName("browser_close_tab"); got != OperationWebActuate {
+		t.Errorf("browser_close_tab classified %v, want OperationWebActuate (mutates browser state)", got)
 	}
 	if got := OperationClassForName("browser_tabs"); got != OperationWebRead {
 		t.Errorf("browser_tabs classified %v, want OperationWebRead", got)
@@ -499,7 +535,7 @@ func TestReturnsThirdPartyText_FailClosedForUnclassifiedAndMarksMail(t *testing.
 // Intent 1: the EA must be able to read the diary it manages. Before the
 // classification the six calendar tools fell to OperationUnknown.
 // filterReadOnlyToolDefs fails CLOSED, so it dropped the three reads from every
-// read-only surface, and toolAllowedForPolicy rejects OperationUnknown on every
+// read-only surface, and turnpolicy.ToolAllowedForPolicy rejects OperationUnknown on every
 // focused profile.
 //
 // Intent 2: calendar event text comes from other people and stays untrusted.

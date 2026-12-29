@@ -121,8 +121,10 @@ attempts AS (
 )
 SELECT c.id, c.session_id, c.entry_type, c.content, c.importance, c.task_id, c.created_at
 FROM candidate c
+LEFT JOIN sessions s ON s.id = c.session_id
 LEFT JOIN attempts a ON a.candidate_id = 'memory-' || c.action_class || '-' || c.id
-WHERE COALESCE(a.executed, 0) < ?
+WHERE (c.session_id = '' OR s.id IS NOT NULL)
+  AND COALESCE(a.executed, 0) < ?
   AND COALESCE(a.parked, 0) = 0
 ORDER BY
   CASE c.entry_type

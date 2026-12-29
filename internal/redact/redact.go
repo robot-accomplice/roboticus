@@ -279,11 +279,15 @@ func RefreshFromKeystore(ks KeystoreValues, identityPrefix, credentialPrefix str
 	var identityVals, credentialVals []string
 	for _, name := range names {
 		v := ks.GetOrEmpty(name)
-		vals = append(vals, v)
 		lower := strings.ToLower(name)
 		if identityPrefix != "" && strings.HasPrefix(lower, identityPrefix) {
+			// Identity values belong ONLY in identityValues (scrubbed by RedactSecrets
+			// on untrusted remote inputs), never in secretValues (which Credentials()
+			// scrubs unconditionally on local tool outputs and memory).
 			identityVals = append(identityVals, v)
+			continue
 		}
+		vals = append(vals, v)
 		if credentialPrefix != "" && strings.HasPrefix(lower, credentialPrefix) {
 			credentialVals = append(credentialVals, v)
 		}

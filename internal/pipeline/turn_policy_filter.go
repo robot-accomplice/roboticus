@@ -5,6 +5,7 @@ import (
 	"context"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turnpolicy"
 	"sort"
 	"strings"
 )
@@ -109,7 +110,7 @@ func ensureFloorPresent(defs, floor []llm.ToolDef) []llm.ToolDef {
 	return defs
 }
 
-func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Session, pruner ToolPruner) (agenttools.ToolSearchStats, error) {
+func applyToolPolicy(ctx context.Context, p turnpolicy.TurnEnvelopePolicy, session *Session, pruner ToolPruner) (agenttools.ToolSearchStats, error) {
 	if session == nil {
 		return agenttools.ToolSearchStats{}, nil
 	}
@@ -131,11 +132,12 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 	persona := personaSurfaceDefs(pruner)
 	lightweightOnly := p.LightweightToolSurface && (p.MaxTools == 0 || pruner == nil)
 	if len(persona) == 0 && lightweightOnly {
-		// Even a lightweight (no-tools) surface keeps the mandatory floor — the
-		// operator invariant overrides the lightweight intent.
-		session.SetSelectedToolDefs(ensureFloorPresent(nil, floor))
+		// Keep an already-warm session surface intact so a conversational turn does not
+		// collapse the tool preamble and clear the KV prefix cache twice (GitHub #41).
+		base := session.SelectedToolDefs()
+		session.SetSelectedToolDefs(ensureFloorPresent(base, floor))
 		return agenttools.ToolSearchStats{
-			CandidatesSelected: len(floor),
+			CandidatesSelected: len(session.SelectedToolDefs()),
 			EmbeddingStatus:    "policy_lightweight",
 		}, nil
 	}
@@ -158,11 +160,11 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 	// costs: the narrowed turn re-prefills, and so does the turn after it. The freeze is
 	// the operator's declared set and it is the only set.
 	if len(persona) > 0 {
-		return p.applyPersonaToolPolicy(session, pruner, persona, floor, stats), nil
+		return applyPersonaToolPolicy(p, session, pruner, persona, floor, stats), nil
 	}
 
 	var filtered int
-	if p.ToolProfile == ToolProfileFocusedWebRead {
+	if p.ToolProfile == turnpolicy.ToolProfileFocusedWebRead {
 		defs, filtered = filterToolDefsForFocusedWebRead(defs, pinSet)
 	} else {
 		defs, filtered = filterToolDefsForPolicy(defs, p, pinSet)
@@ -185,15 +187,8 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 			stats.CandidatesSelected = len(defs)
 		}
 	}
-	// Final guarantee: the mandatory floor (request_tools, recall_memory) is
-	// present regardless of how filtering, truncation, or read-only confinement
-	// shaped the surface. It overrides the MaxTools cap and read-only filter, the
-	// same way operator pins do.
+	defs = stabilizeSessionToolDefs(session.SelectedToolDefs(), defs, p, pinSet, session.ReadOnlyToolSurface())
 	defs = ensureFloorPresent(defs, floor)
-	// Capability cohesion: a framework-supplied capability that is only coherent as a set (the native
-	// browser working set) travels whole, past the MaxTools cap and the focused-web-read filter, so the
-	// model is never handed a fragment (navigate without read_page) it must reassemble via request_tools.
-	// Same append-if-missing, override-the-cap semantics as the mandatory floor.
 	defs = ensureFloorPresent(defs, cohesionDefs(pruner, defs))
 	stats.CandidatesSelected = len(defs)
 	session.SetSelectedToolDefs(defs)
@@ -223,15 +218,16 @@ func filterToolDefsForFocusedWebRead(defs []llm.ToolDef, pinSet map[string]struc
 			filtered = append(filtered, def)
 			continue
 		}
-		if name == "request_tools" || agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
+		opClass := agenttools.OperationClassForName(def.Function.Name)
+		if name == "request_tools" || opClass == agenttools.OperationWebRead || opClass == agenttools.OperationWebActuate {
 			filtered = append(filtered, def)
 			continue
 		}
 		removed++
 	}
 	sort.SliceStable(filtered, func(i, j int) bool {
-		return toolPriorityForPolicy(filtered[i].Function.Name, TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedWebRead}) <
-			toolPriorityForPolicy(filtered[j].Function.Name, TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedWebRead})
+		return turnpolicy.ToolPriorityForPolicy(filtered[i].Function.Name, turnpolicy.TurnEnvelopePolicy{ToolProfile: turnpolicy.ToolProfileFocusedWebRead}) <
+			turnpolicy.ToolPriorityForPolicy(filtered[j].Function.Name, turnpolicy.TurnEnvelopePolicy{ToolProfile: turnpolicy.ToolProfileFocusedWebRead})
 	})
 	return filtered, removed
 }
@@ -252,7 +248,7 @@ func pinSetFromPruner(pruner ToolPruner, session *Session) map[string]struct{} {
 // truncateRespectingPins keeps the first MaxTools entries while ensuring
 // every pinned name that survived policy filtering remains in the result.
 // The pruner already ordered pins ahead of unpinned tools, but a downstream
-// re-sort (toolPriorityForPolicy) can interleave them. Pinned names that
+// re-sort (ToolPriorityForPolicy) can interleave them. Pinned names that
 // fall outside the head of the slice replace the lowest-priority unpinned
 // tail entries.
 func truncateRespectingPins(defs []llm.ToolDef, maxTools int, pinSet map[string]struct{}) []llm.ToolDef {
@@ -305,7 +301,7 @@ func truncateRespectingPins(defs []llm.ToolDef, maxTools int, pinSet map[string]
 	return head
 }
 
-func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinSet map[string]struct{}) ([]llm.ToolDef, int) {
+func filterToolDefsForPolicy(defs []llm.ToolDef, policy turnpolicy.TurnEnvelopePolicy, pinSet map[string]struct{}) ([]llm.ToolDef, int) {
 	if len(defs) == 0 {
 		return defs, 0
 	}
@@ -331,29 +327,29 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 		// Confinement runs first and ignores pins. It is defined once, in
 		// turn_policy_confinement.go, because the frozen persona path must apply the
 		// same rules without the relevance admit-lists below.
-		if toolConfinedOutOfSurface(name, policy) {
+		if turnpolicy.ToolConfinedOutOfSurface(name, policy) {
 			removed++
 			continue
 		}
-		if policy.ToolProfile != ToolProfileDefault &&
+		if policy.ToolProfile != turnpolicy.ToolProfileDefault &&
 			!policy.AllowRetrieval &&
 			agenttools.OperationClassForName(name) == agenttools.OperationMemoryRead {
 			removed++
 			continue
 		}
-		if !toolAllowedForPolicy(name, policy) && !pinned {
+		if !turnpolicy.ToolAllowedForPolicy(name, policy) && !pinned {
 			removed++
 			continue
 		}
 		filtered = append(filtered, def)
 	}
 
-	if !policy.RequireArtifactWrite && policy.ToolProfile == ToolProfileDefault {
+	if !policy.RequireArtifactWrite && policy.ToolProfile == turnpolicy.ToolProfileDefault {
 		return filtered, removed
 	}
 
 	sort.SliceStable(filtered, func(i, j int) bool {
-		return toolPriorityForPolicy(filtered[i].Function.Name, policy) < toolPriorityForPolicy(filtered[j].Function.Name, policy)
+		return turnpolicy.ToolPriorityForPolicy(filtered[i].Function.Name, policy) < turnpolicy.ToolPriorityForPolicy(filtered[j].Function.Name, policy)
 	})
 	return filtered, removed
 }
@@ -409,7 +405,8 @@ func personaFloor(floor []llm.ToolDef) []llm.ToolDef {
 //     envelope, and the floor and cohesion appends land at the tail. The same tool set
 //     in a different order is a different byte sequence, and clears the prefix cache
 //     exactly as a membership change would.
-func (p TurnEnvelopePolicy) applyPersonaToolPolicy(
+func applyPersonaToolPolicy(
+	p turnpolicy.TurnEnvelopePolicy,
 	session *Session,
 	pruner ToolPruner,
 	persona []llm.ToolDef,
@@ -423,7 +420,7 @@ func (p TurnEnvelopePolicy) applyPersonaToolPolicy(
 	// They are skipped by calling the confinement filter directly, NOT by clearing
 	// ToolProfile. Clearing it also disabled the analysis-authoring execution exclusion,
 	// which keys off the same field. See turn_policy_confinement.go.
-	defs, filtered := filterConfinedToolDefs(persona, p)
+	defs, filtered := turnpolicy.FilterConfinedToolDefs(persona, p)
 	if filtered > 0 {
 		stats.CandidatesPruned += filtered
 	}
@@ -477,4 +474,19 @@ func sortByPersonaOrder(defs, persona []llm.ToolDef) []llm.ToolDef {
 		return defs[i].Function.Name < defs[j].Function.Name
 	})
 	return defs
+}
+
+// AlwaysIncluder is the optional interface a ToolPruner may implement to
+// declare which tool names are operator-pinned for a given session. The
+// pin set survives both `filterToolDefsForPolicy` (operation-class admit
+// list) and `MaxTools` truncation: a pinned name that the upstream pruner
+// returned must always reach the turn surface, regardless of policy
+// admission or truncation order.
+//
+// An authority-mutating pin stays confined on an artifact-write surface.
+// Confinement is decided by the tool's own operation class, not by the turn
+// policy, so a pinned name that mutates the authority layer is honored in the
+// loop's `OperationAuthorityWrite` filter rather than at admission time.
+type AlwaysIncluder interface {
+	AlwaysIncluded(session *Session) []string
 }

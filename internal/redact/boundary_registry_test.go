@@ -151,13 +151,13 @@ func TestContentBoundary_EveryCrossingIsClassified(t *testing.T) {
 // real one: a renamed caller shows up as unclassified above while its stale entry still claims to
 // describe something.
 func TestContentBoundary_NoStaleEntries(t *testing.T) {
-	real := map[string]bool{}
+	resolved := map[string]bool{}
 	for _, c := range findSinkCallers(t) {
-		real[c.sink+"|"+c.caller] = true
+		resolved[c.sink+"|"+c.caller] = true
 	}
 	var stale []string
 	for _, s := range ContentBoundaries {
-		if !real[s.Sink+"|"+s.Caller] {
+		if !resolved[s.Sink+"|"+s.Caller] {
 			stale = append(stale, s.Sink+"|"+s.Caller)
 		}
 	}

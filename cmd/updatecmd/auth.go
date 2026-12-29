@@ -1,20 +1,16 @@
 package updatecmd
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"kopos/cmd/internal/cmdutil"
-	"os"
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/oauth"
 )
 
@@ -36,7 +32,7 @@ var authStatusCmd = &cobra.Command{
 			return nil
 		}
 
-		ks, ksErr := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, ksErr := keystore.OpenKeystoreMachineForConfig(&cfg)
 		rows := make([][]string, 0, len(cfg.Providers))
 		names := make([]string, 0, len(cfg.Providers))
 		for name, provider := range cfg.Providers {
@@ -73,17 +69,27 @@ var authLoginCmd = &cobra.Command{
               for authorization and stores the resulting tokens.
 
 Examples:
-  kopos auth login openai          # API key prompt
-  kopos auth login anthropic --oauth  # OAuth PKCE flow`,
+  kopos auth login openai                      # API key prompt
+  kopos auth login anthropic --oauth           # Provider OAuth PKCE flow
+  kopos auth login google-mail --client-id ... # Mint Gmail refresh token
+  kopos auth login google-calendar             # Mint Google Calendar refresh token
+  kopos auth login google                      # Combined Gmail + Calendar OAuth
+  kopos auth login microsoft-mail              # Microsoft 365 IMAP/SMTP OAuth`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider := args[0]
+		readSecret := func() (string, error) { return cmdutil.ReadSecretLine(cmd.InOrStdin(), nil) }
+		if preset, ok := lookupServiceOAuthPreset(provider); ok {
+			clientID, _ := cmd.Flags().GetString("client-id")
+			port, _ := cmd.Flags().GetInt("port")
+			account, _ := cmd.Flags().GetString("account")
+			return runServiceOAuthLogin(cmd.Context(), preset, clientID, port, account, readSecret, cmd.OutOrStdout(), nil)
+		}
 		useOAuth, _ := cmd.Flags().GetBool("oauth")
-
 		if useOAuth {
 			return runOAuthLogin(provider)
 		}
-		return runAPIKeyLogin(provider, readStdinSecret, cmd.OutOrStdout())
+		return runAPIKeyLogin(provider, readSecret, cmd.OutOrStdout())
 	},
 }
 
@@ -107,20 +113,6 @@ func runAPIKeyLogin(provider string, readSecret func() (string, error), out io.W
 
 	_, _ = fmt.Fprintf(out, "API key set for provider %q.\n", provider)
 	return nil
-}
-
-// readStdinSecret reads one line from stdin without echo when stdin is a terminal, and plainly when it is
-// a pipe.
-func readStdinSecret() (string, error) {
-	if term.IsTerminal(os.Stdin.Fd()) {
-		b, err := term.ReadPassword(os.Stdin.Fd())
-		return string(b), err
-	}
-	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
-		return "", err
-	}
-	return line, nil
 }
 
 func runOAuthLogin(provider string) error {
@@ -205,6 +197,9 @@ func storeProviderKey(provider, key string) error {
 
 func init() {
 	authLoginCmd.Flags().Bool("oauth", false, "Use OAuth PKCE flow instead of API key")
+	authLoginCmd.Flags().String("client-id", "", "OAuth client ID (overrides kopos.toml oauth2_client_id for mail/calendar)")
+	authLoginCmd.Flags().Int("port", 18788, "Local callback port for OAuth PKCE redirect")
+	authLoginCmd.Flags().String("account", "", "Named email account (stores email_<account>_oauth2_* secrets)")
 	authCmd.AddCommand(authStatusCmd)
 	authCmd.AddCommand(authLoginCmd)
 	authCmd.AddCommand(authLogoutCmd)

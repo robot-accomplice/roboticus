@@ -22,6 +22,7 @@ import (
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/db"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/proc"
 )
 
@@ -66,9 +67,17 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	if errors.Is(err, agent.ErrTurnSuspended) {
 		// A parked turn's Run invocation is nonetheless over: its deferred cancelRun has fired, so the
 		// registered cancel now points at a dead context. Clear it so a barge-in racing the park does
-		// not Cancel a cancelled context and read back a false "I stopped a live turn". The reconciler
-		// resumes under a fresh turn id, so nothing needs the old entry.
+		// not Cancel a cancelled context and read back a false "I stopped a live turn". Transition the
+		// turns row to 'suspended' and release the session writer fence so the parked row does not stay
+		// stuck in status='running' until daemon restart.
 		p.clearTurnCancellation(pc)
+		if p.store != nil && pc.turnID != "" {
+			sessionID := ""
+			if pc.session != nil {
+				sessionID = pc.session.ID
+			}
+			p.completeTurnLifecycleWithRetry(ctx, pc.turnID, sessionID, db.TurnStatusSuspended)
+		}
 		return
 	}
 	pc.finalized = true
@@ -108,17 +117,46 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	if isInterruption(err) {
 		p.recordInterruption(pc, sessionID, stage, err, reaped, reapOK)
 	}
+	if p.store != nil {
+		status := db.TurnStatusCompleted
+		if isInterruption(err) {
+			status = db.TurnStatusInterrupted
+		} else if err != nil {
+			status = db.TurnStatusFailed
+		}
+		p.completeTurnLifecycleWithRetry(ctx, pc.turnID, sessionID, status)
+	}
 	p.endTurnTask(pc, err)
+}
+
+// completeTurnLifecycleWithRetry retries CompleteTurnLifecycle briefly on transient
+// SQLite contention so a completed, failed, or suspended turn is not left stuck in 'running'.
+func (p *Pipeline) completeTurnLifecycleWithRetry(ctx context.Context, turnID, sessionID, status string) {
+	if p.store == nil || turnID == "" {
+		return
+	}
+	bgCtx := context.WithoutCancel(ctx)
+	var lcErr error
+	for attempt := range 3 {
+		lcErr = p.store.CompleteTurnLifecycle(bgCtx, turnID, sessionID, status)
+		if lcErr == nil {
+			return
+		}
+		if attempt < 2 {
+			time.Sleep(time.Duration(50*(attempt+1)) * time.Millisecond)
+		}
+	}
+	log.Warn().Err(lcErr).Str("turn", turnID).Str("status", status).Msg("failed to complete turn lifecycle after retries")
 }
 
 // clearTurnCancellation removes the turn's entry from the cancellation registry. It nil-guards both
 // the registry (a hand-assembled Pipeline in a unit test has none) and the turn id (a pre-turn abort
 // never registered), so it is safe on every exit path.
 func (p *Pipeline) clearTurnCancellation(pc *pipelineContext) {
-	if p.turnCanceller == nil || pc == nil || pc.turnID == "" {
+	if p.inflight.Canceller == nil || pc == nil || pc.turnID == "" {
 		return
 	}
-	p.turnCanceller.Clear(pc.turnID, pc.cancelToken)
+	p.inflight.Canceller.Clear(pc.turnID, pc.cancelToken)
 }
 
 // endTurnTask moves the turn's task to its terminal state, at most once per turn.
@@ -137,16 +175,16 @@ func (p *Pipeline) endTurnTask(pc *pipelineContext, err error) {
 		return
 	}
 	pc.taskEnded = true
-	if p.tasks == nil {
+	if p.inflight.Tasks == nil {
 		return
 	}
 	switch {
 	case isInterruption(err):
-		p.tasks.Interrupt(pc.taskID, err.Error())
+		p.inflight.Tasks.Interrupt(pc.taskID, err.Error())
 	case err != nil:
-		p.tasks.Fail(pc.taskID, err.Error())
+		p.inflight.Tasks.Fail(pc.taskID, err.Error())
 	default:
-		p.tasks.Complete(pc.taskID)
+		p.inflight.Tasks.Complete(pc.taskID)
 	}
 }
 
@@ -219,20 +257,39 @@ func (p *Pipeline) recordInterruption(pc *pipelineContext, sessionID, stage stri
 	completed, inFlight, sideEffects := p.readToolLedger(pc.turnID)
 	persistCtx, cancel := p.persistenceContext()
 	defer cancel()
+	channelName, recipient, inputSnippet := interruptedTurnRecoveryFields(pc)
 	if _, execErr := p.store.ExecContext(persistCtx,
 		`INSERT INTO turn_interruptions
 		   (id, turn_id, session_id, reason, stage, elapsed_ms,
 		    tools_completed, tools_in_flight, side_effects_committed,
-		    processes_reaped, reap_ok, quiesced, quiesce_ms)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		    processes_reaped, reap_ok, quiesced, quiesce_ms,
+		    channel, reply_recipient, input_content)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		db.NewID(), pc.turnID, sessionID, cause.Error(), stage,
 		time.Since(pc.start).Milliseconds(),
 		completed, inFlight, sideEffects,
-		reaped, boolToInt(reapOK), boolToInt(quiesced), quiesceMs,
+		reaped, turndiag.BoolToInt(reapOK), turndiag.BoolToInt(quiesced), quiesceMs,
+		channelName, recipient, inputSnippet,
 	); execErr != nil {
 		log.Warn().Err(execErr).Str("turn", pc.turnID).
 			Msg("pipeline: could not record the turn interruption")
 	}
+}
+
+func interruptedTurnRecoveryFields(pc *pipelineContext) (channelName, recipient, inputSnippet string) {
+	if pc == nil || pc.input.Autonomous {
+		return "", "", ""
+	}
+	channelName = strings.TrimSpace(pc.input.Platform)
+	recipient = strings.TrimSpace(pc.input.ChatID)
+	if recipient == "" {
+		recipient = strings.TrimSpace(pc.input.SenderID)
+	}
+	inputSnippet = strings.TrimSpace(pc.input.Content)
+	if runes := []rune(inputSnippet); len(runes) > 500 {
+		inputSnippet = string(runes[:500])
+	}
+	return channelName, recipient, inputSnippet
 }
 
 // verifyTurnQuiesce confirms a cancelled turn actually settled: the process group reaped cleanly AND

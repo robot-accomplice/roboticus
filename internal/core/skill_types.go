@@ -49,16 +49,6 @@ type SkillManifest struct {
 	CLIAllowlist []string `json:"cli_allowlist,omitempty"`
 }
 
-// DefaultSkillManifest returns a SkillManifest with sensible defaults.
-func DefaultSkillManifest() SkillManifest {
-	return SkillManifest{
-		Priority:  5,
-		RiskLevel: RiskLevelCaution,
-		Version:   "0.0.0",
-		Author:    "local",
-	}
-}
-
 // ToolChainStep is a single step in a skill's tool chain.
 type ToolChainStep struct {
 	ToolName string          `json:"tool_name"`
@@ -74,13 +64,4 @@ type InstructionSkill struct {
 	Body        string       `json:"body"`
 	Version     string       `json:"version"`
 	Author      string       `json:"author"`
-}
-
-// DefaultInstructionSkill returns an InstructionSkill with sensible defaults.
-func DefaultInstructionSkill() InstructionSkill {
-	return InstructionSkill{
-		Priority: 5,
-		Version:  "0.0.0",
-		Author:   "local",
-	}
 }

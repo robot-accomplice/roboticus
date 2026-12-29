@@ -40,6 +40,7 @@ type Config struct {
 	// Operator config wins over this pack; the pack wins over embedded defaults.
 	ProvidersFile string              `json:"providers_file,omitempty" toml:"providers_file" mapstructure:"providers_file"`
 	Memory        MemoryConfig        `json:"memory" toml:"memory" mapstructure:"memory"`
+	TurnEnvelopes TurnEnvelopesConfig `json:"turn_envelopes" toml:"turn_envelopes" mapstructure:"turn_envelopes"`
 	Cache         CacheConfig         `json:"cache" toml:"cache" mapstructure:"cache"`
 	Treasury      TreasuryConfig      `json:"treasury" toml:"treasury" mapstructure:"treasury"`
 	Channels      ChannelsConfig      `json:"channels" toml:"channels" mapstructure:"channels"`
@@ -63,15 +64,13 @@ type Config struct {
 	Themes        ThemesConfig        `json:"themes" toml:"themes" mapstructure:"themes"`
 	DKIM          DKIMConfig          `json:"dkim" toml:"dkim" mapstructure:"dkim"`
 	CORS          CORSConfig          `json:"cors" toml:"cors" mapstructure:"cors"`
-	Revenue       RevenueConfig       `json:"revenue" toml:"revenue" mapstructure:"revenue"`
 	Heartbeat     HeartbeatConfig     `json:"heartbeat" toml:"heartbeat" mapstructure:"heartbeat"`
+	Scheduler     SchedulerConfig     `json:"scheduler" toml:"scheduler" mapstructure:"scheduler"`
 
 	// New kopos-compatible sections.
 
 	// CircuitBreaker sets when a failing LLM provider is taken out of rotation and how long it waits before a retry.
 	CircuitBreaker           CircuitBreakerConfig `json:"circuit_breaker" toml:"circuit_breaker" mapstructure:"circuit_breaker"`
-	SelfFunding              SelfFundingConfig    `json:"self_funding" toml:"self_funding" mapstructure:"self_funding"`
-	Yield                    YieldConfig          `json:"yield" toml:"yield" mapstructure:"yield"`
 	A2A                      A2AConfig            `json:"a2a" toml:"a2a" mapstructure:"a2a"`
 	Context                  ContextConfig        `json:"context" toml:"context" mapstructure:"context"`
 	Browser                  BrowserConfig        `json:"browser" toml:"browser" mapstructure:"browser"`
@@ -94,9 +93,62 @@ type Config struct {
 	Backups                  BackupsConfig        `json:"backups" toml:"backups" mapstructure:"backups"`
 	Mechanic                 MechanicConfig       `json:"mechanic" toml:"mechanic" mapstructure:"mechanic"`
 	ContextBudget            ContextBudgetConfig  `json:"context_budget" toml:"context_budget" mapstructure:"context_budget"`
+	Budget                   BudgetConfig         `json:"budget" toml:"budget" mapstructure:"budget"`
 	ToolSearch               ToolSearchConfig     `json:"tool_search" toml:"tool_search" mapstructure:"tool_search"`
 	WebTools                 WebToolsConfig       `json:"web_tools" toml:"web_tools" mapstructure:"web_tools"`
+	Subagents                SubagentsConfig      `json:"subagents" toml:"subagents" mapstructure:"subagents"`
 	DisabledBundledProviders []string             `json:"disabled_bundled_providers" toml:"disabled_bundled_providers" mapstructure:"disabled_bundled_providers"`
+}
+
+const (
+	DefaultSubagentsMaxConcurrency = 3
+	DefaultSubagentsMaxIterations  = 8
+	DefaultSubagentsTimeoutSeconds = 120
+	DefaultSubagentsMaxDepth       = 1
+)
+
+// SubagentsConfig bounds isolated child subagent execution (KOP-314).
+type SubagentsConfig struct {
+	// MaxConcurrency caps concurrent child subagent loops in parallel workflows (default 3).
+	MaxConcurrency int `json:"max_concurrency" toml:"max_concurrency" mapstructure:"max_concurrency"`
+	// MaxIterations caps ReAct think turns per child subagent run before returning truncated (default 8).
+	MaxIterations int `json:"max_iterations" toml:"max_iterations" mapstructure:"max_iterations"`
+	// TimeoutSeconds bounds wall-clock duration for a single child subagent run (default 120).
+	TimeoutSeconds int `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// MaxDepth caps subagent delegation nesting depth (default 1, hard-capped at 1).
+	MaxDepth int `json:"max_depth" toml:"max_depth" mapstructure:"max_depth"`
+}
+
+// EffectiveMaxConcurrency returns the resolved concurrency bound (>= 1).
+func (c SubagentsConfig) EffectiveMaxConcurrency() int {
+	if c.MaxConcurrency <= 0 {
+		return DefaultSubagentsMaxConcurrency
+	}
+	return c.MaxConcurrency
+}
+
+// EffectiveMaxIterations returns the resolved per-child iteration ceiling (>= 1).
+func (c SubagentsConfig) EffectiveMaxIterations() int {
+	if c.MaxIterations <= 0 {
+		return DefaultSubagentsMaxIterations
+	}
+	return c.MaxIterations
+}
+
+// EffectiveTimeoutSeconds returns the resolved per-child wall-clock timeout in seconds (>= 1).
+func (c SubagentsConfig) EffectiveTimeoutSeconds() int {
+	if c.TimeoutSeconds <= 0 {
+		return DefaultSubagentsTimeoutSeconds
+	}
+	return c.TimeoutSeconds
+}
+
+// EffectiveMaxDepth returns the resolved delegation nesting depth, hard-capped at DefaultSubagentsMaxDepth (1).
+func (c SubagentsConfig) EffectiveMaxDepth() int {
+	if c.MaxDepth <= 0 || c.MaxDepth > DefaultSubagentsMaxDepth {
+		return DefaultSubagentsMaxDepth
+	}
+	return c.MaxDepth
 }
 
 // ConfigDir returns the kopos configuration directory.
@@ -131,6 +183,14 @@ func ConfigDir() string {
 		return filepath.Dir(*p)
 	}
 	return filepath.Join(homeDir(), ".kopos")
+}
+
+// MachineIDPath returns the path to the machine-id key file for the active instance.
+func MachineIDPath() string {
+	if testDir := os.Getenv("KOPOS_TEST_MACHINE_ID_DIR"); testDir != "" {
+		return filepath.Join(testDir, "machine-id")
+	}
+	return filepath.Join(ConfigDir(), "machine-id")
 }
 
 // instanceConfigDirOverride records the config dir of the INSTANCE for the one case where

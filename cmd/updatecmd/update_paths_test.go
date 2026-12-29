@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Update artifacts must land beside the EFFECTIVE config, not a hardcoded

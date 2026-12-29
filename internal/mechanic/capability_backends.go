@@ -32,6 +32,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/mailruntime"
 	"kopos/internal/proc"
+	"kopos/internal/proc/procinspect"
 	"kopos/internal/voice"
 )
 
@@ -59,6 +60,15 @@ func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *
 			Summary: fmt.Sprintf("voice is enabled with the local %s backend %q, which cannot start: %s",
 				p.Role, p.Backend, p.Detail),
 			Remediation: speechBackendRemediation(p),
+		})
+	}
+	// A cloud backend's reachability is not asked here, but whether its key is in the keystore is
+	// a local fact. A keyless OpenAI backend failed every voice note with 401 and nothing warned.
+	for _, p := range voice.CloudKeyProblems(voice.ConfigFromCore(*d.cfg)) {
+		report.Proposed = append(report.Proposed, Action{
+			Summary: fmt.Sprintf("voice is enabled with the cloud backend %q for %s, which cannot authenticate: %s",
+				p.Backend, p.Role, p.Detail),
+			Remediation: fmt.Sprintf("store the key with `kopos keystore set openai_api_key`, or set %s to a local backend.", p.ConfigKey),
 		})
 	}
 }
@@ -181,7 +191,7 @@ func (d capabilityDomain) checkStrandedBrowsers(report *DomainReport, a *Capabil
 		// is a stranger wearing a recycled number, and proposing its termination would be the
 		// blind-kill this codebase refuses with one extra step in front of it. ExecPath and
 		// ProfileDir were recorded at spawn for this check and nothing had ever read them.
-		if cmd, readable := proc.CommandLine(rec.PID); !readable || !browser.CommandLineNamesProfile(cmd, dir) {
+		if cmd, readable := procinspect.CommandLine(rec.PID); !readable || !browser.CommandLineNamesProfile(cmd, dir) {
 			continue
 		}
 		adoptable := d.cfg.Browser.Enabled && cleanAbs(dir) == cleanAbs(liveProfile)

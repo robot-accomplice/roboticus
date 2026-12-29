@@ -135,6 +135,7 @@ func (s *Service) ReadMail(ctx context.Context, folder string, uid int) (MailIte
 // MoveMail moves one message by UID with UID MOVE (RFC 6851). A server that
 // reports no EXPUNGE did not move the message, which is an error.
 func (s *Service) MoveMail(ctx context.Context, folder string, uid int, dest string) error {
+	dest = FolderName(dest)
 	quotedDest, err := imapQuote(dest)
 	if err != nil {
 		return fmt.Errorf("destination folder: %w", err)
@@ -235,10 +236,10 @@ func imapAppend(c *imapConn, quotedFolder, flags, message string) (int, error) {
 		return 0, err
 	}
 	for {
-		if !c.scanner.Scan() {
+		text, err := c.readLine()
+		if err != nil {
 			return 0, fmt.Errorf("imap: connection closed before the literal was accepted")
 		}
-		text := c.scanner.Text()
 		if strings.HasPrefix(text, "+") {
 			break
 		}
@@ -249,8 +250,11 @@ func imapAppend(c *imapConn, quotedFolder, flags, message string) (int, error) {
 	if err := imapWrite(c, message+"\r\n"); err != nil {
 		return 0, err
 	}
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
+	for {
+		text, err := c.readLine()
+		if err != nil {
+			break
+		}
 		if strings.HasPrefix(text, tag+" OK") {
 			return appendUID(text), nil
 		}
@@ -311,29 +315,17 @@ func (s *Service) ListFolders(ctx context.Context) ([]MailFolder, error) {
 	return out, nil
 }
 
-// openFolder connects and opens a folder: EXAMINE when readOnly, else SELECT.
-// It returns the folder name it opened.
-func (s *Service) openFolder(ctx context.Context, folder string, readOnly bool) (*imapConn, string, error) {
-	if folder == "" {
-		folder = inboxFolder
+// FolderName turns a folder as list_mail_folders prints it, `Name (\Mark)`, back into the name the
+// server knows. The agent copies the printed line, so every form the listing prints must open
+// (turn 6058e2da: `imap open folder Drafts (\Drafts): NO no such mailbox`). Only an RFC 6154 mark
+// is stripped; any other parenthesized text may be part of a real folder name.
+func FolderName(arg string) string {
+	for _, mark := range specialUseAttrs {
+		if name, ok := strings.CutSuffix(arg, " ("+mark+")"); ok && name != "" {
+			return name
+		}
 	}
-	quoted, err := imapQuote(folder)
-	if err != nil {
-		return nil, "", fmt.Errorf("folder: %w", err)
-	}
-	conn, err := s.imapOpen(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	verb := "SELECT"
-	if readOnly {
-		verb = "EXAMINE"
-	}
-	if err := imapCommand(conn, verb+" "+quoted); err != nil {
-		_ = conn.Close()
-		return nil, "", fmt.Errorf("imap open folder %s: %w", folder, err)
-	}
-	return conn, folder, nil
+	return arg
 }
 
 // imapPeek fetches the named header fields and the text of one message by UID

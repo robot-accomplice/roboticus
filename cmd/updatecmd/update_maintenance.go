@@ -142,6 +142,9 @@ func runUpdateMaintenance(configPath string) error {
 			cmdutil.PrintOK("Firmware rules migration OK (%s)", firmwarePath)
 		}
 	}
+	if err := applyFirmwareApprovalsMigration(configPath, collectFirmwarePaths(configPath)); err != nil {
+		fmt.Fprintf(os.Stderr, "MIGRATION SKIPPED -- config needs manual attention before migrations can apply: firmware approvals: %v\n", err)
+	}
 
 	// Step 4: Local config validation. Update maintenance must remain useful
 	// even when the daemon is stopped or broken, so this deliberately avoids
@@ -220,11 +223,14 @@ func applyRemovedLegacyConfigMigration(configPath string) error {
 // refused, never written exit-0), snapshot to backups/ first, atomic rename, 0600.
 // ConfirmUnsafe is deliberate — the migration runs unattended inside `kopos
 // update` and only preserves settings already live in the operator's config, so
-// pre-existing unsafe-filesystem settings must not fail the update closed.
+// pre-existing unsafe-filesystem settings must not fail the update closed. For the same reason it
+// may write security and approvals (AllowAuthoritySurface): a migration moves the operator's own
+// values, and an agency change still fails it.
 func writeMigratedConfig(configPath string, content []byte) error {
 	_, err := core.WriteConfigRawToPathWithOptions(configPath, content, core.ConfigPatchOptions{
-		ConfirmUnsafe:  true,
-		BackupExisting: true,
+		ConfirmUnsafe:         true,
+		BackupExisting:        true,
+		AllowAuthoritySurface: true,
 	})
 	return err
 }

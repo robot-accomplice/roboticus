@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"kopos/internal/db"
 )
 
 func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) []Evidence {
@@ -22,28 +24,14 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 		return append(dst, ev)
 	}
 
-	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
-	rows, err := mr.store.QueryContext(ctx,
-		`SELECT id, subject, relation, object, confidence,
-		        julianday('now') - julianday(updated_at) AS age_days
-		 FROM knowledge_facts
-		 WHERE 1=1`+scopeSQL+`
-		 ORDER BY updated_at DESC, confidence DESC LIMIT 200`, scopeArgs...)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
+	// The newest rows are scanned per pool (db.PoolsOf): one window over every row let the facts
+	// source extraction took from mail, all newer, push out every fact of the principal.
 	var facts []graphFactRow
-	for rows.Next() {
-		var fact graphFactRow
-		if rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays) != nil {
-			continue
-		}
-		facts = append(facts, fact)
+	for _, pool := range db.PoolsOf("knowledge_facts") {
+		facts = append(facts, mr.scanKnowledgeFacts(ctx, pool)...)
 	}
 
-	ordered := rankKnowledgeFactsForQuery(facts, query, mode)
+	ordered := rankKnowledgeFactsForQuery(facts, query, mode, mr.config.Settings.CandidateLimit, mr.config.Settings.OutsideRankWeight)
 	var evidence []Evidence
 	for _, ev := range synthesizeGraphTraversalEvidence(facts, query, mode) {
 		evidence = appendEvidence(evidence, ev)
@@ -56,6 +44,7 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 			SourceTable:    "knowledge_facts",
 			SourceLabel:    knowledgeFactSourceLabel(fact.Subject, fact.Relation, fact.Object),
 			SourceCategory: "graph",
+			Outside:        fact.Outside,
 			Score:          fact.Confidence,
 			AgeDays:        fact.AgeDays,
 			AuthorityScore: fact.Confidence,
@@ -65,7 +54,8 @@ func (mr *Retriever) retrieveKnowledgeFactEvidence(ctx context.Context, query st
 	return evidence
 }
 
-func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode RetrievalMode) []graphFactRow {
+// A fact from outside text ranks at outsideWeight of its score (memory.outside_rank_weight).
+func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode RetrievalMode, limit int, outsideWeight float64) []graphFactRow {
 	if len(facts) == 0 {
 		return nil
 	}
@@ -78,25 +68,56 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 			}
 			return ordered[i].Confidence > ordered[j].Confidence
 		})
-		if len(ordered) > 20 {
-			ordered = ordered[:20]
+		if len(ordered) > limit {
+			ordered = ordered[:limit]
 		}
 		return ordered
 	}
 
 	tokens := graphQueryTokens(query)
 	if len(tokens) == 0 {
-		return rankKnowledgeFactsForQuery(facts, "", mode)
+		return rankKnowledgeFactsForQuery(facts, "", mode, limit, outsideWeight)
 	}
 
-	type scoredFact struct {
-		fact         graphFactRow
-		seedScore    float64
-		connected    bool
-		connectScore float64
+	scored, seedEntities := scoreSeedKnowledgeFacts(facts, tokens)
+	if len(scored) == 0 {
+		return rankKnowledgeFactsForQuery(facts, "", mode, limit, outsideWeight)
+	}
+	if mode == RetrievalGraph {
+		scored = appendConnectedKnowledgeFacts(facts, scored, seedEntities)
 	}
 
-	scored := make([]scoredFact, 0, len(facts))
+	sort.SliceStable(scored, func(i, j int) bool {
+		left := scored[i]
+		right := scored[j]
+
+		leftScore := outsideScaled(left.fact, left.seedScore*10+left.connectScore*5+left.fact.Confidence-left.fact.AgeDays/365, outsideWeight)
+		rightScore := outsideScaled(right.fact, right.seedScore*10+right.connectScore*5+right.fact.Confidence-right.fact.AgeDays/365, outsideWeight)
+		if leftScore == rightScore {
+			return left.fact.ID < right.fact.ID
+		}
+		return leftScore > rightScore
+	})
+
+	ordered := make([]graphFactRow, 0, minInt(len(scored), limit))
+	for _, item := range scored {
+		ordered = append(ordered, item.fact)
+		if len(ordered) == limit {
+			break
+		}
+	}
+	return ordered
+}
+
+type scoredGraphFact struct {
+	fact         graphFactRow
+	seedScore    float64
+	connected    bool
+	connectScore float64
+}
+
+func scoreSeedKnowledgeFacts(facts []graphFactRow, tokens []string) ([]scoredGraphFact, map[string]struct{}) {
+	scored := make([]scoredGraphFact, 0, len(facts))
 	seedEntities := make(map[string]struct{})
 	for _, fact := range facts {
 		subject := strings.ToLower(fact.Subject)
@@ -113,69 +134,39 @@ func rankKnowledgeFactsForQuery(facts []graphFactRow, query string, mode Retriev
 			}
 		}
 		if score > 0 {
-			scored = append(scored, scoredFact{fact: fact, seedScore: score})
-			seedEntities[strings.ToLower(fact.Subject)] = struct{}{}
-			seedEntities[strings.ToLower(fact.Object)] = struct{}{}
+			scored = append(scored, scoredGraphFact{fact: fact, seedScore: score})
+			seedEntities[subject] = struct{}{}
+			seedEntities[object] = struct{}{}
 		}
 	}
+	return scored, seedEntities
+}
 
-	if len(scored) == 0 {
-		return rankKnowledgeFactsForQuery(facts, "", mode)
+func appendConnectedKnowledgeFacts(facts []graphFactRow, scored []scoredGraphFact, seedEntities map[string]struct{}) []scoredGraphFact {
+	seedIDs := make(map[string]struct{}, len(scored))
+	for _, candidate := range scored {
+		seedIDs[candidate.fact.ID] = struct{}{}
 	}
-
-	if mode == RetrievalGraph {
-		for _, fact := range facts {
-			subject := strings.ToLower(fact.Subject)
-			object := strings.ToLower(fact.Object)
-			_, subjectHit := seedEntities[subject]
-			_, objectHit := seedEntities[object]
-			if !subjectHit && !objectHit {
-				continue
-			}
-
-			alreadySeed := false
-			for _, candidate := range scored {
-				if candidate.fact.ID == fact.ID {
-					alreadySeed = true
-					break
-				}
-			}
-			if alreadySeed {
-				continue
-			}
-
-			connectScore := 1.0
-			if subjectHit && objectHit {
-				connectScore = 2.0
-			}
-			scored = append(scored, scoredFact{
-				fact:         fact,
-				connected:    true,
-				connectScore: connectScore,
-			})
+	for _, fact := range facts {
+		if _, alreadySeed := seedIDs[fact.ID]; alreadySeed {
+			continue
 		}
+		_, subjectHit := seedEntities[strings.ToLower(fact.Subject)]
+		_, objectHit := seedEntities[strings.ToLower(fact.Object)]
+		if !subjectHit && !objectHit {
+			continue
+		}
+		connectScore := 1.0
+		if subjectHit && objectHit {
+			connectScore = 2.0
+		}
+		scored = append(scored, scoredGraphFact{
+			fact:         fact,
+			connected:    true,
+			connectScore: connectScore,
+		})
 	}
-
-	sort.SliceStable(scored, func(i, j int) bool {
-		left := scored[i]
-		right := scored[j]
-
-		leftScore := left.seedScore*10 + left.connectScore*5 + left.fact.Confidence - left.fact.AgeDays/365
-		rightScore := right.seedScore*10 + right.connectScore*5 + right.fact.Confidence - right.fact.AgeDays/365
-		if leftScore == rightScore {
-			return left.fact.ID < right.fact.ID
-		}
-		return leftScore > rightScore
-	})
-
-	ordered := make([]graphFactRow, 0, minInt(len(scored), 20))
-	for _, item := range scored {
-		ordered = append(ordered, item.fact)
-		if len(ordered) == 20 {
-			break
-		}
-	}
-	return ordered
+	return scored
 }
 
 func synthesizeGraphTraversalEvidence(facts []graphFactRow, query string, mode RetrievalMode) []Evidence {
@@ -338,6 +329,7 @@ func graphPathEvidence(start, goal string, edges []graphEdge) Evidence {
 		SourceTable:    "knowledge_facts",
 		SourceLabel:    fmt.Sprintf("%s->%s", start, goal),
 		SourceCategory: "graph_path",
+		Outside:        edgesOutside(edges),
 		Score:          score / float64(len(edges)),
 		AgeDays:        ageDays,
 		AuthorityScore: score / float64(len(edges)),
@@ -372,6 +364,7 @@ func graphChainEvidence(seed string, edges []graphEdge, reverse bool) Evidence {
 		SourceTable:    "knowledge_facts",
 		SourceLabel:    seed,
 		SourceCategory: "graph_chain",
+		Outside:        edgesOutside(edges),
 		Score:          score / float64(len(edges)),
 		AgeDays:        ageDays,
 		AuthorityScore: score / float64(len(edges)),
@@ -416,4 +409,48 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// edgesOutside names the outside source of a path or chain: the first edge from outside text. One
+// such edge makes the whole summary outside text, since it repeats that edge.
+func edgesOutside(edges []graphEdge) string {
+	for _, e := range edges {
+		if e.Fact.Outside != "" {
+			return e.Fact.Outside
+		}
+	}
+	return ""
+}
+
+// scanKnowledgeFacts reads the newest GraphScanRows typed facts of pool.
+func (mr *Retriever) scanKnowledgeFacts(ctx context.Context, pool db.SearchPool) []graphFactRow {
+	scopeSQL, scopeArgs := scopeClause(ctx, "knowledge_facts", "knowledge_facts")
+	poolSQL, poolArgs := db.PoolFilterClause("", "", pool)
+	rows, err := mr.store.QueryContext(ctx,
+		`SELECT id, subject, relation, object, confidence,
+		        julianday('now') - julianday(updated_at) AS age_days, `+db.KnowledgeFactOutsideSQL("knowledge_facts")+`
+		 FROM knowledge_facts
+		 WHERE 1=1`+poolSQL+scopeSQL+`
+		 ORDER BY updated_at DESC, confidence DESC LIMIT ?`, withLimit(append(poolArgs, scopeArgs...), mr.config.Settings.GraphScanRows)...)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	var facts []graphFactRow
+	for rows.Next() {
+		var fact graphFactRow
+		if rows.Scan(&fact.ID, &fact.Subject, &fact.Relation, &fact.Object, &fact.Confidence, &fact.AgeDays, &fact.Outside) != nil {
+			continue
+		}
+		facts = append(facts, fact)
+	}
+	return facts
+}
+
+// outsideScaled is score, times w for a fact from outside text.
+func outsideScaled(f graphFactRow, score, w float64) float64 {
+	if f.Outside != "" {
+		return score * w
+	}
+	return score
 }

@@ -31,7 +31,11 @@ func cdpTypeScript(action *BrowserAction) string {
   var typeable=(tag==='input'||tag==='textarea'||tag==='select'||el.isContentEditable===true);
   if(tag==='input'){
     var it=(el.getAttribute('type')||'text').toLowerCase();
-    if(it==='file'||it==='hidden'||it==='submit'||it==='button'||it==='reset'||it==='image'||it==='checkbox'||it==='radio'){typeable=false;}
+    if(it==='file'){
+      var flabel=el.getAttribute('name')||el.getAttribute('aria-label')||'';
+      throw new Error('target is a file input (<input type="file">'+(flabel?' "'+flabel+'"':'')+'): browser_type cannot attach files. Use browser_set_file_input with this ref and files=[...] instead.');
+    }
+    if(it==='hidden'||it==='submit'||it==='button'||it==='reset'||it==='image'||it==='checkbox'||it==='radio'){typeable=false;}
   }
   if(!typeable){
     var label=el.getAttribute('name')||el.getAttribute('aria-label')||(el.textContent||'').trim().slice(0,40);
@@ -89,7 +93,7 @@ func cdpTypeScript(action *BrowserAction) string {
 // is why a dedicated tool is needed for résumé/document uploads that would else require a dialog.
 func (b *Browser) cdpSetFileInput(ctx context.Context, action *BrowserAction) ActionResult {
 	if b.session == nil {
-		return ActionResult{Action: ActionSetFileInput, Error: "no CDP session"}
+		return ActionResult{Action: ActionSetFileInput, Error: errNoCDPSession}
 	}
 	// Ref-targeted like click/type, and on the same recorded turn: 14:32:17, right after the identity
 	// fields went onto e34..e41, the agent attached the document by a ref from the same unobserved page.
@@ -98,8 +102,8 @@ func (b *Browser) cdpSetFileInput(ctx context.Context, action *BrowserAction) Ac
 		return *r
 	}
 	evalRes, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    elementLookupJS(action),
-		"returnByValue": false,
+		cdpParamExpression:    elementLookupJS(action),
+		cdpParamReturnByValue: false,
 	})
 	if err != nil {
 		return ActionResult{Action: ActionSetFileInput, Error: err.Error()}

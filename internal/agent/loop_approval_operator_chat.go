@@ -62,6 +62,14 @@ func (l *Loop) tryOperatorChatAutoApprove(ctx context.Context, session *Session,
 			"Auto-approval needs an operator identity. This turn's security claim did not resolve to operator authority.",
 			guardFields)
 		return false
+	case !core.ChannelCanDecideApproval(claim.Channel):
+		// KOP-310: email never approves, and that includes the operator's own emailed instruction.
+		// The question goes to a channel that can decide.
+		recordGateEvent(ctx, "tool_call_operator_chat_channel_cannot_decide", "ok",
+			"this channel cannot decide an approval, so the normal approval applies",
+			"An instruction that arrived by email is not an approval. The question is asked on a channel that can decide.",
+			guardFields)
+		return false
 	case session.SharedChat():
 		recordGateEvent(ctx, "tool_call_operator_chat_shared_chat", "ok",
 			"the chat holds other senders, so the normal approval applies",

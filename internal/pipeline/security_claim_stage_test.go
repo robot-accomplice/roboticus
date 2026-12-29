@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 )
 
 func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testing.T) {
@@ -23,7 +24,7 @@ func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testin
 			},
 		},
 		session: NewSession("s1", "agent-1", "TestBot"),
-		tr:      NewTraceRecorder(),
+		tr:      trace.NewTraceRecorder(),
 	}
 
 	pipe.stageAuthority(context.Background(), pc)
@@ -44,9 +45,9 @@ func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testin
 		t.Fatalf("session authority = %s, want %s", pc.session.Authority, core.AuthorityOperator)
 	}
 
-	trace := pc.tr.Finish("turn-1", "channel")
+	pt := pc.tr.Finish("turn-1", "channel")
 	authSpanFound := false
-	for _, span := range trace.Stages {
+	for _, span := range pt.Stages {
 		if span.Name != "authority_resolution" {
 			continue
 		}
@@ -73,7 +74,7 @@ func TestStageAuthority_ThreatCautionDowngradesOperatorClaim(t *testing.T) {
 		cfg:           PresetAPI(),
 		input:         Input{},
 		session:       NewSession("s1", "agent-1", "TestBot"),
-		tr:            NewTraceRecorder(),
+		tr:            trace.NewTraceRecorder(),
 		threatCaution: true,
 	}
 
@@ -113,7 +114,7 @@ func TestStageAuthority_ThreatCautionCapsRBACPreResolvedOperator(t *testing.T) {
 			PreResolvedPrincipal: &core.PrincipalResolution{Authority: op}, // authority came from an RBAC binding, bypassing config grants
 		}},
 		session:       NewSession("s1", "agent-1", "TestBot"),
-		tr:            NewTraceRecorder(),
+		tr:            trace.NewTraceRecorder(),
 		threatCaution: true,
 	}
 

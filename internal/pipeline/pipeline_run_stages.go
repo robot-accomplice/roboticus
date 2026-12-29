@@ -11,12 +11,15 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/inflight"
+	"kopos/internal/pipeline/trace"
 )
 
 // ── Stage 1: Input validation ──────────────────────────────────────────
 
 func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error {
-	pc.tr.BeginSpan("validation")
+	pc.tr.BeginStage(trace.StageValidation)
 
 	// Bot command early-exit marker: checked after session resolution (Stage 4b).
 	pc.isBotCommand = pc.cfg.BotCommandDispatch && len(pc.input.Content) > 0 && pc.input.Content[0] == '/'
@@ -26,6 +29,28 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		pc.input.Content = fmt.Sprintf("[Delegated to %s] %s", pc.input.AgentID, pc.input.Content)
 	}
 
+	p.applyTurnModelSelection(pc)
+
+	if err := validateAndProjectInputContent(pc); err != nil {
+		pc.tr.EndSpan("error")
+		return err
+	}
+	if pc.input.Workspace != "" {
+		ws, err := resolveTurnWorkspace(p.currentRoots().Workspace, pc.input.Workspace)
+		if err != nil {
+			pc.tr.EndSpan("error")
+			return core.WrapError(core.ErrConfig, "invalid turn workspace", err)
+		}
+		pc.input.Workspace = ws
+		// Recorded so a row's grade can be traced to the directory its tools acted in.
+		pc.tr.Annotate("turn_workspace", ws)
+	}
+	annotateValidationSpan(pc)
+	pc.tr.EndSpan("ok")
+	return nil
+}
+
+func (p *Pipeline) applyTurnModelSelection(pc *pipelineContext) {
 	// API-level model override takes precedence over config.
 	if pc.input.ModelOverride != "" {
 		pc.cfg.ModelOverride = pc.input.ModelOverride
@@ -36,21 +61,23 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 
 	// Prefer local model: scan fallbacks for a local provider and set override.
 	// Global config OR the agency-scoped per-turn flag (autonomous turns only).
-	if preferLocalModelForTurn(pc.cfg.PreferLocalModel, pc.input.Autonomous, pc.input.PreferLocalModel) && pc.cfg.ModelOverride == "" {
-		// Agency (autonomous) turns bind to the EXPLICIT bundled-llama.cpp route so they
-		// run free local and never paid cloud; interactive global-prefer-local keeps
-		// the generic local pick. The explicit route also bypasses the router's
-		// capability-evidence gate for the bundled host.
-		if pc.input.Autonomous {
-			pc.cfg.ModelOverride = p.findAgencyLocalRoute()
-		} else {
-			pc.cfg.ModelOverride = p.findLocalModel()
-		}
+	if !preferLocalModelForTurn(pc.cfg.PreferLocalModel, pc.input.Autonomous, pc.input.PreferLocalModel) || pc.cfg.ModelOverride != "" {
+		return
 	}
+	// Agency (autonomous) turns bind to the EXPLICIT bundled-llama.cpp route so they
+	// run free local and never paid cloud; interactive global-prefer-local keeps
+	// the generic local pick. The explicit route also bypasses the router's
+	// capability-evidence gate for the bundled host.
+	if pc.input.Autonomous {
+		pc.cfg.ModelOverride = p.findAgencyLocalRoute()
+	} else {
+		pc.cfg.ModelOverride = p.findLocalModel()
+	}
+}
 
+func validateAndProjectInputContent(pc *pipelineContext) error {
 	if len(pc.input.ContentParts) > 0 {
 		if err := llm.ValidateContentParts(pc.input.ContentParts); err != nil {
-			pc.tr.EndSpan("error")
 			return core.WrapError(core.ErrConfig, "invalid multimodal content parts", err)
 		}
 		projection := llm.ContentPartsTextProjection(pc.input.ContentParts)
@@ -64,13 +91,15 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 	// tool call reconstructed from its approval row, not a new message. Allow empty content only
 	// on that path; every normal turn still requires content.
 	if pc.input.Content == "" && pc.input.ResumeApprovalID == "" {
-		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, "empty message content")
 	}
 	if len(pc.input.Content) > core.MaxUserMessageBytes {
-		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, fmt.Sprintf("message exceeds %d bytes", core.MaxUserMessageBytes))
 	}
+	return nil
+}
+
+func annotateValidationSpan(pc *pipelineContext) {
 	pc.tr.Annotate("content_len", len(pc.input.Content))
 	if len(pc.input.ContentParts) > 0 {
 		pc.tr.Annotate("content_part_count", len(pc.input.ContentParts))
@@ -93,14 +122,12 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 			pc.tr.Annotate("prefer_local_scope", "agency")
 		}
 	}
-	pc.tr.EndSpan("ok")
-	return nil
 }
 
 // ── Stage 2: Injection defense ─────────────────────────────────────────
 
 func (p *Pipeline) stageInjectionDefense(_ context.Context, pc *pipelineContext) error {
-	pc.tr.BeginSpan("injection_defense")
+	pc.tr.BeginStage(trace.StageInjectionDefense)
 	if pc.cfg.InjectionDefense && p.injection != nil {
 		// Strip illegitimate inbound control markers unconditionally, before
 		// scoring: forged [BOUNDARY:<64hex>] trust markers AND chat-template /
@@ -134,11 +161,11 @@ func (p *Pipeline) stageInjectionDefense(_ context.Context, pc *pipelineContext)
 // The caller (Run) is responsible for deferring dedup.Release via pc.dedupFP.
 
 func (p *Pipeline) stageDedup(_ context.Context, pc *pipelineContext) error {
-	if pc.cfg.DedupTracking && p.dedup != nil {
-		pc.tr.BeginSpan("dedup_check")
-		pc.dedupFP = Fingerprint(pc.input.Content, pc.input.AgentID, pc.input.SessionID)
+	if pc.cfg.DedupTracking && p.inflight.Dedup != nil {
+		pc.tr.BeginStage(trace.StageDedupCheck)
+		pc.dedupFP = inflight.Fingerprint(pc.input.Content, pc.input.AgentID, pc.input.SessionID)
 		pc.tr.Annotate("fingerprint", pc.dedupFP)
-		if !p.dedup.CheckAndTrack(pc.dedupFP) {
+		if !p.inflight.Dedup.CheckAndTrack(pc.dedupFP) {
 			pc.tr.Annotate("duplicate", true)
 			pc.tr.EndSpan("rejected")
 			return core.NewError(core.ErrDuplicate, "duplicate request already in flight")
@@ -148,14 +175,14 @@ func (p *Pipeline) stageDedup(_ context.Context, pc *pipelineContext) error {
 
 	// Create task for lifecycle tracking.
 	pc.taskID = db.NewID()
-	p.tasks.Create(pc.taskID, pc.input.SessionID, pc.input.Content)
+	p.inflight.Tasks.Create(pc.taskID, pc.input.SessionID, pc.input.Content)
 	return nil
 }
 
 // ── Stage 4: Session resolution + 4a consent + 4b bot command + short-followup ──
 
 func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("session_resolution")
+	pc.tr.BeginStage(trace.StageSessionResolution)
 	session, err := p.resolveSession(ctx, pc.cfg, pc.input)
 	if err != nil {
 		pc.tr.EndSpan("error")
@@ -192,7 +219,11 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 	pc.storedContent = pc.input.Content
 	pc.session.SetToolRankingFocus("")
 	if pc.cfg.ShortFollowupExpansion {
-		e := expandShortFollowup(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx))
+		var turnCl classify.TurnClassification
+		if len(pc.session.Messages()) > 0 {
+			turnCl = p.classifiers.Turn.Classify(ctx, pc.content)
+		}
+		e := expandShortFollowupClassified(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx), turnCl)
 		pc.content, pc.correctionTurn = e.content, e.correction
 		pc.session.SetToolRankingFocus(e.rankingFocus)
 		if strings.TrimSpace(pc.content) != strings.TrimSpace(pc.storedContent) {
@@ -206,7 +237,7 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 // ── Stage 5: User message storage ─────────────────────────────────────
 
 func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext) error {
-	pc.tr.BeginSpan("message_storage")
+	pc.tr.BeginStage(trace.StageMessageStorage)
 	pc.msgID = db.NewID()
 	storedContent := pc.operatorText()
 	topicTag := p.deriveTopicTag(pc.session, storedContent)
@@ -228,6 +259,10 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 	if err != nil {
 		pc.tr.EndSpan("error")
 		return core.WrapError(core.ErrDatabase, "failed to store user message and turn", err)
+	}
+	chName, recipient, snippet := interruptedTurnRecoveryFields(pc)
+	if err := p.store.MarkTurnRunning(ctx, pc.turnID, pc.session.ID, db.CurrentProcessID(), chName, recipient, snippet); err != nil {
+		log.Warn().Err(err).Str("turn", pc.turnID).Msg("failed to stamp turn running lifecycle")
 	}
 	pc.session.AddUserMessageWithParts(storedContent, pc.input.ContentParts, topicTag)
 	pc.tr.Annotate("msg_id", pc.msgID)
@@ -254,6 +289,11 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 // matched branch: an unmatched command falls through to the normal path, where stage 6 creates the
 // turn as usual, and creating one here first would orphan it.
 func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*Outcome, bool) {
+	// Resolve authority BEFORE dispatching bot commands. Stage 4b runs ahead of Stage 8
+	// (stageAuthority), so without this call pc.session.Authority stayed at its zero value
+	// (AuthorityExternal) on a fresh session — rejecting valid operator commands like
+	// /confirm-rule — or kept stale authority from an earlier turn in a shared session.
+	p.stageAuthority(ctx, pc)
 	result, matched := p.botCmds.TryHandle(ctx, pc.input.Content, pc.session)
 	if !matched {
 		return nil, false
@@ -270,7 +310,7 @@ func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*
 	)
 	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
-	return result, true
+	return &Outcome{SessionID: result.SessionID, Content: result.Content}, true
 }
 
 // ── Stage 6: Turn creation ─────────────────────────────────────────────
@@ -280,6 +320,9 @@ func assignTurnID(pc *pipelineContext) {
 	pc.turnID = strings.TrimSpace(pc.input.TurnID)
 	if pc.turnID == "" {
 		pc.turnID = db.NewID()
+	}
+	if pc.session != nil {
+		pc.session.SetActiveTurnID(pc.turnID)
 	}
 }
 

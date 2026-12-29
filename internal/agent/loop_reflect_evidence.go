@@ -36,6 +36,8 @@ func requiredActionProofPresent(session *Session, operation string) bool {
 		return sessionHasArtifactWriteEvidence(session)
 	case string(agenttools.OperationWebRead):
 		return sessionHasWebReadEvidence(session)
+	case string(agenttools.OperationWebActuate):
+		return sessionHasWebActuateEvidence(session)
 	default:
 		return sessionHasOperationEvidence(session, agenttools.OperationClass(operation))
 	}
@@ -112,4 +114,10 @@ func sessionHasOperationEvidence(session *Session, class agenttools.OperationCla
 		return true
 	}
 	return false
+}
+
+// sessionHasWebActuateEvidence reports whether the session holds at least one
+// non-empty, non-failed browser-actuation tool result (KOP-83).
+func sessionHasWebActuateEvidence(session *Session) bool {
+	return sessionHasOperationEvidence(session, agenttools.OperationWebActuate)
 }

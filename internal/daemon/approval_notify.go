@@ -13,6 +13,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -94,7 +95,7 @@ func (n approvalNotifier) isOperator(platform, id string) bool {
 //
 // This file used to guess, by expanding a bare entry to one route per registered adapter.
 // Measured on loyd 2026-11-23: one approval produced EIGHT notices for two operator ids. Two
-// arrived. Two bounced from Gmail with 553 "the recipient address <8086033392> is not a valid
+// arrived. Two bounced from Gmail with 553 "the recipient address <1000000001> is not a valid
 // RFC 5321 address". One bounced from Telegram with 400 "chat not found". Three more logged
 // "approval notice sent" for ids that cannot have matched anything (Jon, 2026-11-23).
 //
@@ -165,7 +166,9 @@ func (n approvalNotifier) noticeRoutes(r policy.Requester) ([]operatorRoute, err
 	}
 	platform := strings.TrimSpace(strings.ToLower(r.Platform))
 	id := strings.TrimSpace(r.SenderID)
-	if core.ChannelIsConnector(platform) && id != "" && n.isOperator(platform, id) {
+	// The question goes back to the operator's own chat only where that chat can decide (KOP-310).
+	// An operator who asked by email is asked on the channels that can decide, below.
+	if core.ChannelCanDecideApproval(platform) && id != "" && n.isOperator(platform, id) {
 		// Address the conversation, not the person: a Slack channel or a Telegram group has its
 		// own id (KOP-416). With no conversation id, the sender id is the direct chat.
 		chat := strings.TrimSpace(r.ChatID)
@@ -183,6 +186,12 @@ func (n approvalNotifier) noticeRoutes(r policy.Requester) ([]operatorRoute, err
 		return nil, fmt.Errorf("no configured operator id names a registered channel "+
 			"(registered platforms: %s). Write each id in security.operator_sender_ids as "+
 			"<platform>:<id>", n.registeredPlatforms())
+	}
+	// A notice that no route can answer would let the request run out its timeout in silence,
+	// which is the 2026-11-23 defect. An email notice alone answers nothing (KOP-310).
+	if !anyRouteCanDecide(routes) {
+		return nil, errors.New("no configured operator id names a channel that can decide an approval " +
+			"(email cannot). Add a Slack or Telegram id to security.operator_sender_ids")
 	}
 	return routes, nil
 }
@@ -223,12 +232,19 @@ func (n approvalNotifier) notify(req policy.ApprovalRequest) {
 			Msg("no one can be told about this approval, so no notice was sent")
 		return
 	}
+	deciders := decidingPlatforms(routes)
 	for _, route := range routes {
-		n.send(route, approvalQuestionText(req, n.describe, core.QualifiedAddress(route.platform, route.id)), req, "approval question sent")
+		reader := core.QualifiedAddress(route.platform, route.id)
+		if !core.ChannelCanDecideApproval(route.platform) {
+			n.send(route, approvalNoticeOnlyText(req, n.describe, reader, deciders), req, false, "approval notice sent (this channel cannot decide)")
+			continue
+		}
+		n.send(route, approvalQuestionText(req, n.describe, reader), req, true, "approval question sent")
 	}
 }
 
-func (n approvalNotifier) send(route operatorRoute, content string, req policy.ApprovalRequest, sentMsg string) {
+// buttons asks the connector to add Approve and Reject, on a channel that can decide.
+func (n approvalNotifier) send(route operatorRoute, content string, req policy.ApprovalRequest, buttons bool, sentMsg string) {
 	ctx, cancel := context.WithTimeout(context.Background(), approvalNoticeTimeout)
 	// Build the message the same way a reply is built. This path used to fill OutboundMessage by
 	// hand, so the notice skipped the platform formatter every other outbound message goes through.
@@ -236,6 +252,9 @@ func (n approvalNotifier) send(route operatorRoute, content string, req policy.A
 	// delivered twice when a send is retried.
 	msg := channel.FormattedOutbound(route.platform, route.id, content)
 	msg.IdempotencyKey = fmt.Sprintf("approval-notice:%s:%s:%s", req.ID, route.platform, route.id)
+	if buttons {
+		msg.ApprovalButtonsFor = req.ID
+	}
 	err := n.router.SendTo(ctx, route.platform, msg)
 	cancel()
 	if err != nil {
@@ -295,6 +314,12 @@ func approvalQuestionText(req policy.ApprovalRequest, describe func(string) tool
 	var b strings.Builder
 	b.WriteString(approvalCallText(req, describe, reader))
 	b.WriteString("\n\n")
+	// A call the turn-taint gate held names where its value came from (KOP-311). The operator
+	// did not ask for the value. An outside author wrote it, and the model copied it.
+	if req.Untrusted.Span != "" {
+		fmt.Fprintf(&b, "Check this value first. It comes from text that %s returned, not from you: %q\n\n",
+			req.Untrusted.Source, req.Untrusted.Span)
+	}
 	if !req.TimeoutAt.IsZero() {
 		fmt.Fprintf(&b, "I wait for your answer until %s.\n", req.TimeoutAt.Format("15:04"))
 	}

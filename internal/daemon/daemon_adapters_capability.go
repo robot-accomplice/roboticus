@@ -8,9 +8,10 @@ import (
 
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -149,8 +150,15 @@ func promptToolSurface(defs []llm.ToolDef) ([]string, [][2]string) {
 // system-message text injected by ContextBuilder.SetToolCatalog. Returns
 // empty string when entries is empty (no catalog message is injected).
 func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
+	return renderToolCatalogWithMaxRunes(entries, core.DefaultToolCatalogDescMaxRunes)
+}
+
+func renderToolCatalogWithMaxRunes(entries []agenttools.ToolCatalogEntry, maxDescRunes int) string {
 	if len(entries) == 0 {
 		return ""
+	}
+	if maxDescRunes == 0 {
+		maxDescRunes = core.DefaultToolCatalogDescMaxRunes
 	}
 	var sb strings.Builder
 	sb.WriteString("Tool catalog: additional tools you can load with request_tools(names):\n")
@@ -158,10 +166,31 @@ func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
 		sb.WriteString("- ")
 		sb.WriteString(e.Name)
 		sb.WriteString(": ")
-		sb.WriteString(e.Description)
+		sb.WriteString(compactCatalogDescription(e.Description, maxDescRunes))
 		sb.WriteByte('\n')
 	}
 	return strings.TrimRight(sb.String(), "\n")
+}
+
+// compactCatalogDescription condenses a multi-sentence tool description to its first
+// clause/sentence capped at maxRunes (<0 disables truncation), cutting ~65% of catalog
+// bytes while preserving tool discoverability for request_tools.
+func compactCatalogDescription(desc string, maxRunes int) string {
+	s := strings.Join(strings.Fields(desc), " ")
+	if maxRunes < 0 || s == "" {
+		return s
+	}
+	if idx := strings.Index(s, ". "); idx > 0 && idx < maxRunes {
+		s = s[:idx+1]
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 3 {
+		return string(runes[:maxRunes])
+	}
+	return strings.TrimRight(string(runes[:maxRunes-3]), " ,;:") + "..."
 }
 
 // catalogToolNames extracts the tool names from the embedder-ranked catalog band
@@ -189,7 +218,8 @@ func catalogToolNames(entries []agenttools.ToolCatalogEntry) []string {
 // recording obligation, which was gated on a persistence tool that nothing ever put on the surface,
 // so the instruction was correct, inert, and silent.
 func workflowRecordingApplies(sess *session.Session) bool {
-	return hasRequiredOperation(sess, agenttools.OperationWebRead)
+	return hasRequiredOperation(sess, agenttools.OperationWebRead) ||
+		hasRequiredOperation(sess, agenttools.OperationWebActuate)
 }
 
 func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
@@ -212,7 +242,18 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 			obligations = append(obligations, "- Selected web-read tool(s): "+strings.Join(webReadTools, " or ")+".")
 		}
 	}
-	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(pipeline.ToolProfileFocusedMemoryAction) {
+	if hasRequiredOperation(sess, agenttools.OperationWebActuate) {
+		webActuateTools := selectedOperationNames(defs, agenttools.OperationWebActuate)
+		obligations = append(obligations,
+			"- Browser-actuation turns must perform a concrete browser actuation or report a concrete blocker.",
+			"- Next assistant action must call a selected browser-actuation tool (after reading the page with browser_read_page when refs are needed) rather than narrating the next step and stopping.",
+			"- Do not claim a form was filled, uploaded, or submitted without observed browser-actuation tool evidence.",
+		)
+		if len(webActuateTools) > 0 {
+			obligations = append(obligations, "- Selected browser-actuation tool(s): "+strings.Join(webActuateTools, " or ")+".")
+		}
+	}
+	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(turnpolicy.ToolProfileFocusedMemoryAction) {
 		inspectionTools := selectedOperationNames(defs, agenttools.OperationMemoryRead)
 		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationRuntimeContextRead)...)
 		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationTaskInspection)...)

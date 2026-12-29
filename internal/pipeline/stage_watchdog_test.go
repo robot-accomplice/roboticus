@@ -33,6 +33,7 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/trace"
 	"testing"
 	"time"
 )
@@ -42,7 +43,7 @@ import (
 // otherwise the watchdog would log "stage  running for X" with an
 // empty stage name during inter-stage gaps, which is just noise.
 func TestTraceRecorder_CurrentSpan_EmptyBetweenSpans(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 
 	cs := tr.CurrentSpan()
 	if cs.Name != "" {
@@ -69,7 +70,7 @@ func TestTraceRecorder_CurrentSpan_EmptyBetweenSpans(t *testing.T) {
 // would never see the stage exceed the threshold and would never
 // log.
 func TestTraceRecorder_CurrentSpan_DurationGrows(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("slow_stage")
 
 	cs1 := tr.CurrentSpan()
@@ -95,7 +96,7 @@ func TestTraceRecorder_CurrentSpan_DurationGrows(t *testing.T) {
 //
 // Run with -race to catch any missing synchronization.
 func TestTraceRecorder_CurrentSpan_ConcurrentSafe(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	stop := make(chan struct{})
 
 	// Reader: simulates the watchdog goroutine.

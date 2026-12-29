@@ -6,6 +6,7 @@ import (
 	"kopos/internal/agent/memory"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 )
 
 // RiskTier classifies how a repair domain is allowed to act without operator
@@ -268,6 +269,11 @@ type Deps struct {
 	// one. The loops domain compares it against the guards recorded as having fired. Nil disables
 	// only that check: a guessed guard set would report guards that are not even installed.
 	ActiveGuardNames []string
+	// LiveEmbeddingTier returns the embedding tier the caller serves NOW. A caller that holds the
+	// live client (the daemon) supplies it, and the capability domain then reads it instead of
+	// probing the embedder: a probe sends a validation embed, and the heartbeat runs every minute
+	// (KOP-457). Nil makes the domain probe, which a standalone CLI check needs.
+	LiveEmbeddingTier func() llm.EmbeddingTier
 }
 
 // Progress is the opt-in per-domain liveness hook a RunMechanic caller may set on

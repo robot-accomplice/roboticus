@@ -90,7 +90,7 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 	// When it ran locally, localRepair carries the shared-routine results
 	// (hygiene, dead-letters, integrity recheck already executed there).
 	if routedViaDaemon {
-		report["hygiene"] = map[string]any{"status": "routed", "routed_via": "daemon"}
+		report["hygiene"] = map[string]any{"status": "routed", mechanicDetailRoutedVia: "daemon"}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: "hygiene", Status: "healthy", Detail: "ran on the daemon (no second-process writes)"})
 		}
@@ -107,9 +107,9 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 	} else {
 		deadCount, oldest, deadErr := db.NewRouteQueries(store).DeadLetterSummary(ctx)
 		if deadErr != nil {
-			report["dead_letters"] = map[string]any{"status": "failed", "detail": deadErr.Error()}
+			report[mechanicCheckDeadLetters] = map[string]any{"status": "failed", "detail": deadErr.Error()}
 			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "failed", Detail: deadErr.Error()})
+				printMechanicAction(mechanicRepairAction{Name: mechanicCheckDeadLetters, Status: "failed", Detail: deadErr.Error()})
 			}
 		} else {
 			renderDeadLetterStatus(ctx, store, report, mechanic.DeadLetterStatus{Count: deadCount, OldestCreatedAt: oldest}, jsonOut)

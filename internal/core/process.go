@@ -66,12 +66,13 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 // per-command cancel below cannot: a child that exits normally after spawning something long-lived
 // leaves it behind, and by then there is no command left for a context cancel to act on.
 //
-// Grouping is a Unix guarantee; on Windows proc.InGroup is a no-op and only the direct child is
-// killed (see internal/proc/group.go).
+// On Windows the group is a job object; see proc.StartInGroup in internal/proc/group.go.
 func (r OSProcessRunner) Run(ctx context.Context, name string, args []string, dir string, env []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	if len(env) > 0 {
+	// A nil env inherits the daemon environment. An empty, non-nil env is a scrubbed child env
+	// (security.ChildEnv) that happened to keep nothing, and must not fall back to inheriting.
+	if env != nil {
 		cmd.Env = env
 	}
 	if r.Sandbox != nil {

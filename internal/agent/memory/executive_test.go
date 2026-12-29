@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestRecordPlan_ReplacesPriorPlanForSameTask(t *testing.T) {
@@ -109,8 +109,8 @@ func TestVetWorkingMemory_PreservesExecutiveState(t *testing.T) {
 	if err := mm.RecordUnresolvedQuestion(ctx, "s1", "t1", "still open", UnresolvedQuestionPayload{}); err != nil {
 		t.Fatal(err)
 	}
-	mm.storeWorkingMemoryWithImportance(ctx, "s1", "turn_summary", "noise", 3)
-	mm.storeWorkingMemoryWithImportance(ctx, "s1", "note", "noise2", 2)
+	mm.storeWorkingMemoryTagged(ctx, "s1", "turn_summary", "noise", 3, nil)
+	mm.storeWorkingMemoryTagged(ctx, "s1", "note", "noise2", 2, nil)
 
 	// Simulate a shutdown + restart cycle.
 	mm.PersistWorkingMemory(ctx)

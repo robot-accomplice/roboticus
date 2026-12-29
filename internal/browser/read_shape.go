@@ -105,7 +105,7 @@ func renderElementLine(el map[string]any) string {
 	}
 	line := ref + " " + kind
 	if name := strings.TrimSpace(stringField(el, "name")); name != "" {
-		line += " " + strconv_Quote(name)
+		line += " " + quoteLabel(name)
 	}
 	// Carried because they change how a field must be filled, not for completeness.
 	if boolField(el, "required") {
@@ -114,12 +114,17 @@ func renderElementLine(el map[string]any) string {
 	if ac := stringField(el, "autocomplete"); ac != "" {
 		line += " autocomplete=" + ac
 	}
+	// File inputs cannot be populated by browser_type; naming the upload tool right on the
+	// element line steers models to browser_set_file_input on the first attempt (KOP-83).
+	if strings.EqualFold(stringField(el, "tag"), "input") && strings.EqualFold(stringField(el, "type"), "file") {
+		line += " [use browser_set_file_input]"
+	}
 	return line + "\n"
 }
 
-// strconv_Quote wraps a name in quotes without escaping every non-ASCII rune the way strconv.Quote
+// quoteLabel wraps a name in quotes without escaping every non-ASCII rune the way strconv.Quote
 // does -- an escaped French or German label is unreadable to the model and costs more bytes than
 // the text it encodes.
-func strconv_Quote(s string) string {
+func quoteLabel(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `'`) + `"`
 }

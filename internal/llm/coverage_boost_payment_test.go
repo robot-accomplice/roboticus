@@ -23,7 +23,7 @@ type testPaymentHandler struct {
 	err    error
 }
 
-func (m *testPaymentHandler) HandlePayment(_ []byte) (string, error) {
+func (m *testPaymentHandler) HandlePayment(_ context.Context, _ []byte) (string, error) {
 	return m.header, m.err
 }
 
@@ -313,29 +313,18 @@ func TestMarshalAnthropic_WithTools(t *testing.T) {
 	if err := json.Unmarshal(data, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload["system"] != "be helpful" {
-		t.Errorf("system = %v", payload["system"])
+	sysBlocks, ok := payload["system"].([]any)
+	if !ok || len(sysBlocks) != 1 {
+		t.Fatalf("system = %T (%v), want 1 cached text block", payload["system"], payload["system"])
+	}
+	block, ok := sysBlocks[0].(map[string]any)
+	if !ok || block["type"] != "text" || block["text"] != "be helpful" {
+		t.Errorf("system[0] = %v, want text block \"be helpful\"", sysBlocks[0])
 	}
 	if payload["tools"] == nil {
 		t.Error("missing tools")
 	}
 	if payload["temperature"] != 0.5 {
 		t.Errorf("temperature = %v", payload["temperature"])
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Cascade: NewCascadeOptimizer low-count branch (cascade.go:38 — 66.7%)
-// ---------------------------------------------------------------------------
-
-func TestCascadeOptimizer_NewWithNegativeWindow(t *testing.T) {
-	co := NewCascadeOptimizer(0)
-	if co == nil {
-		t.Fatal("should not be nil")
-	}
-	// Should use default window. Stats returns (rate, count) for a query class.
-	rate, count := co.Stats("test-class")
-	if rate != 0 || count != 0 {
-		t.Errorf("empty stats: rate=%f, count=%d", rate, count)
 	}
 }

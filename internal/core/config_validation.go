@@ -24,18 +24,18 @@ func (c *Config) Validate() error {
 		c.validateContextBudget,
 		c.validateMemory,
 		c.validateMemoryRetention,
+		c.validateMemoryRetrieval,
+		c.validateTurnEnvelopes,
 		c.validateTreasury,
 		c.validateWallet,
 		c.validateSecurityPaths,
 		c.validateRouting,
 		c.validateModelsCoherence,
 		c.validateVoiceCoherence,
-		c.validateYield,
 		c.validateSecurityCeiling,
 		c.validateSecurityAuthorities,
 		c.validateModelPolicyTiers,
 		c.validateHeartbeat,
-		c.validateRevenue,
 		c.validateCompaction,
 		c.validateApprovalRules,
 		c.validateSlack,
@@ -80,9 +80,6 @@ func (c *Config) validateServer() error {
 		if _, _, err := net.ParseCIDR(cidr); err != nil {
 			return fmt.Errorf("%w: server.trusted_proxy_cidrs entry %q is not a CIDR (e.g. 10.0.0.0/8): %v", ErrConfig, cidr, err)
 		}
-	}
-	if c.Server.CronMaxConcurrency < 1 || c.Server.CronMaxConcurrency > 16 {
-		return fmt.Errorf("%w: server.cron_max_concurrency must be 1-16, got %d", ErrConfig, c.Server.CronMaxConcurrency)
 	}
 	return nil
 }
@@ -197,8 +194,26 @@ func (c *Config) validateAgency() error {
 	if c.Agency.CloudTokenDailyLimit < 0 {
 		return fmt.Errorf("%w: agency.cloud_token_daily_limit must be >= 0, got %d", ErrConfig, c.Agency.CloudTokenDailyLimit)
 	}
+	if c.Agency.CloudCostDailyLimit < 0 {
+		return fmt.Errorf("%w: agency.cloud_cost_daily_limit must be >= 0, got %v", ErrConfig, c.Agency.CloudCostDailyLimit)
+	}
+	if c.Agency.CloudBudgetWindowHours < 0 {
+		return fmt.Errorf("%w: agency.cloud_budget_window_hours must be >= 0, got %d", ErrConfig, c.Agency.CloudBudgetWindowHours)
+	}
 	if !ValidAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
 		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
+	}
+	if _, err := ParseQuietHours(c.Agency.QuietHoursStart, c.Agency.QuietHoursEnd); err != nil {
+		return fmt.Errorf("%w: %v", ErrConfig, err)
+	}
+	if ea := c.Agency.EarnedAutonomy; ea.MinDecisions < 1 || ea.WindowDays < 1 || ea.MinAcceptanceRate <= 0 || ea.MinAcceptanceRate > 1 {
+		return fmt.Errorf("%w: agency.earned_autonomy needs min_decisions > 0, window_days > 0 and 0 < min_acceptance_rate <= 1", ErrConfig)
+	}
+	if c.Agency.Outreach.MaxPerDay < 1 {
+		return fmt.Errorf("%w: agency.outreach.max_per_day must be > 0, got %d", ErrConfig, c.Agency.Outreach.MaxPerDay)
+	}
+	if c.Agency.Outreach.MinIntervalMinutes < 0 {
+		return fmt.Errorf("%w: agency.outreach.min_interval_minutes must be >= 0, got %d", ErrConfig, c.Agency.Outreach.MinIntervalMinutes)
 	}
 	for _, scope := range c.Agency.AllowedScopes {
 		if !IsKnownAgencyScope(scope) {
@@ -271,9 +286,6 @@ func (c *Config) validateRouting() error {
 		return fmt.Errorf("%w: models.routing.mode must be one of %s; got %q",
 			ErrConfig, strings.Join(ValidRoutingModes(), ", "), r.Mode)
 	}
-	if r.ConfidenceThreshold < 0 || r.ConfidenceThreshold > 1 {
-		return fmt.Errorf("%w: models.routing.confidence_threshold must be [0,1]", ErrConfig)
-	}
 	if r.AccuracyFloor < 0 || r.AccuracyFloor > 1 {
 		return fmt.Errorf("%w: models.routing.accuracy_floor must be [0,1]", ErrConfig)
 	}
@@ -302,12 +314,6 @@ func (c *Config) validateRouting() error {
 	}
 	if r.AccuracyMinObs != 0 && r.AccuracyMinObs <= 0 {
 		return fmt.Errorf("%w: models.routing.accuracy_min_obs must be > 0 when set", ErrConfig)
-	}
-	if r.MaxFallbackAttempts > 0 && r.MaxFallbackAttempts < 1 {
-		return fmt.Errorf("%w: models.routing.max_fallback_attempts must be >= 1", ErrConfig)
-	}
-	if r.EstimatedOutputTokens > 0 && r.EstimatedOutputTokens < 1 {
-		return fmt.Errorf("%w: models.routing.estimated_output_tokens must be >= 1 if set", ErrConfig)
 	}
 	return nil
 }
@@ -350,7 +356,6 @@ func (c *Config) validateCompaction() error {
 	return nil
 }
 
-// validateRevenue checks revenue config when enabled.
 // WarnEmptyFilesystemAllowlistFailureOpen logs when deny_on_empty_allowlist is false
 // (fail-open: an empty allowlist does not deny all paths). Default remains true.
 func WarnEmptyFilesystemAllowlistFailureOpen(c *Config) {
@@ -400,41 +405,7 @@ func (c *Config) NormalizePaths() {
 		}
 	}
 
-	for i, p := range c.Security.AllowedPaths {
-		c.Security.AllowedPaths[i] = expandTilde(p)
-	}
-	for i, p := range c.Security.ScriptAllowedPaths {
-		c.Security.ScriptAllowedPaths[i] = expandTilde(p)
-	}
-
-	// Rust-aligned: auto-populate allowed_paths from Obsidian vault_path.
-	if c.Obsidian.VaultPath != "" {
-		vaultPath := expandTilde(c.Obsidian.VaultPath)
-		found := false
-		for _, ap := range c.Security.AllowedPaths {
-			if ap == vaultPath {
-				found = true
-				break
-			}
-		}
-		if !found {
-			c.Security.AllowedPaths = append(c.Security.AllowedPaths, vaultPath)
-		}
-	}
-
-	// Merge script_allowed_paths into allowed_paths.
-	for _, sp := range c.Security.ScriptAllowedPaths {
-		found := false
-		for _, ap := range c.Security.AllowedPaths {
-			if ap == sp {
-				found = true
-				break
-			}
-		}
-		if !found {
-			c.Security.AllowedPaths = append(c.Security.AllowedPaths, sp)
-		}
-	}
+	normalizeSecurityAllowedPaths(c)
 }
 
 func detectWorkspaceObsidianVault(workspace string, extraCandidates []string) string {

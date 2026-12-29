@@ -5,7 +5,8 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/testutil"
 )
 
 // TestStageHippocampusSummary_InjectsNonEmpty asserts the live pipeline
@@ -53,10 +54,10 @@ func TestStageHippocampusSummary_InjectsNonEmpty(t *testing.T) {
 		t.Fatalf("RunPipeline: %v", err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
-	var hippoSpan *TraceSpan
+	var hippoSpan *trace.TraceSpan
 	for i := range spans {
 		if spans[i].Name == "hippocampus_summary" {
 			hippoSpan = &spans[i]
@@ -99,10 +100,10 @@ func TestStageHippocampusSummary_EmptyRegistrySkipsInjection(t *testing.T) {
 		t.Fatalf("RunPipeline: %v", err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
-	var hippoSpan *TraceSpan
+	var hippoSpan *trace.TraceSpan
 	for i := range spans {
 		if spans[i].Name == "hippocampus_summary" {
 			hippoSpan = &spans[i]

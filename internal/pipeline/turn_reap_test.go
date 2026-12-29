@@ -15,7 +15,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/proc"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const (
@@ -219,12 +219,11 @@ func startGrandchildHelper(t *testing.T, group *proc.TurnGroup) int {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestGrandchildHelper$")
 	cmd.Env = append(os.Environ(), grandchildHelperEnv+"=1")
-	proc.InGroup(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatalf("stdout pipe: %v", err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := proc.StartInGroup(cmd); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
 	}
 	group.Add(cmd.Process)

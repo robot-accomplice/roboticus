@@ -99,7 +99,8 @@ func TestRunInTurn_RegistersTheChildWithTheTurn(t *testing.T) {
 	// on a reaped group, which kills it on the spot. If RunInTurn never registered at all, the
 	// helper blocks forever and this waits out the deadline.
 	select {
-	case <-done:
+	case err := <-done:
+		t.Logf("RunInTurn returned after the reap: %v", err) // the killed child is expected to fail it
 	case <-time.After(exitDeadline):
 		t.Fatal("RunInTurn did not return after the turn reaped; its child was never registered with the turn")
 	}
@@ -230,8 +231,7 @@ func startSleeperInGroup(t *testing.T, g *proc.TurnGroup) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestGrandchildSleeper$")
 	cmd.Env = append(os.Environ(), "GO_PROC_GRANDCHILD_SLEEPER=1")
-	proc.InGroup(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := proc.StartInGroup(cmd); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
 	}
 	t.Cleanup(func() { _ = proc.KillGroup(cmd.Process); _, _ = cmd.Process.Wait() })

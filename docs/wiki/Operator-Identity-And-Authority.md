@@ -25,6 +25,17 @@ The level governs what the message is allowed to drive. MCP or tool availability
 is not the same as permission to act: tool selection policy, channel capability
 limits, confirmation rules, and audit recording still apply on top of authority.
 
+Direct pipeline stages and the LLM tool loop share one unified
+`SecurityEvaluator` (`EvaluateAuthority`, `EvaluateDirectStage`,
+`CheckProtectedPath`, and `ReadOnlyToolSurface`). A direct stage cannot bypass
+authority checks, protected-path restrictions, or read-only tool surfaces that
+bind the tool loop.
+
+`FIRMWARE.toml` is read-only to the agent (`read_file` allowed; `write_file`,
+`edit_file`, `bash`, and direct writes denied) so core safety rules remain
+operator-only. `OS.toml` remains agent-writable so the agent can update its own
+personality and operating preferences when instructed.
+
 ## Claiming Your Channel
 
 Kopos recognizes its operator by configured sender/chat IDs

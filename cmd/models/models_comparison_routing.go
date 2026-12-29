@@ -154,11 +154,15 @@ func printComparisonRow(i int, row comparisonRow, showExercised, showRouting boo
 		}
 	}
 	grade, qualityCell := comparisonQualityCells(row.ObservedIntents, row.AvgQuality)
+	rankCell := fmt.Sprintf("#%d", i+1)
+	if row.ObservedIntents <= 0 {
+		rankCell = "--"
+	}
 
 	var format strings.Builder
 	args := []any{}
 	format.WriteString("%s%-*s  ")
-	args = append(args, prefix, benchmarkComparisonRankWidth, fmt.Sprintf("#%d", i+1))
+	args = append(args, prefix, benchmarkComparisonRankWidth, rankCell)
 	if showRouting {
 		format.WriteString("%-*s  ")
 		args = append(args, benchmarkComparisonRouteWidth, routeLabel(row.InRouting))
@@ -171,7 +175,7 @@ func printComparisonRow(i int, row comparisonRow, showExercised, showRouting boo
 		benchmarkComparisonEvidWidth, fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents)))
 	for _, col := range comparisonIntentColumns {
 		format.WriteString("  %*s")
-		args = append(args, benchmarkComparisonIntentWidth, formatPercent(row.Intent[col.intent]))
+		args = append(args, benchmarkComparisonIntentWidth, formatIntentPercent(row.Intent, col.intent))
 	}
 	format.WriteString("  %*s\n")
 	args = append(args, benchmarkComparisonAvgTimeWidth, formatBenchmarkAverageDuration(row.AvgLatencyMs))

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestSoak_EpisodicCrossTierWaste measures how many non-episodic results

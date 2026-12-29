@@ -13,7 +13,7 @@ import (
 )
 
 // ToolChannelSend starts a message on a chat channel the daemon has registered.
-const ToolChannelSend = "channel_send"
+const ToolChannelSend = toolNameChannelSend
 
 // ChannelSendTools are the outbound chat tools a person must approve. The daemon puts them on
 // the approval gate (appendChannelSendGatedTools) and they refuse without a confirmed approval.
@@ -92,18 +92,42 @@ func (t *ChannelSendTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{"platform":{"type":"string","description":"Channel name, for example telegram, whatsapp, discord, signal or matrix"},"recipient_id":{"type":"string","description":"Chat or user id on that platform, for example a Telegram chat id"},"text":{"type":"string","description":"Message text"}},"required":["platform","recipient_id","text"]}`)
 }
 
-func (t *ChannelSendTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+func decodeChannelSendArgs(params string) (platform, recipient, text string, err error) {
 	var args struct {
 		Platform    string `json:"platform"`
+		Channel     string `json:"channel"`
 		RecipientID string `json:"recipient_id"`
+		Recipient   string `json:"recipient"`
 		Text        string `json:"text"`
+		Message     string `json:"message"`
+		Content     string `json:"content"`
 	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(params)), &args); err != nil {
+	if err = json.Unmarshal([]byte(strings.TrimSpace(params)), &args); err != nil {
+		return "", "", "", err
+	}
+	platform = strings.ToLower(strings.TrimSpace(args.Platform))
+	if platform == "" {
+		platform = strings.ToLower(strings.TrimSpace(args.Channel))
+	}
+	recipient = strings.TrimSpace(args.RecipientID)
+	if recipient == "" {
+		recipient = strings.TrimSpace(args.Recipient)
+	}
+	text = strings.TrimSpace(args.Text)
+	if text == "" {
+		text = strings.TrimSpace(args.Message)
+	}
+	if text == "" {
+		text = strings.TrimSpace(args.Content)
+	}
+	return platform, recipient, text, nil
+}
+
+func (t *ChannelSendTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	platform, recipient, text, err := decodeChannelSendArgs(params)
+	if err != nil {
 		return nil, fmt.Errorf("decode %s params: %w", ToolChannelSend, err)
 	}
-	platform := strings.ToLower(strings.TrimSpace(args.Platform))
-	recipient := strings.TrimSpace(args.RecipientID)
-	text := strings.TrimSpace(args.Text)
 	if platform == "" || recipient == "" || text == "" {
 		return channelSendFailed("platform, recipient_id and text are required")
 	}
@@ -131,7 +155,7 @@ func (t *ChannelSendTool) Execute(ctx context.Context, params string, tctx *Cont
 		return channelSendFailed(fmt.Sprintf("The %s channel did not accept the message, so nothing was sent. The reason is in the daemon log against idempotency key %s.", platform, key))
 	}
 	meta, err := json.Marshal(channelSendRecord{
-		Action: "channel_send", Platform: platform, RecipientID: recipient,
+		Action: toolNameChannelSend, Platform: platform, RecipientID: recipient,
 		Chars: len([]rune(text)), IdempotencyKey: key,
 	})
 	if err != nil {
@@ -192,26 +216,20 @@ func channelSendFailed(msg string) (*Result, error) {
 // alone would say "you" for a send to the same number on a DIFFERENT platform, so the question
 // would tell a person a message comes to them when it goes to a stranger.
 func (t *ChannelSendTool) ApprovalQuestion(args, reader string) string {
-	var a struct {
-		Platform    string `json:"platform"`
-		RecipientID string `json:"recipient_id"`
-		Text        string `json:"text"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(args)), &a); err != nil {
+	platformRaw, recipient, text, err := decodeChannelSendArgs(args)
+	if err != nil {
 		return ""
 	}
-	text := strings.TrimSpace(a.Text)
-	recipient := strings.TrimSpace(a.RecipientID)
 	if text == "" || recipient == "" {
 		return ""
 	}
 	who := recipient
 	// The reader is split rather than lower-cased whole: a platform name is case-insensitive, a
 	// chat id is not.
-	if rp, rid, ok := core.SplitQualifiedAddress(reader); ok && core.QualifiedAddress(a.Platform, recipient) == core.QualifiedAddress(rp, rid) {
+	if rp, rid, ok := core.SplitQualifiedAddress(reader); ok && core.QualifiedAddress(platformRaw, recipient) == core.QualifiedAddress(rp, rid) {
 		who = "you"
 	}
-	platform := platformLabel(a.Platform)
+	platform := platformLabel(platformRaw)
 	if platform == "" {
 		return fmt.Sprintf("May I send this message to %s?\n\n%s", who, quoteForApproval(text))
 	}

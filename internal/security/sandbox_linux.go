@@ -36,7 +36,17 @@ const (
 	envSandboxAllowed   = "KOPOS_SANDBOX_ALLOWED" // newline-separated paths
 	// envSandboxNoSharedTmp marks a ConfineCommand child: no /tmp grant, and no unconfined fallback.
 	envSandboxNoSharedTmp = "KOPOS_SANDBOX_NO_SHARED_TMP"
+	// envSandboxProtected lists the paths a ConfineCommand child must not read (KOP-313).
+	envSandboxProtected = "KOPOS_SANDBOX_PROTECTED" // newline-separated paths
 )
+
+// envSandboxPrefix marks every shim policy variable. The shim removes them all before it execs
+// the target, so the target's environment shows no KOPOS_ name.
+const envSandboxPrefix = "KOPOS_SANDBOX_"
+
+// landlockFileAccess are the rights the kernel accepts on a rule for a non-directory.
+const landlockFileAccess = unix.LANDLOCK_ACCESS_FS_EXECUTE | unix.LANDLOCK_ACCESS_FS_WRITE_FILE |
+	unix.LANDLOCK_ACCESS_FS_READ_FILE | unix.LANDLOCK_ACCESS_FS_TRUNCATE | unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
 
 // pathSep separates allowed paths in envSandboxAllowed. Newline cannot appear in
 // a filesystem path component, so it is a safe in-band separator.
@@ -175,19 +185,24 @@ func HandleLandlockReexec() {
 	argv := os.Args[3:] // argv[0] = target's own argv[0]
 
 	workspace := os.Getenv(envSandboxWorkspace)
-	var allowed []string
+	var allowed, protected []string
 	if raw := os.Getenv(envSandboxAllowed); raw != "" {
 		allowed = strings.Split(raw, pathSep)
 	}
+	if raw := os.Getenv(envSandboxProtected); raw != "" {
+		protected = strings.Split(raw, pathSep)
+	}
+	confineChild := os.Getenv(envSandboxNoSharedTmp) != ""
+	targetEnv := withoutShimPolicy(os.Environ())
 
 	// A ConfineCommand child gets exactly its roots and must never fall back to an unconfined exec:
 	// its parent already refused when Landlock was missing, so an error here is a real failure.
-	if os.Getenv(envSandboxNoSharedTmp) != "" {
-		if err := applyLandlockWritable(append(allowed, workspace)); err != nil {
+	if confineChild {
+		if err := applyLandlockWritable(append(allowed, workspace), protected); err != nil {
 			fmt.Fprintf(os.Stderr, "landlock shim: %v\n", err)
 			os.Exit(126)
 		}
-		if err := unix.Exec(target, argv, os.Environ()); err != nil {
+		if err := unix.Exec(target, argv, targetEnv); err != nil {
 			fmt.Fprintf(os.Stderr, "landlock shim: exec %s: %v\n", target, err)
 			os.Exit(127)
 		}
@@ -209,10 +224,21 @@ func HandleLandlockReexec() {
 	}
 
 	// Confinement (if applied) is inherited across execve.
-	if err := unix.Exec(target, argv, os.Environ()); err != nil {
+	if err := unix.Exec(target, argv, targetEnv); err != nil {
 		fmt.Fprintf(os.Stderr, "landlock shim: exec %s: %v\n", target, err)
 		os.Exit(127)
 	}
+}
+
+// withoutShimPolicy drops the shim policy variables from env.
+func withoutShimPolicy(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, envSandboxPrefix) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // ApplyLandlock installs Landlock filesystem restrictions on the current process.
@@ -228,13 +254,22 @@ func ApplyLandlock(workspace string, allowedPaths []string) error {
 	if workspace != "" {
 		writable = append(writable, workspace)
 	}
-	return applyLandlockWritable(writable)
+	return applyLandlockWritable(writable, nil)
+}
+
+func commandConfinementSupportedOS() bool { return true }
+func networkIsolationSupportedOS() bool   { return false }
+
+// ConfineCommandNoNetwork fails closed on Linux until seccomp/netns network
+// isolation is implemented (KOP-85).
+func ConfineCommandNoNetwork(_ string, _, _, _, _ []string) (string, []string, []string, error) {
+	return "", nil, nil, fmt.Errorf("confine: %w (linux)", ErrNetworkIsolationUnsupported)
 }
 
 // ConfineCommand runs the command under the Landlock re-exec shim with exactly writableRoots
 // writable (no /tmp). Unlike Apply it refuses on a kernel without Landlock rather than letting the
 // shim degrade to an unconfined exec.
-func ConfineCommand(name string, args, env, writableRoots []string) (string, []string, []string, error) {
+func ConfineCommand(name string, args, env, writableRoots, protected []string) (string, []string, []string, error) {
 	roots, err := resolveWritableRoots(writableRoots)
 	if err != nil {
 		return "", nil, nil, err
@@ -259,13 +294,16 @@ func ConfineCommand(name string, args, env, writableRoots []string) (string, []s
 		envSandboxWorkspace+"="+roots[0],
 		envSandboxAllowed+"="+strings.Join(roots[1:], pathSep),
 		envSandboxNoSharedTmp+"=1",
+		envSandboxProtected+"="+strings.Join(resolveProtectedPaths(protected), pathSep),
 	)
 	return self, argv, env, nil
 }
 
 // applyLandlockWritable installs Landlock on the current process: the whole filesystem read and
-// execute only, each path in writable read-write.
-func applyLandlockWritable(writable []string) error {
+// execute only, each path in writable read-write, and the protected paths neither. Landlock has no
+// deny rule, so each grant is split around the protected paths (splitAroundProtected). A failed
+// split is fatal: granting the whole root instead would grant the protected paths.
+func applyLandlockWritable(writable, protected []string) error {
 	abi, err := landlockABIVersion()
 	if err != nil {
 		return err // wrapped; ENOSYS distinguishable via errors.Is
@@ -292,17 +330,35 @@ func applyLandlockWritable(writable []string) error {
 	defer func() { _ = unix.Close(rulesetFd) }()
 
 	// Whole filesystem: read + execute only.
-	if err := addPathRule(rulesetFd, "/", readAccess); err != nil {
-		log.Warn().Err(err).Msg("landlock: failed to add root read rule, continuing")
+	rootPlan, err := splitAroundProtected("/", protected)
+	if err != nil {
+		return fmt.Errorf("landlock: %w", err)
+	}
+	for _, g := range rootPlan {
+		if err := addPathRule(rulesetFd, g.Path, grantAccess(g, readAccess)); err != nil {
+			log.Warn().Err(err).Str("path", g.Path).Msg("landlock: failed to add read rule, continuing")
+		}
+	}
+	// A shell redirects to these on almost every command; the Seatbelt profile allows them too.
+	for _, dev := range []string{"/dev/null", "/dev/zero", "/dev/tty"} {
+		if err := addPathRule(rulesetFd, dev, allAccess); err != nil {
+			log.Debug().Err(err).Str("path", dev).Msg("landlock: device not granted")
+		}
 	}
 	for _, p := range writable {
 		if p == "" {
 			continue
 		}
-		if err := addPathRule(rulesetFd, p, allAccess); err != nil {
-			// A missing writable root is not fatal: the path may not exist on this
-			// host. Log and continue so confinement still applies to the rest.
-			log.Warn().Err(err).Str("path", p).Msg("landlock: failed to add writable path rule, continuing")
+		plan, err := splitAroundProtected(p, protected)
+		if err != nil {
+			return fmt.Errorf("landlock: %w", err)
+		}
+		for _, g := range plan {
+			if err := addPathRule(rulesetFd, g.Path, grantAccess(g, allAccess)); err != nil {
+				// A missing writable root is not fatal: the path may not exist on this
+				// host. Log and continue so confinement still applies to the rest.
+				log.Warn().Err(err).Str("path", g.Path).Msg("landlock: failed to add writable path rule, continuing")
+			}
 		}
 	}
 
@@ -313,6 +369,15 @@ func applyLandlockWritable(writable []string) error {
 	return nil
 }
 
+// grantAccess is the access for one rule of a split plan: listing only for an ancestor of a
+// protected path, the full access otherwise.
+func grantAccess(g pathGrant, full uint64) uint64 {
+	if g.ListOnly {
+		return unix.LANDLOCK_ACCESS_FS_READ_DIR
+	}
+	return full
+}
+
 // addPathRule grants the given access rights beneath path by opening it O_PATH
 // and registering a LANDLOCK_RULE_PATH_BENEATH rule.
 func addPathRule(rulesetFd int, path string, access uint64) error {
@@ -321,6 +386,16 @@ func addPathRule(rulesetFd int, path string, access uint64) error {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
 	defer func() { _ = unix.Close(fd) }()
+
+	// The kernel rejects a rule on a non-directory that carries directory rights (EINVAL). A split
+	// plan grants single files beside a protected one, so keep only the file rights for those.
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return fmt.Errorf("stat %s: %w", path, err)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		access &= landlockFileAccess
+	}
 
 	rule := unix.LandlockPathBeneathAttr{
 		Allowed_access: access,

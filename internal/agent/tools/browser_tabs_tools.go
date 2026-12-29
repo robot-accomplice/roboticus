@@ -64,7 +64,7 @@ func (t *BrowserSwitchTabTool) Execute(ctx context.Context, params string, tctx 
 
 type BrowserCloseTabTool struct{}
 
-func (t *BrowserCloseTabTool) Name() string { return "browser_close_tab" }
+func (t *BrowserCloseTabTool) Name() string { return toolNameBrowserCloseTab }
 func (t *BrowserCloseTabTool) Description() string {
 	return "Close an open browser tab, by its index from browser_tabs or a substring of its URL. Use it to consolidate when the same site is open in more than one tab, so you are not tracking two copies of it. You cannot close the tab you are currently driving: switch to the tab you want to keep first, then close the other."
 }

@@ -40,9 +40,8 @@ func TestProfileRegistry_Switch(t *testing.T) {
 		t.Fatalf("switch: %v", err)
 	}
 
-	active := reg.Active()
-	if active.Name != "staging" {
-		t.Errorf("active = %q, want staging", active.Name)
+	if !reg.profiles["staging"].Active {
+		t.Errorf("staging profile should be active")
 	}
 }
 
@@ -74,9 +73,8 @@ func TestProfileRegistry_DeleteActiveSwitchesToDefault(t *testing.T) {
 	_ = reg.Switch("active-one")
 	_ = reg.Delete("active-one")
 
-	active := reg.Active()
-	if active.Name != "Default" {
-		t.Errorf("after deleting active, should fall back to default, got %q", active.Name)
+	if !reg.profiles["default"].Active {
+		t.Errorf("after deleting active, default profile should be active")
 	}
 }
 

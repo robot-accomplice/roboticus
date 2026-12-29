@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/channelstate"
-	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mail"
 	"kopos/internal/mailruntime"
 	"kopos/internal/workspacestate"
@@ -119,97 +119,11 @@ var channelsGuideCmd = &cobra.Command{
 	Short: "Show configuration guide for a channel adapter",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		guides := map[string]string{
-			"telegram": `[channels]
-TelegramTokenEnv = "TELEGRAM_BOT_TOKEN"
-TelegramAllowedChatIDs = []
-
-# Set your bot token:
-#   kopos keystore set telegram_bot_token YOUR_TOKEN`,
-
-			"discord": `[channels]
-DiscordTokenEnv = "DISCORD_BOT_TOKEN"
-DiscordAllowedGuildIDs = []
-
-# Set your bot token:
-#   kopos keystore set discord_bot_token YOUR_TOKEN`,
-
-			"slack": `[channels.slack]
-enabled = true
-allowed_channel_ids = []
-allowed_user_ids = []
-
-# Both lists empty admits nobody. Add your own user id (U...) to allowed_user_ids
-# to reach the agent by direct message.
-#
-# The adapter uses Socket Mode (an outbound WebSocket). Kopos opens no port for Slack.
-# Store both tokens in the local keystore, never in config or the environment:
-#   kopos keystore set slack_bot_token   (xoxb-..., scopes chat:write and the
-#                                         im/channels/groups:history you need)
-#   kopos keystore set slack_app_token   (xapp-..., scope connections:write)`,
-
-			"whatsapp": `[channels]
-WhatsAppTokenEnv = "WHATSAPP_API_TOKEN"
-WhatsAppPhoneNumberID = ""
-WhatsAppVerifyToken = ""
-
-# Set your API token:
-#   kopos keystore set whatsapp_api_token YOUR_TOKEN`,
-
-			"signal": `[channels]
-SignalCLIPath = "/usr/local/bin/signal-cli"
-SignalPhoneNumber = "+1234567890"
-
-# Register your Signal number:
-#   signal-cli -u +1234567890 register
-#   signal-cli -u +1234567890 verify CODE`,
-
-			"email": `[channels.email]
-enabled = true
-imap_host = "imap.example.com"
-imap_port = 993
-imap_security = "auto"
-pop3_host = ""
-pop3_port = 995
-pop3_security = "auto"
-smtp_host = "smtp.example.com"
-smtp_port = 587
-smtp_security = "auto"
-username = "bot@example.com"
-from_address = "bot@example.com"
-allowed_senders = ["operator@example.com"]
-
-# Security modes: auto, tls, plain, starttls. A local bridge (e.g. Proton
-# Bridge on 127.0.0.1) uses starttls, e.g.:
-#   imap_host = "127.0.0.1", imap_port = 1143, imap_security = "starttls"
-#   smtp_host = "127.0.0.1", smtp_port = 1025, smtp_security = "starttls"
-#
-# Store your email or Proton Bridge password in the local keystore:
-#   kopos keystore set email_password
-#
-# Validate against a live mailbox:
-#   kopos channels mail-smoke --poll --protocol imap
-#   kopos channels mail-smoke --send-to operator@example.com`,
-
-			"matrix": `[channels]
-MatrixHomeserver = "https://matrix.example.com"
-MatrixUserID = "@bot:example.com"
-MatrixAccessTokenEnv = "MATRIX_ACCESS_TOKEN"
-
-# Set your access token:
-#   kopos keystore set matrix_access_token YOUR_TOKEN`,
+		text, err := formatChannelGuide(args[0])
+		if err != nil {
+			return err
 		}
-
-		platform := strings.ToLower(args[0])
-		guide, ok := guides[platform]
-		if !ok {
-			available := make([]string, 0, len(guides))
-			for k := range guides {
-				available = append(available, k)
-			}
-			return fmt.Errorf("no guide for platform %q (available: %s)", platform, strings.Join(available, ", "))
-		}
-		fmt.Printf("Configuration guide for %s:\n\n%s\n", platform, guide)
+		_, _ = fmt.Fprint(cmd.OutOrStdout(), text)
 		return nil
 	},
 }
@@ -260,30 +174,26 @@ var channelsHealthCmd = &cobra.Command{
 
 const channelProbeNote = "configuration probe only; outbound delivery requires a live channel send or dead-letter worker evidence"
 
-// channelsConnectCmd attempts to establish a channel connection.
-// Currently, channel adapters are started at boot — runtime connect/disconnect
-// requires adapter lifecycle management which is not yet implemented.
+var channelsDisconnectYes bool
+
+// channelsConnectCmd interactively configures a channel, stores secrets in the
+// keystore with no echo, and writes validated config to kopos.toml (KOP-385).
 var channelsConnectCmd = &cobra.Command{
 	Use:   "connect <platform>",
-	Short: "Connect a channel adapter (requires restart for most adapters)",
+	Short: "Configure a channel adapter and store its secrets in the keystore",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Printf("Channel adapters are currently managed at startup.\n")
-		fmt.Printf("To enable %s, configure its credentials and restart: kopos serve\n", args[0])
-		fmt.Printf("Use `kopos channels guide %s` for setup instructions.\n", args[0])
-		return nil
+		return ConnectChannel(commandContext(cmd), args[0], cmd.InOrStdin(), cmd.OutOrStdout())
 	},
 }
 
-// channelsDisconnectCmd closes a channel connection.
+// channelsDisconnectCmd removes a channel's config section and keystore secrets (KOP-385).
 var channelsDisconnectCmd = &cobra.Command{
 	Use:   "disconnect <platform>",
-	Short: "Disconnect a channel adapter (requires restart for most adapters)",
+	Short: "Remove a channel adapter's config section and keystore secrets",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Printf("Channel adapters are currently managed at startup.\n")
-		fmt.Printf("To disable %s, remove its credentials and restart: kopos serve\n", args[0])
-		return nil
+		return DisconnectChannel(args[0], channelsDisconnectYes, cmd.InOrStdin(), cmd.OutOrStdout())
 	},
 }
 
@@ -296,7 +206,9 @@ func init() {
 	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.imapSearch, "imap-search", mail.IMAPSearchUnseen, "IMAP search mode for polling: unseen or all")
 	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.body, "body", defaultMailSmokeBody, "body for SMTP smoke message")
 	channelsMailSmokeCmd.Flags().DurationVar(&mailSmokeOptions.timeout, "timeout", 30*time.Second, "mail smoke timeout")
-	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd)
+	channelsSMTPCheckCmd.Flags().DurationVar(&smtpCheckTimeout, "timeout", 30*time.Second, "SMTP connectivity check timeout")
+	channelsDisconnectCmd.Flags().BoolVarP(&channelsDisconnectYes, "yes", "y", false, "skip confirmation prompt")
+	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd, channelsSMTPCheckCmd)
 	channelsCmd.AddCommand(channelsHealthCmd, channelsConnectCmd, channelsDisconnectCmd)
 	channelsCmd.Aliases = []string{"integrations"} // Rust parity: `integrations` is an alias for `channels`
 }
@@ -310,7 +222,7 @@ func readLocalChannels() ([]channelstate.Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		return nil, err
 	}

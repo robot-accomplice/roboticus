@@ -18,7 +18,7 @@ import (
 
 // RepairOptions configures a database-repair pass.
 type RepairOptions struct {
-	// Prune clears expired cron leases and old abuse events during maintenance.
+	// Prune clears expired cron leases during maintenance.
 	Prune bool
 	// FullVacuum runs a full VACUUM (exclusive lock, rewrites the file). Only the
 	// offline/local CLI path sets this. When false, RunDatabaseRepair uses the

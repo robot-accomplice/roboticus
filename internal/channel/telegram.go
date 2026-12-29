@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"kopos/internal/httpx"
+	"kopos/internal/textutil"
 )
 
 // TelegramConfig holds Telegram Bot API connection parameters.
@@ -233,14 +235,15 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 		senderID = strconv.FormatInt(msg.From.ID, 10)
 	}
 
-	metadata := telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(ctx))
+	botID := telegramBotIDFromToken(t.cfg.Token)
+	metadata := telegramInboundMetadata(msg, botID, t.botUsernameLower(ctx))
 
 	return &InboundMessage{
 		ID:        strconv.FormatInt(msg.MessageID, 10),
 		Platform:  "telegram",
 		SenderID:  senderID,
 		ChatID:    chatID,
-		Content:   content,
+		Content:   telegramContentWithReplyContext(msg, botID),
 		Timestamp: time.Unix(msg.Date, 0),
 		Media:     media,
 		Metadata:  metadata,
@@ -294,11 +297,18 @@ func (t *TelegramAdapter) ProcessWebhook(data []byte) (*InboundMessage, error) {
 // canonical inbound messages without invoking pipeline behavior.
 func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, error) {
 	var update struct {
-		UpdateID int64                   `json:"update_id"`
-		Message  *telegramMessagePayload `json:"message"`
+		UpdateID      int64                   `json:"update_id"`
+		Message       *telegramMessagePayload `json:"message"`
+		CallbackQuery *telegramCallbackQuery  `json:"callback_query"`
 	}
 	if err := json.Unmarshal(data, &update); err != nil {
 		return nil, fmt.Errorf("telegram webhook decode: %w", err)
+	}
+	if update.CallbackQuery != nil {
+		if press := t.pressFromCallback(update.CallbackQuery); press != nil {
+			return []InboundMessage{*press}, nil
+		}
+		return nil, nil
 	}
 	msg := update.Message
 	if msg == nil || msg.Chat == nil {
@@ -328,15 +338,16 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 		senderID = strconv.FormatInt(msg.From.ID, 10)
 	}
 
+	botID := telegramBotIDFromToken(t.cfg.Token)
 	inbound := InboundMessage{
 		ID:        strconv.FormatInt(msg.MessageID, 10),
 		Platform:  "telegram",
 		SenderID:  senderID,
 		ChatID:    strconv.FormatInt(chatID, 10),
-		Content:   content,
+		Content:   telegramContentWithReplyContext(msg, botID),
 		Timestamp: time.Unix(msg.Date, 0),
 		Media:     media,
-		Metadata:  telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(context.Background())),
+		Metadata:  telegramInboundMetadata(msg, botID, t.botUsernameLower(context.Background())),
 	}
 	SanitizeInbound(&inbound)
 	return []InboundMessage{inbound}, nil
@@ -385,8 +396,16 @@ func telegramInboundMetadata(msg *telegramMessagePayload, botID int64, botUserna
 	if msg.From != nil && msg.From.Username != "" {
 		metadata["sender_username"] = msg.From.Username
 	}
-	if botID != 0 && msg.ReplyTo != nil && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID {
-		metadata["reply_to_bot"] = true
+	if msg.ReplyTo != nil {
+		if msg.ReplyTo.MessageID != 0 {
+			metadata["reply_to_message_id"] = strconv.FormatInt(msg.ReplyTo.MessageID, 10)
+		}
+		if quoted := telegramMessageContent(msg.ReplyTo); quoted != "" {
+			metadata["reply_to_text"] = quoted
+		}
+		if botID != 0 && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID {
+			metadata["reply_to_bot"] = true
+		}
 	}
 	// Explicit @-mention of THIS bot's handle (not a display-name substring), so the
 	// group addressability gate matches the operator's "recognize when called by name"
@@ -422,12 +441,15 @@ func chunkText(text string, maxLen int) []string {
 	}
 	var chunks []string
 	for len(text) > 0 {
-		end := maxLen
-		if end > len(text) {
-			end = len(text)
+		// Cut on a rune boundary: a split character arrives as two invalid halves, one per message.
+		chunk := textutil.TruncateBytes(text, maxLen)
+		if chunk == "" {
+			// maxLen is smaller than the first rune; send the rune whole rather than loop forever.
+			_, size := utf8.DecodeRuneInString(text)
+			chunk = text[:size]
 		}
-		chunks = append(chunks, text[:end])
-		text = text[end:]
+		chunks = append(chunks, chunk)
+		text = text[len(chunk):]
 	}
 	return chunks
 }

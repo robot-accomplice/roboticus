@@ -24,6 +24,7 @@ import (
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
 	"kopos/internal/daemon"
+	"kopos/internal/keystore"
 	"kopos/internal/productknowledge"
 	"kopos/internal/selfknowledge"
 )
@@ -67,7 +68,7 @@ var configExplainCheckCmd = &cobra.Command{
 				"absence rather than the agent: %w", kerr)
 		}
 
-		ks, _ := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, _ := keystore.OpenKeystoreMachineForConfig(&cfg)
 		seams, err := daemon.BuildConfigExplainSeams(&cfg, ks, knowledge)
 		if err != nil {
 			return fmt.Errorf("cannot run the sweep: %w", err)

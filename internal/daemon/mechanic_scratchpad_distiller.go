@@ -17,6 +17,7 @@ import (
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
@@ -62,7 +63,7 @@ type mechanicScratchpadDistiller struct {
 // how a quiet maintenance pass turns into a bill. That is the same operator directive the workspace
 // judge enforces, and it is enforced the same way: gate at construction, and pin with NoEscalate at
 // the call as belt-and-suspenders.
-func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *core.Keystore) memory.ScratchpadDistiller {
+func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *keystore.Keystore) memory.ScratchpadDistiller {
 	if cfg == nil {
 		return nil
 	}
@@ -95,7 +96,7 @@ func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *core.Keystore) mem
 }
 
 // maintenanceScratchpadDistiller returns the distiller for the daemon's maintenance pass, or nil to
-// leave the domain detection-only. Mirrors maintenanceWorkspaceJudge, including its route-health
+// leave the domain detection-only. It has a route-health
 // skip: distilling a backlog against a model that is still loading is the worst-case contention on
 // the single serial slot.
 func (d *Daemon) maintenanceScratchpadDistiller() memory.ScratchpadDistiller {
@@ -140,7 +141,12 @@ func (m *mechanicScratchpadDistiller) DistillScratchpad(ctx context.Context, ent
 	}
 	b.WriteString("\nWhat, if anything, is durable here?")
 
-	cctx, cancel := context.WithTimeout(ctx, scratchpadDistillTimeout)
+	// Tag the caller: a tagged non-pipeline caller is background, so it yields to a user turn
+	// on a local route (llm turnPriority), and a failure names it.
+	cctx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "mechanic_scratchpad_distiller"), llm.CostSourceBackground, "mechanic_scratchpad_distiller"),
+		scratchpadDistillTimeout,
+	)
 	defer cancel()
 
 	// APPROVED OFF-PIPELINE LLM CALLER: the scratchpad distiller is a bounded, propose-only
@@ -152,7 +158,8 @@ func (m *mechanicScratchpadDistiller) DistillScratchpad(ctx context.Context, ent
 		Model: m.model,
 		// NoEscalate pins this maintenance call to its local route with no fallback fan-out, so it
 		// can never reach a paid provider even if the construction-time gate is ever loosened.
-		NoEscalate: true,
+		NoEscalate:  true,
+		NoReasoning: true,
 		Messages: []llm.Message{
 			{Role: "system", Content: scratchpadDistillPrompt},
 			{Role: "user", Content: b.String()},

@@ -8,7 +8,8 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/pipeline/grounding"
+	"kopos/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------
@@ -224,54 +225,6 @@ func TestCreateSessionWithScope(t *testing.T) {
 	}
 }
 
-func TestExpandShortFollowup_Short(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	sess.AddUserMessage("What is Go?")
-	sess.AddAssistantMessage("Go is a programming language.", nil)
-
-	got := pipe.expandShortFollowup(sess, "ok")
-	if got == "ok" {
-		t.Error("short followup should be expanded when prior context exists")
-	}
-}
-
-func TestExpandShortFollowup_Long(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	got := pipe.expandShortFollowup(sess, "This is a much longer message that should not be expanded")
-	if got != "This is a much longer message that should not be expanded" {
-		t.Error("long message should not be expanded")
-	}
-}
-
-func TestExpandShortFollowup_NoPrior(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	got := pipe.expandShortFollowup(sess, "ok")
-	// No prior assistant content, TurnCount() is 0 => no expansion.
-	if got != "ok" {
-		t.Errorf("should not expand when no turns, got %q", got)
-	}
-}
-
-func TestExpandShortFollowup_LongPriorTruncated(t *testing.T) {
-	pipe := &Pipeline{}
-	sess := NewSession("s1", "a1", "Bot")
-	sess.AddUserMessage("test")
-	// Build a prior message longer than 200 chars.
-	longPrior := ""
-	for len(longPrior) < 250 {
-		longPrior += "abcdefghijklmnop "
-	}
-	sess.AddAssistantMessage(longPrior, nil)
-
-	got := pipe.expandShortFollowup(sess, "yes")
-	if got == "yes" {
-		t.Error("should expand short followup with truncated prior")
-	}
-}
-
 func TestTryShortcut_WhoAreYou(t *testing.T) {
 	pipe := &Pipeline{}
 	sess := NewSession("s1", "a1", "TestBot")
@@ -309,14 +262,6 @@ func TestTryShortcut_Help(t *testing.T) {
 	}
 }
 
-type stubCapabilitySummarizer struct {
-	summary string
-}
-
-func (s stubCapabilitySummarizer) Summarize(_ context.Context, _ *Session, _ string) string {
-	return s.summary
-}
-
 type stubConfiguredAccessSummarizer struct {
 	summary string
 }
@@ -327,10 +272,9 @@ func (s stubConfiguredAccessSummarizer) SummarizeConfiguredAccess(_ context.Cont
 
 func TestTryShortcut_IntrospectionRoutesToModel(t *testing.T) {
 	// Intent: introspection/capability questions are no longer answered by a
-	// shortcut that dumps runtime-owned scaffolding verbatim. Even with a
-	// capability summarizer wired, tryShortcut must return nil so the turn is
-	// grounded in the model prompt and answered by the model in platform voice.
-	pipe := &Pipeline{capabilities: stubCapabilitySummarizer{summary: "Enabled subagents: researcher\nLive tool surface: introspection, get_subagent_status"}}
+	// shortcut that dumps runtime-owned scaffolding verbatim.
+	// tryShortcut must return nil so the turn is grounded in the model prompt and answered by the model in platform voice.
+	pipe := &Pipeline{}
 	sess := NewSession("s1", "a1", "Bot")
 
 	result := pipe.tryShortcut(context.Background(), sess, "use your introspection tool to discover your current subagent functionality and summarize it for me", false, "test")
@@ -344,8 +288,9 @@ func TestTryShortcut_ConfiguredAccessRoutesToModel(t *testing.T) {
 	// short-circuited with the verbatim authoritative-state snapshot (which is
 	// model-facing scaffolding and leaked to the user). tryShortcut returns nil.
 	pipe := &Pipeline{
-		capabilities:     stubCapabilitySummarizer{summary: "generic capability summary"},
-		configuredAccess: stubConfiguredAccessSummarizer{summary: "Configured access snapshot\n- email: configured=false"},
+		grounding: grounding.Seams{
+			ConfiguredAccess: stubConfiguredAccessSummarizer{summary: "Configured access snapshot\n- email: configured=false"},
+		},
 	}
 	sess := NewSession("s1", "a1", "Bot")
 

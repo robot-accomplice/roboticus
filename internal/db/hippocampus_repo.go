@@ -14,8 +14,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"kopos/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -64,146 +64,6 @@ func (h *HippocampusRegistry) ListAllTables(ctx context.Context) ([]SchemaEntry,
 	return collectSchemaEntries(rows)
 }
 
-// ListAgentTables returns only agent-owned tables for a specific agent.
-func (h *HippocampusRegistry) ListAgentTables(ctx context.Context, agentID string) ([]SchemaEntry, error) {
-	rows, err := h.q.QueryContext(ctx,
-		`SELECT table_name, description, columns_json, created_by, agent_owned,
-		        created_at, updated_at, access_level, row_count
-		 FROM hippocampus
-		 WHERE agent_owned = 1 AND created_by = ?
-		 ORDER BY table_name`, agentID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	return collectSchemaEntries(rows)
-}
-
-// CreateAgentTable creates an agent-owned table with the given columns.
-// Table names are prefixed with the agent ID for isolation.
-// Returns the full table name (agentID_tableSuffix).
-func (h *HippocampusRegistry) CreateAgentTable(
-	ctx context.Context,
-	agentID, tableSuffix, description string,
-	columns []ColumnDef,
-) (string, error) {
-	tableName := agentID + "_" + tableSuffix
-
-	if err := validateSQLIdentifier(tableName); err != nil {
-		return "", err
-	}
-	for _, col := range columns {
-		if err := validateSQLIdentifier(col.Name); err != nil {
-			return "", fmt.Errorf("invalid column name: %w", err)
-		}
-		if err := validateSQLIdentifier(col.ColType); err != nil {
-			return "", fmt.Errorf("invalid column type: %w", err)
-		}
-	}
-
-	// Build CREATE TABLE DDL.
-	var colDefs []string
-	for _, c := range columns {
-		null := ""
-		if !c.Nullable {
-			null = " NOT NULL"
-		}
-		colDefs = append(colDefs, fmt.Sprintf("%s %s%s", c.Name, c.ColType, null))
-	}
-
-	middle := ""
-	if len(colDefs) > 0 {
-		middle = ", " + strings.Join(colDefs, ", ")
-	}
-
-	createSQL := fmt.Sprintf(
-		`CREATE TABLE IF NOT EXISTS "%s" (id TEXT PRIMARY KEY%s, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-		tableName, middle)
-
-	if _, err := h.q.ExecContext(ctx, createSQL); err != nil {
-		return "", fmt.Errorf("failed to create table %s: %w", tableName, err)
-	}
-
-	// Register in hippocampus.
-	columnsJSON, _ := json.Marshal(columns)
-	if _, err := h.q.ExecContext(ctx,
-		`INSERT OR REPLACE INTO hippocampus
-		 (table_name, description, columns_json, created_by, agent_owned, access_level, row_count, updated_at)
-		 VALUES (?, ?, ?, ?, 1, 'readwrite', 0, datetime('now'))`,
-		tableName, description, string(columnsJSON), agentID); err != nil {
-		return "", err
-	}
-
-	return tableName, nil
-}
-
-// DropAgentTable drops an agent-owned table. Only tables created by the specified
-// agent can be dropped. Uses a transactional pattern to prevent TOCTOU.
-func (h *HippocampusRegistry) DropAgentTable(ctx context.Context, store *Store, agentID, tableName string) error {
-	if err := validateSQLIdentifier(tableName); err != nil {
-		return err
-	}
-
-	return store.InTx(ctx, func(tx *sql.Tx) error {
-		// Verify ownership inside the transaction.
-		var owned bool
-		err := tx.QueryRowContext(ctx,
-			`SELECT agent_owned = 1 AND created_by = ? FROM hippocampus WHERE table_name = ?`,
-			agentID, tableName).Scan(&owned)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("table %s not found in hippocampus", tableName)
-		}
-		if err != nil {
-			return err
-		}
-		if !owned {
-			return fmt.Errorf("cannot drop: table %s not owned by agent %s", tableName, agentID)
-		}
-
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS "%s"`, tableName)); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM hippocampus WHERE table_name = ?`, tableName)
-		return err
-	})
-}
-
-// SchemaSummary generates a full markdown schema map for agent context injection.
-func (h *HippocampusRegistry) SchemaSummary(ctx context.Context) (string, error) {
-	tables, err := h.ListAllTables(ctx)
-	if err != nil {
-		return "", err
-	}
-	if len(tables) == 0 {
-		return "No tables registered in hippocampus.", nil
-	}
-
-	var sb strings.Builder
-	sb.WriteString("## Database Schema Map\n\n")
-	for _, entry := range tables {
-		owner := " (system)"
-		if entry.AgentOwned {
-			owner = fmt.Sprintf(" (owned by: %s)", entry.CreatedBy)
-		}
-		fmt.Fprintf(&sb, "### %s%s [%s, %d rows]\n",
-			entry.TableName, owner, entry.AccessLevel, entry.RowCount)
-		sb.WriteString(entry.Description + "\n")
-		for _, col := range entry.Columns {
-			nullStr := ""
-			if col.Nullable {
-				nullStr = ", nullable"
-			}
-			desc := ""
-			if col.Description != "" {
-				desc = ": " + col.Description
-			}
-			fmt.Fprintf(&sb, "- `%s` (%s%s)%s\n", col.Name, col.ColType, nullStr, desc)
-		}
-		sb.WriteString("\n")
-	}
-	return sb.String(), nil
-}
-
 // CompactSummary generates a concise hippocampus summary for context injection (~200 tokens).
 // Prioritizes agent-owned tables (fully listed), then knowledge sources, then system table names.
 func (h *HippocampusRegistry) CompactSummary(ctx context.Context) (string, error) {
@@ -221,8 +81,9 @@ func (h *HippocampusRegistry) CompactSummary(ctx context.Context) (string, error
 
 	for _, entry := range tables {
 		if entry.AgentOwned {
+			displayName := ShortAgentTableName(entry.TableName, entry.CreatedBy)
 			agentLines = append(agentLines,
-				fmt.Sprintf("- %s (%d rows): %s", entry.TableName, entry.RowCount, entry.Description))
+				fmt.Sprintf("- %s (%d rows): %s", displayName, entry.RowCount, entry.Description))
 		} else if strings.HasPrefix(entry.TableName, "knowledge:") {
 			knowledgeLines = append(knowledgeLines,
 				fmt.Sprintf("- %s (%d chunks): %s", entry.TableName, entry.RowCount, entry.Description))
@@ -256,7 +117,7 @@ func (h *HippocampusRegistry) CompactSummary(ctx context.Context) (string, error
 
 	result := sb.String()
 	if len(result) > 1000 {
-		result = result[:1000]
+		result = textutil.TruncateBytes(result, 1000)
 		if idx := strings.LastIndex(result, "\n"); idx > 0 {
 			result = result[:idx]
 		}

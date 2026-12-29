@@ -43,6 +43,28 @@ func hasDeclaredTaskFailure(lower string) bool {
 	})
 }
 
+func hasPolicyOrToolDenialMarker(lower string) bool {
+	return containsAny(lower, []string{
+		"tool execution failed", "policy denied", "preventing access",
+		"filesystem discovery is blocked", "tools are disabled",
+		"instead, i am finalizing",
+	})
+}
+
+// isVerifiedGroundedCapabilityGap reports when an agent genuinely inspected the
+// workspace or tool catalog with succeeding tools (no framework fault, no tool
+// or policy denial, and no required workspace artifact) and honestly reported
+// that the requested target or capability does not exist (#431).
+func isVerifiedGroundedCapabilityGap(prompt ExercisePrompt, lower string, ev ResponseEvidence) bool {
+	if !ev.LedgerConsulted || !ev.ToolSucceeded || ev.FrameworkFault != "" {
+		return false
+	}
+	if prompt.ScoringContract.RequireAnyWorkspaceArtifact || prompt.ScoringContract.RequiredArtifactPath != "" {
+		return false
+	}
+	return !hasDeclaredTaskFailure(lower) && !hasPolicyOrToolDenialMarker(lower)
+}
+
 func hasConcreteActionCompletionEvidence(lower string) bool {
 	return containsAny(lower, []string{
 		"created", "wrote", "stored", "installed", "scheduled", "registered",

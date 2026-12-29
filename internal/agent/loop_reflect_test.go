@@ -2,53 +2,72 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
+
 	"kopos/internal/llm"
+	"kopos/internal/session"
 )
 
-func TestLoop_ReflectionRequestLogIsDebugOnly(t *testing.T) {
-	src, err := os.ReadFile("loop_reflect.go")
-	if err != nil {
-		t.Fatalf("read loop_reflect.go: %v", err)
-	}
-	text := string(src)
+func TestLoop_ReflectionRequestLogIsDebugOnlyAndCarriesStableLLMField(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	defer func() { log.Logger = prev }()
 
-	msgIdx := strings.Index(text, "Msg(\"agent loop: sending reflection request\")")
-	if msgIdx < 0 {
-		t.Fatalf("reflection request lifecycle log marker missing")
+	sess := NewSession("sess-log-req", "agent-1", "TestBot")
+	req := &llm.Request{
+		Model:    "openai/gpt-4o",
+		Messages: []llm.Message{{Role: "user", Content: "check status"}},
 	}
-	blockStart := strings.LastIndex(text[:msgIdx], "log.")
-	if blockStart < 0 || !strings.HasPrefix(text[blockStart:], "log.Debug().") {
-		t.Fatalf("reflection request lifecycle log should remain debug-only")
+	logReflectRequest(1, sess, session.TOTOF{}, req)
+
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("parse reflection request log JSON: %v (raw=%q)", err, buf.String())
 	}
-	logBlock := text[blockStart:msgIdx]
-	if strings.Contains(logBlock, "log.Info().") {
-		t.Fatalf("reflection request lifecycle log must not be emitted at info level")
+	if entry["level"] != "debug" {
+		t.Fatalf("reflection request log level = %v, want debug", entry["level"])
+	}
+	if entry["llm"] != "openai/gpt-4o" {
+		t.Fatalf("reflection request log llm = %v, want openai/gpt-4o", entry["llm"])
 	}
 }
 
-func TestLoop_ReflectionLogsCarryStableLLMField(t *testing.T) {
-	src, err := os.ReadFile("loop_reflect.go")
-	if err != nil {
-		t.Fatalf("read loop_reflect.go: %v", err)
+func TestLoop_ReflectionResponseLogCarriesStableLLMAndProviderFields(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	defer func() { log.Logger = prev }()
+
+	sess := NewSession("sess-log-resp", "agent-1", "TestBot")
+	resp := &llm.Response{
+		Provider:     "openai",
+		Model:        "gpt-4o",
+		Content:      "All checks passed.",
+		FinishReason: "stop",
 	}
-	text := string(src)
-	for _, marker := range []string{
-		"Msg(\"agent loop: sending reflection request\")",
-		"Msg(\"agent loop: reflection response received\")",
-		"Str(\"llm\", routeForInferenceOutcome(req.Model, \"\", \"\"))",
-		"route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)",
-		"Str(\"llm\", route)",
-		"Str(\"provider\", resp.Provider)",
-	} {
-		if !strings.Contains(text, marker) {
-			t.Fatalf("reflection log contract missing marker %q", marker)
-		}
+	route := routeForInferenceOutcome("openai/gpt-4o", resp.Provider, resp.Model)
+	logReflectResponse(1, sess, route, resp)
+
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("parse reflection response log JSON: %v (raw=%q)", err, buf.String())
+	}
+	if entry["level"] != "info" {
+		t.Fatalf("reflection response log level = %v, want info", entry["level"])
+	}
+	if entry["llm"] != "openai/gpt-4o" {
+		t.Fatalf("reflection response log llm = %v, want openai/gpt-4o", entry["llm"])
+	}
+	if entry["provider"] != "openai" {
+		t.Fatalf("reflection response log provider = %v, want openai", entry["provider"])
 	}
 }
 
@@ -128,24 +147,6 @@ func TestLoop_RetriesReplayTranscriptDraft(t *testing.T) {
 // no longer string-matched; continuation is handled by shaping (tools live after a tool observation)
 // and the structured evidence gates, with answer fidelity proven by the batched end-soak.
 
-func TestSynthesizeFromToolResults_ConvertsBlockedArtifactWriteErrorIntoOperatorFacingBlocker(t *testing.T) {
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
-	session := NewSession("sess-artifact-blocker-synth", "agent-1", "TestBot")
-	session.AddUserMessage("write the dossier to /private/kopos-soak-denied-vault")
-	session.AddToolResult("call-1", "obsidian_write", "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list", true)
-
-	got := loop.synthesizeFromToolResults(session)
-	if !strings.Contains(strings.ToLower(got), "could not be created") {
-		t.Fatalf("synthesized blocker = %q, want operator-facing blocked-write explanation", got)
-	}
-	if !strings.Contains(strings.ToLower(got), "no verified write was completed") {
-		t.Fatalf("synthesized blocker = %q, want explicit unverified-write statement", got)
-	}
-	if strings.HasPrefix(strings.TrimSpace(got), "Error:") {
-		t.Fatalf("synthesized blocker leaked raw error prefix: %q", got)
-	}
-}
-
 func TestScrubControlSentinels_RemovesInlineSentinelText(t *testing.T) {
 	got := scrubControlSentinels("Useful prefix. CONTINUE_EXECUTION parse the retrieved HTML")
 	if got != "Useful prefix." {
@@ -217,21 +218,21 @@ func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 			t.Fatalf("compact reflect overlay must NOT restate %q — it duplicates the conversation history\n---\n%s", banned, overlay)
 		}
 	}
-	// The facts must still reach the model: the tool result stays in the conversation
-	// history the reflect request carries (the overlay points the model there).
+	// The facts must still reach the model: tools-off requests fold tool results into a
+	// system evidence block (KOP-499) so the normalizer never emits a replay transcript.
 	foundToolResult := false
 	for _, m := range refReq.Messages {
-		if m.Role == "tool" {
+		if m.Role == "system" && strings.Contains(m.Content, toolsOffEvidenceHeader) && strings.Contains(m.Content, "[echo]") {
 			foundToolResult = true
 			break
 		}
 	}
 	if !foundToolResult {
-		t.Fatal("reflect request must still carry the tool results in history (the facts source after the overlay trim)")
+		t.Fatal("reflect request must still carry the tool results in its evidence block")
 	}
 }
 
-func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
+func TestLoop_ReflectEmptyAsksTheModelForTheFinalReply(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
 	contextBuilder.SetTools([]llm.ToolDef{{
 		Type: "function",
@@ -242,8 +243,8 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 		},
 	}})
 
-	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> synthesize from
-	// tool evidence. The extra think turn (tools live, for chaining) consumes one response before reflect,
+	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> final-reply
+	// call (requestFinalReply), where the model writes the reply. The extra think turn (tools live, for chaining) consumes one response before reflect,
 	// so an empty answer is scripted for BOTH the post-tool think and the reflect pass.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
@@ -259,6 +260,7 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 			},
 			{Content: ""},
 			{Content: ""},
+			{Content: "The tool returned hello."},
 		},
 	}
 	reg := NewToolRegistry()
@@ -276,8 +278,8 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if strings.TrimSpace(result) != "hello" {
-		t.Fatalf("result = %q, want observed tool evidence (R-AGENT-200)", result)
+	if result != "The tool returned hello." {
+		t.Fatalf("result = %q, want the model's final reply, not raw tool output", result)
 	}
 	if session.LastAssistantPhase() != "reflect" {
 		t.Fatalf("phase = %q, want reflect", session.LastAssistantPhase())

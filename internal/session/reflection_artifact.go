@@ -324,18 +324,6 @@ func currentOpenIssues(s *Session) []string {
 			issues = append(issues, outcome.Outcome)
 		}
 	}
-	if ve := s.VerificationEvidence(); ve != nil {
-		for _, c := range ve.Contradictions {
-			if summary := strings.TrimSpace(c.Summary); summary != "" {
-				issues = append(issues, "Contradiction: "+summary)
-			}
-		}
-		for _, q := range ve.UnresolvedQuestions {
-			if strings.TrimSpace(q) != "" {
-				issues = append(issues, "Unresolved question: "+q)
-			}
-		}
-	}
 	for i := len(s.messages) - 1; i >= 0 && len(issues) < 8; i-- {
 		msg := s.messages[i]
 		if msg.Role != "system" {

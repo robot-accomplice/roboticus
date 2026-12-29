@@ -56,19 +56,6 @@ type RevenueOpportunityFilter struct {
 	Limit    int
 }
 
-// StrategyAggregate summarizes opportunities grouped by strategy.
-type StrategyAggregate struct {
-	Strategy             string
-	Count                int
-	TotalExpectedRevenue float64
-}
-
-// StatusCount summarizes opportunity counts by status.
-type StatusCount struct {
-	Status string
-	Count  int
-}
-
 // RevenueRepository handles revenue opportunity and feedback persistence.
 // All queries go through the Querier interface (centralized connection pool).
 type RevenueRepository struct {
@@ -189,76 +176,6 @@ func (r *RevenueRepository) CreateFeedback(ctx context.Context, row RevenueFeedb
 		row.ID, row.OpportunityID, row.Strategy, row.Grade, row.Source, row.Comment,
 	)
 	return err
-}
-
-// ListFeedbackByOpportunity returns all feedback for a given opportunity.
-func (r *RevenueRepository) ListFeedbackByOpportunity(ctx context.Context, opportunityID string) ([]RevenueFeedbackRow, error) {
-	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, opportunity_id, strategy, grade, source, comment, created_at
-		 FROM revenue_feedback WHERE opportunity_id = ? ORDER BY created_at DESC`,
-		opportunityID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var result []RevenueFeedbackRow
-	for rows.Next() {
-		var fb RevenueFeedbackRow
-		var comment sql.NullString
-		if err := rows.Scan(&fb.ID, &fb.OpportunityID, &fb.Strategy, &fb.Grade, &fb.Source, &comment, &fb.CreatedAt); err != nil {
-			return nil, err
-		}
-		if comment.Valid {
-			fb.Comment = comment.String
-		}
-		result = append(result, fb)
-	}
-	return result, rows.Err()
-}
-
-// AggregateByStrategy returns count and total expected revenue grouped by strategy.
-func (r *RevenueRepository) AggregateByStrategy(ctx context.Context) ([]StrategyAggregate, error) {
-	rows, err := r.q.QueryContext(ctx,
-		`SELECT strategy, COUNT(*) AS cnt, SUM(expected_revenue_usdc) AS total
-		 FROM revenue_opportunities GROUP BY strategy ORDER BY total DESC`,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var result []StrategyAggregate
-	for rows.Next() {
-		var agg StrategyAggregate
-		if err := rows.Scan(&agg.Strategy, &agg.Count, &agg.TotalExpectedRevenue); err != nil {
-			return nil, err
-		}
-		result = append(result, agg)
-	}
-	return result, rows.Err()
-}
-
-// CountByStatus returns the count of opportunities grouped by status.
-func (r *RevenueRepository) CountByStatus(ctx context.Context) ([]StatusCount, error) {
-	rows, err := r.q.QueryContext(ctx,
-		`SELECT status, COUNT(*) AS cnt FROM revenue_opportunities GROUP BY status ORDER BY cnt DESC`,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var result []StatusCount
-	for rows.Next() {
-		var sc StatusCount
-		if err := rows.Scan(&sc.Status, &sc.Count); err != nil {
-			return nil, err
-		}
-		result = append(result, sc)
-	}
-	return result, rows.Err()
 }
 
 // nullString returns a sql.NullString for empty strings.

@@ -16,7 +16,6 @@ type HeartbeatTaskKind string
 const (
 	TaskSurvivalCheck    HeartbeatTaskKind = "survival_check"
 	TaskUSDCMonitor      HeartbeatTaskKind = "usdc_monitor"
-	TaskYield            HeartbeatTaskKind = "yield"
 	TaskMemoryPrune      HeartbeatTaskKind = "memory_prune"
 	TaskCacheEvict       HeartbeatTaskKind = "cache_evict"
 	TaskMetricSnapshot   HeartbeatTaskKind = "metric_snapshot"
@@ -60,11 +59,8 @@ func NewHeartbeatDaemon(interval time.Duration, tasks []HeartbeatTask) *Heartbea
 	}
 }
 
-// Tasks returns a snapshot of the configured heartbeat tasks.
+// Tasks returns a shallow copy of the registered heartbeat tasks.
 func (d *HeartbeatDaemon) Tasks() []HeartbeatTask {
-	if len(d.tasks) == 0 {
-		return nil
-	}
 	out := make([]HeartbeatTask, len(d.tasks))
 	copy(out, d.tasks)
 	return out
@@ -86,55 +82,10 @@ func drainPendingTick(c <-chan time.Time) {
 	}
 }
 
-// Run starts the heartbeat loop. Blocks until context is cancelled.
-func (d *HeartbeatDaemon) Run(ctx context.Context, tickCtxFn func() *TickContext) {
-	ticker := time.NewTicker(d.interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			log.Info().Msg("heartbeat daemon stopping")
-			return
-		case <-ticker.C:
-			tctx := tickCtxFn()
-			d.adjustInterval(tctx.SurvivalTier)
-			ticker.Reset(d.interval)
-
-			var shouldWake bool
-			for _, task := range d.tasks {
-				result := task.Run(ctx, tctx)
-				if !result.Success {
-					log.Warn().
-						Str("task", string(task.Kind())).
-						Str("error", result.Message).
-						Msg("heartbeat task failed")
-				}
-				if result.ShouldWake {
-					shouldWake = true
-				}
-			}
-
-			if shouldWake {
-				log.Debug().Msg("heartbeat: wake triggered, running immediate tick")
-				// Re-run tasks on wake.
-				tctx = tickCtxFn()
-				for _, task := range d.tasks {
-					task.Run(ctx, tctx)
-				}
-			}
-
-			// Single-flight: an overrunning pass resumes at the next interval, not
-			// back-to-back. See drainPendingTick.
-			drainPendingTick(ticker.C)
-		}
-	}
-}
-
 // DomainIntervals maps task domains to their individual tick intervals.
 // This allows different categories of tasks to run at different frequencies.
 type DomainIntervals struct {
-	Financial  time.Duration `json:"financial"`  // wallet, treasury, yield tasks
+	Financial  time.Duration `json:"financial"`  // wallet and treasury tasks
 	Memory     time.Duration `json:"memory"`     // memory pruning, cache eviction
 	Monitoring time.Duration `json:"monitoring"` // metric snapshots, health checks
 	Default    time.Duration `json:"default"`    // fallback for unclassified tasks
@@ -153,7 +104,7 @@ func DefaultDomainIntervals() DomainIntervals {
 // domainForTask classifies a task into a domain.
 func domainForTask(kind HeartbeatTaskKind) string {
 	switch kind {
-	case TaskSurvivalCheck, TaskUSDCMonitor, TaskYield:
+	case TaskSurvivalCheck, TaskUSDCMonitor:
 		return "financial"
 	case TaskMemoryPrune, TaskCacheEvict:
 		return "memory"
@@ -191,11 +142,12 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 
 	var wg sync.WaitGroup
 	for domain, tasks := range domains {
-		interval := intervals.intervalForDomain(domain)
+		baseInterval := intervals.intervalForDomain(domain)
 		wg.Add(1)
-		go func(domain string, tasks []HeartbeatTask, interval time.Duration) {
+		go func(domain string, tasks []HeartbeatTask, base time.Duration) {
 			defer wg.Done()
-			ticker := time.NewTicker(interval)
+			currentInterval := base
+			ticker := time.NewTicker(currentInterval)
 			defer ticker.Stop()
 
 			for {
@@ -215,12 +167,26 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 								Msg("heartbeat distributed task failed")
 						}
 					}
+					// Per-domain survival-tier backoff (KOP-196): compute the adjusted
+					// interval locally for this goroutine and reset its own ticker so
+					// concurrent domains never race on shared daemon state.
+					if tctx != nil {
+						if next := adjustedIntervalForTier(base, tctx.SurvivalTier); next != currentInterval {
+							currentInterval = next
+							ticker.Reset(currentInterval)
+							log.Info().
+								Str("domain", domain).
+								Str("tier", tctx.SurvivalTier.String()).
+								Dur("interval", currentInterval).
+								Msg("heartbeat domain interval adjusted for survival tier")
+						}
+					}
 					// Single-flight: a pass that overran its interval resumes at the
 					// next interval boundary, not back-to-back. See drainPendingTick.
 					drainPendingTick(ticker.C)
 				}
 			}
-		}(domain, tasks, interval)
+		}(domain, tasks, baseInterval)
 	}
 
 	wg.Wait()
@@ -228,9 +194,9 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 
 // adjustInterval changes the tick interval based on survival tier.
 // LowCompute/Critical: 2x slower. Dead: 10x slower.
-// Clamps to [10s, 5min] (or [10s, 1h] for Dead).
-func (d *HeartbeatDaemon) adjustInterval(tier core.SurvivalTier) {
-	base := d.originalInterval
+// adjustedIntervalForTier computes the survival-tier-adjusted tick interval without
+// mutating shared daemon state, safe for per-domain goroutines in RunDistributed.
+func adjustedIntervalForTier(base time.Duration, tier core.SurvivalTier) time.Duration {
 	var adjusted time.Duration
 
 	switch tier {
@@ -259,5 +225,5 @@ func (d *HeartbeatDaemon) adjustInterval(tier core.SurvivalTier) {
 		adjusted = maxInterval
 	}
 
-	d.interval = adjusted
+	return adjusted
 }

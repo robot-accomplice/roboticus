@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"kopos/internal/agent/tools"
 )
 
 // ApprovalRule is one argument-aware approval decision. It mirrors core.ApprovalRule; policy does
@@ -224,8 +226,11 @@ func approvalActionRank(action string) int {
 // is read first and nothing in the config can lift it: see hardlineFloor. blocked_tools wins next:
 // an "allow" rule can lift a tool out of gated_tools, never out of blocked_tools, so the name list
 // stays the hard control it is documented to be. With no matching rule the answer is
-// ClassifyTool's, and the returned rule name is empty.
-func (m *ApprovalManager) ClassifyCall(toolName, toolInput string) (ToolClassification, string) {
+// ClassifyTool's. When that is ToolSafe, the spend and risk gates decide (see classifyThresholds),
+// so an allow rule also lifts those gates. tool may be nil for a name the registry does not know;
+// then only the name lists and the rules apply. The returned rule name is empty when no rule or
+// gate decided.
+func (m *ApprovalManager) ClassifyCall(toolName, toolInput string, tool tools.Tool) (ToolClassification, string) {
 	if entry := matchHardline(toolName, toolInput); entry != "" {
 		return ToolBlocked, entry
 	}
@@ -234,7 +239,10 @@ func (m *ApprovalManager) ClassifyCall(toolName, toolInput string) (ToolClassifi
 	}
 	rule := m.matchApprovalRule(toolName, toolInput)
 	if rule == nil {
-		return m.ClassifyTool(toolName), ""
+		if c := m.ClassifyTool(toolName); c != ToolSafe {
+			return c, ""
+		}
+		return m.classifyThresholds(tool, toolInput)
 	}
 	switch rule.action {
 	case ApprovalActionDeny:

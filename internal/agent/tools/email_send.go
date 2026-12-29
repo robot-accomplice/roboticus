@@ -40,11 +40,14 @@ const (
 type SendEmailTool struct {
 	Sender   MailSender
 	Accounts map[string]MailSender // other accounts by name
+	// OperatorEmails are the operator's own addresses (OPERATOR.toml [identity] emails). A send
+	// marked to_operator goes only to one of them.
+	OperatorEmails []core.OperatorEmail
 	// wait sleeps between attempts. Nil uses a timer that stops on ctx.
 	wait func(ctx context.Context, d time.Duration) error
 }
 
-func (t *SendEmailTool) Name() string    { return "send_email" }
+func (t *SendEmailTool) Name() string    { return toolNameSendEmail }
 func (t *SendEmailTool) Risk() RiskLevel { return RiskDangerous }
 func (t *SendEmailTool) Description() string {
 	return "Send a plain-text email from the configured account. Needs approval. An identical email in the same session is sent only once."
@@ -55,6 +58,7 @@ func (t *SendEmailTool) ParameterSchema() json.RawMessage {
 		"type": "object",
 		"properties": {` + mailAccountSchema + `,
 			"to": {"type": "string", "description": "One recipient address"},
+			"to_operator": {"type": "boolean", "description": "Set true when the email is for the operator, the person you serve (\"send me\"). The tool then sends only to the operator's own address."},
 			"cc": {"type": "array", "items": {"type": "string"}, "description": "Optional carbon-copy addresses"},
 			"subject": {"type": "string", "description": "Subject line"},
 			"body": {"type": "string", "description": "Plain-text body"}
@@ -66,10 +70,11 @@ func (t *SendEmailTool) ParameterSchema() json.RawMessage {
 func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
 		mailAccount
-		To      string   `json:"to"`
-		Cc      []string `json:"cc"`
-		Subject string   `json:"subject"`
-		Body    string   `json:"body"`
+		To         string   `json:"to"`
+		ToOperator bool     `json:"to_operator"`
+		Cc         []string `json:"cc"`
+		Subject    string   `json:"subject"`
+		Body       string   `json:"body"`
 	}
 	if err := parseMailArgs(params, &p); err != nil {
 		return nil, err
@@ -77,6 +82,11 @@ func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Contex
 	addr, err := netmail.ParseAddress(strings.TrimSpace(p.To))
 	if err != nil {
 		return nil, fmt.Errorf("to is not one valid email address: %w", err)
+	}
+	if p.ToOperator {
+		if err := t.checkOperatorRecipient(addr.Address); err != nil {
+			return nil, err
+		}
 	}
 	cc, err := parseCcAddresses(p.Cc)
 	if err != nil {
@@ -135,7 +145,9 @@ func ccClause(cc []string) string {
 
 // sendWithRetry retries ONLY mail.ErrSendNotAccepted: the server refused the
 // message before any body byte, so no copy exists and the ledger claim was
-// released. Every other error stops at once. ErrSendOutcomeUnknown most of all:
+// released. It does not retry mail.ErrSendRefused, a failure that a retry
+// cannot change (a 5xx reply, a certificate, a login the client will not send):
+// the retries only delayed the answer. Every other error stops at once. ErrSendOutcomeUnknown most of all:
 // the message may be out, and a retry could send a second copy.
 func (t *SendEmailTool) sendWithRetry(ctx context.Context, sender MailSender, msg mail.OutboundMessage) (mail.SendResult, int, error) {
 	wait := t.wait
@@ -145,7 +157,7 @@ func (t *SendEmailTool) sendWithRetry(ctx context.Context, sender MailSender, ms
 	delay := sendEmailBackoff
 	for attempt := 1; ; attempt++ {
 		result, err := sender.SendWithResult(ctx, msg)
-		if err == nil || !errors.Is(err, mail.ErrSendNotAccepted) || attempt == sendEmailMaxAttempts {
+		if err == nil || !errors.Is(err, mail.ErrSendNotAccepted) || errors.Is(err, mail.ErrSendRefused) || attempt == sendEmailMaxAttempts {
 			return result, attempt, err
 		}
 		log.Warn().Err(err).Str("to", msg.To).Str("key", msg.IdempotencyKey).Int("attempt", attempt).
@@ -217,4 +229,21 @@ func (t *SendEmailTool) ApprovalQuestion(args, _ string) string {
 	}
 	return fmt.Sprintf("May I send this email%s to %s?\n\nSubject: %s\n\n%s",
 		from, to, quoteForApproval(p.Subject), quoteForApproval(body))
+}
+
+// checkOperatorRecipient refuses a send meant for the operator to an address that is not the
+// operator's own. The model once took another person's address from memory as the operator's and
+// sent the operator's email to that person. The error says what to do, and nothing is sent.
+func (t *SendEmailTool) checkOperatorRecipient(to string) error {
+	if len(t.OperatorEmails) == 0 {
+		return fmt.Errorf("nothing was sent: the operator's own email address is not set (OPERATOR.toml [identity] emails); ask the operator for it")
+	}
+	own := make([]string, 0, len(t.OperatorEmails))
+	for _, e := range t.OperatorEmails {
+		if strings.EqualFold(strings.TrimSpace(e.Address), to) {
+			return nil
+		}
+		own = append(own, e.String())
+	}
+	return fmt.Errorf("nothing was sent: %s is not the operator's own address; the operator's addresses are %s", to, strings.Join(own, ", "))
 }

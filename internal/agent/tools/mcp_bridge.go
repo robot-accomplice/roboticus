@@ -78,6 +78,22 @@ func (t *McpBridgeTool) Execute(ctx context.Context, params string, _ *Context) 
 	}, nil
 }
 
+// mcpToolRisk derives the tool's RiskLevel. External MCP servers default to RiskCaution;
+// readOnlyHint and destructiveHint adjust the risk ONLY when the server is marked trusted
+// in config (KOP-315).
+func mcpToolRisk(trusted bool, td mcp.ToolDescriptor) RiskLevel {
+	if !trusted {
+		return RiskCaution
+	}
+	if td.DestructiveHint != nil && *td.DestructiveHint {
+		return RiskDangerous
+	}
+	if td.ReadOnlyHint != nil && *td.ReadOnlyHint {
+		return RiskSafe
+	}
+	return RiskCaution
+}
+
 // RegisterMCPTools iterates all connected MCP servers and registers each
 // discovered tool as an McpBridgeTool in the agent's tool registry.
 // Returns the number of tools registered.
@@ -103,7 +119,7 @@ func RegisterMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 				toolName:     td.Name,
 				description:  td.Description,
 				schema:       td.InputSchema,
-				risk:         RiskCaution,
+				risk:         mcpToolRisk(conn.Trusted, td),
 				serverName:   status.Name,
 				manager:      manager,
 				parallelSafe: conn.ParallelToolCalls,
@@ -167,7 +183,7 @@ func SyncMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 				toolName:     td.Name,
 				description:  td.Description,
 				schema:       td.InputSchema,
-				risk:         RiskCaution,
+				risk:         mcpToolRisk(conn.Trusted, td),
 				serverName:   status.Name,
 				manager:      manager,
 				parallelSafe: conn.ParallelToolCalls,

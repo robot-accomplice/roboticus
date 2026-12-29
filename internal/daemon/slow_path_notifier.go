@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/channel"
 	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/slowpath"
 )
 
 // slowPathDeliverTimeout bounds the detached send of a proactive in-flight
@@ -33,14 +33,14 @@ type slowPathRouterNotifier struct {
 //
 // The nil is returned as an untyped nil, not a nil slowPathRouterNotifier: a typed nil in an
 // interface is not nil, and would turn "disabled" into a notifier that silently does nothing.
-func slowPathNotifierIfEnabled(cfg *core.Config, router *channel.Router) pipeline.SlowPathNotifier {
+func slowPathNotifierIfEnabled(cfg *core.Config, router *channel.Router) slowpath.Notifier {
 	if cfg == nil || !cfg.Agent.SlowPathInformEnabled {
 		return nil
 	}
 	return slowPathRouterNotifier{router: router}
 }
 
-func (n slowPathRouterNotifier) Deliver(ctx context.Context, inform pipeline.SlowPathInform) {
+func (n slowPathRouterNotifier) Deliver(ctx context.Context, inform slowpath.Inform) {
 	if n.router == nil || inform.Platform == "" || inform.ChatID == "" || inform.Message == "" {
 		return
 	}

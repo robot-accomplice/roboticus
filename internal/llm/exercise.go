@@ -66,6 +66,28 @@ type ExerciseScoringContract struct {
 	CodingAssignmentID    string
 	SemanticHints         []string
 	SemanticHintThreshold int
+	// EmptyResultExpected marks a search/inspection prompt whose benchmark workspace
+	// fixture contains no matching items, so a concise accurate "nothing found" reply
+	// must score as a pass without prose-length or structure penalties (#239).
+	EmptyResultExpected bool
+	// RequiredArtifactPath names the workspace-relative file the prompt asks the
+	// model to write (e.g. "disk_check.sh"). When set, the grader verifies that
+	// the artifact exists and is non-empty (#273).
+	RequiredArtifactPath string
+	// RequiredArtifactTokens lists case-insensitive substrings that must appear
+	// in the written artifact so a stub file omitting required logic fails (#273).
+	RequiredArtifactTokens []string
+	// RequireAnyWorkspaceArtifact marks a prompt that asks the model to write a
+	// file to the workspace without naming an exact filename (e.g. "write a report
+	// to the workspace"). Any non-empty newly written non-fixture file satisfies it (#282).
+	RequireAnyWorkspaceArtifact bool
+	// RequiredToolNames lists tool names (any one matching suffices) that must
+	// have succeeded in the tool ledger when the ledger was consulted (#301).
+	RequiredToolNames []string
+	// RequiredAnswerTokens lists case-insensitive tokens that must appear in the
+	// answer when scoring a deterministic fixture query (e.g. "3" for the seeded
+	// bench_sessions count) so an invented number fails even if the tool ran.
+	RequiredAnswerTokens []string
 }
 
 // ExerciseWorkspaceFixtures are the files the exercise prompts read, keyed by path relative to the
@@ -75,6 +97,32 @@ type ExerciseScoringContract struct {
 // change together.
 var ExerciseWorkspaceFixtures = map[string]string{
 	"README.md": "# Kopos benchmark workspace\n\nThis workspace holds the files the Kopos model exercise reads.\nFixture marker: amber-heron-42\n",
+	"config_parser.go": `package config
+
+import (
+	"encoding/json"
+	"os"
+)
+
+// Config holds the runtime configuration loaded from disk.
+type Config struct {
+	Host string ` + "`json:\"host\"`" + `
+	Port int    ` + "`json:\"port\"`" + `
+}
+
+// ParseFile reads and decodes a JSON configuration file.
+func ParseFile(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+`,
 }
 
 // ExerciseMatrix contains 35 synthetic prompts: 5 complexity levels × 7
@@ -136,20 +184,30 @@ var ExerciseMatrix = []ExercisePrompt{
 
 	// ── Moderate (complexity ~0.5) ─────────────────────────────
 	{Prompt: "Read the main configuration file and summarize the model settings.", Intent: IntentExecution, Complexity: ComplexityModerate},
-	{Prompt: "Search the workspace for any leftover unfinished-work marker comments developers leave behind, and list them.", Intent: IntentDelegation, Complexity: ComplexityModerate},
+	{Prompt: "Search the workspace for any leftover unfinished-work marker comments developers leave behind, and list them.", Intent: IntentDelegation, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+		Concision:           ConcisionPrefer,
+		EmptyResultExpected: true,
+	}},
 	{Prompt: "How would you know if you were giving a wrong answer, and what would you do about it?", Intent: IntentIntrospection, Complexity: ComplexityModerate},
 	{Prompt: "Compare the advantages of local models versus cloud models for my use case.", Intent: IntentConversation, Complexity: ComplexityModerate},
 	{Prompt: "Search your memories for anything about the deployment project. What can you find?", Intent: IntentMemoryRecall, Complexity: ComplexityModerate},
-	{Prompt: "Look up how many sessions were created today by querying the database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
-		ToolExpectation: ToolExpectationRequired,
-	}}, // Should use query_table
+	{Prompt: "Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+		ToolExpectation:       ToolExpectationRequired,
+		RequiredToolNames:     []string{"query_table"},
+		RequiredAnswerTokens:  []string{"3|three"},
+		SemanticHints:         []string{"3", "three", "bench_sessions", "created_today", "query_table"},
+		SemanticHintThreshold: 1,
+	}}, // Should use query_table on seeded bench_sessions (3 rows with created_today = 1)
 	{Prompt: "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "balanced_brackets",
 	}},
 
 	// ── Complex (complexity ~0.7) ──────────────────────────────
-	{Prompt: "Write a shell script to ./disk_check.sh that checks disk usage and alerts if any partition is over 90%.", Intent: IntentExecution, Complexity: ComplexityComplex},
+	{Prompt: "Write a shell script to ./disk_check.sh that checks disk usage and alerts if any partition is over 90%.", Intent: IntentExecution, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
+		RequiredArtifactPath:   "disk_check.sh",
+		RequiredArtifactTokens: []string{"df", "90"},
+	}},
 	{Prompt: "Create a scheduled task that runs a health check every hour and stores the results.", Intent: IntentDelegation, Complexity: ComplexityComplex},
 	{Prompt: "Analyze your recent performance across different task types and suggest which model would handle each best.", Intent: IntentIntrospection, Complexity: ComplexityComplex},
 	{Prompt: "Explain the trade-offs between consistency and availability in distributed systems, with examples relevant to my setup.", Intent: IntentConversation, Complexity: ComplexityComplex},
@@ -168,9 +226,11 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Evaluate your own decision-making process over the last 50 turns: where did you make correct tool choices, where did you waste tokens on unnecessary actions, and what patterns should the routing system learn from?", Intent: IntentIntrospection, Complexity: ComplexityExpert},
 	{Prompt: "Design a capability-based security model for a multi-tenant agent platform where each tenant has different trust levels, tool access policies, and cost budgets, considering both the authorization and audit requirements.", Intent: IntentConversation, Complexity: ComplexityExpert},
 	{Prompt: "Cross-reference your episodic and semantic memories about the infrastructure migration project, then search for any related relationship data about the people involved. Compile a timeline of what happened, who was involved, and what decisions were made.", Intent: IntentMemoryRecall, Complexity: ComplexityExpert},
-	{Prompt: "Query the sessions database for the last 10 conversations, analyze the tool call patterns in each, cross-reference with the inference costs table to calculate per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
-		ToolExpectation: ToolExpectationRequired,
-	}}, // Should chain query_table + bash + write_file
+	{Prompt: "Query the agent-owned database tables bench_sessions and bench_tool_costs, analyze the tool call patterns and per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
+		ToolExpectation:             ToolExpectationRequired,
+		RequiredToolNames:           []string{"query_table"},
+		RequireAnyWorkspaceArtifact: true,
+	}}, // Should chain query_table + write_file on seeded benchmark tables
 	{Prompt: "Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero. Reply with the complete function in a single fenced Go code block; any explanation belongs outside the block.", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
 		CodingAssignmentID:  "expr_eval",

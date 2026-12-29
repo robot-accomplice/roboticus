@@ -24,5 +24,11 @@ func TestBehavioralContract_CarriesAnswerFidelityShaping(t *testing.T) {
 		if !strings.Contains(lower, "framework") && !strings.Contains(lower, "how the system works") && !strings.Contains(lower, "how you 'work'") {
 			t.Errorf("tier %d: contract must steer against confabulated framework rationale", tier)
 		}
+		if !strings.Contains(lower, "per-turn") || !strings.Contains(lower, "permanent capability") {
+			t.Errorf("tier %d: contract must clarify that loaded tools are a per-turn subset, not a permanent capability boundary (KOP-413)", tier)
+		}
+		if !strings.Contains(lower, "delegating") || !strings.Contains(lower, "subagent") {
+			t.Errorf("tier %d: contract must forbid narrating delegation without invoking a delegation tool (KOP-413)", tier)
+		}
 	}
 }

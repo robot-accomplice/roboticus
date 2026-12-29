@@ -26,13 +26,13 @@ func TestRankAndRenderEpisodic_ClusterDiversity(t *testing.T) {
 	// length so the char budget admits a fixed count.
 	const pad = "....................." // 21 chars -> each rendered line is a stable width
 	cands := []episodicCandidate{
-		{id: "a0", content: "aaa" + pad, ageDays: 0.00, ftsHit: true},
-		{id: "a1", content: "aaa" + pad, ageDays: 0.01, ftsHit: true},
-		{id: "a2", content: "aaa" + pad, ageDays: 0.02, ftsHit: true},
-		{id: "a3", content: "aaa" + pad, ageDays: 0.03, ftsHit: true},
-		{id: "a4", content: "aaa" + pad, ageDays: 0.04, ftsHit: true},
-		{id: "b0", content: "bbb" + pad, ageDays: 1.00, ftsHit: true},
-		{id: "b1", content: "bbb" + pad, ageDays: 1.10, ftsHit: true},
+		{id: "a0", content: "aaa" + pad, ageDays: 0.00, fts: 1},
+		{id: "a1", content: "aaa" + pad, ageDays: 0.01, fts: 1},
+		{id: "a2", content: "aaa" + pad, ageDays: 0.02, fts: 1},
+		{id: "a3", content: "aaa" + pad, ageDays: 0.03, fts: 1},
+		{id: "a4", content: "aaa" + pad, ageDays: 0.04, fts: 1},
+		{id: "b0", content: "bbb" + pad, ageDays: 1.00, fts: 1},
+		{id: "b1", content: "bbb" + pad, ageDays: 1.10, fts: 1},
 	}
 	// The budget counts CONTENT chars (used += len(content)); size it to admit exactly 5 items.
 	maxChars := 5 * len("aaa"+pad)

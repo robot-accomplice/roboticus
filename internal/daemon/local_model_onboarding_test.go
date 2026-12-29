@@ -9,8 +9,9 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestLocalModelNudgeGuidance_PureDecision pins exactly when the nudge fires: only
@@ -77,7 +78,7 @@ func TestLocalModelOnboardingGuidance_FiresOnce(t *testing.T) {
 	}, "bundled-llama.cpp"); err != nil {
 		t.Fatal(err)
 	}
-	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
+	restore := hostsampler.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
 		return hostresources.Snapshot{MemoryTotalBytes: 32 * llm.GiB}
 	})
 	defer restore()
@@ -113,7 +114,7 @@ func TestLocalModelOnboardingGuidance_SilentWhenNotOnFloor(t *testing.T) {
 	}, "bundled-llama.cpp"); err != nil {
 		t.Fatal(err)
 	}
-	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
+	restore := hostsampler.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
 		return hostresources.Snapshot{MemoryTotalBytes: 64 * llm.GiB}
 	})
 	defer restore()

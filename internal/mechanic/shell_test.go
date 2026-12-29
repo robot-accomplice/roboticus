@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // invalidSecurityTOML is a persisted config with one invalid ceiling and one

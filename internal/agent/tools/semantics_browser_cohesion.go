@@ -14,15 +14,15 @@ import "strings"
 // model to switch/list/close tabs, so those tools must already be on-surface -- relying on
 // request_tools hydration (a call weak local models do not reliably make) left the advertised tab
 // tools absent exactly when the flow needed them.
-var nativeBrowserWorkingSet = []string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input", "browser_tabs", "browser_switch_tab", "browser_close_tab"}
+var nativeBrowserWorkingSet = []string{"browser_read_page", toolNameBrowserNavigate, toolNameBrowserClick, toolNameBrowserType, "browser_set_file_input", "browser_tabs", "browser_switch_tab", toolNameBrowserCloseTab}
 
 // nativeBrowserTools is every framework-supplied (non-MCP) browser tool; the presence of any one on
 // the surface triggers browser cohesion. Bare names only: the MCP Playwright browser tools
 // (namespaced mcp__playwright__browser_*) are an external, optional backend and are not force-cohered.
 var nativeBrowserTools = map[string]struct{}{
-	"browser_navigate": {}, "browser_read_page": {}, "browser_screenshot": {},
-	"browser_click": {}, "browser_type": {}, "browser_set_file_input": {}, "browser_evaluate": {},
-	"browser_tabs": {}, "browser_switch_tab": {}, "browser_close_tab": {},
+	toolNameBrowserNavigate: {}, "browser_read_page": {}, "browser_screenshot": {},
+	toolNameBrowserClick: {}, toolNameBrowserType: {}, "browser_set_file_input": {}, "browser_evaluate": {},
+	"browser_tabs": {}, "browser_switch_tab": {}, toolNameBrowserCloseTab: {},
 }
 
 // IsNativeBrowserTool reports whether name is a framework-supplied native browser tool (exact,
@@ -51,6 +51,40 @@ func BrowserCohesionSet(selected []string) []string {
 	}
 	var add []string
 	for _, n := range nativeBrowserWorkingSet {
+		if _, ok := present[n]; !ok {
+			add = append(add, n)
+		}
+	}
+	return add
+}
+
+// workspaceReadWorkingSet is the cohesive read-only workspace-inspection set.
+// Inspecting a repo or workspace requires listing/finding files before reading them.
+// Pruning glob_files or list_directory while keeping read_file forces the model to
+// call request_tools one by one mid-turn, which mutates the tool-schema prefix and
+// busts the entire llama.cpp KV cache (measured +115s/+135s per hydration on prod).
+var workspaceReadWorkingSet = []string{"read_file", "glob_files", "list_directory"}
+
+// WorkspaceReadCohesionSet returns the missing read-only workspace inspection tools
+// whenever any member of workspaceReadWorkingSet is already on the selected surface.
+func WorkspaceReadCohesionSet(selected []string) []string {
+	hasWorkspaceRead := false
+	present := make(map[string]struct{}, len(selected))
+	for _, n := range selected {
+		l := strings.ToLower(strings.TrimSpace(n))
+		present[l] = struct{}{}
+		for _, w := range workspaceReadWorkingSet {
+			if l == w {
+				hasWorkspaceRead = true
+				break
+			}
+		}
+	}
+	if !hasWorkspaceRead {
+		return nil
+	}
+	var add []string
+	for _, n := range workspaceReadWorkingSet {
 		if _, ok := present[n]; !ok {
 			add = append(add, n)
 		}

@@ -8,11 +8,9 @@ import (
 )
 
 // FormatDeniedToolResult builds the tool-result string shown to the model after
-// policy denies a tool. It keeps the "Policy denied: …" line for compatibility
-// with guards and memory filters, prefixes the exact engine rule id, and adds
-// short, actionable operator context so the assistant can cite what blocked the
-// call—without blaming unreachable remote sites.
-func FormatDeniedToolResult(toolName string, decision DecisionResult, auth core.AuthorityLevel, claim *core.SecurityClaim) string {
+// policy denies a tool, choosing surface-appropriate remediation copy based on
+// channel and claim sources (KOP-205).
+func FormatDeniedToolResult(toolName, channel string, decision DecisionResult, auth core.AuthorityLevel, claim *core.SecurityClaim) string {
 	if decision.Allowed {
 		return ""
 	}
@@ -27,7 +25,7 @@ func FormatDeniedToolResult(toolName string, decision DecisionResult, auth core.
 	}
 	b.WriteString(".\n")
 	fmt.Fprintf(&b, "Policy denied: %s\n\n", decision.Reason)
-	b.WriteString(denialRemediation(toolName, decision, auth, claim))
+	b.WriteString(denialRemediation(toolName, channel, decision, auth, claim))
 	return strings.TrimSpace(b.String())
 }
 
@@ -73,10 +71,10 @@ func toolPolicyRulePriority(rule string) int {
 	}
 }
 
-func denialRemediation(toolName string, decision DecisionResult, auth core.AuthorityLevel, claim *core.SecurityClaim) string {
+func denialRemediation(toolName, channel string, decision DecisionResult, auth core.AuthorityLevel, claim *core.SecurityClaim) string {
 	switch decision.Rule {
 	case "authority":
-		return authorityDenialRemediation(toolName, decision.Reason, auth, claim)
+		return authorityDenialRemediation(toolName, channel, decision.Reason, auth, claim)
 	case "path_protection":
 		return "Arguments touched a protected path pattern, traversal, or an absolute path outside the configured allowlist (when workspace-only mode is on). Operators can adjust `security.allowed_paths` / `security.filesystem` in kopos.toml, or change the tool arguments to stay within allowed paths."
 	case "rate_limit":
@@ -92,8 +90,31 @@ func denialRemediation(toolName string, decision DecisionResult, auth core.Autho
 	}
 }
 
-func authorityDenialRemediation(toolName, reason string, auth core.AuthorityLevel, claim *core.SecurityClaim) string {
-	apiLike := claim != nil && claimHasSource(claim.Sources, core.ClaimSourceAPIKey)
+func classifyDenialSurface(channel string, claim *core.SecurityClaim) string {
+	ch := strings.ToLower(strings.TrimSpace(channel))
+	switch ch {
+	case "api", "http", "rest", "webhook":
+		return "api"
+	case "telegram", "whatsapp", "discord", "slack", "signal", "email":
+		return "channel"
+	case "cron", "agency", "schedule", "heartbeat":
+		return "cron"
+	case "listen", "ambient", "voice":
+		return "ambient"
+	}
+	if claim != nil {
+		if claimHasSource(claim.Sources, core.ClaimSourceAPIKey) {
+			return "api"
+		}
+		if claimHasSource(claim.Sources, core.ClaimSourceChannelAllowList) || claimHasSource(claim.Sources, core.ClaimSourceTrustedSenderID) {
+			return "channel"
+		}
+	}
+	return "unknown"
+}
+
+func authorityDenialRemediation(toolName, channel, reason string, auth core.AuthorityLevel, claim *core.SecurityClaim) string {
+	surface := classifyDenialSurface(channel, claim)
 	threatCapped := claim != nil && claim.ThreatDowngraded && auth == core.AuthorityExternal
 
 	var para []string
@@ -101,10 +122,17 @@ func authorityDenialRemediation(toolName, reason string, auth core.AuthorityLeve
 
 	switch {
 	case strings.Contains(reason, "caution tools require"):
-		if apiLike {
-			para = append(para, "HTTP API sessions normally authenticate at a higher tier; if you still see this, check server logs for a threat/injection flag that capped authority to external.")
-		} else {
+		switch surface {
+		case "api":
+			para = append(para, "For HTTP API requests, check `server.api_key` and `security.api_authority` in kopos.toml, and check server logs for a threat/injection flag that capped authority to external.")
+		case "channel":
 			para = append(para, "For chats coming through a channel adapter, raise trust by allowlisting the chat, guild, or sender for that platform under `channels.*` (for example allowed_chat_ids / allowed_guild_ids / allowed_numbers), and/or add the sender or chat id to `security.trusted_sender_ids`. The authority granted by allowlist vs trusted entries is controlled by `security.allowlist_authority` and `security.trusted_authority` in kopos.toml.")
+		case "cron":
+			para = append(para, "For scheduled or autonomous jobs, check the job's stored creator authority and `security.threat_caution_ceiling` in kopos.toml.")
+		case "ambient":
+			para = append(para, "For ambient or voice sessions, use an operator-authenticated session or adjust the session's authority configuration in kopos.toml.")
+		default:
+			para = append(para, "No surface-specific remedy is known for this surface. Check the session authority configuration in kopos.toml and server logs.")
 		}
 	case strings.Contains(reason, "dangerous tools require"):
 		para = append(para, "Dangerous tools need at least self-generated authority (e.g. scheduled or system-originated tasks) or higher. Channel guests cannot invoke them; use a trusted operator path or API session configured for that tier.")

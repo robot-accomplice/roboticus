@@ -14,7 +14,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/ledgervocab"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-200: a structured skill's tool chain is a second tool-execution sink beside the agent Loop.

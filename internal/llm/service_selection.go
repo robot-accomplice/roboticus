@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/textutil"
 )
 
 func ModelSpecForTarget(target RouteTarget) string {
@@ -23,10 +24,10 @@ func (s *Service) RecordModelSelection(ctx context.Context, turnID, sessionID, a
 	if s.store == nil {
 		return
 	}
-	primary := s.primary
+	primary := s.Primary()
 	excerpt := userExcerpt
 	if len(excerpt) > 200 {
-		excerpt = excerpt[:200]
+		excerpt = textutil.TruncateBytes(excerpt, 200)
 	}
 	if _, err := s.store.ExecContext(ctx,
 		`INSERT INTO model_selection_events (id, turn_id, session_id, agent_id, channel, selected_model, strategy, primary_model, user_excerpt, candidates_json, metascore_json, features_json, created_at)
@@ -213,12 +214,10 @@ func inferRouteTargetTier(model string) ModelTier {
 		return tierForParameterCount(size)
 	}
 
-	switch {
-	case strings.Contains(lower, "gemma4"), strings.Contains(lower, "gpt-4"), strings.Contains(lower, "kimi-k2"):
-		return TierLarge
-	default:
-		return TierMedium
+	if tier, ok := catalogTierForModel(model); ok {
+		return tier
 	}
+	return TierMedium
 }
 
 func extractModelSizeToken(model string) string {

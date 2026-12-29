@@ -131,6 +131,7 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised,
 		_ = printBenchmarkSectionTitle(os.Stdout, "Best per intent class")
 		cmdutil.OutputTable([]string{"Intent", "Model", "Quality"}, bestRows)
 	}
+	printSeatFitnessRows(rows)
 	fmt.Println()
 }
 
@@ -222,6 +223,14 @@ func formatPercent(fraction float64) string {
 	return fmt.Sprintf("%.0f%%", fraction*100)
 }
 
+func formatIntentPercent(intents map[string]float64, intent string) string {
+	val, ok := intents[intent]
+	if !ok {
+		return "--"
+	}
+	return formatPercent(val)
+}
+
 func formatBenchmarkAverageDuration(ms int64) string {
 	if ms <= 0 {
 		return "--"
@@ -272,6 +281,7 @@ type comparisonRow struct {
 	Intent                map[string]float64
 	AvgLatencyMs          int64
 	ObservedIntents       int
+	SeatFitness           llm.SeatFitness
 
 	intentCounts    map[string]int64
 	intentLatencyMs map[string]int64
@@ -377,6 +387,14 @@ func buildComparisonRowsFromScorecard(report llm.ExerciseReport, entries []db.Ex
 
 func sortComparisonRows(rows []comparisonRow) {
 	sort.SliceStable(rows, func(i, j int) bool {
+		iMeasured := rows[i].ObservedIntents > 0
+		jMeasured := rows[j].ObservedIntents > 0
+		if iMeasured != jMeasured {
+			return iMeasured
+		}
+		if !iMeasured {
+			return rows[i].Model < rows[j].Model
+		}
 		if rows[i].AvgQuality != rows[j].AvgQuality {
 			return rows[i].AvgQuality > rows[j].AvgQuality
 		}
@@ -417,6 +435,7 @@ func recomputeComparisonAggregate(cr *comparisonRow) {
 	}
 	cr.ObservedIntents = observed
 	cr.AvgQuality = qualitySum / float64(len(canonicalExerciseIntents))
+	cr.SeatFitness = llm.ComputeSeatFitness(cr.Intent)
 	if countSum == 0 {
 		cr.AvgLatencyMs = 0
 		return

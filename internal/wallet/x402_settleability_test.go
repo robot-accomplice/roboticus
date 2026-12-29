@@ -1,6 +1,7 @@
 package wallet
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
@@ -71,7 +72,7 @@ func TestHandlePayment_Live_SignatureIsSettleable(t *testing.T) {
 	}
 	body, _ := json.Marshal(reqs)
 
-	header, err := h.HandlePayment(body)
+	header, err := h.HandlePayment(context.Background(), body)
 	if err != nil {
 		t.Fatalf("HandlePayment (under cap): %v", err)
 	}
@@ -129,7 +130,7 @@ func TestHandlePayment_Gated_DailyBudgetRejects(t *testing.T) {
 	h := NewX402HandlerGated(w, policy, ledger, nil)
 	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
 
-	_, err = h.HandlePayment(body)
+	_, err = h.HandlePayment(context.Background(), body)
 	if err == nil || !strings.Contains(err.Error(), "daily limit") {
 		t.Fatalf("expected daily-limit rejection, got %v", err)
 	}

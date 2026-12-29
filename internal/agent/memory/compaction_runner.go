@@ -85,12 +85,40 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		messages = append(messages, llm.Message{Role: r.Role, Content: r.Content})
 	}
 
-	window := compactionOlderWindow(messages)
+	keepRecent := mm.compactionKeepRecent
+	if keepRecent <= 0 {
+		keepRecent = compactionKeepRecentTurns
+	}
+	window := compactionOlderWindowWithKeep(messages, keepRecent)
 	if len(window) < compactionMinWindow {
 		return
 	}
 
-	digest, err := compactionEngine.Compact(ctx, window, compactionBudgetTokens)
+	engine := compactionEngine
+	modelName := "none"
+	if mm.compactionSummaryEnabled && mm.compactionCompleter != nil {
+		engine = compaction.NewEngine(&llmChaffSummarizer{
+			completer: mm.compactionCompleter,
+			model:     mm.compactionModel,
+		})
+		modelName = mm.compactionModel
+		if modelName == "" {
+			modelName = "primary"
+		}
+	}
+
+	budgetTokens := mm.compactionBudgetTokens
+	if budgetTokens <= 0 {
+		budgetTokens = compactionBudgetTokens
+	}
+	opts := compaction.CompactOptions{
+		Structured:                 mm.buildCompactionStructuredContext(ctx, sessionID),
+		ModelName:                  modelName,
+		MaxPreviousDigestRunes:     mm.compactionMaxPrevDigestRunes,
+		UserVerbatimMaxRunes:       mm.compactionUserVerbatimMax,
+		DeduplicateAssistantEchoes: mm.compactionDedupAssistant,
+	}
+	digest, err := engine.Compact(ctx, window, budgetTokens, opts)
 	if err != nil {
 		if mm.errBus != nil {
 			mm.errBus.ReportIfErr(err, "memory", "compaction_digest", errbus.SevWarning)
@@ -108,7 +136,8 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 
 	// Rule 14: record the fact-preservation proof outcome alongside the digest so
 	// a failed live consumption can be root-caused from stored state.
-	proofSummary := fmt.Sprintf("load_bearing=%d preserved=%d missing=%d repairs=%d all_preserved=%t",
+	proofSummary := fmt.Sprintf("model=%s load_bearing=%d preserved=%d missing=%d repairs=%d all_preserved=%t",
+		digest.Model,
 		len(digest.Proof.LoadBearing),
 		len(digest.Proof.Preserved),
 		len(digest.Proof.Missing),
@@ -136,10 +165,13 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		return
 	}
 
-	log.Debug().
+	log.Info().
+		Str("event", "compaction_digest").
 		Str("session", sessionID).
+		Str("model", digest.Model).
 		Int("source_tokens", digest.SourceTokens).
 		Int("digest_tokens", digest.DigestTokens).
+		Int("repairs", len(digest.Proof.Repairs)).
 		Bool("all_preserved", digest.Proof.AllPreserved).
 		Msg("stored runtime compaction digest")
 }
@@ -149,8 +181,15 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 // portion eligible for compaction into a digest. The recent tail is kept verbatim
 // by the live turn and never compacted here.
 func compactionOlderWindow(messages []llm.Message) []llm.Message {
-	if len(messages) <= compactionKeepRecentTurns {
+	return compactionOlderWindowWithKeep(messages, compactionKeepRecentTurns)
+}
+
+func compactionOlderWindowWithKeep(messages []llm.Message, keepRecent int) []llm.Message {
+	if keepRecent <= 0 {
+		keepRecent = compactionKeepRecentTurns
+	}
+	if len(messages) <= keepRecent {
 		return nil
 	}
-	return messages[:len(messages)-compactionKeepRecentTurns]
+	return messages[:len(messages)-keepRecent]
 }

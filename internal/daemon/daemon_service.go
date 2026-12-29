@@ -219,7 +219,32 @@ func Install(cfg *core.Config, configPath string) error {
 	if err != nil {
 		return fmt.Errorf("service create: %w", err)
 	}
-	return svc.Install()
+	if err := svc.Install(); err != nil {
+		return err
+	}
+	if runtime.GOOS == "linux" {
+		if changed, werr := EnsureLinuxHardwareWatchdog(defaultLinuxWatchdogDevice, defaultSystemdManagerDropInDir); werr != nil {
+			log.Warn().Err(werr).Msg("linux hardware watchdog drop-in skipped (best-effort)")
+		} else if changed {
+			log.Info().
+				Str("path", filepath.Join(defaultSystemdManagerDropInDir, linuxWatchdogDropInFile)).
+				Msg("configured systemd hardware watchdog (RuntimeWatchdogSec=30s, RebootWatchdogSec=2min)")
+		}
+		if changed, cerr := EnsureLinuxCrashCapture(defaultLinuxSysctlDropInDir); cerr != nil {
+			log.Warn().Err(cerr).Msg("linux crash capture sysctl drop-in skipped (best-effort)")
+		} else if changed {
+			log.Info().
+				Str("path", filepath.Join(defaultLinuxSysctlDropInDir, linuxCrashCaptureDropInFile)).
+				Bool("pstore_available", LinuxPstoreAvailable(defaultLinuxPstoreDir)).
+				Msg("configured linux crash capture sysctls (panic_on_oops, softlockup_panic, hung_task_panic, panic=10)")
+		}
+		if !LinuxPstoreAvailable(defaultLinuxPstoreDir) {
+			log.Warn().
+				Str("pstore_dir", defaultLinuxPstoreDir).
+				Msg("linux pstore not mounted; enable pstore/ramoops or kdump to persist crash dumps across reboots")
+		}
+	}
+	return nil
 }
 
 func validateServiceInstallInputs(configPath string) error {

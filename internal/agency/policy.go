@@ -67,17 +67,19 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 	switch {
 	case !p.cfg.Enabled || p.cfg.AgencyLevel == core.AgencyLevelDisabled:
 		return withDecision(decision, DispositionBlocked, "agency is disabled")
+	case p.cfg.Paused:
+		return withDecision(decision, DispositionBlocked, "agency is paused by operator")
 	case decision.Summary == "":
 		return withDecision(decision, DispositionBlocked, "candidate summary is required")
 	case decision.Scope == "" || !contains(p.cfg.AllowedScopes, decision.Scope):
 		return withDecision(decision, DispositionBlocked, "candidate scope is not allowed")
-	case decision.ActionClass == "" || !contains(p.cfg.AllowedActionClasses, decision.ActionClass):
+	case decision.ActionClass == "" || (!contains(p.cfg.AllowedActionClasses, decision.ActionClass) && !(decision.ActionClass == ActionClassProposeIdea && p.cfg.Outreach.Enabled)):
 		return withDecision(decision, DispositionBlocked, "candidate action class is not allowed")
 	case len(decision.EvidenceRefs) == 0:
 		return withDecision(decision, DispositionProposeOnly, "candidate lacks durable evidence")
 	case candidate.Risk == "unknown":
 		return withDecision(decision, DispositionProposeOnly, "candidate risk is unknown")
-	case candidate.Destructive || candidate.CredentialSensitive || candidate.Financial || candidate.PrivacySensitive:
+	case sensitive(candidate):
 		return withDecision(decision, DispositionRequiresConfirmation, "sensitive action requires explicit confirmation")
 	}
 
@@ -107,6 +109,90 @@ func execAllowedUnlessExecutorless(decision Decision, reason string) Decision {
 			"action class has no targeted executor; surfaced for the operator instead of auto-executing")
 	}
 	return withDecision(decision, DispositionExecuteAllowed, reason)
+}
+
+// boundPostureRank orders bound postures from least to most restrictive.
+var boundPostureRank = map[string]int{
+	BoundPostureAlone:       0,
+	BoundPostureConfirm:     1,
+	BoundPostureProposeOnly: 2,
+	BoundPostureNever:       3,
+}
+
+// ClassifyWithBounds evaluates candidate under base policy and safety floors, then applies the
+// most restrictive operator bound that matches it. Several bounds can match one candidate (a
+// class bound and the safety-floor bound), so the order of the bounds must not decide the
+// result. Bounds only tighten; safety floors stay fixed.
+func (p Policy) ClassifyWithBounds(candidate CandidateAction, bounds []core.AgencyBound) Decision {
+	decision := p.Classify(candidate)
+	if decision.Disposition == DispositionBlocked || len(bounds) == 0 {
+		return decision
+	}
+	strictest, scenario, granted := -1, "", ""
+	for _, b := range bounds {
+		if !boundMatches(b, candidate, decision) {
+			continue
+		}
+		posture := strings.ToLower(strings.TrimSpace(b.Posture))
+		if posture == BoundPostureGranted {
+			granted = b.ScenarioID
+			continue
+		}
+		rank, ok := boundPostureRank[posture]
+		if ok && rank > strictest {
+			strictest, scenario = rank, b.ScenarioID
+		}
+	}
+	// A grant lifts only a confirmation that the autonomy level asked for, and only when no
+	// stricter bound matches. Sensitive actions keep their fixed confirmation.
+	if granted != "" && strictest <= boundPostureRank[BoundPostureAlone] &&
+		decision.Disposition == DispositionRequiresConfirmation && !sensitive(candidate) {
+		return execAllowedUnlessExecutorless(decision, "allowed alone by the principal's grant ("+granted+")")
+	}
+	switch strictest {
+	case boundPostureRank[BoundPostureNever]:
+		return withDecision(decision, DispositionBlocked, "blocked by operator agency bound ("+scenario+")")
+	case boundPostureRank[BoundPostureProposeOnly]:
+		if decision.Disposition == DispositionExecuteAllowed || decision.Disposition == DispositionRequiresConfirmation {
+			return withDecision(decision, DispositionProposeOnly, "restricted to propose_only by operator agency bound ("+scenario+")")
+		}
+	case boundPostureRank[BoundPostureConfirm]:
+		if decision.Disposition == DispositionExecuteAllowed {
+			return withDecision(decision, DispositionRequiresConfirmation, "confirmation required by operator agency bound ("+scenario+")")
+		}
+	}
+	return decision
+}
+
+// sensitive reports whether the candidate carries a safety-floor flag.
+func sensitive(c CandidateAction) bool {
+	return c.Destructive || c.CredentialSensitive || c.Financial || c.PrivacySensitive
+}
+
+// ConfirmedDecisionMayRun re-checks a decision the principal confirmed, against the current
+// config and bounds. A confirmation stands in for the confirmation the policy asked for; it
+// never overrides a block, a propose_only answer, or a class with no executor.
+func ConfirmedDecisionMayRun(p Policy, candidate CandidateAction, bounds []core.AgencyBound) (bool, string) {
+	d := p.ClassifyWithBounds(candidate, bounds)
+	switch d.Disposition {
+	case DispositionExecuteAllowed, DispositionRequiresConfirmation:
+		if !HasExecutor(candidate.ActionClass) {
+			return false, "action class has no executor"
+		}
+		return true, ""
+	default:
+		return false, d.Reason
+	}
+}
+
+// boundMatches reports whether an operator bound governs this candidate: by its
+// action class, or by the safety-floor flags for the safety-floor scenario.
+func boundMatches(b core.AgencyBound, candidate CandidateAction, decision Decision) bool {
+	class := strings.TrimSpace(b.ActionClass)
+	if strings.EqualFold(class, BoundClassSafetyFloor) {
+		return candidate.Financial || candidate.CredentialSensitive || candidate.Destructive
+	}
+	return strings.EqualFold(class, decision.ActionClass)
 }
 
 func withDecision(d Decision, disposition, reason string) Decision {

@@ -29,3 +29,48 @@ func TestAuthorityWarnings_EnablingCloudSpendIsCostEducational(t *testing.T) {
 		}
 	}
 }
+
+// Resuming from a pause restores unasked actions, so it is an authority widening
+// and needs the confirmation surface. Pausing is a tightening and does not.
+func TestAuthorityWarnings_UnpauseNeedsConfirmation(t *testing.T) {
+	paused := DefaultConfig().Agency
+	paused.Paused = true
+	running := paused
+	running.Paused = false
+	if w := authorityWarningsFromConfigChange(paused, running); len(w) != 1 {
+		t.Fatalf("unpause warnings = %v, want exactly one", w)
+	}
+	if w := authorityWarningsFromConfigChange(running, paused); len(w) != 0 {
+		t.Fatalf("pause warnings = %v, want none", w)
+	}
+}
+
+func TestAuthorityWarnings_CloudCostLimitAndWindowShrink(t *testing.T) {
+	before := DefaultConfig().Agency
+	if before.CloudCostDailyLimit != 0 || before.CloudBudgetWindowHours != DefaultAgencyCloudBudgetWindowHours {
+		t.Fatalf("unexpected defaults: cost=%v window=%d", before.CloudCostDailyLimit, before.CloudBudgetWindowHours)
+	}
+
+	afterCost := before
+	afterCost.CloudCostDailyLimit = 2.50
+	if w := authorityWarningsFromConfigChange(before, afterCost); len(w) != 1 || !strings.Contains(w[0], "cloud_cost_daily_limit") {
+		t.Fatalf("raising cloud_cost_daily_limit warnings = %v, want 1 warning", w)
+	}
+
+	afterShrink := before
+	afterShrink.CloudBudgetWindowHours = 1
+	if w := authorityWarningsFromConfigChange(before, afterShrink); len(w) != 1 || !strings.Contains(w[0], "cloud_budget_window_hours") {
+		t.Fatalf("shrinking cloud_budget_window_hours warnings = %v, want 1 warning", w)
+	}
+
+	cfg := DefaultConfig()
+	cfg.Agency.CloudCostDailyLimit = -0.1
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected negative cloud_cost_daily_limit to fail validation")
+	}
+	cfg = DefaultConfig()
+	cfg.Agency.CloudBudgetWindowHours = -1
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected negative cloud_budget_window_hours to fail validation")
+	}
+}

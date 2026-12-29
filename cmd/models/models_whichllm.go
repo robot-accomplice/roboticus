@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"kopos/internal/core"
 	"strconv"
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 )
 
 // whichllmArgs builds the uvx argument vector for a whichllm run budgeted to budgetGB, appending
@@ -26,7 +28,7 @@ func whichllmArgs(budgetGB int, passthrough []string) []string {
 // budget (under current contention), which is kopos's edge over whichllm's own idle/total-RAM
 // budgeting: it recommends for how the box is ACTUALLY used right now, not when idle.
 func availableRAMGiB() int {
-	snap := hostresources.Sample(context.Background())
+	snap := hostsampler.Sample(context.Background())
 	return int(snap.MemoryAvailableBytes / (1 << 30))
 }
 
@@ -46,7 +48,7 @@ func runWhichLLMDiscovery(cmd *cobra.Command, vramGB int, passthrough []string) 
 		budget = availableRAMGiB()
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Budgeting whichllm to this host's measured available RAM: ~%dGB (override with --vram).\n", budget)
 	}
-	run := exec.CommandContext(cmd.Context(), "uvx", whichllmArgs(budget, passthrough)...)
+	run := exec.CommandContext(cmd.Context(), core.ResolveSystemBinary("uvx"), whichllmArgs(budget, passthrough)...)
 	run.Stdout, run.Stderr, run.Stdin = os.Stdout, os.Stderr, os.Stdin
 	if err := run.Run(); err != nil {
 		return fmt.Errorf("whichllm run failed: %w", err)

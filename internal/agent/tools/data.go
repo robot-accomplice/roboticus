@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"kopos/internal/db"
 )
 
 // validIdentifier matches safe SQL identifiers (alphanumeric + underscore).
@@ -22,11 +24,15 @@ var allowedColumnTypes = map[string]bool{
 const maxAgentTables = 50
 const maxColumns = 64
 
-// agentTableName builds the fully-qualified agent table name.
-func agentTableName(agentID, name string) string {
-	return fmt.Sprintf("agent_%s_%s", agentID, name)
+// agentTableName builds the fully-qualified agent table name. The agent id is part of an SQL
+// identifier, so it must pass validIdentifier like the table name: an id is configured, not
+// typed by the model, but one with a quote or a space would otherwise reach the statement.
+// Every statement still quotes the name (quoteIdentifier).
+func agentTableName(agentID, name string) (string, error) {
+	return db.AgentTableName(agentID, name)
 }
 
+// quoteIdentifier quotes an SQL identifier. A valid name can still be a keyword ("order").
 func quoteIdentifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
@@ -114,15 +120,18 @@ func (t *CreateTableTool) Execute(ctx context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("agent table limit reached (%d/%d)", count, maxAgentTables)
 	}
 
-	tableName := agentTableName(tctx.AgentID, args.Name)
+	tableName, err := agentTableName(tctx.AgentID, args.Name)
+	if err != nil {
+		return nil, err
+	}
 
 	// Build CREATE TABLE statement.
 	var colDefs []string
 	for _, col := range args.Columns {
-		colDefs = append(colDefs, fmt.Sprintf("%s %s", col.Name, strings.ToUpper(col.Type)))
+		colDefs = append(colDefs, fmt.Sprintf("%s %s", quoteIdentifier(col.Name), strings.ToUpper(col.Type)))
 	}
 	createSQL := fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (id TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')), %s)",
-		tableName, strings.Join(colDefs, ", "))
+		quoteIdentifier(tableName), strings.Join(colDefs, ", "))
 
 	if _, err := tctx.Store.ExecContext(ctx, createSQL); err != nil {
 		return nil, fmt.Errorf("create table: %w", err)
@@ -185,18 +194,25 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		args.Limit = 50
 	}
 
-	tableName := agentTableName(tctx.AgentID, args.Table)
+	tableName, err := agentTableName(tctx.AgentID, args.Table)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate table exists in hippocampus registry.
 	var exists int
-	err := tctx.Store.QueryRowContext(ctx,
+	err = tctx.Store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM hippocampus WHERE table_name = ? AND agent_owned = 1`,
 		tableName).Scan(&exists)
 	if err != nil {
 		return nil, fmt.Errorf("check hippocampus: %w", err)
 	}
 	if exists == 0 {
-		return nil, fmt.Errorf("table %q not found in hippocampus registry", args.Table)
+		available := listRegisteredAgentTables(ctx, tctx.Store, tctx.AgentID)
+		if len(available) == 0 {
+			return nil, fmt.Errorf("table %q not found in hippocampus registry; available tables: none (no agent-owned tables are registered)", args.Table)
+		}
+		return nil, fmt.Errorf("table %q not found in hippocampus registry; available tables: %s", args.Table, strings.Join(available, ", "))
 	}
 
 	validCols := map[string]bool{
@@ -221,7 +237,7 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		validCols[col.Name] = true
 	}
 
-	querySQL := fmt.Sprintf("SELECT * FROM %s", tableName)
+	querySQL := fmt.Sprintf("SELECT * FROM %s", quoteIdentifier(tableName))
 	var queryArgs []any
 	if strings.TrimSpace(args.Query) != "" {
 		whereSQL, whereArgs, err := buildAgentWhereClause(args.Query, validCols)
@@ -273,4 +289,27 @@ func (t *QueryTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		return nil, fmt.Errorf("marshal results: %w", err)
 	}
 	return &Result{Output: string(data)}, nil
+}
+
+// listRegisteredAgentTables returns the short table names registered in hippocampus
+// for agentID (stripping the internal "agent_<agentID>_" prefix) so unknown-table
+// errors tell the model what tables actually exist (#255).
+func listRegisteredAgentTables(ctx context.Context, store db.Querier, agentID string) []string {
+	names := db.ListAgentOwnedTables(ctx, store)
+	if len(names) == 0 {
+		return nil
+	}
+	prefix := ""
+	if p, err := agentTableName(agentID, "x"); err == nil && strings.HasSuffix(p, "x") {
+		prefix = strings.TrimSuffix(p, "x")
+	}
+	var out []string
+	for _, name := range names {
+		if prefix != "" && strings.HasPrefix(name, prefix) {
+			out = append(out, strings.TrimPrefix(name, prefix))
+		} else if prefix == "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }

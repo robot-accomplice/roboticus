@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/pipeline/directturn"
+	"kopos/internal/testutil"
 )
 
 // A web source that returned a permanent failure (e.g. HTTP 404, which the fetch
@@ -37,15 +38,15 @@ func TestLoadSessionRestoresRecentPermanentlyFailedWebSources(t *testing.T) {
 		}
 	}
 	// Two permanent 404s on the same dead URL → count 2.
-	insert("c1", "http_fetch", mustJSON(map[string]string{"url": deadURL}),
+	insert("c1", "http_fetch", directturn.MustJSON(map[string]string{"url": deadURL}),
 		"Source URL: "+deadURL+"\nHTTP 404 Not Found\n\n<html>not found</html>", "success")
-	insert("c2", "http_fetch", mustJSON(map[string]string{"url": deadURL}),
+	insert("c2", "http_fetch", directturn.MustJSON(map[string]string{"url": deadURL}),
 		"Source URL: "+deadURL+"\nHTTP 404 Not Found\n\n<html>not found</html>", "success")
 	// A clean 200 must not be recorded as failed.
-	insert("c3", "http_fetch", mustJSON(map[string]string{"url": "https://example.com/ok"}),
+	insert("c3", "http_fetch", directturn.MustJSON(map[string]string{"url": "https://example.com/ok"}),
 		"Source URL: https://example.com/ok\nHTTP 200 OK\n\nhi", "success")
 	// A transient 503 must not be recorded (retry may succeed).
-	insert("c4", "http_fetch", mustJSON(map[string]string{"url": "https://example.com/flaky"}),
+	insert("c4", "http_fetch", directturn.MustJSON(map[string]string{"url": "https://example.com/flaky"}),
 		"Source URL: https://example.com/flaky\nHTTP 503 Service Unavailable", "success")
 
 	sess, err := pipe.loadSession(ctx, Input{SessionID: sessionID, AgentID: "duncan", AgentName: "Duncan"})

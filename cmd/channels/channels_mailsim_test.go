@@ -27,7 +27,7 @@ type mailSimConfig struct {
 // known after the bind, so a block built from the flag values would be wrong.
 func TestMailSimConfigBlockCarriesTheBoundPorts(t *testing.T) {
 	mb := mailsim.NewMailbox()
-	mb.Inject("zack@kustum.ae", "Board pack", "body")
+	mb.Inject("zack@example.com", "Board pack", "body")
 
 	smtpSrv, err := mailsim.ListenSMTP(mb, 0)
 	if err != nil {
@@ -63,7 +63,7 @@ func TestMailSimConfigBlockCarriesTheBoundPorts(t *testing.T) {
 	}
 	// The mail runtime denies an empty allowlist, so the block must name the
 	// fixture senders. Without them every polled message is dropped.
-	if len(email.AllowedSenders) != 1 || email.AllowedSenders[0] != "zack@kustum.ae" {
+	if len(email.AllowedSenders) != 1 || email.AllowedSenders[0] != "zack@example.com" {
 		t.Fatalf("allowed_senders = %v, want the fixture sender", email.AllowedSenders)
 	}
 }

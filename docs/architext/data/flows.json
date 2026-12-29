@@ -984,7 +984,7 @@
           "from": "memory-system",
           "to": "unified-pipeline",
           "action": "return memory context",
-          "summary": "Memory services return bounded context and citations to the pipeline.",
+          "summary": "Memory services return bounded context and citations to the pipeline. The band holds working state, retrieved evidence (procedural rows only when the question names a procedure), contradictions, and on operator turns the lesson block; every injected item is recorded on the trace (retrieval.band).",
           "data": [
             "memory-records",
             "telemetry"
@@ -1018,7 +1018,7 @@
           "from": "memory-system",
           "to": "sqlite-store",
           "action": "curate and repair memory",
-          "summary": "Background maintenance dedupes, indexes, prunes, repairs memory state, and rebuilds the knowledge-graph clusters (phaseClustering) over the freshly-backfilled embeddings, persisting a wholesale-replaced grouping.",
+          "summary": "Background maintenance dedupes, indexes, prunes, repairs memory state, and rebuilds the knowledge-graph clusters (phaseClustering) over the freshly-backfilled embeddings, persisting a wholesale-replaced grouping. Idle curation also marks durable facts (fact_durability) and captures lessons from the principal's corrections (correction_capture).",
           "data": [
             "memory-records",
             "telemetry"
@@ -3449,10 +3449,7 @@
         "internal/api/route_parity_test.go and internal/api/server_endpoints_test.go pin the four routes."
       ],
       "knownGaps": [
-        "No proof of possession: POST /pair trusts the body, so a recorded public key is unattested.",
-        "POST /{id}/verify performs no cryptographic verification; ed25519.Verify appears in no non-test code path.",
-        "A paired device's stored public key is never used, so pairing grants and checks nothing.",
-        "The daemon's ed25519 private key is persisted in cleartext in the identity table rather than the keystore, and has no reader. Tracked as device-pairing-verifies-nothing."
+        "Paired devices prove Ed25519 key possession during verification, but paired-device rows are not yet consulted as a request-authentication factor on other API endpoints."
       ]
     },
     {

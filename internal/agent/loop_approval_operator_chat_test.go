@@ -324,3 +324,23 @@ func TestIsOperatorChatClaim_NeedsOperatorAuthority(t *testing.T) {
 		t.Error("an operator in a chat did not pass")
 	}
 }
+
+// EMAIL NEVER APPROVES (Jonathan Machen, CTO, 2026-11-13, KOP-310). An instruction from an
+// authenticated operator by email is not an approval. The call takes the normal gate, so the
+// question goes to a channel that can decide.
+func TestOperatorChat_EmailInstructionFallsBackToGate(t *testing.T) {
+	f := newOperatorChatFixture(t, policy.ApprovalsConfig{})
+	f.sess.SecurityClaim = &core.SecurityClaim{Authority: core.AuthorityOperator, SenderID: "jon@example.com", Channel: core.ChannelEmail}
+	f.sess.AddUserMessage("run a command")
+
+	_ = f.run(t) // the gate times out; the error is not the subject here
+	if f.bash.calls != 0 {
+		t.Fatalf("gated tool ran %d times on an emailed instruction; want the gate", f.bash.calls)
+	}
+	if f.obs.sawEvent("tool_call_auto_approved_operator_chat") {
+		t.Fatal("auto-approved a call an email asked for")
+	}
+	if !f.obs.sawEvent("tool_call_operator_chat_channel_cannot_decide") {
+		t.Fatal("the fall back to the gate left no event saying why")
+	}
+}

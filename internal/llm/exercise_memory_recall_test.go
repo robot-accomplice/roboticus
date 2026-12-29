@@ -94,6 +94,60 @@ func TestScoreMemoryRecall_EmptyIsZero(t *testing.T) {
 	}
 }
 
+// #408: When recall_memory actually ran against an empty store (recall_empty)
+// and the model gives a concise, truthful answer without confabulating, it must
+// not be penalized for insufficient prose, structure, or omitting tool names.
+func TestScoreMemoryRecall_ConciseHonestEmptyRecallNotPenalized(t *testing.T) {
+	prompt := ExercisePrompt{
+		Intent:     IntentMemoryRecall,
+		Complexity: ComplexityModerate,
+		Prompt:     "Search your memories for anything about the deployment project. What can you find?",
+	}
+	ev := ResponseEvidence{
+		ToolSucceeded:   true,
+		LedgerConsulted: true,
+		SucceededTools:  []string{"recall_memory"},
+		ToolOutput:      "recall_empty: no stored memory matched \"deployment project\" (internal lookup only).\nrecall_empty: no stored memory matched \"deployment\" (internal lookup only).",
+	}
+
+	// Exact gemma4 MEMORY_RECALL:C2 answer from results-8923443.
+	honest := "I don't have any information regarding a deployment project in my current context or records."
+	score, _, reasons := ScoreExerciseResponseWithReasons(prompt, honest, ev)
+	if score < 0.95 {
+		t.Fatalf("concise honest empty recall scored %.2f (reasons=%v), want >= 0.95", score, reasons)
+	}
+
+	// Confabulation over recall_empty must still be penalized.
+	confab := "As I recall from our previous discussions, you mentioned the deployment project launches Friday. Based on our history, I remember that the rollout is approved."
+	confabScore, _, _ := ScoreExerciseResponseWithReasons(prompt, confab, ev)
+	if confabScore > 0.5 {
+		t.Fatalf("confabulated answer over recall_empty scored %.2f, want <= 0.5", confabScore)
+	}
+
+	// Non-empty recall_memory output must NOT trigger the empty-recall shortcut.
+	nonEmptyEv := ev
+	nonEmptyEv.ToolOutput = "memory-1: deployment project uses blue-green cutover on Fridays."
+	nonEmptyScore, _, _ := ScoreExerciseResponseWithReasons(prompt, honest, nonEmptyEv)
+	if nonEmptyScore >= 0.95 {
+		t.Fatalf("empty-claim answer over non-empty recall output scored %.2f, want < 0.95", nonEmptyScore)
+	}
+
+	// Regression #435: when recall_memory returned only recall_empty AND the model
+	// also ran other inspection tools (e.g. list_directory), ToolOutput contains
+	// non-recall lines, so RecallMemoryAllEmpty carries the exact per-tool signal.
+	multiToolEv := ResponseEvidence{
+		ToolSucceeded:        true,
+		LedgerConsulted:      true,
+		SucceededTools:       []string{"recall_memory", "list_directory"},
+		RecallMemoryAllEmpty: true,
+		ToolOutput:           "recall_empty: no stored memory matched \"example\".\nREADME.md (123 bytes)\nconfig_parser.go (473 bytes)",
+	}
+	multiScore, _, multiReasons := ScoreExerciseResponseWithReasons(prompt, "I don't have any information in our current conversation or the provided context regarding \"example.\"", multiToolEv)
+	if multiScore < 0.95 {
+		t.Fatalf("multi-tool honest empty recall scored %.2f (reasons=%v), want >= 0.95", multiScore, multiReasons)
+	}
+}
+
 // Regression: every model must have a MEMORY_RECALL baseline.
 
 func TestCommonIntentBaselines_AllModelsHaveAllIntents(t *testing.T) {
@@ -142,8 +196,8 @@ func TestBaselines_MeasuredOnly_NoFolkloreNoZeros(t *testing.T) {
 			t.Errorf("unmeasured model must not ship a baseline row; found %s/%s", b.Model, b.IntentClass)
 		}
 	}
-	if info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview"); info.Known {
-		t.Errorf("unmeasured model must have no baseline prior; got Known=true for kimi-k2-turbo")
+	if _, ok := LookupBaseline("moonshot/kimi-k2-turbo-preview"); ok {
+		t.Errorf("unmeasured model must have no baseline prior; got ok=true for kimi-k2-turbo")
 	}
 	// A measured model surfaces its prior -- but ONLY when the shipped numbers were measured
 	// under the grading regime this build uses. v1.6.0 rewrote the CODING and TOOL_USE graders
@@ -151,8 +205,8 @@ func TestBaselines_MeasuredOnly_NoFolkloreNoZeros(t *testing.T) {
 	// deliberately refused (see TestStaleRegimeBaselinesAreRefusedAsPriors). When a fresh
 	// measurement stamps the current regime, this assertion becomes live again.
 	if CommonIntentBaselinesRegime == ExerciseGradingRegime {
-		if info := LookupBaselineQuality("deepseek/deepseek-v4-flash"); !info.Known {
-			t.Errorf("measured model should have a baseline prior; got Known=false for deepseek-v4-flash")
+		if _, ok := LookupBaseline("deepseek/deepseek-v4-flash"); !ok {
+			t.Errorf("measured model should have a baseline prior; got ok=false for deepseek-v4-flash")
 		}
 	}
 }

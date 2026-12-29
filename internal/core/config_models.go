@@ -1,5 +1,10 @@
 package core
 
+import (
+	"fmt"
+	"strings"
+)
+
 // ModelsConfig holds LLM provider and model settings.
 type ModelsConfig struct {
 	// Primary is primary model. Required. A `provider/model` spec whose provider is unknown is flagged as a dead ref (`config_dead_refs.go`).
@@ -10,9 +15,7 @@ type ModelsConfig struct {
 	Routing         RoutingConfig                `json:"routing" toml:"routing" mapstructure:"routing"`
 	RoleEligibility map[string]ModelRoleConfig   `json:"role_eligibility,omitempty" toml:"role_eligibility" mapstructure:"role_eligibility"`
 	ModelOverrides  map[string]ModelOverride     `json:"model_overrides,omitempty" toml:"model_overrides" mapstructure:"model_overrides"`
-	// StreamByDefault is stream responses by default.
-	StreamByDefault bool                  `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
-	TieredInference TieredInferenceConfig `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
+	TieredInference TieredInferenceConfig        `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
 	// Timeouts overrides the per-request timeout in seconds, keyed by model name.
 	Timeouts map[string]int `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
 	// ToolBlocklist is globally blocked tools.
@@ -20,6 +23,17 @@ type ModelsConfig struct {
 	// ToolAllowlist is global tool allowlist.
 	ToolAllowlist []string            `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
 	LocalChatHost LocalChatHostConfig `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+	// Controller configures the optional auxiliary/controller llama.cpp sidecar slot (KOP-59).
+	// Disabled by default; never added to the chat provider fallback chain.
+	Controller ControllerHostConfig `json:"controller,omitempty" toml:"controller" mapstructure:"controller"`
+	// GGUFCacheDir optionally points multiple instances at one shared GGUF weight
+	// cache directory instead of duplicating multi-GB weights per instance (KOP-173).
+	// Empty (default) keeps the instance-local <instanceDir>/embedder directory.
+	GGUFCacheDir string `json:"gguf_cache_dir,omitempty" toml:"gguf_cache_dir" mapstructure:"gguf_cache_dir"`
+	// GGUFCacheReadOnly marks this instance as a non-primary consumer of GGUFCacheDir:
+	// it may read and SHA-verify cached weights, but never writes, downloads into, or
+	// garbage-collects the shared cache (KOP-173).
+	GGUFCacheReadOnly bool `json:"gguf_cache_read_only,omitempty" toml:"gguf_cache_read_only" mapstructure:"gguf_cache_read_only"`
 	// BenchmarkWorkspaceRetentionRuns bounds how many `models exercise` scratch
 	// workspaces are kept for triage before the oldest are pruned. A benchmark turn
 	// writes into a temporary workspace (never the operator's live one), so a model
@@ -30,7 +44,19 @@ type ModelsConfig struct {
 	// (DefaultBenchmarkWorkspaceRetentionRuns); any positive value keeps that many
 	// most-recent runs.
 	BenchmarkWorkspaceRetentionRuns int `json:"benchmark_workspace_retention_runs,omitempty" toml:"benchmark_workspace_retention_runs" mapstructure:"benchmark_workspace_retention_runs"`
+	// LightTurnNoReasoning disables the thinking phase (NoReasoning) on light
+	// conversational turns (TurnWeight="light", TaskIntent="conversation") for local
+	// hybrid-reasoning models, preventing 500+ token reasoning overhead on brief replies.
+	LightTurnNoReasoning bool `json:"light_turn_no_reasoning" toml:"light_turn_no_reasoning" mapstructure:"light_turn_no_reasoning"`
+	// BackgroundIdleDeferSeconds defers background LLM callers on local providers for
+	// this many seconds after an interactive turn completes, preventing KV-cache
+	// evictions between consecutive user messages. 0 disables deferral.
+	BackgroundIdleDeferSeconds int `json:"background_idle_defer_seconds" toml:"background_idle_defer_seconds" mapstructure:"background_idle_defer_seconds"`
 }
+
+// DefaultBackgroundIdleDeferSeconds is the default local-provider idle cooldown
+// before background LLM callers may run after an interactive turn finishes.
+const DefaultBackgroundIdleDeferSeconds = 120
 
 // DefaultBenchmarkWorkspaceRetentionRuns is how many `models exercise` scratch
 // workspaces are retained when the knob is unset (0 = auto). Five is enough to
@@ -157,6 +183,27 @@ type LocalChatHostConfig struct {
 	// never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches
 	// the FlashAttn convention above.
 	EnableConstrainedCaller *bool `json:"enable_constrained_caller,omitempty" toml:"enable_constrained_caller" mapstructure:"enable_constrained_caller"`
+	// ExtraArgs appends additional raw CLI arguments to the bundled llama-server invocation
+	// after Kopos's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or
+	// ["--n-cpu-moe", "12"] for MoE expert CPU offload on a VRAM-limited discrete GPU, or
+	// ["--cache-type-k", "q8_0"]). Because llama-server parses flags left-to-right, later
+	// flags can also override any auto-derived default without rebuilding Kopos.
+	ExtraArgs []string `json:"extra_args,omitempty" toml:"extra_args" mapstructure:"extra_args"`
+}
+
+// ControllerHostConfig configures the optional auxiliary/controller llama.cpp
+// sidecar slot for small specialized controller models (KOP-59). It is disabled
+// by default and exposed as a dedicated client rather than a chat routing provider
+// so small models never pollute the chat fallback chain.
+type ControllerHostConfig struct {
+	// Enable turns the auxiliary controller sidecar on when a GGUF is configured. Default: false.
+	Enable bool `json:"enable" toml:"enable" mapstructure:"enable"`
+	// GGUF pins the controller model weights (repo, revision/url, file, sha256, size).
+	GGUF GGUFSpecConfig `json:"gguf,omitempty" toml:"gguf" mapstructure:"gguf"`
+	// Threads sets the CPU thread count for the controller sidecar (0 = auto).
+	Threads int `json:"threads,omitempty" toml:"threads" mapstructure:"threads"`
+	// CtxSize sets the controller sidecar context window in tokens (0 = default 2048).
+	CtxSize int `json:"ctx_size,omitempty" toml:"ctx_size" mapstructure:"ctx_size"`
 }
 
 // ConstrainedCallerActive reports whether the LittleLamb constrained tool-caller
@@ -191,6 +238,8 @@ type ModelRoleConfig struct {
 	Orchestrator bool `json:"orchestrator" toml:"orchestrator" mapstructure:"orchestrator"`
 	// Subagent marks this model eligible to run bounded subagent work.
 	Subagent bool `json:"subagent" toml:"subagent" mapstructure:"subagent"`
+	// Controller marks this model eligible for the auxiliary controller sidecar slot (KOP-59).
+	Controller bool `json:"controller,omitempty" toml:"controller" mapstructure:"controller"`
 	// Reason records why the eligibility was set, so a role restriction can be audited.
 	Reason string `json:"reason,omitempty" toml:"reason" mapstructure:"reason"`
 }
@@ -234,17 +283,20 @@ func (mc ModelsConfig) ResolveModelTimeout(model string) int {
 	return 0 // 0 means "use caller default"
 }
 
+// ResolveModelProvider returns the pinned provider for model from [models.model_overrides],
+// or "" when no override is configured.
+func (mc ModelsConfig) ResolveModelProvider(model string) string {
+	if mc.ModelOverrides == nil {
+		return ""
+	}
+	return strings.TrimSpace(mc.ModelOverrides[model].Provider)
+}
+
 // RoutingConfig holds model routing parameters.
 type RoutingConfig struct {
 	// Mode selects the routing strategy. Empty resolves to the default strategy; a non-empty
 	// value must name a known mode (validateRouting).
 	Mode string `json:"mode" toml:"mode" mapstructure:"mode"`
-	// ConfidenceThreshold is the router confidence below which it escalates to a stronger
-	// model. Must be in [0,1].
-	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
-	// EstimatedOutputTokens is the assumed completion length used when scoring cost/latency
-	// before a response exists. Must be >= 1 when set.
-	EstimatedOutputTokens int `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
 	// AccuracyFloor is the minimum measured accuracy a model must hold to stay eligible. Must
 	// be in [0,1].
 	AccuracyFloor float64 `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
@@ -270,9 +322,6 @@ type RoutingConfig struct {
 	// PerProviderTimeoutSecs bounds a single provider attempt before the router falls through.
 	// Must be >= 5.
 	PerProviderTimeoutSecs int `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
-	// MaxFallbackAttempts caps how many fallback providers are tried in one turn. Must be >= 1
-	// when set.
-	MaxFallbackAttempts int `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
 	// LocalFirst prefers a local route over a cloud one when both are eligible.
 	LocalFirst bool `json:"local_first" toml:"local_first" mapstructure:"local_first"`
 }
@@ -285,6 +334,9 @@ type ProviderConfig struct {
 	Tier string `json:"tier" toml:"tier" mapstructure:"tier"`
 	// Format is wire-format id (e.g. openai-compat).
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
+	// DefaultModel is the default chat model spec for this provider, sourced from
+	// bundled_providers.toml / providers.toml rather than hardcoded in Go (KOP-216).
+	DefaultModel string `json:"default_model,omitempty" toml:"default_model" mapstructure:"default_model"`
 	// APIKeyEnv removed: keys must come from the keystore, not environment variables.
 
 	// ChatPath is the provider-relative chat-completions endpoint path.
@@ -389,16 +441,42 @@ func (b ProviderBehavior) RejectsRequiredToolChoice() bool {
 	return b.RejectRequiredToolChoice != nil && *b.RejectRequiredToolChoice
 }
 
-// ModelOverride holds per-model override settings.
+// ModelOverride holds per-model provider pinning. Sampling parameters (temperature,
+// top_p, max_tokens) are resolved in code at the request-shaping chokepoint and
+// per-model timeouts live exclusively in [models.timeouts] (KOP-409).
 type ModelOverride struct {
-	// MaxTokens overrides the completion-token ceiling for this model. Zero keeps the default.
-	MaxTokens int `json:"max_tokens,omitempty" toml:"max_tokens" mapstructure:"max_tokens"`
-	// Temperature overrides the sampling temperature for this model. Zero keeps the default.
-	Temperature float64 `json:"temperature,omitempty" toml:"temperature" mapstructure:"temperature"`
-	// TopP overrides nucleus-sampling top-p for this model. Zero keeps the default.
-	TopP float64 `json:"top_p,omitempty" toml:"top_p" mapstructure:"top_p"`
 	// Provider pins which provider serves this model, overriding normal provider resolution.
 	Provider string `json:"provider,omitempty" toml:"provider" mapstructure:"provider"`
-	// TimeoutSecs overrides the per-request timeout for this model. Zero keeps the default.
-	TimeoutSecs int `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+}
+
+var removedModelOverrideSuffixes = []string{
+	".max_tokens",
+	".temperature",
+	".top_p",
+	".timeout_seconds",
+}
+
+// rejectRemovedModelOverrideKeys fails config load loudly when a config sets any of
+// the dead [models.model_overrides] tuning keys removed in KOP-409.
+func rejectRemovedModelOverrideKeys(data []byte) error {
+	unknown, err := UnsupportedConfigKeys(data)
+	if err != nil || len(unknown) == 0 {
+		return nil
+	}
+	var bad []string
+	for _, key := range unknown {
+		if !strings.HasPrefix(key, "models.model_overrides.") {
+			continue
+		}
+		for _, suffix := range removedModelOverrideSuffixes {
+			if strings.HasSuffix(key, suffix) {
+				bad = append(bad, key)
+				break
+			}
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return fmt.Errorf("removed [models.model_overrides] key(s): %s (sampling is resolved in code; use [models.timeouts] for per-model timeouts)", strings.Join(bad, ", "))
 }

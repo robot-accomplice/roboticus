@@ -48,11 +48,14 @@ func (t *InsertRowTool) Execute(ctx context.Context, params string, tctx *Contex
 		return nil, fmt.Errorf("data must contain at least one column")
 	}
 
-	tableName := agentTableName(tctx.AgentID, args.Table)
+	tableName, err := agentTableName(tctx.AgentID, args.Table)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate table exists and get registered columns.
 	var colsJSON string
-	err := tctx.Store.QueryRowContext(ctx,
+	err = tctx.Store.QueryRowContext(ctx,
 		`SELECT columns_json FROM hippocampus WHERE table_name = ? AND agent_owned = 1`,
 		tableName).Scan(&colsJSON)
 	if err != nil {
@@ -84,18 +87,18 @@ func (t *InsertRowTool) Execute(ctx context.Context, params string, tctx *Contex
 
 	// Build INSERT statement with auto-generated id.
 	id := db.NewID()
-	colNames := []string{"id"}
+	colNames := []string{quoteIdentifier("id")}
 	placeholders := []string{"?"}
 	values := []any{id}
 
 	for col, val := range args.Data {
-		colNames = append(colNames, col)
+		colNames = append(colNames, quoteIdentifier(col))
 		placeholders = append(placeholders, "?")
 		values = append(values, val)
 	}
 
 	insertSQL := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
-		tableName,
+		quoteIdentifier(tableName),
 		strings.Join(colNames, ", "),
 		strings.Join(placeholders, ", "))
 
@@ -160,11 +163,14 @@ func (t *AlterTableTool) Execute(ctx context.Context, params string, tctx *Conte
 		return nil, fmt.Errorf("column name must be alphanumeric and underscores only")
 	}
 
-	tableName := agentTableName(tctx.AgentID, args.TableName)
+	tableName, err := agentTableName(tctx.AgentID, args.TableName)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate table exists in hippocampus.
 	var colsJSON string
-	err := tctx.Store.QueryRowContext(ctx,
+	err = tctx.Store.QueryRowContext(ctx,
 		`SELECT columns_json FROM hippocampus WHERE table_name = ? AND agent_owned = 1`,
 		tableName).Scan(&colsJSON)
 	if err != nil {
@@ -196,7 +202,7 @@ func (t *AlterTableTool) Execute(ctx context.Context, params string, tctx *Conte
 			}
 		}
 
-		alterSQL := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", tableName, args.Column.Name, colType)
+		alterSQL := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", quoteIdentifier(tableName), quoteIdentifier(args.Column.Name), colType)
 		if _, err := tctx.Store.ExecContext(ctx, alterSQL); err != nil {
 			return nil, fmt.Errorf("alter table: %w", err)
 		}
@@ -225,7 +231,7 @@ func (t *AlterTableTool) Execute(ctx context.Context, params string, tctx *Conte
 			return nil, fmt.Errorf("column %q not found in table %q", args.Column.Name, args.TableName)
 		}
 
-		alterSQL := fmt.Sprintf("ALTER TABLE %s DROP COLUMN %s", tableName, args.Column.Name)
+		alterSQL := fmt.Sprintf("ALTER TABLE %s DROP COLUMN %s", quoteIdentifier(tableName), quoteIdentifier(args.Column.Name))
 		if _, err := tctx.Store.ExecContext(ctx, alterSQL); err != nil {
 			return nil, fmt.Errorf("alter table: %w", err)
 		}
@@ -283,11 +289,14 @@ func (t *DropTableTool) Execute(ctx context.Context, params string, tctx *Contex
 		return nil, fmt.Errorf("table name must be alphanumeric and underscores only")
 	}
 
-	tableName := agentTableName(tctx.AgentID, args.TableName)
+	tableName, err := agentTableName(tctx.AgentID, args.TableName)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate table exists in hippocampus.
 	var exists int
-	err := tctx.Store.QueryRowContext(ctx,
+	err = tctx.Store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM hippocampus WHERE table_name = ? AND agent_owned = 1`,
 		tableName).Scan(&exists)
 	if err != nil || exists == 0 {
@@ -295,7 +304,7 @@ func (t *DropTableTool) Execute(ctx context.Context, params string, tctx *Contex
 	}
 
 	// Drop the table.
-	dropSQL := fmt.Sprintf("DROP TABLE IF EXISTS %s", tableName)
+	dropSQL := fmt.Sprintf("DROP TABLE IF EXISTS %s", quoteIdentifier(tableName))
 	if _, err := tctx.Store.ExecContext(ctx, dropSQL); err != nil {
 		return nil, fmt.Errorf("drop table: %w", err)
 	}

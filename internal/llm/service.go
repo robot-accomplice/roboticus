@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -24,7 +25,10 @@ import (
 //	Circuit breaker → Client (format translation + HTTP) →
 //	Cache store → Response
 type Service struct {
-	providers         map[string]*Client
+	cfgMu     sync.RWMutex
+	providers map[string]*Client
+	// priority makes background inference on a local route yield to the user's turn.
+	priority          turnPriority
 	router            *Router
 	breakers          *BreakerRegistry
 	dedup             *Dedup
@@ -47,16 +51,84 @@ type Service struct {
 	// unknown. It is the MEASURED window for every route served by that host, and the dispatch
 	// guard refuses an oversized request against it (see guardContextCapacity).
 	bundledChatCtxSize int
+	// servedWindows caches the context window each LOCAL provider's server reports (served_context_window.go).
+	servedWindows servedWindowCache
 	// Daily inference spend ceiling. 0 = unset/auto, i.e. no ceiling. spend memoizes
 	// today's total; spendAuth is nil on an unattended run, which enforces immediately.
-	dailyInferenceBudget float64
-	spend                spendMemo
-	spendAuth            SpendAuthorizer
-	visionMemo           *visionEvidenceMemo
-	fundingMu            sync.Mutex                         // serializes durable funding-state read-modify-write
-	fundingObserver      func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
-	chatHostBackend      atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
-	declaredRoute        atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
+	dailyInferenceBudget  float64
+	backgroundBudgetShare float64
+	budgetWarnAt          float64
+	onBudgetWarning       func(spent, budget float64)
+	spend                 spendMemo
+	agencyCloud           agencyCloudGuardState
+	spendAuth             SpendAuthorizer
+	visionMemo            *visionEvidenceMemo
+	fundingMu             sync.Mutex                         // serializes durable funding-state read-modify-write
+	fundingObserver       func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
+	chatHostBackend       atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
+	declaredRoute         atomic.Pointer[DeclaredRoute]      // operator route declaration (PM-R74), enforced on every request
+	shadowController      controllerCompleter                // optional auxiliary controller sidecar for shadow escalation (KOP-59), guarded by cfgMu
+	shadowControllerModel string
+}
+
+// ApplyHotConfig live-updates primary model, fallback chain, and daily
+// inference budget ceilings without restarting the daemon (KOP-84).
+func (s *Service) ApplyHotConfig(primary string, fallbacks []string, dailyBudget, bgShare, warnAt float64) {
+	if s == nil {
+		return
+	}
+	fbCopy := append([]string(nil), fallbacks...)
+	s.cfgMu.Lock()
+	s.primary = primary
+	s.fallbacks = fbCopy
+	s.dailyInferenceBudget = dailyBudget
+	s.backgroundBudgetShare = bgShare
+	s.budgetWarnAt = warnAt
+	s.cfgMu.Unlock()
+}
+
+// SetShadowController binds or clears the optional auxiliary controller client
+// used for shadow-mode escalation evaluation (KOP-59). Passing nil disables
+// shadow evaluation.
+func (s *Service) SetShadowController(client controllerCompleter, model string) {
+	if s == nil {
+		return
+	}
+	s.cfgMu.Lock()
+	s.shadowController = client
+	s.shadowControllerModel = strings.TrimSpace(model)
+	s.cfgMu.Unlock()
+}
+
+func (s *Service) shadowControllerSnapshot() (controllerCompleter, string) {
+	if s == nil {
+		return nil, ""
+	}
+	s.cfgMu.RLock()
+	ctrl, model := s.shadowController, s.shadowControllerModel
+	s.cfgMu.RUnlock()
+	return ctrl, model
+}
+
+func (s *Service) getDailyInferenceBudget() float64 {
+	s.cfgMu.RLock()
+	v := s.dailyInferenceBudget
+	s.cfgMu.RUnlock()
+	return v
+}
+
+func (s *Service) getBackgroundBudgetShare() float64 {
+	s.cfgMu.RLock()
+	v := s.backgroundBudgetShare
+	s.cfgMu.RUnlock()
+	return v
+}
+
+func (s *Service) getBudgetWarnAt() float64 {
+	s.cfgMu.RLock()
+	v := s.budgetWarnAt
+	s.cfgMu.RUnlock()
+	return v
 }
 
 // ServiceConfig holds configuration for the LLM service.
@@ -81,12 +153,27 @@ type ServiceConfig struct {
 	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings
 	// DailyInferenceBudget is the daily LLM spend ceiling in USD (0 = unset, no ceiling).
 	DailyInferenceBudget float64
+	// BackgroundBudgetShare is the fraction (0..1) of DailyInferenceBudget allowed for
+	// background sources (cron, subagent). 0 disables the background split (KOP-320).
+	BackgroundBudgetShare float64
+	// BudgetWarnAt is the fraction (0..1) of DailyInferenceBudget at which one operator
+	// warning fires per calendar day. 0 disables warnings (KOP-320).
+	BudgetWarnAt float64
+	// OnBudgetWarning is invoked once per calendar day when spend crosses BudgetWarnAt.
+	OnBudgetWarning func(spent, budget float64)
+	// AgencyCloudBudget caps autonomous agency paid-cloud spend per window (KOP-50).
+	AgencyCloudBudget AgencyCloudBudget
+	// OnAgencyCloudBudgetExceeded is invoked when an agency cloud cap is crossed.
+	OnAgencyCloudBudgetExceeded func(reason string)
 	// BundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar (0 = unknown).
 	// With 0 the dispatch guard falls back to the static model table.
 	BundledChatCtxSize int
 	// SpendAuthorizer is asked what to do when the budget is reached. Nil = unattended:
 	// the ceiling is enforced without asking, because there is nobody to ask.
 	SpendAuthorizer SpendAuthorizer
+	// BackgroundIdleDeferSeconds defers background callers on local providers for this
+	// many seconds after an interactive turn completes (0 disables deferral).
+	BackgroundIdleDeferSeconds int
 }
 
 // RoleEligibility controls whether a model is eligible for orchestrator and/or
@@ -168,29 +255,39 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	}
 
 	svc := &Service{
-		providers:            clients,
-		router:               NewRouter(targets, cfg.Router),
-		breakers:             NewBreakerRegistry(cfg.Breaker),
-		dedup:                NewDedup(),
-		transforms:           DefaultTransformPipeline(),
-		primary:              cfg.Primary,
-		fallbacks:            cfg.Fallbacks,
-		store:                store,
-		dailyInferenceBudget: cfg.DailyInferenceBudget,
-		bundledChatCtxSize:   cfg.BundledChatCtxSize,
-		spendAuth:            cfg.SpendAuthorizer,
-		bgWorker:             bgw,
-		Confidence:           NewConfidenceEvaluator(floor),
-		Escalation:           NewEscalationTracker(),
-		SessionEscalation:    NewSessionEscalationTracker(cfg.Fallbacks),
-		quality:              NewQualityTracker(100),
-		intentQuality:        NewIntentQualityTracker(100),
-		latency:              NewLatencyTracker(100),
-		errBus:               cfg.ErrBus,
-		toolBlocklist:        cfg.ToolBlocklist,
-		toolAllowlist:        cfg.ToolAllowlist,
-		multimodal:           cfg.Multimodal,
-		visionMemo:           newVisionEvidenceMemo(),
+		providers: clients,
+		priority: turnPriority{
+			idleCooldown: time.Duration(max(cfg.BackgroundIdleDeferSeconds, 0)) * time.Second,
+		},
+		router:                NewRouter(targets, cfg.Router),
+		breakers:              NewBreakerRegistry(cfg.Breaker),
+		dedup:                 NewDedup(),
+		transforms:            DefaultTransformPipeline(),
+		primary:               cfg.Primary,
+		fallbacks:             cfg.Fallbacks,
+		store:                 store,
+		dailyInferenceBudget:  cfg.DailyInferenceBudget,
+		backgroundBudgetShare: cfg.BackgroundBudgetShare,
+		budgetWarnAt:          cfg.BudgetWarnAt,
+		onBudgetWarning:       cfg.OnBudgetWarning,
+		agencyCloud: agencyCloudGuardState{
+			budget:     cfg.AgencyCloudBudget,
+			onExceeded: cfg.OnAgencyCloudBudgetExceeded,
+		},
+		bundledChatCtxSize: cfg.BundledChatCtxSize,
+		spendAuth:          cfg.SpendAuthorizer,
+		bgWorker:           bgw,
+		Confidence:         NewConfidenceEvaluator(floor),
+		Escalation:         NewEscalationTracker(),
+		SessionEscalation:  NewSessionEscalationTracker(cfg.Fallbacks),
+		quality:            NewQualityTracker(100),
+		intentQuality:      NewIntentQualityTracker(100),
+		latency:            NewLatencyTracker(100),
+		errBus:             cfg.ErrBus,
+		toolBlocklist:      cfg.ToolBlocklist,
+		toolAllowlist:      cfg.ToolAllowlist,
+		multimodal:         cfg.Multimodal,
+		visionMemo:         newVisionEvidenceMemo(),
 	}
 	svc.router.SetToolSupportPolicy(cfg.ToolAllowlist, cfg.ToolBlocklist)
 

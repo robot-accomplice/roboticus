@@ -10,6 +10,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )
@@ -32,8 +33,9 @@ type QualityResult struct {
 	Reason  string
 }
 
-// evaluateOutputQuality checks delegation output for common quality issues.
-// Matches Rust's 5-check heuristic with scoring.
+// evaluateOutputQuality checks delegation output using structural heuristics
+// (minimum length, task-relative brevity, and substantiveness) rather than
+// English keyword/phrase lists (KOP-24).
 func evaluateOutputQuality(output, taskDescription string) QualityResult {
 	output = strings.TrimSpace(output)
 
@@ -42,31 +44,14 @@ func evaluateOutputQuality(output, taskDescription string) QualityResult {
 		return QualityResult{QualityRetry, 10, "response too short"}
 	}
 
-	// Check 2: Placeholder patterns.
-	lower := strings.ToLower(output)
-	placeholders := []string{"[insert", "[your", "lorem ipsum", "placeholder", "example here", "todo"}
-	for _, p := range placeholders {
-		if strings.Contains(lower, p) {
-			return QualityResult{QualityRetry, 20, "contains placeholder content"}
-		}
-	}
-
-	// Check 3: Hollow leads (filler without substance).
-	hollowLeads := []string{"i'll help", "great question", "sure thing", "absolutely", "of course"}
-	for _, h := range hollowLeads {
-		if strings.HasPrefix(lower, h) && len(output) < 200 {
-			return QualityResult{QualityRetry, 30, "hollow lead without substance"}
-		}
-	}
-
-	// Check 4: Disproportionately short for complex task.
+	// Check 2: Disproportionately short for complex task.
 	taskWords := len(strings.Fields(taskDescription))
 	outputWords := len(strings.Fields(output))
 	if taskWords >= 15 && outputWords < 30 {
 		return QualityResult{QualityRetry, 35, "output too brief for task complexity"}
 	}
 
-	// Check 5: Substantiveness scoring.
+	// Check 3: Substantiveness scoring.
 	score := 50
 	if outputWords > 200 {
 		score = 85
@@ -106,9 +91,30 @@ func (p *Pipeline) findLocalModel() string {
 	if p.llmSvc == nil {
 		return ""
 	}
-	// Check provider status for local providers.
+	healthyLocal := make(map[string]bool)
 	for _, ps := range p.llmSvc.Status() {
 		if ps.IsLocal && ps.State == 0 { // 0 = closed (healthy)
+			healthyLocal[ps.Name] = true
+		}
+	}
+	if len(healthyLocal) == 0 {
+		return ""
+	}
+	// Prefer the operator's configured primary or fallback route when it is a healthy local
+	// provider, rather than picking an arbitrary unconfigured local default (e.g. sglang).
+	candidates := append([]string{p.llmSvc.Primary()}, p.llmSvc.Fallbacks()...)
+	for _, spec := range candidates {
+		spec = strings.TrimSpace(spec)
+		if spec == "" || !p.llmSvc.RouteIsLocal(spec) {
+			continue
+		}
+		prov, _, _ := strings.Cut(spec, "/")
+		if healthyLocal[prov] {
+			return spec
+		}
+	}
+	for _, ps := range p.llmSvc.Status() {
+		if ps.IsLocal && ps.State == 0 {
 			return ps.Name
 		}
 	}
@@ -163,10 +169,11 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 	if p.store == nil {
 		return
 	}
-	if !p.checkpointPolicy.Enabled {
+	cp := p.currentSettings().Checkpoint
+	if !cp.Enabled {
 		return
 	}
-	interval := p.checkpointPolicy.IntervalTurns
+	interval := cp.IntervalTurns
 	if interval <= 0 {
 		interval = checkpointIntervalTurns
 	}
@@ -185,7 +192,7 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 	}
 	memorySummary := strings.Join(summaryParts, "\n---\n")
 	if len(memorySummary) > 2000 {
-		memorySummary = memorySummary[:2000]
+		memorySummary = textutil.TruncateBytes(memorySummary, 2000)
 	}
 
 	// Last message as digest.
@@ -194,7 +201,7 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 	if len(msgs) > 0 {
 		digest = msgs[len(msgs)-1].Content
 		if len(digest) > 500 {
-			digest = digest[:500]
+			digest = textutil.TruncateBytes(digest, 500)
 		}
 	}
 

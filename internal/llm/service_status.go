@@ -156,7 +156,10 @@ func (s *Service) ChatHostBackend() string {
 
 // Primary returns the configured primary model name.
 func (s *Service) Primary() string {
-	return s.primary
+	s.cfgMu.RLock()
+	p := s.primary
+	s.cfgMu.RUnlock()
+	return p
 }
 
 // MaintenanceModel returns the model that background/maintenance callers (memory
@@ -165,7 +168,7 @@ func (s *Service) Primary() string {
 // configured local primary today; named separately so the maintenance route has one place to
 // diverge from Primary if that ever becomes desirable (no speculative config now).
 func (s *Service) MaintenanceModel() string {
-	return s.primary
+	return s.Primary()
 }
 
 // ModelCallTimeout returns the effective per-inference-call timeout for a model,
@@ -243,7 +246,10 @@ func (s *Service) EffectiveRouteIsLocal(ctx context.Context, tools []ToolDef) bo
 
 // Fallbacks returns the ordered fallback model list.
 func (s *Service) Fallbacks() []string {
-	return s.fallbacks
+	s.cfgMu.RLock()
+	fb := append([]string(nil), s.fallbacks...)
+	s.cfgMu.RUnlock()
+	return fb
 }
 
 // Breakers returns the circuit breaker registry for metascore routing.
@@ -366,12 +372,15 @@ func hashRequest(req *Request) (string, error) {
 		ToolChoice:       req.ToolChoice,
 		IntentClass:      req.IntentClass,
 		NoEscalate:       req.NoEscalate,
+		NoReasoning:      req.NoReasoning,
 		AgentRole:        req.AgentRole,
 		TurnWeight:       req.TurnWeight,
 		TaskIntent:       req.TaskIntent,
 		TaskComplexity:   req.TaskComplexity,
 		ModelCallTimeout: req.ModelCallTimeout,
 		ContextBudget:    req.ContextBudget,
+		ContextWindow:    req.ContextWindow,
+		PromptTokens:     req.PromptTokens,
 		AvoidRoutes:      req.AvoidRoutes,
 	})
 	if err != nil {
@@ -388,11 +397,32 @@ type dedupKeyFields struct {
 	ToolChoice       ToolChoice    `json:"tool_choice"`
 	IntentClass      string        `json:"intent_class"`
 	NoEscalate       bool          `json:"no_escalate"`
+	NoReasoning      bool          `json:"no_reasoning"`
 	AgentRole        string        `json:"agent_role"`
 	TurnWeight       string        `json:"turn_weight"`
 	TaskIntent       string        `json:"task_intent"`
 	TaskComplexity   string        `json:"task_complexity"`
 	ModelCallTimeout time.Duration `json:"model_call_timeout"`
 	ContextBudget    int           `json:"context_budget"`
+	ContextWindow    int           `json:"context_window"`
+	PromptTokens     int           `json:"prompt_tokens"`
 	AvoidRoutes      []string      `json:"avoid_routes"`
+}
+
+// ChatRouteConfigured reports whether the configured chat routes (the primary, then the
+// fallbacks, as the router builds them) hold at least one route whose provider is registered
+// and can authenticate. It is a configuration check: it calls no provider, so a local model
+// server that is configured but not running still counts. The dashboard's first-run
+// checklist reads it to mark "Set up an AI model" done.
+func (s *Service) ChatRouteConfigured() bool {
+	chain, err := s.buildProviderChain(&Request{Model: s.Primary()})
+	if err != nil {
+		return false
+	}
+	for _, pm := range chain {
+		if client, ok := s.providers[pm.provider]; ok && providerHasResolvableKey(client.provider) {
+			return true
+		}
+	}
+	return false
 }

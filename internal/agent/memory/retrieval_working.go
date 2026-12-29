@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"kopos/internal/core"
+	"kopos/internal/db"
 )
 
 func (mr *Retriever) retrievePlannedEvidence(ctx context.Context, subgoals []Subgoal, router *Router, intents []IntentSignal, totalTokens int, queryEmbed []float32, corpusSize int) []Evidence {
 	var jobs []tierRetrievalJob
 	for subgoalIndex, sg := range subgoals {
-		plan := router.Plan(sg.Question, intents)
+		plan := router.PlanWithContext(ctx, sg.Question, intents)
 		for targetIndex, target := range plan.Targets {
 			tierBudget := int(float64(totalTokens) * target.Budget)
 			if tierBudget <= 0 {
@@ -53,35 +56,135 @@ func (mr *Retriever) retrievePlannedEvidence(ctx context.Context, subgoals []Sub
 	return allEvidence
 }
 
+// isBenchmarkChannel reports whether ctx belongs to a benchmark exercise turn (#325).
+func isBenchmarkChannel(ctx context.Context) bool {
+	return strings.EqualFold(strings.TrimSpace(core.ChannelLabelFromCtx(ctx)), "benchmark")
+}
+
+// filterBenchmarkOriginEvidence drops memories originating from other benchmark
+// sessions when the current turn is itself a benchmark turn, matching
+// recall_memory's #235 isolation rule (#325).
+func filterBenchmarkOriginEvidence(ctx context.Context, store *db.Store, curSessionID string, items []Evidence) []Evidence {
+	if !isBenchmarkChannel(ctx) || store == nil || len(items) == 0 {
+		return items
+	}
+	byTable := make(map[string][]string)
+	seenByTable := make(map[string]map[string]struct{})
+	for _, ev := range items {
+		table, id := evidenceOriginRef(ev)
+		if table == "" || id == "" {
+			continue
+		}
+		if seenByTable[table] == nil {
+			seenByTable[table] = make(map[string]struct{})
+		}
+		if _, dup := seenByTable[table][id]; !dup {
+			seenByTable[table][id] = struct{}{}
+			byTable[table] = append(byTable[table], id)
+		}
+	}
+	originsByTable := make(map[string]map[string]db.MemoryOriginRow, len(byTable))
+	for table, ids := range byTable {
+		originsByTable[table] = db.LookupMemoryOrigins(ctx, store, table, ids)
+	}
+	cur := strings.TrimSpace(curSessionID)
+	if cur == "" {
+		cur = strings.TrimSpace(core.SessionIDFromCtx(ctx))
+	}
+	out := make([]Evidence, 0, len(items))
+	for _, ev := range items {
+		table, id := evidenceOriginRef(ev)
+		if orig, ok := originsByTable[table][id]; ok {
+			if db.IsBenchmarkScopeKey(orig.ScopeKey) && (cur == "" || orig.SessionID != cur) {
+				continue
+			}
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
+func evidenceOriginRef(ev Evidence) (table, id string) {
+	id = ev.SourceID
+	if id == "" {
+		id = ev.scopeRowID
+	}
+	table = ev.SourceTable
+	if table == "" {
+		table = ev.scopeLayer
+	}
+	if table == "" {
+		table = evidenceSourceTable(ev)
+	}
+	return table, id
+}
+
+func evidenceSourceTable(ev Evidence) string {
+	if ev.SourceTable != "" {
+		return ev.SourceTable
+	}
+	switch ev.SourceTier {
+	case TierEpisodic:
+		return "episodic_memory"
+	case TierSemantic:
+		return "semantic_memory"
+	case TierProcedural:
+		return "procedural_memory"
+	case TierRelationship:
+		return "relationship_memory"
+	default:
+		return ""
+	}
+}
+
 // retrieveAmbientRecent fetches episodic memories from the last N hours,
 // regardless of query match. This ensures the agent knows about recent actions
 // even on unrelated queries (Rust: recent ambient context injection).
 func (mr *Retriever) retrieveAmbientRecent(ctx context.Context, hours int) string {
 	scopeSQL, scopeArgs := scopeClause(ctx, "episodic_memory", "episodic_memory")
 	rows, err := mr.store.QueryContext(ctx,
-		`SELECT classification, content, created_at FROM episodic_memory
+		`SELECT id, classification, content, created_at FROM episodic_memory
 		 WHERE memory_state = 'active'
 		 AND created_at >= datetime('now', ?)`+scopeSQL+`
-		 ORDER BY created_at DESC LIMIT 5`,
-		append([]any{fmt.Sprintf("-%d hours", hours)}, scopeArgs...)...,
+		 ORDER BY created_at DESC LIMIT ?`,
+		withLimit(append([]any{fmt.Sprintf("-%d hours", hours)}, scopeArgs...), mr.config.Settings.AmbientRows)...,
 	)
 	if err != nil {
 		return ""
 	}
 	defer func() { _ = rows.Close() }()
 
-	var lines []string
+	type ambientRow struct {
+		id, classification, content, createdAt string
+	}
+	var collected []ambientRow
+	var ids []string
 	for rows.Next() {
-		var classification, content, createdAt string
-		if err := rows.Scan(&classification, &content, &createdAt); err != nil {
+		var r ambientRow
+		if err := rows.Scan(&r.id, &r.classification, &r.content, &r.createdAt); err != nil {
 			continue
 		}
+		collected = append(collected, r)
+		ids = append(ids, r.id)
+	}
+	var origins map[string]db.MemoryOriginRow
+	if isBenchmarkChannel(ctx) && len(ids) > 0 {
+		origins = db.LookupMemoryOrigins(ctx, mr.store, "episodic_memory", ids)
+	}
+	cur := strings.TrimSpace(core.SessionIDFromCtx(ctx))
+	var lines []string
+	for _, r := range collected {
+		if orig, ok := origins[r.id]; ok {
+			if db.IsBenchmarkScopeKey(orig.ScopeKey) && (cur == "" || orig.SessionID != cur) {
+				continue
+			}
+		}
 		// Format: [HH:MM] (classification) content
-		timeStr := createdAt
+		timeStr := r.createdAt
 		if len(timeStr) > 16 {
 			timeStr = timeStr[11:16] // Extract HH:MM
 		}
-		lines = append(lines, fmt.Sprintf("- [%s] (%s) %s", timeStr, classification, content))
+		lines = append(lines, fmt.Sprintf("- [%s] (%s) %s", timeStr, r.classification, r.content))
 	}
 	if len(lines) == 0 {
 		return ""
@@ -105,8 +208,8 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query
 	scopeSQL, scopeArgs := scopeClause(ctx, "working_memory", "working_memory")
 	rows, err := mr.store.QueryContext(ctx,
 		`SELECT entry_type, content FROM working_memory
-		 WHERE session_id = ?`+scopeSQL+` ORDER BY created_at DESC LIMIT 60`,
-		append([]any{sessionID}, scopeArgs...)...)
+		 WHERE session_id = ?`+scopeSQL+` ORDER BY created_at DESC LIMIT ?`,
+		withLimit(append([]any{sessionID}, scopeArgs...), mr.config.Settings.WorkingScanRows)...)
 	if err != nil {
 		return ""
 	}
@@ -143,14 +246,16 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query
 	b.WriteString(recall)
 
 	// Cross-session continuity: if working memory is empty for this session,
-	// inject the most recent session summary to provide context.
+	// inject the most recent session summary to provide context. updated_at has whole-second
+	// resolution, so two summaries written in one second tie; rowid DESC makes the later write
+	// win. Without it SQLite picked either, and the recall evaluation passed or failed by timing.
 	if used == 0 && mr.store != nil {
 		var summary string
 		sumScopeSQL, sumScopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
 		err := mr.store.QueryRowContext(ctx,
 			`SELECT value FROM semantic_memory
 			 WHERE category = 'session_summary' AND memory_state = 'active'`+sumScopeSQL+`
-			 ORDER BY updated_at DESC LIMIT 1`, sumScopeArgs...).Scan(&summary)
+			 ORDER BY updated_at DESC, rowid DESC LIMIT 1`, sumScopeArgs...).Scan(&summary)
 		if err == nil && summary != "" {
 			b.WriteString("- Previously: ")
 			b.WriteString(summary)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/voice"
 )
 
@@ -79,7 +80,7 @@ func TestUserVisibleFailureMessage_GuardExhaustedFramesAttemptCount(t *testing.T
 	termErr := NewTerminalFailure(
 		core.WrapError(core.ErrLLM, "inference failed",
 			fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted)),
-		TurnDiagnosticSummary{InferenceAttempts: 3},
+		turndiag.TurnDiagnosticSummary{InferenceAttempts: 3},
 		nil,
 	)
 	msg := UserVisibleFailureMessage(termErr)
@@ -93,13 +94,13 @@ func TestUserVisibleFailureMessage_ProviderDegradationFailsLoudWithCause(t *test
 	// inference fell to a limited model, and guards exhausted. The message must name
 	// the real cause (a temporary provider outage), not read as the model's own
 	// inability or deliver a weak fallback's fabrication.
-	events := []TurnDiagnosticEvent{
+	events := []turndiag.TurnDiagnosticEvent{
 		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "provider_unreachable"}},
 		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "provider_credit_exhausted"}},
 	}
 	termErr := NewTerminalFailure(
 		fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted),
-		TurnDiagnosticSummary{InferenceAttempts: 4},
+		turndiag.TurnDiagnosticSummary{InferenceAttempts: 4},
 		events,
 	)
 	msg := UserVisibleFailureMessage(termErr)
@@ -117,12 +118,12 @@ func TestUserVisibleFailureMessage_ModelsIgnoredRequiredToolFailsLoud(t *testing
 	// The turn needed a tool action but the only reachable model accepted
 	// tool_choice=required and returned no tool call (ignored it). The message must
 	// say that honestly, not narrate/fabricate or read as a generic give-up.
-	events := []TurnDiagnosticEvent{
+	events := []turndiag.TurnDiagnosticEvent{
 		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "model_ignored_required_tool_choice"}},
 	}
 	termErr := NewTerminalFailure(
 		fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted),
-		TurnDiagnosticSummary{InferenceAttempts: 3},
+		turndiag.TurnDiagnosticSummary{InferenceAttempts: 3},
 		events,
 	)
 	msg := UserVisibleFailureMessage(termErr)
@@ -140,12 +141,12 @@ func TestUserVisibleFailureMessage_ModelsIgnoredRequiredToolFailsLoud(t *testing
 
 func TestUserVisibleFailureMessage_GuardExhaustedWithoutDegradationStaysGeneric(t *testing.T) {
 	// A non-provider (quality/contract) fallback must NOT be attributed to an outage.
-	events := []TurnDiagnosticEvent{
+	events := []turndiag.TurnDiagnosticEvent{
 		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "invalid_request"}},
 	}
 	termErr := NewTerminalFailure(
 		fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted),
-		TurnDiagnosticSummary{InferenceAttempts: 2},
+		turndiag.TurnDiagnosticSummary{InferenceAttempts: 2},
 		events,
 	)
 	msg := UserVisibleFailureMessage(termErr)
@@ -194,7 +195,7 @@ func TestUserVisibleFailureMessage_VoiceDisabledIsActionable(t *testing.T) {
 }
 
 func TestPresentUserVisibleFailure_UsesSafeDiagnosticNarrative(t *testing.T) {
-	recs, err := json.Marshal([]TurnRecommendation{{
+	recs, err := json.Marshal([]turndiag.TurnRecommendation{{
 		Kind:            "provider_recovery",
 		ReasonCode:      "rate_limited",
 		Confidence:      0.91,
@@ -205,12 +206,12 @@ func TestPresentUserVisibleFailure_UsesSafeDiagnosticNarrative(t *testing.T) {
 	}
 	termErr := NewTerminalFailure(
 		core.WrapError(core.ErrLLM, "inference failed", core.NewError(core.ErrRateLimited, "provider retry window")),
-		TurnDiagnosticSummary{
+		turndiag.TurnDiagnosticSummary{
 			Status:              "degraded",
 			UserNarrative:       "The model route timed out while trying to complete the request, so the turn stopped before producing a verified answer.",
 			RecommendationsJSON: string(recs),
 		},
-		[]TurnDiagnosticEvent{{
+		[]turndiag.TurnDiagnosticEvent{{
 			Type:        "turn_failed",
 			Status:      "error",
 			UserSummary: "The system could not complete this turn cleanly.",
@@ -230,7 +231,7 @@ func TestPresentUserVisibleFailure_UsesSafeDiagnosticNarrative(t *testing.T) {
 }
 
 func TestPresentUserVisibleFailure_AppendsSafeRecommendationToFallback(t *testing.T) {
-	recs, err := json.Marshal([]TurnRecommendation{{
+	recs, err := json.Marshal([]turndiag.TurnRecommendation{{
 		Kind:            "permission_recovery",
 		ReasonCode:      "access_denied",
 		Confidence:      0.88,
@@ -241,7 +242,7 @@ func TestPresentUserVisibleFailure_AppendsSafeRecommendationToFallback(t *testin
 	}
 	termErr := NewTerminalFailure(
 		core.WrapError(core.ErrLLM, "all providers failed", core.NewError(core.ErrUnauthorized, "bad key")),
-		TurnDiagnosticSummary{RecommendationsJSON: string(recs)},
+		turndiag.TurnDiagnosticSummary{RecommendationsJSON: string(recs)},
 		nil,
 	)
 
@@ -255,7 +256,7 @@ func TestPresentUserVisibleFailure_AppendsSafeRecommendationToFallback(t *testin
 }
 
 func TestPresentUserVisibleFailure_RejectsUnsafeDiagnosticNarrative(t *testing.T) {
-	recs, err := json.Marshal([]TurnRecommendation{{
+	recs, err := json.Marshal([]turndiag.TurnRecommendation{{
 		Kind:            "unsafe_recovery",
 		ReasonCode:      "raw_provider_error",
 		Confidence:      0.7,
@@ -266,7 +267,7 @@ func TestPresentUserVisibleFailure_RejectsUnsafeDiagnosticNarrative(t *testing.T
 	}
 	termErr := NewTerminalFailure(
 		core.WrapError(core.ErrLLM, "inference failed", core.NewError(core.ErrRateLimited, "provider retry window")),
-		TurnDiagnosticSummary{
+		turndiag.TurnDiagnosticSummary{
 			Status:              "degraded",
 			UserNarrative:       `provider moonshot returned {"error":{"message":"tool_call_id glob_files:2 missing"}}`,
 			RecommendationsJSON: string(recs),

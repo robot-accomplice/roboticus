@@ -4,8 +4,8 @@ import "testing"
 
 // #13 broad-GPU: the backend-keyed asset table must return the RIGHT vendor-native archive per
 // platform and reject backends the release doesn't publish (so the daemon falls back to Vulkan).
-// Encodes the b9632 reality: no Linux CUDA; Windows CUDA is two assets (server + cudart); arm64
-// and macOS have no vendor-native path.
+// Encodes the b13603 reality: Linux CUDA and Windows CUDA are two assets (server + cudart);
+// no Linux ROCm in b13603 (falls back to Vulkan); arm64 and macOS have no vendor-native path.
 func TestGPUBinaryAssetsForPlatform_Matrix(t *testing.T) {
 	has := func(goos, goarch string, b GPUBackendID, wantAssets int) {
 		t.Helper()
@@ -27,9 +27,9 @@ func TestGPUBinaryAssetsForPlatform_Matrix(t *testing.T) {
 	}
 
 	has("linux", "amd64", GPUBackendIDVulkan, 1)
-	has("linux", "amd64", GPUBackendIDROCm, 1)
+	has("linux", "amd64", GPUBackendIDCUDA, 2) // server + cudart runtime
 	has("linux", "amd64", GPUBackendIDSYCL, 1)
-	absent("linux", "amd64", GPUBackendIDCUDA) // no Linux CUDA in b9632
+	absent("linux", "amd64", GPUBackendIDROCm) // no Linux ROCm in b13603 (falls back to Vulkan)
 
 	has("windows", "amd64", GPUBackendIDVulkan, 1)
 	has("windows", "amd64", GPUBackendIDCUDA, 2) // server + cudart runtime

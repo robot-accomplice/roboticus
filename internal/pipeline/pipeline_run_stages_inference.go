@@ -3,12 +3,16 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"time"
 
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog/log"
 )
@@ -31,7 +35,7 @@ func (p *Pipeline) stageHippocampusSummary(ctx context.Context, pc *pipelineCont
 	if p.store == nil {
 		return
 	}
-	pc.tr.BeginSpan("hippocampus_summary")
+	pc.tr.BeginStage(trace.StageHippocampusSummary)
 	registry := db.NewHippocampusRegistry(p.store)
 	summary, err := registry.CompactSummary(ctx)
 	if err != nil {
@@ -57,7 +61,7 @@ func (p *Pipeline) stageHippocampusSummary(ctx context.Context, pc *pipelineCont
 // ── Stage 11.75: Prepare for inference ─────────────────────────────────
 
 func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContext) {
-	pc.tr.BeginSpan("prepare_inference")
+	pc.tr.BeginStage(trace.StagePrepareInference)
 
 	// Configured-access grounding: when the turn asks about integration access,
 	// inject the authoritative runtime facts into the model prompt so the model
@@ -65,8 +69,8 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// emitted this snapshot verbatim, leaking model-facing scaffolding to the
 	// user; the grounding now lives in the prompt and the model produces the
 	// user-facing answer (capability-truth guards prevent confabulation).
-	if p.configuredAccess != nil {
-		if summary := strings.TrimSpace(p.configuredAccess.SummarizeConfiguredAccess(ctx, pc.session, pc.content)); summary != "" {
+	if p.grounding.ConfiguredAccess != nil {
+		if summary := strings.TrimSpace(p.grounding.ConfiguredAccess.SummarizeConfiguredAccess(ctx, pc.session, pc.content)); summary != "" {
 			pc.session.SetConfiguredAccessSummary(summary)
 			pc.tr.Annotate("configured_access.grounding_injected", true)
 		}
@@ -97,50 +101,18 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 	// PresetChannel. Set every turn, like the flag above, so a preset's answer never leaks across.
 	pc.session.SetSkillsDispatchable(pc.cfg.SkillFirstEnabled)
 
-	// Annotate context budget allocation so the dashboard shows where tokens go.
-	{
-		budget := pc.policy.ContextBudget
-		if budget <= 0 {
-			budget = defaultTokenBudget
-			switch pc.cfg.BudgetTier {
-			case 0:
-				budget = 4096
-			case 2:
-				budget = 16384
-			case 3:
-				budget = 32768
-			}
-		}
-		var sysToks, memToks, histToks, histDepth int
-		for _, m := range pc.session.Messages() {
-			msgTokens := llm.EstimateTokens(m.Content)
-			switch m.Role {
-			case "system":
-				sysToks += msgTokens
-			case "user", "assistant":
-				histToks += msgTokens
-				histDepth++
-			}
-		}
-		if pc.memoryBlock != "" {
-			memToks = llm.EstimateTokens(pc.memoryBlock)
-		}
-		AnnotateContextBudgetTrace(pc.tr, budget, sysToks, 0, memToks, histToks)
-		p.recordContextSnapshot(ctx, pc, budget, sysToks, memToks, histToks, histDepth)
-	}
-
 	// Annotate stable routing config. The actual routing winner/candidates
 	// are emitted later at the real selection site inside llm.Service
 	// using the final llm.Request, not a synthetic user-only request.
 	{
 		if pc.cfg.ModelOverride != "" {
-			AnnotateRoutingTrace(pc.tr, nil, pc.cfg.ModelOverride, 0.0, "override")
-			pc.tr.Annotate(TraceNSInference+".routing.trace_source", "model_override")
+			trace.AnnotateRoutingTrace(pc.tr, nil, pc.cfg.ModelOverride, 0.0, "override")
+			pc.tr.Annotate(trace.TraceNSInference+".routing.trace_source", "model_override")
 		}
 
 		if p.llmSvc != nil && p.llmSvc.Router() != nil {
 			w := p.llmSvc.Router().GetRoutingWeights()
-			AnnotateRoutingWeightsTrace(pc.tr, map[string]float64{
+			trace.AnnotateRoutingWeightsTrace(pc.tr, map[string]float64{
 				"efficacy":     w.Efficacy,
 				"cost":         w.Cost,
 				"availability": w.Availability,
@@ -177,7 +149,12 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 // snapshots with memory_tokens>0 over a recent window and there were none. It is a single short
 // INSERT tagged as a diagnostics writer so it yields to critical writers under the DB-access
 // fairness gate and never holds the serialized writer. Best-effort: a failure is logged, not fatal.
-func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContext, budget, sysToks, memToks, histToks, histDepth int) {
+func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContext) {
+	a, ok := pc.session.AssembledContext()
+	if !ok {
+		return // no request was assembled, so there is no breakdown to record
+	}
+	trace.AnnotateContextBudgetTrace(pc.tr, a.Budget, a.SystemTokens, a.ToolTokens, a.MemoryTokens, a.HistoryTokens)
 	if p.store == nil || strings.TrimSpace(pc.turnID) == "" {
 		return
 	}
@@ -198,7 +175,7 @@ func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContex
 		`INSERT INTO context_snapshots
 		   (turn_id, complexity_level, token_budget, system_prompt_tokens, memory_tokens, history_tokens, history_depth, model)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		pc.turnID, levels[tier], budget, sysToks, memToks, histToks, histDepth, model,
+		pc.turnID, levels[tier], a.Budget, a.SystemTokens, a.MemoryTokens, a.HistoryTokens, a.HistoryDepth, model,
 	); err != nil {
 		p.errBus.ReportIfErr(err, "pipeline", "record_context_snapshot", errbus.SevWarning)
 	}
@@ -207,7 +184,7 @@ func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContex
 // ── Stage 12: Inference ────────────────────────────────────────────────
 
 func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	pc.tr.BeginSpan("inference")
+	pc.tr.BeginStage(trace.StageInference)
 	ctx = llm.WithRoutingTracer(ctx, pc.tr)
 	ctx = WithDiagnosticsRecorder(ctx, pc.dr)
 	ctx = WithTurnEnvelopePolicy(ctx, pc.policy)
@@ -216,11 +193,12 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 	})
 	// Milestone 1: record the exact retrieval artifact reaching the model so
 	// standard and streaming runs can be compared trace-to-trace.
-	AnnotateRetrievalArtifact(pc.tr,
-		BuildRetrievalArtifact(pc.session.MemoryContext(), pc.session.MemoryIndex()),
+	trace.AnnotateRetrievalArtifact(pc.tr,
+		trace.BuildRetrievalArtifact(pc.session.MemoryContext(), pc.session.MemoryIndex()),
 	)
 	var outcome *Outcome
 	var err error
+	pc.session.ResetAssembledContext()
 	switch pc.cfg.InferenceMode {
 	case InferenceStandard:
 		outcome, err = p.runStandardInferenceWithTrace(ctx, pc.cfg, pc.session, pc.msgID, pc.turnID, pc.tr)
@@ -230,12 +208,20 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		pc.tr.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "unknown inference mode")
 	}
+	// After the build, from the builder's own counts, so the snapshot shows the request that
+	// shipped. A failed turn still records the request it assembled.
+	p.recordContextSnapshot(ctx, pc)
 	if err != nil {
-		pc.tr.EndSpan("error")
+		stageDetail := formatInferenceFailureDetail(ctx, err, pc.dr)
+		pc.tr.Annotate("error", err.Error())
+		if dl, ok := ctx.Deadline(); ok {
+			pc.tr.Annotate("deadline_at", dl.UTC().Format(time.RFC3339))
+		}
+		pc.tr.EndSpanWithOutput("error", stageDetail)
 		pc.dr.SetSummaryField("session_id", pc.session.ID)
 		pc.dr.SetSummaryField("turn_id", pc.turnID)
-		pc.dr.SetSummaryField("status", diagStatusDegraded)
-		pc.dr.RecordEvent("turn_failed", diagStatusError,
+		pc.dr.SetSummaryField("status", turndiag.StatusDegraded)
+		pc.dr.RecordEvent("turn_failed", turndiag.StatusError,
 			"inference stage failed",
 			"The system could not complete this turn cleanly.",
 			map[string]any{"error": err.Error()},
@@ -244,7 +230,7 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 			pc.dr.AddRecommendation(rec)
 		}
-		summary, events := pc.dr.Finish(diagStatusDegraded)
+		summary, events := pc.dr.Finish(turndiag.StatusDegraded)
 		p.storeTurnTrace(ctx, pc, nil)
 		p.storeTurnDiagnostics(ctx, pc.dr)
 		terminal := NewTerminalFailure(err, summary, events)
@@ -293,4 +279,34 @@ func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, 
 
 	// Mark task completed. Idempotent with the deferred finalizeTurn, which also ends the task.
 	p.endTurnTask(pc, nil)
+}
+
+// formatInferenceFailureDetail builds a concise, self-diagnosable stage output string
+// for failed inference spans (KOP-55) so Observability -> Errors & Logs displays
+// provider/model/attempt, deadline, and error instead of "no stage detail recorded".
+func formatInferenceFailureDetail(ctx context.Context, err error, dr *turndiag.TurnDiagnosticsRecorder) string {
+	var parts []string
+	if dr != nil {
+		snap := dr.SummarySnapshot()
+		if snap.FinalProvider != "" {
+			if snap.FinalModel != "" {
+				parts = append(parts, fmt.Sprintf("route=%s/%s", snap.FinalProvider, snap.FinalModel))
+			} else {
+				parts = append(parts, fmt.Sprintf("provider=%s", snap.FinalProvider))
+			}
+		}
+		if snap.InferenceAttempts > 0 {
+			parts = append(parts, fmt.Sprintf("attempts=%d", snap.InferenceAttempts))
+		}
+		if snap.PrimaryDiagnosis != "" {
+			parts = append(parts, fmt.Sprintf("diagnosis=%s", snap.PrimaryDiagnosis))
+		}
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		parts = append(parts, fmt.Sprintf("deadline=%s", dl.UTC().Format(time.RFC3339)))
+	}
+	if err != nil {
+		parts = append(parts, "error="+strings.TrimSpace(err.Error()))
+	}
+	return strings.Join(parts, " | ")
 }

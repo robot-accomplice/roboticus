@@ -12,6 +12,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/wallet"
 )
 
@@ -33,7 +34,7 @@ func walletConfigured(path string) bool {
 // startWalletPoller periodically fetches on-chain balances and caches them in
 // the wallet_balances table. The poll interval is configurable via
 // wallet.balance_poll_seconds (default 60s, minimum 10s to respect RPC rate limits).
-func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, ks *core.Keystore, wg *sync.WaitGroup) {
+func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, ks *keystore.Keystore, wg *sync.WaitGroup) {
 	interval := cfg.Wallet.BalancePollSeconds
 	if interval <= 0 {
 		log.Info().Msg("wallet balance poller disabled (balance_poll_seconds=0)")

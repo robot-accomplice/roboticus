@@ -95,7 +95,7 @@ func (b *Browser) waitForPageSettled(ctx context.Context) {
 // likely to be polling, and treating it as fatal is what let 11 of 112 recorded reads return an
 // unhydrated shell ({title, text:"", elements:[]}) as success, in 14ms against a >=30s budget.
 func settleProbeFatal(res ActionResult) bool {
-	return strings.Contains(res.Error, "no CDP session")
+	return strings.Contains(res.Error, errNoCDPSession)
 }
 
 func (b *Browser) samplePage(ctx context.Context) (pageSample, bool) {

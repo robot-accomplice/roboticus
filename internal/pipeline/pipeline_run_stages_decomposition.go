@@ -6,6 +6,16 @@ import (
 	"strings"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/db"
+	"kopos/internal/pipeline/artifacts"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/inflight"
+	"kopos/internal/pipeline/perception"
+	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turnpolicy"
+	"kopos/internal/pipeline/turntext"
+	"kopos/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )
@@ -13,18 +23,18 @@ import (
 // ── Stage 7: Decomposition gate + 7.5 task synthesis ──────────────────
 
 func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) {
-	pc.tr.BeginSpan("decomposition_gate")
-	p.tasks.Start(pc.taskID, pc.msgID)
+	pc.tr.BeginStage(trace.StageDecompositionGate)
+	p.inflight.Tasks.Start(pc.taskID, pc.msgID)
 	var verificationSubgoalsHint []string
 	if pc.cfg.DecompositionGate {
 		d := EvaluateDecomposition(pc.operatorText(), len(pc.session.Messages()))
 		pc.decomp = &d
 		verificationSubgoalsHint = append(verificationSubgoalsHint, d.Subtasks...)
-		p.tasks.Classify(pc.taskID, TaskClassification(pc.decomp.Decision))
+		p.inflight.Tasks.Classify(pc.taskID, inflight.TaskClassification(pc.decomp.Decision))
 		pc.tr.Annotate("decision", pc.decomp.Decision.String())
 		if pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 			pc.tr.Annotate("subtask_count", len(pc.decomp.Subtasks))
-			p.tasks.Delegate(pc.taskID, pc.input.AgentID, nil)
+			p.inflight.Tasks.Delegate(pc.taskID, pc.input.AgentID, nil)
 			log.Debug().
 				Str("task", pc.taskID).
 				Str("session", pc.session.ID).
@@ -44,7 +54,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// state feature flag is disabled, otherwise context-setting turns can be
 	// exposed to mutating tools before guards ever get a chance to classify the
 	// speech act.
-	pc.tr.BeginSpan("task_synthesis")
+	pc.tr.BeginStage(trace.StageTaskSynthesis)
 	// Populate capability-bearing enabled skill lexicon from the same
 	// authoritative inventory the operator sees. Capability fit must not
 	// rely on whitespace-splitting raw skill names alone.
@@ -57,19 +67,25 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// session: intent synthesis (fallthrough rescue), policy-content derivation
 	// (semantic topic-shift breaking live-info inheritance), and the
 	// force-tool-call decision below all consume the same classification.
-	turnCl := p.turnClassifier.Classify(ctx, pc.content)
+	turnCl := p.classifiers.Turn.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	pc.session.SetTurnLeansInspection(turnCl.LeansInspection())
 	pc.session.SetTurnLeansLiveWeb(turnCl.LeansLiveWeb())
-	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
+	pc.session.SetTurnLeansPriorContext(turnCl.LeansPriorContext())
+	if turnCl.Classified && p.store != nil && pc.msgID != "" {
+		if err := db.SetSessionMessageLiveWeb(ctx, p.store, pc.msgID, turnCl.LeansLiveWeb()); err != nil {
+			log.Debug().Err(err).Str("msg", pc.msgID).Msg("failed to persist live-web classification on user message")
+		}
+	}
+	pc.synthesis = tasksynth.SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
 	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
 	// heuristic above), but an explicit or semantic user request to use a subagent overrides
 	// the default execute-directly plan — the agent must not silently do the work itself when
 	// told to hand it off. The embedding classifier (not a keyword) separates a delegation
 	// command from a query ABOUT subagents, so "what can your subagents do" is unaffected.
-	if p.intentSemantic != nil && pc.synthesis.PlannedAction == "execute_directly" {
-		if intent, conf := p.intentSemantic.Classify(ctx, pc.content); intent == IntentDelegation && conf > 0 {
+	if p.classifiers.Intent != nil && pc.synthesis.PlannedAction == "execute_directly" {
+		if intent, conf := p.classifiers.Intent.Classify(ctx, pc.content); intent == classify.IntentDelegation && conf > 0 {
 			pc.synthesis.PlannedAction = "delegate_to_specialist"
 		}
 	}
@@ -78,18 +94,37 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// included, so a value never carries over from the previous turn.
 	priorLiveWeb := ""
 	if shouldInheritPriorLiveWeb(pc.content, pc.session) {
-		priorLiveWeb = resolvePriorLiveWebTurn(
-			func(turn string) bool { return p.turnClassifier.Classify(ctx, turn).LeansLiveWeb() },
+		priorLiveWeb = resolvePriorLiveWebTurnWithStore(
+			ctx, p.store, pc.session.ID, pc.msgID,
+			func(turn string) bool { return p.classifiers.Turn.Classify(ctx, turn).LeansLiveWeb() },
 			pc.content, pc.session.Messages())
 	}
 	pc.session.SetPriorLiveWebTurn(priorLiveWeb)
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
-	perception := BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
-	pc.policy = DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, perception, pc.session.TurnCount(), turnCl)
+	percept := perception.BuildPerceptionClassified(policyContent, pc.synthesis, turnCl)
+	pc.policy = turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, percept, pc.session.TurnCount(), turnCl, p.currentSettings().TurnEnvelopes)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
-	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
+	if pc.dr != nil {
+		pc.dr.RecordEvent("turn_policy_resolved", "ok",
+			"turn envelope policy resolved",
+			"The system chose the tool profile for this turn.",
+			map[string]any{
+				"tool_profile":    string(pc.policy.ToolProfile),
+				"weight":          string(pc.policy.Weight),
+				"reason":          pc.policy.Reason,
+				"source_of_truth": string(percept.SourceOfTruth),
+				"leans_live_web":  turnCl.LeansLiveWeb(),
+			},
+		)
+	}
+	trace.AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
 	pc.tr.Annotate("turn_policy_reason", pc.policy.Reason)
+	// The send-obligation inputs and outcome, so a wrong obligation is attributable from the
+	// trace (2026-12-05: a greeting took the obligation and no record held the margin).
+	pc.tr.Annotate("communication_margin", turnCl.CommunicationMargin)
+	pc.tr.Annotate("intent_social_margin", turnCl.IntentSocialMargin)
+	pc.tr.Annotate("communication_obligation", communicationObligationLabel(pc.policy))
 	pc.tr.EndSpan("ok")
 
 	if pc.cfg.TaskOperatingState != "" || pc.cfg.DecompositionGate {
@@ -112,17 +147,24 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		verificationSubgoalsHint = verificationSubgoals(pc.operatorText())
 	}
 	if pc.session != nil {
-		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, perception, turnCl, verificationSubgoalsHint)
+		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, percept, turnCl, verificationSubgoalsHint)
 	}
-	AnnotatePerceptionTrace(pc.tr, perception)
-	p.recordTaskSynthesisDiagnostics(pc, perception)
+	trace.AnnotatePerceptionTrace(pc.tr, percept)
+	p.recordTaskSynthesisDiagnostics(pc, percept)
 
 	// Persist the synthesis as a plan entry in working memory so later turns
 	// can see the current task's executive state. Record only
-	// when we have real subgoals so we do not spam the table with trivial plans.
-	if len(verificationSubgoalsHint) > 0 && pc.session != nil && p.store != nil {
+	// when we have real subgoals on a non-conversational turn so casual replies
+	// do not pollute Executive State.
+	if shouldRecordTaskSynthesisPlan(pc.synthesis.Intent, verificationSubgoalsHint) && pc.session != nil && p.store != nil {
 		p.recordTaskSynthesisPlan(ctx, pc, verificationSubgoalsHint)
 	}
+}
+
+// shouldRecordTaskSynthesisPlan returns true only when synthesis produced real
+// verification subgoals for a non-conversational turn.
+func shouldRecordTaskSynthesisPlan(intent string, subgoals []string) bool {
+	return len(subgoals) > 0 && intent != "conversational"
 }
 
 // recordTaskSynthesisPlan persists the synthesized plan into working memory
@@ -148,12 +190,14 @@ func (p *Pipeline) recordTaskSynthesisPlan(ctx context.Context, pc *pipelineCont
 		payload.Steps = steps
 	}
 
-	content := strings.TrimSpace(pc.content)
+	// The operator's own words: pc.content may carry the framework's follow-up expansion, and this
+	// entry is shown back to the model in Active Memory on later turns.
+	content := strings.TrimSpace(pc.operatorText())
 	if content == "" {
 		content = "task plan"
 	}
 	if len(content) > 200 {
-		content = content[:200]
+		content = textutil.TruncateBytes(content, 200)
 	}
 
 	// Before replacing the plan, detect a meaningful change vs any prior plan
@@ -181,7 +225,7 @@ func (p *Pipeline) recordTaskSynthesisPlan(ctx context.Context, pc *pipelineCont
 		log.Debug().Err(err).Msg("executive: record plan failed")
 		return
 	}
-	AnnotateExecutivePlanWrite(pc.tr, pc.taskID, subgoals, addedSubgoals, removedSubgoals)
+	trace.AnnotateExecutivePlanWrite(pc.tr, pc.taskID, subgoals, addedSubgoals, removedSubgoals)
 	log.Debug().
 		Str("session", pc.session.ID).
 		Str("task", pc.taskID).
@@ -254,7 +298,7 @@ func summarizePlanChange(added, removed []string) string {
 	}
 	summary := "plan revised: " + strings.Join(parts, "; ")
 	if len(summary) > 200 {
-		summary = summary[:200]
+		summary = textutil.TruncateBytes(summary, 200)
 	}
 	return summary
 }
@@ -263,12 +307,13 @@ func summarizePlanChange(added, removed []string) string {
 // targets and writes the per-turn verification hints, force-tool-call flag, and
 // perception artifact onto the session. Returns the normalized subgoal hints.
 // Extracted verbatim from stageDecomposition (~120-line function cap).
-func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl TurnClassification, verificationSubgoalsHint []string) []string {
-	artifactContract := ParseArtifactPromptContract(pc.content)
+func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept perception.PerceptionArtifact, turnCl classify.TurnClassification, verificationSubgoalsHint []string) []string {
+	artifactContract := artifacts.ParseArtifactPromptContract(pc.content)
 	previousInspectionRoots := pc.session.InspectionTargetRoots()
-	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths, turnCl)
-	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
-	destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, p.obsidianVault)
+	roots := p.currentRoots()
+	inspectionTarget := ResolveInspectionTarget(pc.content, pc.session.Workspace, roots.AllowedPaths, turnCl)
+	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, roots.CurrentRoot, roots.AllowedPaths)
+	destinationTarget := ResolveFilesystemDestination(pc.content, pc.session.Workspace, roots.AllowedPaths, roots.ObsidianVault)
 	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
 	pc.tr.Annotate("verification_subgoals", verificationSubgoalsHint)
 	pc.session.SetTaskVerificationHints(
@@ -282,12 +327,12 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	// becomes a note in the first request (stageToolExecutionNote). It does not
 	// set tool_choice=required: on loyd (turns 554ea9c0, 0d2e2cba, 2026-11-18)
 	// the forced request was ignored, rejected and retried, and the turn failed.
-	pc.toolGrounded = pc.policy.Weight != TurnWeightLight &&
+	pc.toolGrounded = pc.policy.Weight != turnpolicy.TurnWeightLight &&
 		len(pc.session.RequiredActionEvidence()) == 0 &&
 		turnCl.RequiresToolGrounding()
 	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
-	pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
-	pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))
+	pc.session.SetExpectedArtifactPaths(artifacts.ExpectedArtifactPaths(pc.content))
+	pc.session.SetExpectedSourceURLs(artifacts.ExpectedSourceURLs(pc.content))
 	inspectionSummary := inspectionTarget.PromptSummary
 	if strings.TrimSpace(inspectionSummary) == "" {
 		inspectionSummary = sourceCodeTarget.PromptSummary
@@ -299,7 +344,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	}
 	if len(inspectionRoots) == 0 && len(previousInspectionRoots) == 1 && referencesPriorInspectionRoot(pc.content) {
 		inspectionRoots = previousInspectionRoots
-		inspectionSummary = inspectionShapingContinuation(previousInspectionRoots[0])
+		inspectionSummary = turntext.InspectionShapingContinuation(previousInspectionRoots[0])
 		pc.session.SetInspectionTargetSummary(inspectionSummary)
 	}
 	pc.session.SetInspectionTargetRoots(inspectionRoots)
@@ -309,9 +354,9 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 	// Build and stash the unified perception artifact (Milestone 2)
 	// so downstream stages consume a single classifier output.
 	pc.session.SetPerception(
-		string(perception.SourceOfTruth),
-		perception.RequiredMemoryTiers,
-		perception.FreshnessRequired,
+		string(percept.SourceOfTruth),
+		percept.RequiredMemoryTiers,
+		percept.FreshnessRequired,
 	)
 	return verificationSubgoalsHint
 }
@@ -319,7 +364,7 @@ func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, percept
 // recordTaskSynthesisDiagnostics emits the task_synthesis_completed event and,
 // on procedural uncertainty, the applied_learning_retrieval_planned event.
 // Extracted verbatim from stageDecomposition (~120-line function cap).
-func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, perception PerceptionArtifact) {
+func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, percept perception.PerceptionArtifact) {
 	if pc.dr != nil && pc.session != nil {
 		pc.dr.RecordEvent("task_synthesis_completed", "ok",
 			"task synthesis classified the turn before routing",
@@ -354,12 +399,24 @@ func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, perceptio
 				map[string]any{
 					"retrieval_decision":     retrievalDecision,
 					"retrieval_reason":       pc.synthesis.RetrievalReason,
-					"source_of_truth":        string(perception.SourceOfTruth),
-					"required_memory_tiers":  append([]string(nil), perception.RequiredMemoryTiers...),
+					"source_of_truth":        string(percept.SourceOfTruth),
+					"required_memory_tiers":  append([]string(nil), percept.RequiredMemoryTiers...),
 					"outcome_scope":          []string{"success", "failure", "partial"},
 					"procedural_uncertainty": true,
 				},
 			)
 		}
+	}
+}
+
+// communicationObligationLabel names the send obligation a policy carries, for the trace.
+func communicationObligationLabel(policy turnpolicy.TurnEnvelopePolicy) string {
+	switch {
+	case policy.RequireCommunication:
+		return "required"
+	case policy.SuggestCommunication:
+		return "conditional"
+	default:
+		return "none"
 	}
 }

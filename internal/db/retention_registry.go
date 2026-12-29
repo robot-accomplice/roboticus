@@ -53,6 +53,17 @@ var retentionCutoffColumn = map[string]string{
 	// while the meeting is still ahead -- a live record, not an aged one. The question the policy
 	// asks is how long after a meeting ends the pointer to it is kept, so ends_at is the column.
 	"calendar_refs": "ends_at",
+	// The memory curation logs stamp updated_at: the last attempt is when the row's RCA life begins.
+	"fact_extraction_log":        "updated_at",
+	"image_description_log":      "updated_at",
+	"entity_typing_log":          "updated_at",
+	"episode_summary_log":        "updated_at",
+	"fact_durability_log":        "updated_at",
+	"correction_log":             "updated_at",
+	"source_extraction_log":      "updated_at",
+	"inspiration_log":            "updated_at",
+	"agency_rule_extraction_log": "updated_at",
+	"agency_bounds":              "updated_at",
 }
 
 // cutoffColumnFor returns the timestamp column an age prune (and the reclamation probe) must use
@@ -71,10 +82,10 @@ func cutoffColumnFor(table string) string {
 var retentionClassification = map[string]retentionClass{
 	// --- age-bounded telemetry / diagnostics / traces (RCA window) ---
 	"turn_diagnostic_events": {retentionAgeBounded, "per-turn RCA diagnostics; pruned past the RCA-floor window (repairAgedTurnDiagnostics)"},
-	"turn_diagnostics":       {retentionAgeBounded, "per-turn diagnostic rows; RCA-window telemetry, prune by age"},
+	tableTurnDiagnostics:       {retentionAgeBounded, "per-turn diagnostic rows; RCA-window telemetry, prune by age"},
 	"turn_interruptions":     {retentionAgeBounded, "per-turn cancellation forensic record; RCA-window telemetry, pruned with its session (deleteSessionCascade)"},
 	"model_selection_events": {retentionAgeBounded, "per-turn model-selection trace; pruned past the RCA-floor window (repairAgedModelSelectionEvents)"},
-	"pipeline_traces":        {retentionAgeBounded, "per-turn pipeline trace (~46MB at the bloat outage); pruned on session cascade + age"},
+	tablePipelineTraces:        {retentionAgeBounded, "per-turn pipeline trace (~46MB at the bloat outage); pruned on session cascade + age"},
 	"react_traces":           {retentionAgeBounded, "per-turn ReAct reasoning trace; RCA telemetry, prune by age"},
 	"tool_calls":             {retentionAgeBounded, "per-turn tool-invocation log; RCA telemetry, prune by age"},
 	// One row per outbound email, forever, unless pruned: this is append-only growth in proportion
@@ -90,6 +101,8 @@ var retentionClassification = map[string]retentionClass{
 	"calendar_refs":              {retentionAgeBounded, "calendar event references; useful while the event is current or recently past, pruned past the window on ends_at (repairAgedCalendarRefs)"},
 	"actuation_ledger":           {retentionAgeBounded, "per-session terminal outcome of each consequential actuation; RCA telemetry + claim grounding, prune by age with its session"},
 	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
+	"memory_repairs":             {retentionUserDecided, "audit trail of autonomous memory repairs with the bytes each one replaced; the operator decides how long undo stays possible"},
+	"fact_supersession_log":      {retentionUserDecided, "audit trail of each durable fact a newer one superseded, with the exact request and reply; at most one row per durable fact, deleted with its session"},
 	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},
 	"heartbeat_task_results":     {retentionAgeBounded, "heartbeat task outcomes; loss-tolerant telemetry, prune by age"},
 	"metric_snapshots":           {retentionAgeBounded, "periodic metric snapshots; time-series telemetry, prune by age"},
@@ -110,21 +123,29 @@ var retentionClassification = map[string]retentionClass{
 	"revenue_opportunities":      {retentionAgeBounded, "agency opportunity records; prune stale/closed opportunities by age"},
 	"discovered_agents":          {retentionAgeBounded, "network-discovery records; prune stale discoveries by age (re-discoverable)"},
 	"sessions":                   {retentionAgeBounded, "conversation sessions; expired sessions pruned past a window (cascade parent of messages/turns)"},
-	"session_messages":           {retentionAgeBounded, "conversation messages (the worst bloat offender); prune by age, preserving recall-index consistency"},
+	tableSessionMessages:           {retentionAgeBounded, "conversation messages (the worst bloat offender); prune by age, preserving recall-index consistency"},
 	"turns":                      {retentionAgeBounded, "conversation turns; prune with expired sessions by age"},
-	"exercise_results":           {retentionAgeBounded, "model-exercise/benchmark rows; prune raw rows generously, confirming scorecard aggregates persist first"},
+	tableExerciseResults:           {retentionAgeBounded, "model-exercise/benchmark rows; prune raw rows generously, confirming scorecard aggregates persist first"},
+	"episode_mechanics":          {retentionAgeBounded, "how each turn ran (tools, outcome, model, time), for diagnostics, distillation and tool efficacy; recall does not read it; pruned by age with the telemetry tables"},
 
 	// --- usage-driven memory (decay->stale->prune; earns its place by recall/reinforcement) ---
-	"episodic_memory":     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
-	"semantic_memory":     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
-	"procedural_memory":   {retentionUsageDriven, "procedural how-to memory; earns its place by reuse, decay the unused"},
+	tableEpisodicMemory:     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
+	tableSemanticMemory:     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
+	tableProceduralMemory:   {retentionUsageDriven, "procedural how-to memory; earns its place by reuse, decay the unused"},
 	"relationship_memory": {retentionUsageDriven, "relationship memory; earns its place by recall, decay the unused"},
-	"knowledge_facts":     {retentionUsageDriven, "learned facts; earn their place by recall (false-capability facts decontaminated separately)"},
+	"lesson_memory":       {retentionUsageDriven, "lessons from the principal's corrections (S1); one row per correction, deleted with its session; earns its place by recall at turn time, the next change of docs/design/dreaming-corrections.md"},
+	"place_memory":        {retentionUsageDriven, "places named in extracted facts; a place goes when the last fact naming it goes (session delete)"},
+	"entity_links":        {retentionUsageDriven, "links from places to contacts by fact; each goes with its fact"},
+	"entity_aliases":      {retentionUsageDriven, "other names of an entity; each goes with the fact it was found in"},
+	tableKnowledgeFacts:     {retentionUsageDriven, "learned facts; earn their place by recall (false-capability facts decontaminated separately)"},
 	"hippocampus":         {retentionUsageDriven, "memory-formation structure; retained by the memory lifecycle, not a clock"},
 	"memory_index":        {retentionUsageDriven, "recall index over memory; lifecycle follows the memory it indexes"},
 	"learned_skills":      {retentionUsageDriven, "skills earn their place by reinforcement (learning.go reinforce success/failure), not age"},
 
 	// --- user-decided audit / security / financial / authority (lifetime configurable; educate) ---
+	// KOP-310: refused approval decisions.
+	"approval_decision_refusals": {retentionUserDecided, "the trail of every refused approval decision (a replayed or spoofed button press, a non-operator answer, an email answer), with channel, actor and time; it is evidence only -- the decision of record is approval_requests -- so it shares the authority-audit window and pruning it never changes what may run"},
+
 	"skill_cli_grant_events": {retentionUserDecided, "the trail of every operator grant, revocation and refusal of a skill cli_allowlist, with who decided and why; it is evidence only -- the live grant is skill_cli_grants -- so it shares the authority-audit window and pruning it never changes what a skill may run"},
 	"rbac_audit_events":      {retentionUserDecided, "RBAC authority audit trail; lifetime is the user's call (compliance), educate on shortening below a forensics floor"},
 	"abuse_events":           {retentionUserDecided, "abuse/security forensics; user-set lifetime, educate on the consequence"},
@@ -136,12 +157,29 @@ var retentionClassification = map[string]retentionClass{
 	"inference_costs":        {retentionUserDecided, "per-inference spend records; financial accounting, user-set lifetime (default prunes, extendable for books)"},
 	"policy_decisions":       {retentionUserDecided, "authority/policy decision records; accountability trail, user-set lifetime"},
 	"consent_requests":       {retentionUserDecided, "consent records; authority/consent trail, user-set lifetime"},
-	"approval_requests":      {retentionUserDecided, "approval records; authority trail, user-set lifetime"},
+	tableApprovalRequests:      {retentionUserDecided, "approval records; authority trail, user-set lifetime"},
 	"agency_decisions":       {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
+	"peer_interaction_receipts": {retentionUserDecided, "peer-agent interaction receipts binding admission, Agent Card fingerprint, capability, gate decision, message digest, and settlement reference (KOP-171); authority trail, user-set lifetime"},
 	"setting_audit":          {retentionUserDecided, "who set which app-required setting, when, and through which surface (secret values withheld); authority trail, user-set lifetime"},
+	"mechanic_audit":         {retentionUserDecided, "audit trail of every autonomous or confirmed mechanic repair action applied or failed (KOP-75); user-set lifetime"},
 
 	// Retirement disables a subagent; this row is the only record of why it went dark.
 	"subagent_retirements": {retentionUserDecided, "which subagent retirement disabled, the last use the decision saw, why, and who asked; accountability trail, user-set lifetime"},
+
+	// KOP-311. A held candidate is the operator's decision on what enters permanent memory, so the
+	// queue keeps the authority-audit window. A pending row pruned by age was never approved, so
+	// pruning it writes nothing to memory. The episodic mark lives and dies with its row.
+	"memory_review_queue":        {retentionUserDecided, "memory candidates made from outside-author text, held for the operator's approve or reject; the decided rows are the trail of what the operator let into permanent memory"},
+	"episodic_untrusted_source":  {retentionStaticExempt, "the outside-author mark on an episodic row; lives and dies with its episodic row (delete trigger), no independent age policy"},
+	"inspiration_ideas":          {retentionUserDecided, "proactive candidate ideas generated by Dreaming Phase 3 idle reflection, with cited evidence; user-decided acceptance/rejection trail"},
+	"inspiration_log":            {retentionStaticExempt, "forensic curation log of Dreaming Phase 3 idle reflection runs; bulky request/response payloads cleared by clearAgedCurationPayloads"},
+	"agency_grant_requests":      {retentionUserDecided, "the agent's requests to act alone in one action class and the principal's answers (Dreaming Phase 3 item 6); authority trail"},
+	"agency_rule_proposals":      {retentionUserDecided, "conversational agency-rule proposals extracted from principal messages awaiting explicit confirmation (Dreaming Phase 3 item 5); authority trail"},
+	"agency_rule_extraction_log": {retentionStaticExempt, "per-message watermark log of Dreaming Phase 3 item 5 conversational rule extraction; lean status rows with no bulky payloads"},
+	"agency_outreach":            {retentionUserDecided, "unasked messages the agent sent the operator with its own proposals, and the ones it held back, with the reason (Dreaming Phase 3 item 3); audit trail"},
+	"agency_bounds":              {retentionStaticExempt, "operator-defined agency policy bounds from the Decision C scenario questionnaire; bounded by scenario cardinality, never pruned by age"},
+	"seed_pack_loans":            {retentionStaticExempt, "audit trail of expert seed packs lent to and withdrawn from this instance (Scenario S3); bounded by operator actions, never pruned by age"},
+	"seed_pack_entries":          {retentionStaticExempt, "row-level provenance mapping each lent seed pack entry to its target memory row so withdraw touches only pack-owned rows; bounded by operator actions"},
 
 	// --- static / domain-bounded / derived (no independent age-retention) ---
 	"working_memory":              {retentionStaticExempt, "agency executive state; lifecycle owned per entry_type, not by age or recall: executive-state rows by agency-churn repair, scratchpad rows by the mechanic scratchpad-drift domain (TierAutoApply, archives orphaned and stranded pads on the maintenance heartbeat). Session-orphan cleanup deliberately does NOT cascade here -- an orphaned row is kept for forensics -- so the drift domain is what bounds the scratchpad half"},
@@ -164,4 +202,21 @@ var retentionClassification = map[string]retentionClass{
 	"app_action_shadow_log":       {retentionUserDecided, "what an app would have done in shadow mode; a named auditor reads it before graduation (PM-R70), so the operator decides how long it is kept"},
 	"outbound_write_queue":        {retentionStaticExempt, "outbound write queue, modelled on delivery_queue and classed the same: it holds live work, and a dead-lettered write is operator work (list, replay) that age must never expire. Succeeded rows are pruned on request, not by age policy: PruneSucceeded names the status in the statement, so no age can reach a dead letter"},
 	"outbound_write_attempts":     {retentionUserDecided, "one row per attempt with its outcome and error: the only trail of why a write failed or dead-lettered, since the queue row keeps just the last error. It is the record of what an agent sent to an external system, so it sits on the audit window (hygiene_retention_age_rules.go) and the operator decides how long it is kept"},
+	// --- tables that stamp updated_at and no created_at (the enumeration reads both) ---
+	"treasury_state":          {retentionStaticExempt, "one row of current treasury balances, overwritten in place"},
+	"runtime_settings":        {retentionStaticExempt, "one row per runtime setting key; bounded by the set of keys"},
+	"wallet_balances":         {retentionStaticExempt, "one row per wallet asset, overwritten in place; bounded by held assets"},
+	"rbac_role_tool_policies": {retentionStaticExempt, "one tool policy per RBAC role; bounded by roles"},
+	"rbac_channel_usernames":  {retentionStaticExempt, "one row per channel username to sender binding; bounded by identities"},
+	"memory_clusters":         {retentionStaticExempt, "derived cache of memory clusters, rebuilt from memory by clustering; its lifecycle follows its source"},
+	// The memory curation logs. A row is the watermark that stops curation from sending a unit to
+	// the model again, so it lives as long as its source and is deleted with its session. Its
+	// request and reply payloads are cleared past the diagnostics window (clearAgedCurationPayloads).
+	"fact_extraction_log":   {retentionStaticExempt, "one watermark row per principal message, deleted with its session; payloads cleared by age"},
+	"image_description_log": {retentionStaticExempt, "one watermark row per image message, deleted with its session; payloads cleared by age"},
+	"entity_typing_log":     {retentionStaticExempt, "one watermark row per typed fact, deleted with the fact's session; payloads cleared by age"},
+	"episode_summary_log":   {retentionStaticExempt, "one watermark row per summarized episode, deleted with its session; payloads cleared by age"},
+	"fact_durability_log":   {retentionStaticExempt, "one watermark row per durability decision, deleted with the fact's session; payloads cleared by age"},
+	"correction_log":        {retentionStaticExempt, "one watermark row per principal message checked for a correction, deleted with its session; payloads cleared by age"},
+	"source_extraction_log": {retentionStaticExempt, "one watermark row per tool-result chunk, deleted with its session; payloads (up to chunk_runes of outside text) cleared by age"},
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"kopos/internal/textutil"
 )
 
 const maxExactArtifactContentBytes = 2048
@@ -39,7 +40,7 @@ func NewArtifactProof(kind, path, content string, appendMode bool) ArtifactProof
 		proof.Content = content
 		return proof
 	}
-	proof.ContentPreview = content[:maxExactArtifactContentBytes]
+	proof.ContentPreview = textutil.TruncateBytes(content, maxExactArtifactContentBytes)
 	proof.ContentTruncated = true
 	return proof
 }

@@ -14,13 +14,13 @@ import (
 // decoder panic (e.g. a table where a scalar is expected) into an error. It is the
 // only safe way to turn untrusted raw config bytes into a Config: a malformed or
 // type-invalid file is rejected, never crashing the process or being written blind.
-func safeUnmarshalConfig(content []byte) (cfg Config, err error) {
+func safeUnmarshalConfigForDir(content []byte, dir string) (cfg Config, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("config parse error: %v", r)
 		}
 	}()
-	cfg = DefaultConfig()
+	cfg = DefaultConfigForDir(dir)
 	if e := tomlUnmarshal(content, &cfg); e != nil {
 		return cfg, e
 	}
@@ -33,6 +33,12 @@ func safeUnmarshalConfig(content []byte) (cfg Config, err error) {
 // to any other local user on the machine — a world-readable secrets file. 0o600 costs nothing: the
 // daemon and CLI run as the config's owner, which is the only party with any business reading it.
 const ConfigFilePerm = 0o600
+
+// AtomicWriteFile writes content to path atomically via a sibling temp file +
+// os.Rename so a crash mid-write never leaves a truncated file behind.
+func AtomicWriteFile(path string, content []byte, perm os.FileMode) error {
+	return atomicWriteFile(path, content, perm)
+}
 
 // atomicWriteFile writes content to path atomically via a sibling temp file +
 // os.Rename, so a crash / disk-full / SIGKILL mid-write can never truncate the live

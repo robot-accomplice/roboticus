@@ -85,3 +85,82 @@ func TestConfineBashDefaultsOn(t *testing.T) {
 		t.Error("an explicit confine_bash = false must be honoured")
 	}
 }
+
+// security.untrusted_taint is ON unless the agent turns it off (KOP-311). A config written before
+// the key existed must load with the gate on.
+func TestUntrustedTaintDefaultsOn(t *testing.T) {
+	if !DefaultConfig().Security.UntrustedTaint {
+		t.Fatal("DefaultConfig must turn the taint gate on")
+	}
+	load := func(body string) Config {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "kopos.toml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfigFromFile(path)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+		return cfg
+	}
+	if !load("[security]\nallowed_paths = []\n").Security.UntrustedTaint {
+		t.Error("a config that predates untrusted_taint must load with the gate on")
+	}
+	if load("[security]\nuntrusted_taint = false\n").Security.UntrustedTaint {
+		t.Error("an explicit untrusted_taint = false must be honoured")
+	}
+}
+
+// Regression for KOP-212: security.filesystem.tool_allowed_paths and
+// security.filesystem.script_allowed_paths must not be silently inert aliases;
+// NormalizePaths folds them into canonical security.allowed_paths / script_allowed_paths,
+// and CheckPathAccess fails closed on missing caller context.
+func TestKOP212_AllowedPathAliasesFoldAndCheckPathAccessFailsClosed(t *testing.T) {
+	ws := t.TempDir()
+	extra := t.TempDir()
+	scriptDir := t.TempDir()
+
+	cfg := DefaultConfig()
+	cfg.Agent.Workspace = ws
+	cfg.Security.AllowedPaths = nil
+	cfg.Security.ScriptAllowedPaths = nil
+	cfg.Security.Filesystem.ToolAllowedPaths = []string{extra}
+	cfg.Security.Filesystem.ScriptAllowedPaths = []string{scriptDir}
+	cfg.NormalizePaths()
+
+	target := filepath.Join(extra, "cv.pdf")
+	if dec := CheckPathAccess(PathAccessRequest{
+		Surface:       "tool",
+		Target:        target,
+		WorkspaceRoot: ws,
+		AllowedPaths:  cfg.Security.AllowedPaths,
+	}); !dec.Allowed {
+		t.Fatalf("folded tool_allowed_paths entry must grant access via canonical allowed_paths; got %+v", dec)
+	}
+
+	scriptTarget := filepath.Join(scriptDir, "run.py")
+	if dec := CheckPathAccess(PathAccessRequest{
+		Surface:       "script",
+		Target:        scriptTarget,
+		WorkspaceRoot: ws,
+		AllowedPaths:  cfg.Security.AllowedPaths,
+	}); !dec.Allowed {
+		t.Fatalf("folded script_allowed_paths entry must grant access; got %+v", dec)
+	}
+
+	// Fail closed whenever the caller omits required context.
+	missingContext := []struct {
+		name string
+		req  PathAccessRequest
+	}{
+		{"missing surface", PathAccessRequest{Target: target, WorkspaceRoot: ws, AllowedPaths: cfg.Security.AllowedPaths}},
+		{"missing target", PathAccessRequest{Surface: "tool", WorkspaceRoot: ws, AllowedPaths: cfg.Security.AllowedPaths}},
+		{"missing workspace", PathAccessRequest{Surface: "tool", Target: target, AllowedPaths: cfg.Security.AllowedPaths}},
+	}
+	for _, tc := range missingContext {
+		if dec := CheckPathAccess(tc.req); dec.Allowed {
+			t.Errorf("%s: CheckPathAccess must fail closed, got %+v", tc.name, dec)
+		}
+	}
+}

@@ -52,6 +52,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"core":          {coverageDomain, DomainConfig, "config repair: heals legacy/inert values and validates the effective config"},
 	"security":      {coverageDomain, DomainSecurity, "posture findings against the effective config"},
 	"securityaudit": {coverageDomain, DomainSecurity, "audit surface reported by the security domain"},
+	"keystore":      {coverageDomain, DomainSecurity, "encrypted credential vault and host-key migration; security and capability domains verify keystore health and required secrets"},
 	"plugin":        {coverageDomain, DomainPluginsSkills, "installed plugin registry health"},
 	"pluginstate":   {coverageDomain, DomainPluginsSkills, "plugin registry rows"},
 	"skillstate":    {coverageDomain, DomainPluginsSkills, "learned-skill rows against the learning thresholds"},
@@ -87,6 +88,7 @@ var subsystemCoverage = map[string]coverageEntry{
 
 	// ── stateless: nothing persists, so nothing can drift ────────────────────────────────────
 	"archfitness":      {coverageStateless, "", "test-only package: architecture fitness gates over the source tree; no runtime code, no state"},
+	"evalpack":         {coverageStateless, "", "embedded offline behavioural evaluation packs executed in-memory against mock providers; holds no persistent state"},
 	"bundledsidecar":   {coverageStateless, "", "a static registry of source facts about the bundled sidecars, enforced by a contract test; the sidecars themselves are covered under the packages that run them (llm, daemon, voice)"},
 	"vecmath":          {coverageStateless, "", "pure vector arithmetic; no state, no I/O, no dependencies but math"},
 	"textutil":         {coverageStateless, "", "pure string operations; no state, no I/O, no dependencies but unicode/utf8"},
@@ -127,6 +129,8 @@ var subsystemCoverage = map[string]coverageEntry{
 	"archive":          {coverageStateless, "", "pure tar/zip extraction with a caller-supplied mode policy; it owns nothing it writes, and the artifacts it unpacks are reclaimed by the disk domain under update, packupdate and pkgfetch"},
 	"ledgervocab":      {coverageStateless, "", "a standard-library-only leaf holding the tool_calls.status and exercise result_class vocabulary plus pure predicates over it; the rows that carry those values are reaped by the database domain"},
 	"errbus":           {coverageStateless, "", "an in-memory fan-out bus: subscribers receive errors while the process runs and nothing is written down, so no stored state can drift"},
+	"events":           {coverageStateless, "", "an in-memory config-lifecycle event bus with no persistence, matching errbus"},
+	"testutil":         {coverageStateless, "", "test-only fixture and temp-store helpers; never imported by production code"},
 	"ratelimit":        {coverageStateless, "", "an in-memory token bucket rebuilt at every start; it holds no durable counter, so there is nothing that can drift between runs"},
 
 	// ── KNOWN GAPS: these can drift and nothing watches them ─────────────────────────────────

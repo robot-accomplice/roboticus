@@ -117,11 +117,6 @@ func (t *Theme) CLIGradeColor(grade string) string {
 	}
 }
 
-// CLIGrade applies the shared qualitative grade gradient.
-func (t *Theme) CLIGrade(grade string) string {
-	return t.Colorize(t.CLIGradeColor(grade), grade)
-}
-
 // CLIVisibleWidth returns the printable width of a string after stripping ANSI
 // escape sequences. Kopos CLI layout code should use this instead of
 // len(...) whenever colored strings participate in column calculations.

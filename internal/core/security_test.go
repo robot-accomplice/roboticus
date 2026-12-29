@@ -4,28 +4,6 @@ import (
 	"testing"
 )
 
-func TestHMAC(t *testing.T) {
-	key := []byte("test-secret-key")
-	data := []byte("hello world")
-
-	tag := ComputeHMAC(key, data)
-	if tag == "" {
-		t.Fatal("HMAC tag should not be empty")
-	}
-
-	if !VerifyHMAC(key, data, tag) {
-		t.Error("HMAC verification should pass with correct key and data")
-	}
-
-	if VerifyHMAC(key, []byte("different data"), tag) {
-		t.Error("HMAC verification should fail with different data")
-	}
-
-	if VerifyHMAC([]byte("wrong-key"), data, tag) {
-		t.Error("HMAC verification should fail with wrong key")
-	}
-}
-
 func TestIsPathAllowed(t *testing.T) {
 	workspace := "/home/agent/workspace"
 

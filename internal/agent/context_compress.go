@@ -90,6 +90,30 @@ func isCompressibleHistoryMessage(msg llm.Message) bool {
 	return msg.Role == "assistant"
 }
 
+// applyBackstopCompressionWithLedger initializes the live ContextLedger for the
+// assembled request and, when PromptCompression is active, records the backstop
+// compression token delta (tokens_before, tokens_after, reclaimed) on the ledger
+// (KOP-184).
+func (cb *ContextBuilder) applyBackstopCompressionWithLedger(result []llm.Message, st *buildState) *llm.ContextLedger {
+	seedReq := &llm.Request{
+		Messages:      result,
+		Tools:         cb.toolDefs,
+		ContextBudget: st.budget,
+	}
+	ledger := llm.NewContextLedger(llm.RequestContextFootprint(seedReq))
+	if cb.config.PromptCompression && !st.digestConsumed {
+		ratio := cb.config.CompressionTargetRatio
+		if ratio <= 0 {
+			ratio = defaultCompressionTargetRatio
+		}
+		before := cb.estimateRequestTokens(result, cb.toolDefs)
+		CompressContextMessages(result, ratio)
+		after := cb.estimateRequestTokens(result, cb.toolDefs)
+		_ = ledger.Record("prompt_compression_backstop", llm.OccupancyStageBackstop, llm.ContextKindHistory, before, after)
+	}
+	return ledger
+}
+
 // consumeDigest replaces the older history covered by a runtime compaction digest
 // with the digest itself, preserving every message AFTER the covered prefix
 // verbatim — gap-free on an append-only session. It consumes the digest only when
@@ -98,20 +122,31 @@ func isCompressibleHistoryMessage(msg llm.Message) bool {
 // caller falls back to the normal compression path. The digest already preserved
 // every load-bearing token from messages[:sourceMessages] (compaction.Engine proof).
 func consumeDigest(messages, digest []llm.Message, sourceMessages int, boundaryFP string) ([]llm.Message, bool) {
-	if len(digest) == 0 || sourceMessages <= 0 || sourceMessages > len(messages) {
+	if len(digest) == 0 || sourceMessages <= 0 || sourceMessages > len(messages) || boundaryFP == "" {
 		return messages, false
 	}
 	// IDENTITY ANCHOR (not a bare count): the digest covers messages[:sourceMessages]
-	// AS THEY WERE at produce time. Verify the boundary (last-covered) message still
-	// sits at that index. A front-slide — messages aged out of the reloaded window —
-	// shifts the boundary to a lower index, so this fingerprint check fails and we fall
-	// back to the ladder instead of splicing at a stale count and DROPPING live,
-	// uncovered messages. Empty fingerprint (legacy digest) is treated as unsafe.
-	if boundaryFP == "" || compaction.MessageFingerprint(messages[sourceMessages-1]) != boundaryFP {
+	// AS THEY WERE at produce time. Fast path: check index sourceMessages-1 directly.
+	// If the reloaded window slid forward by a few turns (front messages aged out),
+	// scan backward within messages[:sourceMessages] for the exact anchor message so
+	// we still splice cleanly without dropping any uncovered live message. If the
+	// anchor is absent, fall back safely.
+	spliceAt := -1
+	if compaction.MessageFingerprint(messages[sourceMessages-1]) == boundaryFP {
+		spliceAt = sourceMessages
+	} else {
+		for i := sourceMessages - 2; i >= 0; i-- {
+			if compaction.MessageFingerprint(messages[i]) == boundaryFP {
+				spliceAt = i + 1
+				break
+			}
+		}
+	}
+	if spliceAt <= 0 {
 		return messages, false
 	}
-	out := make([]llm.Message, 0, len(digest)+len(messages)-sourceMessages)
+	out := make([]llm.Message, 0, len(digest)+len(messages)-spliceAt)
 	out = append(out, digest...)
-	out = append(out, messages[sourceMessages:]...)
+	out = append(out, messages[spliceAt:]...)
 	return out, true
 }

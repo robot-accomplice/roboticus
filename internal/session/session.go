@@ -23,14 +23,15 @@ type Session struct {
 
 	messages                []llm.Message
 	pendingCalls            []llm.ToolCall
-	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
-	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
-	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
-	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
-	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
-	sessionNamesNote        string // Transient: the user's names for things, rendered after the current turn when it refers back.
-	toolRankingFocus        string // Transient: the resolved action and task that tool ranking embeds instead of the execution note.
-	answerFrameworkAuthored bool   // This turn's answer was written by the framework, not the model (see MarkAnswerFrameworkAuthored).
+	memoryContext           string            // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
+	recalledOutside         []RecalledOutside // outside-author rows of this turn's memory band (recalled_outside.go)
+	memoryIndex             string            // Pre-built memory index block for recall/search tool guidance.
+	lessons                 string            // Lesson block of an operator turn (S1); set every turn, empty on other turns.
+	configuredAccessSummary string            // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
+	skillGuidance           string            // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
+	turnExecutionNote       string            // Transient current-turn scaffold; not persisted or mined as transcript.
+	sessionNamesNote        string            // Transient: the user's names for things, rendered after the current turn when it refers back.
+	toolRankingFocus        string            // Transient: the resolved action and task that tool ranking embeds instead of the execution note.
 	taskIntent              string
 	taskComplexity          string
 	taskPlannedAction       string
@@ -47,10 +48,12 @@ type Session struct {
 	turnWeight          string
 	turnToolProfile     string
 	turnPolicyReason    string
+	activeTurnID        string
 	turnRequiresTool    float64
 	turnTopicShift      float64
 	turnLeansInspection bool
-	turnLeansLiveWeb    bool
+	turnLeansLiveWeb      bool
+	turnLeansPriorContext bool
 	priorLiveWebTurn    string
 	sourceArtifacts     []string
 	expectedArtifacts   []string
@@ -62,6 +65,7 @@ type Session struct {
 	inspectionTarget    string
 	inspectionRoots     []string
 	destinationTarget   string
+	evidenceFloor       EvidenceDegradeFloor // Transient: how far this turn's oldest evidence is degraded (see EvidenceDegradeFloor).
 
 	// priorFailedSources maps a normalized web-source fingerprint (see
 	// agenttools.WebSourceFingerprint) to the number of times it permanently
@@ -107,8 +111,10 @@ type Session struct {
 	lastAssistantPhase string
 	continuation       *ContinuationArtifact
 	forceToolCall      bool
+	noToolsForTurn     bool
 	slowLocalRoute     bool
 	contextBudgetCap   int
+	assembled          *AssembledContext
 	skillsDispatchable bool
 	pendingAction      *PendingActionArtifact
 
@@ -234,6 +240,17 @@ func (s *Session) SetForceToolCall(force bool) {
 	s.forceToolCall = force
 }
 
+// SetNoToolsForTurn disables tool calling (tool_choice=none) for a pure social
+// greeting turn while keeping tool definitions intact for KV-cache prefix stability (KOP-395).
+func (s *Session) SetNoToolsForTurn(noTools bool) {
+	s.noToolsForTurn = noTools
+}
+
+// NoToolsForTurn reports whether tool calling is disabled for the current turn (KOP-395).
+func (s *Session) NoToolsForTurn() bool {
+	return s.noToolsForTurn
+}
+
 // SetSlowLocalRoute records whether this turn resolved to a slow local route. The
 // pipeline sets it each turn from the resolved route; the context builder reads it
 // (SlowLocalRoute) to cap the history budget on such turns (latency-aware trim, #29).
@@ -327,8 +344,13 @@ func (s *Session) AddUserMessageWithParts(content string, parts []llm.ContentPar
 	s.messages = append(s.messages, msg)
 }
 
-// AddSystemMessage appends a system message.
+// AddSystemMessage appends a system note for this turn. The store does not keep it.
 func (s *Session) AddSystemMessage(content string) {
+	s.messages = append(s.messages, llm.Message{Role: "system", Content: content, TurnOnly: true})
+}
+
+// AddStoredSystemMessage appends a system message loaded from the store.
+func (s *Session) AddStoredSystemMessage(content string) {
 	s.messages = append(s.messages, llm.Message{Role: "system", Content: content})
 }
 
@@ -348,6 +370,13 @@ func (s *Session) SetMemoryContext(block string) {
 
 // MemoryContext returns the pre-retrieved memory block, if any.
 func (s *Session) MemoryContext() string { return s.memoryContext }
+
+// SetLessons stores the lesson block of the turn. The pipeline sets it on every turn, empty when the
+// turn is not the operator's, so a block never outlives the turn it was built for.
+func (s *Session) SetLessons(block string) { s.lessons = block }
+
+// Lessons returns the lesson block of the turn, if any.
+func (s *Session) Lessons() string { return s.lessons }
 
 // SetConfiguredAccessSummary stores the authoritative configured-access facts
 // for the turn. This is model-facing grounding injected into the prompt so the
@@ -430,3 +459,11 @@ func (s *Session) SetSkillsDispatchable(v bool) { s.skillsDispatchable = v }
 
 // SkillsDispatchable reports whether skill-first dispatch can run for this turn.
 func (s *Session) SkillsDispatchable() bool { return s.skillsDispatchable }
+
+// MarkEarlierSitting marks the first n messages as history from an earlier sitting. The context
+// builder splits only those by topic; the current sitting stays verbatim.
+func (s *Session) MarkEarlierSitting(n int) {
+	for i := 0; i < n && i < len(s.messages); i++ {
+		s.messages[i].EarlierSitting = true
+	}
+}

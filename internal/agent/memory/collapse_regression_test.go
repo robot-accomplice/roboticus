@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // seedSyntheticCorpus inserts n episodic memories with FTS entries and embeddings.

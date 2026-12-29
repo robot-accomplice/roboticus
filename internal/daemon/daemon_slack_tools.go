@@ -9,6 +9,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/slackapi"
 )
 
@@ -16,7 +17,7 @@ import (
 // keystore entry of that mode only: there is no fallback to the other mode's token. When the
 // token is missing, no Slack tool is registered; registerSlack has already raised the boot
 // advisory for the missing key, so this only logs.
-func registerSlackTools(tools *agent.ToolRegistry, cfg *core.SlackConfig, ks *core.Keystore) {
+func registerSlackTools(tools *agent.ToolRegistry, cfg *core.SlackConfig, ks *keystore.Keystore) {
 	name := channel.SlackTokenKeystoreName(cfg.Mode)
 	tok := resolveChannelToken("", name, ks)
 	if tok == "" {

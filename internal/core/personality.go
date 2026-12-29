@@ -47,14 +47,7 @@ type OsVoice struct {
 
 // FirmwareConfig represents guardrails and rules (FIRMWARE.toml).
 type FirmwareConfig struct {
-	Approvals FirmwareApprovals `json:"approvals" toml:"approvals" mapstructure:"approvals"`
-	Rules     []FirmwareRule    `json:"rules" toml:"rules" mapstructure:"rules"`
-}
-
-// FirmwareApprovals holds approval thresholds.
-type FirmwareApprovals struct {
-	SpendingThreshold   float64 `json:"spending_threshold" toml:"spending_threshold" mapstructure:"spending_threshold"`
-	RequireConfirmation string  `json:"require_confirmation" toml:"require_confirmation" mapstructure:"require_confirmation"`
+	Rules []FirmwareRule `json:"rules" toml:"rules" mapstructure:"rules"`
 }
 
 // FirmwareRule is a single guardrail rule.
@@ -75,7 +68,21 @@ type OperatorIdentity struct {
 	Name     string `json:"name" toml:"name" mapstructure:"name"`
 	Role     string `json:"role" toml:"role" mapstructure:"role"`
 	Timezone string `json:"timezone" toml:"timezone" mapstructure:"timezone"`
+	// Emails are the operator's own email addresses, each with a label (for example "personal"
+	// or "work"). Without them the agent has no record of where "me" is, and it once sent the
+	// operator's email to another person whose address it recalled from memory.
+	Emails []OperatorEmail `json:"emails" toml:"emails" mapstructure:"emails"`
 }
+
+// OperatorEmail is one of the operator's own addresses. The label tells the agent which one to
+// use ("send it to my work address"). Both fields are required.
+type OperatorEmail struct {
+	Address string `json:"address" toml:"address" mapstructure:"address"`
+	Label   string `json:"label" toml:"label" mapstructure:"label"`
+}
+
+// String renders the address with its label, as the prompt and the tool refusals show it.
+func (e OperatorEmail) String() string { return e.Address + " (" + e.Label + ")" }
 
 // OperatorPreferences holds operator preferences.
 type OperatorPreferences struct {
@@ -131,10 +138,6 @@ func DefaultOsConfig() OsConfig {
 // DefaultFirmwareConfig returns default guardrails.
 func DefaultFirmwareConfig() FirmwareConfig {
 	return FirmwareConfig{
-		Approvals: FirmwareApprovals{
-			SpendingThreshold:   50.0,
-			RequireConfirmation: "risky",
-		},
 		Rules: []FirmwareRule{
 			{RuleType: "must", Rule: "Preserve user trust by grounding answers in available evidence."},
 			{RuleType: "must", Rule: "Continue actionable multi-step work without requiring confirmation for each obvious next step unless risk, ambiguity, or policy requires it."},

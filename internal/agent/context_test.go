@@ -86,31 +86,6 @@ func TestContainsNumber(t *testing.T) {
 	}
 }
 
-func TestStageFromExcess(t *testing.T) {
-	tests := []struct {
-		ratio float64
-		want  CompactionStage
-	}{
-		{0.5, StageVerbatim},
-		{1.0, StageVerbatim},
-		{1.2, StageSelectiveTrim},
-		{1.5, StageSelectiveTrim},
-		{2.0, StageSemanticCompress},
-		{2.5, StageSemanticCompress},
-		{3.5, StageTopicExtract},
-		{4.0, StageTopicExtract},
-		{5.0, StageSkeleton},
-		{10.0, StageSkeleton},
-	}
-
-	for _, tt := range tests {
-		got := stageFromExcess(tt.ratio)
-		if got != tt.want {
-			t.Errorf("stageFromExcess(%f) = %v, want %v", tt.ratio, got, tt.want)
-		}
-	}
-}
-
 func TestIsSocialFiller(t *testing.T) {
 	fillers := []string{"ok", "thanks", "hello", "hi", "hey", "sure", "yes", "no", "okay"}
 	for _, f := range fillers {
@@ -321,6 +296,7 @@ func TestBuildRequest_InjectsToolCatalogBlockAndRefreshesFromSession(t *testing.
 	}
 }
 
+// The 24 older exchanges are from an earlier sitting: only those are summarized by topic.
 func TestBuildRequest_TopicSummariesAreRelevanceCapped(t *testing.T) {
 	cfg := DefaultContextConfig()
 	cfg.MaxTokens = 4000
@@ -339,8 +315,8 @@ func TestBuildRequest_TopicSummariesAreRelevanceCapped(t *testing.T) {
 			outcome = "found 37 markdown files and architecture roadmap alignment notes"
 		}
 		messages = append(messages,
-			llm.Message{Role: "user", Content: request, TopicTag: tag},
-			llm.Message{Role: "assistant", Content: outcome, TopicTag: tag},
+			llm.Message{Role: "user", Content: request, TopicTag: tag, EarlierSitting: true},
+			llm.Message{Role: "assistant", Content: outcome, TopicTag: tag, EarlierSitting: true},
 		)
 	}
 	messages = append(messages, llm.Message{

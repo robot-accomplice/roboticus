@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"kopos/internal/pipeline/turndiag"
 )
 
 // The scaffold filters used to be three hand-copied detect/record/blank branches
@@ -14,7 +16,7 @@ import (
 
 // scaffoldEvents flushes the recorder and returns the events it captured.
 // hasEvent lives in turn_ceiling_diagnostics_test.go.
-func scaffoldEvents(t *testing.T, dr *TurnDiagnosticsRecorder) []TurnDiagnosticEvent {
+func scaffoldEvents(t *testing.T, dr *turndiag.TurnDiagnosticsRecorder) []turndiag.TurnDiagnosticEvent {
 	t.Helper()
 	_, events := dr.Finish("ok")
 	return events
@@ -52,7 +54,7 @@ func TestScaffoldFilters_EveryEntryFullyWired(t *testing.T) {
 // otherwise the turn looks like the model simply said nothing.
 func TestStripLeakedScaffolds_BlanksDumpAndRecords(t *testing.T) {
 	p := &Pipeline{}
-	dr := NewTurnDiagnosticsRecorder("sess-scaffold", "turn-scaffold", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-scaffold", "turn-scaffold", "api")
 
 	dump := "[Memory Index — call recall_memory(id) to load a memory]\n" +
 		"- the operator prefers concise answers (recall: abc123)\n" +
@@ -71,7 +73,7 @@ func TestStripLeakedScaffolds_BlanksDumpAndRecords(t *testing.T) {
 // header must survive with the header removed, never be discarded wholesale.
 func TestStripLeakedScaffolds_StripsHeaderPreservingAnswer(t *testing.T) {
 	p := &Pipeline{}
-	dr := NewTurnDiagnosticsRecorder("sess-scaffold", "turn-scaffold", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-scaffold", "turn-scaffold", "api")
 
 	const synthesis = "The observed results are sufficient to answer the question about the deployment cutover."
 	got := p.stripLeakedScaffolds(context.Background(), nil, "FINALIZATION INSTRUCTION\n"+synthesis, dr)
@@ -89,7 +91,7 @@ func TestStripLeakedScaffolds_StripsHeaderPreservingAnswer(t *testing.T) {
 // reach the user. This is the property the table's loop must hold.
 func TestStripLeakedScaffolds_AppliesEveryFilterNotJustTheFirst(t *testing.T) {
 	p := &Pipeline{}
-	dr := NewTurnDiagnosticsRecorder("sess-scaffold", "turn-scaffold", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-scaffold", "turn-scaffold", "api")
 
 	// A leaked memory-index prefix (filter 2 strips it) in front of a full TOTOF
 	// multi-section echo (filter 3 must then reject what remains as a non-answer).

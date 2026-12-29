@@ -116,12 +116,13 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 	var rows *sql.Rows
 	var err error
 	if isSearch {
-		ftsQuery := db.SanitizeFTSQuery(query)
+		ftsQuery := mr.ftsQuery(ctx, query)
 		if ftsQuery != "" {
 			scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "sm")
+			ageSQL := db.OperatingAgeDaysSQL("sm.operating_age_sec", "sm.updated_at", db.OperatingTimeSeconds(ctx, mr.store))
 			rows, err = mr.store.QueryContext(ctx,
 				`SELECT sm.id, sm.category, sm.key, sm.value, sm.confidence,
-				        julianday('now') - julianday(sm.updated_at) AS age_days,
+				        `+ageSQL+` AS age_days,
 				        sm.is_canonical, sm.source_label
 				   FROM memory_fts fts
 				   JOIN semantic_memory sm ON sm.id = fts.source_id
@@ -129,20 +130,21 @@ func (mr *Retriever) retrieveSemanticEvidence(ctx context.Context, query string,
 				    AND memory_fts MATCH ?
 				    AND sm.memory_state = 'active'`+scopeSQL+`
 				  ORDER BY bm25(memory_fts), sm.is_canonical DESC, sm.confidence DESC, sm.updated_at DESC
-				  LIMIT 20`,
-				append([]any{ftsQuery}, scopeArgs...)...)
+				  LIMIT ?`,
+				withLimit(append([]any{ftsQuery}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
 		}
 	}
 	if err != nil || rows == nil {
 		scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
+		ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "updated_at", db.OperatingTimeSeconds(ctx, mr.store))
 		rows, err = mr.store.QueryContext(ctx,
 			`SELECT id, category, key, value, confidence,
-			        julianday('now') - julianday(updated_at) AS age_days,
+			        `+ageSQL+` AS age_days,
 			        is_canonical, source_label
 			   FROM semantic_memory
 			  WHERE memory_state = 'active'`+scopeSQL+`
-			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT 20`,
-			scopeArgs...)
+			  ORDER BY is_canonical DESC, confidence DESC, updated_at DESC LIMIT ?`,
+			withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 	}
 	if err != nil {
 		if isHybridMode && isSearch {
@@ -178,7 +180,8 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 	if mode == RetrievalSemantic || mode == RetrievalANN {
 		weight = 1.0
 	}
-	results := db.HybridSearchScoped(ctx, mr.store, query, 20, weight, ScopeFiltersFrom(ctx))
+	// The tier fills its budget in this order, so the pools are merged by score (searchTier).
+	results := mr.searchTier(ctx, query, "semantic_memory", mr.config.Settings.CandidateLimit, weight)
 	var evidence []Evidence
 	var ftsHits int
 	for _, hr := range results {
@@ -196,9 +199,10 @@ func (mr *Retriever) semanticHybridLeg(ctx context.Context, query string, mode R
 			sourceLabelCol sql.NullString
 		)
 		scopeSQL, scopeArgs := scopeClause(ctx, "semantic_memory", "semantic_memory")
+		ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "updated_at", db.OperatingTimeSeconds(ctx, mr.store))
 		err := mr.store.QueryRowContext(ctx,
 			`SELECT id, category, key, value, confidence,
-			        julianday('now') - julianday(updated_at),
+			        `+ageSQL+`,
 			        is_canonical, source_label
 			   FROM semantic_memory
 			  WHERE id = ? AND memory_state = 'active'`+scopeSQL,
@@ -297,8 +301,9 @@ func scanSemanticFallbackRows(rows *sql.Rows, mode RetrievalMode, seen map[strin
 // retrieveProceduralMemory formats procedural memory for a query. Rich
 // workflows (category='workflow') are surfaced first — they carry steps,
 // preconditions, error modes, and context tags. Bare tool statistics
-// (category='tool' or unset) are retained as a lower-priority fallback so
-// procedural retrieval never silently disappears when no workflow matches.
+// (category='tool' or unset) follow when they match the question. A question
+// that matches no procedure gets no procedural rows: the old browse fallback put
+// the most-used tools into every memory band, whatever was asked (F7).
 //
 // M3.2: HybridSearch (FTS + vector) is the primary read path for both the
 // workflow leg and the tool-stat leg. The residual LIKE block is kept as

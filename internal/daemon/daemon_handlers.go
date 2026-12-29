@@ -33,6 +33,13 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		return
 	}
 
+	// A press of an approval button is a decision, not a message: it never reaches the model, the
+	// group gate or the typing indicator (KOP-310).
+	if msg.ApprovalPress != nil {
+		d.handleApprovalPress(ctx, msg)
+		return
+	}
+
 	d.recordSenderAuth(ctx, msg)
 
 	agentName := d.cfg.Agent.Name
@@ -54,11 +61,6 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 			Msg("group message does not address the bot; ignored")
 		return
 	}
-
-	// Mark a user turn in flight so background LLM memory maintenance defers instead of
-	// competing for the single local inference slot (see Daemon.inFlightTurns).
-	d.inFlightTurns.Add(1)
-	defer d.inFlightTurns.Add(-1)
 
 	// Send typing indicator on a loop until the pipeline completes.
 	// Telegram's typing action expires after 5s, so we repeat every 4s.
@@ -93,18 +95,7 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	// One answer to "who is this sender", from claimFacts -- the same call the webhook
 	// routes and the approval reconciler make. This path used to build the claim inline,
 	// which is how it and the webhook path drifted into disagreeing in the first place.
-	facts := d.claimFacts(ctx, msg.Platform, msg.SenderID, msg.ChatID)
-	claim := &pipeline.ChannelClaimContext{
-		SenderID:             msg.SenderID,
-		ChatID:               msg.ChatID,
-		Platform:             msg.Platform,
-		SenderInAllowlist:    facts.SenderInAllowlist,
-		AllowlistConfigured:  facts.AllowlistConfigured,
-		TrustedSenderIDs:     facts.TrustedSenderIDs,
-		OperatorSenderIDs:    facts.OperatorSenderIDs,
-		PreResolvedPrincipal: facts.PreResolvedPrincipal,
-		SenderAuth:           msg.SenderAuth,
-	}
+	claim := d.inboundClaim(ctx, msg)
 
 	// Passively record this sender's @handle -> id so an operator can later onboard by
 	// @handle (/grant assistant @alice). Telegram's API can't resolve an arbitrary
@@ -172,7 +163,12 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	}
 
 	cfg := pipeline.PresetChannel(msg.Platform)
-	result, err := pipeline.RunPipeline(ctx, d.pipe, cfg, pipeline.Input{
+	progress := d.newTurnProgressRelay(msg.Platform, msg.ChatID)
+	runCtx := ctx
+	if progress != nil {
+		runCtx = core.WithTurnProgress(ctx, progress.OnStep)
+	}
+	result, err := pipeline.RunPipeline(runCtx, d.pipe, cfg, pipeline.Input{
 		Content:      prepared.Content,
 		ContentParts: markForwardedParts(msg, prepared.Content, prepared.Parts),
 		Platform:     msg.Platform,
@@ -183,6 +179,9 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		Claim:        claim,
 	})
 	close(typingDone) // Stop typing indicator loop (orDone).
+	if progress != nil {
+		progress.Close(ctx)
+	}
 	if err != nil {
 		log.Error().Err(err).Str("platform", msg.Platform).Msg("pipeline error")
 		d.sendPipelineFailureReply(ctx, msg, err)

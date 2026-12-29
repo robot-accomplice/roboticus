@@ -162,6 +162,9 @@ func resumePresetFor(platform string) pipeline.Config {
 func (d *Daemon) finishResume(ctx context.Context, repo *db.ApprovalsRepository, row db.ApprovalRow, status policy.ApprovalStatus) {
 	if d.approvalMgr != nil {
 		d.approvalMgr.RestoreDecided(row.ID, row.ToolName, row.ToolInput, row.SessionID, status)
+		if row.PageBinding != "" {
+			d.approvalMgr.SetPageBinding(row.ID, row.PageBinding)
+		}
 	}
 
 	platform, chatID := sessionScope(ctx, d.store, row.SessionID)

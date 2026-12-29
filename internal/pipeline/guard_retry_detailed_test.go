@@ -7,19 +7,21 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
 )
 
 type contextualRetryGuard struct{}
 
 func (g *contextualRetryGuard) Name() string { return "contextual_retry" }
-func (g *contextualRetryGuard) Check(content string) GuardResult {
-	return GuardResult{Passed: true, Content: content}
+func (g *contextualRetryGuard) Check(content string) guards.GuardResult {
+	return guards.GuardResult{Passed: true, Content: content}
 }
-func (g *contextualRetryGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+func (g *contextualRetryGuard) CheckWithContext(content string, ctx *guards.GuardContext) guards.GuardResult {
 	if ctx == nil || !ctx.HasToolResult("fixer") {
-		return GuardResult{Passed: false, Retry: true, Reason: "missing fixer"}
+		return guards.GuardResult{Passed: false, Retry: true, Reason: "missing fixer"}
 	}
-	return GuardResult{Passed: true, Content: content}
+	return guards.GuardResult{Passed: true, Content: content}
 }
 
 type contextAwareExecutor struct{ calls int }
@@ -34,11 +36,11 @@ func (e *contextAwareExecutor) RunLoop(_ context.Context, sess *Session) (string
 
 func TestGuardRetryDetailed_RebuildsContextAcrossRetry(t *testing.T) {
 	executor := &contextAwareExecutor{}
-	chain := NewGuardChain(&contextualRetryGuard{})
+	chain := guards.NewGuardChain(&contextualRetryGuard{})
 	sess := NewSession("s", "a", "n")
 	sess.AddUserMessage("please fix this")
 
-	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
+	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *guards.GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
 	}, nil, nil)
 	if err != nil {
@@ -61,20 +63,20 @@ func TestGuardRetryDetailed_RebuildsContextAcrossRetry(t *testing.T) {
 type narrativeOnlyRetryGuard struct{}
 
 func (g *narrativeOnlyRetryGuard) Name() string { return "non_repetition_v2" }
-func (g *narrativeOnlyRetryGuard) Check(content string) GuardResult {
-	return GuardResult{Passed: false, Retry: true, Reason: "response repeats previous assistant message"}
+func (g *narrativeOnlyRetryGuard) Check(content string) guards.GuardResult {
+	return guards.GuardResult{Passed: false, Retry: true, Reason: "response repeats previous assistant message"}
 }
 
 func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t *testing.T) {
 	executor := &countingExecutor{results: []string{"Created the note."}}
-	chain := NewGuardChain(&narrativeOnlyRetryGuard{})
+	chain := guards.NewGuardChain(&narrativeOnlyRetryGuard{})
 	sess := NewSession("s", "a", "n")
 	sess.AddUserMessage("create the note")
 	sess.AddToolResult("call-1", "obsidian_write", "wrote 12 bytes", false)
 
-	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
+	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *guards.GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, decideGuardRetryAfterProgress, nil)
+	}, retrypolicy.DecideGuardRetryAfterProgress, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -89,57 +91,6 @@ func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t
 	}
 	if result.RetrySuppressReason == "" {
 		t.Fatal("RetrySuppressReason should explain why the retry was suppressed")
-	}
-}
-
-type webEvidenceRetryGuard struct{}
-
-// Deliberately not a production guard name. The contract under test is the
-// web-read evidence projection, which fires because the name is NOT on the
-// hard-safety list and the retry is therefore suppressed after tool progress.
-// Naming it after a surviving guard would flip that and test nothing.
-func (g *webEvidenceRetryGuard) Name() string { return "web_evidence_projection_test" }
-func (g *webEvidenceRetryGuard) Check(content string) GuardResult {
-	// The recovered answer is grounded in the fetched source (it cites the URL),
-	// without internal "Source evidence" scaffolding.
-	if strings.Contains(content, "example.com") {
-		return GuardResult{Passed: true, Content: content}
-	}
-	return GuardResult{Passed: false, Retry: true, Reason: "successful web evidence was not used in final answer"}
-}
-
-func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
-	executor := &countingExecutor{results: []string{"I cannot browse from here."}}
-	chain := NewGuardChain(&webEvidenceRetryGuard{})
-	sess := NewSession("s", "a", "n")
-	sess.AddUserMessage("Use any browser or web tool to open https://example.com and tell me whether this runtime can browse the page.")
-	sess.AddToolResult("call-1", "http_fetch", "Source URL: https://example.com\nHTTP 200 200 OK\n<title>Example Domain</title>", false)
-
-	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
-		ctx := (&Pipeline{}).buildGuardContext(sess)
-		ctx.RequiredActionEvidence = []string{string(agenttools.OperationWebRead)}
-		ctx.SelectedToolNames = []string{"http_fetch"}
-		return ctx
-	}, decideGuardRetryAfterProgress, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.GuardRetried {
-		t.Fatal("GuardRetried = true, want false")
-	}
-	if executor.calls != 1 {
-		t.Fatalf("executor calls = %d, want 1", executor.calls)
-	}
-	for _, want := range []string{"https://example.com", "Example Domain"} {
-		if !strings.Contains(result.Content, want) {
-			t.Fatalf("projected content %q missing %q", result.Content, want)
-		}
-	}
-	if strings.Contains(result.Content, "Source evidence") {
-		t.Fatalf("projected content must not ship internal Source-evidence scaffolding: %q", result.Content)
-	}
-	if result.FinalGuardResult.RetryRequested {
-		t.Fatalf("final guard result still requested retry: %+v", result.FinalGuardResult)
 	}
 }
 
@@ -166,12 +117,12 @@ type namedRetryGuard struct {
 }
 
 func (g namedRetryGuard) Name() string { return g.name }
-func (g namedRetryGuard) Check(string) GuardResult {
+func (g namedRetryGuard) Check(string) guards.GuardResult {
 	reason := g.reason
 	if reason == "" {
 		reason = "missing action evidence"
 	}
-	return GuardResult{Passed: false, Retry: true, Reason: reason}
+	return guards.GuardResult{Passed: false, Retry: true, Reason: reason}
 }
 
 // The directive this pins used to be task_deferral's. That guard is deleted, and
@@ -180,7 +131,7 @@ func (g namedRetryGuard) Check(string) GuardResult {
 // pinned on financial_action_truth instead.
 func TestGuardRetryDetailed_UsesGuardSpecificRetryInstruction(t *testing.T) {
 	executor := &captureRetryInstructionExecutor{}
-	chain := NewGuardChain(namedRetryGuard{name: "financial_action_truth"})
+	chain := guards.NewGuardChain(namedRetryGuard{name: "financial_action_truth"})
 	policy := DefaultRetryPolicy()
 	policy.MaxRetries = 1
 	policy.ErrorOnExhaust = false
@@ -222,7 +173,7 @@ func TestGuardRetryDetailed_DiscardsRejectedAssistantForRequiredEvidenceRetry(t 
 	executor := &rejectedAssistantQuarantineExecutor{}
 	// shouldDiscardRejectedAssistantForRetry keys on RequiredActionEvidence and the
 	// reason text, never the guard name, so any surviving name serves here.
-	chain := NewGuardChain(namedRetryGuard{
+	chain := guards.NewGuardChain(namedRetryGuard{
 		name:   "action_verification",
 		reason: "memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
 	})
@@ -231,12 +182,12 @@ func TestGuardRetryDetailed_DiscardsRejectedAssistantForRequiredEvidenceRetry(t 
 	policy.ErrorOnExhaust = false
 	sess := NewSession("s", "a", "n")
 	sess.AddUserMessage("review memories and take a proactive action")
-	guardCtx := &GuardContext{
+	guardCtx := &guards.GuardContext{
 		RequiredActionEvidence: []string{string(agenttools.OperationMemoryRead)},
 		SelectedToolNames:      []string{"search_memories", "get_runtime_context"},
 	}
 
-	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *guards.GuardContext {
 		return guardCtx
 	}, nil, nil)
 	if err != nil {
@@ -257,8 +208,8 @@ type alwaysRetryGuard struct {
 }
 
 func (g alwaysRetryGuard) Name() string { return g.name }
-func (g alwaysRetryGuard) Check(_ string) GuardResult {
-	return GuardResult{Passed: false, Retry: true, Reason: g.reason}
+func (g alwaysRetryGuard) Check(_ string) guards.GuardResult {
+	return guards.GuardResult{Passed: false, Retry: true, Reason: g.reason}
 }
 
 func TestRetryWithGuardsDetailed_EachRetryIncrementsGuardRetryCount(t *testing.T) {
@@ -271,12 +222,12 @@ func TestRetryWithGuardsDetailed_EachRetryIncrementsGuardRetryCount(t *testing.T
 	// path. The judge is deleted, so the retries are now unconditional, but the
 	// counting contract is unchanged and is what this test pins.
 	exec := &countingExecutor{results: []string{"narrated deferral", "still deferring", "and again"}}
-	guards := NewGuardChain(alwaysRetryGuard{name: "action_verification", reason: "narrated deferral"})
+	chain := guards.NewGuardChain(alwaysRetryGuard{name: "action_verification", reason: "narrated deferral"})
 	policy := DefaultRetryPolicy()
 	policy.MaxRetries = 2
 	policy.ErrorOnExhaust = false
-	run, err := retryWithGuardsDetailed(context.Background(), exec, NewSession("s", "a", "B"), guards, policy,
-		func() *GuardContext { return &GuardContext{} },
+	run, err := retryWithGuardsDetailed(context.Background(), exec, NewSession("s", "a", "B"), chain, policy,
+		func() *guards.GuardContext { return &guards.GuardContext{} },
 		nil, // no progress-based decideRetry
 		nil,
 	)

@@ -1,6 +1,8 @@
 // Code organization: part of package pipeline, split from config.go (~500-line cap).
 package pipeline
 
+import "kopos/internal/pipeline/guards"
+
 // PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
 //
 // Stage rationale for non-default values:
@@ -21,9 +23,10 @@ func PresetAPI() Config {
 		SkillFirstEnabled:      false,
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
+		GuardSet:               guards.GuardSetFull,
 		AuthorityMode:          AuthorityAPIKey,
-		BudgetTier:             1, // L1: standard
+		BudgetTier:             1,    // L1: standard
+		BotCommandDispatch:     true, // Interactive API/CLI/Dashboard/Streaming support /undo, /backups, /help, /status
 		PostTurnIngest:         true,
 		NicknameRefinement:     true,
 		InjectDiagnostics:      true,
@@ -57,6 +60,10 @@ func PresetBenchmark() Config {
 	// from different models as "duplicate request" (surfaced by parallel exercise),
 	// so it must be off here.
 	cfg.DedupTracking = false
+	// Benchmark turns must not persist episode mechanics, tool-output episodes,
+	// or turn summaries into durable memory, or later runs recall earlier runs'
+	// answers and contaminate benchmark scores (#235).
+	cfg.PostTurnIngest = false
 	return cfg
 }
 
@@ -127,9 +134,10 @@ func PresetStreaming() Config {
 		SkillFirstEnabled:      false,
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStreaming,
-		GuardSet:               GuardSetStream,
+		GuardSet:               guards.GuardSetStream,
 		AuthorityMode:          AuthorityAPIKey,
-		BudgetTier:             1, // L1: standard
+		BudgetTier:             1,    // L1: standard
+		BotCommandDispatch:     true, // Interactive API/CLI/Dashboard/Streaming support /undo, /backups, /help, /status
 		PostTurnIngest:         true,
 		NicknameRefinement:     false,
 		InjectDiagnostics:      true,
@@ -157,7 +165,7 @@ func PresetChannel(platform string) Config {
 		SkillFirstEnabled:      true,
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
+		GuardSet:               guards.GuardSetFull,
 		AuthorityMode:          AuthorityChannel,
 		BudgetTier:             1,    // L1: channel minimum
 		BotCommandDispatch:     true, // Channels support /help, /status, /tools, /whoami
@@ -206,7 +214,7 @@ func PresetCron() Config {
 		SkillFirstEnabled:      false,
 		ShortFollowupExpansion: false,
 		InferenceMode:          InferenceStandard,
-		GuardSet:               GuardSetFull,
+		GuardSet:               guards.GuardSetFull,
 		AuthorityMode:          AuthoritySelfGen,
 		BudgetTier:             0,    // L0: minimal (cron tasks are self-contained)
 		BudgetTierIsCeiling:    true, // ...and L0 is a LIMIT here, not a target: see BudgetTierIsCeiling

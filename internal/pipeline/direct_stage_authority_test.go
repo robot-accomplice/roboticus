@@ -3,6 +3,7 @@ package pipeline
 import (
 	"testing"
 
+	"kopos/internal/agent/policy"
 	"kopos/internal/agent/tools"
 	"kopos/internal/core"
 )
@@ -111,6 +112,64 @@ func TestDirectStageAuthorityMirrorsThePolicyEngine(t *testing.T) {
 		if got := directStageAuthorized(c.authority, c.risk); got != c.allowed {
 			t.Errorf("BLOCKER (authority bypass): authority=%v risk=%v allowed=%v, want %v",
 				c.authority, c.risk, got, c.allowed)
+		}
+	}
+}
+
+// A read-only turn (such as an autonomous agency observe/summarize/diagnose run with
+// AuthoritySelfGenerated and ReadOnlyToolSurface=true) must never execute mutating
+// direct stages (#451). Read-only (RiskSafe) direct stages remain allowed.
+func TestDirectStages_ReadOnlySurfaceBlocksAllMutatingStages(t *testing.T) {
+	authorities := []core.AuthorityLevel{
+		core.AuthorityExternal,
+		core.AuthorityPeer,
+		core.AuthoritySelfGenerated,
+		core.AuthorityOperator,
+	}
+	for _, auth := range authorities {
+		claim := core.SecurityClaim{Channel: "api", Authority: auth}
+		for _, stage := range directStages() {
+			dec := evaluateDirectStage(&claim, stage.risk, true)
+			if stage.risk > tools.RiskSafe {
+				if !dec.Denied() {
+					t.Errorf("BLOCKER (read-only bypass): mutating direct stage %q (risk=%v) allowed on ReadOnlyToolSurface at authority=%v",
+						stage.name, stage.risk, auth)
+				}
+				if dec.Rule != "read_only_surface" {
+					t.Errorf("stage %q denied by rule %q, want %q", stage.name, dec.Rule, "read_only_surface")
+				}
+			} else if !dec.Allowed {
+				t.Errorf("RiskSafe direct stage %q was unexpectedly blocked on ReadOnlyToolSurface at authority=%v: %+v",
+					stage.name, auth, dec)
+			}
+		}
+	}
+}
+
+// Exhaustive parity check: evaluateDirectStage and policy.EvaluateAuthority must agree
+// for every (AuthorityLevel, RiskLevel) pair when the sender is allowed to instruct the EA.
+func TestDirectStageAuthority_ExhaustivePolicyParity(t *testing.T) {
+	authorities := []core.AuthorityLevel{
+		core.AuthorityExternal,
+		core.AuthorityPeer,
+		core.AuthoritySelfGenerated,
+		core.AuthorityOperator,
+	}
+	risks := []tools.RiskLevel{
+		tools.RiskSafe,
+		tools.RiskCaution,
+		tools.RiskDangerous,
+		tools.RiskForbidden,
+	}
+	for _, auth := range authorities {
+		claim := core.SecurityClaim{Channel: "api", Authority: auth}
+		for _, risk := range risks {
+			want := policy.EvaluateAuthority(auth, risk)
+			got := evaluateDirectStage(&claim, risk, false)
+			if got.Allowed != want.Allowed || got.Rule != want.Rule {
+				t.Errorf("parity mismatch for authority=%v risk=%v: direct=%+v policy=%+v",
+					auth, risk, got, want)
+			}
 		}
 	}
 }

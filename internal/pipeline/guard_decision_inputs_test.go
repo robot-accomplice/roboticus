@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 )
 
 // A guard that replaces the user-visible answer must record what it saw.
@@ -35,12 +36,12 @@ func toolMsgSession(t *testing.T, toolNames ...string) *Session {
 // two states produce identical guard behaviour and must produce DIFFERENT recorded state.
 func TestGuardDecisionInputs_DistinguishesNoToolFromUnseenTool(t *testing.T) {
 	// State A: genuinely nothing ran.
-	noTool := guardDecisionInputs(toolMsgSession(t), &GuardContext{
+	noTool := guardDecisionInputs(toolMsgSession(t), &guards.GuardContext{
 		RequiredActionEvidence: []string{"web_read"},
 	})
 	// State B: a tool RAN (it is in the session) but the guard's context did not carry it --
 	// the shape that produced the false "didn't run" claim.
-	unseen := guardDecisionInputs(toolMsgSession(t, "http_fetch"), &GuardContext{
+	unseen := guardDecisionInputs(toolMsgSession(t, "http_fetch"), &guards.GuardContext{
 		RequiredActionEvidence: []string{"web_read"},
 	})
 
@@ -62,9 +63,9 @@ func TestGuardDecisionInputs_DistinguishesNoToolFromUnseenTool(t *testing.T) {
 // TestGuardDecisionInputs_RecordsWhatTheGuardActuallySaw covers the ordinary case, so the fields
 // are trustworthy when they agree rather than only when they disagree.
 func TestGuardDecisionInputs_RecordsWhatTheGuardActuallySaw(t *testing.T) {
-	gc := &GuardContext{
+	gc := &guards.GuardContext{
 		RequiredActionEvidence: []string{"web_read"},
-		ToolResults: []ToolResultEntry{
+		ToolResults: []guards.ToolResultEntry{
 			{ToolName: "http_fetch", Output: "Source URL: https://example.com\nHTTP 200 OK"},
 		},
 	}
@@ -94,7 +95,7 @@ func TestGuardDecisionInputs_NilSafe(t *testing.T) {
 // own reporting wins.
 func TestWithGuardDecisionInputs_DoesNotOverwriteExistingFields(t *testing.T) {
 	details := map[string]any{"violations": []string{"execution_truth"}, "tool_results_seen": 99}
-	out := withGuardDecisionInputs(details, toolMsgSession(t, "http_fetch"), &GuardContext{})
+	out := withGuardDecisionInputs(details, toolMsgSession(t, "http_fetch"), &guards.GuardContext{})
 	if out["tool_results_seen"].(int) != 99 {
 		t.Errorf("tool_results_seen = %v: a diagnostic addition must not clobber a field the event "+
 			"already reports", out["tool_results_seen"])

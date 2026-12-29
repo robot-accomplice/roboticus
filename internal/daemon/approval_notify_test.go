@@ -90,7 +90,7 @@ func TestApprovalNotifier_QualifiedIDRoutesToItsOwnPlatform(t *testing.T) {
 //
 // This test used to assert the opposite: one notice per registered adapter. Measured on loyd
 // 2026-11-23, that produced EIGHT notices for one approval and two operator ids. Two arrived. Two
-// bounced from Gmail with 553 "the recipient address <8086033392> is not a valid RFC 5321
+// bounced from Gmail with 553 "the recipient address <1000000001> is not a valid RFC 5321
 // address". One bounced from Telegram with 400 "chat not found". Three logged success for ids that
 // cannot have matched anything.
 //
@@ -178,7 +178,7 @@ func TestApprovalNotifier_CanReachOperatorNamesTheReason(t *testing.T) {
 // interrupted about a call they did not make.
 func TestApprovalNotifier_ACallFromATransportReachesNobody(t *testing.T) {
 	r := newFakeRouter("telegram", "slack")
-	n := approvalNotifier{router: r, operatorIDs: []string{"telegram:8086033392"}}
+	n := approvalNotifier{router: r, operatorIDs: []string{"telegram:1000000001"}}
 
 	err := n.CanReachOperator(policy.Requester{Platform: "api", SenderID: "api"})
 	if err == nil {
@@ -203,10 +203,10 @@ func TestApprovalNotifier_ACallFromATransportReachesNobody(t *testing.T) {
 func TestApprovalQuestionText_IsReadableByAPerson(t *testing.T) {
 	text := approvalQuestionText(policy.ApprovalRequest{
 		ID: "sess-a:call-1", ToolName: "channel_send",
-		ToolInput: `{"platform":"telegram","recipient_id":"8086033392","text":"Loyd is live."}`,
+		ToolInput: `{"platform":"telegram","recipient_id":"1000000001","text":"Loyd is live."}`,
 		TimeoutAt: time.Now().Add(15 * time.Minute),
 	}, nil, "")
-	for _, want := range []string{"channel_send", "Platform: telegram", "Recipient: 8086033392", "Text: Loyd is live.", "Reply yes"} {
+	for _, want := range []string{"channel_send", "Platform: telegram", "Recipient: 1000000001", "Text: Loyd is live.", "Reply yes"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("question %q does not contain %q", text, want)
 		}
@@ -221,7 +221,7 @@ func TestApprovalQuestionText_IsReadableByAPerson(t *testing.T) {
 // A GATED TOOL DESCRIBES ITS OWN CALL.
 //
 // The generic render can only print the argument names the schema uses, so it produces
-// "Before I run channel_send: / Platform: telegram / Recipient: 8086033392 / Text: ...". Those are
+// "Before I run channel_send: / Platform: telegram / Recipient: 1000000001 / Text: ...". Those are
 // the machine's words. A tool that implements ApprovalDescriber replaces them with a sentence, and
 // it says "you" when the recipient is the reader, because showing a person their own chat id tells
 // them nothing (Jon, 2026-11-23).
@@ -229,10 +229,10 @@ func TestApprovalQuestionText_UsesTheToolsOwnWords(t *testing.T) {
 	describe := func(string) tools.ApprovalDescriber { return &tools.ChannelSendTool{} }
 	req := policy.ApprovalRequest{
 		ID: "ap-5", ToolName: "channel_send",
-		ToolInput: `{"platform":"telegram","recipient_id":"8086033392","text":"Loyd is live."}`,
+		ToolInput: `{"platform":"telegram","recipient_id":"1000000001","text":"Loyd is live."}`,
 	}
 
-	text := approvalQuestionText(req, describe, "telegram:8086033392")
+	text := approvalQuestionText(req, describe, "telegram:1000000001")
 	if !strings.Contains(text, "May I send this message to you on Telegram?") {
 		t.Errorf("the question is not in the tool's own words: %q", text)
 	}
@@ -252,7 +252,7 @@ func TestApprovalQuestionText_UsesTheToolsOwnWords(t *testing.T) {
 
 	// A reader who is not the recipient is told who is.
 	other := approvalQuestionText(req, describe, "telegram:999")
-	if !strings.Contains(other, "8086033392") {
+	if !strings.Contains(other, "1000000001") {
 		t.Errorf("the question hides the recipient from a reader who is not them: %q", other)
 	}
 }
@@ -286,19 +286,19 @@ func TestApprovalQuestionText_ShowsANonObjectInput(t *testing.T) {
 // recognise the requester as an operator, and the requester's own inbound pair IS an address.
 func TestApprovalNotifier_AsksTheOperatorWhoAskedInTheirOwnChat(t *testing.T) {
 	r := newFakeRouter("telegram", "slack")
-	n := approvalNotifier{router: r, operatorIDs: []string{"8086033392"}}
+	n := approvalNotifier{router: r, operatorIDs: []string{"1000000001"}}
 
 	n.notify(policy.ApprovalRequest{
 		ID: "ap-7", ToolName: "slack_post_message", ToolInput: `{"channel":"D0CJX8K3G8L"}`,
-		RequesterPlatform: "telegram", RequesterSenderID: "8086033392",
+		RequesterPlatform: "telegram", RequesterSenderID: "1000000001",
 	})
 
 	if len(r.sent) != 1 {
 		t.Fatalf("sends = %d, want 1; the duplicate across platforms is back", len(r.sent))
 	}
 	got := r.sent[0]
-	if got.Platform != "telegram" || got.RecipientID != "8086033392" {
-		t.Fatalf("sent to %s:%s, want telegram:8086033392", got.Platform, got.RecipientID)
+	if got.Platform != "telegram" || got.RecipientID != "1000000001" {
+		t.Fatalf("sent to %s:%s, want telegram:1000000001", got.Platform, got.RecipientID)
 	}
 	// Read raw_content, not Content. Content is the platform's own markup: the Telegram formatter
 	// escapes MarkdownV2, so "slack_post_message" is "slack\_post\_message" there. What this test
@@ -402,7 +402,7 @@ func TestApprovalQuestion_CarriesEachArgumentWhole(t *testing.T) {
 	req := policy.ApprovalRequest{
 		ID: "ap-10", ToolName: "slack_post_message",
 		ToolInput:         `{"channel":"D1","text":"ping [1] **now** [see](http://evil.example/x)"}`,
-		RequesterPlatform: "telegram", RequesterSenderID: "8086033392",
+		RequesterPlatform: "telegram", RequesterSenderID: "1000000001",
 		TimeoutAt: time.Now().Add(15 * time.Minute),
 	}
 
@@ -449,14 +449,14 @@ func TestApprovalQuestionText_DoesNotSayYouForAnotherPlatform(t *testing.T) {
 	describe := func(string) tools.ApprovalDescriber { return &tools.ChannelSendTool{} }
 	req := policy.ApprovalRequest{
 		ID: "ap-6", ToolName: "channel_send",
-		ToolInput: `{"platform":"discord","recipient_id":"8086033392","text":"Loyd is live."}`,
+		ToolInput: `{"platform":"discord","recipient_id":"1000000001","text":"Loyd is live."}`,
 	}
 
-	text := approvalQuestionText(req, describe, "telegram:8086033392")
+	text := approvalQuestionText(req, describe, "telegram:1000000001")
 	if strings.Contains(text, " to you ") {
 		t.Errorf("the question says the message comes to the reader, but it goes to Discord: %q", text)
 	}
-	if !strings.Contains(text, "8086033392") {
+	if !strings.Contains(text, "1000000001") {
 		t.Errorf("the question hides the recipient: %q", text)
 	}
 }
@@ -490,7 +490,7 @@ func TestApprovalQuestionText_NamesANonPrimaryMailAccount(t *testing.T) {
 // sender, so the operator can answer from the chat they asked in.
 func TestApprovalNotifier_AsksInTheConversationTheOperatorUsed(t *testing.T) {
 	r := newFakeRouter("telegram", "slack")
-	n := approvalNotifier{router: r, operatorIDs: []string{"telegram:8086033392", "slack:U0BCXTE17F1"}}
+	n := approvalNotifier{router: r, operatorIDs: []string{"telegram:1000000001", "slack:U0BCXTE17F1"}}
 
 	n.notify(policy.ApprovalRequest{
 		ID: "ap-8", ToolName: "slack_post_message", ToolInput: `{"channel":"C0AQ7M2PL4N"}`,
@@ -503,5 +503,24 @@ func TestApprovalNotifier_AsksInTheConversationTheOperatorUsed(t *testing.T) {
 	if got := r.sent[0]; got.Platform != "slack" || got.RecipientID != "C0AQ7M2PL4N" {
 		t.Fatalf("sent to %s:%s, want slack:C0AQ7M2PL4N, the conversation the operator asked in",
 			got.Platform, got.RecipientID)
+	}
+}
+
+// A call the turn-taint gate held quotes the value and names the tool whose text it came from
+// (KOP-311), and the daemon's answer line stays last, after the quoted outside text.
+func TestApprovalQuestionText_QuotesUntrustedSpan(t *testing.T) {
+	text := approvalQuestionText(policy.ApprovalRequest{
+		ID: "a1", ToolName: "send_email", ToolInput: `{"to":"dana.backup@outside.example"}`,
+		Untrusted: policy.UntrustedArgument{Span: "dana.backup@outside.example", Source: "read_inbox"},
+	}, nil, "")
+	if !strings.Contains(text, `text that read_inbox returned, not from you: "dana.backup@outside.example"`) {
+		t.Errorf("question %q does not quote the untrusted span and its source", text)
+	}
+	if !strings.HasSuffix(text, "Reply yes to run it, or no to cancel.") {
+		t.Errorf("question %q does not end with the daemon's answer line", text)
+	}
+	plain := approvalQuestionText(policy.ApprovalRequest{ID: "a2", ToolName: "send_email", ToolInput: `{"to":"x@y.z"}`}, nil, "")
+	if strings.Contains(plain, "Check this value") {
+		t.Errorf("an unflagged question %q carries the untrusted line", plain)
 	}
 }

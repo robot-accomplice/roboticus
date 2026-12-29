@@ -9,7 +9,7 @@ import (
 
 func TestFormatDeniedToolResult_AuthorityCaution_Channel(t *testing.T) {
 	dec := Deny("authority", "caution tools require peer or higher authority")
-	out := FormatDeniedToolResult("ghola", dec, core.AuthorityExternal, nil)
+	out := FormatDeniedToolResult("ghola", "telegram", dec, core.AuthorityExternal, nil)
 	if !strings.Contains(out, `rule "authority"`) || !strings.Contains(out, "priority 1") {
 		t.Fatalf("expected explicit rule id and priority: %q", out)
 	}
@@ -30,7 +30,7 @@ func TestFormatDeniedToolResult_AuthorityCaution_API(t *testing.T) {
 		Authority: core.AuthorityExternal,
 		Sources:   []core.ClaimSource{core.ClaimSourceAPIKey},
 	}
-	out := FormatDeniedToolResult("http_fetch", dec, core.AuthorityExternal, claim)
+	out := FormatDeniedToolResult("http_fetch", "api", dec, core.AuthorityExternal, claim)
 	if !strings.Contains(out, "HTTP API") || !strings.Contains(out, "threat") {
 		t.Fatalf("expected API-specific hint: %s", out)
 	}
@@ -38,7 +38,7 @@ func TestFormatDeniedToolResult_AuthorityCaution_API(t *testing.T) {
 
 func TestFormatDeniedToolResult_PathProtection(t *testing.T) {
 	dec := Deny("path_protection", "path traversal detected")
-	out := FormatDeniedToolResult("read_file", dec, core.AuthorityPeer, nil)
+	out := FormatDeniedToolResult("read_file", "telegram", dec, core.AuthorityPeer, nil)
 	if !strings.Contains(out, `rule "path_protection"`) || !strings.Contains(out, "priority 4") {
 		t.Fatalf("expected path_protection rule: %q", out)
 	}

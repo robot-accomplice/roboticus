@@ -2,8 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 )
@@ -89,21 +87,6 @@ func SubjectOpensWithFragmentWord(subject string) bool {
 	return bad
 }
 
-// MemoryRow is a unified row type for any memory tier.
-type MemoryRow struct {
-	ID         string
-	SessionID  string
-	Tier       string // "working", "episodic", "semantic", "procedural", "relationship"
-	Content    string
-	Category   string  // semantic
-	Key        string  // semantic
-	Value      string  // semantic
-	EntryType  string  // working
-	Importance float64 // episodic / working
-	Confidence float64 // semantic
-	CreatedAt  string
-}
-
 // MemoryRepository handles persisted memory-store writes.
 type MemoryRepository struct {
 	q Querier
@@ -112,22 +95,6 @@ type MemoryRepository struct {
 // NewMemoryRepository creates a memory repository.
 func NewMemoryRepository(q Querier) *MemoryRepository {
 	return &MemoryRepository{q: q}
-}
-
-// StoreWorking inserts a working-memory entry.
-func (r *MemoryRepository) StoreWorking(ctx context.Context, id, sessionID, entryType, content string) error {
-	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO working_memory (id, session_id, entry_type, content) VALUES (?, ?, ?, ?)`,
-		id, sessionID, entryType, content)
-	return err
-}
-
-// StoreEpisodic inserts an episodic-memory entry.
-func (r *MemoryRepository) StoreEpisodic(ctx context.Context, id, classification, content string, importance float64) error {
-	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO episodic_memory (id, classification, content, importance) VALUES (?, ?, ?, ?)`,
-		id, classification, content, importance)
-	return err
 }
 
 // RecallReinforcement is the confidence increment a durable (semantic) memory earns
@@ -143,11 +110,18 @@ const RecallReinforcement = 0.05
 // is reset here and it never ages out. Set-based single UPDATE (brief writer lock, contention
 // discipline); a no-op on empty ids. table is a fixed internal value guarded to the known memory
 // tables, and ids are parameterized.
+// contactTables are the memory tables with a last_contacted_at column: recall resets their
+// cold-demotion clock (MarkContacted).
+var contactTables = map[string]bool{tableEpisodicMemory: true, tableSemanticMemory: true}
+
+// TracksContact reports whether recall records contact on rows of table.
+func TracksContact(table string) bool { return contactTables[table] }
+
 func (r *MemoryRepository) MarkContacted(ctx context.Context, table string, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if table != "episodic_memory" && table != "semantic_memory" {
+	if !TracksContact(table) {
 		return fmt.Errorf("MarkContacted: unsupported memory table %q", table)
 	}
 	ph := make([]byte, 0, len(ids)*2)
@@ -166,7 +140,7 @@ func (r *MemoryRepository) MarkContacted(ctx context.Context, table string, ids 
 	// bump (RecallReinforcement) far exceeds one decay step, so used memory survives
 	// while never-recalled memory still ages out (retention-by-usefulness preserved).
 	setClause := "last_contacted_at = datetime('now')"
-	if table == "semantic_memory" {
+	if table == tableSemanticMemory {
 		setClause += fmt.Sprintf(", confidence = MIN(1.0, confidence + %g)", RecallReinforcement)
 	}
 	_, err := r.q.ExecContext(ctx,
@@ -181,16 +155,6 @@ func (r *MemoryRepository) StoreSemantic(ctx context.Context, id, category, key,
 		 ON CONFLICT(category, key) DO UPDATE SET value = excluded.value, confidence = excluded.confidence,
 		 memory_state = 'active', state_reason = NULL`,
 		id, category, key, value, confidence)
-	return err
-}
-
-// StoreRelationship upserts a relationship-memory entry.
-func (r *MemoryRepository) StoreRelationship(ctx context.Context, id, entityID, entityName string, trustScore float64) error {
-	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO relationship_memory (id, entity_id, entity_name, trust_score) VALUES (?, ?, ?, ?)
-		 ON CONFLICT(entity_id) DO UPDATE SET entity_name = excluded.entity_name, trust_score = excluded.trust_score,
-		 updated_at = datetime('now')`,
-		id, entityID, entityName, trustScore)
 	return err
 }
 
@@ -224,90 +188,4 @@ func (r *MemoryRepository) StoreKnowledgeFact(ctx context.Context, id, subject, 
 		   updated_at = datetime('now')`,
 		id, subject, relation, object, sourceTable, sourceID, confidence)
 	return err
-}
-
-// QueryWorkingBySession returns working-memory entries for a session.
-func (r *MemoryRepository) QueryWorkingBySession(ctx context.Context, sessionID string, limit int) ([]MemoryRow, error) {
-	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, session_id, entry_type, content, created_at FROM working_memory
-		 WHERE session_id = ? ORDER BY created_at DESC LIMIT ?`, sessionID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var result []MemoryRow
-	for rows.Next() {
-		var m MemoryRow
-		m.Tier = "working"
-		if err := rows.Scan(&m.ID, &m.SessionID, &m.EntryType, &m.Content, &m.CreatedAt); err != nil {
-			return nil, err
-		}
-		result = append(result, m)
-	}
-	return result, rows.Err()
-}
-
-// QuerySemantic returns semantic facts filtered by category.
-func (r *MemoryRepository) QuerySemantic(ctx context.Context, category string, limit int) ([]MemoryRow, error) {
-	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, category, key, value, confidence FROM semantic_memory
-		 WHERE category = ? ORDER BY confidence DESC LIMIT ?`, category, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var result []MemoryRow
-	for rows.Next() {
-		var m MemoryRow
-		m.Tier = "semantic"
-		if err := rows.Scan(&m.ID, &m.Category, &m.Key, &m.Value, &m.Confidence); err != nil {
-			return nil, err
-		}
-		result = append(result, m)
-	}
-	return result, rows.Err()
-}
-
-// QueryEpisodic returns episodic memories ordered by importance.
-func (r *MemoryRepository) QueryEpisodic(ctx context.Context, limit int) ([]MemoryRow, error) {
-	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, classification, content, importance, created_at FROM episodic_memory
-		 ORDER BY importance DESC, created_at DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var result []MemoryRow
-	for rows.Next() {
-		var m MemoryRow
-		m.Tier = "episodic"
-		if err := rows.Scan(&m.ID, &m.Category, &m.Content, &m.Importance, &m.CreatedAt); err != nil {
-			return nil, err
-		}
-		result = append(result, m)
-	}
-	return result, rows.Err()
-}
-
-// DeleteWorking removes a working-memory entry by ID.
-func (r *MemoryRepository) DeleteWorking(ctx context.Context, id string) error {
-	_, err := r.q.ExecContext(ctx, `DELETE FROM working_memory WHERE id = ?`, id)
-	return err
-}
-
-// GetSemantic looks up a single semantic fact by category+key.
-func (r *MemoryRepository) GetSemantic(ctx context.Context, category, key string) (*MemoryRow, error) {
-	row := r.q.QueryRowContext(ctx,
-		`SELECT id, category, key, value, confidence FROM semantic_memory WHERE category = ? AND key = ?`,
-		category, key)
-	var m MemoryRow
-	m.Tier = "semantic"
-	err := row.Scan(&m.ID, &m.Category, &m.Key, &m.Value, &m.Confidence)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &m, nil
 }

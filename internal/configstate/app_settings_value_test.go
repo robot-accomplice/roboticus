@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/keystore"
+	"kopos/internal/testutil"
 )
 
 // A feature name no manifest declares must be an error, never "ready". Otherwise a typo in
@@ -69,11 +69,11 @@ func TestAppSettingValue_SecretWithLockedKeystoreErrors(t *testing.T) {
 	if err := SetAppSetting(ctx, store, unlockedKeystore(t), declKey, "lin_secret", testActor, testSource); err != nil {
 		t.Fatal(err)
 	}
-	locked, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc")})
+	locked, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, ks := range map[string]*core.Keystore{"nil": nil, "locked": locked, "missing entry": unlockedKeystore(t)} {
+	for name, ks := range map[string]*keystore.Keystore{"nil": nil, "locked": locked, "missing entry": unlockedKeystore(t)} {
 		v, set, err := AppSettingValue(ctx, store, ks, declKey)
 		if err == nil || v != "" || set {
 			t.Fatalf("%s: got %q, %v, %v; want an error and no value", name, v, set, err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"sync"
 	"time"
 
 	"kopos/internal/agent"
@@ -12,17 +11,21 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
-	"kopos/internal/productknowledge"
+	"kopos/internal/pipeline/botcmd"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/grounding"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/inflight"
+	"kopos/internal/pipeline/pathroots"
+	"kopos/internal/pipeline/sessionlock"
+	"kopos/internal/pipeline/slowpath"
+	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/pipeline/turnsettings"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
-
-// balanceProbeBudget bounds the diagnostics balance probe, which is an external HTTP call
-// folded into the turn record. It is deliberately its OWN budget rather than a share of
-// persistenceFlushTimeout: a probe running on the write's budget can consume all of it, and
-// because the events are drained before the write they are not retried, so a slow balance
-// endpoint would cost the entire diagnostics record on the failure path.
-const balanceProbeBudget = 5 * time.Second
 
 // Outcome represents the result of a pipeline run.
 type Outcome struct {
@@ -58,8 +61,8 @@ type Outcome struct {
 	Parked bool `json:"parked,omitempty"`
 
 	// Trace artifacts (not serialized to clients — used for pipeline-internal persistence).
-	reactTrace      *ReactTrace      `json:"-"`
-	inferenceParams *InferenceParams `json:"-"`
+	reactTrace      *ReactTrace            `json:"-"`
+	inferenceParams *trace.InferenceParams `json:"-"`
 
 	// StreamRequest is the fully-prepared LLM request for streaming inference.
 	// Set when InferenceMode is InferenceStreaming and the pipeline has prepared
@@ -81,7 +84,7 @@ type Outcome struct {
 
 	// streamDiagnostics carries the same turn diagnostics recorder used by the
 	// pre-stream pipeline path so post-stream finalization cannot fork RCA truth.
-	streamDiagnostics *TurnDiagnosticsRecorder `json:"-"`
+	streamDiagnostics *turndiag.TurnDiagnosticsRecorder `json:"-"`
 }
 
 // StreamContext returns ctx carrying this turn's diagnostics recorder as the inference observer, so
@@ -108,6 +111,12 @@ type Input struct {
 	ChatID        string // channel chat identifier
 	ModelOverride string // force a specific model, bypassing router
 	NoEscalate    bool   // disable routing escalation/fallback contamination for benchmark paths
+	// Workspace, when set, is the workspace this turn acts in: relative tool paths resolve
+	// against it, the direct stages inspect it, and the model is told it is the workspace root.
+	// It must be an absolute path at or under the pipeline's configured workspace, so a caller
+	// can narrow the sandbox but never widen it (resolveTurnWorkspace); validation refuses the
+	// turn otherwise. The benchmark sets it so that no scored row sees a file another row wrote.
+	Workspace string
 	// ReadOnlyToolSurface confines the turn's tools to read-only operations.
 	// Set for autonomous agency actions whose approved action class is read-only
 	// (observe/summarize/diagnose) so a summarize/diagnose run cannot reach
@@ -166,24 +175,6 @@ type DashboardNotifier interface {
 	PublishEvent(eventType string, data any)
 }
 
-// CapabilitySummarizer provides a compact runtime-owned capability summary for
-// introspection-style fast paths.
-type CapabilitySummarizer interface {
-	Summarize(ctx context.Context, session *Session, query string) string
-}
-
-// ConfiguredAccessSummarizer provides runtime-owned integration access truth
-// for personal-data surfaces such as calendar and email.
-type ConfiguredAccessSummarizer interface {
-	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
-}
-
-// ProductKnowledgeGrounder decides whether one source-backed documentation passage is about the
-// turn (productknowledge.Grounder). Every decision is recorded, granted or not.
-type ProductKnowledgeGrounder interface {
-	Ground(ctx context.Context, query string) productknowledge.Grounding
-}
-
 // StreamFinalizer runs post-turn work after streaming completes.
 // Connectors MUST call this after assembling the full streamed content,
 // or streaming turns will silently lose memory ingestion, embedding
@@ -200,9 +191,8 @@ var _ Runner = (*Pipeline)(nil)
 // Pipeline is the unified factory. Connectors call Run() with a Config preset
 // and an Input — the pipeline handles everything else.
 type Pipeline struct {
-	store        *db.Store
-	modelHistory modelSelectionHistory
-	llmSvc       *llm.Service
+	store  *db.Store
+	llmSvc *llm.Service
 	// balanceProbe is the provider-balance lookup folded into turn diagnostics. It is a
 	// field rather than a direct llmSvc method call so the diagnostics write path can be
 	// exercised with a probe that behaves badly (slow, failing) without standing up an
@@ -210,68 +200,30 @@ type Pipeline struct {
 	// llmSvc == nil already carried.
 	//
 	// Introduced because the first test for the probe/persistence budget split could not
-	// fail: it called the fold helper directly, so the ordering inside storeTurnDiagnostics
+	// fail: it called the fold helper directly, so the ordering inside turndiag.Sink.Flush
 	// was never exercised and the pre-fix body passed it verbatim. The missing seam is the
 	// same reason the original KOP-191 (#439) defects were only catchable at the database.
-	balanceProbe     func(context.Context, string) *bool
-	injection        InjectionChecker
-	retriever        MemoryRetriever
-	skills           SkillMatcher
-	executor         ToolExecutor
-	ingestor         Ingestor
-	refiner          NicknameRefiner
-	streamer         StreamPreparer
-	pruner           ToolPruner
-	guards           *GuardChain
-	guardRegistry    *GuardRegistry
-	usePresetGuards  bool
-	bgWorker         *core.BackgroundWorker
-	dedup            *DedupTracker
-	tasks            *TaskTracker
-	turnCanceller    *TurnCanceller
-	botCmds          *BotCommandHandler
-	embeddings       *llm.EmbeddingClient
-	guardSemantic    *GuardSemanticClassifier
-	intentSemantic   *SemanticIntentClassifier
-	turnClassifier   *TurnClassifier
-	errBus           *errbus.ErrorBus
-	dashboard        DashboardNotifier
-	slowPathNotifier SlowPathNotifier
-	// toolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
-	// session replays as work already done (0 = auto, negative disables).
-	toolWorkLedgerEntries int
-	capabilities          CapabilitySummarizer
-	configuredAccess      ConfiguredAccessSummarizer
-	productKnowledge      ProductKnowledgeGrounder
-	delegationDisabled    bool
-	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
-	currentRoot           string   // current repository / process working directory for source-backed code turns
-	allowedPaths          []string // extra paths outside workspace that tools may access
-	obsidianVault         string   // configured Obsidian vault root for authoring destination resolution
-	checkpointPolicy      CheckpointPolicy
-	// securityClaimCfg holds the config-derived authority levels
-	// (security.allowlist_authority / trusted_authority / api_authority) used by
-	// the claim resolver. Built once from core.Config at construction so the
-	// operator's authority knobs actually govern runtime claim resolution instead
-	// of the hardcoded defaults.
-	securityClaimCfg core.ClaimSecurityConfig
-	sessionLocksMu   sync.Mutex
-	sessionLocks     map[string]*pipelineSessionLock
-	// slowPathSessions records session IDs that have already seen the slow-path
-	// "still working" interstitial, so it fires once per CONVERSATION, not once per
-	// turn (consecutive slow turns previously repeated it). Bounded (slowPathSessionsCap)
-	// so a long-lived daemon cannot leak. Written/read under slowPathSessionsMu.
-	slowPathSessionsMu sync.Mutex
-	slowPathSessions   map[string]struct{}
-}
-
-// slowPathSessionsCap bounds the slow-path dedup set. On overflow the set resets, so the
-// worst case is one extra interstitial for an already-informed session — never a leak.
-const slowPathSessionsCap = 4096
-
-type pipelineSessionLock struct {
-	mu   sync.Mutex
-	refs int
+	balanceProbe               func(context.Context, string) *bool
+	injection                  InjectionChecker
+	retriever                  MemoryRetriever
+	skills                     SkillMatcher
+	executor                   ToolExecutor
+	ingestor                   Ingestor
+	refiner                    NicknameRefiner
+	streamer                   StreamPreparer
+	pruner                     ToolPruner
+	guards                     guards.Source
+	bgWorker                   *core.BackgroundWorker
+	inflight                   inflight.Trackers // dedup fingerprints, task states and turn cancels
+	botCmds                    *botcmd.BotCommandHandler
+	classifiers                classify.Set
+	errBus                     *errbus.ErrorBus
+	dashboard                  DashboardNotifier
+	slowPath                   *slowpath.Informer
+	grounding                  grounding.Seams
+	roots                      pathroots.Roots       // filesystem roots: workspace, current root, allowed paths, Obsidian vault
+	settings     turnsettings.Settings // ledger replay depth, delegation switch, checkpoint policy, claim authority
+	sessionLocks sessionlock.Locks
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
@@ -286,7 +238,7 @@ type PipelineDeps struct {
 	Refiner    NicknameRefiner
 	Streamer   StreamPreparer
 	Pruner     ToolPruner
-	Guards     *GuardChain
+	Guards     *guards.GuardChain
 	BGWorker   *core.BackgroundWorker
 	Embeddings *llm.EmbeddingClient
 	ErrBus     *errbus.ErrorBus
@@ -295,12 +247,11 @@ type PipelineDeps struct {
 	// user's channel mid-turn (feedback_failure_ux_inform_not_giveup). Nil (the
 	// zero value) is a safe no-op for tests and non-channel callers; the daemon
 	// wires a concrete notifier that routes to the channel router.
-	SlowPathNotifier SlowPathNotifier
+	SlowPathNotifier slowpath.Notifier
 	// ToolWorkLedgerEntries mirrors session.tool_work_ledger_entries (0 = auto, negative disables).
 	ToolWorkLedgerEntries int
-	Capabilities          CapabilitySummarizer
-	Access                ConfiguredAccessSummarizer
-	ProductKnowledge      ProductKnowledgeGrounder
+	Access                grounding.ConfiguredAccessSummarizer
+	ProductKnowledge      grounding.ProductKnowledgeGrounder
 
 	// DelegationDisabled stops the pipeline from dispatching delegated subagent
 	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
@@ -320,15 +271,24 @@ type PipelineDeps struct {
 	// caller leaves it unset, so ad-hoc callers and tests keep today's behavior.
 	SecurityClaimCfg core.ClaimSecurityConfig
 
+	// MemoryRetrieval carries the memory retrieval settings (core.MemoryConfig.RetrievalSettings). The
+	// zero value means the defaults, so ad-hoc callers and tests get the standard turn budget.
+	MemoryRetrieval core.MemoryRetrievalSettings
+
+	// LessonRecall carries the lesson block settings of operator turns (core.MemoryConfig.CorrectionCapture).
+	// The zero value is off: RecallTokens 0 shows no lessons.
+	LessonRecall core.CorrectionCaptureSettings
+
+	// TurnEnvelopes sizes each kind of turn envelope ([turn_envelopes]). The zero value means the defaults.
+	TurnEnvelopes core.TurnEnvelopesConfig
+
+	// HistoryRehydrationMessages bounds how many recent persisted session messages are
+	// reloaded on context rebuild. Zero means core.DefaultSessionHistoryRehydrationMessages.
+	HistoryRehydrationMessages int
+
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
-	CheckpointPolicy *CheckpointPolicy
-}
-
-// CheckpointPolicy controls periodic context checkpoint behavior.
-type CheckpointPolicy struct {
-	Enabled       bool
-	IntervalTurns int
+	CheckpointPolicy *turnsettings.CheckpointPolicy
 }
 
 // New creates the unified pipeline.
@@ -337,7 +297,7 @@ func New(deps PipelineDeps) *Pipeline {
 	if bgw == nil {
 		bgw = core.NewBackgroundWorker(16)
 	}
-	cp := CheckpointPolicy{
+	cp := turnsettings.CheckpointPolicy{
 		Enabled:       true,
 		IntervalTurns: checkpointIntervalTurns,
 	}
@@ -359,81 +319,77 @@ func New(deps PipelineDeps) *Pipeline {
 	if secClaimCfg == (core.ClaimSecurityConfig{}) {
 		secClaimCfg = core.DefaultClaimSecurityConfig()
 	}
-	botCmds := NewBotCommandHandler(deps.LLM, deps.Store)
+	memRetrieval := deps.MemoryRetrieval
+	if memRetrieval == (core.MemoryRetrievalSettings{}) {
+		memRetrieval = core.DefaultMemoryRetrievalSettings()
+	}
+	botCmds := botcmd.NewBotCommandHandler(deps.LLM, deps.Store)
 	// Give /status the embedder so it can report the active tier (semantic vs
 	// n-gram fallback) instead of hiding a silently-degraded embedder.
-	botCmds.embeddings = deps.Embeddings
-	return &Pipeline{
-		store:                 deps.Store,
-		modelHistory:          db.NewModelSelectionRepository(deps.Store),
-		llmSvc:                deps.LLM,
-		balanceProbe:          balanceProbeFor(deps.LLM),
-		injection:             deps.Injection,
-		retriever:             deps.Retriever,
-		skills:                deps.Skills,
-		executor:              deps.Executor,
-		ingestor:              deps.Ingestor,
-		refiner:               deps.Refiner,
-		streamer:              deps.Streamer,
-		pruner:                deps.Pruner,
-		guards:                deps.Guards,
-		guardRegistry:         NewDefaultGuardRegistry(),
-		usePresetGuards:       deps.Guards == nil,
-		bgWorker:              bgw,
-		dedup:                 NewDedupTracker(defaultDedupTTL),
-		tasks:                 NewTaskTracker(),
-		turnCanceller:         NewTurnCanceller(),
-		embeddings:            deps.Embeddings,
-		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
-		intentSemantic:        NewSemanticIntentClassifier(deps.Embeddings),
-		turnClassifier:        NewTurnClassifier(deps.Embeddings),
-		errBus:                deps.ErrBus,
-		dashboard:             deps.Dashboard,
-		slowPathNotifier:      deps.SlowPathNotifier,
-		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
-		capabilities:          deps.Capabilities,
-		configuredAccess:      deps.Access,
-		productKnowledge:      deps.ProductKnowledge,
-		botCmds:               botCmds,
-		delegationDisabled:    deps.DelegationDisabled,
-		workspace:             deps.Workspace,
-		currentRoot:           currentRoot,
-		allowedPaths:          deps.AllowedPaths,
-		obsidianVault:         deps.ObsidianVault,
-		checkpointPolicy:      cp,
-		securityClaimCfg:      secClaimCfg,
+	botCmds.SetEmbeddings(deps.Embeddings)
+	if inv, ok := deps.Pruner.(ToolInventory); ok {
+		botCmds.SetToolNames(inv.ToolNames)
 	}
+	p := &Pipeline{
+		store:        deps.Store,
+		llmSvc:       deps.LLM,
+		balanceProbe: balanceProbeFor(deps.LLM),
+		injection:    deps.Injection,
+		retriever:    deps.Retriever,
+		skills:       deps.Skills,
+		executor:     deps.Executor,
+		ingestor:     deps.Ingestor,
+		refiner:      deps.Refiner,
+		streamer:     deps.Streamer,
+		pruner:       deps.Pruner,
+		guards:       guards.NewSource(deps.Guards),
+		bgWorker:     bgw,
+		inflight:     inflight.NewTrackers(),
+		classifiers:  classify.NewSet(deps.Embeddings),
+		errBus:       deps.ErrBus,
+		dashboard:    deps.Dashboard,
+		slowPath:     slowpath.NewInformer(deps.SlowPathNotifier),
+		grounding: grounding.Seams{
+			ConfiguredAccess: deps.Access,
+			ProductKnowledge: deps.ProductKnowledge,
+		},
+		botCmds: botCmds,
+		roots: pathroots.Roots{
+			Workspace:     deps.Workspace,
+			CurrentRoot:   currentRoot,
+			AllowedPaths:  deps.AllowedPaths,
+			ObsidianVault: deps.ObsidianVault,
+		},
+		settings: turnsettings.Settings{
+			ToolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
+			DelegationDisabled:    deps.DelegationDisabled,
+			Checkpoint:            cp,
+			SecurityClaim:         secClaimCfg,
+			TurnEnvelopes:         deps.TurnEnvelopes,
+			MemoryBudget: tasksynth.RetrievalBudget{
+				Tokens:                 memRetrieval.TurnBudgetTokens,
+				ComplexFactor:          memRetrieval.ComplexBudgetFactor,
+				LongConversationFactor: memRetrieval.LongConversationBudgetFactor,
+				LongConversationTurns:  memRetrieval.LongConversationTurns,
+			},
+			LessonRecall:               deps.LessonRecall,
+			ActiveContextBudget:        memRetrieval.ActiveContextBudgetTokens,
+			HistoryRehydrationMessages: deps.HistoryRehydrationMessages,
+		},
+	}
+	p.settings.InitLock()
+	return p
 }
 
 // TurnCanceller exposes the run-cancellation registry so a co-located surface (the listen session's
 // barge-in) can cancel a turn this pipeline has in flight by its id. It is the SAME registry Run
 // registers into, so a Cancel here stops the exact context that turn runs under.
-func (p *Pipeline) TurnCanceller() *TurnCanceller {
-	return p.turnCanceller
+func (p *Pipeline) TurnCanceller() *inflight.TurnCanceller {
+	return p.inflight.Canceller
 }
 
-func (p *Pipeline) guardsForPreset(preset GuardSetPreset) *GuardChain {
-	if preset == GuardSetNone {
-		return nil
-	}
-	if p.usePresetGuards && p.guardRegistry != nil {
-		chain := p.guardRegistry.Chain(preset)
-		if chain == nil || chain.Len() == 0 {
-			return nil
-		}
-		return chain
-	}
-	if p.guards != nil {
-		return p.guards
-	}
-	if p.guardRegistry != nil {
-		chain := p.guardRegistry.Chain(preset)
-		if chain == nil || chain.Len() == 0 {
-			return nil
-		}
-		return chain
-	}
-	return nil
+func (p *Pipeline) guardsForPreset(preset guards.GuardSetPreset) *guards.GuardChain {
+	return p.guards.For(preset)
 }
 
 // RunPipeline is the canonical package-level entry point for all connectors.
@@ -456,4 +412,23 @@ func balanceProbeFor(svc *llm.Service) func(context.Context, string) *bool {
 		return nil
 	}
 	return svc.ProviderBalanceExhausted
+}
+
+// SetAgencyChat wires the operator's agency chat commands (/accept, /reject). It is set after
+// New so PipelineDeps stays narrow (capability boundary Rule 5.2). Without it the commands say
+// they cannot be answered from chat.
+func (p *Pipeline) SetAgencyChat(c botcmd.AgencyChat) {
+	if p.botCmds != nil {
+		p.botCmds.SetAgencyChat(c)
+	}
+}
+
+// InFlightTurns returns snapshots of every currently active (pending or running)
+// turn tracked by the pipeline, used by shutdown drain logging and the CLI
+// `kopos daemon inflight` command (KOP-397).
+func (p *Pipeline) InFlightTurns() []*inflight.Task {
+	if p == nil || p.inflight.Tasks == nil {
+		return nil
+	}
+	return p.inflight.Tasks.Active()
 }

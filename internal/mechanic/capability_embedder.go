@@ -9,9 +9,10 @@
 // exists to end, and the fix already exists as `kopos models provision-embedder`, so a missing
 // semantic tier must be an actionable finding rather than a silent degradation.
 //
-// The verdict comes from the LIVE tier, not the configured one. llm.BuildEmbedder resolves the
-// provider AND (for a local embedder) reachability-probes it, so a configured semantic provider
-// that is actually down reports the floor it is really serving. Reading config and assuming would
+// The verdict comes from the LIVE tier, not the configured one. In the daemon that is the tier the
+// live client serves (Deps.LiveEmbeddingTier), read with no I/O. Without it (the CLI check),
+// llm.BuildEmbedder resolves the provider AND (for a local embedder) reachability-probes it, so a
+// configured semantic provider that is actually down reports the floor it is really serving. Reading config and assuming would
 // re-introduce exactly the status-honesty bug the tier machinery was built to kill.
 
 package mechanic
@@ -31,9 +32,9 @@ import (
 var buildEmbedder = llm.BuildEmbedder
 
 // embedderProbeTimeout bounds the live-tier probe. Unlike the daemon boot probe (daemon_phases.go),
-// which tolerates a cold nomic model load ONCE at startup with a 30s budget, this check runs on
-// every autonomic maintenance cycle against a sidecar that -- in the autonomic context -- is already
-// validated and warm, so it does not need to wait out a cold load. It matches the other recurring
+// which tolerates a cold nomic model load ONCE at startup with a 30s budget, this probe runs on
+// every CLI check against a sidecar that is normally already validated and warm (the daemon does
+// not probe at all; it reads its live tier), so it does not need to wait out a cold load. It matches the other recurring
 // capability probes (e.g. voice.whisperReadinessProbeTimeout) instead: short enough that a wedged
 // sidecar cannot stall a heartbeat cycle, while a genuinely-down embedder still refuses the
 // connection immediately, well inside this ceiling.
@@ -59,15 +60,23 @@ func (d capabilityDomain) checkEmbedderTier(ctx context.Context, report *DomainR
 	if d.cfg == nil {
 		return
 	}
-	// Bound the whole probe (the internal reachability probe AND the runtime-version probe
-	// BuildEmbedder makes on the parent ctx) so neither can hang the maintenance pass.
-	probeCtx := ctx
-	if embedderProbeTimeout > 0 {
-		var cancel context.CancelFunc
-		probeCtx, cancel = context.WithTimeout(ctx, embedderProbeTimeout)
-		defer cancel()
+	var tier llm.EmbeddingTier
+	if d.liveEmbeddingTier != nil {
+		// The caller holds the live client: read the tier it serves. Do not probe. A probe
+		// sends a validation embed and logs a "bound" line on every heartbeat (KOP-457).
+		tier = d.liveEmbeddingTier()
+	} else {
+		// No live client (the CLI check): probe. Bound the whole probe (the internal
+		// reachability probe AND the runtime-version probe BuildEmbedder makes on the parent
+		// ctx) so neither can hang the pass.
+		probeCtx := ctx
+		if embedderProbeTimeout > 0 {
+			var cancel context.CancelFunc
+			probeCtx, cancel = context.WithTimeout(ctx, embedderProbeTimeout)
+			defer cancel()
+		}
+		_, tier = buildEmbedder(probeCtx, d.cfg, embedderProbeTimeout)
 	}
-	_, tier := buildEmbedder(probeCtx, d.cfg, embedderProbeTimeout)
 
 	if tier.Mode == llm.EmbedModeFallback && tier.Detail == "" {
 		// No embedder configured: the floor is the intended tier, not a drop from a semantic one.

@@ -75,26 +75,33 @@ func (d *Daemon) launchEmbedderSidecar(parentCtx context.Context, binPath string
 func (d *Daemon) runEmbedderSidecar(daemonCtx, ctx context.Context, binPath string) {
 	spec := llm.BundledNomicGGUF
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
-	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
-		log.Info().Str("embedder", "provision").Msg(msg)
-	}, nil); err != nil {
-		log.Error().Err(err).Msg("embedder GGUF provisioning failed; staying on the config-resolved embedder")
-		d.embedClient.MarkStartFailed("GGUF provisioning failed")
+	if valid, roErr := llm.EnsureGGUFCacheWritable(d.cfg, spec); roErr != nil {
+		log.Error().Err(roErr).Msg("embedder GGUF provisioning refused (read-only shared cache); staying on the config-resolved embedder")
+		d.embedClient.MarkStartFailed("read-only shared GGUF cache missing weight")
 		return
+	} else if !valid {
+		if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
+			log.Info().Str("embedder", "provision").Msg(msg)
+		}, nil); err != nil {
+			log.Error().Err(err).Msg("embedder GGUF provisioning failed; staying on the config-resolved embedder")
+			d.embedClient.MarkStartFailed("GGUF provisioning failed")
+			return
+		}
 	}
 
 	port := llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
-			Args:        llamaServerArgs(ggufPath, port),
+			Args:        llamaServerArgs(ggufPath, port, d.cfg.Memory.EmbedderExtraArgs...),
 			Env:         sidecarLibraryEnv(binPath),
 			StderrLimit: proc.DefaultStderrLimit, // capture llama-server logs for diagnostics
 			StderrTee:   sidecarStderrTee("embedder"),
 			Sandbox:     d.cfg.SandboxApplier(), // confine the supervised llama-server (no-op when disabled)
 		},
 		proc.SupervisorConfig{
-			Health: func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },
+			Health:    func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },
+			Preflight: proc.PortFree(port),
 			OnHealthy: func() {
 				// /health only proves the process is up. Validate it produces
 				// well-formed, meaningful nomic vectors BEFORE binding the shared
@@ -191,8 +198,8 @@ const (
 // llamaServerArgs builds the embedding-server invocation: load the GGUF, serve
 // the OpenAI-compatible embeddings API on loopback, mean-pool (nomic's pooling),
 // and bound memory/CPU to embedding-appropriate sizes (see the constants).
-func llamaServerArgs(ggufPath string, port int) []string {
-	return []string{
+func llamaServerArgs(ggufPath string, port int, extraArgs ...string) []string {
+	args := []string{
 		"--model", ggufPath,
 		"--embedding",
 		"--pooling", "mean",
@@ -206,6 +213,7 @@ func llamaServerArgs(ggufPath string, port int) []string {
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}
+	return appendExtraArgs(args, extraArgs)
 }
 
 // provisionHTTPClient returns a client with NO overall timeout: the 274MB GGUF

@@ -10,43 +10,21 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )
-
-// applyToolEvidenceProjection installs a deterministically projected response
-// over the model output, re-applies the guard chain, and records a projection
-// event. Mutates result/finalGuardResult/guardRun in place via pointers so the
-// four projection call sites in runStandardInferenceWithTrace collapse to one
-// shared implementation (verbatim behavior; ~120-line function cap).
-func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *ApplyResult, dr *TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
-	previous := *result
-	*result = projected
-	guardRun.Content = projected
-	if activeGuards != nil {
-		*finalGuardResult = activeGuards.ApplyFullWithContext(*result, p.buildGuardContext(session))
-		guardRun.FinalGuardResult = *finalGuardResult
-	}
-	if dr != nil {
-		// Record the BEFORE and AFTER, not just the after: a projection replaces the
-		// model's answer, so a "wrong projection fired / shouldn't have" RCA needs to
-		// see what was discarded and whether it diverged (audit Group E4, 2026-06-17).
-		dr.RecordEvent(event, "ok", summary, narrative, map[string]any{
-			"selected_head":      diagSnippet(projected, 200),
-			"selected_len":       len(projected),
-			"previous_head":      diagSnippet(previous, 200),
-			"selection_diverged": strings.TrimSpace(projected) != strings.TrimSpace(previous),
-		})
-		p.storeTurnDiagnostics(ctx, dr)
-	}
-}
 
 // recordPreInferenceDiagnostics records request-size/context-pressure summary
 // fields and the context_pressure_assessed event before inference, then wires
 // the diagnostics recorder as the inference observer. Returns the (possibly
 // observer-augmented) context. Extracted verbatim from
 // runStandardInferenceWithTrace (~120-line function cap).
-func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *Session, cfg Config, policy TurnEnvelopePolicy, turnID string, dr *TurnDiagnosticsRecorder) context.Context {
+func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *Session, cfg Config, policy turnpolicy.TurnEnvelopePolicy, turnID string, dr *turndiag.TurnDiagnosticsRecorder) context.Context {
 	if dr != nil {
 		messages := session.Messages()
 		msgCount := len(messages)
@@ -131,7 +109,7 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 // dashboard trace. Extracted verbatim from runStandardInferenceWithTrace's
 // guard-chain tail; reads guard state only, never mutating the response
 // (~120-line function cap).
-func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *TraceRecorder, dr *TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult ApplyResult, guardRetried bool, activeGuards *GuardChain, guardStart time.Time) {
+func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *trace.TraceRecorder, dr *turndiag.TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult guards.ApplyResult, guardRetried bool, activeGuards *guards.GuardChain, guardStart time.Time) {
 	// A turn-ceiling stop is recorded WHETHER OR NOT a guard retried, because the two facts are
 	// unrelated. This block used to be nested inside `if guardRetried`, which meant the PRIMARY case
 	// -- a run that exhausts its turn budget on the first attempt with no guard ever firing -- wrote
@@ -169,18 +147,22 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		p.storeTurnDiagnostics(ctx, dr)
 	}
 	if dr != nil && !guardRetried && len(guardRun.InitialGuardResult.ContractEvents) > 0 {
+		details := map[string]any{
+			"violations":      guardRun.InitialGuardResult.Violations,
+			"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "recorded"),
+		}
+		if len(guardRun.InitialGuardResult.SemanticScores) > 0 {
+			details["semantic_scores"] = guardRun.InitialGuardResult.SemanticScores
+		}
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.InitialGuardResult.ContractEvents),
 			"guard contract violation recorded without retry",
 			"The response violated a guard contract; the finding was recorded as structured RCA evidence without scheduling a retry.",
-			withGuardDecisionInputs(map[string]any{
-				"violations":      guardRun.InitialGuardResult.Violations,
-				"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "recorded"),
-			}, session, p.buildGuardContext(session)),
+			withGuardDecisionInputs(details, session, p.buildGuardContext(session)),
 		)
 		p.storeTurnDiagnostics(ctx, dr)
 	}
 	if dr != nil && guardRun.RetrySuppressed {
-		progress := executionProgressFromGuardContext(p.buildGuardContext(session))
+		progress := retrypolicy.ExecutionProgressFromGuardContext(p.buildGuardContext(session))
 		dr.RecordEvent("guard_retry_suppressed", "ok",
 			"guard retry suppressed after substantive execution progress",
 			"The initial answer had already made real tool-backed progress, so the system recorded the guard concern without reusing the route again.",
@@ -207,7 +189,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 
 	// Build per-guard trace entries for the dashboard.
 	if tr != nil && activeGuards != nil {
-		guardResults := make(map[string]GuardTraceEntry)
+		guardResults := make(map[string]trace.GuardTraceEntry)
 		for _, v := range guardResult.Violations {
 			// Violations are in "name: reason" format from ApplyFull,
 			// or just "name" from ApplyFullWithContext.
@@ -221,14 +203,14 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 			if guardResult.RetryRequested && name == guardResult.RetryReason {
 				outcome = "retry"
 			}
-			guardResults[name] = GuardTraceEntry{Outcome: outcome, Reason: reason}
+			guardResults[name] = trace.GuardTraceEntry{Outcome: outcome, Reason: reason}
 		}
 		// Determine chain type based on guard set config.
 		chainType := "full"
 		if cfg.InferenceMode == InferenceStreaming {
 			chainType = "stream"
 		}
-		AnnotateGuardTrace(tr, guardResults, chainType, guardDur, guardResult.SemanticScores)
+		trace.AnnotateGuardTrace(tr, guardResults, chainType, guardDur, guardResult.SemanticScores)
 	}
 }
 
@@ -243,7 +225,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 // guards, all of which were deleted, so no violation can select one. What is
 // left is the F25 passthrough: fabrication safety is a generation-time shaping
 // concern, not a terminal substitution.
-func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, _ *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
+func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *GuardRetryRun, result string, finalGuardResult guards.ApplyResult, guardExhaustedBlocked bool, _ *turndiag.TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
 	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
 		Int("delivered_len", len(result)).
 		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
@@ -255,32 +237,36 @@ func (p *Pipeline) handleGuardExhaustion(_ context.Context, _ *Session, _ *Guard
 // blocking contract events and signals a terminal failure (done=true). Returns
 // the recovered result/turns/guardRetried/finalGuardResult on the recovery
 // path. Extracted verbatim from runStandardInferenceWithTrace (~120-line cap).
-func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *TurnDiagnosticsRecorder) (string, int, bool, ApplyResult, error, bool) {
-	if recovered, ok := recoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
-		guardRun.Content = recovered
-		if dr != nil {
-			dr.RecordEvent("terminal_inference_error_recovered_outcome", "ok",
-				"terminal model failure recovered from observed tool evidence",
-				"The model failed after a successful tool-backed mutation. The pipeline emitted the observed mutation evidence instead of replacing completed work with generic failure prose.",
-				map[string]any{
-					"reason": guardErr.Error(),
-				},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
-		return recovered, guardRun.Turns, guardRun.GuardRetried, ApplyResult{Content: recovered}, nil, false
-	}
+func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session, guardRun *GuardRetryRun, guardErr error, dr *turndiag.TurnDiagnosticsRecorder) (string, int, bool, guards.ApplyResult, error, bool) {
+	// A model failure after tool work no longer gets a framework-written reply built from the tool
+	// evidence (RecoveredOutcomeForTerminalInferenceError, removed 2026-12-08): the turn fails and
+	// the failure is reported. Only the model writes replies.
 	if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
+		details := map[string]any{
+			"violations":      guardRun.FinalGuardResult.Violations,
+			"block_reason":    guardRun.FinalGuardResult.BlockReason,
+			"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
+		}
+		if len(guardRun.FinalGuardResult.SemanticScores) > 0 {
+			details["semantic_scores"] = guardRun.FinalGuardResult.SemanticScores
+		}
 		dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
 			"guard contract violation blocked the response",
 			"The response violated a hard guard contract and was blocked without substituting canned prose.",
-			map[string]any{
-				"violations":      guardRun.FinalGuardResult.Violations,
-				"block_reason":    guardRun.FinalGuardResult.BlockReason,
-				"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
-			},
+			details,
 		)
 		p.storeTurnDiagnostics(ctx, dr)
+	}
+	if errors.Is(guardErr, agent.ErrEmptyResponse) {
+		if dr != nil {
+			dr.SetSummaryField("primary_diagnosis", "empty_model_response")
+			dr.RecordEvent("empty_model_response", "error",
+				"model returned an empty response",
+				"The model completed without producing deliverable text, so the turn failed deterministically without extra retry round trips.",
+				map[string]any{"reason": guardErr.Error(), "turns": guardRun.Turns})
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		return "", guardRun.Turns, false, guards.ApplyResult{}, core.WrapError(core.ErrLLM, "model returned an empty response", guardErr), true
 	}
 	// A turn-ceiling stop that finalized NOTHING is still not a provider failure. Classify it as a
 	// turn-budget exhaustion so RCA and the operator can tell "the run ran out of allotted turns"
@@ -294,32 +280,7 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 				map[string]any{"reason": guardErr.Error(), "turns": guardRun.Turns})
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-		return "", guardRun.Turns, false, ApplyResult{}, core.WrapError(core.ErrTurnBudgetExhausted, "run stopped at the turn ceiling", guardErr), true
+		return "", guardRun.Turns, false, guards.ApplyResult{}, core.WrapError(core.ErrTurnBudgetExhausted, "run stopped at the turn ceiling", guardErr), true
 	}
-	return "", 0, false, ApplyResult{}, core.WrapError(core.ErrLLM, "inference failed", guardErr), true
-}
-
-// applyAllToolEvidenceProjections runs the deterministic response projections
-// (count-only, reply-only literal, scheduler inventory) in
-// order, each replacing the model output when its typed evidence applies.
-// Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
-func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *ApplyResult, dr *TurnDiagnosticsRecorder) {
-	if projected, ok := projectCountOnlyResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_tool_evidence",
-			"strict output contract satisfied from tool evidence",
-			"The model returned a non-conforming count answer after current-turn inspection. The runtime emitted the bare aggregate from typed tool evidence instead of leaking raw tool output.")
-	}
-	if projected, ok := projectReplyOnlyLiteralResult(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_contract",
-			"reply-only literal contract satisfied deterministically",
-			"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.")
-	}
-	if projected, ok := projectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
-		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
-			projected, "response_projected_from_scheduler_evidence",
-			"scheduler inventory answer satisfied from observed cron evidence",
-			"The model deferred scheduler investigation after observed cron inventory was already available. The runtime emitted a bounded scheduler-inventory answer from central pipeline evidence instead of retrying into more model churn.")
-	}
+	return "", 0, false, guards.ApplyResult{}, core.WrapError(core.ErrLLM, "inference failed", guardErr), true
 }

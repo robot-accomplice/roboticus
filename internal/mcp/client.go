@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 
 	"kopos/internal/proc"
+	"kopos/internal/security"
+	"kopos/internal/version"
 )
 
 // Transport abstracts the JSON-RPC communication layer for MCP.
@@ -20,21 +24,29 @@ type Transport interface {
 
 // Connection represents an active MCP server connection.
 type Connection struct {
-	Name          string
-	Tools         []ToolDescriptor
-	ServerName    string
-	ServerVersion string
+	Name            string
+	Tools           []ToolDescriptor
+	ServerName      string
+	ServerVersion   string
+	ProtocolVersion string
 	// ParallelToolCalls mirrors the server config; bridges read it to opt in to concurrent calls.
 	ParallelToolCalls bool
-	transport         Transport
-	recvCtx           context.Context
-	recvCancel        context.CancelFunc
-	receiverOnce      sync.Once
-	closeOnce         sync.Once
-	pendingMu         sync.Mutex
-	pending           map[int64]chan callResult
-	recvErrMu         sync.RWMutex
-	recvErr           error
+	// Trusted mirrors the server config; bridges honor readOnlyHint/destructiveHint only when true.
+	Trusted bool
+	// allowlist is the server's tool_allowlist. When set, Tools holds only these tools and
+	// CallTool refuses any other name. Empty means every tool the server lists.
+	allowlist      []string
+	transport      Transport
+	onToolsChanged func()
+	onDisconnect   func(error)
+	recvCtx        context.Context
+	recvCancel     context.CancelFunc
+	receiverOnce   sync.Once
+	closeOnce      sync.Once
+	pendingMu      sync.Mutex
+	pending        map[int64]chan callResult
+	recvErrMu      sync.RWMutex
+	recvErr        error
 }
 
 type callResult struct {
@@ -92,15 +104,17 @@ type StdioTransport struct {
 }
 
 // NewStdioTransport spawns a subprocess and connects via JSON-RPC over stdio.
-// The child's env is the parent environment merged with env overrides, and its
+// The child env is the scrubbed daemon environment (security.ChildEnv: the allowlist plus
+// each passthrough name) merged with the configured env overrides, and its
 // stderr is captured into a bounded ring — both owned by proc.Start. sandbox,
 // when non-nil, confines the child before it starts (built from config via
 // core.Config.SandboxApplier); a nil sandbox leaves the child unconfined.
-func NewStdioTransport(command string, args []string, env map[string]string, sandbox func(*exec.Cmd)) (*StdioTransport, error) {
+func NewStdioTransport(command string, args []string, env map[string]string, passthrough []string, sandbox func(*exec.Cmd)) (*StdioTransport, error) {
 	p, err := proc.Start(context.Background(), proc.Options{
 		Command:     command,
 		Args:        args,
 		Env:         env,
+		BaseEnv:     security.ChildEnv(os.Environ(), passthrough),
 		Stdin:       true,
 		Stdout:      true,
 		StderrLimit: stderrBufferLimit,
@@ -174,8 +188,8 @@ func newConnection(name string, transport Transport) *Connection {
 // to re-run the child manually under strace / dtruss to see what
 // actually went wrong. With the diagnostic appended, a missing
 // dependency or version mismatch is visible in the original error.
-func ConnectStdio(ctx context.Context, name, command string, args []string, env map[string]string, sandbox func(*exec.Cmd)) (*Connection, error) {
-	transport, err := NewStdioTransport(command, args, env, sandbox)
+func ConnectStdio(ctx context.Context, name, command string, args []string, env map[string]string, passthrough []string, sandbox func(*exec.Cmd)) (*Connection, error) {
+	transport, err := NewStdioTransport(command, args, env, passthrough, sandbox)
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +258,11 @@ func (c *Connection) call(ctx context.Context, method string, params any) (json.
 
 func (c *Connection) initialize(ctx context.Context) error {
 	result, err := c.call(ctx, "initialize", map[string]any{
-		"protocolVersion": "2024-11-05",
+		"protocolVersion": DefaultMCPProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo": map[string]string{
 			"name":    "kopos",
-			"version": "0.1.0",
+			"version": version.Version,
 		},
 	})
 	if err != nil {
@@ -256,7 +270,8 @@ func (c *Connection) initialize(ctx context.Context) error {
 	}
 
 	var info struct {
-		ServerInfo struct {
+		ProtocolVersion string `json:"protocolVersion"`
+		ServerInfo      struct {
 			Name    string `json:"name"`
 			Version string `json:"version"`
 		} `json:"serverInfo"`
@@ -264,6 +279,13 @@ func (c *Connection) initialize(ctx context.Context) error {
 	if json.Unmarshal(result, &info) == nil {
 		c.ServerName = info.ServerInfo.Name
 		c.ServerVersion = info.ServerInfo.Version
+		c.ProtocolVersion = info.ProtocolVersion
+		if c.ProtocolVersion == "" {
+			c.ProtocolVersion = DefaultMCPProtocolVersion
+		}
+		if setter, ok := c.transport.(protocolVersionSetter); ok {
+			setter.setProtocolVersion(c.ProtocolVersion)
+		}
 	}
 
 	// Send initialized notification (no id — MCP spec requirement).
@@ -285,21 +307,41 @@ func (c *Connection) listTools(ctx context.Context) error {
 			Name        string          `json:"name"`
 			Description string          `json:"description"`
 			InputSchema json.RawMessage `json:"inputSchema"`
+			Annotations *struct {
+				ReadOnlyHint    *bool `json:"readOnlyHint,omitempty"`
+				DestructiveHint *bool `json:"destructiveHint,omitempty"`
+			} `json:"annotations,omitempty"`
 		} `json:"tools"`
 	}
 	if err := json.Unmarshal(result, &resp); err != nil {
 		return err
 	}
 
-	c.Tools = make([]ToolDescriptor, len(resp.Tools))
+	tools := make([]ToolDescriptor, len(resp.Tools))
 	for i, t := range resp.Tools {
-		c.Tools[i] = ToolDescriptor{
+		td := ToolDescriptor{
 			Name:        t.Name,
 			Description: t.Description,
 			InputSchema: t.InputSchema,
 		}
+		if t.Annotations != nil {
+			td.ReadOnlyHint = t.Annotations.ReadOnlyHint
+			td.DestructiveHint = t.Annotations.DestructiveHint
+		}
+		tools[i] = td
 	}
+	c.Tools = FilterByAllowlist(tools, c.allowlist)
 	return nil
+}
+
+// applyAllowlist limits the connection to the server's tool_allowlist. It filters the tools
+// already listed, and every later refresh and call honours it. It returns how many listed
+// tools it hid.
+func (c *Connection) applyAllowlist(allowlist []string) int {
+	c.allowlist = append([]string(nil), allowlist...)
+	listed := len(c.Tools)
+	c.Tools = FilterByAllowlist(c.Tools, c.allowlist)
+	return listed - len(c.Tools)
 }
 
 // RefreshTools re-discovers tools from the connected MCP server.
@@ -309,6 +351,9 @@ func (c *Connection) RefreshTools(ctx context.Context) error {
 
 // CallTool invokes a tool on the connected MCP server.
 func (c *Connection) CallTool(ctx context.Context, name string, input json.RawMessage) (*ToolCallResult, error) {
+	if len(c.allowlist) > 0 && !slices.Contains(c.allowlist, name) {
+		return nil, fmt.Errorf("mcp: tool %q is not in the tool_allowlist of server %q", name, c.Name)
+	}
 	result, err := c.call(ctx, "tools/call", map[string]any{
 		"name":      name,
 		"arguments": input,
@@ -317,24 +362,7 @@ func (c *Connection) CallTool(ctx context.Context, name string, input json.RawMe
 		return nil, err
 	}
 
-	var resp struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		IsError bool `json:"isError"`
-	}
-	if err := json.Unmarshal(result, &resp); err != nil {
-		return &ToolCallResult{Content: string(result)}, nil
-	}
-
-	var text string
-	for _, c := range resp.Content {
-		if c.Type == "text" {
-			text += c.Text
-		}
-	}
-	return &ToolCallResult{Content: text, IsError: resp.IsError}, nil
+	return parseToolCallResult(result), nil
 }
 
 // Close terminates the connection.
@@ -424,10 +452,14 @@ func (c *Connection) receiveLoop() {
 			}
 			c.setReceiverErr(err)
 			c.failAllPending(err)
+			if c.onDisconnect != nil {
+				go c.onDisconnect(err)
+			}
 			return
 		}
 
 		if !responseHasID(respData) {
+			c.handleNotification(respData)
 			continue
 		}
 

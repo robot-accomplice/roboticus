@@ -18,6 +18,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/proc"
@@ -28,13 +29,15 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg        *core.Config
-	configPath string
-	store      *db.Store
+	cfg         *core.Config
+	cfgHolder   *core.ConfigHolder
+	fallbackCfg core.ConfigHolder
+	configPath  string
+	store       *db.Store
 	// ks is the operator's keystore. Held so the maintenance heartbeat's capability domain can read
 	// the OAuth grants it checks for expiry -- an expired grant is otherwise invisible until the
 	// agent reaches for that server's tool mid-task (KOP-94 (#328)).
-	ks       *core.Keystore
+	ks       *keystore.Keystore
 	llm      *llm.Service
 	pipe     pipeline.Runner
 	router   *channel.Router
@@ -52,21 +55,10 @@ type Daemon struct {
 	// agency-config-apply reuses the boot scan instead of re-walking the filesystem — which on a
 	// wedged vault path would otherwise abandon another goroutine on the un-cancelable open per
 	// reconfig. Bounds the documented residual to one in-flight scan per process/path.
-	vaultScan *vaultScanCache
-	// workspaceJudgeCache memoizes workspace-detritus verdicts ACROSS maintenance
-	// heartbeats so a stable file is LLM-classified at most once, not re-judged every
-	// ~60s cycle. Lazily initialized (workspaceVerdictCache); persists for the process.
-	workspaceJudgeCache   *workspaceJudgeVerdictCache
-	workspaceJudgeCacheMu sync.Mutex
-	// inFlightTurns counts user turns currently executing. Background LLM memory
-	// maintenance (consolidation/curation) must NOT run while a turn is in flight on a
-	// single-slot local host — it competes for the one inference slot and serializes
-	// behind the live turn, inflating latency (recorded: curation ran mid-turn, ~60s
-	// each on the serial slot). The DB quiescence gate was inert (sessions.updated_at is
-	// never bumped per turn), so this is the live, exact in-flight signal.
-	inFlightTurns   atomic.Int64
-	embedderSidecar atomic.Pointer[proc.Supervisor]
-	chatSidecar     atomic.Pointer[proc.Supervisor]
+	vaultScan       *vaultScanCache
+	embedderSidecar   atomic.Pointer[proc.Supervisor]
+	chatSidecar       atomic.Pointer[proc.Supervisor]
+	controllerSidecar atomic.Pointer[proc.Supervisor]
 	// whisperSidecar supervises the bundled whisper.cpp speech-to-text process;
 	// whisperSidecarStatus records why an ENABLED sidecar is not being supervised at
 	// all (artifacts missing, endpoint held by another process), so readiness can say
@@ -83,6 +75,10 @@ type Daemon struct {
 	// gpuProvisionInFlight guards the async a-la-carte GPU-backend provisioner so only one
 	// background fetch runs at a time (see maybeProvisionPreferredGPUBackend).
 	gpuProvisionInFlight atomic.Bool
+	// chatSidecarStartFailed records that the current chat sidecar failed to reach healthy
+	// AFTER GGUF provisioning completed, so the async GPU provisioner can hot-restart onto
+	// the newly provisioned GPU binary instead of waiting indefinitely on a dead CPU start.
+	chatSidecarStartFailed atomic.Bool
 	chatSidecarStop      context.CancelFunc
 	chatSidecarDone      chan struct{}
 	// Embedder-sidecar runtime lifecycle, mirroring the chat fields: stop+done track
@@ -92,6 +88,16 @@ type Daemon struct {
 	embedderSidecarMu   sync.Mutex
 	embedderSidecarStop context.CancelFunc
 	embedderSidecarDone chan struct{}
+	// Controller-sidecar runtime lifecycle (KOP-59), mirroring the embedder fields
+	// so QuiesceBundledSidecars can stop-and-wait it cleanly during upgrades.
+	controllerSidecarMu   sync.Mutex
+	controllerSidecarStop context.CancelFunc
+	controllerSidecarDone chan struct{}
+	// toolEmbedMu coalesces overlapping tool-descriptor embedding passes into one
+	// in-flight pass plus at most one queued follow-up pass (#40).
+	toolEmbedMu      sync.Mutex
+	toolEmbedRunning bool
+	toolEmbedPending bool
 	// runtimeSignOnce guards the pre-spawn macOS self-heal that ad-hoc re-signs the
 	// bundled llama.cpp runtime binaries (shared by both sidecars). Once per daemon
 	// lifetime is enough — both sidecars resolve the same bin dir. See
@@ -104,6 +110,7 @@ type Daemon struct {
 	quiesceTimer  *time.Timer
 	quiesceRec    sidecarQuiesceRecord
 	memMgr        *memory.Manager
+	retriever     *memory.Retriever
 	skillInv      *skillInventory
 	agencySvc     *agency.Service
 	agencyRunner  pipeline.Runner
@@ -117,8 +124,9 @@ type Daemon struct {
 	lifecycleMu        sync.Mutex
 	agencyLoopMu       sync.Mutex
 	agencyLoopCancel   context.CancelFunc
+	agencyTriggerCh    chan struct{}
 	agencyLoopID       int64
-	standingBlockState *standingBlockTracker
+	standingBlockState *agency.StandingBlockTracker
 	fundingNotifier    *fundingNotificationLatch
 	// tools is the fully registered tool surface. Retained so maintenance can check the operator's
 	// approval gates against the REAL tool set: a gated_tools entry naming a tool that does not

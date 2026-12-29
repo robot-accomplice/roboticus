@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/testutil"
 )
 
 func TestBuildConfigTOML_Ollama(t *testing.T) {
@@ -221,5 +222,54 @@ func TestBuildConfigTOML_Bundled(t *testing.T) {
 	}
 	if strings.Contains(out, "api_key") {
 		t.Errorf("bundled setup must not reference an API key; got:\n%s", out)
+	}
+}
+
+// KOP-390: `kopos setup personality --check` reports misplaced/unknown keys with file, table, and
+// key and exits non-zero; clean personality files exit zero.
+func TestSetupPersonalityCheck_ReportsMisplacedKeysAndExitsNonZero(t *testing.T) {
+	home := t.TempDir()
+	ws := filepath.Join(home, ".kopos", "workspace")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "OPERATOR.toml"), []byte("[preferences]\ncontext = \"misplaced\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testutil.SetHome(t, home)
+	t.Setenv("KOPOS_HOME", filepath.Join(home, ".kopos"))
+
+	var outBuf, errBuf strings.Builder
+	setupPersonalityCmd.SetOut(&outBuf)
+	setupPersonalityCmd.SetErr(&errBuf)
+	setupPersonalityCheck = true
+	t.Cleanup(func() {
+		setupPersonalityCheck = false
+		setupPersonalityCmd.SetOut(nil)
+		setupPersonalityCmd.SetErr(nil)
+	})
+
+	err := setupPersonalityCmd.RunE(setupPersonalityCmd, nil)
+	if err == nil {
+		t.Fatal("expected non-zero error for misplaced TOML key, got nil")
+	}
+	stderr := errBuf.String()
+	for _, want := range []string{"OPERATOR.toml", "[preferences]", "context"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q; got:\n%s", want, stderr)
+		}
+	}
+
+	// Fix OPERATOR.toml and verify --check now exits zero.
+	if err := os.WriteFile(filepath.Join(ws, "OPERATOR.toml"), []byte("context = \"top level\"\n[preferences]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outBuf.Reset()
+	errBuf.Reset()
+	if err := setupPersonalityCmd.RunE(setupPersonalityCmd, nil); err != nil {
+		t.Fatalf("expected nil error on clean personality files, got: %v (stderr=%s)", err, errBuf.String())
+	}
+	if !strings.Contains(outBuf.String(), "OK") {
+		t.Errorf("expected OK on stdout, got: %q", outBuf.String())
 	}
 }

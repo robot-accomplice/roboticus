@@ -25,9 +25,10 @@ var rawSQLMethods = map[string]bool{
 }
 
 // sqlOwner reports whether pkg may send SQL text: the store and its
-// subpackages, and the *state packages that own their tables.
+// subpackages, the *state packages that own their tables, and internal/testutil
+// (test-only fixture seeders, never imported by production code).
 func sqlOwner(pkg string) bool {
-	if under(pkg, module+"/internal/db") {
+	if under(pkg, module+"/internal/db") || under(pkg, module+"/internal/testutil") {
 		return true
 	}
 	rel := strings.TrimPrefix(pkg, module+"/internal/")
@@ -71,30 +72,27 @@ var knownRawSQL = map[string]int{
 	"cmd/models/models_churn.go":                              2,
 	"cmd/models/models_exercise_run.go":                       7,
 	"cmd/traces/replay.go":                                    1,
-	"internal/agent/abuse.go":                                 2,
-	"internal/agent/ingest.go":                                1,
-	"internal/agent/learning.go":                              3,
+	"internal/agent/learning.go":                              1,
 	"internal/agent/memory/consolidation.go":                  4,
 	"internal/agent/memory/consolidation_distillation.go":     2,
 	"internal/agent/memory/consolidation_phases.go":           10,
-	"internal/agent/memory/consolidation_phases_lifecycle.go": 15,
+	"internal/agent/memory/consolidation_phases_lifecycle.go": 13,
+	"internal/agent/memory/consolidation_promotion.go":        2, // moved from consolidation_phases_lifecycle.go (line cap), not new SQL
 	"internal/agent/memory/consolidation_phases_named.go":     8,
 	"internal/agent/memory/consolidation_scope.go":            6,
 	"internal/agent/memory/consolidation_tool_efficacy.go":    1,
 	"internal/agent/memory/executive.go":                      6,
 	"internal/agent/memory/executive_format.go":               2,
 	"internal/agent/memory/graph.go":                          2,
-	"internal/agent/memory/index.go":                          1,
 	"internal/agent/memory/manager.go":                        4,
 	"internal/agent/memory/manager_store.go":                  10,
 	"internal/agent/memory/policy_ingestion.go":               3,
 	"internal/agent/memory/retrieval.go":                      1,
-	"internal/agent/memory/retrieval_episodic.go":             6,
-	"internal/agent/memory/retrieval_path_telemetry.go":       1,
+	"internal/agent/memory/retrieval_episodic.go":             4,
 	"internal/agent/memory/retrieval_tiers.go":                3,
 	"internal/agent/memory/retrieval_tiers_graph.go":          1,
-	"internal/agent/memory/retrieval_tiers_procedural.go":     10,
-	"internal/agent/memory/retrieval_tiers_relationship.go":   4,
+	"internal/agent/memory/retrieval_tiers_procedural.go":     8,
+	"internal/agent/memory/retrieval_tiers_relationship.go":   3,
 	"internal/agent/memory/retrieval_working.go":              4,
 	"internal/agent/memory/scratchpad.go":                     13,
 	"internal/agent/memory/semantic_supersession.go":          3,
@@ -133,23 +131,22 @@ var knownRawSQL = map[string]int{
 	"internal/mechanic/wiring_domain.go":                      1,
 	"internal/modelbench/sender.go":                           1,
 	"internal/operator/candidates.go":                         1,
-	"internal/pipeline/bot_commands.go":                       4,
-	"internal/pipeline/bot_commands_admin.go":                 3,
+	"internal/pipeline/botcmd/bot_commands.go":                4,
+	"internal/pipeline/botcmd/bot_commands_admin.go":          3,
+	"internal/pipeline/botcmd/cron_status.go":                 3,
 	"internal/pipeline/consent.go":                            5,
-	"internal/pipeline/cron_status.go":                        3,
 	"internal/pipeline/pipeline_gaps.go":                      1,
 	"internal/pipeline/pipeline_gaps_quality.go":              1,
 	"internal/pipeline/pipeline_guard_context.go":             3,
 	"internal/pipeline/pipeline_run_stages_inference.go":      1,
-	"internal/pipeline/pipeline_run_stages_scheduler.go":      1,
 	"internal/pipeline/pipeline_stages_inference.go":          1,
 	"internal/pipeline/pipeline_stages_session.go":            4,
 	"internal/pipeline/pipeline_stages_synthesis.go":          1,
 	"internal/pipeline/pipeline_utils.go":                     2,
-	"internal/pipeline/post_turn.go":                          5,
-	"internal/pipeline/post_turn_reflection.go":               5,
-	"internal/pipeline/turn_diagnostics_db.go":                8,
+	"internal/pipeline/posturn/post_turn.go":                  4,
+	"internal/pipeline/posturn/post_turn_reflection.go":       5,
 	"internal/pipeline/turn_finalize.go":                      1,
+	"internal/pipeline/turndiag/turn_diagnostics_db.go":       8,
 	"internal/schedule/tasks.go":                              4,
 	"internal/schedule/worker.go":                             8,
 	"internal/schedule/worker_circuit.go":                     4,

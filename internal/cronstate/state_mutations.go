@@ -79,9 +79,9 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 	// case from "silently create something undeliverable" to "fail honestly". The
 	// agent/pipeline callers surface this gracefully (an honest blocker, not a
 	// 500); the operator surfaces return it as a 400.
-	if db.CronPayloadGeneratesOutput(input.PayloadJSON) &&
+	if !input.Silent && db.CronPayloadGeneratesOutput(input.PayloadJSON) &&
 		strings.EqualFold(strings.TrimSpace(input.DeliveryMode), "none") {
-		return "", fmt.Errorf("%w: this job produces output but has no delivery channel, so its report would be silently dropped; give it a delivery channel and recipient", ErrInvalidDeliveryTarget)
+		return "", fmt.Errorf("%w: this job produces output but this conversation has no delivery channel; set silent=true to store run results without pushing messages, or tell the user that delivery requires a messaging channel", ErrInvalidDeliveryTarget)
 	}
 	if issue := ValidateDeliveryTarget(input.DeliveryMode, input.DeliveryChannel, input.DeliveryRecipient); issue != "" {
 		return "", fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)
@@ -157,7 +157,7 @@ func logJobCreated(id, name string, creator core.AuthorityLevel) {
 		Msg("cron job created; runs are capped at the creator's authority")
 }
 
-func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobUpdate) error {
+func UpdateJobRecord(ctx context.Context, store db.Querier, id string, input JobUpdate) error {
 	if store == nil {
 		return errors.New("cron database unavailable")
 	}
@@ -181,6 +181,15 @@ func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobU
 	if input.ScheduleExpr != nil {
 		setClauses = append(setClauses, "schedule_expr = ?")
 		args = append(args, *input.ScheduleExpr)
+	}
+	if input.ScheduleKind != nil || input.ScheduleExpr != nil {
+		// The worker trusts a stored next_run_at before it reads the expression, so a slot computed
+		// from the old schedule would fire once more. Clear it: the new schedule decides the next run.
+		setClauses = append(setClauses, "next_run_at = NULL")
+	}
+	if input.Silent != nil {
+		setClauses = append(setClauses, "silent = ?")
+		args = append(args, *input.Silent)
 	}
 	if input.Enabled != nil {
 		setClauses = append(setClauses, "enabled = ?")
@@ -233,7 +242,7 @@ func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobU
 	return nil
 }
 
-func DeleteJob(ctx context.Context, store *db.Store, id string) error {
+func DeleteJob(ctx context.Context, store db.Querier, id string) error {
 	if store == nil {
 		return ErrNotFound
 	}

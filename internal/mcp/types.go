@@ -16,6 +16,10 @@ type McpServerConfig struct {
 	ToolAllowlist []string          `json:"tool_allowlist,omitempty" mapstructure:"tool_allowlist"`
 	// ParallelToolCalls lets the agent run this server's tools concurrently within one response. Off by default: Kopos cannot know whether a third-party server is safe for concurrent calls.
 	ParallelToolCalls bool `json:"parallel_tool_calls,omitempty" mapstructure:"parallel_tool_calls"`
+	// ConnectTimeoutSeconds bounds connect, TLS and response headers of an sse/http server. 0 = the default.
+	ConnectTimeoutSeconds int `json:"connect_timeout_seconds,omitempty" mapstructure:"connect_timeout_seconds"`
+	// Trusted opts this server into honoring MCP tool annotations (readOnlyHint / destructiveHint).
+	Trusted bool `json:"trusted,omitempty" mapstructure:"trusted"`
 }
 
 // SSEValidationEvidence captures a reproducible validation artifact for a named
@@ -46,19 +50,24 @@ type SSEValidationToolCall struct {
 
 // ToolDescriptor describes a tool exposed by an MCP server.
 type ToolDescriptor struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"input_schema"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	InputSchema     json.RawMessage `json:"input_schema"`
+	ReadOnlyHint    *bool           `json:"read_only_hint,omitempty"`
+	DestructiveHint *bool           `json:"destructive_hint,omitempty"`
 }
 
 // ServerStatus reports the health of an MCP connection.
 type ServerStatus struct {
-	Name          string `json:"name"`
-	Connected     bool   `json:"connected"`
-	ToolCount     int    `json:"tool_count"`
-	ServerName    string `json:"server_name,omitempty"`
-	ServerVersion string `json:"server_version,omitempty"`
-	Error         string `json:"error,omitempty"`
+	Name            string `json:"name"`
+	Connected       bool   `json:"connected"`
+	ToolCount       int    `json:"tool_count"`
+	ServerName      string `json:"server_name,omitempty"`
+	ServerVersion   string `json:"server_version,omitempty"`
+	ProtocolVersion string `json:"protocol_version,omitempty"`
+	ReconnectCount  int    `json:"reconnect_count,omitempty"`
+	LastError       string `json:"last_error,omitempty"`
+	Error           string `json:"error,omitempty"`
 }
 
 // ToolCallResult is the response from calling an MCP tool.

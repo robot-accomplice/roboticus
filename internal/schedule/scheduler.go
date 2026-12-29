@@ -58,6 +58,19 @@ type CronJob struct {
 	// Silent marks a run that sends a message only when it has something to report. The executor
 	// signals "nothing to report" with ErrQuietRun.
 	Silent bool `json:"silent,omitempty"`
+	// Model pins this cron job to a specific "provider/model" spec (empty = default routing, KOP-320).
+	Model string `json:"model,omitempty"`
+	// AllowFallback controls whether this cron job may fall back to other providers on failure.
+	// Nil defaults to true so existing jobs keep fallback behavior; false fails loudly instead.
+	AllowFallback *bool `json:"allow_fallback,omitempty"`
+}
+
+// FallbackAllowed reports whether the cron job permits provider fallback (default true).
+func (j *CronJob) FallbackAllowed() bool {
+	if j == nil || j.AllowFallback == nil {
+		return true
+	}
+	return *j.AllowFallback
 }
 
 // DurableScheduler evaluates cron/interval/at schedules (pure function, no DB).
@@ -301,7 +314,7 @@ func matchesCron(expr string, t time.Time) bool {
 
 // cronFieldMatches checks a single cron field against a value.
 // Supports: *, N, N-M, */N, N,M,...
-func cronFieldMatches(field string, value, max int) bool {
+func cronFieldMatches(field string, value, maxLen int) bool {
 	if field == "*" {
 		return true
 	}
@@ -404,6 +417,9 @@ const (
 	CronRunDeferredInactive CronRunStatus = "deferred_inactive"
 	// CronRunQuiet: a silent run completed with nothing to report and sent no message. A success.
 	CronRunQuiet CronRunStatus = "quiet"
+	// CronRunStopped: the job was disabled or deleted while the run was in flight, so its result
+	// was not delivered. Not a failure.
+	CronRunStopped CronRunStatus = "stopped"
 )
 
 // CronRun records a single execution of a cron job.

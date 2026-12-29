@@ -30,14 +30,62 @@ func (r *authorityRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) Deci
 		return Allow() // unknown tool handled elsewhere
 	}
 
-	risk := tool.Risk()
+	return EvaluateAuthority(req.Authority, tool.Risk())
+}
+
+// EvaluateAuthority applies the single canonical authority-vs-risk matrix shared by
+// both the LLM tool-dispatch policy engine (authorityRule) and direct pipeline stages.
+func EvaluateAuthority(authority core.AuthorityLevel, risk tools.RiskLevel) DecisionResult {
 	switch {
-	case risk == tools.RiskForbidden && req.Authority != core.AuthorityOperator:
+	case risk == tools.RiskForbidden && authority != core.AuthorityOperator:
 		return Deny("authority", "forbidden tools require operator authority")
-	case risk == tools.RiskDangerous && req.Authority < core.AuthoritySelfGenerated:
+	case risk == tools.RiskDangerous && authority < core.AuthoritySelfGenerated:
 		return Deny("authority", "dangerous tools require self-generated or higher authority")
-	case risk == tools.RiskCaution && req.Authority < core.AuthorityPeer:
+	case risk == tools.RiskCaution && authority < core.AuthorityPeer:
 		return Deny("authority", "caution tools require peer or higher authority")
+	default:
+		return Allow()
+	}
+}
+
+// EvaluateDirectStage evaluates whether a short-circuit pipeline stage may run for a turn.
+// It shares operatorOnlyRule and EvaluateAuthority with the LLM tool loop and additionally
+// enforces ReadOnlyToolSurface so mutating direct stages (risk > RiskSafe) cannot bypass
+// read-only confinement on autonomous or preset-restricted turns (#451).
+func EvaluateDirectStage(claim *core.SecurityClaim, risk tools.RiskLevel, readOnlySurface bool) DecisionResult {
+	if claim.InstructionRefused() {
+		return (&operatorOnlyRule{}).Evaluate(&ToolCallRequest{SecurityClaim: claim}, nil)
+	}
+	if readOnlySurface && risk > tools.RiskSafe {
+		return Deny("read_only_surface", "mutating direct stages are blocked on read-only turns")
+	}
+	var authority core.AuthorityLevel
+	if claim != nil {
+		authority = claim.Authority
+	}
+	return EvaluateAuthority(authority, risk)
+}
+
+// CheckProtectedPath checks a single path candidate against the policy engine's protected
+// path patterns (including operator-only write-protected files like FIRMWARE.toml) and
+// traversal rules. Shared by pathProtectionRule and direct file-write stages so direct
+// writes cannot bypass .env / kopos.toml / wallet.json / FIRMWARE.toml protection (#451).
+func CheckProtectedPath(candidate string) DecisionResult {
+	lower := strings.ToLower(candidate)
+	for _, pattern := range protectedPatterns {
+		if strings.Contains(lower, pattern) {
+			return Deny("path_protection",
+				fmt.Sprintf("arguments reference protected path pattern %q", pattern))
+		}
+	}
+	for _, pattern := range writeProtectedPatterns {
+		if strings.Contains(lower, pattern) {
+			return Deny("path_protection",
+				fmt.Sprintf("arguments attempt to modify operator-only file %q", pattern))
+		}
+	}
+	if pathargs.LooksTraversal(candidate) {
+		return Deny("path_protection", "path traversal detected")
 	}
 	return Allow()
 }
@@ -92,6 +140,13 @@ var protectedPatterns = []string{
 	"config-overrides.toml",
 }
 
+// writeProtectedPatterns are operator-owned files the agent may read for self-awareness
+// (e.g., FIRMWARE.toml guardrails) but must never modify via write/edit/shell tools.
+// OS.toml is intentionally excluded so the agent can evolve its own personality/voice.
+var writeProtectedPatterns = []string{
+	"firmware.toml",
+}
+
 func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) DecisionResult {
 	candidates := pathProtectionCandidates(req)
 	// A declared write sink: its destination is inspected whatever its shape, and a call with no
@@ -125,6 +180,16 @@ func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry)
 			if strings.Contains(strings.ToLower(candidate), pattern) {
 				return Deny("path_protection",
 					fmt.Sprintf("arguments reference protected path pattern %q", pattern))
+			}
+		}
+	}
+	if !tools.IsReadOnlyExploration(req.ToolName) {
+		for _, pattern := range writeProtectedPatterns {
+			for _, candidate := range scanned {
+				if strings.Contains(strings.ToLower(candidate), pattern) {
+					return Deny("path_protection",
+						fmt.Sprintf("arguments attempt to modify operator-only file %q", pattern))
+				}
 			}
 		}
 	}
@@ -215,8 +280,12 @@ type rateLimitRule struct {
 	calls        map[string][]time.Time
 }
 
-func (r *rateLimitRule) Name() string  { return "rate_limit" }
-func (r *rateLimitRule) Priority() int { return 5 }
+func (r *rateLimitRule) Name() string { return "rate_limit" }
+
+// rateLimitRulePriority puts the rate limit after every other built-in rule (see NewEngine).
+const rateLimitRulePriority = 100
+
+func (r *rateLimitRule) Priority() int { return rateLimitRulePriority }
 
 func (r *rateLimitRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
 	r.mu.Lock()
@@ -225,7 +294,13 @@ func (r *rateLimitRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decisi
 	now := time.Now()
 	cutoff := now.Add(-time.Minute)
 
-	// Prune old entries.
+	// Prune old entries, and drop every tool with none left, so the map holds only the tools
+	// called in the last minute. A model can ask for any tool name.
+	for name, times := range r.calls {
+		if len(times) == 0 || !times[len(times)-1].After(cutoff) {
+			delete(r.calls, name)
+		}
+	}
 	times := r.calls[req.ToolName]
 	fresh := times[:0]
 	for _, t := range times {
@@ -247,6 +322,7 @@ func (r *rateLimitRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decisi
 
 type validationRule struct {
 	maxParamBytes int
+	bashConfined  bool
 }
 
 func (r *validationRule) Name() string  { return "validation" }
@@ -254,21 +330,52 @@ func (r *validationRule) Priority() int { return 6 }
 
 var dangerousShellChainPattern = regexp.MustCompile(`(?i);\s*(?:[\w./-]*/)?(?:rm|curl|wget)(?:\s|$)`)
 
-// looksMalicious detects shell injection and path traversal patterns.
-// checks, NOT blanket pattern matching. Allows legitimate pipe/redirect/chain usage.
-func looksMalicious(s string) bool {
+// bashToolName is the shell tool. Its command is shell by design, so shell syntax in it is not an
+// injection when the OS sandbox confines what it can write (turn 88e3aa87, 2026-12-05).
+const bashToolName = "bash"
+
+// looksLikeShellInjection detects shell syntax in an argument of a tool that is not a shell.
+// Allows legitimate pipe/redirect/chain usage.
+func looksLikeShellInjection(s string) bool {
 	// Shell injection: $ combined with ( or ` or ${ (command substitution).
 	if strings.Contains(s, "$(") || strings.Contains(s, "${") || strings.Contains(s, "$`") {
 		return true
 	}
 	// Semicolon chaining only when combined with dangerous commands.
-	if dangerousShellChainPattern.MatchString(s) {
-		return true
-	}
-	if pathargs.LooksTraversal(s) {
-		return true
-	}
-	return false
+	return dangerousShellChainPattern.MatchString(s)
+}
+
+// looksMalicious detects shell injection and path traversal patterns.
+func looksMalicious(s string) bool {
+	return looksLikeShellInjection(s) || pathargs.LooksTraversal(s)
+}
+
+// fileWriteContentExemptTools are file-authoring tools whose content arguments
+// carry arbitrary data (such as shell scripts with $(...) or ${...}) rather than
+// executable commands (#253).
+var fileWriteContentExemptTools = map[string]bool{
+	"write_file":     true,
+	"edit_file":      true,
+	"obsidian_write": true,
+	"create_file":    true,
+	"append_file":    true,
+}
+
+// fileWriteContentFields are argument keys carrying file content rather than paths.
+var fileWriteContentFields = map[string]bool{
+	"content":     true,
+	"text":        true,
+	"body":        true,
+	"old_string":  true,
+	"new_string":  true,
+	"old_text":    true,
+	"new_text":    true,
+	"replacement": true,
+}
+
+type validationStringEntry struct {
+	key   string
+	value string
 }
 
 func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
@@ -279,8 +386,17 @@ func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decis
 	}
 
 	// Rust parity: extract string values and check each for malicious patterns.
-	for _, value := range validationStringValues(req.Arguments) {
-		if looksMalicious(value) {
+	check := looksMalicious
+	if req.ToolName == bashToolName && r.bashConfined {
+		check = pathargs.LooksTraversal
+	}
+	exemptContent := fileWriteContentExemptTools[strings.ToLower(strings.TrimSpace(req.ToolName))]
+	for _, entry := range validationStringEntries(req.Arguments) {
+		if exemptContent && fileWriteContentFields[strings.ToLower(strings.TrimSpace(entry.key))] {
+			// File content is data, not a shell command; path traversal is checked on path fields.
+			continue
+		}
+		if check(entry.value) {
 			return Deny("validation",
 				"arguments contain potentially malicious pattern (shell injection or path traversal)")
 		}
@@ -289,29 +405,29 @@ func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decis
 	return Allow()
 }
 
-func validationStringValues(args string) []string {
+func validationStringEntries(args string) []validationStringEntry {
 	var decoded any
 	if err := json.Unmarshal([]byte(args), &decoded); err != nil {
-		return []string{args}
+		return []validationStringEntry{{value: args}}
 	}
-	var values []string
-	collectValidationStringValues(decoded, &values)
-	return values
+	var entries []validationStringEntry
+	collectValidationStringEntries("", decoded, &entries)
+	return entries
 }
 
-func collectValidationStringValues(value any, values *[]string) {
+func collectValidationStringEntries(key string, value any, entries *[]validationStringEntry) {
 	switch v := value.(type) {
 	case string:
 		if strings.TrimSpace(v) != "" {
-			*values = append(*values, v)
+			*entries = append(*entries, validationStringEntry{key: key, value: v})
 		}
 	case []any:
 		for _, item := range v {
-			collectValidationStringValues(item, values)
+			collectValidationStringEntries(key, item, entries)
 		}
 	case map[string]any:
-		for _, item := range v {
-			collectValidationStringValues(item, values)
+		for k, item := range v {
+			collectValidationStringEntries(k, item, entries)
 		}
 	}
 }

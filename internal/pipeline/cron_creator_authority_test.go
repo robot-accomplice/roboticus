@@ -8,7 +8,8 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/testutil"
 )
 
 // resolveCronRunClaim runs the authority stage exactly as a cron run does: PresetCron, no channel
@@ -20,7 +21,7 @@ func resolveCronRunClaim(t *testing.T, creator *core.AuthorityLevel, threatCauti
 		cfg:           PresetCron(),
 		input:         Input{CronCreatorAuthority: creator},
 		session:       NewSession("cron-s1", "agent-1", "TestBot"),
-		tr:            NewTraceRecorder(),
+		tr:            trace.NewTraceRecorder(),
 		threatCaution: threatCaution,
 	}
 	pipe.stageAuthority(context.Background(), pc)
@@ -115,7 +116,7 @@ func TestSchedulerDirectMutation_RecordsTurnClaimAuthority(t *testing.T) {
 		input:    Input{Platform: "telegram", ChatID: "chat-9", SenderID: "peer-9", AgentID: "agent-1"},
 		content:  "Create a cron job named tick-check every 5 minutes with plain task payload record tick",
 		session:  NewSession("s-direct", "agent-1", "TestBot"),
-		tr:       NewTraceRecorder(),
+		tr:       trace.NewTraceRecorder(),
 		secClaim: core.SecurityClaim{Authority: core.AuthorityPeer, Ceiling: core.AuthorityOperator},
 	}
 	outcome, err := pipe.stageSchedulerDirectMutation(context.Background(), pc)

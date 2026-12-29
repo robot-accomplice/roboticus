@@ -30,7 +30,11 @@ func TestInsertExerciseResults_BatchPersistsAllRows(t *testing.T) {
 	if err := InsertExerciseResults(ctx, store, rows); err != nil {
 		t.Fatalf("InsertExerciseResults: %v", err)
 	}
-	if got := ExerciseResultCountByModel(ctx, store)["m-batch"]; got != n {
+	var got int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM exercise_results WHERE model = ?`, "m-batch").Scan(&got); err != nil {
+		t.Fatalf("count exercise_results: %v", err)
+	}
+	if got != n {
 		t.Fatalf("expected all %d batched rows persisted, got %d", n, got)
 	}
 

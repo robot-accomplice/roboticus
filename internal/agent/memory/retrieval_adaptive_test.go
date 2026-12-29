@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestAdaptiveBudget_EmptyTierRedistributes(t *testing.T) {

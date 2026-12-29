@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/themestate"
+	"kopos/internal/testutil"
 )
 
 func TestGetWorkspaceState(t *testing.T) {
@@ -118,8 +119,8 @@ func TestGetThemeCatalog(t *testing.T) {
 
 	body := jsonBody(t, rec)
 	themes := body["themes"].([]any)
-	if len(themes) != 15 {
-		t.Errorf("got %d themes, want 15 (4 builtin + 11 catalog)", len(themes))
+	if want := len(themestate.BuiltinThemes()) + len(themestate.CatalogThemes()); len(themes) != want {
+		t.Errorf("got %d themes, want %d (every builtin and catalog theme)", len(themes), want)
 	}
 }
 
@@ -152,7 +153,7 @@ func TestInstallCatalogThemeAndActivate(t *testing.T) {
 
 	installReq := httptest.NewRequest("POST", "/api/themes/catalog/install", strings.NewReader(`{"id":"dracula"}`))
 	installRec := httptest.NewRecorder()
-	InstallCatalogTheme(store).ServeHTTP(installRec, installReq)
+	InstallCatalogTheme(store, nil).ServeHTTP(installRec, installReq)
 	if installRec.Code != http.StatusOK {
 		t.Fatalf("install status = %d", installRec.Code)
 	}
@@ -180,7 +181,7 @@ func TestInstallCatalogTheme_MaterializesBundledTexture(t *testing.T) {
 
 	installReq := httptest.NewRequest("POST", "/api/themes/catalog/install", strings.NewReader(`{"id":"psychedelic-freakout-marble"}`))
 	installRec := httptest.NewRecorder()
-	InstallCatalogTheme(store).ServeHTTP(installRec, installReq)
+	InstallCatalogTheme(store, nil).ServeHTTP(installRec, installReq)
 	if installRec.Code != http.StatusOK {
 		t.Fatalf("install status = %d", installRec.Code)
 	}

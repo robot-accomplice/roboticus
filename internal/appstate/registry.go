@@ -12,10 +12,20 @@ import (
 // registry (apps.json) drives `apps list`, the dashboard "installed" flag, and
 // uninstall. It lives alongside the config dir, independent of any one profile.
 type InstalledApp struct {
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	ProfileDir string `json:"profile_dir"`
-	AgentName  string `json:"agent_name"`
+	Name       string  `json:"name"`
+	Kind       AppKind `json:"kind,omitempty"`
+	Active     bool    `json:"active,omitempty"`
+	Version    string  `json:"version"`
+	ProfileDir string  `json:"profile_dir"`
+	AgentName  string  `json:"agent_name"`
+}
+
+// EffectiveKind returns the installed app's kind, defaulting legacy entries to AppKindApp.
+func (a InstalledApp) EffectiveKind() AppKind {
+	if a.Kind == "" {
+		return AppKindApp
+	}
+	return a.Kind
 }
 
 // registryPath returns the apps.json path: the parent of the profiles root
@@ -59,13 +69,18 @@ func registerInstall(profilesRoot string, m *Manifest, profileDir string) error 
 		return err
 	}
 	kept := make([]InstalledApp, 0, len(apps)+1)
+	wasActive := false
 	for _, a := range apps {
 		if a.Name != m.Package.Name {
 			kept = append(kept, a)
+		} else {
+			wasActive = a.Active
 		}
 	}
 	kept = append(kept, InstalledApp{
 		Name:       m.Package.Name,
+		Kind:       m.EffectiveKind(),
+		Active:     wasActive,
 		Version:    m.Package.Version,
 		ProfileDir: profileDir,
 		AgentName:  m.Profile.AgentName,

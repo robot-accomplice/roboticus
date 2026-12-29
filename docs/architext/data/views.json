@@ -208,6 +208,45 @@
       ]
     },
     {
+      "id": "c4-container-build-and-release-tooling",
+      "name": "Kopos Build and Release Tooling Containers",
+      "type": "c4-container",
+      "scopeNodeId": "kopos-system",
+      "summary": "Shows the build, soak, benchmark, and release-validation harness alongside the runtime and model containers it exercises.",
+      "lanes": [
+        {
+          "id": "people",
+          "name": "Operator",
+          "nodeIds": [
+            "operator"
+          ]
+        },
+        {
+          "id": "build-and-release-tooling",
+          "name": "Build and Release Tooling",
+          "nodeIds": [
+            "test-release-harness"
+          ]
+        },
+        {
+          "id": "runtime-under-test",
+          "name": "Runtime Under Test",
+          "nodeIds": [
+            "daemon-runtime",
+            "sqlite-store"
+          ]
+        },
+        {
+          "id": "external-model-dependencies",
+          "name": "Model Providers",
+          "nodeIds": [
+            "local-model-provider",
+            "external-model-providers"
+          ]
+        }
+      ]
+    },
+    {
       "id": "c4-component-unified-pipeline-entry-and-policy",
       "name": "Unified Pipeline Component Scope: Entry and Policy",
       "type": "c4-component",
@@ -440,7 +479,6 @@
           "id": "release-validation",
           "name": "Release Validation",
           "nodeIds": [
-            "test-release-harness",
             "hydrated-test-clone",
             "scorecard-reporter"
           ]

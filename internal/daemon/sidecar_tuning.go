@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"context"
+	"time"
+
+	"github.com/rs/zerolog"
 
 	"kopos/internal/core"
 	"kopos/internal/hardware"
@@ -21,6 +24,7 @@ type chatSidecarTuning struct {
 	FlashAttn       bool
 	ReasoningBudget int
 	RepeatPenalty   float64
+	ExtraArgs       []string
 }
 
 // resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
@@ -45,14 +49,15 @@ func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTu
 	// case resolveChatGpuLayers degrades to the backend default.
 	spec, _ := llm.EffectiveChatHost(cfg)
 	return chatSidecarTuning{
-		Threads:         resolveChatThreads(cfg),
+		Threads:         resolveChatThreadsFor(cfg, a, spec.Size),
 		CtxSize:         ctxSize,
 		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
 		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
-		GpuLayers:       resolveChatGpuLayers(lh.GpuLayers, a, spec.Size, llm.BundledGGUFPath(cfg, spec), ctxSize), // AUTO: VRAM-fit partial offload on a measurable discrete GPU, else full offload where it happens
+		GpuLayers:       resolveChatGpuLayers(lh.GpuLayers, a, spec.Size, llm.BundledGGUFPath(cfg, spec), ctxSize, lh.ExtraArgs), // AUTO: VRAM-fit partial offload on a measurable discrete GPU, else full offload where it happens
 		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
 		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
 		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),
+		ExtraArgs:       append([]string(nil), lh.ExtraArgs...),
 	}
 }
 
@@ -93,16 +98,16 @@ const (
 	reasoningBudgetDivisor = 8
 	// reasoningBudgetUnlimited is the llama-server sentinel for "no thinking cap".
 	reasoningBudgetUnlimited = -1
-	// defaultRepeatPenalty is the mild AUTO anti-repetition penalty for the bundled chat
-	// sidecar: high enough to break the weak-model phrase-repetition degeneration (the
-	// token-level half of the "quiet confidence storm" loop-cure), low enough not to hurt
-	// coherence on a capable model. 1.0 = disabled; the operator tunes per-model.
-	defaultRepeatPenalty = 1.1
+	// defaultRepeatPenalty disables token repetition penalty by default (1.0).
+	// Direct llama-server testing on GLM-4.7-Flash and Unsloth guidance for
+	// GLM-4.7-Flash and Qwen3.6 show that 1.1 corrupts code and tool calls
+	// (which must repeat recent tokens). Operators can still set >1.0 via
+	// models.local_chat_host.repeat_penalty for a weak model that needs it (#267).
+	defaultRepeatPenalty = 1.0
 )
 
 // deriveRepeatPenalty resolves the chat sidecar's --repeat-penalty. An explicit operator
-// knob (>0) always wins (1.0 to disable, >1.0 to strengthen); AUTO (0) applies the mild
-// anti-repetition default so a weak local model cannot degenerate into phrase repetition.
+// knob (>0) always wins; AUTO (0) uses defaultRepeatPenalty (1.0, disabled).
 func deriveRepeatPenalty(knob float64) float64 {
 	if knob > 0 {
 		return knob
@@ -191,6 +196,9 @@ func resolveGpuLayers(knob int, gpu hardware.GPUBackend, gpuBinaryBundled bool) 
 // mechanic can show "auto" vs a pinned value). It is the public, read-only view of
 // the same derivation resolveChatTuning launches with.
 type ChatHostTuning struct {
+	Threads                 int
+	ThreadsOverride         bool
+	EmbedderThreads         int
 	CtxSize                 int
 	CtxSizeOverride         bool
 	FlashAttn               bool
@@ -205,12 +213,16 @@ type ChatHostTuning struct {
 
 // DescribeChatHostTuning resolves the host-adaptive chat tuning for a given config +
 // host assessment, for the mechanic's report. It applies the exact same derivation
-// the daemon launches with (deriveChatCtxSize / resolveFlashAttn), so the mechanic
-// reports what the host WOULD run, never a divergent guess.
+// the daemon launches with (resolveChatThreadsFor / deriveChatCtxSize / resolveFlashAttn),
+// so the mechanic reports what the host WOULD run, never a divergent guess.
 func DescribeChatHostTuning(cfg *core.Config, a hardware.Assessment) ChatHostTuning {
 	lh := cfg.Models.LocalChatHost
 	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
+	spec, _ := llm.EffectiveChatHost(cfg)
 	return ChatHostTuning{
+		Threads:                 resolveChatThreadsFor(cfg, a, spec.Size),
+		ThreadsOverride:         lh.Threads > 0,
+		EmbedderThreads:         resolveEmbedderThreadsFor(a),
 		CtxSize:                 ctxSize,
 		CtxSizeOverride:         lh.CtxSize > 0,
 		FlashAttn:               resolveFlashAttn(lh.FlashAttn, a.GPU),
@@ -222,4 +234,22 @@ func DescribeChatHostTuning(cfg *core.Config, a hardware.Assessment) ChatHostTun
 		RepeatPenalty:           deriveRepeatPenalty(lh.RepeatPenalty),
 		RepeatPenaltyOverride:   lh.RepeatPenalty > 0,
 	}
+}
+
+// logResolvedChatTuning emits the structured log line recording the resolved
+// llama-server tuning, including repeat_penalty and reasoning_budget (#267).
+func logResolvedChatTuning(logger *zerolog.Logger, tuning chatSidecarTuning, startupTimeout time.Duration, port int) {
+	if logger == nil {
+		return
+	}
+	logger.Info().
+		Int("threads", tuning.Threads).
+		Int("ctx_size", tuning.CtxSize).
+		Int("gpu_layers", tuning.GpuLayers).
+		Bool("flash_attn", tuning.FlashAttn).
+		Int("reasoning_budget", tuning.ReasoningBudget).
+		Float64("repeat_penalty", tuning.RepeatPenalty).
+		Dur("startup_timeout", startupTimeout).
+		Int("port", port).
+		Msg("bundled chat host: resolved llama-server tuning (host-adaptive; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers,flash_attn,reasoning_budget,repeat_penalty,extra_args})")
 }

@@ -16,6 +16,11 @@ import (
 	"kopos/internal/llm"
 )
 
+// ErrEmptyResponse marks a turn where the model produced no deliverable content
+// so pipeline diagnostics attribute the failure to empty_model_response rather
+// than a turn ceiling or generic provider failure (KOP-414).
+var ErrEmptyResponse = errors.New("empty model response")
+
 // finalizeOnDeadline terminates the loop on the wall-clock deadline and returns
 // the terminal result. An empty finalization is reported as a failure rather
 // than returned as an empty turn that the empty_response guard would silently
@@ -27,34 +32,19 @@ func (l *Loop) finalizeOnDeadline(ctx context.Context, session *Session, loopDur
 	content := l.finalizeContent(ctx, session)
 	l.recordTerminalSelection(ctx, session, content, "deadline.finalizeContent")
 	if strings.TrimSpace(content) == "" {
-		return "", core.NewError(core.ErrLLM, "empty response")
+		if err := l.finalReplyError(); err != nil {
+			return "", err
+		}
+		return "", core.WrapError(core.ErrLLM, "empty response", ErrEmptyResponse)
 	}
 	return content, nil
 }
 
 // stepThinking runs the StateThinking phase: instruction anti-fade injection,
-// the deterministic pre-model finalization shortcut, then a model think. It
+// then a model think. It
 // returns terminal=true (with content/err) when the loop must return; otherwise
 // it transitions state and returns terminal=false.
 func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, error, bool) {
-	// Instruction anti-fade: inject compact reminder after 8+ turns
-	// to prevent system prompt instruction drift (Rust parity).
-	if l.turnCount >= 8 && l.turnCount%4 == 0 {
-		l.injectInstructionReminder(session)
-	}
-	if content := l.synthesizeDeterministicPreModelFinalization(session); content != "" {
-		session.AddAssistantMessageWithPhase(content, nil, "reflect")
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("deterministic_pre_model_finalization", "ok",
-				"evidence-limited follow-up finalized without model inference",
-				"The available inspection evidence fully bounded the follow-up answer, so the loop emitted the deterministic result before opening another model attempt.",
-				map[string]any{"content_len": len(content)},
-			)
-		}
-		l.transition(ActionFinish)
-		return "", nil, false
-	}
-
 	action, err := l.think(ctx, session)
 	if err != nil {
 		// Hard max turn enforcement: return partial content + error.
@@ -71,23 +61,11 @@ func (l *Loop) stepThinking(ctx context.Context, session *Session) (string, erro
 	return "", nil, false
 }
 
-// stepPersisting runs the StatePersisting phase: persist the turn, then take the
-// deterministic post-tool finalization shortcut when the tool observation fully
-// determines the answer; otherwise reflect.
+// stepPersisting runs the StatePersisting phase: persist the turn, then return to think. The
+// deterministic pre-model and post-tool finalization shortcuts that answered here without the model
+// are removed (2026-12-08): the model writes every reply.
 func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 	l.persist(ctx, session)
-	if content := l.synthesizeDeterministicPostToolFinalization(session); content != "" {
-		session.AddAssistantMessageWithPhase(content, nil, "reflect")
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("deterministic_post_tool_finalization", "ok",
-				"proof-shaped post-tool contract finalized without reflection",
-				"The current tool observation fully determined the requested answer, so the loop emitted the bounded result without paying another model reflection attempt.",
-				map[string]any{"content_len": len(content)},
-			)
-		}
-		l.transition(ActionFinish)
-		return
-	}
 	// A-12 shaping: if this observe cycle ONLY hydrated tools via request_tools (no real
 	// tool call yet), return to think with the newly hydrated tools live so the model
 	// CALLS them. reflect disables tools (req.Tools=nil), so reflecting here could only
@@ -126,6 +104,8 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 	remainder := "You now have new tool results above. If more tool calls are needed to complete the task, make them now; otherwise write the final answer grounded in what the tools actually returned."
 	if lastToolObservationIsWebRead(session) {
 		remainder = "You now have web content above from the page(s) you fetched. Base your answer only on that retrieved content; cite the specific text you actually read, not prior knowledge. If the fetched page did not contain the answer, say so plainly rather than filling the gap from memory. If you still need to open or fetch another source, do that now; otherwise write the final answer grounded strictly in the retrieved page content."
+	} else if lastToolObservationIsWebActuate(session) {
+		remainder = "You just performed a browser action. If more browser steps are required to complete the workflow (reading the updated page, filling remaining fields, attaching files, or submitting), call the next browser tool now instead of narrating what you will do next. Only write a final answer once the workflow is complete or a concrete blocker prevents continuing."
 	}
 	artifact := session.BuildContinuationArtifact(remainder, continuationInstruction)
 	session.SetContinuationArtifact(&artifact)
@@ -173,6 +153,23 @@ func lastToolObservationIsWebRead(session *Session) bool {
 	return false
 }
 
+// lastToolObservationIsWebActuate reports whether the most recent tool observation in the
+// session was a successful browser-actuation call (KOP-83). Used to steer multi-step form
+// and web workflows toward calling the next browser tool instead of narrate-stopping.
+func lastToolObservationIsWebActuate(session *Session) bool {
+	msgs := session.Messages()
+	for _, msg := range slices.Backward(msgs) {
+		if msg.Role != "tool" {
+			continue
+		}
+		if agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebActuate {
+			return false
+		}
+		return !toolMessageFailed(msg) && strings.TrimSpace(msg.Content) != ""
+	}
+	return false
+}
+
 func onlyRequestToolsHydratedThisCycle(session *Session) bool {
 	msgs := session.Messages()
 	sawHydration := false
@@ -186,4 +183,9 @@ func onlyRequestToolsHydratedThisCycle(session *Session) bool {
 		sawHydration = true
 	}
 	return sawHydration
+}
+
+// toolMessageFailed reports whether a tool result message records a failed call.
+func toolMessageFailed(msg llm.Message) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg.Content)), "error:")
 }

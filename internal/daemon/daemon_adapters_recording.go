@@ -13,9 +13,11 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
+	"kopos/internal/textutil"
 )
 
 // toolLedgerPersistTimeout bounds the detached ledger write. It mirrors the pipeline's
@@ -82,7 +84,7 @@ func (a *nicknameAdapter) Refine(ctx context.Context, session *session.Session) 
 	// Truncate long messages for the prompt.
 	snippet := firstUserMsg
 	if len(snippet) > 200 {
-		snippet = snippet[:200]
+		snippet = textutil.TruncateBytes(snippet, 200)
 	}
 
 	req := &llm.Request{
@@ -90,10 +92,13 @@ func (a *nicknameAdapter) Refine(ctx context.Context, session *session.Session) 
 			{Role: "system", Content: "Generate a concise 2-4 word title for a conversation that starts with the following message. Respond with ONLY the title, no quotes or punctuation."},
 			{Role: "user", Content: snippet},
 		},
-		MaxTokens: 20,
+		MaxTokens:   20,
+		NoReasoning: true,
+		NoEscalate:  true,
 	}
 
-	resp, err := a.llm.Complete(ctx, req)
+	callCtx := llm.WithCostSource(core.WithLLMCaller(ctx, "session_nickname"), llm.CostSourceBackground, "session_nickname")
+	resp, err := a.llm.Complete(callCtx, req)
 	if err != nil {
 		log.Warn().Err(err).Str("session", session.ID).Msg("nickname refinement LLM call failed")
 		return

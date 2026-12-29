@@ -397,3 +397,88 @@ func TestObsidianWriteTool_RejectsProtectedSourceArtifact(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestWriteAndEditFileTool_RejectProtectedPathsResolved(t *testing.T) {
+	ws := t.TempDir()
+	mainPath := filepath.Join(ws, "main.go")
+	orig := "package main\nfunc main() {}\n"
+	if err := os.WriteFile(mainPath, []byte(orig), 0o644); err != nil {
+		t.Fatalf("seed main.go: %v", err)
+	}
+
+	cases := []struct {
+		name      string
+		protected string
+		targets   []string
+	}{
+		{
+			name:      "relative protected blocks relative, traversal, and absolute",
+			protected: "./main.go",
+			targets:   []string{"./main.go", "main.go", "sub/../main.go", mainPath},
+		},
+		{
+			name:      "absolute protected blocks relative and absolute",
+			protected: mainPath,
+			targets:   []string{"main.go", "./main.go", mainPath},
+		},
+	}
+
+	writeTool := &WriteFileTool{}
+	editTool := &EditFileTool{}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tctx := &Context{
+				Workspace:              ws,
+				AllowedPaths:           []string{ws},
+				ProtectedReadOnlyPaths: []string{tc.protected},
+			}
+			for _, target := range tc.targets {
+				if _, err := writeTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"content":"mutated"}`, target), tctx); err == nil {
+					t.Fatalf("WriteFileTool(%q) succeeded, want error for protected path %q", target, tc.protected)
+				}
+				if _, err := editTool.Execute(context.Background(), fmt.Sprintf(`{"path":%q,"old_text":"main() {}","new_text":"main() { panic(1) }"}`, target), tctx); err == nil {
+					t.Fatalf("EditFileTool(%q) succeeded, want error for protected path %q", target, tc.protected)
+				}
+			}
+		})
+	}
+
+	t.Run("leading slash /main.go is refused", func(t *testing.T) {
+		tctx := &Context{
+			Workspace:              ws,
+			AllowedPaths:           []string{ws},
+			ExpectedArtifactPaths:  []string{"./main.go"},
+			ProtectedReadOnlyPaths: []string{"./main.go"},
+		}
+		if _, err := writeTool.Execute(context.Background(), `{"path":"/main.go","content":"mutated"}`, tctx); err == nil {
+			t.Fatal("WriteFileTool(/main.go) succeeded, want error")
+		}
+		if _, err := editTool.Execute(context.Background(), `{"path":"/main.go","old_text":"main() {}","new_text":"main() { panic(1) }"}`, tctx); err == nil {
+			t.Fatal("EditFileTool(/main.go) succeeded, want error")
+		}
+	})
+
+	gotBytes, err := os.ReadFile(mainPath)
+	if err != nil {
+		t.Fatalf("read main.go: %v", err)
+	}
+	if string(gotBytes) != orig {
+		t.Fatalf("main.go was modified: got %q, want %q", string(gotBytes), orig)
+	}
+}
+
+func TestObsidianWriteTool_RejectsProtectedWritePathResolved(t *testing.T) {
+	vault := t.TempDir()
+	absNote := filepath.Join(vault, "Projects", "Daily Note.md")
+	tool := &ObsidianWriteTool{VaultPath: vault}
+	tctx := &Context{
+		Workspace:              t.TempDir(),
+		AllowedPaths:           []string{vault},
+		ProtectedReadOnlyPaths: []string{absNote},
+	}
+	_, err := tool.Execute(context.Background(), `{"path":"Projects/Daily Note","content":"# mutated"}`, tctx)
+	if err == nil {
+		t.Fatal("expected ObsidianWriteTool to reject protected absolute path via relative spelling")
+	}
+}

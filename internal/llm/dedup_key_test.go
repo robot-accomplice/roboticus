@@ -14,6 +14,15 @@ import (
 // answer computed for a different request (KOP-439).
 var messageFieldsOutsideDedupKey = map[string]bool{
 	"TopicTag": true, "ContextKind": true, "ToolFailed": true, "ToolStatus": true,
+	// OutsideAuthor is the loop's in-memory taint mark (json:"-", KOP-311). No provider sees it,
+	// so two requests that differ only in it get the same answer.
+	"OutsideAuthor": true,
+	// EarlierSitting is read by the context builder before the request is built (json:"-").
+	"EarlierSitting": true,
+	// SessionSeq is set by the context builder for one request (json:"-").
+	"SessionSeq": true,
+	// TurnOnly tells the prompt ledger the store will not keep the message (json:"-").
+	"TurnOnly": true,
 }
 
 func dedupKeyBaseRequest() *Request {
@@ -68,6 +77,13 @@ func mustHash(t *testing.T, req *Request) string {
 	return key
 }
 
+// requestFieldsOutsideDedupKey are Request fields that carry telemetry only and
+// never affect wire output, routing, or response content.
+var requestFieldsOutsideDedupKey = map[string]bool{
+	// OccupancyLedger records per-turn context-occupancy deltas for diagnostics (KOP-184).
+	"OccupancyLedger": true,
+}
+
 // Every Request field can change which model answers or what it says (wire fields,
 // tool choice, routing labels, route avoidance, timeouts, escalation). Two requests
 // that differ in any one of them must not share an in-flight call.
@@ -76,8 +92,8 @@ func TestHashRequest_EveryRequestFieldChangesTheKey(t *testing.T) {
 	typ := reflect.TypeOf(Request{})
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
-		if f.Name == "Model" || f.Name == "Messages" {
-			continue // covered by the base request and the Message test
+		if f.Name == "Model" || f.Name == "Messages" || requestFieldsOutsideDedupKey[f.Name] {
+			continue // covered by the base request, Message test, or telemetry-only
 		}
 		t.Run(f.Name, func(t *testing.T) {
 			req := dedupKeyBaseRequest()

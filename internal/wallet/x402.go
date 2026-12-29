@@ -73,7 +73,13 @@ func NewX402HandlerGated(w *Wallet, policy *TreasuryPolicy, ledger SpendLedger, 
 // HandlePayment satisfies the llm.PaymentHandler interface. It parses payment
 // requirements, enforces the treasury gates (fail-closed), signs the EIP-3009
 // authorization, records the authorized spend, and returns the X-Payment header.
-func (h *X402Handler) HandlePayment(body []byte) (string, error) {
+func (h *X402Handler) HandlePayment(ctx context.Context, body []byte) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("x402: payment aborted: %w", err)
+	}
 	reqs, err := h.ParsePaymentRequirements(body)
 	if err != nil {
 		return "", err
@@ -90,11 +96,6 @@ func (h *X402Handler) HandlePayment(body []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("x402: invalid payment amount: %w", err)
 	}
-
-	// The PaymentHandler interface carries no context; the gate queries (ledger
-	// sum, balance RPC) are short and individually bounded (the balance RPC has
-	// its own timeout), so a background context is acceptable here.
-	ctx := context.Background()
 
 	// Serialize check -> authorize -> record for this wallet. Without it, two concurrent
 	// authorizations both read the same pre-update ledger totals, both pass the hourly/daily gates,
@@ -313,8 +314,8 @@ func uint256ToBytes32(v *big.Int) []byte {
 }
 
 func trimHexPrefix(s string) string {
-	if len(s) >= 2 && s[:2] == "0x" {
-		return s[2:]
+	if rest, ok := strings.CutPrefix(s, "0x"); ok {
+		return rest
 	}
 	return s
 }

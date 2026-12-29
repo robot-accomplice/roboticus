@@ -116,8 +116,8 @@ func TestLoop_TEORReflectEmptyFinalizesFromObservedToolEvidence(t *testing.T) {
 		},
 	}})
 
-	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> synthesize from
-	// observed tool evidence. The post-tool think (tools live, for chaining) consumes one response, so an
+	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> final-reply
+	// call, where the model writes the reply (the framework no longer joins tool output). The post-tool think (tools live, for chaining) consumes one response, so an
 	// empty answer is scripted for both the post-tool think and the reflect pass.
 	mock := &requestCapturingCompleter{
 		responses: []*llm.Response{
@@ -133,6 +133,7 @@ func TestLoop_TEORReflectEmptyFinalizesFromObservedToolEvidence(t *testing.T) {
 			},
 			{Content: ""},
 			{Content: ""},
+			{Content: "The tool returned hello."},
 		},
 	}
 	reg := NewToolRegistry()
@@ -150,11 +151,11 @@ func TestLoop_TEORReflectEmptyFinalizesFromObservedToolEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if strings.TrimSpace(result) != "hello" {
-		t.Fatalf("result = %q, want observed tool evidence", result)
+	if result != "The tool returned hello." {
+		t.Fatalf("result = %q, want the model's final reply, not raw tool output", result)
 	}
-	if session.LastAssistantContent() != "hello" {
-		t.Fatalf("last assistant = %q, want observed tool evidence", session.LastAssistantContent())
+	if session.LastAssistantContent() != result {
+		t.Fatalf("last assistant = %q, want the final reply committed", session.LastAssistantContent())
 	}
 	if session.LastAssistantPhase() != "reflect" {
 		t.Fatalf("last assistant phase = %q, want reflect", session.LastAssistantPhase())

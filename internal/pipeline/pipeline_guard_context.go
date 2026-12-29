@@ -3,9 +3,14 @@ package pipeline
 
 import (
 	"context"
+	"strings"
+
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"strings"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/retrypolicy"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog/log"
 )
@@ -40,7 +45,7 @@ func (p *Pipeline) guardOutcome(pc *pipelineContext, outcome *Outcome) *Outcome 
 // and after plus which guards fired, so a guard-overwrite of a correct model
 // answer is provable from recorded state (the answer-fidelity defect class).
 // dr is nil-safe.
-func recordGuardContentRewrite(dr *TurnDiagnosticsRecorder, before string, res ApplyResult) {
+func recordGuardContentRewrite(dr *turndiag.TurnDiagnosticsRecorder, before string, res guards.ApplyResult) {
 	if dr == nil {
 		return
 	}
@@ -57,12 +62,12 @@ func recordGuardContentRewrite(dr *TurnDiagnosticsRecorder, before string, res A
 }
 
 // buildGuardContext creates a GuardContext from the current session state.
-func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
+func (p *Pipeline) buildGuardContext(session *Session) *guards.GuardContext {
 	if session == nil {
 		return nil
 	}
 
-	ctx := &GuardContext{
+	ctx := &guards.GuardContext{
 		AgentName:              session.AgentName,
 		DestinationRoot:        session.DestinationTargetRoot(),
 		InspectionRoots:        session.InspectionTargetRoots(),
@@ -72,35 +77,31 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		TurnLeansInspection:    session.TurnLeansInspection(),
 		TurnLeansLiveWeb:       session.TurnLeansLiveWeb(),
 	}
-	ctx.semanticScorer = p.guardSemantic
-	ctx.intentClassifier = p.intentSemantic
+	ctx.UseClassifiers(p.classifiers)
 
-	for _, def := range session.SelectedToolDefs() {
-		if name := strings.TrimSpace(def.Function.Name); name != "" {
-			ctx.SelectedToolNames = append(ctx.SelectedToolNames, name)
-		}
-	}
-
-	// FullToolNames is the FULL reachable surface this turn: the selected band
-	// plus the catalog tools the model can load on demand via request_tools. It
-	// grounds capability/authority-denial truth against the agent's real
-	// capability, so a per-turn lightweight band is never reported as a permanent
-	// boundary (Defect B).
-	ctx.FullToolNames = append(ctx.FullToolNames, ctx.SelectedToolNames...)
-	for _, name := range session.CatalogToolNames() {
-		if trimmed := strings.TrimSpace(name); trimmed != "" {
-			ctx.FullToolNames = append(ctx.FullToolNames, trimmed)
-		}
-	}
-	ctx.FullToolNames = dedupeStringsPreserveOrder(ctx.FullToolNames)
-
+	populateGuardToolNames(ctx, session)
 	if intent := strings.TrimSpace(session.TaskIntent()); intent != "" {
 		ctx.Intents = append(ctx.Intents, intent)
 	}
 	if action := strings.TrimSpace(session.TaskPlannedAction()); action == "delegate_to_specialist" || action == "compose_subagent" {
 		ctx.Intents = append(ctx.Intents, "delegation")
 	}
+	populateGuardMessages(ctx, session)
+	ctx.ToolResults = currentTurnToolResults(session)
+	p.populateGuardStoreMetadata(ctx, session.ID)
 
+	return ctx
+}
+
+func populateGuardToolNames(ctx *guards.GuardContext, session *Session) {
+	for _, def := range session.SelectedToolDefs() {
+		if name := strings.TrimSpace(def.Function.Name); name != "" {
+			ctx.SelectedToolNames = append(ctx.SelectedToolNames, name)
+		}
+	}
+}
+
+func populateGuardMessages(ctx *guards.GuardContext, session *Session) {
 	// Extract user prompt (last user message) and preserve temporal atomicity for
 	// cross-turn guards: previous/prior assistant history must exclude assistant
 	// content already emitted inside the current turn, while current-turn tool
@@ -128,58 +129,48 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		ctx.PriorAssistantMessages = append(ctx.PriorAssistantMessages, msgs[i].Content)
 		ctx.PreviousAssistant = msgs[i].Content
 	}
+}
 
-	ctx.ToolResults = currentTurnToolResults(session)
-	for _, tr := range ctx.ToolResults {
-		if strings.Contains(tr.ToolName, "delegat") || strings.Contains(tr.ToolName, "subagent") {
-			ctx.DelegationProvenance.SubagentTaskStarted = true
-			ctx.DelegationProvenance.SubagentTaskCompleted = true
-			if strings.TrimSpace(tr.Output) != "" {
-				ctx.DelegationProvenance.SubagentResultAttached = true
+func (p *Pipeline) populateGuardStoreMetadata(ctx *guards.GuardContext, sessionID string) {
+	if p.store == nil {
+		return
+	}
+	rows, err := p.store.QueryContext(context.Background(),
+		`SELECT name FROM sub_agents WHERE enabled = 1 ORDER BY name`)
+	if err == nil {
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var name string
+			if scanErr := rows.Scan(&name); scanErr == nil && strings.TrimSpace(name) != "" {
+				ctx.SubagentNames = append(ctx.SubagentNames, strings.ToLower(name))
 			}
 		}
 	}
 
-	if p.store != nil {
-		rows, err := p.store.QueryContext(context.Background(),
-			`SELECT name FROM sub_agents WHERE enabled = 1 ORDER BY name`)
-		if err == nil {
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var name string
-				if scanErr := rows.Scan(&name); scanErr == nil && strings.TrimSpace(name) != "" {
-					ctx.SubagentNames = append(ctx.SubagentNames, strings.ToLower(name))
-				}
-			}
-		}
-
-		_ = p.store.QueryRowContext(context.Background(),
-			`SELECT selected_model
-			   FROM model_selection_events
-			  WHERE session_id = ?
-			  ORDER BY created_at DESC, rowid DESC
-			  LIMIT 1`,
-			session.ID,
-		).Scan(&ctx.ResolvedModel)
-	}
-
-	return ctx
+	_ = p.store.QueryRowContext(context.Background(),
+		`SELECT selected_model
+		   FROM model_selection_events
+		  WHERE session_id = ?
+		  ORDER BY created_at DESC, rowid DESC
+		  LIMIT 1`,
+		sessionID,
+	).Scan(&ctx.ResolvedModel)
 }
 
 // embeddingClient returns the configured embedding client, or nil if none is set.
 func (p *Pipeline) embeddingClient() *llm.EmbeddingClient {
-	return p.embeddings
+	return p.classifiers.Embeddings
 }
 
 // storeTraceWithArtifacts persists a pipeline trace along with optional
 // ReactTrace and InferenceParams artifacts from the inference stage.
-func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string, outcome *Outcome) {
+func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *trace.TraceRecorder, sessionID, turnID, channel string, outcome *Outcome) {
 	if p.store == nil {
 		return
 	}
 	persistCtx, cancel := p.persistenceContext()
 	defer cancel()
-	trace := tr.Finish(turnID, channel)
+	pt := tr.Finish(turnID, channel)
 
 	var reactJSON, paramsJSON *string
 	if outcome != nil {
@@ -196,7 +187,7 @@ func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorde
 	_, err := p.store.ExecContext(persistCtx,
 		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json, react_trace_json, inference_params_json)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		db.NewID(), trace.TurnID, sessionID, trace.Channel, trace.TotalMs, trace.StagesJSON(), reactJSON, paramsJSON)
+		db.NewID(), pt.TurnID, sessionID, pt.Channel, pt.TotalMs, pt.StagesJSON(), reactJSON, paramsJSON)
 	if err != nil {
 		log.Warn().Err(err).Str("session", sessionID).Str("turn", turnID).Msg("failed to store pipeline trace")
 	}
@@ -241,14 +232,14 @@ func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context, tools []llm.ToolDe
 // messages were compacted away, or which is evaluated against a rebuilt message list, yields
 // zero results even though the tools ran. Recording both counts separates "no tool ran" from
 // "the tool ran and the guard could not see it" without further inference.
-func guardDecisionInputs(session *Session, gc *GuardContext) map[string]any {
+func guardDecisionInputs(session *Session, gc *guards.GuardContext) map[string]any {
 	out := map[string]any{}
 	if gc != nil {
 		names := make([]string, 0, len(gc.ToolResults))
 		for _, tr := range gc.ToolResults {
 			names = append(names, tr.ToolName)
 		}
-		progress := executionProgressFromGuardContext(gc)
+		progress := retrypolicy.ExecutionProgressFromGuardContext(gc)
 		out["tool_results_seen"] = len(gc.ToolResults)
 		out["tool_names_seen"] = names
 		out["successful_tool_results"] = progress.SuccessfulToolResults
@@ -270,7 +261,7 @@ func guardDecisionInputs(session *Session, gc *GuardContext) map[string]any {
 
 // withGuardDecisionInputs merges guardDecisionInputs into an event's details without letting a
 // diagnostic addition overwrite a field the event already reports.
-func withGuardDecisionInputs(details map[string]any, session *Session, gc *GuardContext) map[string]any {
+func withGuardDecisionInputs(details map[string]any, session *Session, gc *guards.GuardContext) map[string]any {
 	for k, v := range guardDecisionInputs(session, gc) {
 		if _, exists := details[k]; !exists {
 			details[k] = v

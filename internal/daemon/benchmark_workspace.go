@@ -31,6 +31,10 @@ const benchmarkWorkspacesDirName = "benchmark-workspaces"
 // throwaway directory removes both the pollution and the filesystem variance from
 // the measurement. The directory is retained (not deleted on Close) so a failed
 // run's artifacts remain for triage; retention keeps the count bounded.
+//
+// The returned directory is the RUN root. No turn acts in it directly: each turn gets
+// its own directory inside it from newBenchmarkTurnWorkspace, and the run root bounds
+// the tool sandbox for all of them.
 func establishBenchmarkWorkspace(cfg *core.Config) (string, error) {
 	base := benchmarkWorkspacesRoot(cfg)
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -45,6 +49,39 @@ func establishBenchmarkWorkspace(cfg *core.Config) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("benchmark runtime: create scratch workspace in %q: %w", base, err)
 	}
+	pruneBenchmarkWorkspaces(base, resolveBenchmarkRetentionRuns(cfg))
+	// Record the path: a failed run's artifacts are only useful for triage if the
+	// operator can find where they landed (Rule 14). The exercise command diverts
+	// logging to the run's log file, so this line is where the scratch dir is recovered.
+	log.Info().Str("dir", dir).Msg("benchmark runtime: model tool writes isolated to a scratch workspace")
+	return dir, nil
+}
+
+// NewTurnWorkspace creates the workspace for one benchmark turn inside the run's scratch
+// root (newBenchmarkTurnWorkspace). Pass it to the prompt and warm-up senders so that no
+// scored row sees a file another row wrote. A runtime that acts in the operator's real
+// workspace returns "" so its turns keep that workspace. Safe for concurrent use: cloud
+// models exercise in parallel.
+func (r *BenchmarkRuntime) NewTurnWorkspace() (string, error) {
+	if r == nil || r.turnWorkspaceRoot == "" {
+		return "", nil
+	}
+	return newBenchmarkTurnWorkspace(r.turnWorkspaceRoot, r.turnSeq.Add(1))
+}
+
+// newBenchmarkTurnWorkspace creates the workspace ONE benchmark turn (a scored row or a
+// warm-up) acts in: a new directory inside the run root, seeded with the exercise fixtures.
+//
+// One workspace per run let a file one row wrote decide the grade of a later row: on
+// 2026-12-03 a report written by TOOL_USE row 10 was read and repeated by row 12, which was then
+// graded on text it never produced. Emptying a shared directory between rows would not do,
+// because cloud models exercise in parallel through one pipeline. Earlier turns' directories are
+// kept for triage; seq (the turn's order in the run) leads the name so they sort in run order.
+func newBenchmarkTurnWorkspace(runRoot string, seq int64) (string, error) {
+	dir, err := os.MkdirTemp(runRoot, fmt.Sprintf("turn-%04d-", seq))
+	if err != nil {
+		return "", fmt.Errorf("benchmark runtime: create turn workspace in %q: %w", runRoot, err)
+	}
 	// Seed the files the exercise prompts read. An empty workspace graded every model that
 	// called read_file correctly as a tool failure (llm.ExerciseWorkspaceFixtures).
 	for rel, content := range llm.ExerciseWorkspaceFixtures {
@@ -52,11 +89,6 @@ func establishBenchmarkWorkspace(cfg *core.Config) (string, error) {
 			return "", fmt.Errorf("benchmark runtime: seed exercise fixture %q: %w", rel, err)
 		}
 	}
-	pruneBenchmarkWorkspaces(base, resolveBenchmarkRetentionRuns(cfg))
-	// Record the path: a failed run's artifacts are only useful for triage if the
-	// operator can find where they landed (Rule 14). The exercise command diverts
-	// logging to the run's log file, so this line is where the scratch dir is recovered.
-	log.Info().Str("dir", dir).Msg("benchmark runtime: model tool writes isolated to a scratch workspace")
 	return dir, nil
 }
 

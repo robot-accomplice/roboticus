@@ -132,6 +132,9 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 	if strings.TrimSpace(cfg.DestinationTarget) != "" {
 		sections = append(sections, "## Destination Target\n"+cfg.DestinationTarget+"\n")
 	}
+	if strings.TrimSpace(cfg.SiblingSessionActivity) != "" {
+		sections = append(sections, "## Concurrent Sibling Sessions\n"+strings.TrimSpace(cfg.SiblingSessionActivity)+"\n")
+	}
 	if strings.TrimSpace(cfg.ToolProfile) == "focused_analysis_authoring" {
 		sections = append(sections, buildAnalysisAuthoringBlock(cfg))
 	}
@@ -153,6 +156,9 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	if cfg.Model != "" {
 		fmt.Fprintf(&sb, "- Active model: %s\n", cfg.Model)
 	}
+	if line := imageSupportLine(cfg.ImageSupport); line != "" {
+		sb.WriteString(line)
+	}
 	if cfg.Workspace != "" {
 		fmt.Fprintf(&sb, "- Workspace root: %s\n", cfg.Workspace)
 	}
@@ -160,57 +166,32 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 		fmt.Fprintf(&sb, "- Agent version: %s\n", cfg.Version)
 	}
 	sb.WriteString("\n### Tool Operations\n")
-	sb.WriteString("- File tools default to the workspace root. Use relative paths unless the user specifies an absolute destination that falls under an allowed path. Allowed paths are roots: their child files and subdirectories inherit access unless a narrower policy denies them.\n")
+	sb.WriteString("- File tools default to the workspace root. Use relative paths unless the user specifies an absolute allowed path (subdirectories inherit access unless denied).\n")
 	if promptHasTool(cfg.ToolNames, "write_file") || promptHasTool(cfg.ToolNames, "edit_file") {
-		sb.WriteString("- `write_file` and `edit_file` may target either workspace-relative paths or absolute paths that fall under an allowed destination from `get_runtime_context` or the destination-target hint.\n")
+		sb.WriteString("- `write_file` and `edit_file` may target workspace-relative paths or allowed absolute paths.\n")
 	}
 	if hasBash {
-		sb.WriteString("- `bash` executes in the workspace root. Check `get_runtime_context` for effective path constraints before using absolute paths.\n")
-		sb.WriteString("- When reporting tool output, attribute it: 'The bash command returned...' not 'I found...'\n")
+		sb.WriteString("- `bash` runs in the workspace root (check `get_runtime_context` for effective path constraints); attribute output to the tool ('The bash command returned...'), not direct inspection.\n")
 	} else {
 		sb.WriteString("- When reporting tool output, attribute it to the tool that produced it instead of implying direct inspection.\n")
 	}
-	sb.WriteString("- If a tool returns an error, report the error clearly, don't hide failures.\n")
-	// v1.0.6: attempt-then-report directive. The behavioral soak found
-	// the agent preemptively refusing to operate on paths outside its
-	// configured allowlist ("this operation involves an absolute path
-	// outside of my allowed workspace paths, it cannot be executed
-	// directly") WITHOUT actually invoking the tool. The policy engine
-	// is the source of truth for what's allowed; the agent should call
-	// the tool and surface the actual decision (permitted result, OR
-	// the policy's denial reason) rather than reasoning preemptively
-	// about the policy from its own model of the rules. Self-censoring
-	// produces wrong refusals when the model's understanding of the
-	// policy diverges from the real config — and operators have no
-	// way to act on a refusal that didn't surface a real denial reason.
-	sb.WriteString("- ATTEMPT then report. Do NOT refuse a tool operation based on your own assumptions about what the policy will allow. Call the tool; let the policy engine return the actual decision. If denied, surface the policy's exact reason so the operator can act on it.\n")
-	sb.WriteString("- When a tool is blocked, the result includes the exact policies: for engine denials, an \"Invoked policy:\" line (rule id such as `authority`, `path_protection`, `financial`, …) plus \"Policy denied:\" with the precise reason string; for approval blocks, `agent.approvals.blocked_tools`. Quote those identifiers and the denial reason verbatim when you explain the failure, then paraphrase remediation. Incorporate any operator steps the message gives (`channels.*` allowlists, `security.trusted_sender_ids`, `security.allowlist_authority`, etc.). Do not blame the remote website or imply the URL is unreachable unless the tool output is explicitly a transport or HTTP error from the fetch.\n")
-	// The user's count-style asks (e.g., "return only the number")
-	// also revealed the agent narrating around minimal-output requests.
-	// The directive below covers the format-discipline gap: when the
-	// user explicitly asks for a specific output shape, deliver that
-	// shape — not commentary about how it'll be produced.
-	sb.WriteString("- Honor explicit output-format requests. If the user asks for 'only the number', 'just the answer', a single sentence, etc., deliver that shape verbatim. Don't preface, don't explain, produce the requested output.\n")
-	// v1.0.6 third iteration on filesystem_count_only: even after
-	// the path-allowlisting fix and the attempt-then-report
-	// directive, the agent still produced acknowledgement-without-
-	// execution responses ("Got it. I'll count..."). The model
-	// interpreted "perform a task" as "accept the task, defer the
-	// execution to a future turn." For action verbs the user issues
-	// in the imperative ("count X", "list Y", "find Z", "run W"),
-	// the right behavior is a single-turn execute-then-report cycle:
-	// call the tool, get the result, return the result. Acknowledging
-	// without executing wastes a turn AND hides whatever the
-	// underlying tool would have surfaced (real errors, real counts,
-	// etc.).
-	sb.WriteString("- EXECUTE IMMEDIATELY for imperative requests. When the user asks you to perform a discrete action (count X, list Y, find Z, run W, fetch V), do it in this turn: call the tool, observe the result, and return the result in this same response. Do NOT acknowledge intent (\"Got it, I'll do that\") and stop; that strands the user waiting for an execution that never comes.\n")
+	sb.WriteString("- Report tool errors clearly; never hide failures.\n")
+	sb.WriteString("- ATTEMPT then report: call the tool rather than refusing from policy assumptions. When blocked, quote `Invoked policy:`, `Policy denied:`, or `agent.approvals.blocked_tools` verbatim, then state any remediation steps; do not blame a remote URL unless the tool returned a transport/HTTP error.\n")
+	sb.WriteString("- Honor explicit output-format requests verbatim (e.g., 'only the number', single sentence) with no preface or filler.\n")
+	sb.WriteString("- EXECUTE IMMEDIATELY for imperative requests (count, list, find, run, fetch): call the tool and return the result in this turn rather than acknowledging intent and stopping.\n")
 	// Local time is the ONLY per-turn-varying line in this block and this block is the
 	// last dynamic-tail section, so the timestamp is emitted LAST of all: llama.cpp reuses
 	// the KV prefix up to the first changed token, so putting the tick at the very end lets
 	// the entire session-stable prefix above it cache (recorded-state RCA: this section was
 	// the sole dynamic block whose hash moved cross-turn, capping local KV reuse at ~78%).
-	fmt.Fprintf(&sb, "\n### Current Time\n- Local time: %s\n", time.Now().Format(time.RFC3339))
+	sb.WriteString(localTimeLine(time.Now()))
 	return sb.String()
+}
+
+// localTimeLine renders the clock with the weekday named. The model does not work the weekday out
+// from a date reliably (TestLocalTimeLine_NamesTheWeekday).
+func localTimeLine(now time.Time) string {
+	return fmt.Sprintf("\n### Current Time\n- Local time: %s, %s\n", now.Weekday(), now.Truncate(time.Minute).Format(time.RFC3339))
 }
 
 func buildAnalysisAuthoringBlock(cfg PromptConfig) string {
@@ -260,4 +241,21 @@ func buildObsidianDirective(cfg PromptConfig) string {
 		"or provide the operator's explicit allowed vault root in `vault_path` when they named a different destination. "+
 		"Do not silently redirect an explicit destination to the configured vault.\n",
 		cfg.Obsidian.VaultPath)
+}
+
+// imageSupportLine tells the model whether it can see an attached image, so it can answer
+// "can you see photos?" from fact and say so when an image reaches it only as a note.
+func imageSupportLine(support string) string {
+	switch support {
+	case "direct":
+		return "- Images: you can see attached images.\n"
+	case "described":
+		return "- Images: you cannot see images yourself. A vision model describes each attached image, and you get that description.\n"
+	case "none":
+		return "- Images: you cannot see images, and no vision model is configured. An attached image reaches you only as a note that it was not shown. Tell the user you cannot see it.\n"
+	case "unknown":
+		return "- Images: not known for this model. If the user asks, say you are not sure you can see images.\n"
+	default:
+		return ""
+	}
 }

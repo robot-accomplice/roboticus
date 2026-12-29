@@ -15,6 +15,7 @@ import (
 	"kopos/cmd/agent"
 	"kopos/cmd/channels"
 	"kopos/cmd/configcmd"
+	"kopos/cmd/evalcmd"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/cmd/media"
 	"kopos/cmd/models"
@@ -29,6 +30,7 @@ import (
 	"kopos/cmd/usercmd"
 	"kopos/cmd/wallet"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/security"
 )
 
@@ -120,6 +122,7 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(models.Commands()...)
 	rootCmd.AddCommand(channels.Commands()...)
 	rootCmd.AddCommand(configcmd.Commands()...)
+	rootCmd.AddCommand(evalcmd.Commands()...)
 	rootCmd.AddCommand(media.Commands()...)
 	rootCmd.AddCommand(schedule.Commands()...)
 	rootCmd.AddCommand(wallet.Commands()...)
@@ -181,7 +184,9 @@ func configureRootCommandGroups() {
 		"plugins":    cliGroupIntelligence,
 		"mcp":        cliGroupIntelligence,
 		"ingest":     cliGroupIntelligence,
+		"seed":       cliGroupIntelligence,
 		"pack":       cliGroupIntelligence,
+		"eval":       cliGroupIntelligence,
 		"schedule":   cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"channels":   cliGroupAutomation,
@@ -218,6 +223,8 @@ func initConfig() {
 	// Clear any instance root recorded by an earlier initConfig in this process, so a
 	// second call cannot inherit a stale value. Only the --profile branch records one.
 	core.SetInstanceConfigDir("")
+	allowNewer, _ := rootCmd.PersistentFlags().GetBool("allow-newer-schema")
+	db.SetAllowNewerSchema(allowNewer)
 	switch {
 	case cfgFile != "":
 		viper.SetConfigFile(cfgFile)

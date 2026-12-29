@@ -233,9 +233,9 @@ func TestHTTPFetchTool_PrivateHostBlocked_192168(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestAgentTableName(t *testing.T) {
-	got := agentTableName("bot1", "notes")
-	if got != "agent_bot1_notes" {
-		t.Errorf("agentTableName = %q", got)
+	got, err := agentTableName("bot1", "notes")
+	if err != nil || got != "agent_bot1_notes" {
+		t.Errorf("agentTableName = %q, %v", got, err)
 	}
 }
 

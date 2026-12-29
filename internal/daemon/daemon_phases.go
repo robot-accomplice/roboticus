@@ -16,13 +16,14 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 )
 
 // buildLLMService maps validated provider configs into llm.Provider values,
 // wires the keystore into key resolution, builds the routing/policy-aware
 // service, and warm-starts its trackers from DB history. (Boot phase 4.)
-func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
+func buildLLMService(cfg *core.Config, store *db.Store, ks *keystore.Keystore, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
 	// The provider assembly lives in assembleChatProviders (mechanic_chat_route.go) behind an
 	// injectable reachability probe, so the boot path itself is testable. It was not: the test that
 	// shipped with the outage fix drove pruneUnreachableBundledChat, a parallel implementation used
@@ -66,7 +67,10 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		Fallbacks:   fallbacks,
 		// Every service in the process spends against the SAME daily total, so each one carries
 		// the ceiling. Auxiliary services have no operator channel, so they refuse rather than ask.
-		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
+		DailyInferenceBudget:  cfg.Treasury.DailyInferenceBudget,
+		BackgroundBudgetShare: cfg.Budget.BackgroundShare,
+		BudgetWarnAt:          cfg.Budget.WarnAt,
+		AgencyCloudBudget:     llm.AgencyCloudBudgetFromConfig(cfg.Agency),
 		// The MEASURED window of every route served by the bundled chat host. It is what the
 		// dispatch guard refuses an oversized request against (KOP-201).
 		BundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
@@ -92,11 +96,12 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 			}
 			return out
 		}(),
-		BGWorker:      bgWorker,
-		ErrBus:        errBus,
-		ToolBlocklist: cfg.Models.ToolBlocklist,
-		ToolAllowlist: cfg.Models.ToolAllowlist,
-		Multimodal:    cfg.Multimodal,
+		BGWorker:                   bgWorker,
+		ErrBus:                     errBus,
+		ToolBlocklist:              cfg.Models.ToolBlocklist,
+		ToolAllowlist:              cfg.Models.ToolAllowlist,
+		Multimodal:                 cfg.Multimodal,
+		BackgroundIdleDeferSeconds: cfg.Models.BackgroundIdleDeferSeconds,
 	}, store)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: init LLM: %w", err)
@@ -165,6 +170,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	policyCfg.RateLimitPerMinute = 30
 	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
 	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
+	policyCfg.BashConfined = cfg.Sandbox.ConfineBash
 	// Per-role tool gating (v1.4.0 RBAC): the engine consults each turn's bound-user role
 	// tool policy. Read-through the RBAC repo; a lookup error allows the tool (authority
 	// gating still applies) rather than failing a whole turn on a policy-table hiccup.
@@ -179,34 +185,12 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	}
 	policyEngine := policy.NewEngine(policyCfg)
 	memMgr := memory.NewManager(memory.Config{
-		TotalTokenBudget: 2048,
-		Budgets: memory.TierBudget{
-			Working:      cfg.Memory.WorkingBudget / 100.0,
-			Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-			Semantic:     cfg.Memory.SemanticBudget / 100.0,
-			Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-			Relationship: cfg.Memory.RelationshipBudget / 100.0,
-		},
+		ToolSummaryMaxChars: cfg.Memory.EffectiveToolSummaryMaxChars(),
 	}, store)
-	retrievalCfg := memory.DefaultRetrievalConfig()
-	retrievalCfg.HybridWeight = cfg.Memory.HybridWeightOverride
-	retrievalCfg.EpisodicHalfLife = cfg.Memory.DecayHalfLifeDays
-	retrievalCfg.Reranker.MinScore = cfg.Memory.RerankerMinScore
-	retrievalCfg.Reranker.AuthorityBoost = cfg.Memory.RerankerAuthorityBoost
-	retrievalCfg.Reranker.RecencyPenalty = cfg.Memory.RerankerRecencyPenalty
-	retrievalCfg.Reranker.CollapseSpread = cfg.Memory.RerankerCollapseSpread
-	retrievalCfg.LLMReranker.Enabled = cfg.Memory.LLMRerankerEnabled
-	retrievalCfg.LLMReranker.MinCandidates = cfg.Memory.LLMRerankerMinCandidates
-	retrievalCfg.LLMReranker.MaxCandidates = cfg.Memory.LLMRerankerMaxCandidates
-	retrievalCfg.LLMReranker.KeepTop = cfg.Memory.LLMRerankerKeepTop
-	retrievalCfg.LLMReranker.Model = effectiveLLMRerankerModel(cfg)
-	retriever := memory.NewRetriever(retrievalCfg, memory.TierBudget{
-		Working:      cfg.Memory.WorkingBudget / 100.0,
-		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-		Semantic:     cfg.Memory.SemanticBudget / 100.0,
-		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-		Relationship: cfg.Memory.RelationshipBudget / 100.0,
-	}, store)
+	retriever := memory.NewRetriever(retrievalConfigFrom(cfg), tierBudgetFrom(cfg), store)
+	// The daemon holds the vector index for its lifetime; DuckDB replays its own log at the next
+	// open, and the index is a copy the row store can rebuild.
+	retriever.SetVectorIndex(openVectorIndex(context.Background(), cfg, store))
 	bootStep(6, bootSteps, "Policy engine + memory management ready")
 	log.Info().Msg("[startup 6/12] policy engine + memory management ready")
 	return policyEngine, memMgr, retriever
@@ -219,7 +203,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 // value. This is the one boot site that has the kept app manifest, the loaded OS.toml
 // and the registered tool names in scope, so the resolve belongs here and not in the
 // pipeline, where it would run once per turn and could drift.
-func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, personaSurface, error) {
+func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *keystore.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, personaSurface, error) {
 	// Load skills through the live runtime inventory. File artifacts remain the
 	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()
@@ -251,6 +235,9 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 			func() { log.Warn().Err(err).Msg("failed to load firmware, using defaults") })
 		fwCfg = core.DefaultFirmwareConfig()
 	}
+	if msg := core.FirmwareApprovalsAdvisory(cfg.Agent.Workspace, "FIRMWARE.toml"); msg != "" {
+		bootAdvisory(msg, func() { log.Warn().Str("file", "FIRMWARE.toml").Msg(msg) })
+	}
 
 	// Load optional OPERATOR.toml and DIRECTIVES.toml.
 	opCfg, err := core.LoadOperatorConfig(cfg.Agent.Workspace, "OPERATOR.toml")
@@ -280,19 +267,20 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	}
 
 	basePromptCfg := agent.PromptConfig{
-		AgentName:        cfg.Agent.Name,
-		Firmware:         core.FormatFirmwareRules(fwCfg),
-		Personality:      core.FormatOsPersonality(osCfg),
-		Operator:         core.FormatOperatorContext(opCfg),
-		Directives:       core.FormatDirectives(dirCfg),
-		Workspace:        cfg.Agent.Workspace,
-		Skills:           skillNames,
-		Model:            cfg.Models.Primary,
-		ToolNames:        tools.Names(),
-		ToolDescs:        tools.NamesWithDescriptions(),
-		BoundaryKey:      boundaryKey,
-		IdentityFields:   identityFieldCatalog(ks),
-		CredentialFields: credentialFieldCatalog(ks),
+		AgentName:                 cfg.Agent.Name,
+		Firmware:                  core.FormatFirmwareRules(fwCfg),
+		Personality:               core.FormatOsPersonality(osCfg),
+		Operator:                  core.FormatOperatorContext(opCfg),
+		Directives:                core.FormatDirectives(dirCfg),
+		Workspace:                 cfg.Agent.Workspace,
+		Skills:                    skillNames,
+		Model:                     cfg.Models.Primary,
+		ToolNames:                 tools.Names(),
+		ToolDescs:                 tools.NamesWithDescriptions(),
+		BoundaryKey:               boundaryKey,
+		IdentityFields:            identityFieldCatalog(ks),
+		CredentialFields:          credentialFieldCatalog(ks),
+		SiblingAwarenessWindowMin: cfg.Sessions.EffectiveSiblingAwarenessWindowMinutes(),
 	}
 	if len(loadedSkills) > 0 {
 		bootStep(7, bootSteps, "Skills loaded")
@@ -350,6 +338,14 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 	// Wire embedding client into the memory manager so that newly stored
 	// episodic and semantic memories are embedded at ingestion time.
 	memMgr.SetEmbeddingClient(embedClient)
+	memMgr.SetCompactionSummarizer(llmSvc, cfg.Compaction.SummaryModel, cfg.Compaction.SummaryEnabled)
+	memMgr.SetCompactionTuning(
+		cfg.Compaction.EffectiveKeepRecentMessages(),
+		cfg.Compaction.EffectiveBudgetTokens(),
+		cfg.Compaction.EffectiveMaxPreviousDigestRunes(),
+		cfg.Compaction.EffectiveUserVerbatimMaxRunes(),
+		cfg.Compaction.EffectiveDeduplicateAssistantEchoes(),
+	)
 	retriever.SetEmbeddingClient(embedClient)
 	retriever.SetCompleter(llmSvc)
 	// Wire session summary promotion: when a session is archived,

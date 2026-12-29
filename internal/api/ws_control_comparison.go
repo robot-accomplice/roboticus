@@ -23,7 +23,7 @@ import (
 // This is host-disruptive + inference-costly (the CLI gates it behind quiescence
 // confirmation), so the dashboard fires it only after an explicit confirm modal.
 func handleComparisonRunExerciseControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	model := strings.TrimSpace(stringFromPatch(cmd.Patch, "model"))
 	if model == "" {
 		return controlErrorWithRequest("models.comparison.run_exercise.error", "missing_model", "a model is required", nil, requestID)
@@ -69,7 +69,7 @@ func handleComparisonRunExerciseControl(deps WSHandlerDeps, cmd ControlCommand) 
 		}()
 		// On failure, keep a failed entry (with reason) so the UI surfaces it rather
 		// than the spinner silently clearing (no-silent-failures); on success, clear.
-		if _, err := routes.RunModelExercise(context.Background(), deps.Pipeline, pipeline.PresetBenchmarkControlSurface(), deps.Store, deps.Config, deps.AgentName, model, deps.Bus, onProgress); err != nil {
+		if _, err := routes.RunModelExercise(context.Background(), deps.Pipeline, pipeline.PresetBenchmarkControlSurface(), deps.Store, deps.CurrentConfig(), deps.AgentName, model, deps.Bus, onProgress); err != nil {
 			exerciseRuns.fail(model, err.Error())
 			log.Warn().Err(err).Str("model", model).Msg("run-exercise: background exercise failed")
 		} else {
@@ -82,7 +82,7 @@ func handleComparisonRunExerciseControl(deps WSHandlerDeps, cmd ControlCommand) 
 
 	return ServerMessage{
 		Type:      "models.comparison.run_exercise.response",
-		Data:      map[string]any{"request_id": requestID, "model": model, "started": true},
+		Data:      map[string]any{wsFieldRequestID: requestID, "model": model, "started": true},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

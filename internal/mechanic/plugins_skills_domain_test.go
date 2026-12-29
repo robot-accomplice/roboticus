@@ -10,7 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestFindStaleSkills_90DayFloorAndNeverUsedLabel pins the skill-retirement

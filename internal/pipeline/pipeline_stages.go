@@ -8,17 +8,24 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/posturn"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/pipeline/turnpolicy"
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
 
-// defaultTokenBudget is the target context window size in tokens for compaction.
-const defaultTokenBudget = 8192
-
-// lightweightRankedMaxTools caps the tool surface of a light turn. A light turn
-// gets fewer tools, but the embedder still ranks which tools those are: the
-// turn's word count must never decide which capabilities the model can see
-// (loyd 2026-11-18: a short "message Zack" turn got no Slack send tool).
-const lightweightRankedMaxTools = 6
+// Shared pipeline stage diagnostic keys, event names, and error messages.
+const (
+	stageKeySessionID             = "session_id"
+	stageKeyPrimaryDiagnosis      = "primary_diagnosis"
+	stageKeyUserNarrative         = "user_narrative"
+	stageKeyOperatorNarrative     = "operator_narrative"
+	stageKeyFailureClass          = "failure_class"
+	stageEventTurnFailed          = "turn_failed"
+	errStreamFinalizedEmptyAnswer = "stream finalization rejected empty assistant content"
+)
 
 // FinalizeStream runs post-turn pipeline work after streaming completes.
 // This is the streaming-parity guarantee (Rule 7.2): the same post-turn
@@ -64,16 +71,17 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	}
 
 	// Post-turn ingest (background, tracked by worker pool).
-	if cfg.PostTurnIngest && p.ingestor != nil {
-		sess := session
-		p.bgWorker.Submit("streamIngestTurn", func(bgCtx context.Context) {
-			p.ingestor.IngestTurn(bgCtx, sess)
-		})
-		p.submitCompactionDigest("streamCompactionDigest", sess)
+	if cfg.PostTurnIngest {
+		if p.ingestor != nil {
+			sess := session
+			p.bgWorker.Submit("streamIngestTurn", func(bgCtx context.Context) {
+				p.ingestor.IngestTurn(bgCtx, sess)
+			})
+			p.submitCompactionDigest("streamCompactionDigest", sess)
+		}
+		// Post-turn embedding ingest + context checkpoint + reflection (background).
+		p.PostTurnIngest(ctx, session, turnID, assembledContent)
 	}
-
-	// Post-turn embedding ingest + context checkpoint (background).
-	p.PostTurnIngest(ctx, session, turnID, assembledContent)
 
 	// Nickname refinement (background).
 	if cfg.NicknameRefinement && session.TurnCount() >= 4 && p.refiner != nil {
@@ -97,12 +105,12 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	}
 	if outcome.ModelShiftFrom != "" {
 		p.dashNotify("model_shift", map[string]any{
-			"session_id": session.ID,
-			"turn_id":    turnID,
-			"from":       outcome.ModelShiftFrom,
-			"to":         outcome.ModelShiftTo,
-			"degraded":   outcome.ModelShiftDegraded,
-			"warning":    outcome.ModelShiftWarning,
+			stageKeySessionID: session.ID,
+			"turn_id":         turnID,
+			"from":            outcome.ModelShiftFrom,
+			"to":              outcome.ModelShiftTo,
+			"degraded":        outcome.ModelShiftDegraded,
+			"warning":         outcome.ModelShiftWarning,
 		})
 	}
 
@@ -119,19 +127,19 @@ func (p *Pipeline) FailStream(ctx context.Context, outcome *Outcome, streamErr e
 		return
 	}
 	dr := outcome.streamDiagnostics
-	dr.SetSummaryField("session_id", outcome.SessionID)
+	dr.SetSummaryField(stageKeySessionID, outcome.SessionID)
 	dr.SetSummaryField("turn_id", outcome.TurnID)
 	if cfg := outcome.streamConfig; cfg != nil {
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
 	}
-	dr.SetSummaryField("status", diagStatusError)
-	dr.SetSummaryField("primary_diagnosis", "stream_provider_failure")
-	dr.SetSummaryField("user_narrative", "The model stream failed before it produced an answer.")
-	dr.SetSummaryField("operator_narrative", "Every streaming provider candidate failed before content; see the model_attempt_finished events.")
-	dr.RecordEvent("turn_failed", diagStatusError,
+	dr.SetSummaryField("status", turndiag.StatusError)
+	dr.SetSummaryField(stageKeyPrimaryDiagnosis, "stream_provider_failure")
+	dr.SetSummaryField(stageKeyUserNarrative, "The model stream failed before it produced an answer.")
+	dr.SetSummaryField(stageKeyOperatorNarrative, "Every streaming provider candidate failed before content; see the model_attempt_finished events.")
+	dr.RecordEvent(stageEventTurnFailed, turndiag.StatusError,
 		"stream failed before content",
 		"The model stream failed before it produced an answer.",
-		map[string]any{"failure_class": "stream_provider_failure", "error": streamErr.Error()},
+		map[string]any{stageKeyFailureClass: "stream_provider_failure", "error": streamErr.Error()},
 	)
 	log.Warn().Str("session", outcome.SessionID).Str("turn_id", outcome.TurnID).Err(streamErr).
 		Msg("stream failed before content")
@@ -142,29 +150,29 @@ func (p *Pipeline) FailStream(ctx context.Context, outcome *Outcome, streamErr e
 // returns the appropriate error (a TerminalFailure when diagnostics are
 // attached). Extracted verbatim from FinalizeStream (~120-line function cap).
 func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outcome, session *Session, cfg *Config, turnID string) error {
-	err := core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
-	log.Warn().Str("session", session.ID).Str("turn_id", turnID).Msg("stream finalization rejected empty assistant content")
+	err := core.NewError(core.ErrGuardExhausted, errStreamFinalizedEmptyAnswer)
+	log.Warn().Str("session", session.ID).Str("turn_id", turnID).Msg(errStreamFinalizedEmptyAnswer)
 	if dr := outcome.streamDiagnostics; dr != nil {
-		dr.SetSummaryField("session_id", session.ID)
+		dr.SetSummaryField(stageKeySessionID, session.ID)
 		dr.SetSummaryField("turn_id", turnID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
-		dr.SetSummaryField("status", diagStatusDegraded)
-		dr.SetSummaryField("primary_diagnosis", "empty_stream_finalization")
+		dr.SetSummaryField("status", turndiag.StatusDegraded)
+		dr.SetSummaryField(stageKeyPrimaryDiagnosis, "empty_stream_finalization")
 		dr.SetSummaryField("diagnosis_confidence", 0.95)
-		dr.SetSummaryField("user_narrative", "The model stream ended without a usable answer, so the turn stopped before producing verified content.")
-		dr.SetSummaryField("operator_narrative", "Streaming finalization rejected empty assistant content after the model stream closed.")
-		dr.RecordEvent("turn_failed", diagStatusError,
-			"stream finalization rejected empty assistant content",
+		dr.SetSummaryField(stageKeyUserNarrative, "The model stream ended without a usable answer, so the turn stopped before producing verified content.")
+		dr.SetSummaryField(stageKeyOperatorNarrative, "Streaming finalization rejected empty assistant content after the model stream closed.")
+		dr.RecordEvent(stageEventTurnFailed, turndiag.StatusError,
+			errStreamFinalizedEmptyAnswer,
 			"The model stream ended without a usable answer.",
 			map[string]any{
-				"failure_class": "empty_stream_finalization",
+				stageKeyFailureClass: "empty_stream_finalization",
 			},
 		)
 		preSummary := dr.SummarySnapshot()
 		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 			dr.AddRecommendation(rec)
 		}
-		summary, events := dr.Finish(diagStatusDegraded)
+		summary, events := dr.Finish(turndiag.StatusDegraded)
 		p.storeTurnDiagnostics(ctx, dr)
 		return NewTerminalFailure(err, summary, events)
 	}
@@ -231,24 +239,24 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			Str("turn_id", turnID).
 			Strs("violations", guardResult.Violations).
 			Str("reason", reason).
-			Str("rejected_preview", truncatePreview(assembledContent, rejectedStreamPreviewBytes)).
+			Str("rejected_preview", posturn.TruncatePreview(assembledContent, rejectedStreamPreviewBytes)).
 			Msg("stream finalization rejected assistant content")
 		if dr := outcome.streamDiagnostics; dr != nil {
-			dr.SetSummaryField("session_id", session.ID)
+			dr.SetSummaryField(stageKeySessionID, session.ID)
 			dr.SetSummaryField("turn_id", turnID)
 			dr.SetSummaryField("channel", cfg.ChannelLabel)
-			dr.SetSummaryField("status", diagStatusDegraded)
-			dr.SetSummaryField("primary_diagnosis", "stream_guard_rejected")
+			dr.SetSummaryField("status", turndiag.StatusDegraded)
+			dr.SetSummaryField(stageKeyPrimaryDiagnosis, "stream_guard_rejected")
 			dr.SetSummaryField("diagnosis_confidence", 0.92)
-			dr.SetSummaryField("user_narrative", "The streamed answer did not satisfy the required response contract, so the turn stopped before storing verified content.")
-			dr.SetSummaryField("operator_narrative", "Streaming finalization rejected assistant content through the central guard chain.")
-			dr.RecordEvent("turn_failed", diagStatusError,
+			dr.SetSummaryField(stageKeyUserNarrative, "The streamed answer did not satisfy the required response contract, so the turn stopped before storing verified content.")
+			dr.SetSummaryField(stageKeyOperatorNarrative, "Streaming finalization rejected assistant content through the central guard chain.")
+			dr.RecordEvent(stageEventTurnFailed, turndiag.StatusError,
 				"stream finalization rejected assistant content",
 				"The streamed answer did not satisfy the required response contract.",
 				map[string]any{
-					"failure_class": "stream_guard_rejected",
-					"guard_reason":  reason,
-					"violations":    guardResult.Violations,
+					stageKeyFailureClass: "stream_guard_rejected",
+					"guard_reason":       reason,
+					"violations":         guardResult.Violations,
 					// The only copy: a rejected stream is never sent to the client nor stored as a message.
 					"rejected_content": assembledContent,
 					"request":          streamRequestEvidence(outcome.StreamRequest),
@@ -258,7 +266,7 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 				dr.AddRecommendation(rec)
 			}
-			summary, events := dr.Finish(diagStatusDegraded)
+			summary, events := dr.Finish(turndiag.StatusDegraded)
 			p.storeTurnDiagnostics(ctx, dr)
 			return "", NewTerminalFailure(err, summary, events), true
 		}
@@ -290,7 +298,7 @@ type InferencePrep struct {
 //
 // This is the boundary between pipeline orchestration and LLM execution:
 // everything before this point is routing/context, everything after is inference.
-func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, session *Session, tr *TraceRecorder, turnID string) *InferencePrep {
+func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, session *Session, tr *trace.TraceRecorder, turnID string) *InferencePrep {
 	prep := &InferencePrep{}
 
 	// Model selection: override takes precedence, then router.
@@ -321,7 +329,7 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 	}
 
 	// Trace annotation.
-	AnnotateInferenceTrace(tr, prep.TraceModel, prep.TraceProvider, prep.Escalated)
+	trace.AnnotateInferenceTrace(tr, prep.TraceModel, prep.TraceProvider, prep.Escalated)
 
 	return prep
 }
@@ -334,7 +342,7 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 // a false positive merely skips the brevity suppression (harmless), while a false
 // negative re-introduces the false-"everything's-fine" fidelity bug.
 func promptAsksOperationalStatus(lowerPrompt string) bool {
-	return containsAny(lowerPrompt,
+	return turntext.ContainsAny(lowerPrompt,
 		"broken", "is anything wrong", "anything wrong", "what's wrong", "whats wrong",
 		"not working", "isn't working", "isnt working", "is it working", "are you working",
 		"any error", "any issue", "any problem", "everything ok", "everything okay",
@@ -348,14 +356,17 @@ func promptAsksOperationalStatus(lowerPrompt string) bool {
 // injects retrieval context as system notes and leaves final prompt compaction
 // to request assembly.
 // Matches Rust's prepare_for_inference().
-func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, budgetTier int, policy TurnEnvelopePolicy) {
+func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, budgetTier int, policy turnpolicy.TurnEnvelopePolicy) {
+	if session != nil {
+		session.SetNoToolsForTurn(false)
+	}
 	// A short affirmation/continuation of a pending action is contextualized into
 	// a continuation directive (SetTurnExecutionNote). Such a turn is NOT social
 	// chitchat — framing it as a lightweight greeting makes the model answer with
 	// a non-sequitur ("yes, go ahead" -> "Hey there!") and drops the pending
 	// action. Suppress Conversation Mode whenever a continuation/correction
 	// directive is active for the turn.
-	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" &&
+	if session != nil && policy.Weight == turnpolicy.TurnWeightLight && session.TaskIntent() == "conversational" &&
 		strings.TrimSpace(session.TurnExecutionNote()) == "" &&
 		!promptAsksOperationalStatus(strings.ToLower(latestUserMessageContentForPipeline(session))) {
 		// #9 (answer-fidelity): never inject the status-suppression directive when the
@@ -364,7 +375,10 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, bu
 		// question as conversational; suppressing the very status the user requested
 		// produces a false "everything's fine". Suppress-unless-asked is defensible, but
 		// here the user IS asking, so deliver the truth.
-		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
+		// KOP-395: keep the tool definitions intact (KV prefix stability) while
+		// setting tool_choice=none so a pure social greeting cannot trigger tool calls.
+		session.SetNoToolsForTurn(true)
+		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not call tools or start a brief for a pure greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
 	}
 
 	// The user's names for things, as a trailing note on a turn that refers back to them. Set or

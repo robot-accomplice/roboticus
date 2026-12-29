@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // Fix 5 (loyd, 2026-11-18). A 132 s model call (4,359 in, 18 out) ran in the
@@ -29,7 +30,7 @@ func TestStageTurnCreation_ReturnsCtxWithTurnID(t *testing.T) {
 // next to the estimate and name the scope, so nobody reads the estimate as the
 // real prompt size again.
 func TestPromptEstimateCheck_RecordsMeasuredSizeAgainstEstimate(t *testing.T) {
-	dr := NewTurnDiagnosticsRecorder("sess", "turn-554ea9c0", "test")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess", "turn-554ea9c0", "test")
 	dr.SetSummaryField("request_assembled_tokens", 2114)
 	// Two attempts: the first-attempt size is the one the estimate predicts.
 	dr.RecordEvent("model_attempt_finished", "rejected", "", "", map[string]any{"tokens_in": 10312, "tokens_out": 18})
@@ -38,7 +39,7 @@ func TestPromptEstimateCheck_RecordsMeasuredSizeAgainstEstimate(t *testing.T) {
 	recordPromptEstimateCheck(dr)
 
 	_, events := dr.Finish("ok")
-	var found *TurnDiagnosticEvent
+	var found *turndiag.TurnDiagnosticEvent
 	for i := range events {
 		if events[i].Type == "prompt_estimate_checked" {
 			found = &events[i]
@@ -48,10 +49,10 @@ func TestPromptEstimateCheck_RecordsMeasuredSizeAgainstEstimate(t *testing.T) {
 		t.Fatal("no prompt_estimate_checked event: the estimate gap stays invisible")
 	}
 	d := found.Details
-	if diagnosticToInt(d["estimate_tokens"]) != 2114 || diagnosticToInt(d["actual_prompt_tokens"]) != 10312 {
+	if turndiag.DiagnosticToInt(d["estimate_tokens"]) != 2114 || turndiag.DiagnosticToInt(d["actual_prompt_tokens"]) != 10312 {
 		t.Fatalf("estimate/actual = %v/%v, want 2114/10312 (first attempt, not the sum or the last)", d["estimate_tokens"], d["actual_prompt_tokens"])
 	}
-	if diagnosticToInt(d["unestimated_tokens"]) != 10312-2114 {
+	if turndiag.DiagnosticToInt(d["unestimated_tokens"]) != 10312-2114 {
 		t.Fatalf("unestimated_tokens = %v", d["unestimated_tokens"])
 	}
 	if d["estimate_scope"] == "" || d["estimate_scope"] == nil {
@@ -62,7 +63,7 @@ func TestPromptEstimateCheck_RecordsMeasuredSizeAgainstEstimate(t *testing.T) {
 // No provider count means nothing to compare: record no event rather than a
 // comparison against zero.
 func TestPromptEstimateCheck_NoAttemptNoEvent(t *testing.T) {
-	dr := NewTurnDiagnosticsRecorder("sess", "turn-x", "test")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess", "turn-x", "test")
 	dr.SetSummaryField("request_assembled_tokens", 2114)
 	recordPromptEstimateCheck(dr)
 	_, events := dr.Finish("ok")

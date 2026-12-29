@@ -138,6 +138,7 @@ func init() {
 	modelsExerciseCmd.Flags().String("prompt", "", "Exercise one exact canonical prompt row, e.g. TOOL_USE:C2")
 	modelsExerciseCmd.Flags().String("warmup", string(llm.ExerciseWarmupAuto), "Warm-up policy: auto, skip, or force")
 	modelsExerciseCmd.Flags().Bool("assume-quiesced", false, "Skip resource-contention confirmation after intentionally quiescing the host")
+	modelsExerciseCmd.Flags().Bool("non-interactive", false, "Do not pause for interactive stdin confirmation on framework faults")
 	modelsExerciseCmd.Flags().Float64("min-quality", 0, "Minimum quality threshold (0.0-1.0): flag models below this for removal")
 	modelsExerciseCmd.Flags().Bool("new-only", false, "Only exercise missing canonical prompt rows (ignored when explicit args are given)")
 	modelsExerciseCmd.Flags().Bool("flush", false, "Flush ALL existing quality observations before exercising (preserves the old `baseline` command's reset-first semantics)")
@@ -145,6 +146,8 @@ func init() {
 	modelsReseedBaselinesCmd.Flags().String("exclude-provider", "", "Comma-separated provider prefixes to omit from the emitted baselines (e.g. ollama), for deployment-specific entries you don't want shipped as cold-start priors")
 	modelsRescoreCmd.Flags().String("run-id", "", "Only rescore persisted exercise rows from one run")
 	modelsRescoreCmd.Flags().Bool("dry-run", false, "Preview rescoring changes without updating persisted rows")
+	modelsCheckCmd.Flags().Bool("live", false, "Send one minimal completion probe to each chain entry and report latency")
+	modelsCheckCmd.Flags().Bool("json", false, "Emit machine-readable JSON output")
 }
 
 func init() {
@@ -152,7 +155,7 @@ func init() {
 	modelsMediaBenchmarkCmd.Flags().StringSlice("family", nil, "Media benchmark family to run (repeatable): stt, tts, vision_preprocessing, camera, video, end_to_end_media_turn, or all")
 	modelsGCCmd.Flags().Bool("yes", false, "Delete the orphaned weights (default is a dry run that only lists them)")
 	// `suggest` and `whichllm` are folded into `recommend` (--scan / --discover).
-	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
+	modelsCmd.AddCommand(modelsListCmd, modelsCheckCmd, modelsDiagnosticsCmd, modelsScanCmd,
 		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsRemoveCmd, modelsGCCmd, modelsResetCmd, modelsRescoreCmd,
 		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd, modelsCatalogCmd, modelsChurnCmd)
 }

@@ -22,8 +22,8 @@ type Scope struct {
 // migration 101, the SQL helpers and the tests all derive from it; a test asserts the migration's
 // CHECK accepts exactly these.
 var MemoryScopeLayers = []string{
-	"working_memory", "episodic_memory", "semantic_memory",
-	"procedural_memory", "relationship_memory", "knowledge_facts",
+	"working_memory", tableEpisodicMemory, tableSemanticMemory,
+	tableProceduralMemory, "relationship_memory", tableKnowledgeFacts,
 }
 
 // IsMemoryScopeLayer reports whether layer is a table that can carry scope tags.

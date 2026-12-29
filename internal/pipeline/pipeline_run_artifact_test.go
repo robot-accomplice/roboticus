@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/testutil"
 )
 
 func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *testing.T) {
@@ -100,36 +102,35 @@ func TestPipeline_MemoryIntakeDirectProducesCandidateDispositions(t *testing.T) 
 	}
 }
 
-func TestPipeline_SchedulerInventoryContinuationUsesRuntimeInventory(t *testing.T) {
+// Regression (#465): natural-language cron inventory questions and follow-ups
+// containing words like "redundant" must route through the normal LLM loop
+// (CronTool) rather than short-circuiting in stageSchedulerDirectMutation.
+func TestPipeline_SchedulerInventoryRoutesToInferenceInsteadOfDirectHijack(t *testing.T) {
 	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
+	exec := &stubExecutor{response: "Handled by model"}
 	pipe := New(PipelineDeps{Store: store, Executor: exec})
-	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "list the existing cronjobs",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("setup run: %v", err)
-	}
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		SessionID: first.SessionID,
-		Content:   "if they don't do different things, they're likely redundant",
-		AgentID:   "test",
-	})
-	if err != nil {
-		t.Fatalf("follow-up run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	if !strings.Contains(outcome.Content, "Cron jobs") {
-		t.Fatalf("expected runtime cron inventory, got %q", outcome.Content)
+
+	for _, prompt := range []string{
+		"list the existing cronjobs",
+		"if they don't do different things, they're likely redundant",
+		"Deployment notice: check the cron history fix for redundant triggers.",
+	} {
+		outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+			Content: prompt,
+			AgentID: "test",
+		})
+		if err != nil {
+			t.Fatalf("prompt %q: %v", prompt, err)
+		}
+		if outcome.Content != "Handled by model" {
+			t.Errorf("prompt %q was hijacked before inference: got %q", prompt, outcome.Content)
+		}
 	}
 }
 
 func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	store := testutil.TempStore(t)
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("inference")
 	exec := &routingTraceExecutor{model: "openrouter/openai/gpt-4o-mini", trace: tr}
 	pipe := New(PipelineDeps{
@@ -140,7 +141,7 @@ func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	sess.AddUserMessage("Tell me what model handled this turn.")
 
 	outcome, err := pipe.runStandardInferenceWithTrace(context.Background(), Config{
-		GuardSet:     GuardSetNone,
+		GuardSet:     guards.GuardSetNone,
 		ChannelLabel: "test",
 	}, sess, "msg-routed-model", "turn-routed-model", tr)
 	if err != nil {
@@ -197,7 +198,7 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 		AllowedPaths: []string{repoRoot},
 	})
 	cfg := PresetAPI()
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 	first, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
 		Content: "Pause that topic and count markdown files recursively in " + docsRoot + ". Report the count and the tool-backed method.",
@@ -237,7 +238,7 @@ func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testi
 		ObsidianVault: vault,
 	})
 	cfg := PresetAPI()
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	_, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
@@ -262,7 +263,7 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 	pipe := New(PipelineDeps{
 		Store:         store,
 		Executor:      exec,
-		Guards:        DefaultGuardChain(),
+		Guards:        guards.DefaultGuardChain(),
 		BGWorker:      testutil.BGWorker(t, 4),
 		Workspace:     "/Users/operator/.kopos/workspace",
 		AllowedPaths:  []string{"/Users/operator/Desktop/My Vault"},
@@ -347,7 +348,7 @@ func TestPipeline_ShortFollowupExpansionDoesNotRewriteStoredUserMessage(t *testi
 	exec := &executionNoteCaptureExecutor{responses: []string{
 		"The next step is to inspect page HTML/body content for score elements. Please confirm if I should proceed.",
 		"I proceeded with the Metacritic score extraction.",
-	}, toolResultsBy: [][]ToolResultEntry{
+	}, toolResultsBy: [][]guards.ToolResultEntry{
 		nil,
 		{{ToolName: "ghola", Output: "Metacritic score extraction attempted from retrieved page body"}},
 	}}

@@ -45,6 +45,15 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 		return &Result{Output: "Tool hydration is unavailable in this context."}, nil
 	}
 	loaded, unknown := tctx.RequestTools(names)
+	if len(loaded) > 0 {
+		cohesion := make([]string, 0, 8)
+		cohesion = append(cohesion, BrowserCohesionSet(loaded)...)
+		cohesion = append(cohesion, WorkspaceReadCohesionSet(loaded)...)
+		if len(cohesion) > 0 {
+			extraLoaded, _ := tctx.RequestTools(cohesion)
+			loaded = append(loaded, extraLoaded...)
+		}
+	}
 	var b strings.Builder
 	if len(loaded) > 0 {
 		// Factual tool-surface status, NOT an imperative: an earlier imperative
@@ -76,7 +85,7 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 // suggestCatalogNames returns up to max real catalog names nearest in meaning to the unknown
 // guesses, from the embedder-ranked catalog hook. It returns nil when the embedder abstains, so
 // the caller points the model at get_tool_list rather than offering names chosen by shared words.
-func suggestCatalogNames(tctx *Context, unknown []string, max int) []string {
+func suggestCatalogNames(tctx *Context, unknown []string, maxLen int) []string {
 	if tctx == nil || tctx.ListTools == nil {
 		return nil
 	}
@@ -84,10 +93,10 @@ func suggestCatalogNames(tctx *Context, unknown []string, max int) []string {
 	if !ranked {
 		return nil
 	}
-	out := make([]string, 0, max)
+	out := make([]string, 0, maxLen)
 	for _, e := range entries {
 		out = append(out, e.Name)
-		if len(out) >= max {
+		if len(out) >= maxLen {
 			break
 		}
 	}

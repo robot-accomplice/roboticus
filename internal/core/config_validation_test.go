@@ -117,17 +117,8 @@ func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	}
 
 	// Learning config depth
-	if cfg.Learning.MinSuccessRatio != 0.7 {
-		t.Errorf("expected MinSuccessRatio=0.7, got %f", cfg.Learning.MinSuccessRatio)
-	}
-	if cfg.Learning.PriorityBoostOnSuccess != 5 {
-		t.Errorf("expected PriorityBoostOnSuccess=5, got %d", cfg.Learning.PriorityBoostOnSuccess)
-	}
-	if cfg.Learning.PriorityDecayOnFailure != 10 {
-		t.Errorf("expected PriorityDecayOnFailure=10 (2:1 asymmetry), got %d", cfg.Learning.PriorityDecayOnFailure)
-	}
-	if cfg.Learning.MaxLearnedSkills != 100 {
-		t.Errorf("expected MaxLearnedSkills=100, got %d", cfg.Learning.MaxLearnedSkills)
+	if cfg.Learning.StaleProceduralDays != 30 {
+		t.Errorf("expected StaleProceduralDays=30, got %d", cfg.Learning.StaleProceduralDays)
 	}
 
 	// Digest config depth
@@ -161,9 +152,6 @@ func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	// Heartbeat per-domain intervals
 	if cfg.Heartbeat.TreasuryIntervalSeconds != 300 {
 		t.Errorf("expected TreasuryIntervalSeconds=300, got %d", cfg.Heartbeat.TreasuryIntervalSeconds)
-	}
-	if cfg.Heartbeat.YieldIntervalSeconds != 600 {
-		t.Errorf("expected YieldIntervalSeconds=600, got %d", cfg.Heartbeat.YieldIntervalSeconds)
 	}
 	if cfg.Heartbeat.MemoryIntervalSeconds != 60 {
 		t.Errorf("expected MemoryIntervalSeconds=60, got %d", cfg.Heartbeat.MemoryIntervalSeconds)

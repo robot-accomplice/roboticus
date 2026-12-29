@@ -12,22 +12,38 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
 	"kopos/internal/redact"
+	"kopos/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )
 
-// The entry and its memory_index row go in one transaction (KOP-435): an entry
-// without its index row is invisible to retrieval. The embedding is a network
-// call, so it runs after the commit; a miss there is backfilled later.
-func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classification, content string, importance int) {
+// storeEpisodicMemoryMarked writes an episodic row and, when untrustedSource is set, marks it as
+// made from outside-author text in the same transaction (KOP-311). Consolidation reads the mark.
+// The entry and its memory_index row go in one transaction too (KOP-435): an entry without its
+// index row is invisible to retrieval. The embedding is a network call, so it runs after the
+// commit; a miss there is backfilled later.
+func operatingAgeArg(ctx context.Context, store *db.Store) any {
+	if sec := db.OperatingTimeSeconds(ctx, store); sec > 0 {
+		return sec
+	}
+	return nil
+}
+
+func (mm *Manager) storeEpisodicMemoryMarked(ctx context.Context, classification, content string, importance int, untrustedSource string) {
 	entryID := db.NewID()
+	opSec := operatingAgeArg(ctx, mm.store)
 	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO episodic_memory (id, classification, content, importance)
-			 VALUES (?, ?, ?, ?)`,
-			entryID, classification, content, importance,
+			`INSERT INTO episodic_memory (id, classification, content, importance, operating_age_sec)
+			 VALUES (?, ?, ?, ?, ?)`,
+			entryID, classification, content, importance, opSec,
 		); err != nil {
 			return err
+		}
+		if untrustedSource != "" {
+			if err := markEpisodicUntrusted(ctx, tx, entryID, untrustedSource); err != nil {
+				return err
+			}
 		}
 		return autoIndex(ctx, tx, "episodic_memory", entryID, content)
 	}); err != nil {
@@ -51,6 +67,14 @@ func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classi
 // from, so a new write path into permanent, cross-session memory cannot inherit "asserted" by
 // forgetting a field (KOP-109 (#343)).
 func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string, provenance Provenance) {
+	if err := mm.writeSemanticMemory(ctx, category, key, value, provenance); err != nil {
+		log.Warn().Err(err).Msg("failed to store semantic memory")
+	}
+}
+
+// writeSemanticMemory is storeSemanticMemory with the error returned, for a caller that must know
+// the write landed: an operator approval from the review queue (KOP-311) is recorded only after it.
+func (mm *Manager) writeSemanticMemory(ctx context.Context, category, key, value string, provenance Provenance) error {
 	// Semantic memory is PERMANENT and is surfaced into future sessions indefinitely, which makes it
 	// the worst place for a credential to land. Callers hand it session content, turn summaries and
 	// distilled pad bodies -- all of which can carry a token the agent read off a page -- so the
@@ -65,14 +89,16 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 	// (KOP-435). The embedding runs after the commit, as in the episodic path.
 	entryID := db.NewID()
 	actualID := entryID
+	opSec := operatingAgeArg(ctx, mm.store)
 	if err := mm.store.InTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date)
-		 VALUES (?, ?, ?, ?, ?, 1, datetime('now'))
+			`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date, operating_age_sec)
+		 VALUES (?, ?, ?, ?, ?, 1, datetime('now'), ?)
 		 ON CONFLICT(category, key) DO UPDATE SET
 		     value = excluded.value,
 		     provenance = excluded.provenance,
 		     updated_at = datetime('now'),
+		     operating_age_sec = excluded.operating_age_sec,
 		     memory_state = 'active',
 		     state_reason = NULL,
 		     superseded_by = NULL,
@@ -84,7 +110,7 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 		         WHEN semantic_memory.value = excluded.value THEN semantic_memory.effective_date
 		         ELSE datetime('now')
 		     END`,
-			entryID, category, key, value, string(provenance),
+			entryID, category, key, value, string(provenance), opSec,
 		); err != nil {
 			return err
 		}
@@ -100,10 +126,10 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 		}
 		return storeKnowledgeFacts(ctx, tx, "semantic_memory", actualID, key, value)
 	}); err != nil {
-		log.Warn().Err(err).Msg("failed to store semantic memory")
-		return
+		return err
 	}
 	mm.embedAndStore(ctx, "semantic_memory", actualID, key+": "+value)
+	return nil
 }
 
 // MarkSemanticStale marks semantic entries as stale by category and key prefix.
@@ -207,7 +233,7 @@ func (mm *Manager) ingestRelationshipsWithTrust(ctx context.Context, messages []
 func semanticKey(content string) string {
 	prefix := content
 	if len(prefix) > 60 {
-		prefix = prefix[:60]
+		prefix = textutil.TruncateBytes(prefix, 60)
 	}
 	h := fnv.New32a()
 	h.Write([]byte(content))
@@ -269,10 +295,21 @@ func extractKnowledgeFacts(key, value string) []extractedFact {
 	}
 
 	subjectHint := strings.TrimSpace(key)
-	lower := strings.ToLower(text)
 	seen := make(map[string]struct{})
 	var facts []extractedFact
 
+	// A relation lives inside one sentence. Splitting the whole text at the first marker made the
+	// subject everything before it and the object everything after it: a 3,844-char reply became one
+	// 3,839-char "relation" that was then stored in the episode summary (RCA 2026-12-09).
+	for _, sentence := range textutil.Sentences(text) {
+		facts = appendSentenceFacts(facts, seen, subjectHint, sentence)
+	}
+	return facts
+}
+
+// appendSentenceFacts adds the relations of one sentence that pass the subject rules.
+func appendSentenceFacts(facts []extractedFact, seen map[string]struct{}, subjectHint, text string) []extractedFact {
+	lower := strings.ToLower(text)
 	for _, pattern := range graphRelationPatterns {
 		for _, marker := range pattern.markers {
 			idx := strings.Index(lower, marker)
@@ -312,7 +349,6 @@ func extractKnowledgeFacts(key, value string) []extractedFact {
 			})
 		}
 	}
-
 	return facts
 }
 
@@ -341,7 +377,7 @@ func knowledgeFactID(sourceTable, sourceID, subject, relation, object string) st
 func autoIndex(ctx context.Context, q db.Querier, sourceTable, sourceID, content string) error {
 	summary := content
 	if len(summary) > 200 {
-		summary = summary[:200]
+		summary = textutil.TruncateBytes(summary, 200)
 	}
 	if _, err := q.ExecContext(ctx,
 		`INSERT OR IGNORE INTO memory_index (id, source_table, source_id, summary)

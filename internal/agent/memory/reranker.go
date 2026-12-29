@@ -17,11 +17,14 @@ import (
 
 // Evidence represents a single retrieval result with provenance metadata.
 type Evidence struct {
-	Content        string
-	SourceTier     MemoryTier
-	SourceID       string
-	SourceTable    string
-	SourceLabel    string
+	Content     string
+	SourceTier  MemoryTier
+	SourceID    string
+	SourceTable string
+	SourceLabel string
+	// Outside names the tool that read the outside text a typed fact came from. A semantic fact
+	// says the same in its SourceLabel (outside:<tool>); outsideSource reads both.
+	Outside        string
 	SourceCategory string
 	Score          float64 // blended retrieval score from HybridSearch
 	FTSScore       float64 // per-leg FTS score (0 if not found by FTS)

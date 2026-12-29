@@ -80,6 +80,9 @@ type HygieneReport struct {
 	// AgedTelemetryRemoved counts rows reclaimed from the standalone age-bounded tables
 	// (telemetry/operational records answering to no parent lifecycle).
 	AgedTelemetryRemoved int64 `json:"aged_telemetry_removed"`
+	// CurationPayloadsCleared counts curation log rows whose model request and reply were cleared
+	// past the diagnostics window; the rows stay as watermarks (hygiene_curation_payloads.go).
+	CurationPayloadsCleared int64 `json:"curation_payloads_cleared"`
 
 	// AgedUserDecidedRemoved counts rows reclaimed from the compliance-governed classes
 	// (financial/audit/security) on the user-configured retention.* windows.
@@ -235,6 +238,9 @@ func (s *Store) RunHygiene(ctx context.Context, policy RetentionPolicy, now time
 	// The standalone age-bounded tables: no parent lifecycle reclaims these, so without their
 	// declared rules they grow forever regardless of the session reap above.
 	if r.AgedTelemetryRemoved, err = s.repairAgedTelemetry(ctx, policy.QuarantineDays, now); err != nil {
+		return r, err
+	}
+	if r.CurationPayloadsCleared, err = s.clearAgedCurationPayloads(ctx, policy.QuarantineDays, now); err != nil {
 		return r, err
 	}
 	// The compliance-governed classes (money/authority/security) on the user own windows.

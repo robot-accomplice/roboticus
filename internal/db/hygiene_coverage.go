@@ -154,7 +154,7 @@ func (s *Store) repairMisclassifiedFinancialEvents(ctx context.Context, retentio
 		return 0, nil
 	}
 	if _, err := s.QuarantineRows(ctx, MechanicQuarantineOptions{
-		SourceTable:   "episodic_memory",
+		SourceTable:   tableEpisodicMemory,
 		SourceIDs:     ids,
 		Reason:        misclassifiedFinancialReason,
 		Diagnosis:     misclassifiedFinancialDiagnosis,
@@ -193,7 +193,7 @@ func (s *Store) repairGarbageKnowledgeFacts(ctx context.Context, retentionDays i
 		return 0, nil
 	}
 	if _, err := s.QuarantineRows(ctx, MechanicQuarantineOptions{
-		SourceTable:   "knowledge_facts",
+		SourceTable:   tableKnowledgeFacts,
 		SourceIDs:     ids,
 		Reason:        garbageKnowledgeFactReason,
 		Diagnosis:     garbageKnowledgeFactDiagnosis,

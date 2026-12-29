@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -16,6 +15,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/httpx"
 )
 
 var (
@@ -30,6 +30,12 @@ type ThemeTexture struct {
 	Tile  bool   `json:"tile,omitempty"`
 }
 
+// Theme font scopes.
+const (
+	FontScopeAll      = "all"
+	FontScopeHeadline = "headline"
+)
+
 type ThemeManifest struct {
 	ID          string                  `json:"id"`
 	Name        string                  `json:"name"`
@@ -40,8 +46,11 @@ type ThemeManifest struct {
 	Source      string                  `json:"source"`
 	Textures    map[string]ThemeTexture `json:"textures,omitempty"`
 	Fonts       []string                `json:"fonts,omitempty"`
-	Thumbnail   string                  `json:"thumbnail,omitempty"`
-	Version     string                  `json:"version,omitempty"`
+	// FontScope says where the first font applies: FontScopeAll (the default, also when empty)
+	// or FontScopeHeadline for display faces that are unreadable as body text.
+	FontScope string `json:"font_scope,omitempty"`
+	Thumbnail string `json:"thumbnail,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 func InstalledThemeIDs(ctx context.Context, store *db.Store) map[string]bool {
@@ -133,7 +142,7 @@ func catalogEntry(t ThemeManifest, installed bool) map[string]any {
 		"installed": installed,
 	}
 	if len(t.Variables) > 0 {
-		entry["variables"] = t.Variables
+		entry["variables"] = completeTokens(t)
 	}
 	if len(t.Textures) > 0 {
 		entry["textures"] = ResolveTextureURLs(t.ID, t.Textures)
@@ -141,10 +150,15 @@ func catalogEntry(t ThemeManifest, installed bool) map[string]any {
 	if len(t.Fonts) > 0 {
 		entry["fonts"] = t.Fonts
 	}
+	if t.FontScope != "" {
+		entry["font_scope"] = t.FontScope
+	}
 	return entry
 }
 
-func InstallCatalogTheme(ctx context.Context, store *db.Store, id string) (ThemeManifest, error) {
+// InstallCatalogTheme installs a catalog theme. cfg supplies the texture size cap
+// (multimodal.max_image_size_bytes); nil means the default config.
+func InstallCatalogTheme(ctx context.Context, store *db.Store, cfg *core.Config, id string) (ThemeManifest, error) {
 	if strings.TrimSpace(id) == "" {
 		return ThemeManifest{}, fmt.Errorf("%w: id required", ErrInvalidThemeRequest)
 	}
@@ -163,7 +177,7 @@ func InstallCatalogTheme(ctx context.Context, store *db.Store, id string) (Theme
 		return ThemeManifest{}, ErrThemeNotFound
 	}
 	if len(theme.Textures) > 0 {
-		if err := DownloadThemeTextures(id, &theme); err != nil {
+		if err := DownloadThemeTextures(ctx, id, &theme, themeTextureMaxBytes(cfg)); err != nil {
 			log.Warn().Err(err).Str("theme", id).Msg("texture download failed (theme installed without textures)")
 		}
 	}
@@ -194,7 +208,7 @@ func UninstallCatalogTheme(ctx context.Context, store *db.Store, id string) erro
 }
 
 func ActiveTheme(ctx context.Context, store *db.Store) ThemeManifest {
-	themeID := "ai-purple"
+	themeID := DefaultThemeID
 	if store != nil {
 		var stored string
 		if db.NewRouteQueries(store).GetIdentityValue(ctx, "active_theme").Scan(&stored) == nil {
@@ -225,12 +239,24 @@ func WriteThemeManifest(themeID string, manifest ThemeManifest) error {
 	return core.WriteThemeManifest(themeID, data)
 }
 
-func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
+// themeTextureMaxBytes is the size cap for one downloaded texture: textures are images, so the
+// operator's image size limit applies.
+func themeTextureMaxBytes(cfg *core.Config) int64 {
+	if cfg == nil || cfg.Multimodal.MaxImageSizeBytes <= 0 {
+		return core.DefaultConfig().Multimodal.MaxImageSizeBytes
+	}
+	return cfg.Multimodal.MaxImageSizeBytes
+}
+
+func DownloadThemeTextures(ctx context.Context, themeID string, manifest *ThemeManifest, maxBytes int64) error {
 	coreTextures := make(map[string]core.ThemeTextureEntry, len(manifest.Textures))
 	for name, tex := range manifest.Textures {
 		coreTextures[name] = core.ThemeTextureEntry{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
 	}
-	updated, err := core.DownloadThemeTextures(themeID, coreTextures, downloadThemeTextureFile)
+	fetch := func(url, localPath string) error {
+		return downloadThemeTextureFile(ctx, url, localPath, maxBytes)
+	}
+	updated, err := core.DownloadThemeTextures(themeID, coreTextures, fetch)
 	if err != nil {
 		return err
 	}
@@ -254,11 +280,23 @@ func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
 	return nil
 }
 
+// themeTextureClient fetches catalog textures through the egress guard. It has no overall
+// timeout: the install's context bounds the request, and CopyLimited bounds the body.
+var themeTextureClient = httpx.GuardedHTTPClient(0)
+
 // downloadThemeTextureFile fetches a URL texture and writes it to localPath.
 // It is the net/http-backed URLFetcher passed to core.DownloadThemeTextures so
 // the net/http dependency lives here, not in core.
-func downloadThemeTextureFile(url, localPath string) error {
-	resp, err := http.Get(url) // theme texture URLs are admin-configured
+//
+// The URLs come from the built-in catalog, but the download still goes through the egress guard,
+// follows the caller's context, and refuses a body over maxBytes: a slow or oversized host must
+// not hang a theme install or fill the disk.
+func downloadThemeTextureFile(ctx context.Context, url, localPath string, maxBytes int64) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := themeTextureClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -271,8 +309,9 @@ func downloadThemeTextureFile(url, localPath string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	if err := httpx.CopyLimited(f, resp.Body, maxBytes); err != nil {
 		_ = f.Close()
+		_ = os.Remove(localPath)
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -343,4 +382,30 @@ func ResolveTextureURLs(themeID string, textures map[string]ThemeTexture) map[st
 		}
 	}
 	return resolved
+}
+
+// TokenFallbackThemeID is the builtin whose values fill each token a non-builtin theme does
+// not set. Catalog and installed themes were drawn on top of this palette when it was the
+// default, so they keep its values and look the same after the default changes.
+const TokenFallbackThemeID = "ai-purple"
+
+// completeTokens returns the theme's variables with every builtin token it leaves out filled
+// from TokenFallbackThemeID. Without this, a dark catalog theme would take its missing tokens
+// from the default palette, which may be light.
+func completeTokens(t ThemeManifest) map[string]string {
+	if t.Source == "builtin" {
+		return t.Variables
+	}
+	out := make(map[string]string, len(t.Variables))
+	for _, b := range builtinThemes {
+		if b.ID == TokenFallbackThemeID {
+			for k, v := range b.Variables {
+				out[k] = v
+			}
+		}
+	}
+	for k, v := range t.Variables {
+		out[k] = v
+	}
+	return out
 }

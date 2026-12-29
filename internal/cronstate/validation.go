@@ -45,7 +45,7 @@ func ValidateDeliveryTarget(mode, channel, recipient string) string {
 	return undeliverablePushIssue(mode, channel, recipient)
 }
 
-func ValidateJobDeliveryUpdate(ctx context.Context, store *db.Store, id string, update DeliveryUpdate) error {
+func ValidateJobDeliveryUpdate(ctx context.Context, store db.Querier, id string, update DeliveryUpdate) error {
 	if store == nil {
 		return errors.New("cron database unavailable")
 	}

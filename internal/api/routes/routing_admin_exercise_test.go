@@ -9,16 +9,17 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
 	"kopos/internal/modelsampler"
 	"kopos/internal/modelstate"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func stubResourceSamplerForTest(t *testing.T) {
 	t.Helper()
-	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
+	restore := hostsampler.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
 		return hostresources.Snapshot{
 			CollectedAt:          "2026-04-20T18:20:00Z",
 			CPUPercent:           55.5,
@@ -258,7 +259,7 @@ func TestExerciseModel_FiltersExactPromptRowAndSkipsWarmup(t *testing.T) {
 	if got, want := len(runner.inputs), 1; got != want {
 		t.Fatalf("pipeline calls = %d, want %d", got, want)
 	}
-	wantPrompt := "Look up how many sessions were created today by querying the database."
+	wantPrompt := "Query the agent-owned database table bench_sessions using query_table and report how many rows have created_today = 1."
 	if runner.inputs[0].Content != wantPrompt {
 		t.Fatalf("prompt = %q, want %q", runner.inputs[0].Content, wantPrompt)
 	}

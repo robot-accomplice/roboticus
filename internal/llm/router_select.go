@@ -14,109 +14,122 @@ func (r *Router) Select(req *Request) RouteTarget {
 	if len(models) == 0 {
 		return RouteTarget{Model: req.Model}
 	}
-
-	// Model override: bypass all routing logic.
-	r.overrideMu.RLock()
-	ov := r.override
-	r.overrideMu.RUnlock()
-
-	if ov != "" {
-		// A named override routes even when it matches no configured target: the
-		// caller asked for it explicitly, and silently scoring instead would defeat it.
-		for _, m := range models {
-			if m.Model == ov {
-				return m
-			}
-		}
-		return RouteTarget{Model: ov}
+	if ov := r.currentOverride(); ov != "" {
+		return findOverrideTarget(models, ov)
 	}
 
 	eligible := filterTargetsForRequest(models, req, r.toolAllowlist, r.toolBlocklist)
 
-	// A configured pin outranks every scoring input, cost, latency, tier, metascore
-	//, because an operator who names one model is stating intent, not offering a
-	// hint. It is matched against the ELIGIBLE set rather than all targets, which is
-	// what separates preference from capability: a pin cannot lift a ban the operator
-	// themselves recorded, and cannot make a model serve tools it does not implement
-	// (that request is a guaranteed 400, which assessTargetsForRequest already
-	// refuses for unpinned models). When the pin is unusable the turn falls through
-	// to the next eligible route and the incoherence is raised at startup and in the
-	// UI via core.Config.PinBanConflicts, rather than failing the turn.
+	// A configured pin outranks every scoring input, cost, latency, tier, metascore,
+	// because an operator who names one model is stating intent, not offering a hint.
+	// It is matched against the ELIGIBLE set rather than all targets, which separates
+	// preference from capability. When the pin is unusable the turn falls through to
+	// the next eligible route and the incoherence is raised via PinBanConflicts.
 	if r.mode == core.RoutingModePrimary {
-		for _, m := range eligible {
-			// Identity, not string equality: RouteTarget.Model is always the BARE model name while
-			// models.primary may be either spelling. `m.Model == r.primary` compared a bare name
-			// with a full "provider/model" spec and so never matched, which made this whole pin
-			// inert in production. See TargetMatchesModelSpec.
-			if TargetMatchesModelSpec(m, r.primary) {
-				return m
-			}
+		if pinned, ok := findPrimaryPinTarget(eligible, r.primary); ok {
+			return pinned
 		}
 	}
 
-	targets := eligible
-	if len(targets) == 0 {
-		targets = filterTargetsForRole(models, req)
-	}
-	if len(targets) == 0 {
-		targets = models
-	}
-
-	// Round-robin: simple rotating selection across all models.
+	targets := resolveCandidateTargets(eligible, models, req)
 	if r.roundRobin {
 		idx := r.roundRobinIdx.Add(1)
 		return targets[idx%uint64(len(targets))]
 	}
-
-	// Metascore routing overrides heuristic selection when enabled.
-	if r.MetascoreSelector != nil {
-		if p := r.MetascoreSelector(targets, req); p != nil {
-			for _, target := range targets {
-				if target.Model == p.Model && target.Provider == p.Provider {
-					return target
-				}
-			}
-			return RouteTarget{Model: p.Model, Provider: p.Provider}
-		}
+	if chosen, ok := r.selectWithMetascore(targets, req); ok {
+		return chosen
 	}
 
-	complexity := estimateComplexity(req)
-	targetTier := tierForComplexity(complexity)
+	targetTier := tierForComplexity(estimateComplexity(req))
+	return selectTargetByTier(targets, targetTier, r.localFirst, r.costAware)
+}
 
-	// Find best match for the target tier.
+func (r *Router) currentOverride() string {
+	r.overrideMu.RLock()
+	defer r.overrideMu.RUnlock()
+	return r.override
+}
+
+func findOverrideTarget(models []RouteTarget, ov string) RouteTarget {
+	// A named override routes even when it matches no configured target: the
+	// caller asked for it explicitly, and silently scoring instead would defeat it.
+	for _, m := range models {
+		if m.Model == ov {
+			return m
+		}
+	}
+	return RouteTarget{Model: ov}
+}
+
+func findPrimaryPinTarget(eligible []RouteTarget, primary string) (RouteTarget, bool) {
+	for _, m := range eligible {
+		// Identity, not string equality: RouteTarget.Model is always the BARE model name while
+		// models.primary may be either spelling. See TargetMatchesModelSpec.
+		if TargetMatchesModelSpec(m, primary) {
+			return m, true
+		}
+	}
+	return RouteTarget{}, false
+}
+
+func resolveCandidateTargets(eligible, models []RouteTarget, req *Request) []RouteTarget {
+	if len(eligible) > 0 {
+		return eligible
+	}
+	if roleTargets := filterTargetsForRole(models, req); len(roleTargets) > 0 {
+		return roleTargets
+	}
+	return models
+}
+
+func (r *Router) selectWithMetascore(targets []RouteTarget, req *Request) (RouteTarget, bool) {
+	if r.MetascoreSelector == nil {
+		return RouteTarget{}, false
+	}
+	p := r.MetascoreSelector(targets, req)
+	if p == nil {
+		return RouteTarget{}, false
+	}
+	for _, target := range targets {
+		if target.Model == p.Model && target.Provider == p.Provider {
+			return target, true
+		}
+	}
+	return RouteTarget{Model: p.Model, Provider: p.Provider}, true
+}
+
+func selectTargetByTier(targets []RouteTarget, targetTier ModelTier, localFirst, costAware bool) RouteTarget {
 	var best *RouteTarget
 	for i := range targets {
 		m := &targets[i]
-
-		// Local-first preference.
-		if r.localFirst && m.IsLocal && m.Tier >= targetTier {
+		if localFirst && m.IsLocal && m.Tier >= targetTier {
 			return *m
 		}
-
-		if m.Tier == targetTier {
-			if best == nil || (r.costAware && m.Cost < best.Cost) {
-				best = m
-			}
+		if m.Tier == targetTier && (best == nil || (costAware && m.Cost < best.Cost)) {
+			best = m
 		}
 	}
+	if best != nil {
+		return *best
+	}
+	if upward := selectClosestUpwardTier(targets, targetTier, costAware); upward != nil {
+		return *upward
+	}
+	return targets[0]
+}
 
-	// Fallback: find closest tier upward.
-	if best == nil {
-		for i := range targets {
-			m := &targets[i]
-			if m.Tier >= targetTier {
-				if best == nil || m.Tier < best.Tier || (m.Tier == best.Tier && r.costAware && m.Cost < best.Cost) {
-					best = m
-				}
-			}
+func selectClosestUpwardTier(targets []RouteTarget, targetTier ModelTier, costAware bool) *RouteTarget {
+	var best *RouteTarget
+	for i := range targets {
+		m := &targets[i]
+		if m.Tier < targetTier {
+			continue
+		}
+		if best == nil || m.Tier < best.Tier || (m.Tier == best.Tier && costAware && m.Cost < best.Cost) {
+			best = m
 		}
 	}
-
-	// Last resort: return first model.
-	if best == nil {
-		return targets[0]
-	}
-	return *best
+	return best
 }
 
 func normalizeAgentRole(role string) string {

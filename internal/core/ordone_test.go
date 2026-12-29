@@ -43,33 +43,3 @@ func TestOrDone_DoneCancellation(t *testing.T) {
 		t.Errorf("should receive 0 values when done closes, got %d", count)
 	}
 }
-
-func TestOrDoneFunc_NormalCompletion(t *testing.T) {
-	done := make(chan struct{})
-	defer close(done)
-
-	err := OrDoneFunc(done, func() error {
-		return nil
-	})
-	if err != nil {
-		t.Errorf("expected nil error, got %v", err)
-	}
-}
-
-func TestOrDoneFunc_DoneCancellation(t *testing.T) {
-	done := make(chan struct{})
-
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		close(done)
-	}()
-
-	err := OrDoneFunc(done, func() error {
-		time.Sleep(1 * time.Second) // would block, but done closes first
-		return nil
-	})
-
-	if err != nil {
-		t.Errorf("expected nil when done closes first, got %v", err)
-	}
-}

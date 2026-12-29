@@ -2,6 +2,7 @@ package mechanic
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -244,5 +245,50 @@ func TestWorkspaceJudge_Safety_RealFilesNeverCandidates(t *testing.T) {
 		if !judge.wasAsked(cand) {
 			t.Fatalf("expected ambiguous candidate %q to be presented to the judge", cand)
 		}
+	}
+}
+
+// A judge error ends the pass. Recorded 2026-12-05 on the local instance: the judge's local route
+// (Strata) could not answer within the 6s judge deadline, and the pass sent one timed-out call
+// per candidate, back to back, for the whole workspace. Every next file goes to the route that
+// just failed, so the pass stops and the rest wait for the next heartbeat.
+func TestWorkspaceJudge_ErrorEndsThePass(t *testing.T) {
+	root, vault := seedAmbiguousWorkspace(t)
+	judge := &stubWorkspaceJudge{err: context.DeadlineExceeded}
+	dom := workspaceDomain{root: root, vaultRoot: vault, judge: judge}
+	if n := len(dom.gatherAmbiguousCandidates()); n < 2 {
+		t.Fatalf("fixture has %d candidates, need at least 2 for this test to prove anything", n)
+	}
+	if got := dom.judgeDetritus(context.Background()); len(got) != 0 {
+		t.Errorf("a failing judge proposed %v: a judge error must never propose a file", got)
+	}
+	if len(judge.asked) != 1 {
+		t.Errorf("the judge was asked %d times after its first error (%v), want 1", len(judge.asked), judge.asked)
+	}
+}
+
+// Large vaults can contain hundreds of stale unlinked notes; judgeDetritus must cap the
+// number of judge calls per pass so `kopos mechanic check` never blows the domain deadline.
+func TestWorkspaceJudge_CapsCandidatesPerPass(t *testing.T) {
+	root := t.TempDir()
+	vault := t.TempDir()
+	old := time.Now().Add(-60 * 24 * time.Hour)
+	for i := 0; i < 20; i++ {
+		p := filepath.Join(vault, fmt.Sprintf("orphan-%02d.md", i))
+		if err := os.WriteFile(p, []byte("old unlinked note"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	judge := &stubWorkspaceJudge{verdicts: map[string]FileVerdict{}}
+	dom := workspaceDomain{root: root, vaultRoot: vault, judge: judge}
+	if got := len(dom.gatherAmbiguousCandidates()); got != 20 {
+		t.Fatalf("gathered %d candidates, want 20", got)
+	}
+	_ = dom.judgeDetritus(context.Background())
+	if len(judge.asked) != defaultWorkspaceJudgeMaxCandidates {
+		t.Fatalf("judge was asked %d times, want cap of %d", len(judge.asked), defaultWorkspaceJudgeMaxCandidates)
 	}
 }

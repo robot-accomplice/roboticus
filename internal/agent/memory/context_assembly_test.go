@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestAssembleContext_FullStructure(t *testing.T) {
@@ -34,8 +34,16 @@ func TestAssembleContext_FullStructure(t *testing.T) {
 	if !strings.Contains(formatted, "canonical") {
 		t.Error("canonical flag should appear in evidence")
 	}
-	if !strings.Contains(formatted, "source=policy/deploy") {
-		t.Error("source label should appear in evidence")
+	// The row header carries only what the model can act on (tier, canonical, authority, age).
+	// The rank score, source label and retrieval leg are operator detail: they were a third of
+	// the memory band and stay in the retrieval trace (F7 of the dreaming plan).
+	for _, operatorDetail := range []string{"source=policy/deploy", "via=", "0.87", "0.92"} {
+		if strings.Contains(formatted, operatorDetail) {
+			t.Errorf("evidence row header carries operator detail %q:\n%s", operatorDetail, formatted)
+		}
+	}
+	if !strings.Contains(formatted, "[semantic, canonical, authority=0.95]") {
+		t.Errorf("semantic row header changed shape; the verifier reads the bracketed qualifiers:\n%s", formatted)
 	}
 	if !strings.Contains(formatted, "authority=") {
 		t.Error("authority score should appear in evidence")
@@ -140,24 +148,21 @@ func TestAssembleContext_SurfacesExecutiveStateFromStore(t *testing.T) {
 	}
 }
 
-func TestAssembleContext_ContradictionDetection(t *testing.T) {
-	// Large score spread within a tier with 3+ entries → potential contradiction.
+func TestAssembleContext_HighScoreSpreadNotContradiction(t *testing.T) {
+	// Search relevance score spread alone does not indicate a factual contradiction (#324).
 	evidence := []Evidence{
 		{Content: "strong match", SourceTier: TierSemantic, Score: 0.95},
 		{Content: "medium match", SourceTier: TierSemantic, Score: 0.6},
-		{Content: "weak match", SourceTier: TierSemantic, Score: 0.3},
+		{Content: "weak match", SourceTier: TierSemantic, Score: 0.2},
 	}
 
 	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
-	if ac.Contradictions == "" {
-		t.Error("should detect contradiction signal from high score spread")
+	if ac.Contradictions != "" {
+		t.Errorf("high score spread without disagreement must not emit contradiction, got: %q", ac.Contradictions)
 	}
-	if ac.EvidenceArtifact == nil || len(ac.EvidenceArtifact.Contradictions) == 0 {
-		t.Fatal("expected typed contradiction artifact for verifier consumption")
-	}
-	if ac.EvidenceArtifact.Contradictions[0].Kind != "score_spread" {
-		t.Fatalf("expected score_spread contradiction kind, got %+v", ac.EvidenceArtifact.Contradictions[0])
+	if ac.EvidenceArtifact != nil && len(ac.EvidenceArtifact.Contradictions) != 0 {
+		t.Fatalf("expected no contradiction items for score spread alone, got %+v", ac.EvidenceArtifact.Contradictions)
 	}
 }
 

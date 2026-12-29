@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/testutil"
 )
 
 func TestFitness_ReactTraceRoundTrip(t *testing.T) {
@@ -40,7 +41,7 @@ func TestFitness_ReactTraceRoundTrip(t *testing.T) {
 // ── InferenceParams Round-Trip Fitness Test ───────────────────────────────
 
 func TestFitness_InferenceParamsRoundTrip(t *testing.T) {
-	params := &InferenceParams{
+	params := &trace.InferenceParams{
 		ModelRequested:  "gpt-4",
 		ModelActual:     "gpt-4-turbo",
 		Provider:        "openai",
@@ -53,7 +54,7 @@ func TestFitness_InferenceParamsRoundTrip(t *testing.T) {
 	}
 
 	jsonStr := params.JSON()
-	decoded, err := ParseInferenceParams(jsonStr)
+	decoded, err := trace.ParseInferenceParams(jsonStr)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -83,13 +84,13 @@ func TestFitness_InferenceParamsRoundTrip(t *testing.T) {
 
 func TestFitness_InferenceParamsNilSafety(t *testing.T) {
 	// Nil params should produce empty string.
-	var nilParams *InferenceParams
+	var nilParams *trace.InferenceParams
 	if nilParams.JSON() != "" {
 		t.Error("nil InferenceParams.JSON() should be empty")
 	}
 
 	// Empty string should parse to nil.
-	parsed, err := ParseInferenceParams("")
+	parsed, err := trace.ParseInferenceParams("")
 	if err != nil {
 		t.Errorf("empty string should not error: %v", err)
 	}
@@ -126,8 +127,8 @@ func TestFitness_PersonalityReinforcementOnEarlyTurns(t *testing.T) {
 	}
 
 	// Check trace for personality_boost annotation.
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	memSpan := findSpan(spans, "memory_retrieval")
 	if memSpan == nil {
 		t.Fatal("missing memory_retrieval span")
@@ -160,8 +161,8 @@ func TestFitness_PersonalityReinforcementNotOnLaterTurns(t *testing.T) {
 	}
 
 	// When memory IS available, personality boost should NOT fire.
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	memSpan := findSpan(spans, "memory_retrieval")
 	if memSpan == nil {
 		t.Fatal("missing memory_retrieval span")
@@ -194,8 +195,8 @@ func TestFitness_PersonalityReinforcementNotForSubagents(t *testing.T) {
 		t.Fatalf("RunPipeline: %v", err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	memSpan := findSpan(spans, "memory_retrieval")
 	if memSpan != nil && hasAnnotation(memSpan, "personality_boost") {
 		t.Error("subagent sessions should not receive personality_boost")

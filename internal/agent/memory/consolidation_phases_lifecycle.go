@@ -11,128 +11,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// episodicPromotion promotes groups of similar episodes into semantic rows. It returns the groups
-// promoted and the scope rows copied onto the new semantic rows. A group forms only among episodes
-// with the same scope set (see consolidation_scope.go), so a promoted row never carries one
-// principal's text under another principal's scope.
-func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db.Store) (int, int) {
-	rows, err := store.QueryContext(ctx,
-		`SELECT id, content, classification FROM episodic_memory
-		 WHERE memory_state = 'active'
-		   AND content NOT LIKE '%Outcome: partial%'
-		   AND content NOT LIKE '%Outcome: failure%'
-		   AND content NOT LIKE '%GuardViolations:%'`)
-	if err != nil {
-		return 0, 0
-	}
-	defer func() { _ = rows.Close() }()
-
-	type epEntry struct {
-		id             string
-		content        string
-		classification string
-	}
-	var entries []epEntry
-	for rows.Next() {
-		var e epEntry
-		if rows.Scan(&e.id, &e.content, &e.classification) == nil {
-			entries = append(entries, e)
-		}
-	}
-	_ = rows.Close()
-
-	// Scope sets decide who may group. Promotion makes a new row from the group, so a lookup
-	// failure promotes nothing: guessing "unscoped" could move a principal's text into a row
-	// that everyone can read.
-	ids := make([]string, len(entries))
-	for i, e := range entries {
-		ids[i] = e.id
-	}
-	scopeSets, serr := scopeSetsFor(ctx, store, episodicLayer, ids)
-	if serr != nil {
-		log.Warn().Err(serr).Msg("consolidation: promotion skipped, scope sets unreadable")
-		return 0, 0
-	}
-
-	// Find groups of 3+ similar entries (Jaccard > PromotionGroupThreshold) with the same scope set.
-	promoted, scopesCopied := 0, 0
-	used := make(map[int]bool)
-	for i := 0; i < len(entries); i++ {
-		if used[i] {
-			continue
-		}
-		group := []int{i}
-		for j := i + 1; j < len(entries); j++ {
-			if used[j] || db.ScopeKey(scopeSets[entries[i].id]) != db.ScopeKey(scopeSets[entries[j].id]) {
-				continue
-			}
-			if jaccardSimilarity(entries[i].content, entries[j].content) > PromotionGroupThreshold {
-				group = append(group, j)
-			}
-		}
-		if len(group) < 3 {
-			continue
-		}
-		// Mark all members as used.
-		for _, idx := range group {
-			used[idx] = true
-		}
-
-		// Pick the longest entry content as the representative.
-		best := entries[group[0]]
-		for _, idx := range group[1:] {
-			if len(entries[idx].content) > len(best.content) {
-				best = entries[idx]
-			}
-		}
-
-		// Determine the semantic value: LLM-distilled fact or raw longest entry.
-		maxDistill := p.MaxDistillPerRun
-		if maxDistill <= 0 {
-			maxDistill = 5
-		}
-		semanticValue := best.content
-		if p.Distiller != nil && promoted < maxDistill {
-			groupTexts := make([]string, len(group))
-			for gi, idx := range group {
-				groupTexts[gi] = entries[idx].content
-			}
-			if distilled, err := p.Distiller.Distill(ctx, groupTexts); err == nil && distilled != "" {
-				semanticValue = distilled
-			} else if err != nil {
-				log.Debug().Err(err).Msg("consolidation: LLM distillation failed, using longest entry")
-			}
-		}
-
-		// Create semantic entry. The key MUST carry a content hash (semanticKey, the
-		// same convention the ingestion path uses) — a bare content prefix collides
-		// two distinct facts that share their first chars onto one (category,key), and
-		// the upsert must write value=excluded.value, or the colliding fact's value is
-		// silently discarded (load-bearing semantic-fact loss during consolidation).
-		// The key also carries the scope set, and the new row gets the sources' scopes in the same
-		// transaction (consolidation_scope.go).
-		groupScopes := scopeSets[best.id]
-		copied, err := upsertPromotedSemantic(ctx, store, best.classification,
-			scopedSemanticKey(best.content, groupScopes), semanticValue, groupScopes)
-		if err != nil {
-			log.Warn().Err(err).Msg("consolidation: promotion insert failed")
-			continue
-		}
-		scopesCopied += copied
-
-		// Mark episodic entries as promoted.
-		for _, idx := range group {
-			if _, err := store.ExecContext(ctx,
-				`UPDATE episodic_memory SET memory_state = 'promoted', state_reason = 'consolidated to semantic'
-				 WHERE id = ?`, entries[idx].id); err != nil {
-				log.Warn().Err(err).Str("id", entries[idx].id).Msg("consolidation: failed to mark episodic as promoted")
-			}
-		}
-		promoted++
-	}
-	return promoted, scopesCopied
-}
-
 // phaseContradictionDetection finds semantic entries that contradict others
 // in the same category (based on embedding cosine similarity + subject overlap).
 // When two entries share a subject but differ in predicate, the older one is
@@ -142,99 +20,147 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 // Scope: checks ALL active semantic entries per category (not just new ones),
 // because rephrased entries from different sessions may both predate the last
 // consolidation cutoff. Bounded by LIMIT 50 per category scan.
+type contradictionEntry struct {
+	id, category, key, value string
+}
+
+type contradictionPeer struct {
+	id, value string
+}
+
 func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context, store *db.Store) int {
 	if p.EmbedClient == nil || store == nil {
 		return 0
 	}
-
-	// Get all active semantic entries, ordered newest first.
-	// We compare each entry against all others in the same category.
-	rows, err := store.QueryContext(ctx,
-		`SELECT id, category, key, value FROM semantic_memory
-		 WHERE memory_state = 'active'
-		 ORDER BY updated_at DESC LIMIT 50`)
-	if err != nil {
+	if p.turnBusy() {
+		notePhase(ctx, "contradiction_detection", 0, "skipped: turn in flight")
 		return 0
 	}
-	defer func() { _ = rows.Close() }()
 
-	type semEntry struct {
-		id, category, key, value string
-	}
-	var activeEntries []semEntry
-	for rows.Next() {
-		var e semEntry
-		if rows.Scan(&e.id, &e.category, &e.key, &e.value) == nil {
-			activeEntries = append(activeEntries, e)
-		}
-	}
-	_ = rows.Close()
-
+	cur := p.curation()
+	activeEntries := loadActiveSemanticEntries(ctx, store, cur.ContradictionScanLimit)
 	if len(activeEntries) == 0 {
 		return 0
 	}
 
+	// Memoize TaskClustering embeddings within this run so no value is embedded more than once.
+	vecByValue := make(map[string][]float32, len(activeEntries))
+	embedCached := func(val string) []float32 {
+		if vec, ok := vecByValue[val]; ok {
+			return vec
+		}
+		vec, err := p.EmbedClient.EmbedSingle(ctx, val, llm.TaskClustering)
+		if err != nil || len(vec) == 0 {
+			vecByValue[val] = nil
+			return nil
+		}
+		vecByValue[val] = vec
+		return vec
+	}
+
 	superseded := 0
-	alreadySuperseded := make(map[string]bool) // Track IDs superseded in this run.
+	alreadySuperseded := make(map[string]bool)
 	for _, entry := range activeEntries {
+		if p.turnBusy() {
+			break
+		}
 		if alreadySuperseded[entry.id] {
-			continue // This entry was already superseded by a newer one — skip.
-		}
-		newVec, err := p.EmbedClient.EmbedSingle(ctx, entry.value, llm.TaskClustering)
-		if err != nil || len(newVec) == 0 {
 			continue
 		}
-
-		// Find other active entries in the same category.
-		existRows, err := store.QueryContext(ctx,
-			`SELECT id, value FROM semantic_memory
-			 WHERE memory_state = 'active' AND category = ? AND id != ?
-			 ORDER BY updated_at DESC LIMIT 20`,
-			entry.category, entry.id)
-		if err != nil {
-			continue
+		n, yielded := p.supersedeContradictingPeers(ctx, store, entry, alreadySuperseded, embedCached)
+		superseded += n
+		if yielded {
+			return superseded
 		}
-
-		for existRows.Next() {
-			var existID, existValue string
-			if existRows.Scan(&existID, &existValue) != nil {
-				continue
-			}
-			// Skip if values are identical (not a contradiction, just a duplicate).
-			if existValue == entry.value {
-				continue
-			}
-			existVec, err := p.EmbedClient.EmbedSingle(ctx, existValue, llm.TaskClustering)
-			if err != nil || len(existVec) == 0 {
-				continue
-			}
-			// This 0.7 cosine cutoff predates the nomic-task-v1 prefix + ollama
-			// 0.30.6 pin. Both sides embed with the same task (TaskClustering) so
-			// the comparison is internally consistent, but the absolute cutoff is
-			// not yet anchored to that baseline. Roadmap item
-			// contradiction-detection-soak-calibration tracks re-deriving it.
-			sim := llm.CosineSimilarity(newVec, existVec)
-			if sim > 0.7 {
-				// High similarity + different content → check if same subject (contradiction)
-				// vs different subject (complementary). Same-subject entries that differ
-				// in predicate are contradictions; different-subject entries are complementary.
-				if subjectSimilarity(entry.value, existValue) > 0.5 {
-					if _, err := store.ExecContext(ctx,
-						`UPDATE semantic_memory
-						    SET memory_state = 'stale',
-						        state_reason = 'superseded by newer entry',
-						        superseded_by = ?
-						  WHERE id = ?`, entry.id, existID); err == nil {
-						alreadySuperseded[existID] = true
-						superseded++
-					}
-				}
-				// Different subjects → complementary facts → leave both active.
-			}
-		}
-		_ = existRows.Close()
 	}
 	return superseded
+}
+
+func loadActiveSemanticEntries(ctx context.Context, store *db.Store, limit int) []contradictionEntry {
+	rows, err := store.QueryContext(ctx,
+		`SELECT id, category, key, value FROM semantic_memory
+		 WHERE memory_state = 'active'
+		 ORDER BY updated_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+
+	var activeEntries []contradictionEntry
+	for rows.Next() {
+		var e contradictionEntry
+		if rows.Scan(&e.id, &e.category, &e.key, &e.value) == nil {
+			activeEntries = append(activeEntries, e)
+		}
+	}
+	return activeEntries
+}
+
+func loadContradictionCandidates(ctx context.Context, store *db.Store, entry contradictionEntry, alreadySuperseded map[string]bool, cur core.CurationSettings) []contradictionPeer {
+	existRows, err := store.QueryContext(ctx,
+		`SELECT id, value FROM semantic_memory
+		 WHERE memory_state = 'active' AND category = ? AND id != ? AND `+db.SemanticNotDurable+`
+		 ORDER BY updated_at DESC LIMIT ?`,
+		entry.category, entry.id, cur.ContradictionPeerLimit)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = existRows.Close() }()
+
+	// Pre-filter with cheap deterministic subjectSimilarity before issuing any embedding call:
+	// a pair that fails subjectSimilarity <= threshold can never be superseded regardless of cosine.
+	var candidates []contradictionPeer
+	for existRows.Next() {
+		var existID, existValue string
+		if existRows.Scan(&existID, &existValue) != nil {
+			continue
+		}
+		if alreadySuperseded[existID] || existValue == entry.value {
+			continue
+		}
+		if subjectSimilarity(entry.value, existValue, cur.SubjectWordCount) > cur.ContradictionSubjectThreshold {
+			candidates = append(candidates, contradictionPeer{id: existID, value: existValue})
+		}
+	}
+	return candidates
+}
+
+func (p *ConsolidationPipeline) supersedeContradictingPeers(
+	ctx context.Context,
+	store *db.Store,
+	entry contradictionEntry,
+	alreadySuperseded map[string]bool,
+	embedCached func(string) []float32,
+) (int, bool) {
+	cur := p.curation()
+	candidates := loadContradictionCandidates(ctx, store, entry, alreadySuperseded, cur)
+	if len(candidates) == 0 {
+		return 0, false
+	}
+	newVec := embedCached(entry.value)
+	if len(newVec) == 0 {
+		return 0, false
+	}
+	superseded := 0
+	for _, cand := range candidates {
+		if p.turnBusy() {
+			return superseded, true
+		}
+		existVec := embedCached(cand.value)
+		if len(existVec) == 0 || llm.CosineSimilarity(newVec, existVec) <= cur.ContradictionCosineThreshold {
+			continue
+		}
+		if _, err := store.ExecContext(ctx,
+			`UPDATE semantic_memory
+			    SET memory_state = 'stale',
+			        state_reason = 'superseded by newer entry',
+			        superseded_by = ?
+			  WHERE id = ?`, entry.id, cand.id); err == nil {
+			alreadySuperseded[cand.id] = true
+			superseded++
+		}
+	}
+	return superseded, false
 }
 
 // Phase 4: Exponential confidence decay on semantic entries not recently accessed.
@@ -256,10 +182,12 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 		}
 		return ret.DecayFactor, ret.DecayFloor
 	}
+	nowOpSec := db.OperatingTimeSeconds(ctx, store)
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "updated_at", nowOpSec)
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, category, confidence, julianday('now') - julianday(updated_at) as days_stale
+		`SELECT id, category, confidence, `+ageSQL+` as days_stale
 		 FROM semantic_memory
-		 WHERE memory_state = 'active'`)
+		 WHERE memory_state = 'active' AND `+db.SemanticNotDurable)
 	if err != nil {
 		return 0
 	}
@@ -303,10 +231,13 @@ func (p *ConsolidationPipeline) phaseConfidenceDecay(ctx context.Context, store 
 	return len(updates)
 }
 
-// Phase 5: Importance decay on episodic entries older than 7 days.
+// Phase 5: Importance decay on episodic entries older than ImportanceDecayAgeDays.
 func (p *ConsolidationPipeline) phaseImportanceDecay(ctx context.Context, store *db.Store) int {
+	decayAgeDays := float64(p.curation().ImportanceDecayAgeDays)
+	nowOpSec := db.OperatingTimeSeconds(ctx, store)
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", nowOpSec)
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, importance, julianday('now') - julianday(created_at) as age_days
+		`SELECT id, importance, `+ageSQL+` as age_days
 		 FROM episodic_memory
 		 WHERE memory_state = 'active' AND importance > 1`)
 	if err != nil {
@@ -326,10 +257,10 @@ func (p *ConsolidationPipeline) phaseImportanceDecay(ctx context.Context, store 
 		if rows.Scan(&id, &importance, &ageDays) != nil {
 			continue
 		}
-		if ageDays <= 7 {
+		if ageDays <= decayAgeDays {
 			continue
 		}
-		weeksOld := int((ageDays - 7) / 7)
+		weeksOld := int((ageDays - decayAgeDays) / decayAgeDays)
 		if weeksOld < 1 {
 			weeksOld = 1
 		}
@@ -354,22 +285,25 @@ func (p *ConsolidationPipeline) phaseImportanceDecay(ctx context.Context, store 
 
 // Phase 6: Pruning — mark entries for pruning based on thresholds.
 func (p *ConsolidationPipeline) phasePruning(ctx context.Context, store *db.Store) int {
+	cur := p.curation()
 	pruned := 0
 
-	// Prune semantic entries with confidence < 0.15.
+	// Prune semantic entries with confidence < PruneSemanticConfidence.
 	res, err := store.ExecContext(ctx,
 		`UPDATE semantic_memory SET memory_state = 'pruned', state_reason = 'low confidence'
-		 WHERE memory_state = 'active' AND confidence < 0.15`)
+		 WHERE memory_state = 'active' AND confidence < ? AND `+db.SemanticNotDurable, cur.PruneSemanticConfidence)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		pruned += int(n)
 	}
 
-	// Prune episodic entries with importance <= 1 AND age > 30 days.
+	// Prune episodic entries with importance <= 1 AND operating age > PruneEpisodicAgeDays (KOP-198).
+	nowOpSec := db.OperatingTimeSeconds(ctx, store)
+	ageSQL := db.OperatingAgeDaysSQL("operating_age_sec", "created_at", nowOpSec)
 	res, err = store.ExecContext(ctx,
 		`UPDATE episodic_memory SET memory_state = 'pruned', state_reason = 'low importance and old'
 		 WHERE memory_state = 'active' AND importance <= 1
-		 AND julianday('now') - julianday(created_at) > 30`)
+		 AND `+ageSQL+` > ?`, cur.PruneEpisodicAgeDays)
 	if err == nil {
 		n, _ := res.RowsAffected()
 		pruned += int(n)
@@ -383,12 +317,12 @@ func (p *ConsolidationPipeline) phasePruning(ctx context.Context, store *db.Stor
 func (p *ConsolidationPipeline) orphanCleanupRows(ctx context.Context, store *db.Store) int {
 	total := 0
 
-	// 7a: Orphaned embeddings — source_id not in any memory table.
+	// 7a: Orphaned or retired embeddings — source_id not in active/promoted memory rows.
 	// Migration 039 normalized all legacy short names; only full names remain.
 	res, err := store.ExecContext(ctx,
 		`DELETE FROM embeddings WHERE
-		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory)) OR
-		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory)) OR
+		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory WHERE memory_state IN ('active', 'promoted'))) OR
+		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory WHERE memory_state = 'active')) OR
 		 (source_table = 'procedural_memory' AND source_id NOT IN (SELECT id FROM procedural_memory)) OR
 		 (source_table = 'relationship_memory' AND source_id NOT IN (SELECT id FROM relationship_memory)) OR
 		 (source_table = 'knowledge_facts' AND source_id NOT IN (SELECT id FROM knowledge_facts)) OR
@@ -400,11 +334,11 @@ func (p *ConsolidationPipeline) orphanCleanupRows(ctx context.Context, store *db
 		total += int(n)
 	}
 
-	// 7b: Orphaned index entries — source_id not in source table.
+	// 7b: Orphaned or retired index entries — source_id not in active/promoted source rows.
 	res, err = store.ExecContext(ctx,
 		`DELETE FROM memory_index WHERE
-		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory)) OR
-		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory)) OR
+		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory WHERE memory_state IN ('active', 'promoted'))) OR
+		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory WHERE memory_state = 'active')) OR
 		 (source_table = 'procedural_memory' AND source_id NOT IN (SELECT id FROM procedural_memory)) OR
 		 (source_table = 'relationship_memory' AND source_id NOT IN (SELECT id FROM relationship_memory)) OR
 		 (source_table = 'knowledge_facts' AND source_id NOT IN (SELECT id FROM knowledge_facts))`)
@@ -467,7 +401,7 @@ func (p *ConsolidationPipeline) orphanCleanupRows(ctx context.Context, store *db
 	return total
 }
 
-// Phase0_MarkDerivableStale marks tool-output-derived memory entries as stale.
+// Phase0MarkDerivableStale marks tool-output-derived memory entries as stale.
 // Tool outputs from derivable tools (list_directory, get_wallet_balance, etc.)
 // produce ephemeral facts that become stale quickly. This phase marks any
 // episodic entries originating from derivable tools so they do not pollute

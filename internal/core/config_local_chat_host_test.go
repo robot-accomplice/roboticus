@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestSetLocalChatHostModel_PreservesOtherModelsConfig is the load-bearing test:

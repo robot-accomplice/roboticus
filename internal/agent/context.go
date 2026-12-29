@@ -20,22 +20,6 @@ const (
 	StageSkeleton                                // Conversation outline
 )
 
-// stageFromExcess selects compaction based on how far over budget we are.
-func stageFromExcess(ratio float64) CompactionStage {
-	switch {
-	case ratio <= 1.0:
-		return StageVerbatim
-	case ratio <= 1.5:
-		return StageSelectiveTrim
-	case ratio <= 2.5:
-		return StageSemanticCompress
-	case ratio <= 4.0:
-		return StageTopicExtract
-	default:
-		return StageSkeleton
-	}
-}
-
 // ContextConfig controls context window management.
 type ContextConfig struct {
 	MaxTokens    int                       // Flat token budget, used when neither the model window nor BudgetConfig resolves one
@@ -92,6 +76,14 @@ type ContextConfig struct {
 	// sensible behavior when they explicitly enable the experimental
 	// benchmark-only gate but have not tuned the ratio yet.
 	CompressionTargetRatio float64
+
+	// LightTurnNoReasoning sets NoReasoning on light conversational turns
+	// (TurnWeight="light" && TaskIntent="conversation") for local hybrid-reasoning models.
+	LightTurnNoReasoning bool
+
+	// ForceNoReasoning sets NoReasoning unconditionally on local hybrid-reasoning models
+	// (used for read-only autonomous agency turns when agency.read_only_no_reasoning is enabled).
+	ForceNoReasoning bool
 }
 
 // defaultCharsPerToken is the estimator ratio when the config sets none. 4 chars per token
@@ -104,13 +96,30 @@ const defaultCharsPerToken = 3
 // DefaultContextConfig returns sensible defaults.
 func DefaultContextConfig() ContextConfig {
 	return ContextConfig{
-		MaxTokens:         8192,
-		SoulMaxContextPct: 0.4,
-		SoftTrimRatio:     0.8,
-		HardClearRatio:    0.95,
-		CharsPerToken:     defaultCharsPerToken,
-		AntiFadeAfter:     10,
+		MaxTokens:            8192,
+		SoulMaxContextPct:    0.4,
+		SoftTrimRatio:        0.8,
+		HardClearRatio:       0.95,
+		CharsPerToken:        defaultCharsPerToken,
+		AntiFadeAfter:        10,
+		LightTurnNoReasoning: true,
 	}
+}
+
+// SetLightTurnNoReasoning configures whether light conversational turns set NoReasoning on local models.
+func (cb *ContextBuilder) SetLightTurnNoReasoning(enabled bool) {
+	if cb == nil {
+		return
+	}
+	cb.config.LightTurnNoReasoning = enabled
+}
+
+// SetForceNoReasoning forces NoReasoning=true on local hybrid-reasoning models for this turn.
+func (cb *ContextBuilder) SetForceNoReasoning(enabled bool) {
+	if cb == nil {
+		return
+	}
+	cb.config.ForceNoReasoning = enabled
 }
 
 // defaultInputBudgetFraction reserves ~25% of the model window for output when
@@ -171,7 +180,7 @@ func (cc ContextConfig) effectiveBudget() int {
 }
 
 // fallbackContextBudgetTier is the tier used when the serving model's window is unknown (an
-// unrecognized model with no bundled ctx-size, where clampContextWindow returns 0).
+// unrecognized model with no bundled ctx-size, where llm.ClampContextWindow returns 0).
 //
 // It is a constant rather than a ContextConfig field because the field it replaces was inert:
 // ContextConfig.BudgetTier was assigned the L1 default at construction in buildAgentContext and
@@ -202,7 +211,11 @@ func (cc ContextConfig) windowBudget() int {
 	if frac <= 0 || frac > 1 {
 		frac = defaultInputBudgetFraction
 	}
-	return int(float64(cc.ModelContextWindow) * frac)
+	budget := int(float64(cc.ModelContextWindow) * frac)
+	if maxForOutput := cc.ModelContextWindow - llm.ReservedOutputTokens(cc.ModelContextWindow); maxForOutput > 0 && budget > maxForOutput {
+		budget = maxForOutput
+	}
+	return budget
 }
 
 // ContextBuilder constructs LLM requests from session state with progressive
@@ -250,9 +263,17 @@ type ContextBuilder struct {
 	// build and read by the turn's diagnostics; see InputBudget for why the nominal budget was
 	// not good enough to record.
 	operativeBudget atomic.Int64
-	memory          string // current memory block
-	memoryIndex     string // lightweight memory index for recall_memory
-	toolCatalog     string // thin tool catalog injected so the model can call request_tools
+
+	// promptCalibMu guards measuredPromptOverhead: the gap (actual - estimated) between the
+	// provider's reported prompt_tokens on the previous call and estimateRequestTokens for
+	// that request (KOP-498). Adding it to subsequent estimates yields measured_base + delta
+	// so input_budget and model_context_window - reserved_output bind the real prompt size.
+	promptCalibMu          sync.Mutex
+	measuredPromptOverhead int
+	memory                 string // current memory block
+	memoryIndex            string // lightweight memory index for recall_memory
+	toolCatalog            string // thin tool catalog injected so the model can call request_tools
+	lessons                string // lessons from the principal's corrections (S1); part of the fixed head
 
 	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
 	// proof obligations, capability snapshot, Local time / runtime metadata) that
@@ -359,6 +380,11 @@ func (cb *ContextBuilder) SetMemoryIndex(index string) {
 // descriptions) injected as a system message so the model can see what it may
 // hydrate via request_tools.
 func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
+
+// SetLessons sets the lesson block (docs/design/dreaming-corrections.md). It goes after the tool
+// catalog, in the fixed head: its bytes change only when curation writes a lesson, so the prompt
+// ledger re-reads the prompt then and keeps the cache on every other turn.
+func (cb *ContextBuilder) SetLessons(block string) { cb.lessons = block }
 
 // SetDynamicGroundingTail sets the per-turn grounding tail injected as its own system
 // message after the tool catalog (see the field doc). Empty leaves it off: a turn whose

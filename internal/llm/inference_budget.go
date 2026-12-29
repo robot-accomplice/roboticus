@@ -72,11 +72,16 @@ const dailySpendTTL = 30 * time.Second
 
 // spendMemo caches the daily total behind its TTL.
 type spendMemo struct {
-	mu      sync.Mutex
-	total   float64
-	at      time.Time
-	day     string
-	loadErr error
+	mu        sync.Mutex
+	total     float64
+	at        time.Time
+	day       string
+	loadErr   error
+	bgTotal   float64
+	bgAt      time.Time
+	bgDay     string
+	bgLoadErr error
+	warnedDay string
 }
 
 // dailySpend returns today's total inference cost in USD.
@@ -155,7 +160,8 @@ func (s *Service) noteSpend(cost float64) {
 // The remedy is in the message on purpose: the fix is a rate in the provider config, or an
 // explicit UnmeteredReason when per-token billing genuinely does not apply.
 func (s *Service) refuseUnmeasurableSpend(ctx context.Context, p *Provider, pm providerModel) error {
-	if s.dailyInferenceBudget <= 0 || p.SpendMeasurable() {
+	dailyBudget := s.getDailyInferenceBudget()
+	if dailyBudget <= 0 || p.SpendMeasurable() {
 		return nil
 	}
 	if auth := spendAuthorizerFromContext(ctx); auth != nil || s.spendAuth != nil {
@@ -164,13 +170,13 @@ func (s *Service) refuseUnmeasurableSpend(ctx context.Context, p *Provider, pm p
 	log.Warn().
 		Str("provider", pm.provider).
 		Str("model", pm.model).
-		Float64("daily_budget", s.dailyInferenceBudget).
+		Float64("daily_budget", dailyBudget).
 		Msg("refusing unattended inference: provider has no configured per-token rate, so its spend cannot be counted against the daily ceiling")
 	return core.NewError(core.ErrLLM, fmt.Sprintf(
 		"provider %q has no configured per-token rate, so spend against the $%.2f daily ceiling cannot be measured; "+
 			"unattended runs refuse it rather than spend unaccounted. Set cost_per_input_token/cost_per_output_token "+
 			"for this provider, or unmetered_reason if it does not bill per token",
-		pm.provider, s.dailyInferenceBudget))
+		pm.provider, dailyBudget))
 }
 
 // checkInferenceBudget enforces the daily spend ceiling for one inference, returning a non-nil
@@ -186,6 +192,10 @@ func (s *Service) checkInferenceBudget(ctx context.Context, budget float64) erro
 	}
 	spent, err := s.dailySpend(ctx)
 	if err != nil {
+		return err
+	}
+	s.maybeWarnBudgetThreshold(spent, budget)
+	if err := s.checkBackgroundShare(ctx, budget); err != nil {
 		return err
 	}
 	if spent < budget {

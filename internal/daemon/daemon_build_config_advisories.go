@@ -28,8 +28,9 @@ import (
 // than an operator error, and an advisory about the advisory would be noise.
 //
 // ADVISES and does not restrict, per the same rule as its sibling: it never edits the operator's
-// config. Commenting out or stripping those keys is KOP-91 (#324)'s remaining half and needs a backup, a
-// BOM-free TOML-valid write and a config-load re-check before it can be safe.
+// config. `kopos mechanic repair` comments the keys out. Each key is described by what it actually
+// does (core.ClassifyUnsupportedKeys): a deprecated key the loader still converts is NOT inert, and
+// telling the operator to remove it would lose the setting.
 func warnUnsupportedConfigKeys(configPath string) {
 	if strings.TrimSpace(configPath) == "" {
 		return
@@ -38,14 +39,22 @@ func warnUnsupportedConfigKeys(configPath string) {
 	if err != nil {
 		return
 	}
-	keys, err := core.UnsupportedConfigKeys(data)
-	if err != nil || len(keys) == 0 {
+	classified, err := core.ClassifyUnsupportedKeys(data)
+	if err != nil || len(classified) == 0 {
 		return
 	}
-	const msg = "the configuration file sets keys this version cannot read, so they have no effect: correct a typo, or remove the key if it belonged to an earlier version"
-	bootAdvisory(fmt.Sprintf("%s %v", msg, keys), func() {
+	keys := make([]string, 0, len(classified))
+	found := make([]string, 0, len(classified))
+	for _, u := range classified {
+		keys = append(keys, u.Key)
+		found = append(found, u.Found())
+	}
+	const msg = "the configuration file has keys this version does not read under that name; " +
+		"`kopos mechanic repair` comments them out and changes no effective value"
+	bootAdvisory(fmt.Sprintf("%s: %s", msg, strings.Join(found, "; ")), func() {
 		log.Warn().
 			Strs("unsupported_keys", keys).
+			Strs("effects", found).
 			Int("count", len(keys)).
 			Str("config", configPath).
 			Msg(msg)
@@ -83,5 +92,18 @@ func warnPopulatedButDisabledSections(cfg *core.Config) {
 			Strs("enable_keys", keys).
 			Int("sections", len(inert)).
 			Msg(msg)
+	})
+}
+
+// warnUntrustedTaintOff says at boot that this agent turned off the turn-taint gate (KOP-311).
+// With it off, a turn that read mail, a web page or a Slack message can run bash, and a send can
+// take a recipient from that text without the operator seeing where it came from.
+func warnUntrustedTaintOff(cfg *core.Config) {
+	if cfg == nil || cfg.Security.UntrustedTaint {
+		return
+	}
+	const msg = "security.untrusted_taint=false: a turn that read mail, calendar, web, Slack or MCP text can run dangerous tools, and an outward tool can take an argument from that text without approval. Set security.untrusted_taint=true to turn the gate on."
+	bootAdvisory(msg, func() {
+		log.Warn().Bool("untrusted_taint", false).Msg(msg)
 	})
 }

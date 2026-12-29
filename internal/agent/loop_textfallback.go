@@ -179,12 +179,12 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 
 // llBoundedSnippet caps a diagnostic string at a rune boundary so a recorded router
 // input/decision stays bounded and valid UTF-8 in the turn-diagnostics payload.
-func llBoundedSnippet(s string, max int) string {
+func llBoundedSnippet(s string, maxLen int) string {
 	s = strings.TrimSpace(s)
-	if len(s) <= max {
+	if len(s) <= maxLen {
 		return s
 	}
-	cut := max
+	cut := maxLen
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
@@ -225,13 +225,13 @@ func recentConversation(req *llm.Request) string {
 // referent is usually most recent), prefixing "…" when truncated. Byte-slicing a
 // multibyte rune would emit invalid UTF-8 into the router prompt, corrupting the very
 // context the router judges adequacy against.
-func llTailSnippet(s string, max int) string {
-	if len(s) <= max {
+func llTailSnippet(s string, maxLen int) string {
+	if len(s) <= maxLen {
 		return s
 	}
 	// textutil.TailBytes owns rune-safe tail truncation; this adds only the elision mark. Keeping a
 	// second hand-rolled copy of the rune walk is how two implementations of one rule drift.
-	return "…" + textutil.TailBytes(s, max)
+	return "…" + textutil.TailBytes(s, maxLen)
 }
 
 func (l *Loop) recordTextRecoveredToolCalls(ctx context.Context, resp *llm.Response) {

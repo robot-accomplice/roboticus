@@ -3,6 +3,7 @@ package tui
 
 import (
 	"testing"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -215,63 +216,31 @@ func TestHandleKey_Right_AtBoundary(t *testing.T) {
 // Key handling — up/down scrolling
 // ---------------------------------------------------------------------------
 
-func TestHandleKey_UpDown_ChatPanel(t *testing.T) {
-	m := NewModel()
-	m.focused = PanelChat
-	m.chatScroll = 5
-
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	m = asModel(t, updated)
-	if m.chatScroll != 4 {
-		t.Errorf("chatScroll after up = %d, want 4", m.chatScroll)
-	}
-
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m = asModel(t, updated)
-	if m.chatScroll != 5 {
-		t.Errorf("chatScroll after down = %d, want 5", m.chatScroll)
-	}
-}
-
-func TestHandleKey_Up_ChatAtZero(t *testing.T) {
-	m := NewModel()
-	m.focused = PanelChat
-	m.chatScroll = 0
-
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	model := asModel(t, updated)
-	if model.chatScroll != 0 {
-		t.Errorf("chatScroll should stay at 0, got %d", model.chatScroll)
-	}
-}
-
-func TestHandleKey_UpDown_LogPanel(t *testing.T) {
-	m := NewModel()
-	m.focused = PanelLogs
-	m.logScroll = 3
-
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	m = asModel(t, updated)
-	if m.logScroll != 2 {
-		t.Errorf("logScroll after up = %d, want 2", m.logScroll)
-	}
-
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m = asModel(t, updated)
-	if m.logScroll != 3 {
-		t.Errorf("logScroll after down = %d, want 3", m.logScroll)
-	}
-}
-
-func TestHandleKey_Up_LogAtZero(t *testing.T) {
-	m := NewModel()
-	m.focused = PanelLogs
-	m.logScroll = 0
-
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
-	model := asModel(t, updated)
-	if model.logScroll != 0 {
-		t.Errorf("logScroll should stay at 0, got %d", model.logScroll)
+// Up scrolls a panel back towards older lines; down returns towards the newest and stops there.
+func TestHandleKey_UpDown_ScrollsBack(t *testing.T) {
+	for _, panel := range []FocusedPanel{PanelChat, PanelLogs} {
+		m := NewModel()
+		m.focused = panel
+		press := func(k tea.KeyType) {
+			updated, _ := m.Update(tea.KeyMsg{Type: k})
+			m = asModel(t, updated)
+		}
+		back := func() int {
+			if panel == PanelChat {
+				return m.chatBack
+			}
+			return m.logBack
+		}
+		press(tea.KeyDown)
+		if back() != 0 {
+			t.Fatalf("panel %d: down at the newest line moved to %d", panel, back())
+		}
+		press(tea.KeyUp)
+		press(tea.KeyUp)
+		press(tea.KeyDown)
+		if back() != 1 {
+			t.Fatalf("panel %d: up, up, down = %d lines back, want 1", panel, back())
+		}
 	}
 }
 
@@ -282,7 +251,7 @@ func TestHandleKey_UpDown_InputPanel_NoOp(t *testing.T) {
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
 	model := asModel(t, updated)
 	// Up/down in input panel should not change scroll values.
-	if model.chatScroll != 0 || model.logScroll != 0 {
+	if model.chatBack != 0 || model.logBack != 0 {
 		t.Error("up/down in input panel should not change scroll offsets")
 	}
 }
@@ -377,5 +346,30 @@ func TestModel_Init(t *testing.T) {
 	cmd := m.Init()
 	if cmd == nil {
 		t.Error("Init should return a command (batch of window title + session creation)")
+	}
+}
+
+// Editing must move and delete by whole CHARACTERS. The cursor is a byte offset; stepping it by one
+// byte left it inside "é" (2 bytes), so backspace deleted half a character and the input held invalid
+// UTF-8 that was then sent as the message.
+func TestHandleKey_EditsMultiByteText(t *testing.T) {
+	m := NewModel()
+	for _, r := range "aé😀" {
+		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = asModel(t, updated)
+	}
+	press := func(k tea.KeyType) {
+		updated, _ := m.Update(tea.KeyMsg{Type: k})
+		m = asModel(t, updated)
+	}
+	press(tea.KeyLeft) // before 😀
+	press(tea.KeyBackspace)
+	if m.input != "a😀" || !utf8.ValidString(m.View()) {
+		t.Fatalf("after left+backspace input = %q, want %q", m.input, "a😀")
+	}
+	press(tea.KeyRight)
+	press(tea.KeyBackspace)
+	if m.input != "a" {
+		t.Fatalf("after right+backspace input = %q, want %q", m.input, "a")
 	}
 }

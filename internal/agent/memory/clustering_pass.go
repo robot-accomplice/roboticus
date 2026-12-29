@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -12,8 +13,18 @@ import (
 
 // phaseClustering rebuilds the knowledge-graph clusters over the freshly-backfilled embeddings as
 // part of memory curation, so cluster-aware recall + the dashboard view see current groupings
-// without a manual `memory cluster` run. Best-effort: a clustering failure never fails curation.
+// without a manual `memory cluster` run. Skips the full-corpus load/rewrite when no embeddings
+// were added or removed since the last clustering pass or when an interactive turn is in flight.
+// Best-effort: a clustering failure never fails curation.
 func (p *ConsolidationPipeline) phaseClustering(ctx context.Context, store *db.Store) int {
+	if p.turnBusy() {
+		notePhase(ctx, "clustering", 0, "skipped: turn in flight")
+		return 0
+	}
+	if store != nil && !store.ClusteringNeedsRebuild(ctx) {
+		notePhase(ctx, "clustering", 0, "no embedding changes since last clustering")
+		return 0
+	}
 	n, err := ClusterMemories(ctx, store, DefaultClusterThreshold)
 	if err != nil {
 		log.Warn().Err(err).Msg("memory curation: clustering pass failed (non-fatal)")
@@ -27,7 +38,8 @@ func (p *ConsolidationPipeline) phaseClustering(ctx context.Context, store *db.S
 // the caller; the pure AssignClusters takes any threshold.
 const DefaultClusterThreshold = 0.82
 
-// ClusterMemories runs a full knowledge-graph clustering pass over every stored embedding: load
+// ClusterMemories runs a full knowledge-graph clustering pass over every stored embedding, one
+// embedding space at a time, so vectors from different versions are never compared: load
 // -> threshold-incremental AssignClusters -> derive a keyword label per cluster -> persist,
 // replacing the prior grouping. It is a background/consolidation-time projection (deterministic in
 // id order). threshold <= 0 uses DefaultClusterThreshold. Returns the number of clusters formed.
@@ -39,33 +51,44 @@ func ClusterMemories(ctx context.Context, store *db.Store, threshold float64) (i
 	if err != nil {
 		return 0, err
 	}
-	items := make([]ClusterItem, 0, len(rows))
+	// KOP-455: cluster each embedding space on its own. A space is the stored version plus the
+	// vector length, so a row whose length does not match its version also stays apart.
+	spaces := map[string][]ClusterItem{}
+	var order []string
 	previews := make(map[string]string, len(rows))
 	for _, r := range rows {
 		key := r.SourceTable + ":" + r.SourceID
-		items = append(items, ClusterItem{Key: key, Vec: r.Vec})
+		space := fmt.Sprintf("%s#%d", r.Version, len(r.Vec))
+		if _, seen := spaces[space]; !seen {
+			order = append(order, space)
+		}
+		spaces[space] = append(spaces[space], ClusterItem{Key: key, Vec: r.Vec})
 		previews[key] = r.ContentPreview
 	}
+	sort.Strings(order)
 
-	clusters, _, _ := AssignClusters(items, threshold)
-
-	records := make([]db.ClusterRecord, 0, len(clusters))
+	var records []db.ClusterRecord
 	var members []db.ClusterMembership
-	for i, c := range clusters {
-		id := fmt.Sprintf("c%03d", i)
-		records = append(records, db.ClusterRecord{ID: id, Label: clusterLabel(c, previews), Size: len(c.Members), Centroid: c.Centroid})
-		for _, key := range c.Members {
-			st, sid, ok := strings.Cut(key, ":")
-			if !ok {
-				continue
+	for _, space := range order {
+		clusters, _, _ := AssignClusters(spaces[space], threshold)
+		for _, c := range clusters {
+			id := fmt.Sprintf("c%03d", len(records))
+			records = append(records, db.ClusterRecord{ID: id, Label: clusterLabel(c, previews), Size: len(c.Members), Centroid: c.Centroid})
+			for _, key := range c.Members {
+				st, sid, ok := strings.Cut(key, ":")
+				if !ok {
+					continue
+				}
+				members = append(members, db.ClusterMembership{SourceTable: st, SourceID: sid, ClusterID: id})
 			}
-			members = append(members, db.ClusterMembership{SourceTable: st, SourceID: sid, ClusterID: id})
 		}
+		log.Debug().Str("space", space).Int("items", len(spaces[space])).Int("clusters", len(clusters)).
+			Msg("memory clustering: space clustered")
 	}
 	if err := store.ReplaceMemoryClusters(ctx, records, members); err != nil {
 		return 0, err
 	}
-	return len(clusters), nil
+	return len(records), nil
 }
 
 // clusterLabel derives a short topical label from the most frequent meaningful word across the

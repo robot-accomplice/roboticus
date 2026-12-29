@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // An executive assistant's `principal` scope is a hard privacy boundary. recall_memory and the

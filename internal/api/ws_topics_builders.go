@@ -51,7 +51,7 @@ func buildTaskBoardSnapshot(state *AppState) TopicSnapshotFunc {
 // buildAgencySnapshot returns the snapshot generator for the agency topic.
 func buildAgencySnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {
-		snapshot, err := agencystate.BuildSnapshot(context.Background(), state.Store, state.Config)
+		snapshot, err := agencystate.BuildSnapshot(context.Background(), state.Store, state.CurrentConfig())
 		if err != nil {
 			return map[string]any{"error": err.Error(), "recent_decisions": []any{}}
 		}
@@ -65,7 +65,7 @@ func buildWorkspaceSnapshot(state *AppState) TopicSnapshotFunc {
 		payload, err := routes.BuildWorkspaceStatePayload(
 			context.Background(),
 			state.Store,
-			state.Config,
+			state.CurrentConfig(),
 		)
 		if err != nil {
 			payload["compatibility_status"] = "degraded"
@@ -95,7 +95,7 @@ func buildSkillsSnapshot(state *AppState) TopicSnapshotFunc {
 		}
 		return map[string]any{
 			"skills":  skills,
-			"catalog": catalogstate.ReadSkillsCatalog(context.Background(), state.Store, state.Plugins, state.Config),
+			"catalog": catalogstate.ReadSkillsCatalog(context.Background(), state.Store, state.Plugins, state.CurrentConfig()),
 		}
 	}
 }
@@ -114,7 +114,7 @@ func buildCronSnapshot(state *AppState) TopicSnapshotFunc {
 		return map[string]any{
 			"jobs":        jobs["jobs"],
 			"runs":        runs["runs"],
-			"system_jobs": configstate.EnumerateSystemJobs(state.Config),
+			"system_jobs": configstate.EnumerateSystemJobs(state.CurrentConfig()),
 		}
 	}
 }
@@ -161,10 +161,11 @@ func buildMemorySnapshot(state *AppState) TopicSnapshotFunc {
 // buildConfigSnapshot returns the snapshot generator for the config topic.
 func buildConfigSnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {
+		cfg := state.CurrentConfig()
 		payload := map[string]any{
-			"config":       configstate.ReadConfigView(state.Config, state.Keystore),
+			"config":       configstate.ReadConfigView(cfg, state.Keystore),
 			"capabilities": configstate.ReadCapabilities(),
-			"schema":       configstate.BuildSchema(state.Config),
+			"schema":       configstate.BuildSchema(cfg),
 			"keystore":     configstate.ReadKeystoreStatus(state.Keystore),
 		}
 		raw, err := core.ReadConfigRaw()
@@ -185,14 +186,14 @@ func buildChannelsSnapshot(state *AppState) TopicSnapshotFunc {
 		deadLetters, err := channelstate.ReadDeadLetters(context.Background(), state.Store, 50)
 		if err != nil {
 			return map[string]any{
-				"channels":      channelstate.Channels(state.Config, state.Keystore),
+				"channels":      channelstate.Channels(state.CurrentConfig(), state.Keystore),
 				"dead_letters":  []any{},
 				"pending_tests": pending,
 				"error":         err.Error(),
 			}
 		}
 		return map[string]any{
-			"channels":      channelstate.Channels(state.Config, state.Keystore),
+			"channels":      channelstate.Channels(state.CurrentConfig(), state.Keystore),
 			"dead_letters":  deadLetters.Entries,
 			"count":         deadLetters.Count,
 			"pending_tests": pending,
@@ -335,9 +336,16 @@ func buildTracesSnapshot(state *AppState) TopicSnapshotFunc {
 		if delegationStatsErr != nil {
 			delegationStats = map[string]any{"error": delegationStatsErr.Error()}
 		}
+		var turnStats any
+		if s, turnStatsErr := tracestate.TurnDiagnosticsStats(context.Background(), state.Store, "7d"); turnStatsErr != nil {
+			turnStats = map[string]any{"error": turnStatsErr.Error()}
+		} else {
+			turnStats = s
+		}
 		payload := map[string]any{
 			"raw":           raw,
 			"observability": observability,
+			"turn_stats":    turnStats,
 			"delegation": map[string]any{
 				"outcomes": delegationOutcomes,
 				"stats":    delegationStats,

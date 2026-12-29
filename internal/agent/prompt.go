@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 const defaultFirmwareContract = "- MUST: Preserve user trust by grounding answers in available evidence.\n" +
@@ -27,6 +28,7 @@ type PromptConfig struct {
 	Directives                string               // optional goals/missions (DIRECTIVES.toml)
 	Version                   string               // runtime version
 	Model                     string               // primary model name
+	ImageSupport              string               // llm.ImageSupport of the active model ("direct", "described", "none", "unknown"); empty omits the line
 	Workspace                 string               // workspace root path
 	Skills                    []string             // active skill names
 	SkillDescriptions         map[string]string    // optional: skill name -> description
@@ -52,6 +54,8 @@ type PromptConfig struct {
 	ToolSurfaceCannotWiden    bool                 // frozen surface without request_tools (SurfaceWidenAllowed is false): ## Tool Use omits the discovery orders; constant for the session, so the stable prefix stays byte-stable
 	IdentityFields            []string             // NAMES ONLY of keystore identity references (identity.email, ...) the agent may inject via browser_type identity_ref; never values
 	CredentialFields          []string             // NAMES ONLY of keystore credential references (credential.portal_password, ...) the agent may inject via browser_type credential_ref; never values
+	SiblingSessionActivity    string               // dynamic-tail note summarizing concurrent or recently completed sibling turns for the same operator scope (empty when idle)
+	SiblingAwarenessWindowMin int                  // minutes back to check sibling session turns (0 = disabled when explicitly negative in config; wired from sessions.sibling_awareness_window_minutes)
 }
 
 // BuildSystemPrompt constructs the full system prompt from config sections.
@@ -213,7 +217,7 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 			sum := sha256.Sum256([]byte(sec))
 			head := sec
 			if len(head) > 44 {
-				head = head[:44]
+				head = textutil.TruncateBytes(head, 44)
 			}
 			log.Debug().
 				Int("sec", i).

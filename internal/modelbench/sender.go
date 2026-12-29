@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"kopos/internal/agent"
@@ -14,6 +17,8 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
@@ -35,9 +40,11 @@ func bareToolName(name string) string {
 // to disk (for the coding grader) and whether a value-bearing tool succeeded (for
 // the TOOL_USE grade). Read once so a single ledger pass populates both.
 type TurnToolEvidence struct {
-	WrittenArtifact string
-	ToolSucceeded   bool
-	ToolOutput      string
+	WrittenArtifact      string
+	ToolSucceeded        bool
+	SucceededTools       []string
+	RecallMemoryAllEmpty bool
+	ToolOutput           string
 	// ToolAttempted is true when the turn invoked any tool, successful or not.
 	ToolAttempted bool
 	// LedgerConsulted records that the ledger was actually read for this turn, so a consulted
@@ -114,6 +121,7 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 	defer func() { _ = rows.Close() }()
 	var parts, outputs []string
 	unreadable := 0
+	recallEmptyCount, recallNonEmptyCount := 0, 0
 	for rows.Next() {
 		var id, tid, toolName, argsJSON, output, status, createdAt string
 		var durationMs int64
@@ -124,8 +132,17 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		ev.ToolAttempted = true
 		if strings.EqualFold(strings.TrimSpace(status), "success") {
 			if strings.TrimSpace(output) != "" {
+				bare := bareToolName(toolName)
 				ev.ToolSucceeded = true
+				ev.SucceededTools = append(ev.SucceededTools, bare)
 				outputs = append(outputs, output)
+				if bare == "recall_memory" {
+					if isAllRecallEmptyOutput(output) {
+						recallEmptyCount++
+					} else {
+						recallNonEmptyCount++
+					}
+				}
 			}
 		} else {
 			// Carried, not judged. durationMs was previously scanned and thrown away, which
@@ -161,8 +178,24 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		ev.LedgerFault = fmt.Sprintf("%d tool call(s) unreadable, invisible to grading", unreadable)
 	}
 	ev.WrittenArtifact = pickPrimaryArtifact(parts)
+	ev.RecallMemoryAllEmpty = recallEmptyCount > 0 && recallNonEmptyCount == 0
 	ev.ToolOutput = strings.Join(outputs, "\n")
 	return ev
+}
+
+func isAllRecallEmptyOutput(output string) bool {
+	seen := 0
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToLower(line), "recall_empty:") {
+			return false
+		}
+		seen++
+	}
+	return seen > 0
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -246,14 +279,10 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 			case "tool_call_finished":
 				timings.ToolExecutionMs += durationMs
 			case agent.EventContextBudgetResolved:
-				var d struct {
-					Window      int    `json:"model_context_window"`
-					Source      string `json:"model_context_window_source"`
-					InputBudget int    `json:"input_budget"`
-				}
+				var d agent.ContextBudgetResolvedDetails
 				if json.Unmarshal([]byte(detailsJSON), &d) == nil {
-					timings.ContextWindowTokens = d.Window
-					timings.ContextWindowSource = d.Source
+					timings.ContextWindowTokens = d.ModelContextWindow
+					timings.ContextWindowSource = d.ModelContextWindowSource
 					timings.InputBudgetTokens = d.InputBudget
 				}
 			}
@@ -263,7 +292,7 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 	var traceID, traceTurnID, traceChannel, stagesJSON, traceCreatedAt string
 	var traceTotalMs int64
 	if err := traceRow.Scan(&traceID, &traceTurnID, &traceChannel, &traceTotalMs, &stagesJSON, &traceCreatedAt); err == nil {
-		var stages []pipeline.TraceSpan
+		var stages []trace.TraceSpan
 		if json.Unmarshal([]byte(stagesJSON), &stages) == nil {
 			for _, stage := range stages {
 				timings.StageMs[strings.ToUpper(stage.Name)] = stage.DurationMs
@@ -280,9 +309,34 @@ func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 // PipelinePromptSender sends each exercise prompt through the pipeline with preset, which carries
 // the authority of the surface that started the exercise (PresetBenchmark for the HTTP route,
 // PresetBenchmarkControlSurface for the CLI and the dashboard control channel).
-func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config) llm.ModelSender {
+//
+// newWorkspace, when non-nil, is called once per turn for the workspace that turn acts in
+// (pipeline.Input.Workspace). The benchmark passes one so that no scored row sees a file another
+// row wrote. A turn that cannot get its own workspace fails rather than run in a shared one. Nil
+// keeps the pipeline's configured workspace.
+func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config, newWorkspace func() (string, error)) llm.ModelSender {
+	var (
+		seedOnce sync.Once
+		seedErr  error
+	)
 	return func(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
 		turnID := db.NewID()
+		seedOnce.Do(func() {
+			if store != nil {
+				seedErr = db.SeedBenchmarkAgentTables(ctx, store, "default")
+			}
+		})
+		if seedErr != nil {
+			return llm.PromptDispatch{TurnID: turnID}, fmt.Errorf("seed benchmark agent tables: %w", seedErr)
+		}
+		var workspace string
+		if newWorkspace != nil {
+			ws, err := newWorkspace()
+			if err != nil {
+				return llm.PromptDispatch{TurnID: turnID}, fmt.Errorf("benchmark turn workspace: %w", err)
+			}
+			workspace = ws
+		}
 		callCtx, cancel := context.WithTimeout(ctx, llm.ExerciseTurnTimeout(timeout))
 		defer cancel()
 		callCtx = core.WithModelCallTimeout(callCtx, timeout)
@@ -295,13 +349,14 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			Platform:      "benchmark",
 			ModelOverride: model,
 			NoEscalate:    true,
+			Workspace:     workspace,
 		})
 		latencyMs := time.Since(start).Milliseconds()
 		// Adopt the turn id the pipeline wrote before any read, so phase timings
 		// query the real turn. On failure the outcome is nil and the id travels
-		// in the error (pipeline.TurnError), so err is checked first.
+		// in the error (turndiag.TurnError), so err is checked first.
 		if err != nil {
-			if _, failedTurnID, ok := pipeline.TurnIdentity(err); ok && failedTurnID != "" {
+			if _, failedTurnID, ok := turndiag.TurnIdentity(err); ok && failedTurnID != "" {
 				turnID = failedTurnID
 			}
 			return llm.PromptDispatch{
@@ -314,11 +369,33 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 			turnID = outcome.TurnID
 		}
 		toolEvidence := TurnToolEvidenceFromStore(ctx, store, turnID)
+		writtenArtifact := toolEvidence.WrittenArtifact
+		if workspace != "" {
+			for _, ep := range llm.ExerciseMatrix {
+				if ep.Prompt != content && llm.ModelFacingPrompt(ep) != content {
+					continue
+				}
+				if reqPath := strings.TrimSpace(ep.ScoringContract.RequiredArtifactPath); reqPath != "" {
+					// Ground truth for a prompt that names an output file is the actual
+					// workspace file left on disk after the turn (#273).
+					if raw, readErr := os.ReadFile(filepath.Join(workspace, reqPath)); readErr == nil {
+						writtenArtifact = string(raw)
+					} else {
+						writtenArtifact = ""
+					}
+				} else if ep.ScoringContract.RequireAnyWorkspaceArtifact {
+					writtenArtifact = readAnyNonFixtureWorkspaceArtifact(workspace)
+				}
+				break
+			}
+		}
 		return llm.PromptDispatch{
 			ResponseText:     outcome.Content,
-			WrittenArtifact:  toolEvidence.WrittenArtifact,
-			ToolSucceeded:    toolEvidence.ToolSucceeded,
-			ToolAttempted:    toolEvidence.ToolAttempted,
+			WrittenArtifact:  writtenArtifact,
+			ToolSucceeded:        toolEvidence.ToolSucceeded,
+			SucceededTools:       toolEvidence.SucceededTools,
+			RecallMemoryAllEmpty: toolEvidence.RecallMemoryAllEmpty,
+			ToolAttempted:        toolEvidence.ToolAttempted,
 			ToolOutput:       toolEvidence.ToolOutput,
 			LedgerFault:      toolEvidence.LedgerFault,
 			LedgerConsulted:  toolEvidence.LedgerConsulted,
@@ -331,8 +408,8 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string, 
 	}
 }
 
-func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config) llm.WarmupSender {
-	sendPrompt := PipelinePromptSender(p, store, agentName, preset)
+func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string, preset pipeline.Config, newWorkspace func() (string, error)) llm.WarmupSender {
+	sendPrompt := PipelinePromptSender(p, store, agentName, preset, newWorkspace)
 	return func(ctx context.Context, model string, timeout time.Duration) llm.WarmupResult {
 		dispatch, err := sendPrompt(ctx, model, llm.WarmupPrompt, timeout)
 		res := llm.WarmupResult{LatencyMs: dispatch.LatencyMs}
@@ -367,4 +444,28 @@ func pickPrimaryArtifact(parts []string) string {
 // looksLikeGoTestSource reports whether a written file is a Go test rather than the solution.
 func looksLikeGoTestSource(src string) bool {
 	return strings.Contains(src, "func Test") && strings.Contains(src, "testing")
+}
+
+// readAnyNonFixtureWorkspaceArtifact returns the contents of the first non-empty
+// file created in workspace that is not one of the pre-seeded ExerciseWorkspaceFixtures (#282).
+func readAnyNonFixtureWorkspaceArtifact(workspace string) string {
+	var found string
+	_ = filepath.WalkDir(workspace, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || found != "" {
+			return nil
+		}
+		rel, rerr := filepath.Rel(workspace, path)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if _, isFixture := llm.ExerciseWorkspaceFixtures[rel]; isFixture {
+			return nil
+		}
+		if raw, readErr := os.ReadFile(path); readErr == nil && strings.TrimSpace(string(raw)) != "" {
+			found = string(raw)
+		}
+		return nil
+	})
+	return found
 }

@@ -30,6 +30,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/schedule"
 )
 
 // DomainWiring is the stable domain name.
@@ -87,11 +88,35 @@ var inertChecks = []inertCheck{
 		meaning:  "pattern learning is on but has never learned a skill, so the loop is running without ever converging",
 	},
 	{
-		feature:  "heartbeat background work",
-		setting:  "heartbeat.interval_seconds",
+		feature:  "heartbeat survival check",
+		setting:  "heartbeat.interval_seconds (survival_check)",
 		enabled:  func(c *core.Config) bool { return c.Heartbeat.IntervalSeconds > 0 },
 		evidence: "heartbeat_task_results",
-		meaning:  "the heartbeat has an interval but has never recorded a task result, so background maintenance is not actually running",
+		where:    "task_name = ?",
+		args:     []any{string(schedule.TaskSurvivalCheck)},
+		meaning:  "the heartbeat interval is set but survival_check has never recorded a result",
+	},
+	{
+		feature: "heartbeat memory curation",
+		setting: "heartbeat.memory_interval_seconds (memory_prune)",
+		enabled: func(c *core.Config) bool {
+			return c.Heartbeat.MemoryIntervalSeconds > 0 || c.Heartbeat.IntervalSeconds > 0
+		},
+		evidence: "heartbeat_task_results",
+		where:    "task_name = ?",
+		args:     []any{string(schedule.TaskMemoryPrune)},
+		meaning:  "the memory heartbeat is enabled but memory_prune has never recorded a result",
+	},
+	{
+		feature: "heartbeat cache maintenance",
+		setting: "heartbeat.maintenance_interval_seconds (cache_evict)",
+		enabled: func(c *core.Config) bool {
+			return c.Heartbeat.MaintenanceIntervalSeconds > 0 || c.Heartbeat.IntervalSeconds > 0
+		},
+		evidence: "heartbeat_task_results",
+		where:    "task_name = ?",
+		args:     []any{string(schedule.TaskCacheEvict)},
+		meaning:  "the maintenance heartbeat is enabled but cache_evict has never recorded a result",
 	},
 }
 

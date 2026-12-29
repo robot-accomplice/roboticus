@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/productknowledge"
 	"kopos/internal/selfknowledge"
@@ -134,7 +135,10 @@ func (a configAnswerer) Answer(ctx context.Context, field selfknowledge.Field, q
 	if a.llm == nil {
 		return "", fmt.Errorf("no local model route available for the config-explainability sweep")
 	}
-	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_answerer"), selfKnowledgeCallTimeout)
+	cctx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "selfknowledge_answerer"), llm.CostSourceBackground, "selfknowledge_answerer"),
+		selfKnowledgeCallTimeout,
+	)
 	defer cancel()
 
 	evidence := ""
@@ -148,6 +152,7 @@ func (a configAnswerer) Answer(ctx context.Context, field selfknowledge.Field, q
 	resp, err := a.llm.Complete(cctx, &llm.Request{
 		Model:       a.model,
 		NoEscalate:  true,
+		NoReasoning: true,
 		Temperature: selfKnowledgeTemperature,
 		Messages: []llm.Message{
 			{Role: "system", Content: configAnswerSystemPrompt},
@@ -201,7 +206,10 @@ func (j configGradeJudge) Grade(ctx context.Context, field selfknowledge.Field, 
 			Reason:  "declines to identify a setting that exists in the reference",
 		}, nil
 	}
-	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_grader"), selfKnowledgeCallTimeout)
+	cctx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "selfknowledge_grader"), llm.CostSourceBackground, "selfknowledge_grader"),
+		selfKnowledgeCallTimeout,
+	)
 	defer cancel()
 
 	// Only the purpose is supplied. Handing the grader the type, default and permitted values
@@ -218,6 +226,7 @@ func (j configGradeJudge) Grade(ctx context.Context, field selfknowledge.Field, 
 	resp, err := j.llm.Complete(cctx, &llm.Request{
 		Model:       j.model,
 		NoEscalate:  true,
+		NoReasoning: true,
 		Temperature: selfKnowledgeTemperature,
 		Messages: []llm.Message{
 			{Role: "system", Content: configGradeSystemPrompt},
@@ -267,7 +276,10 @@ func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknow
 	if !authoredDefault(field) && !selfknowledge.HasAuthoredValue(field.Permitted) {
 		return purpose, nil
 	}
-	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_grader"), selfKnowledgeCallTimeout)
+	cctx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "selfknowledge_grader"), llm.CostSourceBackground, "selfknowledge_grader"),
+		selfKnowledgeCallTimeout,
+	)
 	defer cancel()
 
 	var b strings.Builder
@@ -293,6 +305,7 @@ func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknow
 	resp, err := j.llm.Complete(cctx, &llm.Request{
 		Model:       j.model,
 		NoEscalate:  true,
+		NoReasoning: true,
 		Temperature: selfKnowledgeTemperature,
 		Messages: []llm.Message{
 			{Role: "system", Content: configContradictionSystemPrompt},
@@ -401,7 +414,7 @@ type ConfigExplainSeams struct {
 //
 // The local pin is the same rule every maintenance-class caller follows: 489 fields is hundreds of
 // calls, and this must never be able to bill a cloud provider.
-func BuildConfigExplainSeams(cfg *core.Config, ks *core.Keystore, knowledge *productknowledge.Service) (ConfigExplainSeams, error) {
+func BuildConfigExplainSeams(cfg *core.Config, ks *keystore.Keystore, knowledge *productknowledge.Service) (ConfigExplainSeams, error) {
 	if cfg == nil {
 		return ConfigExplainSeams{}, fmt.Errorf("no configuration loaded")
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -131,9 +132,10 @@ func (w *WhatsAppAdapter) markRead(ctx context.Context, messageID string) {
 	}
 }
 
-// VerifyWebhook handles the WhatsApp webhook challenge verification.
+// VerifyWebhook handles the WhatsApp webhook challenge verification using
+// constant-time token comparison (KOP-430).
 func (w *WhatsAppAdapter) VerifyWebhook(mode, token, challenge string) (string, bool) {
-	if mode == "subscribe" && token == w.cfg.VerifyToken {
+	if mode == "subscribe" && w.cfg.VerifyToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(w.cfg.VerifyToken)) == 1 {
 		return challenge, true
 	}
 	return "", false

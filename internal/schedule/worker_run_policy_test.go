@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // policyWorker returns a worker whose clock the test sets, and a pointer to the run counter.
@@ -207,5 +207,28 @@ func TestRunJobNow_IgnoresRunPolicyAndAcceptsQuiet(t *testing.T) {
 	}
 	if ran != 1 {
 		t.Fatal("RunJobNow did not run the job")
+	}
+}
+
+// A run whose job was disabled while it ran is recorded as stopped. It is not a failure: it must
+// not retry (a retry would run the job the user just stopped) or open the circuit breaker.
+func TestTick_StoppedRunIsRecordedAndNotRetried(t *testing.T) {
+	now := time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
+	w := policyWorker(t, &now, func(*CronJob) error { return ErrJobStopped })
+	insertPolicyJob(t, w, "inbox", "interval", "", (15 * time.Minute).Milliseconds(), nil, 0, "")
+
+	w.tick(context.Background())
+
+	runs := runRows(t, w, "inbox")
+	if len(runs) != 1 || runs[0].status != string(CronRunStopped) {
+		t.Fatalf("want one stopped run, got %+v", runs)
+	}
+	var retries, consecutive int
+	if err := w.store.QueryRowContext(context.Background(),
+		`SELECT retry_count, consecutive_errors FROM cron_jobs WHERE id = 'inbox'`).Scan(&retries, &consecutive); err != nil {
+		t.Fatal(err)
+	}
+	if retries != 0 || consecutive != 0 {
+		t.Fatalf("a stopped run counted as a failure: retry_count=%d consecutive_errors=%d", retries, consecutive)
 	}
 }

@@ -24,6 +24,9 @@ func TestListDirectoryTool_Execute(t *testing.T) {
 	if result.Output == "" {
 		t.Error("should list directory contents")
 	}
+	if !strings.Contains(result.Output, "file1.txt (5 bytes, modified ") {
+		t.Errorf("expected file1.txt size and UTC modification time, got: %q", result.Output)
+	}
 }
 
 func TestSearchFilesTool_Execute(t *testing.T) {
@@ -70,6 +73,22 @@ func TestGlobFilesTool_Execute(t *testing.T) {
 	}
 	if result.Output == "" {
 		t.Error("should find .go files")
+	}
+}
+
+func TestGlobFilesTool_NoMatchListsSmallWorkspace(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "README.md"), []byte("# readme"), 0o644); err != nil {
+		t.Fatalf("seed README.md: %v", err)
+	}
+
+	tool := &GlobFilesTool{}
+	res, err := tool.Execute(context.Background(), `{"pattern": "**/*.yaml"}`, &Context{Workspace: ws})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(res.Output, "no files matched") || !strings.Contains(res.Output, "README.md") {
+		t.Fatalf("expected small workspace listing on no-match, got: %q", res.Output)
 	}
 }
 

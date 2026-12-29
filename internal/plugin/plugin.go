@@ -38,6 +38,10 @@ type PermissionPolicy struct {
 	// (sandbox.confine_scripts). See core.ScriptExecConfig.Confine.
 	ConfineScripts      bool     `json:"confine_scripts"`
 	ScriptWritableRoots []string `json:"-"`
+	// EnvPassthrough is sandbox.env_passthrough: names a script keeps beyond the child allowlist.
+	EnvPassthrough []string `json:"-"`
+	// ProtectedPaths are Config.ProtectedPaths: a confined script cannot read them (KOP-313).
+	ProtectedPaths []string `json:"-"`
 }
 
 type pluginEntry struct {
@@ -74,11 +78,21 @@ func NewRegistry(allowList, denyList []string, policy PermissionPolicy) *Registr
 
 var validPluginName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+// maxPluginNameLen bounds a plugin name; it is also a directory name under the plugins root.
+const maxPluginNameLen = 128
+
+// ValidName reports whether name is a valid plugin name: one path segment of letters, digits,
+// '_' and '-', at most maxPluginNameLen bytes. Install uses the name as a directory under the
+// plugins root, so this rule is also what keeps an install inside that root.
+func ValidName(name string) bool {
+	return validPluginName.MatchString(name) && len(name) <= maxPluginNameLen
+}
+
 // Register adds a plugin to the registry.
 func (r *Registry) Register(p Plugin) error {
 	name := p.Name()
 
-	if !validPluginName.MatchString(name) || len(name) > 128 {
+	if !ValidName(name) {
 		return fmt.Errorf("plugin: invalid name: %s", name)
 	}
 	if r.denyList[name] {
@@ -234,7 +248,7 @@ func (r *Registry) PluginTools(name string) []ToolDef {
 func (r *Registry) replace(p Plugin) error {
 	name := p.Name()
 
-	if !validPluginName.MatchString(name) || len(name) > 128 {
+	if !ValidName(name) {
 		return fmt.Errorf("plugin: invalid name: %s", name)
 	}
 	if r.denyList[name] {

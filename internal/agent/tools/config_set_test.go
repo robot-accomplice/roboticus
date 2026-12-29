@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // set_config writes a SAFE operational key through the validated core path: the value is
@@ -60,7 +60,7 @@ func TestConfigSetTool_RefusesProtectedSections(t *testing.T) {
 // finding); a passing test here is the recorded proof the fund surface stays operator-only.
 func TestConfigSetTool_RefusesFinancialSections(t *testing.T) {
 	tool := NewConfigSetTool(nil)
-	for _, key := range []string{"treasury.daily_cap", "treasury.per_payment_cap", "yield.pool_address", "yield.protocol"} {
+	for _, key := range []string{"treasury.daily_cap", "treasury.per_payment_cap", "wallet.rpc_url"} {
 		res, err := tool.Execute(context.Background(), `{"key":"`+key+`","value":"1000000"}`, nil)
 		if err != nil {
 			t.Fatalf("%s: reached the write path instead of being refused at the section gate: %v", key, err)

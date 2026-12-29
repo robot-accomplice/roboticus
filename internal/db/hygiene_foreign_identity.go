@@ -48,7 +48,7 @@ func (s *Store) repairForeignIdentityMemories(ctx context.Context, retentionDays
 	}
 
 	records, err := s.QuarantineRows(ctx, MechanicQuarantineOptions{
-		SourceTable:   "episodic_memory",
+		SourceTable:   tableEpisodicMemory,
 		SourceIDs:     ids,
 		Reason:        foreignIdentityMemoryReason,
 		Diagnosis:     foreignIdentityMemoryDiagnosis,

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"sync/atomic"
 
 	"kopos/internal/agent/tools"
@@ -10,6 +11,7 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
@@ -31,8 +33,9 @@ type AppState struct {
 	QuiesceRuntimeForUpgrade func(context.Context) []string
 	ResumeRuntimeForUpgrade  func()
 	Config                   *core.Config
+	ConfigHolder             *core.ConfigHolder
 	ConfigPath               string
-	Keystore                 *core.Keystore
+	Keystore                 *keystore.Keystore
 	EventBus                 *EventBus
 	Approvals                routes.ApprovalService
 	Tools                    *tools.Registry
@@ -50,15 +53,37 @@ type AppState struct {
 	// per-role tool policy inert on that path. A nil ClaimFacts fails CLOSED (anonymous/External).
 	ClaimFacts               routes.ClaimFactsFor
 	ReloadSkills             func(context.Context) error
+	InFlightTurns            func() []map[string]any
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
-	ChannelTester            workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon
-	LocalRuntimeStatus       func() *localruntimeview.SidecarStatus // live bundled-sidecar supervisor state; nil outside the daemon
-	LogBuf                   *LogRingBuffer                         // in-process structured-log ring buffer for the Observability log tail; nil outside the daemon
+	// AnswerAgencyDecision records the principal's confirm or decline on a decision that asked
+	// for confirmation; a confirmed one runs after a re-check. nil = the control says so.
+	AnswerAgencyDecision func(ctx context.Context, id string, confirm bool, reason string) (string, error)
+	ChannelTester        workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon
+	LocalRuntimeStatus   func() *localruntimeview.SidecarStatus // live bundled-sidecar supervisor state; nil outside the daemon
+	LogBuf               *LogRingBuffer                         // in-process structured-log ring buffer for the Observability log tail; nil outside the daemon
 }
 
 // SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.
 // Safe to call at runtime (e.g. after reprovisioning) concurrently with reads.
 func (s *AppState) SetEmbeddingTier(t llm.EmbeddingTier) { s.embeddingTier.Store(&t) }
+
+// CurrentConfig returns the latest published *core.Config snapshot, falling back to
+// the boot-time Config pointer when no ConfigHolder is attached (for example in unit tests).
+func (s *AppState) CurrentConfig() *core.Config {
+	if s == nil {
+		return nil
+	}
+	if s.ConfigHolder != nil {
+		return s.ConfigHolder.Current()
+	}
+	return s.Config
+}
+
+func withCurrentConfig(state *AppState, build func(*core.Config) http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		build(state.CurrentConfig())(w, r)
+	}
+}
 
 // CurrentEmbeddingTier returns the live embedding tier, or a zero (fallback)
 // value before one has been set. Callers must read it per-request, not capture
@@ -106,10 +131,11 @@ type routesWhatsAppWebhook interface {
 // normalize cron-job agent_id at creation time. Empty when config is absent
 // (the normalization then leaves the supplied agent_id untouched).
 func configuredAgentID(state *AppState) string {
-	if state == nil || state.Config == nil {
+	cfg := state.CurrentConfig()
+	if cfg == nil {
 		return ""
 	}
-	return state.Config.Agent.ID
+	return cfg.Agent.ID
 }
 
 // apiAuthority is the authority an HTTP API turn resolves to (security.api_authority). REST
@@ -117,10 +143,7 @@ func configuredAgentID(state *AppState) string {
 // API runs with no more authority than an API turn has. Without config it uses the shipped
 // default (Peer), not core.DefaultClaimSecurityConfig's Operator, so missing config cannot raise it.
 func apiAuthority(state *AppState) core.AuthorityLevel {
-	var cfg *core.Config
-	if state != nil {
-		cfg = state.Config
-	}
+	cfg := state.CurrentConfig()
 	if cfg == nil {
 		defaults := core.DefaultConfig()
 		cfg = &defaults

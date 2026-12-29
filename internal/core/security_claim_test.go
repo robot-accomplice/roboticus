@@ -174,28 +174,6 @@ func TestResolveAPIClaim_ThreatDowngrade(t *testing.T) {
 	}
 }
 
-func TestResolveA2AClaim_AlwaysPeer(t *testing.T) {
-	sec := DefaultClaimSecurityConfig()
-	claim := ResolveA2AClaim(false, "peer-agent", sec)
-	if claim.Authority != AuthorityPeer {
-		t.Errorf("expected Peer, got %v", claim.Authority)
-	}
-	if !containsSource(claim.Sources, ClaimSourceA2ASession) {
-		t.Error("expected A2ASession source")
-	}
-}
-
-func TestResolveA2AClaim_ThreatDowngrade(t *testing.T) {
-	sec := DefaultClaimSecurityConfig()
-	claim := ResolveA2AClaim(true, "peer-agent", sec)
-	if claim.Authority != AuthorityExternal {
-		t.Errorf("expected External, got %v", claim.Authority)
-	}
-	if !claim.ThreatDowngraded {
-		t.Error("expected ThreatDowngraded=true")
-	}
-}
-
 func TestComposeClaim_ThreatPresentButNotBinding(t *testing.T) {
 	// External user with no grants + threat_is_caution = true.
 	// Ceiling is External, grant is External → ceiling is not binding.

@@ -140,7 +140,9 @@ func (rq *RouteQueries) ListSessionsWithFlightRecords(ctx context.Context, limit
 		        COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0) AS total_tokens,
 		        COALESCE(SUM(COALESCE(t.cost, 0)), 0) AS total_cost,
 `+
-			lastActivityExpr+`
+			lastActivityExpr+`,
+`+
+			firstUserMessageExpr+`
 		 FROM sessions s
 		 LEFT JOIN turns t ON t.session_id = s.id
 		 WHERE EXISTS (
@@ -212,6 +214,60 @@ func (rq *RouteQueries) CountPipelineTraces(ctx context.Context) (int64, error) 
 	var count int64
 	err := rq.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM pipeline_traces`).Scan(&count)
 	return count, err
+}
+
+// TurnAttributionRow holds the strictly content-free latency attribution and
+// outcome fields of one turn_diagnostics row (KOP-210). It deliberately never
+// selects prompts, answers, narratives, or tool payloads.
+type TurnAttributionRow struct {
+	Channel           string
+	Status            string
+	FinalModel        string
+	TotalMs           int64
+	InferenceMs       int64
+	ToolMs            int64
+	FrameworkStageMs  int64
+	ResidualMs        int64
+	InferenceAttempts int64
+	ToolCallCount     int64
+}
+
+// ListTurnDiagnosticsAttribution returns content-free latency attribution rows
+// from turn_diagnostics within windowOffset (a SQLite datetime modifier such as
+// "-7 days", or empty for all retained rows) (KOP-210).
+func (rq *RouteQueries) ListTurnDiagnosticsAttribution(ctx context.Context, windowOffset string) ([]TurnAttributionRow, error) {
+	query := `SELECT COALESCE(channel, ''), COALESCE(status, ''), COALESCE(final_model, ''),
+	                 COALESCE(total_ms, 0), COALESCE(total_inference_ms, 0),
+	                 COALESCE(tool_ms, 0), COALESCE(framework_stage_ms, 0), COALESCE(residual_ms, 0),
+	                 COALESCE(inference_attempts, 0), COALESCE(tool_call_count, 0)
+	            FROM turn_diagnostics`
+	var args []any
+	if strings.TrimSpace(windowOffset) != "" {
+		query += ` WHERE created_at >= datetime('now', ?)`
+		args = append(args, windowOffset)
+	}
+	query += ` ORDER BY created_at DESC`
+
+	rows, err := rq.q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []TurnAttributionRow
+	for rows.Next() {
+		var r TurnAttributionRow
+		if err := rows.Scan(
+			&r.Channel, &r.Status, &r.FinalModel,
+			&r.TotalMs, &r.InferenceMs,
+			&r.ToolMs, &r.FrameworkStageMs, &r.ResidualMs,
+			&r.InferenceAttempts, &r.ToolCallCount,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // ListDelegationOutcomesDetailed returns subagent delegation outcomes for the

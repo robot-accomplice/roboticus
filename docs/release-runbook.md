@@ -36,7 +36,7 @@ bash scripts/check-test-sleeps.sh
 golangci-lint run ./...
 ```
 
-ci.yml runs this through golangci-lint-action, not as a raw command, so parity asserts the ACTION and its major version rather than the command string. Keep the local golangci-lint binary on the version ci.yml pins or the two disagree about what a lint error is.
+ci.yml runs this through golangci-lint-action, not as a raw command, so parity asserts the ACTION and its pinned commit (KOP-163) rather than the command string. Keep the local golangci-lint binary on the version ci.yml pins or the two disagree about what a lint error is.
 
 ### `architext` — architext validate
 

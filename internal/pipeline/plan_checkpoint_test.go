@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	agentmemory "kopos/internal/agent/memory"
+	"kopos/internal/pipeline/tasksynth"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestDiffPlanSubgoals_AddsAndRemoves(t *testing.T) {
@@ -41,7 +42,7 @@ func TestRecordTaskSynthesisPlan_RecordsCheckpointOnSubgoalChange(t *testing.T) 
 
 	pc := &pipelineContext{
 		taskID: "t-plan",
-		synthesis: TaskSynthesis{
+		synthesis: tasksynth.TaskSynthesis{
 			Intent:     "analysis",
 			Complexity: "complex",
 		},
@@ -87,5 +88,33 @@ func TestRecordTaskSynthesisPlan_RecordsCheckpointOnSubgoalChange(t *testing.T) 
 	}
 	if len(state.DecisionCheckpoints) != 1 {
 		t.Fatalf("expected no new checkpoint when subgoals unchanged, got %+v", state.DecisionCheckpoints)
+	}
+}
+
+// The plan entry is shown back to the model in Active Memory on later turns, so it must hold what
+// the operator wrote, not the framework's follow-up expansion around it. Recorded on a live instance (turn
+// 50881595, 2026-12-07): the follow-up note "User follow-up is a state-based continuation ..."
+// appeared twice in the Plan list in place of the operator's words.
+func TestRecordTaskSynthesisPlan_StoresTheOperatorText(t *testing.T) {
+	store := testutil.TempStore(t)
+	p := &Pipeline{store: store}
+	ctx := context.Background()
+	const operator = "Great but there are some factual errors"
+	pc := &pipelineContext{
+		taskID:        "t-followup",
+		synthesis:     tasksynth.TaskSynthesis{Intent: "conversational", Complexity: "simple"},
+		content:       "User follow-up is a state-based continuation or referential execution request. Resolve it against the immediately previous assistant reply before acting.\n\nUser request:\n" + operator,
+		storedContent: operator,
+	}
+	pc.session = session.New("s-followup", "a1", "Bot")
+
+	p.recordTaskSynthesisPlan(ctx, pc, []string{"check the itinerary"})
+
+	state, err := agentmemory.NewManager(agentmemory.DefaultConfig(), store).LoadExecutiveState(ctx, "s-followup", "t-followup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Plans) != 1 || state.Plans[0].Content != operator {
+		t.Fatalf("plan entry must be the operator's text %q; got %+v", operator, state.Plans)
 	}
 }

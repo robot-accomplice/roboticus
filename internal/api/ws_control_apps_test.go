@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"

@@ -6,7 +6,7 @@ import (
 
 	"kopos/internal/agent/policy"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestLoop_Run_SimpleResponse(t *testing.T) {

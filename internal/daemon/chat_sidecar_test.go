@@ -1,11 +1,15 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/rs/zerolog"
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
@@ -174,27 +178,53 @@ func TestChatLlamaServerArgs_ReasoningBudget(t *testing.T) {
 	}
 }
 
-// deriveRepeatPenalty: AUTO applies the mild anti-repetition default; an explicit knob wins.
+// deriveRepeatPenalty: AUTO defaults to 1.0 (disabled); an explicit knob wins (#267).
 func TestDeriveRepeatPenalty(t *testing.T) {
-	if got := deriveRepeatPenalty(0); got != defaultRepeatPenalty {
-		t.Fatalf("AUTO repeat penalty = %v, want %v", got, defaultRepeatPenalty)
+	if got := deriveRepeatPenalty(0); got != 1.0 {
+		t.Fatalf("AUTO repeat penalty = %v, want 1.0", got)
 	}
-	if got := deriveRepeatPenalty(1.3); got != 1.3 {
-		t.Fatalf("explicit knob = %v, want 1.3", got)
+	if got := deriveRepeatPenalty(1.1); got != 1.1 {
+		t.Fatalf("explicit knob = %v, want 1.1", got)
 	}
 }
 
-// A resolved repeat penalty reaches the invocation as --repeat-penalty; a zero (unresolved)
-// tuning omits it so a raw tuning never disables sampling defaults implicitly.
+// A resolved repeat penalty reaches the invocation as --repeat-penalty; AUTO (0)
+// resolves to 1.0 (--repeat-penalty 1), an explicit 1.1 emits --repeat-penalty 1.1,
+// and a zero (unresolved) tuning omits it.
 func TestChatLlamaServerArgs_RepeatPenalty(t *testing.T) {
 	base := chatSidecarTuning{Threads: 4, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize}
+	autoPenalty := base
+	autoPenalty.RepeatPenalty = deriveRepeatPenalty(0)
+	if joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, autoPenalty), " "); !strings.Contains(joined, "--repeat-penalty 1") || strings.Contains(joined, "--repeat-penalty 1.1") {
+		t.Errorf("AUTO repeat penalty must emit `--repeat-penalty 1`; got %q", joined)
+	}
 	withPenalty := base
-	withPenalty.RepeatPenalty = 1.1
+	withPenalty.RepeatPenalty = deriveRepeatPenalty(1.1)
 	if joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, withPenalty), " "); !strings.Contains(joined, "--repeat-penalty 1.1") {
-		t.Errorf("resolved repeat penalty must emit `--repeat-penalty 1.1`; got %q", joined)
+		t.Errorf("explicit repeat penalty 1.1 must emit `--repeat-penalty 1.1`; got %q", joined)
 	}
 	if joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, base), " "); strings.Contains(joined, "--repeat-penalty") {
 		t.Errorf("zero (unresolved) repeat penalty must omit --repeat-penalty; got %q", joined)
+	}
+}
+
+func TestLogResolvedChatTuning_IncludesRepeatPenaltyAndReasoningBudget(t *testing.T) {
+	var buf bytes.Buffer
+	logger := zerolog.New(&buf)
+	tuning := chatSidecarTuning{
+		Threads:         8,
+		CtxSize:         32768,
+		GpuLayers:       999,
+		FlashAttn:       true,
+		ReasoningBudget: 4096,
+		RepeatPenalty:   deriveRepeatPenalty(0),
+	}
+	logResolvedChatTuning(&logger, tuning, 30*time.Second, 12000)
+	line := buf.String()
+	for _, want := range []string{"resolved llama-server tuning", `"repeat_penalty":1`, `"reasoning_budget":4096`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("tuning log line missing %q: %s", want, line)
+		}
 	}
 }
 

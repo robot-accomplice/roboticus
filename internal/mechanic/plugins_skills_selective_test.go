@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // coldSkillTimestamp is a last_used_at value comfortably past the stale-skill

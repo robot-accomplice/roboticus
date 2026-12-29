@@ -1,0 +1,112 @@
+package directturn
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turntext"
+)
+
+func parseDirectFileDistributionTarget(prompt string) (string, bool) {
+	lower := strings.ToLower(strings.Join(strings.Fields(prompt), " "))
+	if !strings.Contains(lower, "file distribution") {
+		return "", false
+	}
+	if !strings.Contains(lower, "folder") && !strings.Contains(lower, "directory") {
+		return "", false
+	}
+	for _, candidate := range turntext.ExtractInspectionPathCandidates(prompt) {
+		if strings.TrimSpace(candidate) != "" {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+func (rt Runtime) StageFilesystemDistributionDirect(ctx context.Context, t Turn) (*Reply, error) {
+	t.Trace.BeginStage(trace.StageFilesystemDistributionDirect)
+	target, ok := parseDirectFileDistributionTarget(t.Content)
+	if !ok {
+		t.Trace.EndSpan("skipped")
+		return nil, nil
+	}
+	if rt.Store == nil {
+		t.Trace.EndSpan("error")
+		return nil, core.NewError(core.ErrConfig, "database store not available for filesystem distribution proof")
+	}
+	resolved, err := agenttools.ResolvePath(target, t.Session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: t.Session.AllowedPaths})
+	if err != nil {
+		output := "Error: " + err.Error()
+		_ = rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), output, "error", 0)
+		content := fmt.Sprintf("The folder `%s` resolves to the home folder but is outside the allowed sandbox, so no file distribution was inspected; the request was blocked by path policy.", target)
+		return rt.finishDirectFilesystemDistribution(ctx, t, target, "", content, false)
+	}
+	start := time.Now()
+	entries, err := os.ReadDir(resolved)
+	duration := time.Since(start).Milliseconds()
+	if err != nil {
+		output := "Error: " + err.Error()
+		_ = rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), output, "error", duration)
+		content := fmt.Sprintf("The file distribution for `%s` could not be inspected because directory listing failed: %s.", target, err)
+		return rt.finishDirectFilesystemDistribution(ctx, t, target, resolved, content, false)
+	}
+	counts := map[string]int{}
+	for _, entry := range entries {
+		key := "directories"
+		if !entry.IsDir() {
+			ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(entry.Name())), ".")
+			if ext == "" {
+				ext = "no_extension"
+			}
+			key = ext
+		}
+		counts[key]++
+	}
+	output := distributionToolOutput(counts)
+	if err := rt.recordDirectToolExecution(ctx, t, "list_directory", MustJSON(map[string]string{"path": target}), output, "success", duration); err != nil {
+		t.Trace.EndSpan("error")
+		return nil, err
+	}
+	content := fmt.Sprintf("File distribution for `%s` (%s): %s.", target, resolved, output)
+	return rt.finishDirectFilesystemDistribution(ctx, t, target, resolved, content, true)
+}
+
+func distributionToolOutput(counts map[string]int) string {
+	if len(counts) == 0 {
+		return "empty directory"
+	}
+	keys := make([]string, 0, len(counts))
+	for key := range counts {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%d", key, counts[key]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (rt Runtime) finishDirectFilesystemDistribution(ctx context.Context, t Turn, target, resolved, content string, success bool) (*Reply, error) {
+	t.Trace.Annotate("matched", true)
+	t.Trace.Annotate("target", target)
+	t.Trace.Annotate("resolved", resolved)
+	t.Trace.Annotate("success", success)
+	t.Trace.EndSpan("ok")
+	if t.Diag != nil {
+		t.Diag.RecordEvent("filesystem_distribution_direct", "ok",
+			"folder distribution request resolved by runtime",
+			"The pipeline resolved an explicit folder-distribution request and either listed the allowed folder or reported the concrete sandbox blocker.",
+			map[string]any{"target": target, "resolved": resolved, "success": success},
+		)
+	}
+	return &Reply{Content: content, Model: ModelRuntimeFilesystem}, nil
+}

@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -32,7 +33,7 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 					Rule:   policy.RuleFailClosedNoPolicyEngine,
 					Reason: "no policy engine is configured, so a dangerous tool cannot be authorized",
 				}
-				l.recordPolicyDecision(ctx, execToolName, decision)
+				l.recordPolicyDecision(ctx, session, execToolName, decision)
 				l.stopToolPathIfFinal(ctx, execToolName, decision)
 				log.Error().Str("tool", execToolName).Str("session", session.ID).
 					Msg("policy engine missing; denying dangerous tool (fail-closed)")
@@ -51,9 +52,9 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 		return false
 	}
 	l.resetReadOnlyExploration()
-	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
+	result := policy.FormatDeniedToolResult(execToolName, session.Channel, decision, session.Authority, session.SecurityClaim)
 	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, ledgervocab.ToolCallStatusDenied, true, 0)
-	l.recordPolicyDecision(ctx, execToolName, decision)
+	l.recordPolicyDecision(ctx, session, execToolName, decision)
 	l.stopToolPathIfFinal(ctx, execToolName, decision)
 	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
 	return true
@@ -132,19 +133,31 @@ func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, 
 // It resolves names against the full registry, appends matching defs to the
 // session's selected set (dedup, no drop), and reports unknown names. The next
 // BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
-func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
+func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegistry, ec *llm.EmbeddingClient) func([]string) ([]string, []string) {
 	return func(names []string) (loaded, unknown []string) {
-		current := session.SelectedToolDefs()
+		current := slices.Clone(session.SelectedToolDefs())
 		have := make(map[string]struct{}, len(current))
 		for _, d := range current {
 			have[d.Function.Name] = struct{}{}
 		}
+		var semanticResolved map[string]string
 		for _, name := range names {
 			name = strings.TrimSpace(name)
 			// Resolve bare names (e.g. browser_navigate) to the unique registered
 			// namespaced MCP tool (mcp__playwright__browser_navigate). Returns ""
 			// when unknown or ambiguous, so we never hydrate the wrong tool.
 			canonical := reg.ResolveName(name)
+			if canonical == "" {
+				// KOP-199: resolve capability descriptions semantically via the
+				// embedder so the model gets the right tool in one step.
+				if resolved, _, ok := agenttools.ResolveSemanticToolName(ctx, reg, ec, name); ok {
+					canonical = resolved
+					if semanticResolved == nil {
+						semanticResolved = map[string]string{}
+					}
+					semanticResolved[name] = resolved
+				}
+			}
 			if canonical == "" {
 				unknown = append(unknown, name)
 				continue
@@ -160,10 +173,14 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 				unknown = append(unknown, name)
 				continue
 			}
-			if _, dup := have[canonical]; !dup {
-				current = append(current, reg.DefFor(canonical))
-				have[canonical] = struct{}{}
+			// A tool already listed moves to the tail too. The tool budget keeps the tail, and a
+			// listed tool it evicted stayed evicted while the model was told it was loaded (turn
+			// f5d2fe9a, 2026-12-05: ghola, then a raw <tool_call> as the reply).
+			if _, dup := have[canonical]; dup {
+				current = slices.DeleteFunc(current, func(d llm.ToolDef) bool { return d.Function.Name == canonical })
 			}
+			current = append(current, reg.DefFor(canonical))
+			have[canonical] = struct{}{}
 			loaded = append(loaded, canonical)
 			// KOP-400: load the tools a task needs together with this one, so the
 			// model does not spend a request_tools round trip (and, on a local model,
@@ -186,10 +203,14 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 		// state instead of being a guess — the discover->hydrate chain was previously
 		// invisible to turn_diagnostics.
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			details := map[string]any{"requested": names, "loaded": loaded, "unknown": unknown}
+			if len(semanticResolved) > 0 {
+				details["semantic_resolved"] = semanticResolved
+			}
 			obs.RecordEvent("tools_hydrated", "ok",
 				"request_tools hydrated tools onto the surface",
 				"The model widened its tool surface via request_tools.",
-				map[string]any{"requested": names, "loaded": loaded, "unknown": unknown})
+				details)
 		}
 		return loaded, unknown
 	}
@@ -221,10 +242,34 @@ func buildSearchCapabilitiesHook(session *Session, reg *ToolRegistry, ec *llm.Em
 	return searcher.Search
 }
 
+func (l *Loop) fileBackupLedger(session *Session) *agenttools.TurnFileBackupLedger {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.turnFileBackups == nil {
+		sid := "session"
+		reqID := ""
+		if session != nil {
+			if strings.TrimSpace(session.ID) != "" {
+				sid = session.ID
+			}
+			reqID = strings.TrimSpace(session.ActiveTurnID())
+		}
+		if reqID == "" {
+			reqID = agenttools.NewRequestBackupID()
+		}
+		l.turnFileBackups = agenttools.NewTurnFileBackupLedgerForRequest(l.config.TurnBackupRoot, sid, reqID)
+	}
+	return l.turnFileBackups
+}
+
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
+	agentID := strings.TrimSpace(session.AgentID)
+	if agentID == "" {
+		agentID = l.config.DefaultAgentID
+	}
 	return &ToolContext{
 		SessionID:                session.ID,
-		AgentID:                  session.AgentID,
+		AgentID:                  agentID,
 		AgentName:                session.AgentName,
 		Workspace:                session.Workspace,
 		PathAnchor:               singleInspectionRoot(session),
@@ -233,16 +278,25 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		ExpectedSourceURLs:       session.ExpectedSourceURLs(),
 		AllowedPaths:             session.AllowedPaths,
 		ProtectedReadOnlyPaths:   session.SourceArtifacts(),
+		FileBackups:              l.fileBackupLedger(session),
 		Channel:                  session.Channel,
 		RecipientID:              session.ReplyRecipient,
 		Store:                    db.QuerierOrNil(l.store),
 		Browser:                  l.browser,
 		Identity:                 l.identity,
 		ReceiptRetentionMaxCount: l.config.ReceiptRetentionMaxCount,
+		ListDirectoryMaxEntries:  l.config.ListDirectoryMaxEntries,
+		ReadFileMaxBytes:         l.config.ReadFileMaxBytes,
+		RecalledToolCallIDs:      &l.recallDedup,
 		BrowserActuation:         l.config.BrowserActuation,
 		BashUnconfined:           l.config.BashUnconfined,
 		BashExtraWritableRoots:   l.config.BashExtraWritableRoots,
+		BashEnvPassthrough:       l.config.BashEnvPassthrough,
+		ProtectedPaths:           l.config.ProtectedPaths,
 		Authority:                session.Authority,
+		SubagentRunner:           l.subagentRunner,
+		DelegationDepth:          l.delegationDepth,
+		MemoryBudgets:            l.config.MemoryBudgets,
 	}
 }
 

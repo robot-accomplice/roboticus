@@ -702,6 +702,66 @@
       }
     },
     {
+      "id": "guards-justify-existence-adversarially-and-empirically",
+      "title": "Every guard must justify its existence adversarially in the short term and empirically in the long term",
+      "category": "Design",
+      "criticality": "high",
+      "order": 333,
+      "source": "maintainer",
+      "summary": "No guard in Kopos is grandfathered in. Every guard — safety, disclosure, or truth-verification — must justify its own existence or be deleted: (1) in the short term, it must survive an adversarial review starting from the hypothesis that it is unneeded or will false-fire on truthful replies; (2) in the long term, it must prove net positive value through empirical observation from recorded state (true positives caught vs. false positives caused). A guard that never fires usefully, or whose false positives outweigh its real catches, is deleted.",
+      "rationale": "Operator directive (2026-12-21) following the Nemotron-Labs-Cascade-3 models exercise RCA, where CapabilityDenialTruthGuard's semantic path falsely blocked 3 of 4 truthful tool-grounded answers and had been misattributed as a model failure. Extends reactive-guards-default-off-earn-reinstatement to govern every active guard over its full lifecycle.",
+      "appliesTo": [
+        "internal/pipeline/guards",
+        "guard registry",
+        "behavioral correctness",
+        "mechanic guard inventory"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "prefer-shaping-to-guards",
+      "title": "Always prefer shaping to guards; any surviving guard is a shaping failure",
+      "category": "Design",
+      "criticality": "high",
+      "order": 334,
+      "source": "maintainer",
+      "summary": "Always prefer preemptive shaping (prompt construction, tool surface, structured execution policy, and runtime design) over post-response output guards. Treat every surviving guard as a shaping failure and technical debt to eliminate once shaping handles the failure mode reliably.",
+      "rationale": "Operator directive (2026-12-22) following the KOP-491 guard cull (removing capability_denial_truth, config_protection, and delegation_provenance, leaving 4 guards). Even surviving guards represent places where preemptive shaping has not yet prevented the failure.",
+      "appliesTo": [
+        "internal/pipeline/guards",
+        "internal/agent/prompt",
+        "behavioral correctness"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "accuracy-beats-latency",
+      "title": "Accuracy, truthfulness, and correctness always outweigh latency",
+      "category": "Design",
+      "criticality": "critical",
+      "order": 335,
+      "source": "maintainer",
+      "summary": "Latency matters, but it is never as important as the accuracy, truthfulness, and correctness of an answer. A wrong answer that arrives quickly is always worse than a correct answer that arrives slowly. Never trade away grounding, verification, or answer correctness to shave response time or model-selection scores.",
+      "rationale": "Operator design philosophy (2026-12-22): speed optimizations, model ranking weights, timeout/budget heuristics, and prompt compaction must preserve truthfulness and correctness first.",
+      "appliesTo": [
+        "model selection and routing",
+        "benchmark scoring",
+        "context compaction and budgeting",
+        "pipeline execution",
+        "latency optimization"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "architecture-docs-before-code",
       "title": "Architecture and docs before code",
       "summary": "Start substantial work with architecture analysis and documentation, then implement code after the intended boundary or behavior is explicit.",
@@ -1038,7 +1098,6 @@
       "rationale": "The v1.1.0 code audit found nonce reuse risk when back-to-back or concurrent sends fetched mined-only transaction counts independently. Financial correctness requires systemic serialization and idempotency, not per-caller discipline.",
       "appliesTo": [
         "wallet",
-        "yield",
         "agency financial actions",
         "cron financial actions",
         "transaction broadcasting"
@@ -1073,7 +1132,7 @@
     {
       "id": "third-party-tool-output-provenance",
       "title": "Mark third-party tool output as untrusted data",
-      "summary": "Tool output that a third party can write (mail, calendar, web, files, MCP results) reaches the model only inside the untrusted-content envelope that buildRequestFromMessages adds. Forged framework markers are stripped at record time. Classification is fail-closed through tools.ReturnsThirdPartyText: a tool that is not explicitly framework-internal is marked.",
+      "summary": "Tool output that a third party can write (mail, calendar, web, files, MCP results) reaches the model only inside the untrusted-content envelope that buildRequestFromMessages adds. A tool result marked OutsideAuthor gets the envelope too (recall_memory returning a fact from a mail). A fact that source extraction took from such output reaches the model in the memory band, which is not a tool result: there the framework marks the row in its meta, and the turn that recalls it is tainted as the turn that read the source was. Forged framework markers are stripped at record time. Classification is fail-closed through tools.ReturnsThirdPartyText: a tool that is not explicitly framework-internal is marked.",
       "category": "Security",
       "criticality": "critical",
       "order": 85,
@@ -1307,6 +1366,64 @@
         "policy engine",
         "tool risk levels",
         "operator authority"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "tools-execute-only-through-the-pipeline",
+      "title": "Tools run only through the pipeline, never from an HTTP or WebSocket handler",
+      "summary": "No code in internal/api calls a tool executor (plugin ExecuteTool, MCP CallTool). Tool work starts as a pipeline turn, so tool policy, the approval gate, RBAC tool scoping and the turn ledger apply to every call. Enforced by TestArchitecture_HTTPDoesNotExecuteToolsDirectly.",
+      "category": "Security",
+      "criticality": "high",
+      "order": 376,
+      "source": "maintainer",
+      "rationale": "POST /api/plugins/{name}/execute/{tool} called plugin.Registry.ExecuteTool directly for any authenticated caller: no risk classification, no approval, no audit record, and the {name} segment was ignored. No first-party surface used it. Found by an external assessment on 2026-12-15 and removed.",
+      "appliesTo": [
+        "internal/api routes and WebSocket handlers",
+        "plugin and MCP tool execution"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "payment-proof-comes-from-the-chain",
+      "title": "A service payment is proven by the chain, never by the caller's claim",
+      "summary": "A service request enters payment_verified only when walletstate's PaymentVerifier confirms on chain that the tx succeeded, that the configured USDC contract logged Transfers to the stored quote's recipient for exactly the quoted base units, and that wallet.payment_confirmations blocks hold it. The verifier is asked about the stored quote, not the caller's numbers. Without wallet.rpc_url and wallet.usdc_address every payment is refused. The chain call runs before the database transaction; the transaction refuses the move if the quote changed meanwhile. USDC amounts convert only through wallet.USDCBaseUnits, and calldata addresses only through validated encoding, never a zero-address fallback.",
+      "category": "Security",
+      "criticality": "high",
+      "order": 377,
+      "source": "maintainer",
+      "rationale": "External assessment 2026-12-15, C4: checkPaymentProof compared the caller's claimed amount and recipient with the quote and never read the chain, so any caller could mark a request paid. H4: yield.go truncated float products (2.01 USDC became 2009999 base units) and turned a malformed address into the zero address in calldata.",
+      "appliesTo": [
+        "internal/walletstate service transitions",
+        "internal/wallet USDC conversion and calldata encoding"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "no-hardcoded-external-app-invocation",
+      "title": "External application invocations must be configuration-driven",
+      "summary": "Nowhere may Kopos hardcode non-overridable configuration for calling an external application. Every external binary or bundled sidecar Kopos launches (llama-server, whisper-server, and any future external runtime) must derive its flags from configuration with sensible auto-derived defaults and expose an operator extra_args seam so any upstream binary flag can be passed or overridden without modifying code.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 49,
+      "source": "maintainer",
+      "rationale": "Operator directive (2026-12-21): bundled llama-server had no config seam for MoE tensor-offload flags (--override-tensor / --n-cpu-moe), forcing operators with discrete GPUs to run an external server. Hardcoding external application arguments locks operators out of upstream runtime capabilities and violates operator control.",
+      "appliesTo": [
+        "bundled sidecars",
+        "llama-server",
+        "whisper-server",
+        "external application launchers",
+        "internal/core config structs",
+        "internal/daemon sidecar args"
       ],
       "protection": {
         "edit": true,

@@ -14,20 +14,8 @@ import (
 	agent "kopos/internal/agent"
 	"kopos/internal/llm"
 	"kopos/internal/plugin"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-func TestSanitizeHTML(t *testing.T) {
-	input := `<script>alert("xss")</script>`
-	got := SanitizeHTML(input)
-	if strings.Contains(got, "<") || strings.Contains(got, ">") {
-		t.Errorf("SanitizeHTML did not escape angle brackets: %s", got)
-	}
-}
 
 // =============================================================================
 // InstallPlugin route

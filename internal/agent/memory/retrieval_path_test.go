@@ -26,7 +26,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // fixtureTracer is a RetrievalTracer that records every annotation in

@@ -74,8 +74,8 @@ func runMechanic(repair bool) error {
 		}
 		jsonOut := viper.GetBool("json")
 		report := map[string]any{
-			"database_path": dbPath,
-			"repair":        repair,
+			mechanicCheckDatabasePath: dbPath,
+			"repair":                  repair,
 		}
 		if !jsonOut {
 			// printMechanicBanner already prints the version under the ASCII art; a
@@ -91,7 +91,7 @@ func runMechanic(repair bool) error {
 				if configPath := viper.ConfigFileUsed(); configPath != "" {
 					printMechanicAction(mechanicRepairAction{Name: "config_file_loaded", Status: "healthy", Detail: configPath})
 				}
-				printMechanicAction(mechanicRepairAction{Name: "database_path", Status: "healthy", Detail: dbPath})
+				printMechanicAction(mechanicRepairAction{Name: mechanicCheckDatabasePath, Status: "healthy", Detail: dbPath})
 				printMechanicAction(mechanicRepairAction{Name: "disk_usage", Status: "healthy", Detail: fmt.Sprintf("%.2f MB", report["disk_usage_mb"])})
 			}
 		} else {
@@ -100,7 +100,7 @@ func runMechanic(repair bool) error {
 				cmdutil.PrintJSON(report)
 			} else {
 				printMechanicSection("Database summary")
-				printMechanicAction(mechanicRepairAction{Name: "database_path", Status: "failed", Detail: dbPath + " not found"})
+				printMechanicAction(mechanicRepairAction{Name: mechanicCheckDatabasePath, Status: "failed", Detail: dbPath + " not found"})
 			}
 			return nil
 		}
@@ -129,7 +129,7 @@ func runMechanic(repair bool) error {
 			// --json there is no operator to confirm the reversible writes.
 			if !jsonOut {
 				if err := repairMechanicDomains(ctx, buildMechanicDeps(store, &cfg), promptMechanicItem); err != nil {
-					printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
+					printMechanicAction(mechanicRepairAction{Name: mechanicDomainMaintenance, Status: "failed", Detail: err.Error()})
 				}
 			}
 		}
@@ -187,7 +187,7 @@ func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) (
 		name := required.name
 		dir := required.path
 		if dir == "" {
-			add(name, "needs_manual_action", "path is empty in effective configuration")
+			add(name, mechanicStatusNeedsManualAction, "path is empty in effective configuration")
 			continue
 		}
 		info, err := os.Stat(dir)
@@ -195,10 +195,10 @@ func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) (
 		case err == nil && info.IsDir():
 			add(name, "healthy", dir+" exists")
 		case err == nil && !info.IsDir():
-			add(name, "needs_manual_action", dir+" exists but is not a directory")
+			add(name, mechanicStatusNeedsManualAction, dir+" exists but is not a directory")
 		case os.IsNotExist(err):
 			if !repair {
-				add(name, "needs_manual_action", dir+" is missing")
+				add(name, mechanicStatusNeedsManualAction, dir+" is missing")
 				continue
 			}
 			if mkErr := os.MkdirAll(dir, 0o700); mkErr != nil {
@@ -212,17 +212,17 @@ func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) (
 	}
 
 	if _, err := os.Stat(configPath); err == nil {
-		add("config_file", "healthy", configPath+" exists")
+		add(mechanicCheckConfigFile, "healthy", configPath+" exists")
 	} else if os.IsNotExist(err) {
 		if !repair {
-			add("config_file", "needs_manual_action", configPath+" is missing")
+			add(mechanicCheckConfigFile, mechanicStatusNeedsManualAction, configPath+" is missing")
 		} else if writeErr := writeDefaultMechanicConfig(configPath); writeErr != nil {
-			add("config_file", "failed", writeErr.Error())
+			add(mechanicCheckConfigFile, "failed", writeErr.Error())
 		} else {
-			add("config_file", "repaired", "created "+configPath)
+			add(mechanicCheckConfigFile, "repaired", "created "+configPath)
 		}
 	} else {
-		add("config_file", "failed", fmt.Sprintf("stat %s: %v", configPath, err))
+		add(mechanicCheckConfigFile, "failed", fmt.Sprintf("stat %s: %v", configPath, err))
 	}
 
 	actions = append(actions, repairSensitiveFilePermissions(cfg, configPath, repair)...)
@@ -245,7 +245,7 @@ func writeDefaultMechanicConfig(configPath string) error {
 
 func repairSensitiveFilePermissions(cfg core.Config, configPath string, repair bool) []mechanicRepairAction {
 	if runtime.GOOS == "windows" {
-		return []mechanicRepairAction{{Name: "sensitive_file_permissions", Status: "skipped", Detail: "not applicable on Windows"}}
+		return []mechanicRepairAction{{Name: mechanicCheckSensitiveFilePermissions, Status: "skipped", Detail: "not applicable on Windows"}}
 	}
 
 	paths := []string{
@@ -277,14 +277,14 @@ func repairSensitiveFilePermissions(cfg core.Config, configPath string, repair b
 		}
 		if !repair {
 			return []mechanicRepairAction{{
-				Name:   "sensitive_file_permissions",
-				Status: "needs_manual_action",
+				Name:   mechanicCheckSensitiveFilePermissions,
+				Status: mechanicStatusNeedsManualAction,
 				Detail: clean + " has permissions wider than 0600",
 			}}
 		}
 		if err := os.Chmod(clean, 0o600); err != nil {
 			return []mechanicRepairAction{{
-				Name:   "sensitive_file_permissions",
+				Name:   mechanicCheckSensitiveFilePermissions,
 				Status: "failed",
 				Detail: fmt.Sprintf("chmod 0600 %s: %v", clean, err),
 			}}
@@ -294,19 +294,19 @@ func repairSensitiveFilePermissions(cfg core.Config, configPath string, repair b
 	switch {
 	case repaired > 0:
 		return []mechanicRepairAction{{
-			Name:   "sensitive_file_permissions",
+			Name:   mechanicCheckSensitiveFilePermissions,
 			Status: "repaired",
 			Detail: fmt.Sprintf("tightened %d sensitive file permission set(s)", repaired),
 		}}
 	case checked > 0:
 		return []mechanicRepairAction{{
-			Name:   "sensitive_file_permissions",
+			Name:   mechanicCheckSensitiveFilePermissions,
 			Status: "healthy",
 			Detail: fmt.Sprintf("checked %d sensitive file(s); permissions already tight", checked),
 		}}
 	default:
 		return []mechanicRepairAction{{
-			Name:   "sensitive_file_permissions",
+			Name:   mechanicCheckSensitiveFilePermissions,
 			Status: "healthy",
 			Detail: "no sensitive files present",
 		}}
@@ -328,13 +328,13 @@ func repairToolchainHelpersWithDeps(
 	if err != nil {
 		actions = append(actions, mechanicRepairAction{
 			Name:             "go_toolchain",
-			Status:           "needs_manual_action",
+			Status:           mechanicStatusNeedsManualAction,
 			Detail:           "Go toolchain is required for Go-backed skill/plugin helpers",
 			SuggestedCommand: platformGoInstallCommand(),
 		})
 		return append(actions, mechanicRepairAction{
-			Name:             "gosh_scripting_engine",
-			Status:           "needs_manual_action",
+			Name:             mechanicCheckGoshScriptingEngine,
+			Status:           mechanicStatusNeedsManualAction,
 			Detail:           "gosh cannot be installed until Go is available",
 			SuggestedCommand: "go install github.com/drewwalton19216801/gosh@latest",
 		})
@@ -347,7 +347,7 @@ func repairToolchainHelpersWithDeps(
 
 	if goshPath, err := lookPath("gosh"); err == nil {
 		actions = append(actions, mechanicRepairAction{
-			Name:   "gosh_scripting_engine",
+			Name:   mechanicCheckGoshScriptingEngine,
 			Status: "healthy",
 			Detail: "found " + goshPath,
 		})
@@ -357,8 +357,8 @@ func repairToolchainHelpersWithDeps(
 	command := goPath + " install github.com/drewwalton19216801/gosh@latest"
 	if !prompt || !confirmMechanicAction("Install missing gosh scripting engine?", command) {
 		actions = append(actions, mechanicRepairAction{
-			Name:             "gosh_scripting_engine",
-			Status:           "needs_manual_action",
+			Name:             mechanicCheckGoshScriptingEngine,
+			Status:           mechanicStatusNeedsManualAction,
 			Detail:           "gosh is missing; it is used by Go-backed script/plugin workflows",
 			SuggestedCommand: command,
 		})
@@ -367,7 +367,7 @@ func repairToolchainHelpersWithDeps(
 	output, err := run(ctx, goPath, "install", "github.com/drewwalton19216801/gosh@latest")
 	if err != nil {
 		actions = append(actions, mechanicRepairAction{
-			Name:             "gosh_scripting_engine",
+			Name:             mechanicCheckGoshScriptingEngine,
 			Status:           "failed",
 			Detail:           fmt.Sprintf("install failed: %v: %s", err, strings.TrimSpace(string(output))),
 			SuggestedCommand: command,
@@ -376,7 +376,7 @@ func repairToolchainHelpersWithDeps(
 	}
 	if goshPath, err := lookPath("gosh"); err == nil {
 		actions = append(actions, mechanicRepairAction{
-			Name:   "gosh_scripting_engine",
+			Name:   mechanicCheckGoshScriptingEngine,
 			Status: "repaired",
 			Detail: "installed " + goshPath,
 		})
@@ -389,15 +389,15 @@ func repairToolchainHelpersWithDeps(
 	// successful install).
 	if goshPath := goshBinaryPath(ctx, goPath, run); goshPath != "" {
 		actions = append(actions, mechanicRepairAction{
-			Name:   "gosh_scripting_engine",
+			Name:   mechanicCheckGoshScriptingEngine,
 			Status: "repaired",
 			Detail: "installed " + goshPath + " (resolved by absolute path; $(go env GOPATH)/bin is not on PATH)",
 		})
 		return actions
 	}
 	actions = append(actions, mechanicRepairAction{
-		Name:             "gosh_scripting_engine",
-		Status:           "needs_manual_action",
+		Name:             mechanicCheckGoshScriptingEngine,
+		Status:           mechanicStatusNeedsManualAction,
 		Detail:           "gosh install completed but its location could not be resolved from `go env`",
 		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun kopos mechanic --repair",
 	})

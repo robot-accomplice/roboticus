@@ -7,6 +7,8 @@ import (
 	"context"
 	"os"
 	"os/exec"
+
+	"kopos/internal/core"
 	"runtime"
 	"strconv"
 	"strings"
@@ -57,7 +59,7 @@ func PhysicalCores() int {
 func darwinPhysicalCores() int {
 	ctx, cancel := context.WithTimeout(context.Background(), sysctlTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "sysctl", "-n", "hw.physicalcpu").Output()
+	out, err := exec.CommandContext(ctx, core.ResolveSystemBinary("sysctl"), "-n", "hw.physicalcpu").Output()
 	if err != nil {
 		return 0
 	}

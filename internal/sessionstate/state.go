@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 var ErrNotFound = errors.New("session not found")
@@ -126,7 +127,7 @@ func ReadSessions(ctx context.Context, store *db.Store, limit int) (map[string]a
 
 	sessions := make([]any, 0)
 	for rows.Next() {
-		var id, agentID, scopeKey, status string
+		var id, agentID, scopeKey, status, preview string
 		var nickname *string
 		// sessions.created_at, sessions.updated_at and the derived last_activity_at are INTEGER
 		// epoch ms since migration 199. They are rendered as RFC3339 so a client reads a time,
@@ -149,6 +150,7 @@ func ReadSessions(ctx context.Context, store *db.Store, limit int) (map[string]a
 			&totalTokens,
 			&totalCost,
 			&lastActivityAt,
+			&preview,
 		); err != nil {
 			return nil, err
 		}
@@ -170,6 +172,9 @@ func ReadSessions(ctx context.Context, store *db.Store, limit int) (map[string]a
 		}
 		if nickname != nil {
 			session["nickname"] = *nickname
+		}
+		if preview != "" {
+			session["preview"] = preview
 		}
 		sessions = append(sessions, session)
 	}
@@ -304,7 +309,7 @@ func backfillNicknameFromFirstMessage(firstMsg *string) string {
 	}
 	nick := *firstMsg
 	if len(nick) > 50 {
-		nick = nick[:50]
+		nick = textutil.TruncateBytes(nick, 50)
 	}
 	return nick
 }

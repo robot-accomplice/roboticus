@@ -8,7 +8,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ngramEmbedClient returns an embedding client using the local n-gram fallback
@@ -41,21 +41,12 @@ func TestIngestTurn_GeneratesEpisodicEmbedding(t *testing.T) {
 	}
 }
 
-func TestIngestTurn_GeneratesSemanticEmbedding(t *testing.T) {
+func TestSemanticWriteGeneratesEmbedding(t *testing.T) {
 	store := testutil.TempStore(t)
 	mgr := NewManager(DefaultConfig(), store)
 	mgr.SetEmbeddingClient(ngramEmbedClient())
 
-	sess := session.New(db.NewID(), "test-agent", "test-scope")
-	// Reasoning turn with long content triggers semantic storage.
-	sess.AddUserMessage("explain the architecture")
-	longContent := "The system uses a five-tier memory architecture derived from cognitive science. " +
-		"Working memory holds session-scoped context. Episodic memory stores event logs. " +
-		"Semantic memory contains distilled facts. Procedural memory tracks tool statistics. " +
-		"Relationship memory maintains entity trust scores."
-	sess.AddAssistantMessage(longContent, nil)
-
-	mgr.IngestTurn(context.Background(), sess)
+	mgr.storeSemanticMemory(context.Background(), "session_summary", "s1", "The principal flies home from Funchal on 2026-12-12.", ProvenanceObserved)
 
 	var count int
 	err := store.QueryRowContext(context.Background(),
@@ -65,6 +56,27 @@ func TestIngestTurn_GeneratesSemanticEmbedding(t *testing.T) {
 	}
 	if count < 1 {
 		t.Errorf("expected at least 1 semantic embedding, got %d", count)
+	}
+}
+
+// A long reasoning reply is the assistant's prose, not a fact (issue #32): a turn must not store it
+// as semantic memory, where recall would serve it as something the principal said.
+func TestIngestTurn_StoresNoReplyAsSemanticMemory(t *testing.T) {
+	store := testutil.TempStore(t)
+	mgr := NewManager(DefaultConfig(), store)
+
+	sess := session.New(db.NewID(), "test-agent", "test-scope")
+	sess.AddUserMessage("explain the architecture")
+	sess.AddAssistantMessage("The system uses a five-tier memory architecture derived from cognitive science. "+
+		"Working memory holds session-scoped context. Episodic memory stores event logs.", nil)
+	mgr.IngestTurn(context.Background(), sess)
+
+	var count int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM semantic_memory`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("semantic rows after a reasoning turn = %d, want 0", count)
 	}
 }
 
@@ -183,10 +195,11 @@ func TestConsolidation_BackfillsEmbeddings(t *testing.T) {
 	ctx := context.Background()
 
 	// Seed episodic entries WITHOUT embeddings (simulating pre-pipeline entries).
+	topics := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
 	for i := 0; i < 5; i++ {
 		_, err := store.ExecContext(ctx,
 			`INSERT INTO episodic_memory (id, classification, content) VALUES (?, 'test', ?)`,
-			db.NewID(), "test episodic entry for backfill verification")
+			db.NewID(), "distinct episodic backfill topic "+topics[i]+" verification entry")
 		if err != nil {
 			t.Fatalf("seed episodic %d: %v", i, err)
 		}

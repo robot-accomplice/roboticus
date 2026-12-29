@@ -3,6 +3,8 @@ package pipeline
 import (
 	"encoding/json"
 	"time"
+
+	"kopos/internal/pipeline/turntext"
 )
 
 const maxStepFieldLen = 500
@@ -54,8 +56,8 @@ func NewReactTrace() *ReactTrace {
 
 // RecordStep adds a step, truncating Input/Output to maxStepFieldLen.
 func (rt *ReactTrace) RecordStep(s ReactStep) {
-	s.Input = truncate(s.Input, maxStepFieldLen)
-	s.Output = truncate(s.Output, maxStepFieldLen)
+	s.Input = turntext.Truncate(s.Input, maxStepFieldLen)
+	s.Output = turntext.Truncate(s.Output, maxStepFieldLen)
 	rt.Steps = append(rt.Steps, s)
 }
 
@@ -73,4 +75,4 @@ func (rt *ReactTrace) JSON() string {
 	return string(b)
 }
 
-// truncate is defined in guards_truthfulness.go (shared utility).
+// Truncate is defined in turntext/text_predicates.go (shared utility).

@@ -258,8 +258,7 @@ func RunInTurn(ctx context.Context, cmd *exec.Cmd) error {
 	if cmd == nil {
 		return nil
 	}
-	InGroup(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := StartInGroup(cmd); err != nil {
 		return err
 	}
 	group, started := turnGroupFrom(ctx), cmd.Process

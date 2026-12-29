@@ -15,18 +15,14 @@ func TestStaleRegimeBaselinesAreRefusedAsPriors(t *testing.T) {
 	}
 	if CommonIntentBaselinesRegime == ExerciseGradingRegime {
 		// If someone re-measured and stamped the regime, priors SHOULD be live again.
-		if got := LookupBaselineQuality("deepseek/deepseek-v4-flash"); !got.Known {
+		if _, ok := LookupBaseline("deepseek/deepseek-v4-flash"); !ok {
 			t.Fatal("with a matching regime, measured baselines must be usable as priors")
 		}
 		return
 	}
-	// Regimes differ (today's state): ALL THREE read sites must report no baseline data, so the
-	// caller falls back to its neutral no-evidence prior. BASELINE-1: LookupBaseline and
-	// LookupIntentBaselines previously skipped this guard and served stale numbers to `models report`.
+	// Regimes differ (today's state): BOTH read sites must report no baseline data, so the
+	// caller falls back to its neutral no-evidence prior.
 	for _, m := range models {
-		if got := LookupBaselineQuality(m); got.Known {
-			t.Errorf("LookupBaselineQuality: stale-regime baseline for %q must not be a prior (quality %.4f)", m, got.AvgQuality)
-		}
 		if b, ok := LookupBaseline(m); ok {
 			t.Errorf("LookupBaseline: stale-regime baseline for %q must be refused, got %+v", m, b)
 		}

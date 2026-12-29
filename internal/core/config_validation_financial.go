@@ -5,7 +5,6 @@ package core
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -22,37 +21,6 @@ func (c *Config) validateTreasury() error {
 	}
 	if c.Treasury.MinimumReserve < 0 {
 		return fmt.Errorf("%w: treasury.minimum_reserve must be >= 0", ErrConfig)
-	}
-	return nil
-}
-
-// validateYield checks the yield protocol/chain name an IMPLEMENTED value. Empty
-// is allowed (resolves to the DefaultConfig value, aave/base). Settable values
-// come from the single sources ValidYieldProtocols()/ValidYieldChains(), which are
-// scoped to what internal/wallet/yield.go actually implements; offering an
-// unimplemented protocol/chain would be non-functional config (Rule 16). The same
-// sets are offered by the UI (configstate knownEnums) and guarded by the config
-// enum coherency test.
-func (c *Config) validateYield() error {
-	if c.Yield.Protocol != "" && !ValidYieldProtocol(c.Yield.Protocol) {
-		return fmt.Errorf("%w: yield.protocol must be one of %s (only these are implemented); got %q",
-			ErrConfig, strings.Join(ValidYieldProtocols(), ", "), c.Yield.Protocol)
-	}
-	if c.Yield.Chain != "" && !ValidYieldChain(c.Yield.Chain) {
-		return fmt.Errorf("%w: yield.chain must be one of %s (only these are implemented); got %q",
-			ErrConfig, strings.Join(ValidYieldChains(), ", "), c.Yield.Chain)
-	}
-	return nil
-}
-
-func (c *Config) validateRevenue() error {
-	if c.Revenue.Enabled {
-		if c.Revenue.TaxRate < 0 || c.Revenue.TaxRate > 1 {
-			return fmt.Errorf("%w: revenue.tax_rate must be in [0,1], got %f", ErrConfig, c.Revenue.TaxRate)
-		}
-		if c.Revenue.DestinationWallet == "" {
-			return fmt.Errorf("%w: revenue.destination_wallet is required when revenue is enabled", ErrConfig)
-		}
 	}
 	return nil
 }

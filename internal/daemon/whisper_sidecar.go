@@ -62,12 +62,13 @@ func whisperModelSpec(spec core.WhisperSpec) llm.GGUFSpec {
 // whisperServerArgs builds the whisper-server invocation: load the pinned ggml model
 // and serve on the daemon-private upstream loopback port. The transcriber never talks
 // to this port directly - only the attesting endpoint in whisper_attest.go does.
-func whisperServerArgs(modelPath string, port int) []string {
-	return []string{
+func whisperServerArgs(modelPath string, port int, extraArgs ...string) []string {
+	args := []string{
 		"-m", modelPath,
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}
+	return appendExtraArgs(args, extraArgs)
 }
 
 // startWhisperSidecar launches the bundled whisper.cpp sidecar when [voice]
@@ -183,14 +184,15 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
-			Args:        whisperServerArgs(modelPath, upstreamPort),
+			Args:        whisperServerArgs(modelPath, upstreamPort, d.cfg.Voice.WhisperSidecarExtraArgs...),
 			Env:         sidecarLibraryEnv(binPath), // reused: DYLD/LD_LIBRARY_PATH for the bundled libs
 			StderrLimit: proc.DefaultStderrLimit,
 			StderrTee:   sidecarStderrTee("whisper"),
 			Sandbox:     d.cfg.SandboxApplier(),
 		},
 		proc.SupervisorConfig{
-			Health: func(hctx context.Context) error { return probeWhisperUpstream(hctx, upstreamPort) },
+			Health:    func(hctx context.Context) error { return probeWhisperUpstream(hctx, upstreamPort) },
+			Preflight: proc.PortFree(upstreamPort),
 			OnHealthy: func() {
 				log.Info().Str("model", spec.ModelName).Int("port", attestPort).
 					Msg("bundled whisper sidecar serving; speech-to-text is live on the daemon-owned endpoint")

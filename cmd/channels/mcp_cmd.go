@@ -6,6 +6,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mcp"
 
 	"github.com/spf13/cobra"
@@ -31,7 +32,7 @@ var mcpAuthCmd = &cobra.Command{
 		if idx < 0 {
 			return fmt.Errorf("no MCP server named %q; add it under [[mcp.servers]] first", name)
 		}
-		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		ks, err := keystore.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return fmt.Errorf("open keystore: %w", err)
 		}
@@ -153,8 +154,17 @@ var mcpValidateSSECmd = &cobra.Command{
 	},
 }
 
+var mcpProbeCmd = &cobra.Command{
+	Use:   "probe <NAME>",
+	Short: "Connect to a configured MCP server, list its tools, and exit",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return probeLocalMCP(cmd, args[0])
+	},
+}
+
 func init() {
-	mcpCmd.AddCommand(mcpListCmd, mcpConnectCmd, mcpDisconnectCmd, mcpShowCmd, mcpTestCmd, mcpValidateSSECmd, mcpAuthCmd)
+	mcpCmd.AddCommand(mcpListCmd, mcpConnectCmd, mcpDisconnectCmd, mcpShowCmd, mcpTestCmd, mcpProbeCmd, mcpValidateSSECmd, mcpAuthCmd)
 }
 
 func connectLocalMCP(cmd *cobra.Command, name string) error {
@@ -166,7 +176,7 @@ func connectLocalMCP(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
-	manager := mcp.NewConnectionManager(mcp.WithSandbox(cfg.SandboxApplier()))
+	manager := mcp.NewConnectionManager(mcp.WithSandbox(cfg.SandboxApplier()), mcp.WithEnvPassthrough(cfg.Sandbox.EnvPassthrough))
 	if err := manager.Connect(cmd.Context(), mcp.ConfigFromCoreEntry(server)); err != nil {
 		return err
 	}
@@ -179,6 +189,37 @@ func connectLocalMCP(cmd *cobra.Command, name string) error {
 		"details":  statuses,
 		"note":     "Connection is local to this CLI process and closes when the command exits.",
 	})
+	return nil
+}
+
+func probeLocalMCP(cmd *cobra.Command, name string) error {
+	server, err := findMCPServer(name)
+	if err != nil {
+		return err
+	}
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return err
+	}
+	manager := mcp.NewConnectionManager(mcp.WithSandbox(cfg.SandboxApplier()), mcp.WithEnvPassthrough(cfg.Sandbox.EnvPassthrough))
+	if err := manager.Connect(cmd.Context(), mcp.ConfigFromCoreEntry(server)); err != nil {
+		return err
+	}
+	defer manager.CloseAll()
+
+	conn, ok := manager.Connection(name)
+	if !ok {
+		return fmt.Errorf("MCP server %q connected but state unavailable", name)
+	}
+	toolNames := make([]string, 0, len(conn.Tools))
+	for _, td := range conn.Tools {
+		toolNames = append(toolNames, td.Name)
+	}
+	cmdutil.PrintSection("MCP · probe " + name)
+	cmdutil.PrintStep("server=%s version=%s protocol=%s tools=%d", conn.ServerName, conn.ServerVersion, conn.ProtocolVersion, len(toolNames))
+	for _, tn := range toolNames {
+		cmdutil.PrintStep("  - %s", tn)
+	}
 	return nil
 }
 

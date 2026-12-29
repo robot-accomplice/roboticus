@@ -144,3 +144,43 @@ func TestDeadModelReferences_ReportOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderConfigDrift_DetectsURLTierFormatAndBillingDrift(t *testing.T) {
+	drifted := `
+[providers.moonshot]
+url = "https://api.kimi.com/coding"
+tier = "T3"
+is_local = true
+unmetered_reason = "accidentally marked free"
+`
+	findings, err := ProviderConfigDrift(writeTempConfig(t, drifted))
+	if err != nil {
+		t.Fatalf("ProviderConfigDrift: %v", err)
+	}
+	gotFields := map[string]bool{}
+	for _, f := range findings {
+		if f.Provider == "moonshot" {
+			gotFields[f.Field] = true
+		}
+	}
+	for _, want := range []string{"url", "tier", "is_local", "unmetered_reason"} {
+		if !gotFields[want] {
+			t.Fatalf("expected moonshot drift on %q, got findings=%+v", want, findings)
+		}
+	}
+
+	// A subscription provider whose bundled default carries unmetered_reason must not trigger billing drift.
+	flatRate := `
+[providers.kimi]
+unmetered_reason = "flat subscription"
+`
+	flatFindings, err := ProviderConfigDrift(writeTempConfig(t, flatRate))
+	if err != nil {
+		t.Fatalf("ProviderConfigDrift (kimi): %v", err)
+	}
+	for _, f := range flatFindings {
+		if f.Provider == "kimi" && f.Field == "unmetered_reason" {
+			t.Fatalf("flat-rate provider kimi must not be flagged for unmetered_reason: %+v", f)
+		}
+	}
+}

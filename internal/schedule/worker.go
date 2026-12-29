@@ -149,7 +149,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
 		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
 		        COALESCE(run_occurrence_id, ''), creator_authority, COALESCE(requires_feature, ''),
-		        COALESCE(late_window_ms, 0), COALESCE(active_hours, ''), COALESCE(silent, 0)
+		        COALESCE(late_window_ms, 0), COALESCE(active_hours, ''), COALESCE(silent, 0),
+		        COALESCE(model, ''), COALESCE(allow_fallback, 1)
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -161,15 +162,19 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		var job CronJob
 		var creatorAuthority *string
 		var intervalMs, lastRun, nextRun *int64
+		var allowFallback int
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
 			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient,
 			&job.RunOccurrenceID, &creatorAuthority, &job.RequiresFeature,
-			&job.LateWindowMs, &job.ActiveHours, &job.Silent); err != nil {
+			&job.LateWindowMs, &job.ActiveHours, &job.Silent,
+			&job.Model, &allowFallback); err != nil {
 			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
 		}
+		allow := allowFallback != 0
+		job.AllowFallback = &allow
 		job.CreatorAuthority = db.CronCreatorAuthorityFromColumn(creatorAuthority)
 		if intervalMs != nil {
 			job.IntervalMs = *intervalMs
@@ -199,6 +204,16 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 	// A quiet run is a silent job that found nothing to report. It is a success, not an error: it
 	// must not retry, dead-letter or count toward the circuit breaker.
 	quiet := errors.Is(err, ErrQuietRun)
+	if errors.Is(err, ErrJobStopped) {
+		run.Status = CronRunStopped
+		run.Reason = err.Error()
+		log.Info().Str("job", job.Name).Str("job_id", job.ID).Int64("duration_ms", duration.Milliseconds()).Msg("cron job stopped during the run; result not delivered")
+		// A deleted job has no row to attach the run to, so only a disabled job records one.
+		if w.jobExists(ctx, job.ID) {
+			w.recordRun(ctx, run)
+		}
+		return nil
+	}
 	if err != nil && !quiet {
 		run.Status = CronRunFailed
 		run.ErrorMsg = err.Error()
@@ -309,6 +324,11 @@ func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
 	if err != nil {
 		w.errBus.ReportIfErr(err, "scheduler", "record_run", errbus.SevWarning)
 	}
+}
+
+func (w *CronWorker) jobExists(ctx context.Context, id string) bool {
+	_, found, err := db.NewCronRepository(w.store).JobEnabled(ctx, id)
+	return err == nil && found
 }
 
 func (w *CronWorker) updateLastRun(ctx context.Context, job *CronJob, now time.Time) {

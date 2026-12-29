@@ -1,0 +1,162 @@
+# Bundled model capability catalog (KOP-216).
+# Sourced as data rather than hardcoded Go tables so adding or updating a model
+# family is a data edit. Rules are evaluated in order; more specific patterns
+# precede broader ones. Values err toward under-estimating context windows so
+# derived budgets cannot overflow the model.
+
+[[families]]
+match = "gpt-5"
+context_window = 272000
+
+[[families]]
+match = "gpt-4o"
+context_window = 128000
+tier = "large"
+
+[[families]]
+match = "gpt-4.1"
+context_window = 128000
+tier = "large"
+
+[[families]]
+match = "gpt-4-turbo"
+context_window = 128000
+tier = "large"
+
+[[families]]
+match = "gpt-4"
+context_window = 128000
+tier = "large"
+
+[[families]]
+match = "gpt-3.5"
+context_window = 16385
+
+[[families]]
+match = "o1"
+context_window = 128000
+
+[[families]]
+match = "o3"
+context_window = 128000
+
+[[families]]
+match = "claude"
+context_window = 200000
+
+[[families]]
+match = "deepseek"
+context_window = 65536
+
+[[families]]
+match = "llama"
+context_window = 131072
+
+[[families]]
+match = "mixtral"
+context_window = 32768
+
+[[families]]
+match = "mistral"
+context_window = 32768
+
+[[families]]
+match = "ministral"
+context_window = 131072
+
+[[families]]
+match = "falcon"
+context_window = 32768
+
+[[families]]
+match = "qwen3:"
+context_window = 262144
+
+[[families]]
+match = "qwen3-"
+context_window = 262144
+
+[[families]]
+match = "qwen3."
+context_window = 262144
+
+[[families]]
+match = "qwen"
+context_window = 32768
+
+[[families]]
+match = "kimi-k2"
+context_window = 262144
+tier = "large"
+
+[[families]]
+match = "kimi"
+context_window = 262144
+
+[[families]]
+match = "moonshot-v1-128k"
+context_window = 131072
+
+[[families]]
+match = "moonshot-v1-32k"
+context_window = 32768
+
+[[families]]
+match = "moonshot"
+context_window = 8192
+
+[[families]]
+match = "glm"
+context_window = 131072
+
+[[families]]
+match = "minimax"
+context_window = 196608
+
+[[families]]
+match = "gemini-3"
+context_window = 1048576
+
+[[families]]
+match = "gemini-2"
+context_window = 1048576
+
+[[families]]
+match = "gemini-1.5"
+context_window = 1048576
+
+[[families]]
+match = "gemini"
+context_window = 32768
+
+[[families]]
+match = "grok"
+context_window = 131072
+
+[[families]]
+match = "command-r"
+context_window = 128000
+
+[[families]]
+match = "yi-"
+context_window = 4096
+
+[[families]]
+match = "gemma-4"
+context_window = 131072
+tier = "large"
+silent_tool_calls = true
+
+[[families]]
+match = "gemma4"
+context_window = 131072
+tier = "large"
+silent_tool_calls = true
+
+[[families]]
+match = "gemma"
+context_window = 8192
+
+[[families]]
+match = "phi"
+context_window = 16384

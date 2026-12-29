@@ -201,8 +201,8 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"plugins", []string{"list", "info", "install", "uninstall", "enable", "disable", "search", "pack"}},
 		{"keystore", []string{"status", "list", "set", "get", "remove", "import", "rekey"}},
 		{"wallet", []string{"balance", "address"}},
-		{"service", []string{"install", "uninstall", "start", "stop", "restart", "status"}},
-		{"daemon", []string{"install", "uninstall", "start", "stop", "restart", "status"}},
+		{"service", []string{"install", "uninstall", "start", "stop", "restart", "status", "inflight"}},
+		{"daemon", []string{"install", "uninstall", "start", "stop", "restart", "status", "inflight"}},
 		{"security", []string{"show", "audit"}},
 	}
 

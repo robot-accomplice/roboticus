@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"kopos/internal/core"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,7 +30,7 @@ var macOSSystemLaunchDaemonDir = "/Library/LaunchDaemons"
 // distinguish "service not present in this domain" (a successful
 // no-op) from a real failure.
 func defaultRunLaunchctl(args ...string) error {
-	cmd := exec.Command("launchctl", args...)
+	cmd := exec.Command(core.ResolveSystemBinary("launchctl"), args...)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil

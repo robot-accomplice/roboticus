@@ -9,9 +9,18 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/memory"
 	"kopos/internal/core"
 	"kopos/internal/db"
+)
+
+// Shared memory table identifiers used by recall_memory queries.
+const (
+	memTableEpisodic     = "episodic_memory"
+	memTableSemantic     = "semantic_memory"
+	memTableWorking      = "working_memory"
+	memTableProcedural   = "procedural_memory"
+	memTableRelationship = "relationship_memory"
+	memTableKnowledge    = "knowledge_facts"
 )
 
 // MemoryRecallTool allows the agent to look up full content from the memory index.
@@ -23,6 +32,8 @@ type MemoryRecallTool struct {
 	store *db.Store
 	// batchMax bounds one batched recall (memory.recall_batch_max; 0 = auto).
 	batchMax int
+	// maxOutputBytes bounds one recall_memory output (memory.recall_max_output_bytes; 0 = auto, <0 = unlimited).
+	maxOutputBytes int
 }
 
 // NewMemoryRecallTool creates a memory recall tool.
@@ -36,7 +47,12 @@ func NewMemoryRecallToolWithBatchMax(store *db.Store, batchMax int) *MemoryRecal
 	return &MemoryRecallTool{store: store, batchMax: batchMax}
 }
 
-func (t *MemoryRecallTool) Name() string { return "recall_memory" }
+// NewMemoryRecallToolWithOptions builds the tool with configured batch and output-byte caps.
+func NewMemoryRecallToolWithOptions(store *db.Store, batchMax, maxOutputBytes int) *MemoryRecallTool {
+	return &MemoryRecallTool{store: store, batchMax: batchMax, maxOutputBytes: maxOutputBytes}
+}
+
+func (t *MemoryRecallTool) Name() string { return toolNameRecallMemory }
 func (t *MemoryRecallTool) Description() string {
 	return "Recall from memory by id or by topic. Pass memory_id to fetch a known entry in full, " +
 		"or query with a topic/keyword to get a ranked list of matching memories you can answer from " +
@@ -93,21 +109,40 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 
 	// 0. A tool result this turn already produced and had trimmed out of context. Checked first:
 	// it is the most specific ask, and answering it from the durable ledger is what makes the
-	// context bound lossless instead of merely small.
-	if strings.TrimSpace(args.ToolCallID) != "" {
-		if out, ok := t.recallToolOutput(ctx, args.ToolCallID, tctx); ok {
+	// context bound lossless instead of merely small. When tool_call_id is provided and not found,
+	// return a plain error naming the unknown id and listing valid ids; never fall back to a
+	// topic search (#263).
+	if toolCallID := strings.TrimSpace(args.ToolCallID); toolCallID != "" {
+		if tctx != nil && tctx.RecalledToolCallIDs != nil {
+			if _, seen := tctx.RecalledToolCallIDs.Load(toolCallID); seen {
+				return &Result{
+					Output: fmt.Sprintf("Already retrieved tool_call_id %q earlier in this turn; use the result already in this conversation.", toolCallID),
+					Source: "builtin",
+				}, nil
+			}
+		}
+		if out, ok := t.recallToolOutput(ctx, toolCallID, tctx); ok {
+			if tctx != nil && tctx.RecalledToolCallIDs != nil {
+				tctx.RecalledToolCallIDs.Store(toolCallID, true)
+			}
+			out.Output = capRecallOutput(out.Output, t.maxOutputBytes)
 			return out, nil
 		}
-		if strings.TrimSpace(args.MemoryID) == "" && strings.TrimSpace(args.Query) == "" && len(args.Queries) == 0 {
-			return &Result{Output: "No tool call with id '" + args.ToolCallID +
-				"' is on record for this session. Check the id against a tool result note in the conversation.",
-				Source: "builtin"}, nil
+		validIDs := t.listSessionToolCallIDs(ctx, tctx)
+		validText := "none"
+		if len(validIDs) > 0 {
+			validText = strings.Join(validIDs, ", ")
 		}
+		return &Result{
+			Output: fmt.Sprintf("no tool result with tool_call_id %q in this turn; valid ids: %s", toolCallID, validText),
+			Source: "builtin",
+		}, nil
 	}
 
 	// 1. Precise id wins.
 	if strings.TrimSpace(args.MemoryID) != "" {
-		if out, ok := t.recallByID(ctx, args.MemoryID); ok {
+		if out, ok := t.recallByID(ctx, args.MemoryID, tctx); ok {
+			out.Output = capRecallOutput(out.Output, t.maxOutputBytes)
 			return out, nil
 		}
 		// 2. id miss with no topic: dead end -> retry-by-topic guidance.
@@ -124,7 +159,9 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	// recall_memory following itself 33 times with a DIFFERENT query each time -- not a retry, an
 	// agent gathering. One call now answers the whole set.
 	if batch := normalizeQueries(args.Queries, args.Query, t.batchMax); len(batch) > 1 {
-		return t.recallBatch(ctx, batch, args.Limit), nil
+		res := t.recallBatch(ctx, batch, args.Limit, tctx)
+		res.Output = capRecallOutput(res.Output, t.maxOutputBytes)
+		return res, nil
 	} else if len(batch) == 1 {
 		args.Query = batch[0]
 	}
@@ -133,37 +170,38 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	if strings.TrimSpace(args.Query) == "" {
 		return &Result{Output: "Provide a memory_id or a query topic to recall.", Source: "builtin"}, nil
 	}
-	results := searchMemories(ctx, t.store, args.Query, args.Limit)
+	results := filterBenchmarkOrigins(searchMemories(ctx, t.store, args.Query, args.Limit), tctx)
 	return &Result{
-		Output:   renderMemoryResults(args.Query, results),
-		Metadata: buildMemoryFactEnvelope(results),
-		Source:   "builtin",
+		Output:        capRecallOutput(renderMemoryResults(args.Query, results), t.maxOutputBytes),
+		Metadata:      buildMemoryFactEnvelope(results),
+		Source:        "builtin",
+		OutsideAuthor: anyOutsideRow(results),
 	}, nil
 }
 
 // memoryTableColumns maps each memory tier to the columns recall reads. The map
 // and order are shared by the index resolution and the table-scan fallback.
 var memoryTableColumns = map[string]string{
-	"episodic_memory":     "classification, content, importance, created_at",
-	"semantic_memory":     "category, key, value, confidence, provenance, created_at",
-	"working_memory":      "entry_type, content, importance, created_at",
-	"procedural_memory":   "name, steps, success_count, failure_count, provenance, created_at",
-	"relationship_memory": "entity_name, trust_score, interaction_summary, interaction_count, last_interaction",
-	"knowledge_facts":     "subject, relation, object, confidence, updated_at",
+	memTableEpisodic:     "classification, content, importance, created_at",
+	memTableSemantic:     "category, key, value, confidence, provenance, created_at",
+	memTableWorking:      "entry_type, content, importance, created_at",
+	memTableProcedural:   "name, steps, success_count, failure_count, provenance, created_at",
+	memTableRelationship: "entity_name, trust_score, interaction_summary, interaction_count, last_interaction",
+	memTableKnowledge:    "subject, relation, object, confidence, updated_at",
 }
 
 // memoryTableScanOrder is the tier order used when an id is not registered in
 // memory_index and we must scan tiers directly.
 var memoryTableScanOrder = []string{
-	"episodic_memory", "semantic_memory", "working_memory",
-	"procedural_memory", "relationship_memory", "knowledge_facts",
+	memTableEpisodic, memTableSemantic, memTableWorking,
+	memTableProcedural, memTableRelationship, memTableKnowledge,
 }
 
 // recallByID resolves a single entry to full, de-tiered content. ok=false means
 // the id did not resolve (the caller falls back to topic search). The resolved
 // tier is captured machine-only in Result.Metadata; the model-facing Output
 // carries no tier label.
-func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, bool) {
+func (t *MemoryRecallTool) recallByID(ctx context.Context, id string, tctx *Context) (*Result, bool) {
 	sourceTable := ""
 	sourceID := id
 	// Resolve tier + source id via the index; a miss leaves us scanning by id.
@@ -217,19 +255,25 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 	}
 
 	// Machine-only fact carries the tier; the model-facing map is de-tiered.
-	fact := memResult{
+	facts := []memResult{{
 		SourceTable: sourceTable,
 		SourceID:    sourceID,
 		Content:     shapeRecalledContent(sourceTable, content),
 		Category:    mapString(content, "category"),
+	}}
+	backfillMemoryOrigins(ctx, t.store, facts)
+	facts = filterBenchmarkOrigins(facts, tctx)
+	if len(facts) == 0 {
+		return nil, false
 	}
 	delete(content, "source_table")
 	content["id"] = sourceID
 	b, _ := json.MarshalIndent(content, "", "  ")
 	return &Result{
-		Output:   string(b),
-		Metadata: buildMemoryFactEnvelope([]memResult{fact}),
-		Source:   "builtin",
+		Output:        string(b),
+		Metadata:      buildMemoryFactEnvelope(facts),
+		Source:        "builtin",
+		OutsideAuthor: t.recalledRowOutside(ctx, sourceTable, sourceID),
 	}, true
 }
 
@@ -238,15 +282,15 @@ func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, 
 // envelope only and is never shown to the model.
 func shapeRecalledContent(sourceTable string, content map[string]any) string {
 	switch sourceTable {
-	case "semantic_memory":
+	case memTableSemantic:
 		return strings.TrimSpace(mapString(content, "key") + ": " + mapString(content, "value"))
-	case "knowledge_facts":
+	case memTableKnowledge:
 		return strings.TrimSpace(mapString(content, "subject") + " " + mapString(content, "relation") + " " + mapString(content, "object"))
-	case "episodic_memory", "working_memory":
+	case memTableEpisodic, memTableWorking:
 		return mapString(content, "content")
-	case "relationship_memory":
+	case memTableRelationship:
 		return strings.TrimSpace(mapString(content, "entity_name") + ": " + mapString(content, "interaction_summary"))
-	case "procedural_memory":
+	case memTableProcedural:
 		return mapString(content, "name")
 	default:
 		b, _ := json.Marshal(content)
@@ -295,6 +339,7 @@ func scanToMap(row *sql.Row, columns []string) (map[string]any, error) {
 type memoryIndexEntry struct {
 	id       string
 	table    string
+	sourceID string
 	summary  string
 	category string
 	// provenance says where the durable row came from. Empty for tiers that do not record it; the
@@ -321,8 +366,36 @@ func BuildMemoryIndex(ctx context.Context, store *db.Store, limit int, query ...
 
 	// Fill remaining slots with tier-priority top-N (Rust parity: top_entries).
 	entries = appendTierPriorityIndexEntries(ctx, store, limit, seen, entries)
+	entries = filterBenchmarkIndexEntries(ctx, store, entries)
 
 	return renderMemoryIndex(entries)
+}
+
+func filterBenchmarkIndexEntries(ctx context.Context, store *db.Store, entries []memoryIndexEntry) []memoryIndexEntry {
+	if !strings.EqualFold(strings.TrimSpace(core.ChannelLabelFromCtx(ctx)), "benchmark") || store == nil || len(entries) == 0 {
+		return entries
+	}
+	byTable := make(map[string][]string)
+	for _, e := range entries {
+		if e.table != "" && e.sourceID != "" {
+			byTable[e.table] = append(byTable[e.table], e.sourceID)
+		}
+	}
+	originsByTable := make(map[string]map[string]db.MemoryOriginRow, len(byTable))
+	for table, ids := range byTable {
+		originsByTable[table] = db.LookupMemoryOrigins(ctx, store, table, ids)
+	}
+	curSession := strings.TrimSpace(core.SessionIDFromCtx(ctx))
+	out := make([]memoryIndexEntry, 0, len(entries))
+	for _, e := range entries {
+		if orig, ok := originsByTable[e.table][e.sourceID]; ok {
+			if db.IsBenchmarkScopeKey(orig.ScopeKey) && (curSession == "" || orig.SessionID != curSession) {
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // appendQueryMatchedIndexEntries adds query-aware FTS/summary matches ahead of
@@ -338,7 +411,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 	likePattern := "%" + q + "%"
 	idxScope, idxArgs := scopeSQLForIndexed(ctx, "memory_index.source_table", "memory_index.source_id")
 	rows, err := store.QueryContext(ctx,
-		`SELECT id, source_table, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+`
+		`SELECT id, source_table, source_id, summary, COALESCE(category, ''), `+memoryProvenanceSelect("memory_index")+`
 		 FROM memory_index
 		 WHERE confidence > 0.1
 		   AND source_table != 'system'
@@ -350,7 +423,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 	if err == nil {
 		for rows.Next() {
 			var e memoryIndexEntry
-			if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
+			if rows.Scan(&e.id, &e.table, &e.sourceID, &e.summary, &e.category, &e.provenance) != nil {
 				continue
 			}
 			if _, dup := seen[e.id]; !dup {
@@ -370,7 +443,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 			ftsScope, ftsArgs := scopeSQLForIndexed(ctx, "mi.source_table", "mi.source_id")
 			// After migration 037, memory_fts uses full table names matching memory_index.
 			rows, err = store.QueryContext(ctx,
-				`SELECT DISTINCT mi.id, mi.source_table, mi.summary, COALESCE(mi.category, ''), `+memoryProvenanceSelect("mi")+`
+				`SELECT DISTINCT mi.id, mi.source_table, mi.source_id, mi.summary, COALESCE(mi.category, ''), `+memoryProvenanceSelect("mi")+`
 				 FROM memory_fts fts
 				 JOIN memory_index mi ON mi.source_table = fts.source_table AND mi.source_id = fts.source_id
 				 WHERE memory_fts MATCH ?
@@ -382,7 +455,7 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 			if err == nil {
 				for rows.Next() {
 					var e memoryIndexEntry
-					if rows.Scan(&e.id, &e.table, &e.summary, &e.category, &e.provenance) != nil {
+					if rows.Scan(&e.id, &e.table, &e.sourceID, &e.summary, &e.category, &e.provenance) != nil {
 						continue
 					}
 					if _, dup := seen[e.id]; !dup {
@@ -395,146 +468,4 @@ func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q stri
 		}
 	}
 	return entries
-}
-
-// renderMemoryIndex formats the collected entries into the injected index block.
-func renderMemoryIndex(entries []memoryIndexEntry) string {
-	if len(entries) == 0 {
-		return ""
-	}
-
-	var lines []string
-	for _, e := range entries {
-		// Disclosed on the entry itself, where it is read, not in a legend at the top the reader
-		// must carry down the list. Asserted content stays silent: a marker on every line is noise
-		// that trains the reader to skip it, and then it stops working for the lines that need it.
-		suffix := ""
-		if prov := memory.Provenance(e.provenance); prov.NeedsDisclosure() {
-			suffix = " " + prov.Disclosure()
-		}
-		if e.category != "" {
-			lines = append(lines, fmt.Sprintf("- [%s] %s (recall: %s)%s", e.category, e.summary, e.id, suffix))
-		} else {
-			lines = append(lines, fmt.Sprintf("- %s (recall: %s)%s", e.summary, e.id, suffix))
-		}
-	}
-	return "[Memory Index: call recall_memory(id) for full detail, or recall_memory(topic) to search]\n" +
-		strings.Join(lines, "\n") +
-		"\n\nWhen asked about a specific topic, person, or past event: first scan this index " +
-		"for relevant entries and call recall_memory(id). If nothing matches, call " +
-		"recall_memory with the topic to search the full memory store. " +
-		"NEVER fabricate, synthesize, or guess at memory content."
-}
-
-// memoryProvenanceSelect resolves a memory_index row's provenance from whichever durable tier owns
-// it. memory_index is a projection carrying no provenance of its own, so the value is read from the
-// source -- HERE, in one shared expression, rather than at each query site.
-//
-// That matters more than it looks. There are THREE index query paths (LIKE, FTS, tier-priority) and
-// a disclosure present on some of them is the same as no disclosure at all: the model would see the
-// marker sometimes and learn nothing from its absence. Writing this fix the obvious way found two of
-// the three; the compiler found the third.
-func memoryProvenanceSelect(alias string) string {
-	return fmt.Sprintf(`COALESCE(
-		 (SELECT sm.provenance FROM semantic_memory sm WHERE sm.id = %s.source_id),
-		 (SELECT pm.provenance FROM procedural_memory pm WHERE pm.id = %s.source_id),
-		 '')`, alias, alias)
-}
-
-func activeMemoryIndexSourceFilter(alias string) string {
-	return fmt.Sprintf(`
-		   AND (
-		     %s.source_table NOT IN ('semantic_memory', 'semantic', 'episodic_memory', 'episodic')
-		     OR (
-		       %s.source_table IN ('semantic_memory', 'semantic')
-		       AND EXISTS (
-		         SELECT 1 FROM semantic_memory sm
-		          WHERE sm.id = %s.source_id
-		            AND sm.memory_state = 'active'
-		       )
-		     )
-		     OR (
-		       %s.source_table IN ('episodic_memory', 'episodic')
-		       AND EXISTS (
-		         SELECT 1 FROM episodic_memory em
-		          WHERE em.id = %s.source_id
-		            AND em.memory_state IN ('active', 'promoted')
-		       )
-		     )
-		   )`, alias, alias, alias, alias, alias)
-}
-
-// toolNoiseFilter returns SQL AND clauses that exclude tool-output noise from the memory index.
-// Extracted for reuse across index queries.
-func toolNoiseFilter() string {
-	return `
-		   AND NOT (summary LIKE 'Executed %: {%' AND summary LIKE '%[]%')
-		   AND NOT (summary LIKE 'Executed %: error:%')
-		   AND NOT (summary LIKE 'Executed %: %"count": 0%')
-		   AND NOT (summary LIKE 'Used tool %: Error:%')
-		   AND NOT (summary LIKE '%: Error: Policy denied%')
-		   AND NOT (summary LIKE 'search_files: no matches%')
-		   AND NOT (summary LIKE 'bash: %')
-		   AND NOT (summary LIKE 'get_runtime_context:%')
-		   AND NOT (summary LIKE 'get_memory_stats:%')
-		   AND NOT (summary LIKE 'introspect:%')
-		   AND NOT (summary LIKE 'query_table:%')`
-}
-
-// normalizeQueries merges the batch and single-query forms into one de-duplicated, order-preserving
-// list, capped at max. Order is preserved because the agent asked in the order it reasons in, and
-// the answers are easier to use back in that order.
-func normalizeQueries(queries []string, single string, max int) []string {
-	if max <= 0 {
-		max = core.DefaultMemoryRecallBatchMax
-	}
-	seen := make(map[string]bool, len(queries)+1)
-	out := make([]string, 0, len(queries)+1)
-	add := func(q string) {
-		q = strings.TrimSpace(q)
-		key := strings.ToLower(q)
-		if q == "" || seen[key] || len(out) >= max {
-			return
-		}
-		seen[key] = true
-		out = append(out, q)
-	}
-	for _, q := range queries {
-		add(q)
-	}
-	add(single)
-	return out
-}
-
-// recallBatch answers several topics in one call, each labelled with the query that produced it so
-// the agent can tell which answer belongs to which question.
-//
-// A topic that finds nothing is reported as empty rather than omitted. Silently dropping it would
-// make a missing fact indistinguishable from one that was never asked for, and the agent would have
-// no way to know it still lacks something.
-func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int) *Result {
-	var b strings.Builder
-	facts := make([]map[string]json.RawMessage, 0, len(queries))
-	found := 0
-	for _, q := range queries {
-		results := searchMemories(ctx, t.store, q, limit)
-		if len(results) > 0 {
-			found++
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString(renderMemoryResults(q, results))
-		if env := buildMemoryFactEnvelope(results); env != nil {
-			qj, _ := json.Marshal(q)
-			facts = append(facts, map[string]json.RawMessage{"query": qj, "facts": env})
-		}
-	}
-	log.Debug().Int("queries", len(queries)).Int("with_results", found).
-		Msg("batched memory recall answered several topics in one call")
-	meta, err := json.Marshal(map[string]any{"batch": facts, "queries": len(queries), "answered": found})
-	if err != nil {
-		meta = nil // the answers matter; a metadata encoding failure must not lose them
-	}
-	return &Result{Output: b.String(), Metadata: meta, Source: "builtin"}
 }

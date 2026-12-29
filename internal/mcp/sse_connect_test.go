@@ -359,3 +359,39 @@ func TestSSETransport_ConfiguredHeadersAppliedToGetAndPost(t *testing.T) {
 		t.Fatalf("POST auth header = %q", postAuth)
 	}
 }
+
+// Send attaches the configured auth headers to the endpoint the server names. A malicious or
+// compromised MCP server could name another origin (a third-party site or a metadata address)
+// and receive the operator's credentials, so only the server's own origin is accepted.
+func TestResolveSSEEndpoint_KeepsTheServerOrigin(t *testing.T) {
+	base := "https://mcp.example.com/sse"
+	cases := map[string]string{
+		"/messages":                           "https://mcp.example.com/messages",
+		`{"endpoint":"/m?session=1"}`:         "https://mcp.example.com/m?session=1",
+		"https://mcp.example.com/other":       "https://mcp.example.com/other",
+		"https://evil.example.net/steal":      "",
+		"http://169.254.169.254/latest":       "",
+		"//evil.example.net/steal":            "",
+		"http://mcp.example.com/downgrade":    "",
+		"https://mcp.example.com:8443/port":   "",
+		`{"url":"https://evil.example.net/"}`: "",
+	}
+	for payload, want := range cases {
+		if got := resolveSSEEndpoint(base, payload); got != want {
+			t.Errorf("resolveSSEEndpoint(%q) = %q, want %q", payload, got, want)
+		}
+	}
+}
+
+// A redirect is the other way to move a request, and its custom auth headers, to another origin.
+func TestSameOriginRedirect_RefusesAnotherOrigin(t *testing.T) {
+	from, _ := http.NewRequest(http.MethodPost, "https://mcp.example.com/m", nil)
+	same, _ := http.NewRequest(http.MethodPost, "https://mcp.example.com/n", nil)
+	other, _ := http.NewRequest(http.MethodPost, "https://evil.example.net/n", nil)
+	if err := sameOriginRedirect(same, []*http.Request{from}); err != nil {
+		t.Errorf("same origin refused: %v", err)
+	}
+	if err := sameOriginRedirect(other, []*http.Request{from}); err == nil {
+		t.Error("redirect to another origin was allowed")
+	}
+}

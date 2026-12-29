@@ -2,9 +2,15 @@
 package pipeline
 
 import (
+	"context"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
+	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 )
 
 // maxPriorLiveWebLookback bounds how many DISTINCT prior user turns the
@@ -27,7 +33,7 @@ type liveWebLean func(turn string) bool
 // turn's live-web routing. It runs BEFORE the walk so a turn that is not a
 // continuation pays zero embed calls.
 func shouldInheritPriorLiveWeb(content string, sess *Session) bool {
-	if sess == nil || !LooksLikeFreshExternalInfoContinuation(content) {
+	if sess == nil {
 		return false
 	}
 	// A recorded semantic topic shift breaks inheritance the same way the
@@ -35,7 +41,16 @@ func shouldInheritPriorLiveWeb(content string, sess *Session) bool {
 	// signalsTopicChange list misses. Margins are zero when no classifier ran,
 	// so this is a no-op for classifier-less callers.
 	_, topicShift := sess.TurnClassificationMargins()
-	return topicShift < TurnTopicShiftThreshold
+	if topicShift >= classify.TurnTopicShiftThreshold {
+		return false
+	}
+	// Semantic continuity (TurnClassifier.LeansPriorContext) extends live-web
+	// inheritance to elliptical follow-ups ("what about tomorrow?", "and in
+	// Celsius?") that carry none of the lexical correction/dataset keywords (KOP-24).
+	if sess.TurnLeansPriorContext() {
+		return !signalsTopicChange(content)
+	}
+	return LooksLikeFreshExternalInfoContinuation(content)
 }
 
 // resolvePriorLiveWebTurn walks the session backwards and returns the nearest
@@ -71,9 +86,24 @@ func resolvePriorLiveWebTurn(leans liveWebLean, content string, messages []llm.M
 		seen[prior] = struct{}{}
 		// A literal URL is the unambiguous web signal. Embedding it would be
 		// waste, and the head could still abstain on it.
-		if HasExplicitWebURL(prior) || leans(prior) {
+		if turntext.HasExplicitWebURL(prior) || leans(prior) {
 			return prior
 		}
 	}
 	return ""
+}
+
+// resolvePriorLiveWebTurnWithStore prefers persisted per-message live-web
+// verdicts (KOP-467), falling back to the bounded classifier walk only when
+// store is unavailable or encounters a legacy/unclassified NULL row.
+func resolvePriorLiveWebTurnWithStore(ctx context.Context, store *db.Store, sessionID, currentMsgID string, leans liveWebLean, content string, messages []llm.Message) string {
+	if store != nil && strings.TrimSpace(sessionID) != "" {
+		prior, resolved, err := db.FindPriorLiveWebMessage(ctx, store, sessionID, currentMsgID, maxPriorLiveWebLookback)
+		if err != nil {
+			log.Debug().Err(err).Str("session", sessionID).Msg("live-web lookback read failed; falling back to classifier walk")
+		} else if resolved {
+			return prior
+		}
+	}
+	return resolvePriorLiveWebTurn(leans, content, messages)
 }

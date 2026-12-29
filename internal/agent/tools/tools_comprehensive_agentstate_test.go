@@ -4,7 +4,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"runtime"
 	"strings"
 	"testing"

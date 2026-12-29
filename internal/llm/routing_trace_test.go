@@ -88,6 +88,32 @@ func TestServiceComplete_AnnotatesRoutingFromActualRequest(t *testing.T) {
 	}
 }
 
+func TestAnnotateContextFootprint_EmitsOccupancyLedgerEntries(t *testing.T) {
+	tr := &traceCapture{values: map[string]any{}}
+	ledger := NewContextLedger(ContextFootprint{
+		TokenBudget: 1024,
+		UsedTokens:  400,
+		Categories:  map[string]int{ContextKindHistory: 300},
+	})
+	if err := ledger.Record("prompt_compression_backstop", OccupancyStageBackstop, ContextKindHistory, 400, 260); err != nil {
+		t.Fatalf("ledger.Record: %v", err)
+	}
+	req := &Request{
+		ContextBudget:   1024,
+		Messages:        []Message{{Role: "user", Content: "hi", ContextKind: ContextKindCurrentUser}},
+		OccupancyLedger: ledger,
+	}
+	annotateContextFootprint(tr, req)
+
+	got, ok := tr.values["inference.context_footprint.ledger_entries"].([]ContextLedgerEntry)
+	if !ok || len(got) != 1 {
+		t.Fatalf("ledger_entries = %#v, want 1 entry", tr.values["inference.context_footprint.ledger_entries"])
+	}
+	if got[0].ParticipantID != "prompt_compression_backstop" || got[0].Reclaimed != 140 {
+		t.Fatalf("unexpected ledger entry %+v", got[0])
+	}
+}
+
 func TestAnnotateRoutingDecision_NoTracerNoop(t *testing.T) {
 	svc, err := NewService(ServiceConfig{
 		Primary: "p1/m1",

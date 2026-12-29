@@ -142,13 +142,20 @@ func TestBenchmarkPromptConfig_ReadsPersonaFromRealWorkspaceButPresentsScratch(t
 // "README.md does not exist". The scratch workspace was created empty, so the file the exercise
 // asks for could never exist: a model that did exactly the right thing was capped "tool required,
 // none evidenced". Every file an exercise reads must be in the workspace before the first turn.
-func TestEstablishBenchmarkWorkspace_SeedsTheFilesExercisesRead(t *testing.T) {
+//
+// Each turn now gets its own workspace (newBenchmarkTurnWorkspace), so that is where the files
+// must be.
+func TestNewBenchmarkTurnWorkspace_SeedsTheFilesExercisesRead(t *testing.T) {
 	cfg := &core.Config{}
 	cfg.Agent.Workspace = filepath.Join(t.TempDir(), "workspace")
 
-	scratch, err := establishBenchmarkWorkspace(cfg)
+	runRoot, err := establishBenchmarkWorkspace(cfg)
 	if err != nil {
 		t.Fatalf("establishBenchmarkWorkspace: %v", err)
+	}
+	scratch, err := newBenchmarkTurnWorkspace(runRoot, 1)
+	if err != nil {
+		t.Fatalf("newBenchmarkTurnWorkspace: %v", err)
 	}
 	if len(llm.ExerciseWorkspaceFixtures) == 0 {
 		t.Fatal("no exercise workspace fixtures declared: the README exercise reads ./README.md")
@@ -161,5 +168,54 @@ func TestEstablishBenchmarkWorkspace_SeedsTheFilesExercisesRead(t *testing.T) {
 		if string(got) != want {
 			t.Fatalf("exercise fixture %s = %q, want %q", rel, got, want)
 		}
+	}
+}
+
+// Recorded 2026-12-03 (Kimi-Linear-Think, TOOL_USE, one `models exercise` run): row 10 wrote
+// session-analysis-report.md into the run's single scratch workspace. Row 12 ("Show me the
+// contents of ./README.md.") listed the directory, read both files and answered with both, so
+// it was graded "reports it did not complete" for text another row wrote. A turn must start from
+// the fixtures alone. Rows of one model run in sequence and cloud models run in parallel, so
+// emptying one shared directory between rows is not enough: each turn needs its own.
+func TestNewBenchmarkTurnWorkspace_ATurnDoesNotSeeAnotherTurnsFiles(t *testing.T) {
+	cfg := &core.Config{}
+	cfg.Agent.Workspace = filepath.Join(t.TempDir(), "workspace")
+	runRoot, err := establishBenchmarkWorkspace(cfg)
+	if err != nil {
+		t.Fatalf("establishBenchmarkWorkspace: %v", err)
+	}
+
+	first, err := newBenchmarkTurnWorkspace(runRoot, 10)
+	if err != nil {
+		t.Fatalf("first turn workspace: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(first, "session-analysis-report.md"), []byte("left by row 10"), 0o644); err != nil {
+		t.Fatalf("write in first turn workspace: %v", err)
+	}
+
+	second, err := newBenchmarkTurnWorkspace(runRoot, 12)
+	if err != nil {
+		t.Fatalf("second turn workspace: %v", err)
+	}
+	if second == first {
+		t.Fatalf("two turns got the same workspace %q", first)
+	}
+	if !strings.HasPrefix(second, runRoot+string(filepath.Separator)) {
+		t.Fatalf("turn workspace %q must sit inside the run root %q, which bounds the tool sandbox", second, runRoot)
+	}
+	entries, err := os.ReadDir(second)
+	if err != nil {
+		t.Fatalf("list second turn workspace: %v", err)
+	}
+	if len(entries) != len(llm.ExerciseWorkspaceFixtures) {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("second turn workspace holds %v, want only the %d exercise fixtures", names, len(llm.ExerciseWorkspaceFixtures))
+	}
+	// The earlier turn's files stay on disk for triage; only the next turn is kept from them.
+	if _, err := os.Stat(filepath.Join(first, "session-analysis-report.md")); err != nil {
+		t.Fatalf("first turn's artifact must be kept for triage: %v", err)
 	}
 }

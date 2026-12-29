@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/testutil"
 )
 
 func TestGetTurnDiagnostics_HappyPath(t *testing.T) {
@@ -187,7 +187,7 @@ func TestGetTurnContext_IncludesRequestFootprintFromTrace(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO context_snapshots (turn_id, complexity_level, token_budget, system_prompt_tokens, memory_tokens, history_tokens, history_depth, model)
 		 VALUES ('t1', 'L2', 8000, 500, 300, 1200, 10, 'gpt-4')`)
-	stages, err := json.Marshal([]pipeline.TraceSpan{{
+	stages, err := json.Marshal([]trace.TraceSpan{{
 		Name:    "inference",
 		Outcome: "ok",
 		Metadata: map[string]any{
@@ -258,7 +258,7 @@ func TestGetTurnContext_FootprintBackfillsSelectedToolDetails(t *testing.T) {
 	store := testutil.TempStore(t)
 	_, _ = store.ExecContext(bgCtx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'a1', 'test')`)
 	_, _ = store.ExecContext(bgCtx, `INSERT INTO turns (id, session_id, model) VALUES ('t1', 's1', 'gpt-4o-mini')`)
-	stages, err := json.Marshal([]pipeline.TraceSpan{{
+	stages, err := json.Marshal([]trace.TraceSpan{{
 		Name:    "inference",
 		Outcome: "ok",
 		Metadata: map[string]any{

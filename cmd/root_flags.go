@@ -51,6 +51,7 @@ func registerPersistentFlags() {
 	rootCmd.PersistentFlags().Bool("nerdmode", false, "retro mode (env: KOPOS_NERDMODE)")
 	rootCmd.PersistentFlags().Bool("quiet", false, "suppress informational output")
 	rootCmd.PersistentFlags().Bool("json", false, "output structured JSON")
+	rootCmd.PersistentFlags().Bool("allow-newer-schema", false, "allow opening a database with a newer schema_version than this binary (env: KOPOS_ALLOW_NEWER_SCHEMA)")
 
 	for _, b := range persistentFlagBindings {
 		_ = viper.BindPFlag(b.key, rootCmd.PersistentFlags().Lookup(b.source))

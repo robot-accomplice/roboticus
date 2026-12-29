@@ -3,20 +3,19 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"kopos/internal/core"
 	"kopos/internal/errbus"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 )
 
-// runStandardInference executes the full ReAct loop via the ToolExecutor interface.
-func (p *Pipeline) runStandardInference(ctx context.Context, cfg Config, session *Session, msgID, turnID string) (*Outcome, error) {
-	return p.runStandardInferenceWithTrace(ctx, cfg, session, msgID, turnID, nil)
-}
-
-// runStandardInferenceWithTrace is the trace-aware variant of runStandardInference.
+// runStandardInferenceWithTrace executes the full ReAct loop via the ToolExecutor interface.
 // When tr is non-nil, guard evaluation results are annotated to the trace.
-func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config, session *Session, msgID, turnID string, tr *TraceRecorder) (*Outcome, error) {
+func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config, session *Session, msgID, turnID string, tr *trace.TraceRecorder) (*Outcome, error) {
 	if p.executor == nil {
 		return nil, core.NewError(core.ErrConfig, "no tool executor configured")
 	}
@@ -33,15 +32,19 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	ctx = p.recordPreInferenceDiagnostics(ctx, session, cfg, policy, turnID, dr)
 	annotateSelectedToolSurfaceForRCA(tr, session)
 
-	// Tag the caller (Rule 14) so a normal pipeline-turn inference failure is
-	// attributed to "pipeline" rather than recorded as an untagged-caller stack.
-	ctx = core.WithLLMCaller(ctx, core.LLMCallerPipeline)
+	// Tag the caller (Rule 14) so inference attribution and local-model turnPriority
+	// distinguish foreground user turns (core.LLMCallerPipeline) from background
+	// pipeline runs such as cron and agency, which must yield to a live user turn (#445).
+	ctx = core.WithLLMCaller(ctx, pipelineLLMCaller(ctx, cfg.ChannelLabel))
 	// Thread model override into context for the LLM service to read.
 	if cfg.ModelOverride != "" {
 		ctx = core.WithModelOverride(ctx, cfg.ModelOverride)
 	}
 	if cfg.NoEscalate {
 		ctx = core.WithNoEscalate(ctx)
+	}
+	if !cfg.PostTurnIngest {
+		ctx = core.WithMemoryIngestDisabled(ctx)
 	}
 
 	activeGuards := p.guardsForPreset(cfg.GuardSet)
@@ -74,11 +77,9 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	result = p.stripLeakedScaffolds(ctx, session, result, dr)
 
-	recovered, ok := p.recoverEmptyFinalResponse(ctx, session, result, dr)
-	if !ok {
+	if !p.rejectEmptyFinalResponse(ctx, result, dr) {
 		return nil, core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content")
 	}
-	result = recovered
 
 	return p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, responseRejected, tr, dr)
 }
@@ -88,7 +89,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 // Extracted verbatim from runStandardInferenceWithTrace's finalize tail; the
 // former `goto finalizeResponse` sites now call this directly (~500-line cap,
 // ~120-line function cap).
-func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, responseRejected bool, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
+func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult guards.ApplyResult, responseRejected bool, tr *trace.TraceRecorder, dr *turndiag.TurnDiagnosticsRecorder) (*Outcome, error) {
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
 	// Route through the single persist seam (non-cancellable ctx so a disconnect
 	// can't drop it). On failure, RECORD LOUDLY (assistant_persist_failed
@@ -116,16 +117,17 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	}
 
 	// Post-turn ingest (background, tracked by worker pool).
-	if cfg.PostTurnIngest && p.ingestor != nil {
-		sess := session
-		p.bgWorker.Submit("ingestTurn", func(bgCtx context.Context) {
-			p.ingestor.IngestTurn(bgCtx, sess)
-		})
-		p.submitCompactionDigest("compactionDigest", sess)
+	if cfg.PostTurnIngest {
+		if p.ingestor != nil {
+			sess := session
+			p.bgWorker.Submit("ingestTurn", func(bgCtx context.Context) {
+				p.ingestor.IngestTurn(bgCtx, sess)
+			})
+			p.submitCompactionDigest("compactionDigest", sess)
+		}
+		// Post-turn embedding ingest + context checkpoint + reflection (background).
+		p.PostTurnIngest(ctx, session, turnID, result)
 	}
-
-	// Post-turn embedding ingest + context checkpoint (background).
-	p.PostTurnIngest(ctx, session, turnID, result)
 
 	// Post-turn work-output task capture (background): if this turn produced a
 	// work product (artifact/state-change/outbound action, by OperationClass),
@@ -134,7 +136,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	// Shortcut/cache turns never reach this path.
 	turnStart := time.Now()
 	if tr != nil {
-		turnStart = tr.start
+		turnStart = tr.Start()
 	}
 	p.maybeCaptureWorkOutputTask(session, result, turnStart)
 
@@ -148,7 +150,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 
 	// Build inference params for trace persistence (Rust parity).
 	actualModel := modelIdentityFromInferenceTrace(tr, cfg.ModelOverride)
-	params := &InferenceParams{
+	params := &trace.InferenceParams{
 		ModelRequested: cfg.ModelOverride,
 		ModelActual:    actualModel,
 		ReactTurns:     turns,
@@ -180,12 +182,10 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		ReactTurns: turns,
 		TokensIn:   tokensIn,
 		TokensOut:  tokensOut,
-		// A turn the FRAMEWORK answered is framework-authored whichever layer wrote the text: the
-		// guard-exhaustion path already reported it, and the loop's honest-limitation fallbacks
-		// finalize NORMALLY, so they arrived here looking exactly like a model answer. Both now
-		// carry the same two markers, so no consumer has to know which layer spoke.
-		ResponseRejected: responseRejected || session.AnswerFrameworkAuthored(),
-		ContentOrigin:    contentOriginFor(responseRejected || session.AnswerFrameworkAuthored()),
+		// Only a rejected response is not the model's: the framework no longer writes replies (2026-12-08),
+		// so the framework-authored session mark is gone.
+		ResponseRejected: responseRejected,
+		ContentOrigin:    contentOriginFor(responseRejected),
 		inferenceParams:  params,
 	}, nil
 }
@@ -198,7 +198,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 // On loyd (2026-11-18) it read 2,114 tokens for a prompt of about 10.3k. The
 // event makes that gap visible on every turn, so nobody reads the estimate as
 // the real size.
-func recordPromptEstimateCheck(dr *TurnDiagnosticsRecorder) {
+func recordPromptEstimateCheck(dr *turndiag.TurnDiagnosticsRecorder) {
 	if dr == nil {
 		return
 	}
@@ -217,12 +217,28 @@ func recordPromptEstimateCheck(dr *TurnDiagnosticsRecorder) {
 		})
 }
 
-func turnTokenTotals(dr *TurnDiagnosticsRecorder) (int, int) {
+func turnTokenTotals(dr *turndiag.TurnDiagnosticsRecorder) (int, int) {
 	if dr == nil {
 		return 0, 0
 	}
 	s := dr.SummarySnapshot()
 	return s.PromptTokensTotal, s.DecodeTokensTotal
+}
+
+// pipelineLLMCaller returns the LLM caller tag for a pipeline run. Foreground user
+// channels use core.LLMCallerPipeline so local-model turnPriority preempts background
+// work; autonomous background channels (cron, agency, heartbeat, background) use their
+// channel name so they yield to live user turns on single-slot local servers (#445).
+func pipelineLLMCaller(ctx context.Context, channelLabel string) string {
+	if existing := strings.TrimSpace(core.LLMCallerFromCtx(ctx)); existing != "" {
+		return existing
+	}
+	switch label := strings.ToLower(strings.TrimSpace(channelLabel)); label {
+	case "cron", "agency", "heartbeat", "background":
+		return label
+	default:
+		return core.LLMCallerPipeline
+	}
 }
 
 // contentOriginFor states the marker for a turn whose text the framework wrote, and nothing for a

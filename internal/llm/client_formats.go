@@ -91,9 +91,22 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	// byte-for-byte from the front, so it pairs with a stable-prefix message ordering.
 	if c.provider != nil && c.provider.IsLocal {
 		payload["cache_prompt"] = true
+		if req.Stream {
+			payload["stream_options"] = map[string]any{"include_usage": true}
+		}
+		if req.NoReasoning {
+			payload["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+		}
+	}
+	if effort := strings.TrimSpace(req.ReasoningEffort); effort != "" {
+		payload["reasoning_effort"] = effort
 	}
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens
+	} else if c.provider != nil && c.provider.IsLocal {
+		// Bound local generations so a runaway model terminates cleanly with
+		// finish_reason=length instead of running until the row/HTTP timeout (#271).
+		payload["max_tokens"] = effectiveLocalMaxTokens(req)
 	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
@@ -218,17 +231,12 @@ func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 }
 
 func (c *Client) marshalAnthropicWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
-	var system string
-	var messages []map[string]any
-	for _, m := range msgs {
-		role, _ := m["role"].(string)
-		content, _ := m["content"].(string)
-		if role == "system" {
-			system = content
-			continue
-		}
-		messages = append(messages, map[string]any{"role": role, "content": content})
+	cachingEnabled := c.anthropicPromptCachingEnabled()
+	var cc map[string]any
+	if cachingEnabled {
+		cc = c.anthropicCacheControl(false)
 	}
+	systemVal, messages := c.buildAnthropicSystemAndMessages(msgs, cachingEnabled, cc)
 
 	payload := map[string]any{
 		"model":      req.Model,
@@ -236,8 +244,8 @@ func (c *Client) marshalAnthropicWithMessages(req *Request, msgs []map[string]an
 		"max_tokens": max(req.MaxTokens, 4096),
 		"stream":     req.Stream,
 	}
-	if system != "" {
-		payload["system"] = system
+	if systemVal != nil {
+		payload["system"] = systemVal
 	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
@@ -301,4 +309,26 @@ func (c *Client) marshalGoogleWithMessages(req *Request, msgs []map[string]any) 
 		payload["tools"] = []map[string]any{{"functionDeclarations": funcDecls}}
 	}
 	return json.Marshal(payload)
+}
+
+const defaultLocalMaxTokens = 8192
+
+// effectiveLocalMaxTokens derives the local provider's max_tokens cap from the
+// remaining space in the model's context window (window - prompt - safety margin)
+// via CompletionBudgetForWindow (#361). When the context window is unknown (0),
+// it falls back to defaultLocalMaxTokens. An explicit req.MaxTokens always wins.
+func effectiveLocalMaxTokens(req *Request) int {
+	if req != nil && req.MaxTokens > 0 {
+		return req.MaxTokens
+	}
+	if req != nil && req.ContextWindow > 0 {
+		promptTokens := req.PromptTokens
+		if promptTokens <= 0 {
+			promptTokens = RequestTokens(req)
+		}
+		if budget := CompletionBudgetForWindow(req.ContextWindow, promptTokens); budget > 0 {
+			return budget
+		}
+	}
+	return defaultLocalMaxTokens
 }

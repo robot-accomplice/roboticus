@@ -97,7 +97,7 @@ func mechanicStepTo(w io.Writer, jsonOut bool, name string, work func() mechanic
 
 func mechanicActionDisplayName(name string) string {
 	switch name {
-	case "false_capability_denial_memories":
+	case mechanicCheckFalseCapabilityDenialMem:
 		return "capability_denials"
 	case mechanicQuarantineRetentionAction:
 		return "quarantine_retention"
@@ -129,7 +129,7 @@ func mechanicStatusIcon(status string) string {
 		return theme.IconOk()
 	case "repaired":
 		return theme.IconGear()
-	case "needs_manual_action":
+	case mechanicStatusNeedsManualAction:
 		return theme.IconWarn()
 	case "failed":
 		return theme.IconError()
@@ -145,7 +145,7 @@ func mechanicStatusText(status string) string {
 		return theme.CLISuccess(status)
 	case "repaired":
 		return theme.CLIAccent(status)
-	case "needs_manual_action":
+	case mechanicStatusNeedsManualAction:
 		return theme.CLIWarn(status)
 	case "failed":
 		return theme.CLIError(status)

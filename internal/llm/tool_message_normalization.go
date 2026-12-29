@@ -33,6 +33,7 @@ const (
 type ProviderMessageNormalizationInput struct {
 	Format                       APIFormat
 	Behavior                     ProviderBehavior
+	IsLocal                      bool
 	Messages                     []Message
 	DisableStructuredToolHistory bool
 }
@@ -168,6 +169,14 @@ func conformToolCallID(id string) string {
 		out[i] = alphabet[int(sum[i])%len(alphabet)]
 	}
 	return string(out)
+}
+
+// mintTextToolCallID is the single centralized ID minting helper for text-recovered
+// tool calls (KOP-185). It preserves the "text_" prefix required by
+// ToolCall.RecoveredFromText() for exfil-composition provenance while deriving a
+// deterministic 9-character alphanumeric suffix via conformToolCallID.
+func mintTextToolCallID(seed string) string {
+	return "text_" + conformToolCallID(seed)
 }
 
 // conformToolCallIDs rewrites every tool-call id in the message list. An empty id is left alone:

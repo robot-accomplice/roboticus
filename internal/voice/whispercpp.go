@@ -62,11 +62,11 @@ func ResolveWhisperCPPExecutable(configured string) (string, error) {
 		if _, err := os.Stat(configured); err != nil {
 			return "", classify(FailureUnavailable, fmt.Errorf("configured whisper.cpp executable %q unavailable: %w", configured, err))
 		}
-		return configured, nil
+		return runnableHere(configured, "whisper.cpp executable")
 	}
 	for _, name := range []string{"whisper-cli", "whisper"} {
 		if path, err := exec.LookPath(name); err == nil {
-			return path, nil
+			return runnableHere(path, "whisper.cpp executable")
 		}
 	}
 	return "", classify(FailureUnavailable, fmt.Errorf("whisper.cpp executable not found on PATH"))

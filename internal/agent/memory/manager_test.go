@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestClassifyTurn_ToolUse(t *testing.T) {
@@ -83,7 +83,7 @@ func TestExtractEntities_ProseWordsAreNeverEntities(t *testing.T) {
 	for _, text := range []string{
 		"I'm going to send it. Send it with me in CC'ed please.",
 		"Which one? Ask Zack over Slack.",
-		"Greetings Duncan, check outrider.ae for Sarah Chen.",
+		"Greetings Duncan, check example.com for Sarah Chen.",
 	} {
 		if got := extractEntities(text); len(got) != 0 {
 			t.Errorf("extractEntities(%q) = %v, want no entities from prose", text, got)
@@ -135,14 +135,14 @@ func TestSemanticKey_HumanReadablePrefix(t *testing.T) {
 }
 
 func TestSubjectSimilarity_SameSubject(t *testing.T) {
-	sim := subjectSimilarity("the deployment uses Docker containers", "the deployment uses Podman containers")
+	sim := subjectSimilarity("the deployment uses Docker containers", "the deployment uses Podman containers", 5)
 	if sim < 0.5 {
 		t.Errorf("same subject should have high similarity, got %.4f", sim)
 	}
 }
 
 func TestSubjectSimilarity_DifferentSubject(t *testing.T) {
-	sim := subjectSimilarity("the deployment uses Docker containers", "the breakfast includes fresh fruit")
+	sim := subjectSimilarity("the deployment uses Docker containers", "the breakfast includes fresh fruit", 5)
 	if sim > 0.3 {
 		t.Errorf("different subjects should have low similarity, got %.4f", sim)
 	}
@@ -233,18 +233,6 @@ func TestKnowledgeFactID_Stable(t *testing.T) {
 	}
 }
 
-func TestTruncate(t *testing.T) {
-	if got := truncate("hello", 10); got != "hello" {
-		t.Errorf("short: got %q", got)
-	}
-	if got := truncate("hello world", 5); got != "hello..." {
-		t.Errorf("truncated: got %q", got)
-	}
-	if got := truncate("exact", 5); got != "exact" {
-		t.Errorf("exact: got %q", got)
-	}
-}
-
 func TestSummarizeToolOutput_JSONArray(t *testing.T) {
 	got := summarizeToolOutput("web_search", `[{"title":"a"},{"title":"b"},{"title":"c"}]`)
 	if got != "web_search: 3 items returned" {
@@ -307,24 +295,6 @@ func TestSummarizeToolOutput_LongContent(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "tool: error: ") {
 		t.Errorf("wrong prefix: got %q", got)
-	}
-}
-
-func TestExtractFirstSentence(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"Hello world. More text.", "Hello world"},
-		{"Question? Answer.", "Question"},
-		{"Short", "Short"},
-		{"", ""},
-	}
-	for _, tt := range tests {
-		got := extractFirstSentence(tt.input)
-		if got != tt.want {
-			t.Errorf("extractFirstSentence(%q) = %q, want %q", tt.input, got, tt.want)
-		}
 	}
 }
 

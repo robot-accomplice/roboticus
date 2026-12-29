@@ -2,17 +2,18 @@ package models
 
 import (
 	"math"
+	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"kopos/internal/db"
 )
 
 // The scoring and chain policy used to be welded to a blocking fmt.Scanln inside
 // a 228-line function, so the part that decides what an operator's box will
 // actually run could not be tested at all. These encode the policy itself.
 
-func known(avg float64) llm.BaselineQualityInfo {
-	return llm.BaselineQualityInfo{Known: true, AvgQuality: avg}
+func known(avg float64) measuredQualityInfo {
+	return measuredQualityInfo{known: true, avgQuality: avg, observations: 5}
 }
 
 // WHY: cost must only ever break ties WITHIN a locality tier. The penalty is
@@ -22,7 +23,7 @@ func known(avg float64) llm.BaselineQualityInfo {
 // recommender exists to prefer.
 func TestScoreAndRankModels_CostNeverOutweighsLocality(t *testing.T) {
 	ranked := scoreAndRankModels([]modelEntry{
-		{name: "cloud/cheap", local: false, costRate: 0, quality: known(0.95)},
+		{name: "cloud/cheap", local: false, costRate: 0, measured: known(0.95)},
 		{name: "local/unknown", local: true, costRate: 0},
 	})
 	if ranked[0].name != "local/unknown" {
@@ -35,8 +36,8 @@ func TestScoreAndRankModels_CostNeverOutweighsLocality(t *testing.T) {
 // by price, and the cheapest must never be penalized.
 func TestScoreAndRankModels_PenalizesCostWithinCloudTier(t *testing.T) {
 	ranked := scoreAndRankModels([]modelEntry{
-		{name: "cloud/pricey", costRate: 0.0001, quality: known(0.80)},
-		{name: "cloud/cheap", costRate: 0.0000001, quality: known(0.80)},
+		{name: "cloud/pricey", costRate: 0.0001, measured: known(0.80)},
+		{name: "cloud/cheap", costRate: 0.0000001, measured: known(0.80)},
 	})
 	if ranked[0].name != "cloud/cheap" {
 		t.Fatalf("at equal quality the cheaper cloud model must rank first; got %q", ranked[0].name)
@@ -68,11 +69,11 @@ func TestScoreAndRankModels_UnknownQualityIsUsableNotExcluded(t *testing.T) {
 // cloud model scored lower.
 func TestSelectFallbackChain_TradesLastSlotForCloudResilience(t *testing.T) {
 	ranked := scoreAndRankModels([]modelEntry{
-		{name: "local/a", local: true, quality: known(0.9)},
-		{name: "local/b", local: true, quality: known(0.8)},
-		{name: "local/c", local: true, quality: known(0.7)},
-		{name: "cloud/best", quality: known(0.95)},
-		{name: "cloud/worse", quality: known(0.5)},
+		{name: "local/a", local: true, measured: known(0.9)},
+		{name: "local/b", local: true, measured: known(0.8)},
+		{name: "local/c", local: true, measured: known(0.7)},
+		{name: "cloud/best", measured: known(0.95)},
+		{name: "cloud/worse", measured: known(0.5)},
 	})
 	chain := selectFallbackChain(ranked, 3)
 	if len(chain) != 3 {
@@ -91,9 +92,9 @@ func TestSelectFallbackChain_TradesLastSlotForCloudResilience(t *testing.T) {
 // to trade for, and dropping a slot would shorten the chain for no gain.
 func TestSelectFallbackChain_KeepsAllLocalWhenNoCloudExists(t *testing.T) {
 	ranked := scoreAndRankModels([]modelEntry{
-		{name: "local/a", local: true, quality: known(0.9)},
-		{name: "local/b", local: true, quality: known(0.8)},
-		{name: "local/c", local: true, quality: known(0.7)},
+		{name: "local/a", local: true, measured: known(0.9)},
+		{name: "local/b", local: true, measured: known(0.8)},
+		{name: "local/c", local: true, measured: known(0.7)},
 	})
 	chain := selectFallbackChain(ranked, 2)
 	if len(chain) != 2 || chain[0].name != "local/a" || chain[1].name != "local/b" {
@@ -144,5 +145,43 @@ func TestMergeModelChain_AdoptsRecommendedPrimaryWhenUnset(t *testing.T) {
 	}
 	if len(fallbacks) != 1 || fallbacks[0] != "rec/second" {
 		t.Fatalf("fallbacks = %v, want the remaining recommendation only (the primary must not repeat)", fallbacks)
+	}
+}
+
+func TestAggregateMeasuredQuality_WeightedByObservationCount(t *testing.T) {
+	agg := aggregateMeasuredQuality([]db.ExerciseScorecardEntry{
+		{Model: "local/qwen", IntentClass: "TOOL_USE", AvgQuality: 0.90, Count: 3},
+		{Model: "local/qwen", IntentClass: "CODING", AvgQuality: 0.50, Count: 1},
+		{Model: "local/zero", IntentClass: "CODING", AvgQuality: 1.00, Count: 0},
+	})
+	if _, exists := agg["local/zero"]; exists {
+		t.Fatal("zero-count scorecard rows must not count as measured evidence")
+	}
+	got, ok := agg["local/qwen"]
+	if !ok || !got.known {
+		t.Fatalf("expected measured summary for local/qwen, got %+v", got)
+	}
+	if got.observations != 4 {
+		t.Fatalf("observations = %d, want 4", got.observations)
+	}
+	if math.Abs(got.avgQuality-0.80) > 1e-9 {
+		t.Fatalf("weighted avgQuality = %.4f, want 0.80", got.avgQuality)
+	}
+	if got.bestIntent != "TOOL_USE" || got.worstIntent != "CODING" {
+		t.Fatalf("best/worst = %q/%q, want TOOL_USE/CODING", got.bestIntent, got.worstIntent)
+	}
+}
+
+func TestUnmeasuredExerciseAdvice_RecommendsLocalModelFirst(t *testing.T) {
+	ranked := scoreAndRankModels([]modelEntry{
+		{name: "cloud/deepseek", local: false},
+		{name: "ollama/qwen3", local: true},
+	})
+	if hasMeasuredModels(ranked) {
+		t.Fatal("expected unmeasured scan to report hasMeasuredModels=false")
+	}
+	advice := unmeasuredExerciseAdvice(ranked)
+	if !strings.Contains(advice, "kopos models exercise ollama/qwen3") {
+		t.Fatalf("advice = %q, want recommendation to exercise local model first", advice)
 	}
 }

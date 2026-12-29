@@ -27,6 +27,9 @@ type ApprovalRow struct {
 	// facing queries only (Get, ListPending): the resume queries rebuild a turn rather than
 	// display it, so they do not carry it.
 	MatchedRule string
+	// PageBinding is the sanitized browser page (scheme://host/path) observed when a
+	// page-bound browser actuation approval was parked (KOP-170).
+	PageBinding string
 	Status      string // "pending", "approved", "denied", "timed_out"
 	DecidedBy   string
 	DecidedAt   time.Time // zero until a decision
@@ -63,19 +66,28 @@ func (r *ApprovalsRepository) ListPending(ctx context.Context) ([]ApprovalRow, e
 	return r.listByStatus(ctx, "pending")
 }
 
+// SetPageBinding persists the sanitized browser page binding observed when a
+// page-bound browser actuation approval was parked (KOP-170).
+func (r *ApprovalsRepository) SetPageBinding(ctx context.Context, id, pageBinding string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET page_binding = ? WHERE id = ?`,
+		pageBinding, id)
+	return err
+}
+
 // Get retrieves a single approval request by ID. Returns nil if not found.
 func (r *ApprovalsRepository) Get(ctx context.Context, id string) (*ApprovalRow, error) {
 	row := r.q.QueryRowContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at,
-		        COALESCE(matched_rule, '')
+		        COALESCE(matched_rule, ''), COALESCE(page_binding, '')
 		 FROM approval_requests WHERE id = ?`, id)
 	var a ApprovalRow
 	var ts approvalTimes
 	err := row.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 		&a.RequesterSenderID, &a.RequesterPlatform,
-		&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created, &a.MatchedRule)
+		&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created, &a.MatchedRule, &a.PageBinding)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -186,7 +198,8 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
-		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at
+		        COALESCE(decided_by, ''), decided_at, timeout_at, created_at,
+		        COALESCE(page_binding, '')
 		 FROM approval_requests
 		 WHERE status = 'approved' AND resumed_at IS NULL AND tool_name NOT IN (`+inProcessPlaceholders()+`)
 		 ORDER BY created_at ASC`, inProcessArgs()...)
@@ -200,7 +213,7 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 		var ts approvalTimes
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 			&a.RequesterSenderID, &a.RequesterPlatform,
-			&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created); err != nil {
+			&a.DecidedBy, &ts.decided, &ts.timeout, &ts.created, &a.PageBinding); err != nil {
 			return nil, err
 		}
 		ts.into(&a)

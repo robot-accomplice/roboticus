@@ -9,8 +9,9 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestLocalModelToolsClassification pins the confinement contract: the recommend
@@ -35,7 +36,7 @@ func TestLocalModelToolsClassification(t *testing.T) {
 // hardware: the returned recommended_id matches the deterministic selector for the
 // injected RAM, and the catalog is reported.
 func TestRecommendLocalModelTool(t *testing.T) {
-	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
+	restore := hostsampler.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
 		return hostresources.Snapshot{MemoryTotalBytes: 16 * llm.GiB}
 	})
 	defer restore()

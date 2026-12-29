@@ -33,6 +33,7 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 CI = REPO / ".github/workflows/ci.yml"
+LOCAL_CI = REPO / "scripts/local-ci.sh"
 RUNBOOK = REPO / "docs/release-runbook.md"
 
 # Phases, in ceremony order. The order is a property of the release, not of this file's layout,
@@ -54,9 +55,10 @@ GATES = [
          cmd="bash scripts/check-test-sleeps.sh", ci=True, ci_job="lint"),
     dict(id="lint", phase="fast", title="golangci-lint",
          cmd="golangci-lint run ./...", ci=True,
-         ci_evidence="golangci/golangci-lint-action@v9",
+         ci_evidence="golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a",
+         local_ci_evidence='bash "$self/golangci-pin.sh"',
          note="ci.yml runs this through golangci-lint-action, not as a raw command, so parity "
-              "asserts the ACTION and its major version rather than the command string. Keep "
+              "asserts the ACTION and its pinned commit (KOP-163) rather than the command string. Keep "
               "the local golangci-lint binary on the version ci.yml pins or the two disagree "
               "about what a lint error is.", ci_job="lint"),
     dict(id="architext", phase="fast", title="architext validate",
@@ -78,6 +80,7 @@ GATES = [
     dict(id="test-db", phase="ci", title="unit tests: internal/db, race detector + coverage",
          cmd="go test -race -coverprofile=coverage.out -covermode=atomic -timeout 45m ./internal/db/...",
          ci=True,
+         local_ci_evidence="go test -race -timeout 45m ./internal/db/...",
          note="-race is NOT optional. Running the plain form is what let a data race sit green "
               "locally while CI was red. The 45m ceiling is headroom for a cold build cache, "
               "not a budget to grow into.", ci_job="test", ci_step="Run unit tests with race detector and coverage (db shard)"),
@@ -85,12 +88,15 @@ GATES = [
          cmd="go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m $(go list ./... | grep -v '^kopos/internal/db' | sort)",
          ci=True,
          ci_evidence="go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ${packages}",
+         local_ci_evidence="go test -race -timeout 30m \\$(go list ./... | grep -v '^kopos/internal/db')",
          note="CI computes the package list into $packages (round-robin across two shards); "
               "locally one invocation covers the same set.", ci_job="test", ci_step="Run unit tests with race detector and coverage (rest shard)"),
     dict(id="smoke", phase="ci", title="smoke test",
-         cmd="go test -v -run '^TestSmoke_' -timeout 120s .", ci=True, ci_job="test-integration"),
+         cmd="go test -v -run '^TestSmoke_' -timeout 120s .", ci=True, ci_job="test-integration",
+         local_ci_evidence="go test -run '^TestSmoke_' -timeout 120s ."),
     dict(id="architecture", phase="ci", title="architecture tests",
-         cmd="go test -v -run TestArchitecture ./internal/api/", ci=True, ci_job="architecture"),
+         cmd="go test -v -run TestArchitecture ./internal/api/", ci=True, ci_job="architecture",
+         local_ci_evidence="go test -run TestArchitecture ./internal/api/"),
     dict(id="fuzz", phase="ci", title="fuzz crash gate (8 targets)",
          cmd="bash scripts/ci-fuzz.sh FuzzInjectionDetector_CheckInput ./internal/agent/ && "
              "bash scripts/ci-fuzz.sh FuzzInjectionDetector_Sanitize ./internal/agent/ && "
@@ -548,8 +554,42 @@ def parity():
         print(f"\n{len(bad)} gate(s) drifted from CI. A gate weaker than CI is a gate that "
               f"always passes.", file=sys.stderr)
         return 1
+    local_rc = parity_local()
+    if local_rc != 0:
+        return local_rc
     n = sum(1 for g in GATES if g.get("ci"))
-    print(f"parity ok: {n} CI-mirrored gates match ci.yml (command or pinned action) verbatim")
+    print(f"parity ok: {n} CI-mirrored gates match ci.yml and scripts/local-ci.sh verbatim")
+    return 0
+
+
+def parity_local():
+    """Every CI-mirrored gate must also appear live (uncommented) in scripts/local-ci.sh.
+
+    GitHub Actions is blocked on billing, so scripts/local-ci.sh is the gate that actually runs
+    before merges (KOP-448). Checking only ci.yml lets local-ci.sh drift silently.
+    """
+    raw = LOCAL_CI.read_text()
+    live = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
+    bad = []
+    for g in GATES:
+        if not g.get("ci"):
+            continue
+        want = g.get("local_ci_evidence", g["cmd"])
+        if want not in live:
+            bad.append((g["id"], f"not in scripts/local-ci.sh:\n  {want}"))
+    if "bash scripts/ci-fuzz.sh" not in live:
+        bad.append(("fuzz", "scripts/local-ci.sh no longer invokes bash scripts/ci-fuzz.sh"))
+    for target, pkg in [("FuzzInjectionDetector_CheckInput", "./internal/agent/"),
+                        ("FuzzMatchesCron", "./internal/schedule/")]:
+        if f"{target} {pkg}" not in live:
+            bad.append(("fuzz", f"{target} {pkg} missing from scripts/local-ci.sh"))
+    for gid, why in bad:
+        print(f"LOCAL-CI PARITY FAIL {gid}: {why}", file=sys.stderr)
+    if bad:
+        print(f"\n{len(bad)} gate(s) drifted from scripts/local-ci.sh.", file=sys.stderr)
+        return 1
+    n = sum(1 for g in GATES if g.get("ci"))
+    print(f"local-ci parity ok: {n} CI-mirrored gates match scripts/local-ci.sh verbatim")
     return 0
 
 
@@ -610,6 +650,7 @@ def main():
     ap.add_argument("--allow-dirty", action="store_true",
                     help="run tree-sensitive gates on a dirty tree; NEVER for a real soak")
     ap.add_argument("--parity", action="store_true")
+    ap.add_argument("--parity-local", action="store_true")
     ap.add_argument("--emit-runbook", action="store_true")
     ap.add_argument("--check-blockers", action="store_true")
     ap.add_argument("--check-release-notes-anchor", action="store_true",
@@ -632,6 +673,8 @@ def main():
         return check_release_notes_anchor(a.version)
     if a.parity:
         return parity()
+    if a.parity_local:
+        return parity_local()
     if a.emit_runbook:
         return emit_runbook()
 

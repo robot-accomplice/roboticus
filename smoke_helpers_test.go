@@ -19,7 +19,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // smokeEnv bundles the shared smoke-test fixtures: a live httptest server backed

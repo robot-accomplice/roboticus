@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"sync"
 
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -75,6 +76,7 @@ type Context struct {
 	Channel                string
 	RecipientID            string
 	ProtectedReadOnlyPaths []string
+	FileBackups            *TurnFileBackupLedger
 	Store                  db.Querier         // database access (narrow port, not the concrete *db.Store); may be nil in tests
 	FS                     FileSystem         // file operations; nil defaults to OSFileSystem
 	Runner                 core.ProcessRunner // subprocess execution; nil defaults to OSProcessRunner
@@ -99,10 +101,21 @@ type Context struct {
 	BashUnconfined bool
 	// BashExtraWritableRoots are sandbox.allowed_paths: roots bash may write that file tools may not.
 	BashExtraWritableRoots []string
+	// BashEnvPassthrough is sandbox.env_passthrough: names a bash child keeps beyond the env allowlist.
+	BashEnvPassthrough []string
+	// ProtectedPaths are the keystore and database paths a confined bash command cannot read.
+	ProtectedPaths []string
 
 	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
 	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
 	ReceiptRetentionMaxCount int
+	// ListDirectoryMaxEntries bounds list_directory entries (0 = DefaultListDirectoryMaxEntries, <0 = unlimited).
+	ListDirectoryMaxEntries int
+	// ReadFileMaxBytes bounds unpaginated read_file bytes (0 = DefaultReadFileMaxBytes, <0 = unlimited).
+	ReadFileMaxBytes int
+	// RecalledToolCallIDs tracks tool_call_ids already returned by recall_memory in this turn
+	// so repeat identical lookups return a 1-line pointer instead of duplicating 4-6 KB.
+	RecalledToolCallIDs *sync.Map
 
 	// ConsentConfirmed reports whether an interactive per-call human confirmation actually cleared
 	// THIS tool call - i.e. an ENABLED approval gate approved it. It is false when approvals are
@@ -111,6 +124,10 @@ type Context struct {
 	// granted consent only when a human really granted it, so camera.require_consent is a live gate
 	// in every configuration rather than dead code the tool always satisfies by hardcoding granted.
 	ConsentConfirmed bool
+	// UntrustedSource names the tool whose outside-author text entered this turn, or "" when none
+	// did (KOP-311). The scratchpad tool tags an entry with it, so distillation holds what the
+	// entry may have copied from that text for review.
+	UntrustedSource string
 
 	// Authority is the turn's resolved authority (the session's security claim, after any
 	// injection-caution downgrade). A tool that persists work to run LATER, such as the cron
@@ -118,7 +135,7 @@ type Context struct {
 	// it. The zero value is core.AuthorityExternal, so a caller that never sets it fails safe.
 	Authority core.AuthorityLevel
 
-	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
+	// MemoryBudgets holds configured budget percentages per tier (e.g., "working_memory" -> 30).
 	MemoryBudgets map[string]float64
 
 	// RequestTools hydrates catalog tools into the live per-turn surface. Set by
@@ -150,6 +167,18 @@ type Context struct {
 	// the daemon (which owns MediaService); nil when not wired — fetch_asset degrades
 	// gracefully. The tool writes the returned bytes to the per-turn artifact dir.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*FetchedAsset, error)
+
+	// SubagentRunner executes roster subagents in isolated child loops (KOP-314).
+	// Nil when not wired (e.g. unit tests without an executor or inside a child loop).
+	SubagentRunner SubagentRunner
+
+	// DelegationDepth tracks nesting depth (0 = root/parent turn, 1 = child subagent).
+	// Child loops cap at 1 and cannot spawn further subagents.
+	DelegationDepth int
+
+	// ToolCallID identifies the current tool invocation so child sessions link back
+	// to the exact parent tool call that spawned them.
+	ToolCallID string
 }
 
 // FetchedAsset is the result of a FetchAsset download: raw bytes plus the server's
@@ -190,6 +219,11 @@ type Result struct {
 	// llm.ContentPart values, the same representation a user-sent image carries. Text-only
 	// tools leave this nil and are unaffected.
 	ContentParts []llm.ContentPart
+
+	// OutsideAuthor says that this output carries text an outside author wrote, although the
+	// tool itself is not one that taints (TaintsTurn). A scratchpad read of an entry written in a
+	// tainted turn sets it, so the text does not return in a later turn without the mark (KOP-311).
+	OutsideAuthor bool
 
 	// Outcome is the tool's OWN report of what happened, for machinery that must not guess.
 	//
@@ -265,4 +299,22 @@ type ParallelSafeDeclarer interface {
 func IsParallelSafe(tool Tool) bool {
 	d, ok := tool.(ParallelSafeDeclarer)
 	return ok && d.ParallelSafe()
+}
+
+// SupersessionCompactor marks a tool whose newer successful result can supersede
+// an older result of the same tool in the conversation history (KOP-178).
+//
+// SupersessionKey derives the scope key from the tool call's JSON arguments:
+//   - ("*", true) means global supersession (one shared live state such as the
+//     managed browser page).
+//   - (key, true) means key-scoped supersession (such as a normalized path for
+//     list_directory or read_file).
+//   - ("", false) means this call never supersedes older results.
+//
+// CompactSuperseded returns the compacted replacement body for an older tool
+// result, respecting the loop's keepText policy for large context windows.
+// Returning ("", false) leaves the message untouched (and guarantees idempotency).
+type SupersessionCompactor interface {
+	SupersessionKey(argsJSON string) (key string, ok bool)
+	CompactSuperseded(content string, metadata json.RawMessage, keepText bool) (compacted string, ok bool)
 }

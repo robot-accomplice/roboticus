@@ -83,6 +83,19 @@ func (s *Store) repairAgencyChurnArtifacts(ctx context.Context, retentionDays in
 	}
 	questionsRemoved, _ = res.RowsAffected()
 
+	// Prune stale working_memory open loops (unresolved_question, goal, assumption) older than
+	// the proactive-memory recency window so past reminders and dead threads stop accumulating.
+	openLoopCutoff := now.AddDate(0, 0, -core.AgencyProactiveMemoryRecencyDays).UTC().Format("2006-01-02 15:04:05")
+	res, err = s.ExecContext(ctx, `
+		DELETE FROM working_memory
+		 WHERE entry_type IN ('unresolved_question', 'goal', 'assumption')
+		   AND created_at < ?`, openLoopCutoff)
+	if err != nil {
+		return accretionPruned, questionsRemoved, 0, err
+	}
+	staleLoops, _ := res.RowsAffected()
+	questionsRemoved += staleLoops
+
 	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
 	res, err = s.ExecContext(ctx, `
 		DELETE FROM agency_decisions

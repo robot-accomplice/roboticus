@@ -5,6 +5,12 @@ jobs are due, executes them through the normal runtime path, and records
 evidence. The dashboard, CLI, TUI, and external integrations are control
 surfaces; they do not own scheduler business logic.
 
+Natural-language requests to inspect, create, pause, or delete schedules route
+through `CronTool` in the normal agent loop rather than a brittle direct
+shortcut. Scheduled cron jobs and proactive agency runs tag their context as
+background callers so they yield to interactive user turns on local models
+(`turnPriority`).
+
 ## Cron Jobs
 
 Cron jobs define repeated work. A job should include:

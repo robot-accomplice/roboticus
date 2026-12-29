@@ -13,6 +13,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/mcp"
 	"kopos/internal/schedule"
 )
@@ -106,6 +107,15 @@ func (d *Daemon) run(ctx context.Context) {
 	// channels. Enqueued (the delivery worker above drains it once adapters are ready).
 	d.announceStartup()
 
+	// Reconcile turns left 'running' by a forced kill/crash (KOP-296), then notify
+	// users whose in-flight channel turns were interrupted (KOP-397).
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.reconcileOrphanedRunningTurns(ctx)
+		d.notifyInterruptedTurns(ctx)
+	}()
+
 	// Cron worker.
 	d.wg.Add(1)
 	go func() {
@@ -178,6 +188,15 @@ func (d *Daemon) run(ctx context.Context) {
 		d.runConsolidationHeartbeat(ctx)
 	}()
 
+	// Persistent monotonic operating-time clock (KOP-198): advances while the
+	// daemon runs and flushes on shutdown so memory relevance decay measures
+	// lived operating time rather than calendar time spent powered off.
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		db.RunOperatingClock(ctx, d.store, db.DefaultOperatingClockTick)
+	}()
+
 	// Maintenance heartbeat — runs cache and lease cleanup on a shared
 	// heartbeat runtime instead of a bespoke maintenance loop.
 	if d.maintenanceHeartbeatEnabled() {
@@ -201,6 +220,11 @@ func (d *Daemon) run(ctx context.Context) {
 	// Bundled chat host sidecar — no-op unless enabled, a chat GGUF is configured,
 	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startChatSidecar(ctx)
+
+	// Bundled auxiliary/controller sidecar (KOP-59) — no-op unless enabled, a
+	// controller GGUF is configured, and the llama-server binary is provisioned;
+	// manages its own WaitGroup entry.
+	d.startControllerSidecar(ctx)
 
 	// Bundled whisper.cpp speech-to-text sidecar - no-op unless [voice]
 	// whisper_sidecar_enable is on, the pinned spec is complete, and whisper-server is
@@ -293,7 +317,7 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		mcpCtx, mcpCancel := context.WithTimeout(ctx, 30*time.Second)
 		// OAuth-authorized servers apply + auto-refresh their keystore token on connect;
 		// a nil keystore or unauthorized server simply connects without the Bearer.
-		mcpKS, _ := core.OpenKeystoreMachineForConfig(d.cfg)
+		mcpKS, _ := keystore.OpenKeystoreMachineForConfig(d.cfg)
 		mcpServers, authErrs := mcp.ConfigsFromCoreEntriesWithAuth(mcpCtx, d.cfg.MCP.Servers, mcpKS)
 		for _, authErr := range authErrs {
 			if d.errBus != nil {
@@ -305,10 +329,17 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		log.Info().Int("connected", connected).Int("configured", len(d.cfg.MCP.Servers)).Msg("MCP server connections established")
 
 		// Register MCP-discovered tools in the agent's ToolRegistry so they
-		// appear alongside builtins during inference.
-		if d.appState.Tools != nil && connected > 0 {
-			mcpTools := agenttools.RegisterMCPTools(d.appState.Tools, d.appState.MCP)
-			log.Info().Int("mcp_tools", mcpTools).Msg("MCP tools registered in agent tool registry")
+		// appear alongside builtins during inference, and keep them synced when
+		// servers emit notifications/tools/list_changed or reconnect (KOP-315).
+		if d.appState.Tools != nil {
+			d.appState.MCP.OnToolsChanged(func(serverName string) {
+				n := agenttools.SyncMCPTools(d.appState.Tools, d.appState.MCP)
+				log.Info().Str("server", serverName).Int("mcp_tools", n).Msg("synced MCP tools after live refresh")
+			})
+			if connected > 0 {
+				mcpTools := agenttools.RegisterMCPTools(d.appState.Tools, d.appState.MCP)
+				log.Info().Int("mcp_tools", mcpTools).Msg("MCP tools registered in agent tool registry")
+			}
 		}
 
 		// Register the read-only mcp_status tool regardless of how many servers connected:
@@ -316,6 +347,7 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		// auth`) that RegisterMCPTools — which bridges connected tools only — cannot show.
 		if d.appState.Tools != nil && len(d.cfg.MCP.Servers) > 0 {
 			d.appState.Tools.Register(agenttools.NewMcpStatusTool(d.cfg.MCP.Servers, d.appState.MCP))
+			d.appState.Tools.Register(agenttools.NewMcpTestTool(d.cfg.MCP.Servers, d.appState.MCP))
 		}
 	}
 
@@ -346,10 +378,30 @@ func (d *Daemon) embedToolDescriptors(ctx context.Context) {
 }
 
 func (d *Daemon) goEmbedToolDescriptors(ctx context.Context) {
+	d.toolEmbedMu.Lock()
+	if d.toolEmbedRunning {
+		d.toolEmbedPending = true
+		d.toolEmbedMu.Unlock()
+		return
+	}
+	d.toolEmbedRunning = true
+	d.toolEmbedMu.Unlock()
+
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.embedToolDescriptorsOnce(ctx)
+		for {
+			d.embedToolDescriptorsOnce(ctx)
+			d.toolEmbedMu.Lock()
+			if !d.toolEmbedPending || ctx.Err() != nil {
+				d.toolEmbedRunning = false
+				d.toolEmbedPending = false
+				d.toolEmbedMu.Unlock()
+				return
+			}
+			d.toolEmbedPending = false
+			d.toolEmbedMu.Unlock()
+		}
 	}()
 }
 

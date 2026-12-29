@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"os"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,12 +45,11 @@ func TestGrandchildSleeper(t *testing.T) {
 func TestKillGroup_ReapsGrandchildren(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestGrandchildHelper$")
 	cmd.Env = append(os.Environ(), grandchildHelperEnv+"=1")
-	proc.InGroup(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatalf("stdout pipe: %v", err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := proc.StartInGroup(cmd); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
 	}
 	t.Cleanup(func() { _ = proc.KillGroup(cmd.Process); _, _ = cmd.Process.Wait() })
@@ -85,23 +83,17 @@ func TestKillGroup_ReapsGrandchildren(t *testing.T) {
 		"the defect this exists to prevent", grandchild)
 }
 
-// A nil command must be tolerated: callers reach InGroup on paths where the command may not have
+// A nil command must be tolerated: callers reach StartInGroup on paths where the command may not have
 // been built. The assertion is that the process survives the call, which is what a panic here would
-// take away.
-func TestInGroup_IsSafeOnANilCommand(t *testing.T) {
+// take away, and that nothing is reported as an error.
+func TestStartInGroup_IsSafeOnANilCommand(t *testing.T) {
 	defer func() {
 		if r := recover(); r != nil {
-			t.Fatalf("InGroup(nil) panicked: %v", r)
+			t.Fatalf("StartInGroup(nil) panicked: %v", r)
 		}
 	}()
-	proc.InGroup(nil)
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
-	proc.InGroup(cmd)
-	// Windows InGroup is a deliberate no-op (group_windows.go: grouping there needs a running
-	// child, which does not exist before Start), so there is nothing to set. The SysProcAttr
-	// contract is the Unix half of InGroup.
-	if runtime.GOOS != "windows" && cmd.SysProcAttr == nil {
-		t.Error("InGroup must set SysProcAttr on a real command, or KillGroup has no group to signal")
+	if err := proc.StartInGroup(nil); err != nil {
+		t.Errorf("StartInGroup(nil) = %v, want nil", err)
 	}
 }
 

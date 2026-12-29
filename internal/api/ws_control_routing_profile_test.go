@@ -8,7 +8,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/routingview"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-437: the dashboard's Apply sent the profile inside config.patch, so it landed in

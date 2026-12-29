@@ -21,82 +21,107 @@ func (openAICompatibleMessageNormalizer) Qualifies(input ProviderMessageNormaliz
 }
 
 func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormalizationInput) ([]map[string]any, ToolMessageNormalizationFidelity, error) {
-	msgs := make([]map[string]any, 0, len(input.Messages))
-	fidelity := ToolMessageExact
-	downgradedToolCalls := make(map[string]string)
-	structuredToolCalls := make(map[string]struct{})
-	lastTranscript := -1
-	for i, m := range input.Messages {
-		msg := map[string]any{"role": m.Role}
-
-		if m.ToolCallID != "" {
-			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(toolName, m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			if _, structured := structuredToolCalls[m.ToolCallID]; !structured {
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			delete(structuredToolCalls, m.ToolCallID)
-			msg["tool_call_id"] = m.ToolCallID
-			msg["content"] = openAICompatibleMessageContent(m)
-			if m.Name != "" {
-				msg["name"] = m.Name
-			}
-			msgs = append(msgs, msg)
-			continue
-		}
-		if m.Role == "tool" {
-			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolResultTranscript(m.Name, m))
-			fidelity = ToolMessageRepaired
-			continue
-		}
-
-		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			if input.DisableStructuredToolHistory ||
-				input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" ||
-				!assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
-				for _, tc := range m.ToolCalls {
-					if tc.ID == "" {
-						continue
-					}
-					downgradedToolCalls[tc.ID] = tc.Function.Name
-				}
-				msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
-				fidelity = ToolMessageRepaired
-				continue
-			}
-			msg["content"] = m.Content
-			if m.ReasoningContent != "" {
-				msg["reasoning_content"] = m.ReasoningContent
-			}
-			msg["tool_calls"] = openAICompatibleToolCalls(m.ToolCalls)
-			for _, tc := range m.ToolCalls {
-				if tc.ID != "" {
-					structuredToolCalls[tc.ID] = struct{}{}
-				}
-			}
-			msgs = append(msgs, msg)
-			continue
-		}
-
-		if m.Content != "" || len(m.ContentParts) > 0 {
-			msg["content"] = openAICompatibleMessageContent(m)
-		}
-		if len(m.ToolCalls) > 0 {
-			msgs = appendReplayTranscript(msgs, &lastTranscript, historicalToolCallTranscript(m))
-			fidelity = ToolMessageRepaired
-			continue
-		}
-		if m.Name != "" {
-			msg["name"] = m.Name
-		}
-		msgs = append(msgs, msg)
+	st := openAINormalizeState{
+		msgs:                make([]map[string]any, 0, len(input.Messages)),
+		fidelity:            ToolMessageExact,
+		downgradedToolCalls: make(map[string]string),
+		structuredToolCalls: make(map[string]struct{}),
+		lastTranscript:      -1,
 	}
-	return msgs, fidelity, nil
+	for i, m := range input.Messages {
+		st.normalizeMessage(input, i, m)
+	}
+	return st.msgs, st.fidelity, nil
+}
+
+type openAINormalizeState struct {
+	msgs                []map[string]any
+	fidelity            ToolMessageNormalizationFidelity
+	downgradedToolCalls map[string]string
+	structuredToolCalls map[string]struct{}
+	lastTranscript      int
+}
+
+func (s *openAINormalizeState) appendReplay(transcript string) {
+	s.msgs = appendReplayTranscript(s.msgs, &s.lastTranscript, transcript)
+	s.fidelity = ToolMessageRepaired
+}
+
+func (s *openAINormalizeState) normalizeMessage(input ProviderMessageNormalizationInput, idx int, m Message) {
+	if m.ToolCallID != "" {
+		s.normalizeToolResultMessage(m)
+		return
+	}
+	if m.Role == "tool" {
+		s.appendReplay(historicalToolResultTranscript(m.Name, m))
+		return
+	}
+	if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+		s.normalizeAssistantToolCalls(input, idx, m)
+		return
+	}
+	if len(m.ToolCalls) > 0 {
+		s.appendReplay(historicalToolCallTranscript(m))
+		return
+	}
+	msg := map[string]any{"role": m.Role}
+	if m.Content != "" || len(m.ContentParts) > 0 {
+		msg["content"] = openAICompatibleMessageContent(m)
+	}
+	if m.Name != "" {
+		msg["name"] = m.Name
+	}
+	s.msgs = append(s.msgs, msg)
+}
+
+func (s *openAINormalizeState) normalizeToolResultMessage(m Message) {
+	if toolName, downgraded := s.downgradedToolCalls[m.ToolCallID]; downgraded {
+		s.appendReplay(historicalToolResultTranscript(toolName, m))
+		return
+	}
+	if _, structured := s.structuredToolCalls[m.ToolCallID]; !structured {
+		s.appendReplay(historicalToolResultTranscript(m.Name, m))
+		return
+	}
+	delete(s.structuredToolCalls, m.ToolCallID)
+	msg := map[string]any{
+		"role":         m.Role,
+		"tool_call_id": m.ToolCallID,
+		"content":      openAICompatibleMessageContent(m),
+	}
+	if m.Name != "" {
+		msg["name"] = m.Name
+	}
+	s.msgs = append(s.msgs, msg)
+}
+
+func (s *openAINormalizeState) normalizeAssistantToolCalls(input ProviderMessageNormalizationInput, idx int, m Message) {
+	mustDowngrade := input.DisableStructuredToolHistory ||
+		(input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "") ||
+		!assistantToolCallsImmediatelyPaired(input.Messages, idx, m.ToolCalls)
+	if mustDowngrade {
+		for _, tc := range m.ToolCalls {
+			if tc.ID != "" {
+				s.downgradedToolCalls[tc.ID] = tc.Function.Name
+			}
+		}
+		s.appendReplay(historicalToolCallTranscript(m))
+		return
+	}
+	msg := map[string]any{
+		"role":       m.Role,
+		"content":    m.Content,
+		"tool_calls": openAICompatibleToolCalls(m.ToolCalls),
+	}
+	if m.ReasoningContent != "" && (!input.IsLocal || input.Behavior.RequireReasoningContentForToolCalls) {
+		msg["reasoning_content"] = m.ReasoningContent
+	}
+	for _, tc := range m.ToolCalls {
+		if tc.ID != "" {
+			s.structuredToolCalls[tc.ID] = struct{}{}
+		}
+	}
+	s.msgs = append(s.msgs, msg)
 }
 
 func assistantToolCallsImmediatelyPaired(messages []Message, assistantIdx int, toolCalls []ToolCall) bool {
@@ -134,8 +159,9 @@ func assistantToolCallsImmediatelyPaired(messages []Message, assistantIdx int, t
 // IsProviderReplayTranscript must recognise exactly what this file writes. A literal here and a
 // different literal there is how a recogniser silently stops matching.
 const (
-	replayContentLinePrefix  = "Assistant content: "
-	replayToolCallLinePrefix = "Assistant requested tool "
+	replayContentLinePrefix    = "Assistant content: "
+	replayToolCallLinePrefix   = "Assistant requested tool "
+	replayToolResultLinePrefix = "Tool result from "
 )
 
 func historicalToolCallTranscript(m Message) string {
@@ -157,31 +183,56 @@ func historicalToolCallTranscript(m Message) string {
 	return strings.Join(parts, "\n")
 }
 
-// IsProviderReplayTranscript reports whether s is the tool-history transcript that
-// historicalToolCallTranscript synthesises above, and not an answer to the user.
+// IsProviderReplayTranscript reports whether s contains or consists of the
+// tool-history transcript grammar that historicalToolCallTranscript /
+// historicalToolResultTranscript synthesise, rather than a clean user answer.
 //
-// WHY THIS EXISTS. The transcript enters the model's context as an assistant message, and the
-// model imitates the format it sees. Turn 054fe3b7 shipped
-// "Assistant content: [assistant message]\nAssistant requested tool browser_read_page with
-// arguments {}." to a user who asked for a job title. The terminal answer judge used to catch
-// that, at the price of a model call on every turn. It needs no model: this engine writes the
-// grammar, so this engine can recognise it.
-//
-// Every non-blank line must match and there must be at least one. A real answer that mentions a
-// tool call does not consist ONLY of these lines.
+// Matches both pure transcript replies and mixed prose+transcript replies
+// (recorded on live turn 08c9e695: "Let me record the key facts... Assistant
+// requested tool recall_memory with arguments ...").
 func IsProviderReplayTranscript(s string) bool {
+	if strings.Contains(s, replayToolCallLinePrefix) || strings.Contains(s, replayToolResultLinePrefix) {
+		return true
+	}
 	matched := 0
 	for _, line := range strings.Split(s, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		if !strings.HasPrefix(line, replayContentLinePrefix) && !strings.HasPrefix(line, replayToolCallLinePrefix) {
+		if !strings.HasPrefix(line, replayContentLinePrefix) {
 			return false
 		}
 		matched++
 	}
 	return matched > 0
+}
+
+// StripProviderReplayTranscript removes lines or trailing fragments matching the
+// internal tool-history replay grammar while preserving any plain answer prose.
+func StripProviderReplayTranscript(s string) string {
+	var kept []string
+	for _, rawLine := range strings.Split(s, "\n") {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, replayToolCallLinePrefix) ||
+			strings.HasPrefix(trimmed, replayToolResultLinePrefix) ||
+			strings.HasPrefix(trimmed, replayContentLinePrefix) {
+			continue
+		}
+		line := trimmed
+		for _, marker := range []string{replayToolCallLinePrefix, replayToolResultLinePrefix} {
+			if idx := strings.Index(line, marker); idx >= 0 {
+				line = strings.TrimSpace(line[:idx])
+			}
+		}
+		if line != "" {
+			kept = append(kept, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // appendReplayTranscript appends a downgraded tool-history line as an assistant message, or

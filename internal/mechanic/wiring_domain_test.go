@@ -209,3 +209,37 @@ func TestWiringDomain_InertGatesDoNotWaitForMaturity(t *testing.T) {
 		t.Error("an inert gate must be reported on a young instance too; it is wrong on day one")
 	}
 }
+
+// A sibling heartbeat task writing to heartbeat_task_results must not mask another
+// declared heartbeat task that has never recorded a result of its own kind.
+func TestWiringDomain_HeartbeatChecksPerKindNotMaskedBySiblings(t *testing.T) {
+	d, store, cfg, ctx := wiringFixture(t, nil)
+	matureInstance(t, store, ctx)
+	cfg.Heartbeat.IntervalSeconds = 60
+
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO heartbeat_task_results (id, task_name, success, message)
+		 VALUES (?, 'survival_check', 1, 'ok')`,
+		db.NewID()); err != nil {
+		t.Fatalf("seed survival_check evidence: %v", err)
+	}
+
+	report, err := d.Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+	var summaries []string
+	for _, p := range report.Proposed {
+		summaries = append(summaries, p.Summary)
+	}
+	joined := strings.Join(summaries, "\n")
+	if strings.Contains(joined, "survival_check") {
+		t.Errorf("survival_check has recorded evidence and must not be reported inert:\n%s", joined)
+	}
+	if !strings.Contains(joined, "memory_prune") {
+		t.Errorf("memory_prune has no recorded evidence and must not be masked by survival_check:\n%s", joined)
+	}
+	if !strings.Contains(joined, "cache_evict") {
+		t.Errorf("cache_evict has no recorded evidence and must not be masked by survival_check:\n%s", joined)
+	}
+}

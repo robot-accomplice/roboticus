@@ -1,6 +1,9 @@
 package updatecmd
 
-import "strings"
+import (
+	"kopos/internal/textutil"
+	"strings"
+)
 
 // Content-pack freshness is decided by per-pack CONTENT HASH, never by the registry
 // manifest's single top-level Version. That Version was frozen at "0.11.0" across
@@ -56,7 +59,7 @@ func sameFileHashes(a, b map[string]string) bool {
 func shortHash(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 12 {
-		return s[:12]
+		return textutil.TruncateBytes(s, 12)
 	}
 	return s
 }

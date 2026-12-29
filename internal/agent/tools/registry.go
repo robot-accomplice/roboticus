@@ -218,7 +218,7 @@ func (r *Registry) Names() []string {
 // and directly callable, independent of operator AlwaysInclude config. Memory
 // recall is a first-class capability at all times; it is never demoted into the
 // catalog/hydration band.
-var memoryRecallFloor = []string{"recall_memory", "get_memory_stats"}
+var memoryRecallFloor = []string{toolNameRecallMemory, "get_memory_stats"}
 
 // MemoryRecallFloor returns the always-resident memory-recall tool names.
 func MemoryRecallFloor() []string {
@@ -232,7 +232,7 @@ func MemoryRecallFloor() []string {
 // makes starvation unrecoverable; pruning recall_memory loses memory mid-task.
 // search_capabilities is how the agent checks its catalog before it declines
 // (KOP-407); without it a disabled skill or an unloaded tool reads as missing.
-var mandatoryToolFloor = []string{"request_tools", "recall_memory", SearchCapabilitiesName}
+var mandatoryToolFloor = []string{"request_tools", toolNameRecallMemory, SearchCapabilitiesName}
 
 // MandatoryToolFloor returns the hard tool-surface floor (request_tools,
 // recall_memory, search_capabilities) that no envelope/policy may drop.
@@ -315,4 +315,72 @@ func wireSchema(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return buf.Bytes()
+}
+
+// alwaysExcludedChildTools are structurally removed from every child subagent registry
+// regardless of allow-list so depth-1 delegation cannot recurse or mint new subagents.
+var alwaysExcludedChildTools = map[string]bool{
+	"orchestrate-subagents": true,
+	"compose-subagent":      true,
+}
+
+// defaultExcludedUnscopedChildTools are excluded when a subagent has an unset (nil)
+// allow-list, preventing unscoped child loops from sending outbound messages or
+// scheduling cron jobs unless explicitly granted in allowed_tools.
+var defaultExcludedUnscopedChildTools = map[string]bool{
+	toolNameSendEmail:            true,
+	toolNameChannelSend:          true,
+	"slack_post_message":    true,
+	"slack_react":           true,
+	toolNameCalendarCreateEvent: true,
+	"calendar_update_event": true,
+	"calendar_delete_event": true,
+	"cron":                  true,
+	"schedule_task":         true,
+}
+
+// FilterForSubagent returns a new Registry containing only the tools a child subagent
+// may invoke (KOP-314):
+//   - If allowedTools != nil (including empty slice): only tools explicitly listed in
+//     allowedTools are included, minus alwaysExcludedChildTools.
+//   - If allowedTools == nil (unset): all parent tools are included except
+//     alwaysExcludedChildTools and defaultExcludedUnscopedChildTools.
+func (r *Registry) FilterForSubagent(allowedTools []string) *Registry {
+	child := NewRegistry()
+	if r == nil {
+		return child
+	}
+	var allowSet map[string]bool
+	if allowedTools != nil {
+		allowSet = make(map[string]bool, len(allowedTools))
+		for _, name := range allowedTools {
+			allowSet[name] = true
+		}
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, name := range r.order {
+		if alwaysExcludedChildTools[name] {
+			continue
+		}
+		if allowSet != nil {
+			if !allowSet[name] {
+				continue
+			}
+		} else if defaultExcludedUnscopedChildTools[name] {
+			continue
+		}
+		t, ok := r.tools[name]
+		if !ok {
+			continue
+		}
+		child.tools[name] = t
+		child.order = append(child.order, name)
+		if d, ok := r.descriptors[name]; ok && d != nil {
+			copied := *d
+			child.descriptors[name] = &copied
+		}
+	}
+	return child
 }

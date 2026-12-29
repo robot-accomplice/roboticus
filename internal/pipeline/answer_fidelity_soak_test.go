@@ -6,8 +6,9 @@ import (
 	"context"
 	"testing"
 
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // answer_fidelity_soak_test.go — the pipeline-side half of the answer-fidelity
@@ -108,7 +109,7 @@ func TestAnswerFidelitySoak_PersistSurvivesCancelledContext(t *testing.T) {
 // it on rewrite/block, so an unchanged answer means Content == input with no
 // block/retry.
 func TestAnswerFidelitySoak_GuardsDoNotOverwriteCorrectAnswers(t *testing.T) {
-	gc := DefaultGuardChain()
+	gc := guards.DefaultGuardChain()
 	answers := correctAnswers()
 	checks, failures := 0, 0
 

@@ -14,10 +14,10 @@ import (
 // that shares only the thread store: the state a restart keeps.
 func TestReplyAfterRestartThreadsToTheInboundMessage(t *testing.T) {
 	mb := NewMailbox()
-	mb.Inject("zack@kustum.ae", "Budget", "Please confirm the budget.")
+	mb.Inject("zack@example.com", "Budget", "Please confirm the budget.")
 	store := mail.NewMemoryThreadStore()
 
-	_, poller := startIMAP(t, mb, []string{"zack@kustum.ae"})
+	_, poller := startIMAP(t, mb, []string{"zack@example.com"})
 	poller.SetThreadStore(store)
 	if _, err := poller.PollOnceWithOptions(context.Background(), mail.PollOptions{IMAPSearch: mail.IMAPSearchAll}); err != nil {
 		t.Fatalf("poll: %v", err)
@@ -27,7 +27,7 @@ func TestReplyAfterRestartThreadsToTheInboundMessage(t *testing.T) {
 	sender.SetThreadStore(store)
 	for _, body := range []string{"Confirmed.", "One more note."} {
 		if err := sender.Send(context.Background(), mail.OutboundMessage{
-			To:       "zack@kustum.ae",
+			To:       "zack@example.com",
 			Body:     body,
 			Metadata: map[string]any{"subject": "Re: Budget"},
 		}); err != nil {

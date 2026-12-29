@@ -31,7 +31,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots := make(map[string]TopicSnapshotFunc, 32)
 
 	snapshots[TopicAgentStatus] = func() any {
-		return statusview.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime(), state.CurrentEmbeddingTier())
+		return statusview.ReadAgentStatus(state.LLM, state.CurrentConfig(), routes.ProcessStartTime(), state.CurrentEmbeddingTier())
 	}
 
 	snapshots[TopicModels] = func() any {
@@ -47,7 +47,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		// enable / disable / model switch immediately. The daemon's in-memory config is
 		// only hot-reloaded for logging, so using it left the snapshot stale ("off / not
 		// set", row still "Enable") after a live activation until a daemon restart.
-		cfg := state.Config
+		cfg := state.CurrentConfig()
 		if fresh, err := core.LoadConfigFromFile(core.ConfigFilePath()); err == nil {
 			cfg = &fresh
 		}
@@ -87,7 +87,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicRoster] = func() any {
-		return agentstate.ReadRoster(context.Background(), state.Store, state.Config)
+		return agentstate.ReadRoster(context.Background(), state.Store, state.CurrentConfig())
 	}
 
 	snapshots[TopicSubagents] = buildSubagentsSnapshot(state)
@@ -150,14 +150,14 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots[TopicLogs] = buildLogsSnapshot(state)
 
 	snapshots[TopicMCP] = func() any {
-		return mcpstate.ReadServers(state.Config, state.MCP)
+		return mcpstate.ReadServers(state.CurrentConfig(), state.MCP)
 	}
 
 	// Routing composite.
 	snapshots[TopicRouting] = func() any {
 		return map[string]any{
 			"breakers":    breakerview.ReadRoutingBreakers(state.LLM),
-			"diagnostics": routingview.ReadDiagnostics(context.Background(), state.Store, state.Config, state.LLM),
+			"diagnostics": routingview.ReadDiagnostics(context.Background(), state.Store, state.CurrentConfig(), state.LLM),
 		}
 	}
 
@@ -175,10 +175,10 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			}
 		}
 		selected := map[string]string{}
-		if state != nil && state.Config != nil {
-			selected["audio_input"] = state.Config.Voice.InputDeviceID
-			selected["audio_output"] = state.Config.Voice.OutputDeviceID
-			selected["video_input"] = state.Config.Camera.DefaultDeviceID
+		if cfg := state.CurrentConfig(); cfg != nil {
+			selected["audio_input"] = cfg.Voice.InputDeviceID
+			selected["audio_output"] = cfg.Voice.OutputDeviceID
+			selected["video_input"] = cfg.Camera.DefaultDeviceID
 		}
 		return map[string]any{
 			"devices":  inventory.Devices,

@@ -8,8 +8,9 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/trace"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // stubPruner is a deterministic ToolPruner for stage-integration tests.
@@ -89,10 +90,10 @@ func TestStageToolPruning_PopulatesSessionAndTrace(t *testing.T) {
 
 	// Pull the trace back out of the store — same mechanism the
 	// behavioral_fitness tests use — and locate the tool_pruning span.
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 
-	var toolSpan *TraceSpan
+	var toolSpan *trace.TraceSpan
 	for i := range spans {
 		if spans[i].Name == "tool_pruning" {
 			toolSpan = &spans[i]
@@ -113,12 +114,12 @@ func TestStageToolPruning_PopulatesSessionAndTrace(t *testing.T) {
 	// correctness of the encoding is covered by the annotator's own
 	// unit tests.
 	requiredKeys := []string{
-		TraceNSToolSearch + ".candidates_considered",
-		TraceNSToolSearch + ".candidates_selected",
-		TraceNSToolSearch + ".candidates_pruned",
-		TraceNSToolSearch + ".token_savings",
-		TraceNSToolSearch + ".top_scores",
-		TraceNSToolSearch + ".embedding_status",
+		trace.TraceNSToolSearch + ".candidates_considered",
+		trace.TraceNSToolSearch + ".candidates_selected",
+		trace.TraceNSToolSearch + ".candidates_pruned",
+		trace.TraceNSToolSearch + ".token_savings",
+		trace.TraceNSToolSearch + ".top_scores",
+		trace.TraceNSToolSearch + ".embedding_status",
 	}
 	for _, key := range requiredKeys {
 		if _, ok := toolSpan.Metadata[key]; !ok {
@@ -130,12 +131,12 @@ func TestStageToolPruning_PopulatesSessionAndTrace(t *testing.T) {
 	// Key values should round-trip the stub's numeric fields. JSON
 	// encoding pushes all numbers through float64; compare as float64
 	// to avoid type-assertion fragility.
-	assertNumericAnnotation(t, toolSpan, TraceNSToolSearch+".candidates_considered", 25)
-	assertNumericAnnotation(t, toolSpan, TraceNSToolSearch+".candidates_selected", 3)
-	assertNumericAnnotation(t, toolSpan, TraceNSToolSearch+".candidates_pruned", 22)
-	assertNumericAnnotation(t, toolSpan, TraceNSToolSearch+".token_savings", 1200)
+	assertNumericAnnotation(t, toolSpan, trace.TraceNSToolSearch+".candidates_considered", 25)
+	assertNumericAnnotation(t, toolSpan, trace.TraceNSToolSearch+".candidates_selected", 3)
+	assertNumericAnnotation(t, toolSpan, trace.TraceNSToolSearch+".candidates_pruned", 22)
+	assertNumericAnnotation(t, toolSpan, trace.TraceNSToolSearch+".token_savings", 1200)
 
-	if got := toolSpan.Metadata[TraceNSToolSearch+".embedding_status"]; got != "ok" {
+	if got := toolSpan.Metadata[trace.TraceNSToolSearch+".embedding_status"]; got != "ok" {
 		t.Errorf("embedding_status = %v; want \"ok\"", got)
 	}
 }
@@ -162,8 +163,8 @@ func TestStageToolPruning_AbsentPrunerIsNoOp(t *testing.T) {
 		t.Fatalf("RunPipeline: %v", err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
 	found := false
 	for _, s := range spans {
 		if s.Name == "tool_pruning" {
@@ -172,7 +173,7 @@ func TestStageToolPruning_AbsentPrunerIsNoOp(t *testing.T) {
 				t.Errorf("tool_pruning outcome = %q; want ok on no-op path", s.Outcome)
 			}
 			for k := range s.Metadata {
-				if strings.HasPrefix(k, TraceNSToolSearch+".") {
+				if strings.HasPrefix(k, trace.TraceNSToolSearch+".") {
 					t.Errorf("tool_pruning no-op span should not emit tool_search annotations, got %q", k)
 				}
 			}
@@ -205,9 +206,9 @@ func TestStageToolPruning_PrunerErrorDegradesGracefully(t *testing.T) {
 		t.Fatalf("RunPipeline must not surface pruner errors: %v", err)
 	}
 
-	trace := extractFullTrace(t, store, outcome.SessionID)
-	spans := extractSpans(t, trace.StagesJSON)
-	var toolSpan *TraceSpan
+	pt := extractFullTrace(t, store, outcome.SessionID)
+	spans := extractSpans(t, pt.StagesJSON)
+	var toolSpan *trace.TraceSpan
 	for i := range spans {
 		if spans[i].Name == "tool_pruning" {
 			toolSpan = &spans[i]
@@ -220,9 +221,9 @@ func TestStageToolPruning_PrunerErrorDegradesGracefully(t *testing.T) {
 	if toolSpan.Outcome != "error" {
 		t.Errorf("tool_pruning outcome = %q; want %q when pruner fails", toolSpan.Outcome, "error")
 	}
-	if got, ok := toolSpan.Metadata[TraceNSToolSearch+".error"]; !ok || !strings.Contains(toString(got), "embedding provider unavailable") {
+	if got, ok := toolSpan.Metadata[trace.TraceNSToolSearch+".error"]; !ok || !strings.Contains(toString(got), "embedding provider unavailable") {
 		t.Errorf("tool_pruning should annotate error message; got metadata[%q]=%v",
-			TraceNSToolSearch+".error", got)
+			trace.TraceNSToolSearch+".error", got)
 	}
 }
 
@@ -232,7 +233,7 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
-func assertNumericAnnotation(t *testing.T, span *TraceSpan, key string, want float64) {
+func assertNumericAnnotation(t *testing.T, span *trace.TraceSpan, key string, want float64) {
 	t.Helper()
 	raw, ok := span.Metadata[key]
 	if !ok {
@@ -276,7 +277,7 @@ func toString(v any) string {
 	return string(b)
 }
 
-func spanSummary(spans []TraceSpan) string {
+func spanSummary(spans []trace.TraceSpan) string {
 	names := make([]string, 0, len(spans))
 	for _, s := range spans {
 		names = append(names, s.Name)

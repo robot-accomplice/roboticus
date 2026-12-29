@@ -181,7 +181,7 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 		searchSource = "fallback"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
-		ctxBuilder.SetToolCatalog(renderToolCatalog(catalog))
+		ctxBuilder.SetToolCatalog(renderToolCatalogWithMaxRunes(catalog, toolSearchCfg.CatalogDescMaxRunes))
 	}
 	return selectedDefs, searchStats, searchSource, selectedSet
 }
@@ -194,6 +194,11 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 // the tail as its own post-catalog message so msg[0] stays byte-stable for prefix caching.
 func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *session.Session, promptCfg agent.PromptConfig, selectedDefs []llm.ToolDef, selectedSet bool) (cfgOut agent.PromptConfig, promptProfileOut, systemPromptOut, dynamicTailOut string) {
 	cfg, promptProfile := applyPromptProfileForSession(ctx, store, sess, promptCfg)
+	// The model is told the workspace its tools act in. A turn may narrow it
+	// (pipeline.Input.Workspace), so the session, not the boot config, is the authority.
+	if ws := strings.TrimSpace(sess.Workspace); ws != "" {
+		cfg.Workspace = ws
+	}
 	// Keep the prompt-layer roster aligned with the structured tool surface
 	// sent in llm.Request.Tools. Pre-v1.0.6 this block kept the daemon boot's
 	// full registry roster in PromptConfig while the request carried a pruned
@@ -240,6 +245,9 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	cfg.FailedSources = sess.PriorFailedSourcesSummary()
 	cfg.PriorToolWork = sess.PriorToolWorkSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
+	if !cfg.IsSubagent && store != nil && sess != nil && cfg.SiblingAwarenessWindowMin > 0 {
+		cfg.SiblingSessionActivity = formatSiblingSessionActivity(ctx, store, sess.AgentID, sess.ID, cfg.SiblingAwarenessWindowMin)
+	}
 	cfg.ToolProfile = sess.TurnToolProfile()
 	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
 	// Split the prompt so the STABLE prefix is HMAC-wrapped INDEPENDENTLY and stays
@@ -325,6 +333,9 @@ func injectSessionMemory(ctxBuilder *agent.ContextBuilder, sess *session.Session
 	if memIdx := sess.MemoryIndex(); memIdx != "" {
 		ctxBuilder.SetMemoryIndex(memIdx)
 	}
+	if lessons := sess.Lessons(); lessons != "" {
+		ctxBuilder.SetLessons(lessons)
+	}
 	if hippo := sess.HippocampusSummary(); hippo != "" {
 		ctxBuilder.AppendSystemNote(hippo)
 	}
@@ -376,13 +387,27 @@ func formatCheckpointRestoreNote(rec db.CheckpointRecord) string {
 	return "[Checkpoint Restore]\n" + strings.Join(parts, "\n")
 }
 
-func truncateForNote(s string, max int) string {
+func truncateForNote(s string, maxLen int) string {
 	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
-	if max <= 0 || len(s) <= max {
+	if maxLen <= 0 || len(s) <= maxLen {
 		return s
 	}
-	if max <= 3 {
-		return textutil.TruncateBytes(s, max)
+	if maxLen <= 3 {
+		return textutil.TruncateBytes(s, maxLen)
 	}
-	return textutil.TruncateBytesWithSuffix(s, max, "...")
+	return textutil.TruncateBytesWithSuffix(s, maxLen, "...")
+}
+
+func formatSiblingSessionActivity(ctx context.Context, store *db.Store, agentID, sessionID string, windowMin int) string {
+	items, err := store.RecentSiblingActivity(ctx, agentID, sessionID, windowMin, 3)
+	if err != nil || len(items) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Another session for this operator is active or just completed (memory ingestion may still be settling; check recall_memory if relevant):\n")
+	for _, item := range items {
+		shortID := textutil.TruncateBytes(item.SessionID, 8)
+		fmt.Fprintf(&sb, "- [%s] session=%s channel=%s: %s\n", item.Status, shortID, item.Channel, item.TopicPreview)
+	}
+	return strings.TrimSpace(sb.String())
 }

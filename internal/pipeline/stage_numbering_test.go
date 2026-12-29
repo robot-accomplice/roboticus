@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"kopos/internal/pipeline/trace"
 )
 
 var (
@@ -51,6 +53,9 @@ func TestStageNumbering_ReadmeMatchesTheAuthoritativeList(t *testing.T) {
 			"remember stage numbers are stable identifiers, so an inserted stage takes a decimal "+
 			"rather than renumbering its successors.", claimed, len(stages))
 	}
+	if got := trace.MajorStageCount(); got != len(stages) {
+		t.Errorf("trace.MajorStageCount() = %d, want %d to match pipeline_run.go's major stages", got, len(stages))
+	}
 }
 
 // The decimal insertions must stay documented. They exist precisely because renumbering would
@@ -87,6 +92,35 @@ func TestStageNumbering_DecimalInsertionsAreDocumented(t *testing.T) {
 			t.Errorf("stage %s is marked in the run path but absent from the authoritative list in "+
 				"Run's doc comment. A decimal stage nobody can look up is worse than a renumbered "+
 				"one, because it reads as a typo.", stage)
+		}
+		if _, ok := trace.LookupStageByDecimal(stage); !ok {
+			t.Errorf("stage %s is marked in the run path but absent from trace.StageRegistry (internal/pipeline/trace/stages.go)", stage)
+		}
+	}
+}
+
+// Pipeline stages must start spans via BeginStage(trace.Stage...) rather than raw
+// BeginSpan("...") string literals so stage names and decimal log IDs cannot drift (#452).
+func TestStageNumbering_PipelineUsesTypedBeginStage(t *testing.T) {
+	t.Parallel()
+
+	patterns := []string{"*.go", filepath.Join("directturn", "*.go")}
+	for _, pattern := range patterns {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatalf("glob %q: %v", pattern, err)
+		}
+		for _, path := range matches {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			data, rerr := os.ReadFile(path)
+			if rerr != nil {
+				t.Fatalf("read %s: %v", path, rerr)
+			}
+			if strings.Contains(string(data), ".BeginSpan(") {
+				t.Errorf("%s uses raw .BeginSpan(...) instead of typed .BeginStage(trace.Stage...)", path)
+			}
 		}
 	}
 }

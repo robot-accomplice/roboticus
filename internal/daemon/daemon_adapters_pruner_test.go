@@ -7,7 +7,9 @@ import (
 	"kopos/internal/agent"
 	"kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/session"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -359,5 +361,131 @@ func TestPrunerAdapter_CarriedToolsArePinned(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("PruneTools = %v, want carried ghola on the surface", defs)
+	}
+}
+
+func TestPrunerAdapter_PinsQueryTableForAgentTableRequests_328(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(filepath.Join(t.TempDir(), "tables.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	if err := db.SeedBenchmarkAgentTables(ctx, store, "default"); err != nil {
+		t.Fatalf("SeedBenchmarkAgentTables: %v", err)
+	}
+
+	reg := agent.NewToolRegistry()
+	reg.Register(stubTool{name: "query_table", description: "Query an agent-owned database table"})
+	reg.Register(stubTool{name: "read_file", description: "Read a file"})
+	reg.Register(stubTool{name: "write_file", description: "Write a file"})
+	reg.Register(stubTool{name: "list_directory", description: "List directory entries"})
+
+	pruner := &prunerAdapter{
+		store:         store,
+		tools:         reg,
+		toolSearchCfg: tools.ToolSearchConfig{TopK: 2, TokenBudget: 10000},
+	}
+
+	t.Run("TOOL_USE:C4 offers query_table in focused_analysis_authoring", func(t *testing.T) {
+		sess := session.New("s-c4", "default", "Bot")
+		sess.AddUserMessage("Query the agent-owned database tables bench_sessions and bench_tool_costs, analyze the costs, and write a report to the workspace.")
+		sess.SetTurnEnvelopePolicy("standard", "focused_analysis_authoring", "report authoring")
+
+		defs, _, err := pruner.PruneTools(ctx, sess)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, d := range defs {
+			if d.Function.Name == "query_table" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("expected query_table on first-call surface, got %v", defs)
+		}
+	})
+
+	t.Run("unrelated report request does not pin query_table", func(t *testing.T) {
+		sess := session.New("s-files", "default", "Bot")
+		sess.AddUserMessage("Write a report about the files in this folder")
+		sess.SetTurnEnvelopePolicy("standard", "focused_analysis_authoring", "report authoring")
+
+		pinned := pruner.AlwaysIncluded(sess)
+		if containsString(pinned, "query_table") {
+			t.Fatalf("unrelated file report must not pin query_table, got AlwaysIncluded=%v", pinned)
+		}
+	})
+
+	t.Run("Query my table bench_sessions pins query_table in every profile", func(t *testing.T) {
+		profiles := []string{
+			"",
+			"focused_inspection",
+			"focused_authoring",
+			"focused_analysis_authoring",
+			"focused_source_code",
+			"focused_memory_action",
+			"focused_scheduling",
+			"focused_web_read",
+			"focused_delegation",
+		}
+		for _, prof := range profiles {
+			sess := session.New("s-"+prof, "default", "Bot")
+			sess.AddUserMessage("Query my table bench_sessions")
+			sess.SetTurnEnvelopePolicy("standard", prof, "test profile")
+
+			pinned := pruner.AlwaysIncluded(sess)
+			if !containsString(pinned, "query_table") {
+				t.Errorf("profile %q: AlwaysIncluded = %v, want query_table pinned", prof, pinned)
+			}
+			defs, _, err := pruner.PruneTools(ctx, sess)
+			if err != nil {
+				t.Fatalf("profile %q: PruneTools: %v", prof, err)
+			}
+			found := false
+			for _, d := range defs {
+				if d.Function.Name == "query_table" {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("profile %q: query_table missing from PruneTools defs", prof)
+			}
+		}
+	})
+}
+
+func TestPrunerAdapter_ArtifactWriteTurnPinsBothReadAndWriteTools(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.ReadFileTool{})
+	reg.Register(&tools.WriteFileTool{})
+	reg.Register(&tools.EchoTool{})
+
+	sess := session.New("s-read-write", "default", "Bot")
+	sess.AddUserMessage("Can you read ./a.txt and write the summary to ./b.txt?")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationArtifactWrite)})
+	sess.SetTurnEnvelopePolicy("standard", "focused_authoring", "test")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        1,
+			TokenBudget: 10000,
+		},
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools: %v", err)
+	}
+	names := toolDefNames(defs)
+	if !containsString(names, "read_file") {
+		t.Fatalf("selected tools = %v, want read_file alongside write_file", names)
+	}
+	if !containsString(names, "write_file") {
+		t.Fatalf("selected tools = %v, want write_file", names)
 	}
 }

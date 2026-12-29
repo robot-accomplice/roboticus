@@ -1,8 +1,10 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/artifacts"
+	"kopos/internal/pipeline/turntext"
+	"kopos/internal/textutil"
 	"strings"
-	"unicode"
 )
 
 // DecompositionDecision represents the outcome of the decomposition gate.
@@ -57,7 +59,7 @@ func utilityMargin(complexity float64, subtasks int, fitRatio float64) float64 {
 // EvaluateDecomposition decides whether a request needs multi-agent delegation.
 // Uses heuristics to detect multi-part requests that could benefit from parallel execution.
 func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult {
-	if len(ParseExpectedArtifactSpecs(content)) > 0 {
+	if len(artifacts.ParseExpectedArtifactSpecs(content)) > 0 {
 		return DecompositionResult{
 			Decision:  DecompCentralized,
 			Rationale: "bounded exact-content authoring should remain centralized",
@@ -65,7 +67,7 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 	}
 
 	// Detect numbered lists or bullet points as potential subtasks.
-	subtasks := extractSubtasks(content)
+	subtasks := turntext.ExtractSubtasks(content)
 
 	// Long messages with 3+ distinct subtasks may benefit from delegation.
 	if len(subtasks) >= 3 && len(content) > 200 {
@@ -92,7 +94,7 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 		for _, sp := range specialists {
 			phrase, domain := sp.phrase, sp.domain
 			if strings.Contains(lower, phrase) {
-				query := content[:min(100, len(content))]
+				query := textutil.TruncateBytes(content, 100)
 				margin := utilityMargin(0.8, 1, 0.7)
 				return DecompositionResult{
 					Decision:  DecompSpecialistProposal,
@@ -113,45 +115,4 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 		Decision:  DecompCentralized,
 		Rationale: "standard single-agent execution",
 	}
-}
-
-// extractSubtasks identifies numbered or bulleted items in the content.
-func extractSubtasks(content string) []string {
-	lines := strings.Split(content, "\n")
-	var tasks []string
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-
-		// Numbered list: "1. ...", "2) ...", etc.
-		if len(trimmed) >= 3 && unicode.IsDigit(rune(trimmed[0])) {
-			rest := strings.TrimLeft(trimmed, "0123456789")
-			if len(rest) > 0 && (rest[0] == '.' || rest[0] == ')') {
-				task := strings.TrimSpace(rest[1:])
-				if task != "" {
-					tasks = append(tasks, task)
-				}
-				continue
-			}
-		}
-
-		// Bulleted list: "- ...", "* ...", "• ..."
-		if trimmed[0] == '-' || trimmed[0] == '*' {
-			task := strings.TrimSpace(trimmed[1:])
-			if task != "" {
-				tasks = append(tasks, task)
-			}
-		}
-	}
-	return tasks
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

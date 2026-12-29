@@ -54,42 +54,45 @@ func imapFetch(c *imapConn, uid int) (fetchedMessage, error) {
 	return m, nil
 }
 
-// readFetchRaw consumes a FETCH BODY[] response and returns the message with CRLF line ends.
-// It counts the bytes announced by the {n} literal marker instead of waiting for a lone ")",
-// because a message line that is exactly ")" would otherwise end the message early.
-// A message over MaxRawMessageBytes is drained (the connection must stay in sync) and returned
-// as nil: a truncated message cannot verify, so it fails closed as unauthenticated.
+// readFetchRaw consumes a FETCH BODY[] response and returns the exact wire octets
+// announced by the {n} literal marker (KOP-410). Reading by octet count via io.ReadFull
+// never drifts on bare LF line endings and never mistakes literal content (such as a lone
+// ")" or a line starting with the fetch tag) for protocol responses.
+// A message over MaxRawMessageBytes is drained (the connection must stay in sync) and
+// returned as nil: a truncated message cannot verify, so it fails closed as unauthenticated.
 func readFetchRaw(c *imapConn, tag string) ([]byte, error) {
 	var buf []byte
-	remaining, inLiteral, overflow := 0, false, false
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
-		if inLiteral {
-			remaining -= len(text) + 2
-			if !overflow {
-				if len(buf)+len(text)+2 > MaxRawMessageBytes {
-					overflow, buf = true, nil
-				} else {
-					buf = append(buf, text...)
-					buf = append(buf, '\r', '\n')
-				}
-			}
-			if remaining <= 0 {
-				inLiteral = false
-			}
-			continue
+	overflow := false
+	for {
+		text, err := c.readLine()
+		if err != nil {
+			return nil, fmt.Errorf("imap: connection closed during fetch: %w", err)
 		}
 		if strings.HasPrefix(text, tag+" OK") {
+			if overflow {
+				return nil, nil
+			}
 			return buf, nil
 		}
 		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
 			return nil, fmt.Errorf("imap fetch: %s", text)
 		}
 		if n, ok := literalSize(text); ok {
-			remaining, inLiteral = n, n > 0
+			lit, tooBig, lerr := c.readLiteral(n)
+			if lerr != nil {
+				return nil, lerr
+			}
+			if tooBig {
+				overflow, buf = true, nil
+			} else if !overflow {
+				if len(buf)+len(lit) > MaxRawMessageBytes {
+					overflow, buf = true, nil
+				} else {
+					buf = append(buf, lit...)
+				}
+			}
 		}
 	}
-	return nil, fmt.Errorf("imap: connection closed during fetch")
 }
 
 // literalSize reads the {n} octet count that ends a FETCH line announcing a literal.
@@ -112,8 +115,11 @@ func literalSize(line string) (int, bool) {
 func readFetchResponse(c *imapConn, tag string) (header, body string, err error) {
 	var inHeader, inBody bool
 	var headerBuf, bodyBuf strings.Builder
-	for c.scanner.Scan() {
-		text := c.scanner.Text()
+	for {
+		text, rerr := c.readLine()
+		if rerr != nil {
+			break
+		}
 		if strings.HasPrefix(text, tag+" OK") {
 			break
 		}

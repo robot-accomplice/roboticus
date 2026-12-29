@@ -3,8 +3,10 @@ package pipeline
 import (
 	"context"
 
+	"kopos/internal/agent/policy"
 	"kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/directturn"
 )
 
 // directStage pairs a short-circuit stage with the effect risk it actually performs.
@@ -40,44 +42,34 @@ func directStages() []directStage {
 		// Risk is an annotation on each row, never a sort key.
 		{"skill_first", tools.RiskCaution, (*Pipeline).stageSkillFirst},
 		{"scheduler_direct_mutation", tools.RiskCaution, (*Pipeline).stageSchedulerDirectMutation},
-		{"tool_action_direct", tools.RiskCaution, (*Pipeline).stageToolActionDirect},
-		{"filesystem_count_direct", tools.RiskSafe, (*Pipeline).stageFilesystemCountDirect},
-		{"artifact_blocked_destination_direct", tools.RiskSafe, (*Pipeline).stageArtifactBlockedDestinationDirect},
-		{"artifact_write_direct", tools.RiskCaution, (*Pipeline).stageArtifactWriteDirect},
-		{"file_existence_direct", tools.RiskSafe, (*Pipeline).stageFileExistenceDirect},
-		{"filesystem_listing_direct", tools.RiskSafe, (*Pipeline).stageFilesystemListingDirect},
-		{"memory_intake_direct", tools.RiskCaution, (*Pipeline).stageMemoryIntakeDirect},
-		{"filesystem_distribution_direct", tools.RiskSafe, (*Pipeline).stageFilesystemDistributionDirect},
-		{"architecture_inspection_direct", tools.RiskSafe, (*Pipeline).stageArchitectureInspectionDirect},
+		{"tool_action_direct", tools.RiskCaution, viaDirectTurn(directturn.Runtime.StageToolActionDirect)},
+		{"filesystem_count_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFilesystemCountDirect)},
+		{"artifact_blocked_destination_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageArtifactBlockedDestinationDirect)},
+		{"artifact_write_direct", tools.RiskCaution, viaDirectTurn(directturn.Runtime.StageArtifactWriteDirect)},
+		{"file_existence_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFileExistenceDirect)},
+		{"filesystem_listing_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFilesystemListingDirect)},
+		{"memory_intake_direct", tools.RiskCaution, viaDirectTurn(directturn.Runtime.StageMemoryIntakeDirect)},
+		{"filesystem_distribution_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageFilesystemDistributionDirect)},
+		{"architecture_inspection_direct", tools.RiskSafe, viaDirectTurn(directturn.Runtime.StageArchitectureInspectionDirect)},
 		{"shortcut", tools.RiskSafe, (*Pipeline).stageShortcut},
 	}
 }
 
-// directStageAuthorized mirrors authorityRule (internal/agent/policy/engine_rules.go).
-//
-// It is a MIRROR and must stay one: if the policy engine's thresholds change and this does
-// not, the direct path becomes the lax path again, which is the entire defect. The test
-// asserts both against the same cases.
+// directStageAuthorized delegates to policy.EvaluateAuthority so the direct path
+// executes the exact same authority-vs-risk rule as internal/agent/policy/engine_rules.go (#451).
 func directStageAuthorized(authority core.AuthorityLevel, risk tools.RiskLevel) bool {
-	switch risk {
-	case tools.RiskForbidden:
-		return authority == core.AuthorityOperator
-	case tools.RiskDangerous:
-		return authority >= core.AuthoritySelfGenerated
-	case tools.RiskCaution:
-		return authority >= core.AuthorityPeer
-	default:
-		return true
-	}
+	return policy.EvaluateAuthority(authority, risk).Allowed
 }
 
-// directStageAllowed is the one gate runDirectStages applies before each stage. A turn whose
-// sender may not instruct the EA (core.SecurityClaim.InstructionRefused) runs no direct stage,
-// RiskSafe ones included: the operator-only rule is about who instructs, not about
-// effect risk. Every other turn keeps the authority table above.
+// directStageAllowed checks whether a direct stage may run under the sender's security claim.
+// Delegates to policy.EvaluateDirectStage (readOnlySurface=false).
 func directStageAllowed(claim *core.SecurityClaim, risk tools.RiskLevel) bool {
-	if claim.InstructionRefused() {
-		return false
-	}
-	return directStageAuthorized(claim.Authority, risk)
+	return policy.EvaluateDirectStage(claim, risk, false).Allowed
+}
+
+// evaluateDirectStage is the single gate runDirectStages applies before each stage.
+// It delegates to policy.EvaluateDirectStage so operator-only, ReadOnlyToolSurface, and
+// authority-vs-risk rules stay in strict parity with the LLM tool-dispatch policy engine (#451).
+func evaluateDirectStage(claim *core.SecurityClaim, risk tools.RiskLevel, readOnlySurface bool) policy.DecisionResult {
+	return policy.EvaluateDirectStage(claim, risk, readOnlySurface)
 }

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestBuildGraphPathEvidence_IgnoresNonCanonicalRelations is the M5 follow-on

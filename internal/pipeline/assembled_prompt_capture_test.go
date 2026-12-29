@@ -13,7 +13,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/testutil"
 )
 
 // TestRequestMessagesJSON_PersistsTheCaptureByteForByte flushes a capture through
@@ -22,7 +24,7 @@ import (
 func TestRequestMessagesJSON_PersistsTheCaptureByteForByte(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{Store: store})
-	dr := NewTurnDiagnosticsRecorder("sess-bleed", "turn-bleed", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-bleed", "turn-bleed", "api")
 
 	const capture = `{"messages":[{"role":"system","content":"You are a helpful assistant.","total_bytes":28},` +
 		`{"role":"assistant","content":"The depot is transferring to Northgate under a leaseback arrangement.","total_bytes":70}],` +
@@ -53,14 +55,14 @@ func TestPipelineRun_PersistsRequestCountAndTokens(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	cfg := PresetAPI()
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.TaskOperatingState = "test"
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	outcome, err := pipe.Run(context.Background(), cfg, Input{
 		Content: "Why do Go closures capture variables?",

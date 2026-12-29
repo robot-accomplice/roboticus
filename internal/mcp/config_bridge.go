@@ -28,17 +28,19 @@ func ConfigFromCoreEntry(entry core.MCPServerEntry) McpServerConfig {
 		headers = nil
 	}
 	return McpServerConfig{
-		Name:              entry.Name,
-		Transport:         entry.Transport,
-		Command:           entry.Command,
-		Args:              append([]string(nil), entry.Args...),
-		URL:               entry.URL,
-		Env:               env,
-		Headers:           headers,
-		Enabled:           entry.Enabled,
-		AuthTokenEnv:      entry.AuthTokenEnv,
-		ToolAllowlist:     append([]string(nil), entry.ToolAllowlist...),
-		ParallelToolCalls: entry.ParallelToolCalls,
+		Name:                  entry.Name,
+		Transport:             entry.Transport,
+		Command:               entry.Command,
+		Args:                  append([]string(nil), entry.Args...),
+		URL:                   entry.URL,
+		Env:                   env,
+		Headers:               headers,
+		Enabled:               entry.Enabled,
+		AuthTokenEnv:          entry.AuthTokenEnv,
+		ToolAllowlist:         append([]string(nil), entry.ToolAllowlist...),
+		ParallelToolCalls:     entry.ParallelToolCalls,
+		ConnectTimeoutSeconds: entry.ConnectTimeoutSeconds,
+		Trusted:               entry.Trusted,
 	}
 }
 

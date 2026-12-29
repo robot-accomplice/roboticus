@@ -3,9 +3,13 @@ package agent
 
 import (
 	"context"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/db"
 	"kopos/internal/llm"
 )
 
@@ -106,16 +110,107 @@ func TestRecallMemory_BackfillSkippedWhenIDPresent(t *testing.T) {
 	if changed {
 		t.Fatalf("a precise id needs no topic backfill, got changed=%v out=%q", changed, out)
 	}
+	out2, changed2 := normalizeMemoryRecallArgsFromSession("recall_memory", `{"tool_call_id":"NOPE"}`, session)
+	if changed2 {
+		t.Fatalf("tool_call_id lookup must not backfill query from user prompt, got changed=%v out=%q", changed2, out2)
+	}
 }
 
-func TestProactiveNoEvidence_ReadsRecallMemoryOutput(t *testing.T) {
-	msgs := []llm.Message{{Role: "tool", Name: "recall_memory", Content: "No stored memories matched 'x' (internal lookup only)."}}
-	out := synthesizeProactiveActionNoEvidenceResult("take proactive action using memories", msgs)
-	if out == "" {
-		t.Fatalf("expected a synthesized no-evidence observation for recall_memory")
+func TestLoop_RecordRequestToolResultStubsCapturesCompactedStubs(t *testing.T) {
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+	loop := &Loop{}
+	stub := toolResultStub("read_file", "call-42", "success", false)
+	req := &llm.Request{
+		Messages: []llm.Message{
+			{Role: "user", Content: "check config"},
+			{Role: "tool", ToolCallID: "call-42", Name: "read_file", Content: stub},
+			{Role: "tool", ToolCallID: "call-43", Name: "glob_files", Content: "README.md"},
+		},
 	}
-	if strings.Contains(out, "search_memories") {
-		t.Fatalf("observation must not name the retired tool: %q", out)
+	loop.recordRequestToolResultStubs(ctx, 2, req)
+
+	var found *observerEvent
+	for i := range obs.events {
+		if obs.events[i].eventType == "request_tool_result_stubs" {
+			found = &obs.events[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected request_tool_result_stubs event, got %+v", obs.events)
+	}
+	if got, _ := found.details["stub_count"].(int); got != 1 {
+		t.Fatalf("expected stub_count=1, got %v", found.details["stub_count"])
+	}
+	stubs, _ := found.details["stubs"].([]map[string]any)
+	if len(stubs) != 1 || stubs[0]["tool_call_id"] != "call-42" || stubs[0]["stub"] != stub {
+		t.Fatalf("unexpected stubs payload: %+v", stubs)
+	}
+}
+
+func TestCompactCurrentTurnToolResults_StripsWrapperIDAndRecallsRealToolCallID(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "recall-compact.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	const (
+		sessionID  = "sess-compact-recall"
+		turnID     = "turn-compact-1"
+		realCallID = "JGQihkbAQye59pOD7J0RrX0L5qAbYyVo"
+	)
+	fullPayload := "UNIQUE_PAYLOAD_TOKEN_9988 " + strings.Repeat("configuration line data\n", 120)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, created_at) VALUES (?, 'agent', datetime('now'))`, sessionID); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, datetime('now'))`, turnID, sessionID); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+	if err := db.NewToolsRepository(store).Record(ctx, db.ToolCallRow{
+		ID:       turnID + ":" + realCallID,
+		TurnID:   turnID,
+		ToolName: "search_files",
+		Input:    `{"query":"model"}`,
+		Output:   fullPayload,
+		Status:   "success",
+	}); err != nil {
+		t.Fatalf("seed tool call: %v", err)
+	}
+
+	wrapped := wrapUntrusted("search_files", realCallID, fullPayload)
+	msgs := []llm.Message{
+		{Role: "system", Content: "System"},
+		{Role: "user", Content: "Read the config"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: realCallID, Type: "function", Function: llm.ToolCallFunc{Name: "search_files"}}}},
+		{Role: "tool", ToolCallID: realCallID, Name: "search_files", Content: wrapped},
+	}
+	compacted := compactCurrentTurnToolResults(msgs, 1)
+	if compacted == nil {
+		t.Fatal("expected compactCurrentTurnToolResults to compact wrapped tool output")
+	}
+	got := compacted[3].Content
+	if strings.Contains(got, "UNTRUSTED_CONTENT") {
+		t.Fatalf("compacted text must strip untrusted wrapper markers/id, got: %q", got)
+	}
+	re := regexp.MustCompile(`tool_call_id "([^"]+)"`)
+	m := re.FindStringSubmatch(got)
+	if len(m) != 2 {
+		t.Fatalf("compacted text must include real tool_call_id handle, got: %q", got)
+	}
+	if m[1] != realCallID {
+		t.Fatalf("extracted id = %q, want %q", m[1], realCallID)
+	}
+
+	recall := agenttools.NewMemoryRecallTool(store)
+	res, err := recall.Execute(ctx, `{"tool_call_id":"`+m[1]+`"}`, &agenttools.Context{SessionID: sessionID})
+	if err != nil {
+		t.Fatalf("recall execute: %v", err)
+	}
+	if !strings.Contains(res.Output, "UNIQUE_PAYLOAD_TOKEN_9988") {
+		t.Fatalf("recall with compacted id did not return stored output; got: %q", res.Output)
 	}
 }
 

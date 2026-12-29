@@ -128,6 +128,10 @@ type ToolSearchConfig struct {
 	// registry in the catalog band; a scope narrows the band to its tools in
 	// (tier, Source, Name) order. It never changes the Registry.
 	CatalogScope PersonaToolScope
+
+	// CatalogDescMaxRunes bounds each unselected tool's description in the
+	// rendered Tool catalog (0 = auto core.DefaultToolCatalogDescMaxRunes; <0 = unlimited).
+	CatalogDescMaxRunes int
 }
 
 // defaultNativeTopK is the default native tool cap: the lean 3-tool base (the
@@ -166,7 +170,7 @@ func DefaultToolSearchConfig() ToolSearchConfig {
 		TokenBudget: 4000,
 		AlwaysInclude: []string{
 			"request_tools",
-			"recall_memory",
+			toolNameRecallMemory,
 			"get_tool_list",
 			SearchCapabilitiesName,
 		},

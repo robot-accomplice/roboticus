@@ -1,0 +1,274 @@
+package db
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// PeerInteractionReceipt binds peer admission, observed Agent Card fingerprint,
+// invoked capability, agency/authority gate decision, exact message/task digest,
+// and optional x402 settlement reference into one auditable record (KOP-171).
+//
+// Each verification axis (handle, Agent Card, gate decision, payment) is recorded
+// independently so settlement is never conflated with trust or authority.
+type PeerInteractionReceipt struct {
+	ID                   string `json:"id"`
+	PeerHandle           string `json:"peer_handle"`
+	AgentCardFingerprint string `json:"agent_card_fingerprint"`
+	Capability           string `json:"capability"`
+	GateDecision         string `json:"gate_decision"`
+	GateReason           string `json:"gate_reason,omitempty"`
+	AgencyDecisionID     string `json:"agency_decision_id,omitempty"`
+	ApprovalRequestID    string `json:"approval_request_id,omitempty"`
+	MessageDigest        string `json:"message_digest"`
+	SettlementRef        string `json:"settlement_ref,omitempty"`
+	Outcome              string `json:"outcome"`
+	DecidedBy            string `json:"decided_by,omitempty"`
+	IssuedAt             string `json:"issued_at"`
+	ExpiresAt            string `json:"expires_at,omitempty"`
+	CreatedAt            string `json:"created_at,omitempty"`
+}
+
+// PeerReceiptFilter narrows PeerReceiptRepository.List queries.
+type PeerReceiptFilter struct {
+	PeerHandle           string
+	AgentCardFingerprint string
+	Outcome              string
+	SettlementRef        string
+	Limit                int
+}
+
+// PeerReceiptRepository persists and queries peer_interaction_receipts.
+type PeerReceiptRepository struct {
+	q Querier
+}
+
+// NewPeerReceiptRepository constructs a repository over q.
+func NewPeerReceiptRepository(q Querier) *PeerReceiptRepository {
+	return &PeerReceiptRepository{q: q}
+}
+
+// ComputeAgentCardFingerprint returns the lowercase SHA-256 hex fingerprint of
+// the observed Agent Card bytes.
+func ComputeAgentCardFingerprint(cardBytes []byte) string {
+	sum := sha256.Sum256(cardBytes)
+	return hex.EncodeToString(sum[:])
+}
+
+// ComputeMessageDigest returns the lowercase SHA-256 hex digest of the exact
+// inbound message or task payload bytes.
+func ComputeMessageDigest(payload []byte) string {
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:])
+}
+
+func isDeniedGateDecision(decision string) bool {
+	switch strings.ToLower(strings.TrimSpace(decision)) {
+	case "deny", "denied", "refuse", "refused", "block", "blocked", "reject", "rejected":
+		return true
+	default:
+		return false
+	}
+}
+
+func validatePeerReceipt(r *PeerInteractionReceipt) error {
+	if strings.TrimSpace(r.PeerHandle) == "" {
+		return errors.New("peer_handle is required")
+	}
+	if strings.TrimSpace(r.AgentCardFingerprint) == "" {
+		return errors.New("agent_card_fingerprint is required")
+	}
+	if strings.TrimSpace(r.Capability) == "" {
+		return errors.New("capability is required")
+	}
+	if strings.TrimSpace(r.GateDecision) == "" {
+		return errors.New("gate_decision is required")
+	}
+	if strings.TrimSpace(r.MessageDigest) == "" {
+		return errors.New("message_digest is required")
+	}
+	if strings.TrimSpace(r.Outcome) == "" {
+		return errors.New("outcome is required")
+	}
+	// Payment/settlement never overrides a denied gate decision.
+	if isDeniedGateDecision(r.GateDecision) && strings.EqualFold(strings.TrimSpace(r.Outcome), "approved") {
+		return fmt.Errorf("cannot record approved outcome when gate_decision is %q", r.GateDecision)
+	}
+	return nil
+}
+
+func newPeerReceiptID() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return "prc_" + hex.EncodeToString(b[:])
+}
+
+// Record validates and persists a new PeerInteractionReceipt.
+func (r *PeerReceiptRepository) Record(ctx context.Context, rec PeerInteractionReceipt) (PeerInteractionReceipt, error) {
+	if err := validatePeerReceipt(&rec); err != nil {
+		return PeerInteractionReceipt{}, err
+	}
+	if strings.TrimSpace(rec.ID) == "" {
+		rec.ID = newPeerReceiptID()
+	}
+	if strings.TrimSpace(rec.IssuedAt) == "" {
+		rec.IssuedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	_, err := r.q.ExecContext(ctx, `
+		INSERT INTO peer_interaction_receipts (
+			id, peer_handle, agent_card_fingerprint, capability,
+			gate_decision, gate_reason, agency_decision_id, approval_request_id,
+			message_digest, settlement_ref, outcome, decided_by, issued_at, expires_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rec.ID, rec.PeerHandle, rec.AgentCardFingerprint, rec.Capability,
+		rec.GateDecision, rec.GateReason, rec.AgencyDecisionID, rec.ApprovalRequestID,
+		rec.MessageDigest, rec.SettlementRef, rec.Outcome, rec.DecidedBy, rec.IssuedAt, rec.ExpiresAt,
+	)
+	if err != nil {
+		return PeerInteractionReceipt{}, fmt.Errorf("insert peer_interaction_receipt: %w", err)
+	}
+	return rec, nil
+}
+
+// Get retrieves a single receipt by ID. Returns (nil, nil) when not found.
+func (r *PeerReceiptRepository) Get(ctx context.Context, id string) (*PeerInteractionReceipt, error) {
+	row := r.q.QueryRowContext(ctx, `
+		SELECT id, peer_handle, agent_card_fingerprint, capability,
+		       gate_decision, gate_reason, agency_decision_id, approval_request_id,
+		       message_digest, settlement_ref, outcome, decided_by, issued_at, expires_at, created_at
+		  FROM peer_interaction_receipts
+		 WHERE id = ?`, id)
+	var rec PeerInteractionReceipt
+	err := row.Scan(
+		&rec.ID, &rec.PeerHandle, &rec.AgentCardFingerprint, &rec.Capability,
+		&rec.GateDecision, &rec.GateReason, &rec.AgencyDecisionID, &rec.ApprovalRequestID,
+		&rec.MessageDigest, &rec.SettlementRef, &rec.Outcome, &rec.DecidedBy,
+		&rec.IssuedAt, &rec.ExpiresAt, &rec.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get peer_interaction_receipt %q: %w", id, err)
+	}
+	return &rec, nil
+}
+
+// List returns receipts matching f ordered newest-first.
+func (r *PeerReceiptRepository) List(ctx context.Context, f PeerReceiptFilter) ([]PeerInteractionReceipt, error) {
+	var where []string
+	var args []any
+	if s := strings.TrimSpace(f.PeerHandle); s != "" {
+		where = append(where, "peer_handle = ?")
+		args = append(args, s)
+	}
+	if s := strings.TrimSpace(f.AgentCardFingerprint); s != "" {
+		where = append(where, "agent_card_fingerprint = ?")
+		args = append(args, s)
+	}
+	if s := strings.TrimSpace(f.Outcome); s != "" {
+		where = append(where, "outcome = ?")
+		args = append(args, s)
+	}
+	if s := strings.TrimSpace(f.SettlementRef); s != "" {
+		where = append(where, "settlement_ref = ?")
+		args = append(args, s)
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	query := `
+		SELECT id, peer_handle, agent_card_fingerprint, capability,
+		       gate_decision, gate_reason, agency_decision_id, approval_request_id,
+		       message_digest, settlement_ref, outcome, decided_by, issued_at, expires_at, created_at
+		  FROM peer_interaction_receipts`
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+	args = append(args, limit)
+
+	rows, err := r.q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list peer_interaction_receipts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]PeerInteractionReceipt, 0)
+	for rows.Next() {
+		var rec PeerInteractionReceipt
+		if err := rows.Scan(
+			&rec.ID, &rec.PeerHandle, &rec.AgentCardFingerprint, &rec.Capability,
+			&rec.GateDecision, &rec.GateReason, &rec.AgencyDecisionID, &rec.ApprovalRequestID,
+			&rec.MessageDigest, &rec.SettlementRef, &rec.Outcome, &rec.DecidedBy,
+			&rec.IssuedAt, &rec.ExpiresAt, &rec.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan peer_interaction_receipt: %w", err)
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// UpdateOutcome records a post-admission outcome (approval, refusal, settlement).
+// Fails closed if attempting to approve an expired receipt or a denied gate decision.
+func (r *PeerReceiptRepository) UpdateOutcome(ctx context.Context, id, outcome, decidedBy, settlementRef string, now time.Time) error {
+	existing, err := r.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return fmt.Errorf("peer_interaction_receipt %q not found", id)
+	}
+	if strings.EqualFold(strings.TrimSpace(outcome), "approved") {
+		if isDeniedGateDecision(existing.GateDecision) {
+			return fmt.Errorf("cannot approve receipt %q with denied gate_decision %q", id, existing.GateDecision)
+		}
+		if existing.ExpiresAt != "" {
+			if exp, err := time.Parse(time.RFC3339, existing.ExpiresAt); err == nil && !now.Before(exp) {
+				return fmt.Errorf("cannot approve expired receipt %q (expired at %s)", id, existing.ExpiresAt)
+			}
+		}
+	}
+	_, err = r.q.ExecContext(ctx, `
+		UPDATE peer_interaction_receipts
+		   SET outcome = ?,
+		       decided_by = CASE WHEN ? != '' THEN ? ELSE decided_by END,
+		       settlement_ref = CASE WHEN ? != '' THEN ? ELSE settlement_ref END
+		 WHERE id = ?`,
+		outcome, decidedBy, decidedBy, settlementRef, settlementRef, id,
+	)
+	if err != nil {
+		return fmt.Errorf("update peer_interaction_receipt %q: %w", id, err)
+	}
+	return nil
+}
+
+// VerifyPeerReceiptBinding checks that a receipt matches the exact observed
+// Agent Card bytes and message/task bytes and has not expired at now.
+func VerifyPeerReceiptBinding(rec PeerInteractionReceipt, cardBytes, messageBytes []byte, now time.Time) error {
+	if got := ComputeAgentCardFingerprint(cardBytes); got != rec.AgentCardFingerprint {
+		return fmt.Errorf("agent card fingerprint mismatch: receipt=%s observed=%s", rec.AgentCardFingerprint, got)
+	}
+	if got := ComputeMessageDigest(messageBytes); got != rec.MessageDigest {
+		return fmt.Errorf("message digest mismatch: receipt=%s observed=%s", rec.MessageDigest, got)
+	}
+	if rec.ExpiresAt != "" {
+		exp, err := time.Parse(time.RFC3339, rec.ExpiresAt)
+		if err != nil {
+			return fmt.Errorf("invalid expires_at %q: %w", rec.ExpiresAt, err)
+		}
+		if !now.Before(exp) {
+			return fmt.Errorf("receipt expired at %s", rec.ExpiresAt)
+		}
+	}
+	return nil
+}

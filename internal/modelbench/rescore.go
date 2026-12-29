@@ -155,14 +155,16 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 			var codingEv *llm.CodingArtifactEvidence
 			newQuality, codingEv, newReasons = llm.ScoreExerciseResponseWithReasons(prompt, row.Content, llm.ResponseEvidence{
 				WrittenArtifact: ev.WrittenArtifact,
-				ToolSucceeded:   ev.ToolSucceeded,
-				ToolOutput:      ev.ToolOutput,
+				ToolSucceeded:        ev.ToolSucceeded,
+				SucceededTools:       ev.SucceededTools,
+				RecallMemoryAllEmpty: ev.RecallMemoryAllEmpty,
+				ToolOutput:           ev.ToolOutput,
 				ToolAttempted:   ev.ToolAttempted,
 				LedgerFault:     ev.LedgerFault,
 				LedgerConsulted: ev.LedgerConsulted,
 			})
 			newFault = ev.LedgerFault
-			newPassed = newQuality >= llm.DefaultExercisePassQualityFloor && row.ErrorMsg == ""
+			newPassed = llm.ExerciseRowPassed(newQuality, codingEv) && row.ErrorMsg == ""
 			if codingEv != nil && codingEv.ToolchainMissing {
 				// The grader, not the model, is why there is no score. Classing this as a quality
 				// failure would average a missing `go` binary into the scorecard and the priors.

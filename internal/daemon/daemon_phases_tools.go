@@ -16,16 +16,20 @@ import (
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
+	"kopos/internal/security"
 )
 
 // registerBuiltinTools registers all builtin agent tools onto the registry
 // (matching Rust's tool_registry setup): execution, filesystem, scheduling,
 // introspection, memory, channel/subagent, data, and web tools. (Boot phase 5.)
-func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db.Store, ks *core.Keystore, router func() *channel.Router) {
+func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db.Store, ks *keystore.Keystore, router func() *channel.Router) {
 	// Register builtin tools (matching Rust's tool_registry setup).
 	// Execution tools.
 	tools.Register(&agenttools.EchoTool{})
-	tools.Register(&agenttools.BashTool{})
+	if security.BashAvailable(cfg.Sandbox.ConfineBash) {
+		tools.Register(&agenttools.BashTool{})
+	}
 	tools.Register(agenttools.NewScopedCLITool())
 
 	// Filesystem tools.
@@ -46,7 +50,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Introspection tools.
 	tools.Register(&agenttools.RuntimeContextTool{})
 	tools.Register(&agenttools.MemoryStatsTool{})
-	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
+	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, version, tools.Names)
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
 	tools.Register(&agenttools.RequestToolsTool{})
@@ -58,6 +62,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// database-repair routine as `kopos mechanic --repair`, online-safe on the
 	// daemon's own connection.
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays, &cfg.Memory.Retention))
+	tools.Register(agenttools.NewListMechanicAuditTool(store))
 
 	// Local-model concierge (grounded): recommend_local_model reports detected
 	// hardware + the catalog so advice about which local model to run is grounded,
@@ -65,14 +70,27 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// (user-directed) via the canonical validated config path.
 	tools.Register(agenttools.NewRecommendLocalModelTool())
 	tools.Register(agenttools.NewSetLocalModelTool(store))
+	tools.Register(agenttools.NewConfigGetTool(cfg, nil))
+	tools.Register(agenttools.NewConfigValidateTool(cfg, nil))
 	tools.Register(agenttools.NewConfigSetTool(store))
+	tools.Register(agenttools.NewListSessionsTool(store))
+	tools.Register(agenttools.NewListRecentTurnsTool(store))
+	tools.Register(agenttools.NewGetFrictionReportTool(store))
+	tools.Register(agenttools.NewGetTurnDiagnosticsTool(store))
+	tools.Register(agenttools.NewGetTurnTraceTool(store))
+	tools.Register(agenttools.NewGetDaemonStatusTool(version, cfg, nil))
+	tools.Register(agenttools.NewGCModelsTool(cfg, nil))
 
 	// Memory tools.
-	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
+	tools.Register(agenttools.NewMemoryRecallToolWithOptions(store, cfg.Memory.RecallBatchMax, cfg.Memory.RecallMaxOutputBytes))
+	tools.Register(agenttools.NewMemoryForgetTool(store))
 	tools.Register(agenttools.NewScratchpadTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
 	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))
+	tools.Register(agenttools.NewDecideProposalTool(store))
+	tools.Register(agenttools.NewDecideRuleProposalTool(store))
+	tools.Register(agenttools.NewDecideGrantRequestTool(store))
 
 	// Channel and subagent introspection.
 	tools.Register(&agenttools.ChannelHealthTool{})
@@ -90,7 +108,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Mail tools, only when email is configured: one set of services per mail account
 	// (registerMailTools, KOP-293 gap 2).
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		registerMailTools(tools, cfg.Channels.Email, store, ks)
+		registerMailTools(tools, cfg.Channels.Email, store, ks, operatorEmails(cfg.Agent.Workspace))
 	}
 	// Calendar tools: reads are RiskCaution; writes are RiskDangerous, on the approval gate, and
 	// refuse without a confirmed approval (KOP-358). registerCalendar reports a build failure.
@@ -133,6 +151,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	if cfg.Browser.Enabled {
 		tools.Register(&agenttools.BrowserNavigateTool{})
 		tools.Register(&agenttools.BrowserReadPageTool{})
+		tools.Register(&agenttools.BrowserLinkGraphTool{})
 		tools.Register(&agenttools.BrowserReadTextTool{})
 		tools.Register(&agenttools.BrowserScreenshotTool{})
 		tools.Register(&agenttools.BrowserClickTool{})

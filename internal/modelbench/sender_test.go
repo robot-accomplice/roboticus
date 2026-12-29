@@ -3,10 +3,12 @@ package modelbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turndiag"
 )
 
 type captureRunner struct {
@@ -33,7 +35,7 @@ func (r *captureRunner) Run(_ context.Context, cfg pipeline.Config, input pipeli
 
 func TestPipelinePromptSender_UsesBenchmarkPreset(t *testing.T) {
 	runner := &captureRunner{}
-	dispatch, err := PipelinePromptSender(runner, nil, "Duncan", pipeline.PresetBenchmark())(t.Context(), "provider/model", "hello", time.Second)
+	dispatch, err := PipelinePromptSender(runner, nil, "Duncan", pipeline.PresetBenchmark(), nil)(t.Context(), "provider/model", "hello", time.Second)
 	if err != nil {
 		t.Fatalf("PipelinePromptSender: %v", err)
 	}
@@ -61,7 +63,7 @@ func TestPipelinePromptSender_PropagatesResponseRejected(t *testing.T) {
 			ResponseRejected: true,
 		},
 	}
-	dispatch, err := PipelinePromptSender(runner, nil, "Duncan", pipeline.PresetBenchmark())(t.Context(), "provider/model", "hello", time.Second)
+	dispatch, err := PipelinePromptSender(runner, nil, "Duncan", pipeline.PresetBenchmark(), nil)(t.Context(), "provider/model", "hello", time.Second)
 	if err != nil {
 		t.Fatalf("PipelinePromptSender: %v", err)
 	}
@@ -100,14 +102,14 @@ func TestPickPrimaryArtifactPrefersSolutionOverTest(t *testing.T) {
 func TestPipelinePromptSender_RunsTheCallersPreset(t *testing.T) {
 	for _, preset := range []pipeline.Config{pipeline.PresetBenchmark(), pipeline.PresetBenchmarkControlSurface()} {
 		runner := &captureRunner{}
-		if _, err := PipelinePromptSender(runner, nil, "Duncan", preset)(t.Context(), "provider/model", "hello", time.Second); err != nil {
+		if _, err := PipelinePromptSender(runner, nil, "Duncan", preset, nil)(t.Context(), "provider/model", "hello", time.Second); err != nil {
 			t.Fatalf("PipelinePromptSender: %v", err)
 		}
 		if runner.cfg.AuthorityMode != preset.AuthorityMode {
 			t.Errorf("sender ran authority mode %v, want the caller's %v", runner.cfg.AuthorityMode, preset.AuthorityMode)
 		}
 		warm := &captureRunner{}
-		_ = PipelineWarmupSender(warm, nil, "Duncan", preset)(t.Context(), "provider/model", time.Second)
+		_ = PipelineWarmupSender(warm, nil, "Duncan", preset, nil)(t.Context(), "provider/model", time.Second)
 		if warm.cfg.AuthorityMode != preset.AuthorityMode {
 			t.Errorf("warmup ran authority mode %v, want the caller's %v", warm.cfg.AuthorityMode, preset.AuthorityMode)
 		}
@@ -117,7 +119,7 @@ func TestPipelinePromptSender_RunsTheCallersPreset(t *testing.T) {
 // A failed turn must not kill the benchmark.
 //
 // The defect this encodes: Pipeline.Run returns a nil Outcome on every failure
-// and carries the turn id in *pipeline.TurnError. The sender read
+// and carries the turn id in *turndiag.TurnError. The sender read
 // outcome.TurnID before it checked err, so one failed turn (here, on arnold, a
 // provider 500 after a length-truncated tool call) was a nil dereference that
 // ended the whole exercise run at row 9 of 15. Every row after it was lost.
@@ -127,8 +129,8 @@ func TestPipelinePromptSender_RunsTheCallersPreset(t *testing.T) {
 // actually wrote.
 func TestPipelinePromptSender_FailedTurnReturnsErrorWithPipelineTurnID(t *testing.T) {
 	cause := errors.New("provider local-qwen returned 500")
-	runner := &captureRunner{err: &pipeline.TurnError{SessionID: "s", TurnID: "pipeline-turn", Err: cause}}
-	send := PipelinePromptSender(runner, nil, "bench", pipeline.PresetBenchmark())
+	runner := &captureRunner{err: &turndiag.TurnError{SessionID: "s", TurnID: "pipeline-turn", Err: cause}}
+	send := PipelinePromptSender(runner, nil, "bench", pipeline.PresetBenchmark(), nil)
 
 	dispatch, err := send(context.Background(), "m", "hello", time.Second)
 
@@ -137,5 +139,50 @@ func TestPipelinePromptSender_FailedTurnReturnsErrorWithPipelineTurnID(t *testin
 	}
 	if dispatch.TurnID != "pipeline-turn" {
 		t.Fatalf("dispatch.TurnID = %q, want the turn id the pipeline reported (pipeline-turn)", dispatch.TurnID)
+	}
+}
+
+// Each scored turn and each warm-up must run in a workspace of its own. The sender asks for a
+// fresh one per call and hands it to the pipeline; a shared one let one row's written file
+// decide the grade of a later row (2026-12-03 Kimi run, rows 10 and 12).
+func TestPipelinePromptSender_GivesEachTurnItsOwnWorkspace(t *testing.T) {
+	runner := &captureRunner{}
+	n := 0
+	newWorkspace := func() (string, error) {
+		n++
+		return fmt.Sprintf("/scratch/run/turn-%d", n), nil
+	}
+	send := PipelinePromptSender(runner, nil, "bench", pipeline.PresetBenchmark(), newWorkspace)
+
+	if _, err := send(t.Context(), "m", "hello", time.Second); err != nil {
+		t.Fatalf("first send: %v", err)
+	}
+	first := runner.input.Workspace
+	if _, err := send(t.Context(), "m", "hello", time.Second); err != nil {
+		t.Fatalf("second send: %v", err)
+	}
+	if first != "/scratch/run/turn-1" || runner.input.Workspace != "/scratch/run/turn-2" {
+		t.Fatalf("turn workspaces = %q then %q, want a fresh one per turn", first, runner.input.Workspace)
+	}
+
+	warm := &captureRunner{}
+	PipelineWarmupSender(warm, nil, "bench", pipeline.PresetBenchmark(), newWorkspace)(t.Context(), "m", time.Second)
+	if warm.input.Workspace != "/scratch/run/turn-3" {
+		t.Fatalf("warm-up workspace = %q, want its own fresh workspace", warm.input.Workspace)
+	}
+}
+
+// A turn that cannot get its own workspace must not run in a shared one: the row fails, and
+// says why, instead of being measured in a directory another row may have written to.
+func TestPipelinePromptSender_WorkspaceFailureFailsTheTurn(t *testing.T) {
+	runner := &captureRunner{}
+	cause := errors.New("disk full")
+	send := PipelinePromptSender(runner, nil, "bench", pipeline.PresetBenchmark(), func() (string, error) { return "", cause })
+
+	if _, err := send(t.Context(), "m", "hello", time.Second); !errors.Is(err, cause) {
+		t.Fatalf("err = %v, want the workspace error", err)
+	}
+	if runner.input.Content != "" {
+		t.Fatalf("the pipeline ran without a turn workspace: %#v", runner.input)
 	}
 }

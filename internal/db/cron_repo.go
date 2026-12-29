@@ -206,3 +206,31 @@ func (r *CronRepository) DeleteJob(ctx context.Context, id string) (int64, error
 	}
 	return res.RowsAffected()
 }
+
+// JobIDsByIDOrName returns the ids of every job whose id or name is idOrName. Names are not unique,
+// so a caller that needs one job must check the count.
+func (r *CronRepository) JobIDsByIDOrName(ctx context.Context, idOrName string) ([]string, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT id FROM cron_jobs WHERE id = ? OR name = ?`, idOrName, idOrName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// JobEnabled reports whether the job exists and whether it is enabled.
+func (r *CronRepository) JobEnabled(ctx context.Context, id string) (enabled, found bool, err error) {
+	err = r.q.QueryRowContext(ctx, `SELECT enabled != 0 FROM cron_jobs WHERE id = ?`, id).Scan(&enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return enabled, err == nil, err
+}

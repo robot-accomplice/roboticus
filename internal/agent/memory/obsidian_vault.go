@@ -17,14 +17,46 @@ import (
 // "ledger") map to ONE note, consistent with the in-memory graph's node identity. Returns
 // the number of entity notes written. root must be a dedicated agent-owned directory (e.g.
 // <agent workspace>/knowledge-graph) — it treats every *.md there as its own to rewrite.
+type vaultEdge struct {
+	relation string
+	objKey   string
+}
+
 func WriteKnowledgeVault(root string, facts []GraphFactRow) (int, error) {
 	if strings.TrimSpace(root) == "" {
 		return 0, fmt.Errorf("knowledge vault: empty root path")
 	}
 
-	type edge struct{ relation, objKey string }
+	display, edges := indexKnowledgeVaultFacts(facts)
+
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return 0, fmt.Errorf("knowledge vault: mkdir %s: %w", root, err)
+	}
+	if err := removeGeneratedVaultNotes(root); err != nil {
+		return 0, err
+	}
+
+	keys := make([]string, 0, len(display))
+	for k := range display {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	written := 0
+	for _, k := range keys {
+		note := renderKnowledgeVaultNote(display[k], edges[k])
+		path := filepath.Join(root, entityNoteSlug(k)+".md")
+		if err := os.WriteFile(path, []byte(note), 0o644); err != nil {
+			return written, fmt.Errorf("knowledge vault: write %s: %w", path, err)
+		}
+		written++
+	}
+	return written, nil
+}
+
+func indexKnowledgeVaultFacts(facts []GraphFactRow) (map[string]string, map[string][]vaultEdge) {
 	display := map[string]string{}       // canonical key -> first-seen display surface form
-	edges := map[string][]edge{}         // canonical key -> deduped outgoing edges
+	edges := map[string][]vaultEdge{}    // canonical key -> deduped outgoing edges
 	seen := map[string]map[string]bool{} // per-entity edge dedup
 
 	note := func(key, disp string) {
@@ -58,53 +90,34 @@ func WriteKnowledgeVault(root string, facts []GraphFactRow) (int, error) {
 			continue
 		}
 		seen[sk][sig] = true
-		edges[sk] = append(edges[sk], edge{relation: rel, objKey: ok})
+		edges[sk] = append(edges[sk], vaultEdge{relation: rel, objKey: ok})
 	}
+	return display, edges
+}
 
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return 0, fmt.Errorf("knowledge vault: mkdir %s: %w", root, err)
+func renderKnowledgeVaultNote(entityDisplay string, es []vaultEdge) string {
+	var b strings.Builder
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "entity: %q\n", entityDisplay)
+	b.WriteString("type: knowledge-entity\n")
+	b.WriteString("source: knowledge_facts (agent-owned projection; rebuildable)\n")
+	b.WriteString("---\n\n")
+	fmt.Fprintf(&b, "# %s\n\n", entityDisplay)
+	if len(es) == 0 {
+		b.WriteString("_No outgoing relations recorded._\n")
+		return b.String()
 	}
-	if err := removeGeneratedVaultNotes(root); err != nil {
-		return 0, err
-	}
-
-	keys := make([]string, 0, len(display))
-	for k := range display {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	written := 0
-	for _, k := range keys {
-		var b strings.Builder
-		b.WriteString("---\n")
-		fmt.Fprintf(&b, "entity: %q\n", display[k])
-		b.WriteString("type: knowledge-entity\n")
-		b.WriteString("source: knowledge_facts (agent-owned projection; rebuildable)\n")
-		b.WriteString("---\n\n")
-		fmt.Fprintf(&b, "# %s\n\n", display[k])
-		es := edges[k]
-		if len(es) == 0 {
-			b.WriteString("_No outgoing relations recorded._\n")
-		} else {
-			b.WriteString("## Relations\n\n")
-			sort.Slice(es, func(i, j int) bool {
-				if es[i].relation != es[j].relation {
-					return es[i].relation < es[j].relation
-				}
-				return es[i].objKey < es[j].objKey
-			})
-			for _, e := range es {
-				fmt.Fprintf(&b, "- %s [[%s]]\n", e.relation, entityNoteSlug(e.objKey))
-			}
+	b.WriteString("## Relations\n\n")
+	sort.Slice(es, func(i, j int) bool {
+		if es[i].relation != es[j].relation {
+			return es[i].relation < es[j].relation
 		}
-		path := filepath.Join(root, entityNoteSlug(k)+".md")
-		if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
-			return written, fmt.Errorf("knowledge vault: write %s: %w", path, err)
-		}
-		written++
+		return es[i].objKey < es[j].objKey
+	})
+	for _, e := range es {
+		fmt.Fprintf(&b, "- %s [[%s]]\n", e.relation, entityNoteSlug(e.objKey))
 	}
-	return written, nil
+	return b.String()
 }
 
 // entityNoteSlug turns a canonical entity key into a filesystem/Obsidian-safe note base

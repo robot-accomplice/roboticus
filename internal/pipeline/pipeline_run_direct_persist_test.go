@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestPipeline_FilesystemCountDirectPersistsAssistantMessage is the RED

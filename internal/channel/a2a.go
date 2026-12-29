@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -119,8 +120,13 @@ func (a *A2AAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	}
 }
 
-// Send encrypts and would transmit a message to a peer.
-// The actual transport is handled externally; this prepares the encrypted payload.
+// ErrA2ANoTransport reports that A2A cannot deliver a message. The adapter has key agreement and
+// encryption but no transport: nothing carries the ciphertext to the peer, and nothing in the
+// daemon calls EstablishSession or DecryptInbound. Send used to encrypt, discard the ciphertext and
+// return nil, so a caller saw a delivered message that no peer received.
+var ErrA2ANoTransport = errors.New("a2a has no transport: the message was not sent")
+
+// Send validates the message and then fails with ErrA2ANoTransport: see that error.
 func (a *A2AAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	a.mu.Lock()
 	session, ok := a.sessions[msg.RecipientID]
@@ -134,16 +140,7 @@ func (a *A2AAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 		return fmt.Errorf("a2a: message exceeds max size (%d > %d)", len(msg.Content), a.cfg.MaxMessageSize)
 	}
 
-	_, err := a.encrypt(session.sessionKey, []byte(msg.Content))
-	if err != nil {
-		return fmt.Errorf("a2a encrypt: %w", err)
-	}
-
-	a.mu.Lock()
-	session.lastActive = time.Now()
-	a.mu.Unlock()
-
-	return nil
+	return fmt.Errorf("a2a: peer %s: %w", session.peerID, ErrA2ANoTransport)
 }
 
 // EstablishSession performs ECDH key agreement with a peer.

@@ -64,3 +64,20 @@ func TestContinuationArtifact_RenderOverlay_OmitsHistoryDuplicates(t *testing.T)
 		}
 	}
 }
+
+func TestCurrentOpenIssues_TaskIssuesOnly(t *testing.T) {
+	s := New("open-issues-test", "agent-1", "system")
+	s.SetMemoryContext("[Active Memory]\n\n[Contradictions]\n- episodic tier: high score spread (0.75), evidence may be inconsistent\n")
+	s.AddUserMessage("Write hello.go")
+	s.AddToolResult("call-1", "write_file", "Error: permission denied", true)
+
+	artifact := s.BuildContinuationArtifact("retry write", "Continue.")
+	overlay := artifact.RenderOverlay()
+
+	if !strings.Contains(overlay, "Error: permission denied") {
+		t.Fatalf("failed tool call must remain in OPEN ISSUES, got:\n%s", overlay)
+	}
+	if strings.Contains(overlay, "Contradiction:") || strings.Contains(overlay, "score spread") {
+		t.Fatalf("memory contradictions must not be injected into OPEN ISSUES, got:\n%s", overlay)
+	}
+}

@@ -10,6 +10,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/netguard"
 	"kopos/internal/oauth"
@@ -57,6 +58,9 @@ type capabilityDomain struct {
 	// instance will actually use rather than a second guess at it.
 	liveProfile  string
 	profileRoots []string
+	// liveEmbeddingTier is the OPTIONAL live tier (Deps.LiveEmbeddingTier). When set, the embedder
+	// check reads it and does not probe.
+	liveEmbeddingTier func() llm.EmbeddingTier
 }
 
 // CapabilitySecrets is the narrow keystore slice this domain needs. Declared consumer-side so the
@@ -134,12 +138,28 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkMacOSSpeechAuthorization(ctx, &report, &analysis)
 	d.checkFFmpegCapture(&report, &analysis)
 	d.checkEmbedderTier(ctx, &report, &analysis)
+	d.checkControllerSidecar(&report, &analysis)
 	d.checkMailCredentials(&report, &analysis)
 	d.checkStrandedBrowsers(&report, &analysis, d.liveProfile, d.profileRoots)
 	d.checkWalletReadiness(&report, &analysis)
 
 	report.Detail = analysis
 	return report, nil
+}
+
+// checkControllerSidecar reports when models.controller.enable is true but the bundled
+// llama-server binary is missing or not executable, so the shadow controller cannot start.
+func (d capabilityDomain) checkControllerSidecar(report *DomainReport, _ *CapabilityAnalysis) {
+	if _, enabled := llm.EffectiveControllerHost(d.cfg); !enabled {
+		return
+	}
+	binPath := llm.SidecarBinaryPath(d.cfg)
+	if _, err := llm.EnsureSidecarBinaryExecutable(binPath); err != nil {
+		report.Proposed = append(report.Proposed, Action{
+			Summary:     fmt.Sprintf("models.controller is enabled but the bundled llama-server binary at %q is unavailable: %v", binPath, err),
+			Remediation: "run `kopos models provision-embedder` to provision llama-server, or set models.controller.enable = false",
+		})
+	}
 }
 
 // checkOAuthGrants reports MCP servers whose OAuth grant is missing or expired.
@@ -290,12 +310,16 @@ func (d capabilityDomain) checkOrphanedAdmissions(ctx context.Context, report *D
 // it. What it must never be is invisible: the API carries the agent's full control surface.
 func (d capabilityDomain) checkBindPosture(report *DomainReport, a *CapabilityAnalysis) {
 	bind := strings.TrimSpace(d.cfg.Server.Bind)
-	if bind == "" || isLoopbackBind(bind) {
+	if isLoopbackBind(bind) {
 		return
 	}
-	a.ExposedBind = bind
+	exposed := bind
+	if exposed == "" {
+		exposed = "(empty: all interfaces)"
+	}
+	a.ExposedBind = exposed
 	report.Proposed = append(report.Proposed, Action{
-		Summary: fmt.Sprintf("the API is bound to %q, which is not loopback: the agent's full control surface is reachable from the network", bind),
+		Summary: fmt.Sprintf("the API is bound to %q, which is not loopback: the agent's full control surface is reachable from the network", exposed),
 		Remediation: "if that is deliberate, nothing to do -- this is a posture notice, not a defect. " +
 			"If not, set server.bind to 127.0.0.1. Anything reachable here can drive the agent, so an " +
 			"exposed bind should be a decision rather than a default nobody revisited.",

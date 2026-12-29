@@ -3,6 +3,7 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,7 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/db"
+	"kopos/internal/testutil"
 )
 
 func TestGetRoutingDataset(t *testing.T) {
@@ -274,5 +276,36 @@ func TestListWorkspaceTasksAndTaskEvents(t *testing.T) {
 	}
 	if events[0].(map[string]any)["event_type"] != "running" {
 		t.Fatalf("event_type = %v, want running", events[0].(map[string]any)["event_type"])
+	}
+}
+
+func TestGetWorkspaceTaskBoard_MatchesPersistedBoardRepository(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	repo := db.NewTaskBoardRepository(store)
+	if _, err := repo.RecordWorkOutputTask(ctx, "sess-1", "Write quarterly report", "Saved report.md", "done", "Bot", "", 4); err != nil {
+		t.Fatalf("RecordWorkOutputTask: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/workspace/tasks/board", nil)
+	rec := httptest.NewRecorder()
+	GetWorkspaceTaskBoard(store).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+
+	body := jsonBody(t, rec)
+	lanes, ok := body["lanes"].([]any)
+	if !ok || len(lanes) != 2 {
+		t.Fatalf("lanes = %v, want 2 lanes (agent_work + durable)", body["lanes"])
+	}
+	agentLane := lanes[0].(map[string]any)
+	if agentLane["key"] != db.LaneAgentWork {
+		t.Fatalf("first lane key = %v, want %q", agentLane["key"], db.LaneAgentWork)
+	}
+	cols := agentLane["columns"].([]any)
+	if len(cols) != 1 {
+		t.Fatalf("agent_work columns = %v, want 1 done column", cols)
 	}
 }

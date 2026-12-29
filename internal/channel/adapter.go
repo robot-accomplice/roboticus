@@ -3,9 +3,9 @@ package channel
 import (
 	"context"
 	"time"
-	"unicode/utf8"
 
 	"kopos/internal/core"
+	"kopos/internal/textutil"
 )
 
 // Adapter is the interface every channel implementation must satisfy.
@@ -30,6 +30,9 @@ type InboundMessage struct {
 	// policy input and audit record, never message text, and it is never serialized because its
 	// Header holds sender-influenced bytes. Nil means no check ran.
 	SenderAuth *core.SenderAuthResult `json:"-"`
+	// ApprovalPress is set when this event is a press of an approval button, not a message.
+	// Content is empty then. The daemon decides it before any other inbound handling.
+	ApprovalPress *ApprovalPress `json:"-"`
 }
 
 // OutboundMessage is a normalized message ready to send.
@@ -47,6 +50,10 @@ type OutboundMessage struct {
 	// ApprovalID is the approval that authorised this message, when one did. The email adapter
 	// binds it into the send ledger's payload hash. Empty means the message needed no approval.
 	ApprovalID string `json:"approval_id,omitempty"`
+	// ApprovalButtonsFor is the id of a pending approval this message asks about. A connector
+	// that supports buttons (Slack, Telegram) adds Approve and Reject to it. Others ignore it,
+	// and the typed answer still works. Not kept on a queued retry: the retry is text only.
+	ApprovalButtonsFor string `json:"-"`
 }
 
 // MediaAttachment represents multimodal content.
@@ -80,10 +87,7 @@ func SanitizePlatform(s string) string {
 	out := string(buf)
 	if len(out) > maxPlatformBytes {
 		// Truncate to maxPlatformBytes without splitting a multi-byte rune.
-		out = out[:maxPlatformBytes]
-		for !utf8.ValidString(out) {
-			out = out[:len(out)-1]
-		}
+		out = textutil.TruncateBytes(out, maxPlatformBytes)
 	}
 	return out
 }

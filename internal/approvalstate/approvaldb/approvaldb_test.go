@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/approvalstate"
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The pending projection feeds the operator queue. A field the adapter drops is a field the

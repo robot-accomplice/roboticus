@@ -110,6 +110,21 @@ Local OpenAI-compatible servers do not reliably honor `tool_choice=required`, so
 Kopos downgrades required to auto on the wire for them and lets the
 truthfulness guards judge the answer rather than hard-failing the turn.
 
+### Declarative Model Profiles, Context Probing, And Sidecar Escalation
+
+Model-family behavior is declared in profiles rather than scattered through
+conditionals. For example, the Gemma 4 profile enables `silent_tool_calls`
+progress support so tool-calling turns narrate progress cleanly. For
+`llama-server` backends (including GGUF aliases), Kopos probes `/props` to read
+the true active `n_ctx` window instead of guessing.
+
+Every turn tracks prompt token budgets through a live `ContextLedger` and
+classifies `context_pressure` strictly relative to the active model window
+(`high` and `critical` reflect real window occupancy, not raw tool counts).
+Kopos also supports an optional auxiliary controller sidecar slot with a shadow
+escalation evaluator for measuring local-to-cloud escalation policy without
+disrupting live turns.
+
 ## Choosing A Model
 
 One command - `kopos models recommend` - is the unified "what should I run on

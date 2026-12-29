@@ -47,6 +47,7 @@ var agedTelemetryTables = []string{
 	"agent_delegation_outcomes",
 	"consolidation_log",
 	"discovered_agents",
+	"episode_mechanics",
 	"heartbeat_task_results",
 	"mail_messages",
 	"metric_snapshots",
@@ -108,7 +109,7 @@ func (s *Store) repairAgedTelemetry(ctx context.Context, retentionDays int, now 
 
 	// exercise_results: raw benchmark rows, kept generously (see the constant).
 	n, err = s.pruneByRetentionRule(ctx, retentionRule{
-		Tables:        []string{"exercise_results"},
+		Tables:        []string{tableExerciseResults},
 		CutoffColumn:  "created_at",
 		RetentionDays: exerciseResultRetentionDays,
 	}, retentionDays, now)
@@ -160,10 +161,10 @@ var userDecidedClasses = []userDecidedClass{
 		// reclaimed with their session cascade; this bounds the ones on still-live sessions.
 		// outbound_write_attempts is here because it records what an app did outside the engine.
 		tables: []string{
-			"rbac_audit_events", "policy_decisions", "agency_decisions",
-			"skill_cli_grant_events",
-			"setting_audit", "subagent_retirements",
-			"approval_requests", "consent_requests",
+			"rbac_audit_events", "policy_decisions", "agency_decisions", "peer_interaction_receipts",
+			"skill_cli_grant_events", "approval_decision_refusals", "memory_review_queue", "inspiration_ideas", "agency_outreach", "agency_grant_requests", "agency_rule_proposals", "memory_repairs", "fact_supersession_log",
+			"setting_audit", "mechanic_audit", "subagent_retirements",
+			tableApprovalRequests, "consent_requests",
 			"app_action_autonomy_history", "app_action_outcomes", "app_action_shadow_log",
 			"outbound_write_attempts",
 		},

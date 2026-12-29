@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"kopos/internal/core"
 )
 
 // providerURLForRoute returns the registered base URL of the provider serving a
@@ -79,4 +81,29 @@ func (s *Service) RouteServedByLocalChatHost(routeSpec string) bool {
 		return false
 	}
 	return routePort == SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)
+}
+
+// RouteServedByChatSidecar is RouteServedByLocalChatHost for a caller that holds a config but no
+// Service: boot preflight (which runs before the Service registers anything) and /status. It
+// resolves the route's provider URL from cfg.Providers and compares its loopback port with the
+// chat sidecar's (KOP-418).
+//
+// The bundled provider is the one name that identifies itself. ProvidersFromConfig injects it at
+// SidecarBaseURL, so it has no cfg.Providers entry. A cfg entry that takes that name is resolved by
+// its URL like any other, so a bundled-looking name that points elsewhere is not the sidecar.
+func RouteServedByChatSidecar(cfg *core.Config, routeSpec string) bool {
+	provider, _ := splitModelSpec(strings.TrimSpace(routeSpec))
+	if provider == "" {
+		return false
+	}
+	var prov core.ProviderConfig
+	var declared bool
+	if cfg != nil {
+		prov, declared = cfg.Providers[provider]
+	}
+	if !declared {
+		return provider == SidecarChatProviderName
+	}
+	port, ok := loopbackPort(prov.URL)
+	return ok && port == SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)
 }

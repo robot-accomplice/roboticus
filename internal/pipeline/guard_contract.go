@@ -1,6 +1,8 @@
 package pipeline
 
-func guardContractEventDetails(events []GuardContractEvent, outcome string) []map[string]any {
+import "kopos/internal/pipeline/guards"
+
+func guardContractEventDetails(events []guards.GuardContractEvent, outcome string) []map[string]any {
 	if len(events) == 0 {
 		return nil
 	}
@@ -26,7 +28,7 @@ func guardContractEventDetails(events []GuardContractEvent, outcome string) []ma
 	return details
 }
 
-func guardContractEventStatus(events []GuardContractEvent) string {
+func guardContractEventStatus(events []guards.GuardContractEvent) string {
 	for _, event := range events {
 		if event.Severity == "hard" {
 			return "error"

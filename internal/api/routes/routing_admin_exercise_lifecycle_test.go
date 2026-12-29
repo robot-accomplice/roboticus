@@ -14,7 +14,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestExerciseRunLifecycleRoutes_PersistHistory(t *testing.T) {

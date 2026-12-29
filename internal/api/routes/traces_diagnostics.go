@@ -7,14 +7,14 @@ import (
 	"strings"
 
 	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // loadTurnDiagnosticEvents reads the diagnostic event trail for a turn,
 // returning both the wire (map) projection and the typed events used to derive
 // the interpretive summary. On a row-level read error it writes the error to w
 // and returns ok=false.
-func loadTurnDiagnosticEvents(ctx context.Context, store *db.Store, turnID string) (events []map[string]any, typed []pipeline.TurnDiagnosticEvent, err error) {
+func loadTurnDiagnosticEvents(ctx context.Context, store *db.Store, turnID string) (events []map[string]any, typed []turndiag.TurnDiagnosticEvent, err error) {
 	eventsRows, qerr := db.NewRouteQueries(store).ListTurnDiagnosticEvents(ctx, turnID)
 	if qerr != nil {
 		return nil, nil, fmt.Errorf("query turn diagnostic events: %w", qerr)
@@ -22,7 +22,7 @@ func loadTurnDiagnosticEvents(ctx context.Context, store *db.Store, turnID strin
 	defer func() { _ = eventsRows.Close() }()
 
 	events = make([]map[string]any, 0)
-	typed = make([]pipeline.TurnDiagnosticEvent, 0)
+	typed = make([]turndiag.TurnDiagnosticEvent, 0)
 	for eventsRows.Next() {
 		var (
 			eventID, eventTurnID, eventType, parentEventID, eventStatus string
@@ -61,7 +61,7 @@ func loadTurnDiagnosticEvents(ctx context.Context, store *db.Store, turnID strin
 			ev["details"] = detailsMap
 		}
 		events = append(events, ev)
-		typed = append(typed, pipeline.TurnDiagnosticEvent{
+		typed = append(typed, turndiag.TurnDiagnosticEvent{
 			EventID:         eventID,
 			TurnID:          eventTurnID,
 			Seq:             int(seq),
@@ -80,8 +80,8 @@ func loadTurnDiagnosticEvents(ctx context.Context, store *db.Store, turnID strin
 
 // buildTurnDiagnosticsSummary derives the interpretive diagnostics summary and
 // projects it (plus the raw scanned fields) into the wire map.
-func buildTurnDiagnosticsSummary(s db.TurnDiagnosticsSummary, typedEvents []pipeline.TurnDiagnosticEvent) map[string]any {
-	typedSummary := pipeline.TurnDiagnosticSummary{
+func buildTurnDiagnosticsSummary(s db.TurnDiagnosticsSummary, typedEvents []turndiag.TurnDiagnosticEvent) map[string]any {
+	typedSummary := turndiag.TurnDiagnosticSummary{
 		TurnID:                  s.TurnID,
 		SessionID:               s.SessionID,
 		Channel:                 s.Channel,
@@ -109,18 +109,23 @@ func buildTurnDiagnosticsSummary(s db.TurnDiagnosticsSummary, typedEvents []pipe
 		OperatorNarrative:       s.OperatorNarrative,
 		RecommendationsJSON:     s.RecommendationsJSON,
 	}
-	typedSummary = pipeline.DeriveInterpretiveDiagnosticsSummary(typedSummary, typedEvents)
+	typedSummary = turndiag.DeriveInterpretiveDiagnosticsSummary(typedSummary, typedEvents)
 
 	summary := map[string]any{
-		"id":                         s.ID,
-		"turn_id":                    s.TurnID,
-		"session_id":                 s.SessionID,
-		"channel":                    s.Channel,
-		"status":                     s.Status,
-		"final_model":                s.FinalModel,
-		"final_provider":             s.FinalProvider,
-		"total_ms":                   s.TotalMs,
-		"inference_attempts":         s.InferenceAttempts,
+		"id":                 s.ID,
+		"turn_id":            s.TurnID,
+		"session_id":         s.SessionID,
+		"channel":            s.Channel,
+		"status":             s.Status,
+		"final_model":        s.FinalModel,
+		"final_provider":     s.FinalProvider,
+		"total_ms":           s.TotalMs,
+		"inference_attempts": s.InferenceAttempts,
+		// KOP-209: total_ms = total_inference_ms + tool_ms + framework_stage_ms + residual_ms.
+		"total_inference_ms":         s.TotalInferenceMs,
+		"tool_ms":                    s.ToolMs,
+		"framework_stage_ms":         s.FrameworkStageMs,
+		"residual_ms":                s.ResidualMs,
 		"fallback_count":             s.FallbackCount,
 		"tool_call_count":            s.ToolCallCount,
 		"guard_retry_count":          s.GuardRetryCount,

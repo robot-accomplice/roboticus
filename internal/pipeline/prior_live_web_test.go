@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/classify"
 )
 
 // leansOn builds a lean function that answers true for the listed turns and
@@ -113,12 +114,27 @@ func TestShouldInheritPriorLiveWeb_GatesBeforeAnyEmbedding(t *testing.T) {
 	if !shouldInheritPriorLiveWeb("I think we have our wires crossed. I asked for Meyrin.", sess) {
 		t.Fatal("a correction turn must be a continuation candidate")
 	}
-	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold)
+	sess.SetTurnClassificationMargins(0, classify.TurnTopicShiftThreshold)
 	if shouldInheritPriorLiveWeb("I think we have our wires crossed. I asked for Meyrin.", sess) {
 		t.Fatal("a recorded topic shift must break inheritance before the walk")
 	}
 	if shouldInheritPriorLiveWeb("anything", nil) {
 		t.Fatal("a nil session must not be walked")
+	}
+
+	// KOP-24: Semantic continuity extends inheritance to elliptical follow-ups
+	// that carry none of the lexical correction/dataset keywords.
+	elliptical := NewSession("elliptical", "duncan", "Duncan")
+	if shouldInheritPriorLiveWeb("what about tomorrow?", elliptical) {
+		t.Fatal("unclassified elliptical turn must not inherit without continuity signal")
+	}
+	elliptical.SetTurnLeansPriorContext(true)
+	if !shouldInheritPriorLiveWeb("what about tomorrow?", elliptical) {
+		t.Fatal("semantic continuity must allow elliptical follow-up to inherit live-web context")
+	}
+	elliptical.SetTurnClassificationMargins(0, classify.TurnTopicShiftThreshold)
+	if shouldInheritPriorLiveWeb("what about tomorrow?", elliptical) {
+		t.Fatal("a semantic topic shift must still break inheritance even when continuity is set")
 	}
 }
 

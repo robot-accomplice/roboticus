@@ -19,6 +19,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
@@ -55,8 +56,9 @@ type whatsAppWebhookProcessor interface {
 // and lets the AppState closures capture the builder so they can reach the
 // daemonRef and appState that are only finalized at the end of boot.
 type daemonBuilder struct {
-	cfg  *core.Config
-	opts BootOptions
+	cfg       *core.Config
+	cfgHolder *core.ConfigHolder
+	opts      BootOptions
 
 	startupStart time.Time
 	ready        bool
@@ -72,7 +74,7 @@ type daemonBuilder struct {
 	bgWorker      *core.BackgroundWorker
 	errBus        *errbus.ErrorBus
 	errBusCancel  context.CancelFunc
-	ks            *core.Keystore
+	ks            *keystore.Keystore
 	llmSvc        *llm.Service
 	injection     *agent.InjectionDetector
 	tools         *agent.ToolRegistry
@@ -93,12 +95,15 @@ type daemonBuilder struct {
 	embedTier   llm.EmbeddingTier
 
 	toolSearchCfg agenttools.ToolSearchConfig
+	prunerAdapter *prunerAdapter
+	accessAdapter *capabilitySummaryAdapter
 	// personaSurface is the persona's tool surface, resolved once at boot from the
 	// kept app manifest tool scope, or else OS.toml [toolset] (KOP-419). No names
 	// means no freeze is configured, and the pipeline keeps the per-turn rank.
 	personaSurface personaSurface
 	approvalMgr    *policy.ApprovalManager
 	eventBus       *api.EventBus
+	execAdapter    *executorAdapter
 	pipe           *pipeline.Pipeline
 	mcpMgr         *mcp.ConnectionManager
 	pluginRegistry *plugin.Registry
@@ -120,7 +125,12 @@ type daemonBuilder struct {
 // phase logging for each major subsystem. The work is decomposed onto
 // daemonBuilder phase methods; New() is the ordered orchestrator.
 func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
-	b := &daemonBuilder{cfg: cfg, opts: opts, startupStart: time.Now()}
+	b := &daemonBuilder{
+		cfg:          cfg,
+		cfgHolder:    core.NewConfigHolder(cfg),
+		opts:         opts,
+		startupStart: time.Now(),
+	}
 
 	// Install the SIGUSR1 goroutine-dump handler BEFORE any boot phase, so even a
 	// startup hang (the boot phases below can wedge before the service signal handling
@@ -258,7 +268,7 @@ func (b *daemonBuilder) phaseInfra() {
 	b.errBusCancel = errBusCancel
 
 	// Open keystore early so LLM providers can resolve API keys from it.
-	ks, migration, ksErr := core.OpenKeystoreMachineForConfigWithReport(b.cfg)
+	ks, migration, ksErr := keystore.OpenKeystoreMachineForConfigWithReport(b.cfg)
 	adviseKeystoreMigration(migration)
 	if ksErr != nil {
 		bootAdvisory("keystore failed to open: provider key management unavailable, so API keys cannot be resolved", func() {
@@ -291,6 +301,34 @@ func (b *daemonBuilder) phaseTools() {
 	b.injection = agent.NewInjectionDetector()
 	b.tools = agent.NewToolRegistry()
 	registerBuiltinTools(b.tools, b.cfg, b.store, b.ks, func() *channel.Router { return b.router })
+	if getCfg, ok := b.tools.Get("get_config").(*agenttools.ConfigGetTool); ok {
+		getCfg.SetConfigHolder(b.cfgHolder)
+	}
+	if valCfg, ok := b.tools.Get("validate_config").(*agenttools.ConfigValidateTool); ok {
+		valCfg.SetConfigHolder(b.cfgHolder)
+	}
+	if daemonStatus, ok := b.tools.Get("get_daemon_status").(*agenttools.GetDaemonStatusTool); ok {
+		daemonStatus.SetConfigHolder(b.cfgHolder)
+		if b.llmSvc != nil {
+			daemonStatus.SetChatHostBackendGetter(b.llmSvc.ChatHostBackend)
+		}
+	}
+	if gcModels, ok := b.tools.Get("gc_models").(*agenttools.GCModelsTool); ok {
+		gcModels.SetConfigHolder(b.cfgHolder)
+	}
+	if b.llmSvc != nil {
+		b.tools.Register(agenttools.NewGetRoutingStatusTool(b.llmSvc))
+	}
+	if setCfg, ok := b.tools.Get("set_config").(*agenttools.ConfigSetTool); ok {
+		setCfg.SetConfigHolder(b.cfgHolder)
+		setCfg.SetAgencyApply(func(ctx context.Context, agencyCfg core.AgencyConfig) error {
+			if b.daemonRef == nil {
+				return nil
+			}
+			_, err := b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
+			return err
+		})
+	}
 }
 
 // ── Phase 6: Policy + Memory ────────────────────────────────────────────────
@@ -344,6 +382,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 	b.ready = true
 	b.daemonRef = &Daemon{
 		cfg:                b.cfg,
+		cfgHolder:          b.cfgHolder,
 		configPath:         b.opts.ConfigPath,
 		store:              b.store,
 		ks:                 b.ks,
@@ -361,15 +400,35 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		errBus:             b.errBus,
 		embedClient:        b.embedClient,
 		memMgr:             b.memMgr,
+		retriever:          b.retriever,
 		skillInv:           b.skillInv,
 		agencySvc:          b.agencySvc,
 		vaultScan:          b.vaultScan,
-		standingBlockState: newStandingBlockTracker(),
+		standingBlockState: agency.NewStandingBlockTracker(),
 		agencyRunner:       b.pipe,
-		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus),
+		configWatcher: newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus, configReloadTargets{
+			cfgHolder: b.cfgHolder,
+			exec:      b.execAdapter,
+			policy:    b.policyEngine,
+			llmSvc:    b.llmSvc,
+			pipe:      b.pipe,
+			pruner:    b.prunerAdapter,
+			access:    b.accessAdapter,
+		}),
 		startupStart:       b.startupStart,
 		errBusCancel:       b.errBusCancel,
 		pidFilePath:        PIDFilePath(b.cfg),
 	}
+	if b.daemonRef.llm != nil {
+		b.daemonRef.llm.SetOnAgencyCloudBudgetExceeded(b.daemonRef.autoPauseAgencyForBudget)
+	}
 	return b.daemonRef, nil
+}
+
+// vectorIndexSync is the retriever's vector index sync for curation, or nil without a retriever.
+func (d *Daemon) vectorIndexSync() func(context.Context) {
+	if d.retriever == nil {
+		return nil
+	}
+	return d.retriever.SyncVectorIndex
 }

@@ -17,6 +17,7 @@ const (
 	ctxKeyRequestID
 	ctxKeyLLMCaller
 	ctxKeyDBWriter
+	ctxKeyMemoryIngestDisabled
 )
 
 // WithDBWriter tags the context with the subsystem driving a DB write (e.g.
@@ -184,4 +185,79 @@ func ModelCallTimeoutFromCtx(ctx context.Context) time.Duration {
 		return v
 	}
 	return 0
+}
+
+// WithMemoryIngestDisabled marks the context so intermediate loop steps do not
+// write turn memories into durable storage (used when PostTurnIngest is false, #325).
+func WithMemoryIngestDisabled(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxKeyMemoryIngestDisabled, true)
+}
+
+// MemoryIngestDisabledFromCtx reports whether durable memory ingestion is
+// disabled for this turn (#325).
+func MemoryIngestDisabledFromCtx(ctx context.Context) bool {
+	if v, ok := ctx.Value(ctxKeyMemoryIngestDisabled).(bool); ok {
+		return v
+	}
+	return false
+}
+
+// TurnProgressFunc receives optional, model-authored intermediate status text
+// emitted alongside tool calls on long multi-step turns (#441).
+type TurnProgressFunc func(ctx context.Context, step int, text string)
+
+type turnProgressKey struct{}
+
+// WithTurnProgress attaches an intermediate progress callback to ctx.
+func WithTurnProgress(ctx context.Context, fn TurnProgressFunc) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, turnProgressKey{}, fn)
+}
+
+// TurnProgressFromContext returns the progress callback on ctx, or nil.
+func TurnProgressFromContext(ctx context.Context) TurnProgressFunc {
+	if ctx == nil {
+		return nil
+	}
+	fn, _ := ctx.Value(turnProgressKey{}).(TurnProgressFunc)
+	return fn
+}
+
+type maxReactTurnsKey struct{}
+
+// WithMaxReactTurns attaches a per-turn ReAct iteration ceiling to ctx (e.g. agency.max_execution_turns).
+// Only positive values narrow the loop's MaxTurns.
+func WithMaxReactTurns(ctx context.Context, maxTurns int) context.Context {
+	if maxTurns <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, maxReactTurnsKey{}, maxTurns)
+}
+
+// MaxReactTurnsFromCtx returns the per-turn ReAct iteration ceiling attached to ctx, or 0.
+func MaxReactTurnsFromCtx(ctx context.Context) int {
+	if ctx == nil {
+		return 0
+	}
+	n, _ := ctx.Value(maxReactTurnsKey{}).(int)
+	return n
+}
+
+type forceNoReasoningKey struct{}
+
+// WithForceNoReasoning marks ctx so local hybrid-reasoning models run with NoReasoning=true
+// (e.g. read-only autonomous agency turns when agency.read_only_no_reasoning is enabled).
+func WithForceNoReasoning(ctx context.Context) context.Context {
+	return context.WithValue(ctx, forceNoReasoningKey{}, true)
+}
+
+// ForceNoReasoningFromCtx reports whether ctx requires NoReasoning=true on local models.
+func ForceNoReasoningFromCtx(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(forceNoReasoningKey{}).(bool)
+	return v
 }

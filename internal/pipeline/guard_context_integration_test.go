@@ -5,9 +5,10 @@ import (
 	"testing"
 
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestGuardContextRetry_StandardInference(t *testing.T) {
@@ -27,7 +28,7 @@ func TestGuardContextRetry_StandardInference(t *testing.T) {
 
 	// Use a guard chain that requests retry on empty content.
 	retryGuard := &emptyRetryGuard{}
-	guards := pipeline.NewGuardChain(retryGuard)
+	guards := guards.NewGuardChain(retryGuard)
 
 	p := pipeline.New(pipeline.PipelineDeps{
 		Store:    store,
@@ -65,13 +66,13 @@ func TestGuardContextRetry_StandardInference(t *testing.T) {
 type emptyRetryGuard struct{}
 
 func (g *emptyRetryGuard) Name() string { return "empty_retry" }
-func (g *emptyRetryGuard) Check(content string) pipeline.GuardResult {
+func (g *emptyRetryGuard) Check(content string) guards.GuardResult {
 	if content == "" {
-		return pipeline.GuardResult{
+		return guards.GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "empty content needs retry",
 		}
 	}
-	return pipeline.GuardResult{Passed: true, Content: content}
+	return guards.GuardResult{Passed: true, Content: content}
 }

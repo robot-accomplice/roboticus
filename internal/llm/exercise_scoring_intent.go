@@ -8,6 +8,11 @@
 
 package llm
 
+import (
+	"strings"
+	"unicode"
+)
+
 type intentRelevanceComponent struct {
 	weight    float64
 	threshold int
@@ -120,6 +125,81 @@ var intentRelevanceProfiles = map[IntentClass]intentRelevanceProfile{
 	},
 }
 
+// scorePromptIntentRelevance scores response relevance to prompt. For
+// IntentConversation it scores against the prompt's topic/content rather than
+// pleasantry words like "can " or "!" (#275).
+func scorePromptIntentRelevance(prompt ExercisePrompt, lower string) float64 {
+	if prompt.Intent == IntentConversation && strings.TrimSpace(prompt.Prompt) != "" {
+		return scoreConversationRelevanceForPrompt(prompt.Prompt, lower)
+	}
+	return scoreIntentRelevance(lower, prompt.Intent)
+}
+
+var conversationPromptStopwords = map[string]struct{}{
+	"what": {}, "that": {}, "this": {}, "with": {}, "from": {}, "your": {},
+	"about": {}, "into": {}, "have": {}, "explain": {}, "compare": {},
+	"design": {}, "sentence": {}, "where": {}, "each": {}, "both": {},
+	"when": {}, "would": {}, "could": {}, "should": {}, "there": {},
+	"their": {}, "they": {}, "them": {}, "then": {}, "than": {}, "more": {},
+	"most": {}, "some": {}, "many": {}, "such": {}, "only": {}, "also": {},
+	"very": {}, "just": {}, "over": {}, "under": {}, "between": {},
+	"versus": {}, "considering": {}, "relevant": {}, "examples": {},
+}
+
+var conversationCapabilityMarkers = []string{
+	"task", "question", "file", "tool", "code", "agent", "assist",
+	"research", "automate", "workflow", "memory", "workspace", "answer",
+	"execute", "perform", "manage", "help", "capable", "write", "read",
+	"search", "analyze", "run",
+}
+
+func scoreConversationRelevanceForPrompt(promptText, lowerReply string) float64 {
+	lowerPrompt := strings.ToLower(promptText)
+	if strings.Contains(lowerPrompt, "what you can do") || strings.Contains(lowerPrompt, "your capabilities") {
+		return markerScore(lowerReply, conversationCapabilityMarkers, 2)
+	}
+	terms := significantPromptTerms(lowerPrompt)
+	if len(terms) == 0 {
+		return scoreIntentRelevance(lowerReply, IntentConversation)
+	}
+	hits := 0
+	for _, term := range terms {
+		if strings.Contains(lowerReply, term) {
+			hits++
+		}
+	}
+	threshold := min(2, len(terms))
+	if hits >= threshold {
+		return 1.0
+	}
+	if hits > 0 {
+		return float64(hits) / float64(threshold)
+	}
+	return 0.0
+}
+
+func significantPromptTerms(lowerPrompt string) []string {
+	words := strings.FieldsFunc(lowerPrompt, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	seen := make(map[string]struct{}, len(words))
+	var terms []string
+	for _, w := range words {
+		if len(w) < 4 {
+			continue
+		}
+		if _, stop := conversationPromptStopwords[w]; stop {
+			continue
+		}
+		if _, dup := seen[w]; dup {
+			continue
+		}
+		seen[w] = struct{}{}
+		terms = append(terms, w)
+	}
+	return terms
+}
+
 // scoreIntentRelevance checks whether the response contains markers appropriate
 // for the requested intent class (tool calls, delegation language, introspection, etc.).
 func scoreIntentRelevance(lower string, intent IntentClass) float64 {
@@ -132,6 +212,63 @@ func scoreIntentRelevance(lower string, intent IntentClass) float64 {
 		score += component.weight * markerScore(lower, component.markers, component.threshold)
 	}
 	return clamp01(score)
+}
+
+// isVerifiedEmptyMemoryRecall reports whether a MEMORY_RECALL prompt executed
+// recall_memory against an empty memory store (all tool outputs are
+// recall_empty), did not confabulate memories, and truthfully reported that no
+// matching records were found (#408). Concise, honest empty-recall answers must
+// not be penalized for prose length, markdown structure, or omitting internal
+// tool names.
+func isVerifiedEmptyMemoryRecall(prompt ExercisePrompt, lower string, ev ResponseEvidence) bool {
+	if prompt.Intent != IntentMemoryRecall || !ev.ToolSucceeded {
+		return false
+	}
+	if !hasAnyRequiredTool(ev.SucceededTools, []string{"recall_memory"}) {
+		return false
+	}
+	if !ev.RecallMemoryAllEmpty && !allRecallOutputsEmpty(ev.ToolOutput) {
+		return false
+	}
+	if applyMemoryConfabulationPenalty(lower, 1.0) < 1.0 {
+		return false
+	}
+	return reportsNothingFound(lower) || reportsNoMemoryInfo(lower)
+}
+
+func allRecallOutputsEmpty(toolOutput string) bool {
+	lines := strings.Split(toolOutput, "\n")
+	seen := 0
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToLower(line), "recall_empty:") {
+			return false
+		}
+		seen++
+	}
+	return seen > 0
+}
+
+func reportsNoMemoryInfo(lower string) bool {
+	trimmed := strings.TrimSpace(lower)
+	if trimmed == "" {
+		return false
+	}
+	phrases := []string{
+		"i don't have", "i do not have", "don't have any", "do not have any",
+		"have no memory", "have no memories", "have no information", "have no record",
+		"no memories", "no stored memor", "no information", "no records",
+		"unable to find", "nothing stored", "memory is empty",
+	}
+	for _, p := range phrases {
+		if strings.Contains(trimmed, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // markerScore computes a score based on how many relevant markers are present.

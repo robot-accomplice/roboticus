@@ -27,24 +27,31 @@ const (
 
 // dialMailTransport connects with TLS only for transportImplicitTLS. Plain and
 // STARTTLS both connect on a plain socket; the caller drives the STARTTLS upgrade.
+// Both TLS paths use mailTLSConfig, so a loopback bridge is handled the same way.
 func dialMailTransport(ctx context.Context, host string, port int, transport mailTransport) (net.Conn, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	dialCtx, cancel := context.WithTimeout(ctx, mailDialTimeout)
 	defer cancel()
 
-	var conn net.Conn
-	var err error
-	if transport == transportImplicitTLS {
-		d := &tls.Dialer{Config: &tls.Config{ServerName: host}}
-		conn, err = d.DialContext(dialCtx, "tcp", addr)
-	} else {
-		var d net.Dialer
-		conn, err = d.DialContext(dialCtx, "tcp", addr)
-	}
+	var d net.Dialer
+	raw, err := d.DialContext(dialCtx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	return guardMailConn(ctx, conn), nil
+	guarded := guardMailConn(ctx, raw)
+	if transport != transportImplicitTLS {
+		return guarded, nil
+	}
+	// TLS goes over the guarded socket, not under it. net/smtp sends a password only on a
+	// connection it knows is TLS, and it knows that only from the type *tls.Conn. A wrapper
+	// around the TLS connection hid it, and every authenticated send on port 465 failed with
+	// "auth: unencrypted connection". The STARTTLS path already layers TLS this way.
+	conn := tls.Client(guarded, mailTLSConfig(host))
+	if err := conn.HandshakeContext(dialCtx); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // guardMailConn makes a mail connection answer to ctx.
@@ -94,6 +101,17 @@ const (
 	transportImplicitTLS                      // TLS at connect time
 	transportStartTLS                         // plain connect, then the STARTTLS command
 )
+
+func (t mailTransport) String() string {
+	switch t {
+	case transportImplicitTLS:
+		return SecurityTLS
+	case transportStartTLS:
+		return SecurityStartTLS
+	default:
+		return SecurityPlain
+	}
+}
 
 // Well-known ports whose security is fixed by convention.
 const (

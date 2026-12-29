@@ -26,7 +26,7 @@
 //     command/steps (never a bare "needs your action").
 //
 // REUSE (no new posture/crypto/write logic invented here):
-//   - Keystore: core.OpenKeystoreMachineForConfig(cfg) must succeed.
+//   - Keystore: keystore.OpenKeystoreMachineForConfig(cfg) must succeed.
 //   - Safe repairs: core.ProposedSecurityRepairs / core.ApplySecurityRepairs —
 //     the same backup-then-write path the config domain uses.
 
@@ -41,6 +41,7 @@ import (
 	"strings"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/securityaudit"
 )
 
@@ -270,7 +271,7 @@ func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityF
 	var out []SecurityFinding
 	// A keystore that cannot open is reported by checkKeystore; here a nil keystore only
 	// makes the provider-key check report the keys as unverified.
-	ks, _ := core.OpenKeystoreMachineForConfig(d.cfg)
+	ks, _ := keystore.OpenKeystoreMachineForConfig(d.cfg)
 	for _, f := range securityaudit.AuditPosture(*d.cfg, d.path, ks) {
 		if !f.IsIssue() {
 			continue
@@ -296,13 +297,15 @@ func (d securityDomain) postureFindings(covered map[string]struct{}) []SecurityF
 func postureRemediation(check string) string {
 	switch check {
 	case "Provider API keys":
-		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key <VALUE>` then set [providers.<name>].api_key_ref"
+		return "add a provider key: `kopos setup` (guided), or `kopos keystore set <name>_api_key` (type the key at the prompt) then set [providers.<name>].api_key_ref"
 	case "Bind address", "Network exposure":
-		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key <VALUE>`"
+		return "bind to loopback: `kopos config set server.bind localhost`; or, if remote exposure is intended, add an API key: `kopos keystore set <name>_api_key` (type the key at the prompt)"
 	case "Approval workflow":
 		return "turn on operator approval for gated tools: `kopos config set approvals.enabled true`; until then a gated tool runs with only a logged warning"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
+	case "Operator identity":
+		return "claim your channel identity as operator: `kopos operator claim` (or set security.operator_sender_ids in kopos.toml)"
 	case "Inbound sender authentication":
 		// The mechanic must NOT auto-enable this. The check needs TWO settings, and one
 		// of them (channels.email.authserv_id) is the identity of the operator's own mail
@@ -319,7 +322,7 @@ func postureRemediation(check string) string {
 // instance. It reuses the runtime keystore opener (no new crypto here). This is
 // always MANUAL — a broken keystore needs operator action, not an auto-rewrite.
 func (d securityDomain) checkKeystore() []SecurityFinding {
-	if _, err := core.OpenKeystoreMachineForConfig(d.cfg); err != nil {
+	if _, err := keystore.OpenKeystoreMachineForConfig(d.cfg); err != nil {
 		return []SecurityFinding{{
 			Check:       "keystore_health",
 			Detail:      "keystore cannot be opened for this instance: " + err.Error(),

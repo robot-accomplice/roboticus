@@ -38,7 +38,13 @@ func PreflightPrimaryModel(cfg *core.Config, artifactExists func(path string) bo
 		return []string{"models.primary is empty; every turn falls through to fallback providers"}
 	}
 
-	if IsBundledChatRoute(primary) {
+	provider, _ := splitModelSpec(primary)
+	pcfg, ok := cfg.Providers[provider]
+
+	// The sidecar is identified by its endpoint, not its name (KOP-418): vince and arnold declare it
+	// as [providers.local-qwen]. This preflight runs before the daemon starts the sidecar, so an
+	// endpoint probe of it always fails at boot; the check that can fail for real is the GGUF.
+	if RouteServedByChatSidecar(cfg, primary) {
 		spec, enabled := EffectiveChatHost(cfg)
 		if enabled && spec.IsConfigured() && !artifactExists(BundledGGUFPath(cfg, spec)) {
 			return []string{fmt.Sprintf(
@@ -46,11 +52,13 @@ func PreflightPrimaryModel(cfg *core.Config, artifactExists func(path string) bo
 					"every turn will silently fall through to a fallback provider",
 				primary, BundledGGUFPath(cfg, spec))}
 		}
-		return nil
+		// With the host disabled no sidecar starts, so a DECLARED provider on that port is the
+		// operator's own server: fall through and probe it like any local endpoint.
+		if enabled || !ok {
+			return nil
+		}
 	}
 
-	provider, _ := splitModelSpec(primary)
-	pcfg, ok := cfg.Providers[provider]
 	if !ok {
 		return []string{fmt.Sprintf(
 			"primary %q names provider %q which is not configured; "+

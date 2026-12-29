@@ -2,8 +2,12 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
+
+// ErrDedupLeaderPanicked is what a waiting caller gets when the call it joined panicked.
+var ErrDedupLeaderPanicked = errors.New("llm dedup: the shared call panicked")
 
 // Dedup collapses concurrent identical requests: while one call is in flight, an identical
 // request waits for that call's result instead of hitting the provider again. A FINISHED call is
@@ -45,12 +49,19 @@ func (d *Dedup) Do(ctx context.Context, key string, fn func() (*Response, error)
 	d.inflight[key] = entry
 	d.mu.Unlock()
 
-	entry.response, entry.err = fn()
-
-	d.mu.Lock()
-	delete(d.inflight, key)
-	d.mu.Unlock()
-	close(entry.done)
+	// The entry is released in a defer: if fn panics, a plain release after it never runs, the
+	// key stays in flight, and every later identical request waits on it forever. Waiters of a
+	// panicked call get ErrDedupLeaderPanicked; the panic itself still reaches this caller.
+	entry.err = ErrDedupLeaderPanicked
+	func() {
+		defer func() {
+			d.mu.Lock()
+			delete(d.inflight, key)
+			d.mu.Unlock()
+			close(entry.done)
+		}()
+		entry.response, entry.err = fn()
+	}()
 
 	return entry.response, false, entry.err
 }

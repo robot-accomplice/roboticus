@@ -23,7 +23,7 @@ type EmailInboxTool struct {
 	Accounts map[string]InboxReader // other accounts by name
 }
 
-func (t *EmailInboxTool) Name() string { return "read_inbox" }
+func (t *EmailInboxTool) Name() string { return toolNameReadInbox }
 
 // ParallelSafe opts this read-only tool in to concurrent execution within one model response.
 func (t *EmailInboxTool) ParallelSafe() bool { return true }

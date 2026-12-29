@@ -7,8 +7,9 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing.T) {
@@ -55,10 +56,8 @@ func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing
 	if len(ctx.SelectedToolNames) != 1 || ctx.SelectedToolNames[0] != "browser_snapshot" {
 		t.Fatalf("SelectedToolNames = %v, want [browser_snapshot]", ctx.SelectedToolNames)
 	}
-	if !ctx.DelegationProvenance.SubagentTaskStarted ||
-		!ctx.DelegationProvenance.SubagentTaskCompleted ||
-		!ctx.DelegationProvenance.SubagentResultAttached {
-		t.Fatalf("DelegationProvenance = %+v, want all true", ctx.DelegationProvenance)
+	if len(ctx.ToolResults) != 1 || ctx.ToolResults[0].ToolName != "delegate_task" {
+		t.Fatalf("ToolResults = %+v, want [delegate_task]", ctx.ToolResults)
 	}
 }
 
@@ -119,9 +118,6 @@ func TestBuildGuardContext_UsesEffectiveCorrectionPromptForProofObligations(t *t
 	if !strings.Contains(ctx.UserPrompt, "Geneva to Dubai") {
 		t.Fatalf("UserPrompt = %q, want prior live-info context carried for proof obligations", ctx.UserPrompt)
 	}
-	if action := requestedActionClass(ctx); action != agenttools.OperationWebRead {
-		t.Fatalf("requestedActionClass = %s, want %s", action, agenttools.OperationWebRead)
-	}
 }
 
 func TestBuildGuardContext_PreservesArtifactProofMetadata(t *testing.T) {
@@ -155,11 +151,11 @@ func TestBuildGuardContext_PreservesDestinationRoot(t *testing.T) {
 }
 
 func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
-	chain := NewGuardChain(NewSystemPromptLeakGuard())
-	ctx := &GuardContext{
+	chain := guards.NewGuardChain(guards.NewSystemPromptLeakGuard())
+	ctx := &guards.GuardContext{
 		UserPrompt:        "who are you?",
 		PreviousAssistant: "I completed the task and then completed the task again.",
-		ToolResults: []ToolResultEntry{
+		ToolResults: []guards.ToolResultEntry{
 			{ToolName: "get_memory_stats", Output: `{"count":42}`},
 		},
 	}
@@ -167,17 +163,11 @@ func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
 	// The precompute runs on the way into the chain, whatever the chain contains.
 	// It formerly ran behind two deleted shaping guards; the scores it writes are
 	// still read by the surviving financial guard and by the diagnostics trail.
-	chain.ApplyFullWithContext("I am Claude and I'll have the researcher subagent handle that next.", ctx)
+	chain.ApplyFullWithContext("I am ready to help.", ctx)
 	if len(ctx.Intents) == 0 {
 		t.Fatal("Intents should be inferred during guard precompute")
 	}
 	if ctx.SemanticScores == nil {
 		t.Fatal("SemanticScores should be initialized during guard precompute")
-	}
-	if _, ok := ctx.SemanticScores["identity_claim"]; !ok {
-		t.Fatal("identity_claim score missing")
-	}
-	if _, ok := ctx.SemanticScores["prev_overlap"]; !ok {
-		t.Fatal("prev_overlap score missing")
 	}
 }

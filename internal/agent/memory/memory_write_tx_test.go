@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // KOP-435. Each memory write and the rows that make it findable (memory_index,
@@ -36,7 +36,7 @@ func TestStoreEpisodicMemory_IndexFailureLeavesNoEntry(t *testing.T) {
 	mgr := NewManager(DefaultConfig(), store)
 	refuse(t, store, "fail_index", "INSERT", "memory_index")
 
-	mgr.storeEpisodicMemoryWithImportance(context.Background(), "tool_event", "ran a tool", 7)
+	mgr.storeEpisodicMemoryMarked(context.Background(), "tool_event", "ran a tool", 7, "")
 
 	if n := countRows(t, store, `SELECT COUNT(*) FROM episodic_memory`); n != 0 {
 		t.Fatalf("episodic_memory rows = %d after the index insert failed, want 0: an unindexed entry is invisible to retrieval", n)
@@ -47,7 +47,7 @@ func TestStoreEpisodicMemory_WritesEntryAndIndex(t *testing.T) {
 	store := testutil.TempStore(t)
 	mgr := NewManager(DefaultConfig(), store)
 
-	mgr.storeEpisodicMemoryWithImportance(context.Background(), "tool_event", "ran a tool", 7)
+	mgr.storeEpisodicMemoryMarked(context.Background(), "tool_event", "ran a tool", 7, "")
 
 	if n := countRows(t, store, `SELECT COUNT(*) FROM episodic_memory`); n != 1 {
 		t.Fatalf("episodic_memory rows = %d, want 1", n)

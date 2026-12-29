@@ -127,20 +127,19 @@ func AssembleContext(
 			if e.IsCanonical {
 				qualifiers = append(qualifiers, "canonical")
 			}
+			// The framework marks a row from outside text here, where the row cannot write: the band is
+			// not a tool result, so the untrusted-content envelope does not reach it (dreaming plan F6).
+			if e.outsideSource() != "" {
+				qualifiers = append(qualifiers, outsideBandQualifier)
+			}
 			if e.AuthorityScore > 0 {
 				qualifiers = append(qualifiers, fmt.Sprintf("authority=%.2f", e.AuthorityScore))
-			}
-			if e.SourceLabel != "" {
-				qualifiers = append(qualifiers, "source="+e.SourceLabel)
-			}
-			if e.RetrievalMode != "" {
-				qualifiers = append(qualifiers, "via="+e.RetrievalMode)
 			}
 			if e.AgeDays >= 1 {
 				qualifiers = append(qualifiers, fmt.Sprintf("age=%.0fd", e.AgeDays))
 			}
 
-			meta := fmt.Sprintf("%s, %.2f", tier, e.Score)
+			meta := tier
 			if len(qualifiers) > 0 {
 				meta += ", " + strings.Join(qualifiers, ", ")
 			}
@@ -251,11 +250,11 @@ func buildVerificationEvidenceFromAssembly(
 // truncateForArtifact trims a content string for inclusion in the
 // typed evidence artifact. Full content lives in the evidence-source
 // rows already; we just need enough for downstream pattern matching.
-func truncateForArtifact(s string, max int) string {
-	if len(s) <= max {
+func truncateForArtifact(s string, maxLen int) string {
+	if len(s) <= maxLen {
 		return s
 	}
-	return textutil.TruncateBytes(s, max) + "…"
+	return textutil.TruncateBytes(s, maxLen) + "…"
 }
 
 // loadExecutiveState reads the latest executive state for a session. Split

@@ -2,7 +2,11 @@ package core
 
 import (
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/rs/zerolog/log"
 
 	"kopos/internal/security"
 )
@@ -25,6 +29,10 @@ type SandboxCfg struct {
 	// confinement is unavailable. Independent of `enabled`: a plugin script is third-party code.
 	// (default true)
 	ConfineScripts bool `json:"confine_scripts" toml:"confine_scripts" mapstructure:"confine_scripts"`
+	// EnvPassthrough names environment variables a bash, script or MCP child keeps beyond the
+	// allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A
+	// KOPOS_ name never passes. Each passed name is logged; the value is not. (default empty)
+	EnvPassthrough []string `json:"env_passthrough" toml:"env_passthrough" mapstructure:"env_passthrough"`
 }
 
 // SandboxConfig maps the operator's sandbox configuration onto the security
@@ -100,4 +108,111 @@ func (c *Config) ScriptWritableRoots() []string {
 		roots = append(roots, dir)
 	}
 	return append(roots, c.Sandbox.AllowedPaths...)
+}
+
+// ProtectedPaths are the files a confined bash command or plugin script must not read: the
+// keystore and its machine-id key file in the instance dir and in the config dir (they differ
+// under --profile or --config), and the database with its WAL and shared-memory files, which hold
+// rows not yet in the main file. Every credential and every conversation is in them (KOP-313).
+func (c *Config) ProtectedPaths() []string {
+	inst := InstanceDir(c)
+	paths := []string{
+		filepath.Join(inst, "keystore.enc"), filepath.Join(inst, "machine-id"),
+		filepath.Join(ConfigDir(), "keystore.enc"), MachineIDPath(),
+	}
+	if db := strings.TrimSpace(c.Database.Path); db != "" {
+		paths = append(paths, db, db+"-wal", db+"-shm")
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
+}
+
+// PathAccessRequest carries the caller context required by CheckPathAccess
+// (rule access-decisions-one-owner-fail-closed, KOP-212). Missing required
+// fields fail closed rather than permitting access.
+type PathAccessRequest struct {
+	Surface              string   // calling surface, e.g. "tool", "script", "sandbox"
+	Target               string   // filesystem path being accessed
+	WorkspaceRoot        string   // confined workspace root
+	AllowedPaths         []string // extra allowed roots from canonical security.allowed_paths
+	DenyOnEmptyAllowlist bool
+}
+
+// PathAccessDecision is the single-owner verdict returned by CheckPathAccess.
+type PathAccessDecision struct {
+	Allowed bool
+	Reason  string
+}
+
+// CheckPathAccess is the canonical fail-closed path-access decision function
+// (KOP-212). Insufficient caller context (empty surface, target, or workspace
+// root) always denies.
+func CheckPathAccess(req PathAccessRequest) PathAccessDecision {
+	if strings.TrimSpace(req.Surface) == "" {
+		return PathAccessDecision{Allowed: false, Reason: "missing caller surface"}
+	}
+	if strings.TrimSpace(req.Target) == "" {
+		return PathAccessDecision{Allowed: false, Reason: "missing target path"}
+	}
+	if strings.TrimSpace(req.WorkspaceRoot) == "" {
+		return PathAccessDecision{Allowed: false, Reason: "missing workspace root"}
+	}
+	if IsPathAllowed(req.Target, req.WorkspaceRoot, req.AllowedPaths) {
+		return PathAccessDecision{Allowed: true, Reason: "path within workspace or allowed_paths"}
+	}
+	if req.DenyOnEmptyAllowlist && len(req.AllowedPaths) == 0 {
+		return PathAccessDecision{Allowed: false, Reason: "path outside workspace with empty allowlist"}
+	}
+	return PathAccessDecision{Allowed: false, Reason: "path outside workspace and allowed_paths"}
+}
+
+func appendUniquePath(dst []string, p string) []string {
+	if p == "" {
+		return dst
+	}
+	for _, existing := range dst {
+		if existing == p {
+			return dst
+		}
+	}
+	return append(dst, p)
+}
+
+// normalizeSecurityAllowedPaths expands and consolidates all allowed-path config keys
+// into the single authoritative security.allowed_paths owner (KOP-212), logging loud
+// deprecation warnings when legacy [security.filesystem] alias keys carry entries so
+// no access-control key can be silently inert.
+func normalizeSecurityAllowedPaths(c *Config) {
+	for i, p := range c.Security.AllowedPaths {
+		c.Security.AllowedPaths[i] = expandTilde(p)
+	}
+	for i, p := range c.Security.ScriptAllowedPaths {
+		c.Security.ScriptAllowedPaths[i] = expandTilde(p)
+	}
+	if len(c.Security.Filesystem.ToolAllowedPaths) > 0 {
+		log.Warn().
+			Int("count", len(c.Security.Filesystem.ToolAllowedPaths)).
+			Msg("config: security.filesystem.tool_allowed_paths is a deprecated alias; folding entries into security.allowed_paths (move them to [security] allowed_paths)")
+		for i, p := range c.Security.Filesystem.ToolAllowedPaths {
+			expanded := expandTilde(p)
+			c.Security.Filesystem.ToolAllowedPaths[i] = expanded
+			c.Security.AllowedPaths = appendUniquePath(c.Security.AllowedPaths, expanded)
+		}
+	}
+	if len(c.Security.Filesystem.ScriptAllowedPaths) > 0 {
+		log.Warn().
+			Int("count", len(c.Security.Filesystem.ScriptAllowedPaths)).
+			Msg("config: security.filesystem.script_allowed_paths is a deprecated alias; folding entries into security.script_allowed_paths (move them to [security] script_allowed_paths)")
+		for i, p := range c.Security.Filesystem.ScriptAllowedPaths {
+			expanded := expandTilde(p)
+			c.Security.Filesystem.ScriptAllowedPaths[i] = expanded
+			c.Security.ScriptAllowedPaths = appendUniquePath(c.Security.ScriptAllowedPaths, expanded)
+		}
+	}
+	if c.Obsidian.VaultPath != "" {
+		c.Security.AllowedPaths = appendUniquePath(c.Security.AllowedPaths, expandTilde(c.Obsidian.VaultPath))
+	}
+	for _, sp := range c.Security.ScriptAllowedPaths {
+		c.Security.AllowedPaths = appendUniquePath(c.Security.AllowedPaths, sp)
+	}
 }

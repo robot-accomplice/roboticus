@@ -2,8 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 )
 
 // ToolCallRow represents a row in the tool_calls table.
@@ -58,24 +56,6 @@ func (r *ToolsRepository) Record(ctx context.Context, row ToolCallRow) error {
 	return err
 }
 
-// GetByID retrieves a tool-call by ID. Returns nil if not found.
-func (r *ToolsRepository) GetByID(ctx context.Context, id string) (*ToolCallRow, error) {
-	row := r.q.QueryRowContext(ctx,
-		`SELECT id, turn_id, tool_name, input, COALESCE(output,''), COALESCE(skill_id,''),
-		        COALESCE(skill_name,''), COALESCE(skill_hash,''), COALESCE(chain_id,''), COALESCE(chain_step,0), status, COALESCE(duration_ms,0), created_at
-		 FROM tool_calls WHERE id = ?`, id)
-	var tc ToolCallRow
-	err := row.Scan(&tc.ID, &tc.TurnID, &tc.ToolName, &tc.Input, &tc.Output,
-		&tc.SkillID, &tc.SkillName, &tc.SkillHash, &tc.ChainID, &tc.ChainStep, &tc.Status, &tc.DurationMs, &tc.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &tc, nil
-}
-
 // ListByTurn returns all tool calls for a turn.
 func (r *ToolsRepository) ListByTurn(ctx context.Context, turnID string) ([]ToolCallRow, error) {
 	rows, err := r.q.QueryContext(ctx,
@@ -96,14 +76,6 @@ func (r *ToolsRepository) ListByTurn(ctx context.Context, turnID string) ([]Tool
 		result = append(result, tc)
 	}
 	return result, rows.Err()
-}
-
-// UpdateOutput sets the output and status for a tool call.
-func (r *ToolsRepository) UpdateOutput(ctx context.Context, id, output, status string, durationMs int64) error {
-	_, err := r.q.ExecContext(ctx,
-		`UPDATE tool_calls SET output = ?, status = ?, duration_ms = ? WHERE id = ?`,
-		output, status, durationMs, id)
-	return err
 }
 
 // nullIfZero converts 0 to nil for nullable integer columns.

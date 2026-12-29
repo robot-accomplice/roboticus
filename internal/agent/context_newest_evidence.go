@@ -83,15 +83,26 @@ func (cb *ContextBuilder) olderEvidenceStubCost(chunks []conversationChunk, late
 	return cost
 }
 
+// newestEvidenceFloorTokens is the least the newest current-turn evidence keeps, even when the
+// system prompt and tool definitions leave no room in the input budget. A stub there tells the model
+// to recall the result, and the recall is stubbed again: turn 4576f425 recalled recalls for 26 steps.
+// The input budget is a soft target; the model window is the hard limit, which the dispatch guard
+// enforces.
+const newestEvidenceFloorTokens = 1024
+
 // boundNewestEvidence fits the newest current-turn evidence chunk into room tokens. It first fits
 // the chunk to what is left after the older steps' stubs, so the turn still sees what it already
 // did. When that leaves no room, the newest evidence wins and selectHistory elides the older steps
-// (declared to the model); when even the whole room is too small, the chunk is stubbed.
+// (declared to the model). When the room is below newestEvidenceFloorTokens, the chunk gets the
+// floor; only a chunk whose call record alone exceeds the floor is stubbed.
 func (cb *ContextBuilder) boundNewestEvidence(chunks []conversationChunk, msgs []llm.Message, latestUserChunkIdx, idx int, stage CompactionStage, room int) ([]llm.Message, int) {
 	if fitted, tokens, ok := cb.fitNewestEvidence(msgs, room-cb.olderEvidenceStubCost(chunks, latestUserChunkIdx, idx, stage)); ok {
 		return fitted, tokens
 	}
 	if fitted, tokens, ok := cb.fitNewestEvidence(msgs, room); ok {
+		return fitted, tokens
+	}
+	if fitted, tokens, ok := cb.fitNewestEvidence(msgs, max(room, newestEvidenceFloorTokens)); ok {
 		return fitted, tokens
 	}
 	return cb.stubChunkToolResults(msgs)

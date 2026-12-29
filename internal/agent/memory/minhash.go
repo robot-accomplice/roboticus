@@ -176,16 +176,31 @@ func FindCandidatePairs(entries []dedupEntry, threshold float64, bands int) []ca
 		return nil
 	}
 
-	// Build LSH index: bucket → list of entry indices.
-	bucketIndex := make(map[uint64][]int)
-	for i, e := range entries {
-		buckets := LSHBuckets(e.sig, bands)
-		for _, bucket := range buckets {
-			bucketIndex[bucket] = append(bucketIndex[bucket], i)
+	bucketIndex := buildLSHBucketIndex(entries, bands)
+	candidates, pairSeen := collectLSHCandidatePairs(bucketIndex)
+
+	// Verify candidates with exact Jaccard similarity.
+	var verified []candidatePair
+	for _, cp := range candidates {
+		if jaccardSimilarity(entries[cp.i].content, entries[cp.j].content) >= threshold {
+			verified = append(verified, cp)
 		}
 	}
 
-	// Collect candidate pairs from shared buckets.
+	return appendLSHNearMissPairs(entries, pairSeen, threshold, verified)
+}
+
+func buildLSHBucketIndex(entries []dedupEntry, bands int) map[uint64][]int {
+	bucketIndex := make(map[uint64][]int)
+	for i, e := range entries {
+		for _, bucket := range LSHBuckets(e.sig, bands) {
+			bucketIndex[bucket] = append(bucketIndex[bucket], i)
+		}
+	}
+	return bucketIndex
+}
+
+func collectLSHCandidatePairs(bucketIndex map[uint64][]int) ([]candidatePair, map[[2]int]struct{}) {
 	pairSeen := make(map[[2]int]struct{})
 	var candidates []candidatePair
 	for _, indices := range bucketIndex {
@@ -203,36 +218,24 @@ func FindCandidatePairs(entries []dedupEntry, threshold float64, bands int) []ca
 			}
 		}
 	}
+	return candidates, pairSeen
+}
 
-	// Verify candidates with exact Jaccard similarity.
-	var verified []candidatePair
-	for _, cp := range candidates {
-		sim := jaccardSimilarity(entries[cp.i].content, entries[cp.j].content)
-		if sim >= threshold {
-			verified = append(verified, cp)
-		}
-	}
-
+func appendLSHNearMissPairs(entries []dedupEntry, pairSeen map[[2]int]struct{}, threshold float64, verified []candidatePair) []candidatePair {
 	// Second pass: catch LSH false negatives. For pairs NOT already found by LSH
 	// but with high MinHash estimated Jaccard (> nearMissThreshold), verify with
 	// exact Jaccard. This eliminates the ~15% false-negative rate at the boundary.
 	const nearMissThreshold = 0.75
 	for i := 0; i < len(entries); i++ {
 		for j := i + 1; j < len(entries); j++ {
-			key := [2]int{i, j}
-			if _, seen := pairSeen[key]; seen {
-				continue // Already checked by LSH
+			if _, seen := pairSeen[[2]int{i, j}]; seen {
+				continue
 			}
-			estJaccard := EstimateJaccard(entries[i].sig, entries[j].sig)
-			if estJaccard >= nearMissThreshold {
-				// Near miss — verify with exact Jaccard.
-				sim := jaccardSimilarity(entries[i].content, entries[j].content)
-				if sim >= threshold {
-					verified = append(verified, candidatePair{i: i, j: j})
-				}
+			if EstimateJaccard(entries[i].sig, entries[j].sig) >= nearMissThreshold &&
+				jaccardSimilarity(entries[i].content, entries[j].content) >= threshold {
+				verified = append(verified, candidatePair{i: i, j: j})
 			}
 		}
 	}
-
 	return verified
 }

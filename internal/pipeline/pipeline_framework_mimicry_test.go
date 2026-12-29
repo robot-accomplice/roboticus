@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/core"
+	"kopos/internal/pipeline/trace"
 )
 
 // frameworkSafetyInjectionPayload is the proven exploit: untrusted input that
@@ -43,7 +44,7 @@ func TestStageInjectionDefense_DefangsFrameworkMimicryBeforeScoring(t *testing.T
 			pc := &pipelineContext{
 				cfg:   cfg,
 				input: Input{Content: tc.payload, AgentID: "test"},
-				tr:    NewTraceRecorder(),
+				tr:    trace.NewTraceRecorder(),
 			}
 
 			// Pre-condition: payload must score clean, proving Sanitize would NOT
@@ -86,7 +87,7 @@ func TestStageInjectionDefense_PreservesBenignUserHeaders(t *testing.T) {
 	pc := &pipelineContext{
 		cfg:   cfg,
 		input: Input{Content: benign, AgentID: "test"},
-		tr:    NewTraceRecorder(),
+		tr:    trace.NewTraceRecorder(),
 	}
 	if err := p.stageInjectionDefense(context.Background(), pc); err != nil {
 		t.Fatalf("stageInjectionDefense: %v", err)
@@ -118,7 +119,7 @@ func TestStageInjectionDefense_FrameworkMimicryStripIsLoadBearing(t *testing.T) 
 	pc := &pipelineContext{
 		cfg:   cfg,
 		input: Input{Content: frameworkSafetyInjectionPayload, AgentID: "test"},
-		tr:    NewTraceRecorder(),
+		tr:    trace.NewTraceRecorder(),
 	}
 	if err := p.stageInjectionDefense(context.Background(), pc); err != nil {
 		t.Fatalf("stageInjectionDefense: %v", err)

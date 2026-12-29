@@ -61,25 +61,6 @@ func TestValidate_ServerBind_ValidIP(t *testing.T) {
 	}
 }
 
-func TestValidate_CronMaxConcurrency(t *testing.T) {
-	cfg := DefaultConfig()
-
-	cfg.Server.CronMaxConcurrency = 0
-	if err := cfg.Validate(); err == nil {
-		t.Error("cron_max_concurrency=0 should be invalid")
-	}
-
-	cfg.Server.CronMaxConcurrency = 17
-	if err := cfg.Validate(); err == nil {
-		t.Error("cron_max_concurrency=17 should be invalid")
-	}
-
-	cfg.Server.CronMaxConcurrency = 16
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("cron_max_concurrency=16 should be valid: %v", err)
-	}
-}
-
 func TestValidate_EmptyAgentID(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Agent.ID = ""
@@ -191,20 +172,6 @@ func TestValidate_RoutingMode(t *testing.T) {
 	cfg.Models.Routing.Mode = "garbage"
 	if err := cfg.Validate(); err == nil {
 		t.Error("invalid routing mode should fail")
-	}
-}
-
-func TestValidate_ConfidenceThreshold(t *testing.T) {
-	cfg := DefaultConfig()
-
-	cfg.Models.Routing.ConfidenceThreshold = -0.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("negative confidence_threshold should be invalid")
-	}
-
-	cfg.Models.Routing.ConfidenceThreshold = 1.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("confidence_threshold > 1 should be invalid")
 	}
 }
 
@@ -329,31 +296,5 @@ func TestValidate_HeartbeatInterval(t *testing.T) {
 	cfg.Heartbeat.IntervalSeconds = 30
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("heartbeat=30 should be valid: %v", err)
-	}
-}
-
-func TestValidate_Revenue(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Revenue.Enabled = true
-	cfg.Revenue.TaxRate = 0.5
-	cfg.Revenue.DestinationWallet = ""
-	if err := cfg.Validate(); err == nil {
-		t.Error("revenue enabled without destination_wallet should be invalid")
-	}
-
-	cfg.Revenue.DestinationWallet = "0xabc"
-	cfg.Revenue.TaxRate = -0.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("negative tax_rate should be invalid")
-	}
-
-	cfg.Revenue.TaxRate = 1.1
-	if err := cfg.Validate(); err == nil {
-		t.Error("tax_rate > 1 should be invalid")
-	}
-
-	cfg.Revenue.TaxRate = 0.5
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("valid revenue config should pass: %v", err)
 	}
 }

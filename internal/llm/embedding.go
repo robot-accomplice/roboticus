@@ -201,14 +201,38 @@ func (ec *EmbeddingClient) CurrentEmbeddingVersion() string {
 	return embeddingVersionFingerprint(model, ec.runtimeVersion())
 }
 
+// StorableVersion returns the embedding_version to store vec under. It returns false when a
+// configured provider fell back to the n-gram floor for this call (KOP-456): that vector is not in
+// the provider's space, and under the provider version no version filter can remove it. The
+// caller skips the write, so the row stays unembedded and the backfill retries it.
+func (ec *EmbeddingClient) StorableVersion(vec []float32) (string, bool) {
+	if !ec.UsesFallback() && ec.IsFallbackEmbedding(vec) {
+		return "", false
+	}
+	return ec.CurrentEmbeddingVersion(), true
+}
+
 // EmbedSingle generates an embedding for a single text under the given task.
+// When ctx carries a turn-scoped cache (WithEmbedCache), identical (version, task, text)
+// lookups within the same turn reuse the first computed vector.
 func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string, task EmbedTask) ([]float32, error) {
+	cache := embedCacheFromContext(ctx)
+	var key embedCacheKey
+	if cache != nil {
+		key = embedCacheKey{version: ec.CurrentEmbeddingVersion(), task: task, text: text}
+		if cached, ok := cache.get(key); ok {
+			return cached, nil
+		}
+	}
 	results, err := ec.Embed(ctx, []string{text}, task)
 	if err != nil {
 		return nil, err
 	}
 	if len(results) == 0 {
 		return nil, fmt.Errorf("embedding returned no results")
+	}
+	if cache != nil {
+		cache.set(key, results[0])
 	}
 	return results[0], nil
 }
@@ -301,15 +325,6 @@ func ngramHash(text string, dim int) []float32 {
 		}
 	}
 	return vec
-}
-
-// rollingHash produces a deterministic hash matching Rust's (acc * 31) + char_as_u32.
-func rollingHash(s string) uint32 {
-	var acc uint32
-	for _, c := range s {
-		acc = acc*31 + uint32(c)
-	}
-	return acc
 }
 
 // CosineSimilarity computes the cosine similarity between two vectors.

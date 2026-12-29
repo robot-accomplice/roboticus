@@ -1,44 +1,17 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/trace"
 	"testing"
 )
-
-// ---------------------------------------------------------------------------
-// types_pipeline.go
-// ---------------------------------------------------------------------------
-
-func TestDefaultLoopConfig(t *testing.T) {
-	lc := DefaultLoopConfig()
-	if lc.MaxTurns != 10 { // Rust parity: 10 turns
-		t.Errorf("MaxTurns = %d, want 10", lc.MaxTurns)
-	}
-	if lc.IdleThreshold != 3 {
-		t.Errorf("IdleThreshold = %d, want 3", lc.IdleThreshold)
-	}
-	if lc.LoopWindow != 3 {
-		t.Errorf("LoopWindow = %d, want 3", lc.LoopWindow)
-	}
-}
-
-func TestToolDef_EstimateTokens(t *testing.T) {
-	td := ToolDef{
-		Name:           "search",     // 6 chars
-		Description:    "Search web", // 10 chars
-		ParametersJSON: `{"q":"s"}`,  // 9 chars => total 25 / 4 = 6
-	}
-	got := td.EstimateTokens()
-	if got != 6 {
-		t.Errorf("EstimateTokens() = %d, want 6", got)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // trace.go — Annotate on nil span, Finish with active span, EndSpan no-op
 // ---------------------------------------------------------------------------
 
 func TestTraceRecorder_AnnotateNilSpan(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 
 	// With no span open there is nothing to annotate, and the annotation must be DROPPED rather than
 	// attached to whatever span opens next -- a note filed against the wrong span is worse for RCA
@@ -55,31 +28,31 @@ func TestTraceRecorder_AnnotateNilSpan(t *testing.T) {
 }
 
 func TestTraceRecorder_EndSpanNoOp(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	// No span active — EndSpan should not panic.
 	tr.EndSpan("ok")
-	trace := tr.Finish("t1", "test")
-	if len(trace.Stages) != 0 {
-		t.Errorf("expected 0 stages, got %d", len(trace.Stages))
+	pt := tr.Finish("t1", "test")
+	if len(pt.Stages) != 0 {
+		t.Errorf("expected 0 stages, got %d", len(pt.Stages))
 	}
 }
 
 func TestTraceRecorder_FinishWithActiveSpan(t *testing.T) {
-	tr := NewTraceRecorder()
+	tr := trace.NewTraceRecorder()
 	tr.BeginSpan("active")
 	tr.Annotate("foo", "bar")
 	// Finish should auto-close the active span.
-	trace := tr.Finish("t2", "api")
-	if len(trace.Stages) != 1 {
-		t.Fatalf("expected 1 stage, got %d", len(trace.Stages))
+	pt := tr.Finish("t2", "api")
+	if len(pt.Stages) != 1 {
+		t.Fatalf("expected 1 stage, got %d", len(pt.Stages))
 	}
-	if trace.Stages[0].Name != "active" {
-		t.Errorf("stage name = %q, want 'active'", trace.Stages[0].Name)
+	if pt.Stages[0].Name != "active" {
+		t.Errorf("stage name = %q, want 'active'", pt.Stages[0].Name)
 	}
-	if trace.Stages[0].Outcome != "ok" {
-		t.Errorf("outcome = %q, want 'ok'", trace.Stages[0].Outcome)
+	if pt.Stages[0].Outcome != "ok" {
+		t.Errorf("outcome = %q, want 'ok'", pt.Stages[0].Outcome)
 	}
-	if trace.Stages[0].Metadata["foo"] != "bar" {
+	if pt.Stages[0].Metadata["foo"] != "bar" {
 		t.Errorf("metadata missing foo annotation")
 	}
 }
@@ -89,37 +62,26 @@ func TestTraceRecorder_FinishWithActiveSpan(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestGuardRegistry_ChainNone(t *testing.T) {
-	r := NewDefaultGuardRegistry()
-	chain := r.Chain(GuardSetNone)
+	r := guards.NewDefaultGuardRegistry()
+	chain := r.Chain(guards.GuardSetNone)
 	if chain.Len() != 0 {
 		t.Errorf("GuardSetNone chain should be empty, got %d", chain.Len())
 	}
 }
 
 func TestGuardRegistry_ChainStream(t *testing.T) {
-	r := NewDefaultGuardRegistry()
-	chain := r.Chain(GuardSetStream)
+	r := guards.NewDefaultGuardRegistry()
+	chain := r.Chain(guards.GuardSetStream)
 	if chain.Len() == 0 {
 		t.Error("GuardSetStream chain should have guards")
 	}
 }
 
 func TestGuardRegistry_ChainUnknown(t *testing.T) {
-	r := NewDefaultGuardRegistry()
-	chain := r.Chain(GuardSetPreset(99))
+	r := guards.NewDefaultGuardRegistry()
+	chain := r.Chain(guards.GuardSetPreset(99))
 	if chain.Len() != 0 {
 		t.Errorf("unknown preset should return empty chain, got %d", chain.Len())
-	}
-}
-
-// ---------------------------------------------------------------------------
-// guards_config_protection.go — Name coverage
-// ---------------------------------------------------------------------------
-
-func TestConfigProtectionGuard_Name(t *testing.T) {
-	g := &ConfigProtectionGuard{}
-	if g.Name() != "config_protection" {
-		t.Errorf("Name() = %q", g.Name())
 	}
 }
 
@@ -128,7 +90,7 @@ func TestConfigProtectionGuard_Name(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFinancialActionTruthGuard_Name(t *testing.T) {
-	g := &FinancialActionTruthGuard{}
+	g := &guards.FinancialActionTruthGuard{}
 	if g.Name() != "financial_action_truth" {
 		t.Errorf("Name() = %q", g.Name())
 	}
@@ -140,7 +102,7 @@ func TestFinancialActionTruthGuard_Name(t *testing.T) {
 
 func TestApplyFullWithContext_NilContextCoverage(t *testing.T) {
 	// Covers the basic guard path when ctx is nil (guards fall back to Check).
-	chain := NewGuardChain(NewSystemPromptLeakGuard())
+	chain := guards.NewGuardChain(guards.NewSystemPromptLeakGuard())
 	result := chain.ApplyFullWithContext("hello world", nil)
 	if result.Content != "hello world" {
 		t.Errorf("content should pass through, got %q", result.Content)

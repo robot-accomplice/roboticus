@@ -48,8 +48,6 @@ const (
 type MultimodalConfig struct {
 	// VisionEnabled enables vision input.
 	VisionEnabled bool `json:"vision_enabled" toml:"vision_enabled" mapstructure:"vision_enabled"`
-	// AudioEnabled enables audio input.
-	AudioEnabled bool `json:"audio_enabled" toml:"audio_enabled" mapstructure:"audio_enabled"`
 	// MaxImageSizeBytes is max image size.
 	MaxImageSizeBytes int64 `json:"max_image_size_bytes" toml:"max_image_size_bytes" mapstructure:"max_image_size_bytes"`
 	// MaxAudioSizeBytes is max audio size.
@@ -60,10 +58,6 @@ type MultimodalConfig struct {
 	MaxDocumentSizeBytes int64 `json:"max_document_size_bytes" toml:"max_document_size_bytes" mapstructure:"max_document_size_bytes"`
 	// VisionModel is vision model. (with `vision`)
 	VisionModel string `json:"vision_model" toml:"vision_model" mapstructure:"vision_model"`
-	// TranscriptionModel is transcription model. (with `audio`)
-	TranscriptionModel string `json:"transcription_model" toml:"transcription_model" mapstructure:"transcription_model"`
-	// AutoTranscribeAudio is auto-transcribe audio. (with `audio`)
-	AutoTranscribeAudio bool `json:"auto_transcribe_audio" toml:"auto_transcribe_audio" mapstructure:"auto_transcribe_audio"`
 	// AutoDescribeImages is auto-describe images. (with `vision`)
 	AutoDescribeImages bool `json:"auto_describe_images" toml:"auto_describe_images" mapstructure:"auto_describe_images"`
 }
@@ -100,7 +94,8 @@ type SkillsConfig struct {
 	ScriptMaxOutputBytes int `json:"script_max_output_bytes" toml:"script_max_output_bytes" mapstructure:"script_max_output_bytes"`
 	// AllowedInterpreters is allowed script interpreters (WIRED).
 	AllowedInterpreters []string `json:"allowed_interpreters" toml:"allowed_interpreters" mapstructure:"allowed_interpreters"`
-	// SandboxEnv is sandbox script environment.
+	// SandboxEnv has no effect since KOP-313: every script gets the child env allowlist plus
+	// sandbox.env_passthrough. It stays so existing configs load.
 	SandboxEnv bool `json:"sandbox_env" toml:"sandbox_env" mapstructure:"sandbox_env"`
 	// HotReload is hot-reload skills.
 	HotReload bool `json:"hot_reload" toml:"hot_reload" mapstructure:"hot_reload"`
@@ -114,16 +109,6 @@ type SkillsConfig struct {
 type LearningConfig struct {
 	// Enabled is pattern learning.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// MinSequenceLength is min sequence length to learn.
-	MinSequenceLength int `json:"min_sequence_length" toml:"min_sequence_length" mapstructure:"min_sequence_length"`
-	// MinSuccessRatio is min success ratio to promote.
-	MinSuccessRatio float64 `json:"min_success_ratio" toml:"min_success_ratio" mapstructure:"min_success_ratio"`
-	// PriorityBoostOnSuccess is priority boost on success.
-	PriorityBoostOnSuccess int `json:"priority_boost_on_success" toml:"priority_boost_on_success" mapstructure:"priority_boost_on_success"`
-	// PriorityDecayOnFailure is priority decay on failure (2:1 asymmetry).
-	PriorityDecayOnFailure int `json:"priority_decay_on_failure" toml:"priority_decay_on_failure" mapstructure:"priority_decay_on_failure"`
-	// MaxLearnedSkills is cap on learned skills.
-	MaxLearnedSkills int `json:"max_learned_skills" toml:"max_learned_skills" mapstructure:"max_learned_skills"`
 	// StaleProceduralDays is stale-procedural age.
 	StaleProceduralDays int `json:"stale_procedural_days" toml:"stale_procedural_days" mapstructure:"stale_procedural_days"`
 	// DeadSkillPriorityThreshold is priority below which a skill is dead.
@@ -134,8 +119,6 @@ type LearningConfig struct {
 type DigestConfig struct {
 	// Enabled turns on conversation digests.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// MinTurns is how many turns must accumulate before a digest is produced (with enabled).
-	MinTurns int `json:"min_turns" toml:"min_turns" mapstructure:"min_turns"`
 	// MaxTokens caps the size of a generated digest (with enabled).
 	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
 	// DecayHalfLifeDays is the half-life used to age older material out of a digest's weighting (with enabled).
@@ -154,6 +137,20 @@ type DigestConfig struct {
 type CompactionConfig struct {
 	// UseDigest compacts history into a rolling digest instead of dropping oldest turns.
 	UseDigest bool `json:"use_digest" toml:"use_digest" mapstructure:"use_digest"`
+	// SummaryEnabled enables the optional cheap-model chaff and structured summary pass during compaction (default off).
+	SummaryEnabled bool `json:"summary_enabled" toml:"summary_enabled" mapstructure:"summary_enabled"`
+	// SummaryModel overrides the model used for compaction summaries when summary_enabled is true; empty falls back to the main route.
+	SummaryModel string `json:"summary_model" toml:"summary_model" mapstructure:"summary_model"`
+	// KeepRecentMessages is the number of most-recent session messages kept verbatim outside the compaction window (0 = auto, DefaultCompactionKeepRecentMessages).
+	KeepRecentMessages int `json:"keep_recent_messages" toml:"keep_recent_messages" mapstructure:"keep_recent_messages"`
+	// BudgetTokens is the advisory token budget for compaction chaff compression (0 = auto, DefaultCompactionBudgetTokens).
+	BudgetTokens int `json:"budget_tokens" toml:"budget_tokens" mapstructure:"budget_tokens"`
+	// MaxPreviousDigestRunes caps the carried prior digest summary length in runes during deterministic compaction (0 = auto, DefaultCompactionMaxPreviousDigestRunes).
+	MaxPreviousDigestRunes int `json:"max_previous_digest_runes" toml:"max_previous_digest_runes" mapstructure:"max_previous_digest_runes"`
+	// UserVerbatimMaxRunes keeps older user messages up to this rune length 100% verbatim; longer older user messages apply the constraint/entity spine (0 = auto, DefaultCompactionUserVerbatimMaxRunes; negative disables long-user compaction).
+	UserVerbatimMaxRunes int `json:"user_verbatim_max_runes" toml:"user_verbatim_max_runes" mapstructure:"user_verbatim_max_runes"`
+	// DeduplicateAssistantEchoes drops older assistant sentences whose load-bearing facts are already covered by a newer message in the same digest (nil = auto, true).
+	DeduplicateAssistantEchoes *bool `json:"deduplicate_assistant_echoes,omitempty" toml:"deduplicate_assistant_echoes,omitempty" mapstructure:"deduplicate_assistant_echoes"`
 }
 
 // HeartbeatConfig holds heartbeat timing settings.
@@ -164,16 +161,10 @@ type HeartbeatConfig struct {
 	IntervalSeconds int `json:"interval_seconds" toml:"interval_seconds" mapstructure:"interval_seconds"`
 	// TreasuryIntervalSeconds is treasury loop cadence.
 	TreasuryIntervalSeconds int `json:"treasury_interval_seconds" toml:"treasury_interval_seconds" mapstructure:"treasury_interval_seconds"`
-	// YieldIntervalSeconds is yield loop cadence.
-	YieldIntervalSeconds int `json:"yield_interval_seconds" toml:"yield_interval_seconds" mapstructure:"yield_interval_seconds"`
 	// MemoryIntervalSeconds is memory loop cadence.
 	MemoryIntervalSeconds int `json:"memory_interval_seconds" toml:"memory_interval_seconds" mapstructure:"memory_interval_seconds"`
 	// MaintenanceIntervalSeconds is maintenance loop cadence.
 	MaintenanceIntervalSeconds int `json:"maintenance_interval_seconds" toml:"maintenance_interval_seconds" mapstructure:"maintenance_interval_seconds"`
-	// SessionIntervalSeconds is session loop cadence.
-	SessionIntervalSeconds int `json:"session_interval_seconds" toml:"session_interval_seconds" mapstructure:"session_interval_seconds"`
-	// DiscoveryIntervalSeconds is discovery loop cadence.
-	DiscoveryIntervalSeconds int `json:"discovery_interval_seconds" toml:"discovery_interval_seconds" mapstructure:"discovery_interval_seconds"`
 }
 
 // KnowledgeConfig holds knowledge base settings.
@@ -199,16 +190,7 @@ type KnowledgeSourceEntry struct {
 }
 
 // WorkspaceCfg holds workspace indexing settings (distinct from SandboxCfg).
-type WorkspaceCfg struct {
-	// IndexingEnabled enables workspace indexing.
-	IndexingEnabled bool `json:"indexing_enabled" toml:"indexing_enabled" mapstructure:"indexing_enabled"`
-	// SoulVersioning versions the soul/identity. (no consumer found in scan (A-4))
-	SoulVersioning bool `json:"soul_versioning" toml:"soul_versioning" mapstructure:"soul_versioning"`
-	// IndexOnStart indexes the workspace on daemon start. (no consumer found in scan (A-4))
-	IndexOnStart bool `json:"index_on_start" toml:"index_on_start" mapstructure:"index_on_start"`
-	// WatchForChanges watches the workspace for changes. (no consumer found in scan (A-4))
-	WatchForChanges bool `json:"watch_for_changes" toml:"watch_for_changes" mapstructure:"watch_for_changes"`
-}
+type WorkspaceCfg struct{}
 
 // ObsidianConfig holds Obsidian vault integration settings.
 type ObsidianConfig struct {
@@ -218,10 +200,6 @@ type ObsidianConfig struct {
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// AutoDetectPaths is extra vault-detection candidates. (with `enabled`)
 	AutoDetectPaths []string `json:"auto_detect_paths" toml:"auto_detect_paths" mapstructure:"auto_detect_paths"`
-	// SyncOnStart is sync on start. (with `enabled`)
-	SyncOnStart bool `json:"sync_on_start" toml:"sync_on_start" mapstructure:"sync_on_start"`
-	// AutoSyncIntervalSeconds is auto-sync interval. (with `enabled`)
-	AutoSyncIntervalSeconds int `json:"auto_sync_interval_seconds" toml:"auto_sync_interval_seconds" mapstructure:"auto_sync_interval_seconds"`
 }
 
 // BrowserConfig holds headless browser / CDP settings.
@@ -288,6 +266,8 @@ type WebToolsConfig struct {
 	GholaEnabled bool `json:"ghola_enabled" toml:"ghola_enabled" mapstructure:"ghola_enabled"`
 	// GholaPath is ghola binary. (with `ghola_enabled`)
 	GholaPath string `json:"ghola_path,omitempty" toml:"ghola_path" mapstructure:"ghola_path"`
+	// MaxFetchDownloadBytes bounds bytes downloaded by http_fetch. 0 = auto (DefaultWebMaxFetchDownloadBytes).
+	MaxFetchDownloadBytes int `json:"max_fetch_download_bytes" toml:"max_fetch_download_bytes" mapstructure:"max_fetch_download_bytes"`
 }
 
 // PersonalityConfig holds personality file paths.
@@ -304,14 +284,6 @@ type PersonalityConfig struct {
 type TierAdaptConfig struct {
 	// Enabled is adaptive model tiering.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// T1StripSystem strips the system prompt on T1.
-	T1StripSystem bool `json:"t1_strip_system" toml:"t1_strip_system" mapstructure:"t1_strip_system"`
-	// T1CondenseTurns condenses turns on T1.
-	T1CondenseTurns bool `json:"t1_condense_turns" toml:"t1_condense_turns" mapstructure:"t1_condense_turns"`
-	// T2DefaultPreamble is t2 default preamble.
-	T2DefaultPreamble string `json:"t2_default_preamble" toml:"t2_default_preamble" mapstructure:"t2_default_preamble"`
-	// T3T4Passthrough is passthrough on T3/T4.
-	T3T4Passthrough bool `json:"t3_t4_passthrough" toml:"t3_t4_passthrough" mapstructure:"t3_t4_passthrough"`
 }
 
 // TieredInferenceConfig holds confidence-based model escalation settings.
@@ -320,36 +292,16 @@ type TieredInferenceConfig struct {
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// ConfidenceFloor is the confidence below which the turn escalates to a stronger tier (with enabled).
 	ConfidenceFloor float64 `json:"confidence_floor" toml:"confidence_floor" mapstructure:"confidence_floor"`
-	// EscalationLatencyBudgetMs bounds the extra latency an escalation may add (with enabled).
-	EscalationLatencyBudgetMs int64 `json:"escalation_latency_budget_ms" toml:"escalation_latency_budget_ms" mapstructure:"escalation_latency_budget_ms"`
 }
 
 // RevenueSwapConfig holds revenue swap execution settings.
-type RevenueSwapConfig struct {
-	// TargetSymbol is the token symbol revenue is swapped into.
-	TargetSymbol string `json:"target_symbol" toml:"target_symbol" mapstructure:"target_symbol"`
-	// DefaultChain is the chain used when a swap does not name one.
-	DefaultChain string                   `json:"default_chain" toml:"default_chain" mapstructure:"default_chain"`
-	Chains       []RevenueSwapChainConfig `json:"chains" toml:"chains" mapstructure:"chains"`
-}
-
-// RevenueSwapChainConfig holds per-chain swap settings.
-type RevenueSwapChainConfig struct {
-	// Chain names the chain this swap route applies to.
-	Chain string `json:"chain" toml:"chain" mapstructure:"chain"`
-	// TargetContractAddress is the token contract revenue is swapped into on this chain.
-	TargetContractAddress string `json:"target_contract_address" toml:"target_contract_address" mapstructure:"target_contract_address"`
-	// SwapContractAddress is the swap/router contract used on this chain.
-	SwapContractAddress string `json:"swap_contract_address,omitempty" toml:"swap_contract_address" mapstructure:"swap_contract_address"`
-}
+type RevenueSwapConfig struct{}
 
 // UpdateConfig holds auto-update settings.
 type UpdateConfig struct {
 	// Enabled turns on automatic update checks.
-	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// CheckIntervalHours is how often an update check runs (with enabled).
-	CheckIntervalHours int      `json:"check_interval_hours" toml:"check_interval_hours" mapstructure:"check_interval_hours"`
-	Registries         []string `json:"registries,omitempty" toml:"registries" mapstructure:"registries"` // catalog sources; default: ["https://kopos.ai/registry"]
+	Enabled    bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	Registries []string `json:"registries,omitempty" toml:"registries" mapstructure:"registries"` // catalog sources; default: ["https://kopos.ai/registry"]
 }
 
 // DefaultRegistryURL is the official kopos registry.
@@ -365,8 +317,6 @@ func (c UpdateConfig) EffectiveRegistries() []string {
 
 // DaemonConfig holds background daemon settings.
 type DaemonConfig struct {
-	// AutoRestart relaunches the daemon after an unexpected exit.
-	AutoRestart bool `json:"auto_restart" toml:"auto_restart" mapstructure:"auto_restart"`
 	// PIDFile is where the daemon writes its process id (tilde-expanded).
 	PIDFile string `json:"pid_file" toml:"pid_file" mapstructure:"pid_file"`
 }
@@ -375,12 +325,6 @@ type DaemonConfig struct {
 type ContextConfig struct {
 	// MaxTokens is context-window token ceiling.
 	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
-	// SoftTrimRatio is soft-trim trigger ratio.
-	SoftTrimRatio float64 `json:"soft_trim_ratio" toml:"soft_trim_ratio" mapstructure:"soft_trim_ratio"`
-	// HardClearRatio is hard-clear trigger ratio.
-	HardClearRatio float64 `json:"hard_clear_ratio" toml:"hard_clear_ratio" mapstructure:"hard_clear_ratio"`
-	// PreserveRecent is recent turns preserved on trim.
-	PreserveRecent int `json:"preserve_recent" toml:"preserve_recent" mapstructure:"preserve_recent"`
 	// CheckpointEnabled enables context checkpoints. (gates interval)
 	CheckpointEnabled bool `json:"checkpoint_enabled" toml:"checkpoint_enabled" mapstructure:"checkpoint_enabled"`
 	// CheckpointIntervalTurns is turns between checkpoints. (with `enabled`)
@@ -388,16 +332,10 @@ type ContextConfig struct {
 }
 
 // DeviceConfig holds device pairing settings.
-type DeviceConfig struct {
-	// PairingEnabled allows new devices to pair with this agent.
-	PairingEnabled bool `json:"pairing_enabled" toml:"pairing_enabled" mapstructure:"pairing_enabled"`
-}
+type DeviceConfig struct{}
 
 // DiscoveryConfig holds network discovery settings.
-type DiscoveryConfig struct {
-	// MDNSEnabled advertises and discovers peers on the local network over mDNS.
-	MDNSEnabled bool `json:"mdns_enabled" toml:"mdns_enabled" mapstructure:"mdns_enabled"`
-}
+type DiscoveryConfig struct{}
 
 // BackupsConfig holds backup settings.
 type BackupsConfig struct {
@@ -464,6 +402,13 @@ type SessionsConfig struct {
 	// 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so
 	// a misconfigured value cannot wipe conversation history.
 	RetentionDays int `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
+	// HistoryRehydrationMessages bounds how many recent persisted session messages are
+	// reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages).
+	HistoryRehydrationMessages int `json:"history_rehydration_messages" toml:"history_rehydration_messages" mapstructure:"history_rehydration_messages"`
+	// SiblingAwarenessWindowMinutes bounds how many minutes back a session looks for
+	// concurrent or recently completed sibling sessions of the same operator to surface
+	// in the dynamic grounding tail (0 = auto, DefaultSessionSiblingAwarenessWindowMinutes; negative disables).
+	SiblingAwarenessWindowMinutes int `json:"sibling_awareness_window_minutes" toml:"sibling_awareness_window_minutes" mapstructure:"sibling_awareness_window_minutes"`
 }
 
 // MechanicConfig holds local repair and quarantine settings.
@@ -615,8 +560,6 @@ func (c ContextBudgetConfig) BudgetForTier(tier int) int {
 type ClassifierConfig struct {
 	// Enabled turns on the intent classifier that routes a turn before the model runs.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// ConfidenceThreshold is the classifier confidence below which its label is not acted on (with enabled).
-	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
 }
 
 // PlannerConfig holds action planner settings.
@@ -661,10 +604,6 @@ type MatrixChannelConfig struct {
 	SyncTimeoutSeconds int `json:"sync_timeout_seconds" toml:"sync_timeout_seconds" mapstructure:"sync_timeout_seconds"`
 	// E2EEEnabled turns on end-to-end encryption; requires a persistent device store.
 	E2EEEnabled bool `json:"e2ee_enabled" toml:"e2ee_enabled" mapstructure:"e2ee_enabled"`
-	// DeviceStorePath is where E2EE device/session keys persist across restarts (with e2ee_enabled).
-	DeviceStorePath string `json:"device_store_path,omitempty" toml:"device_store_path" mapstructure:"device_store_path"`
-	// DeviceDisplayName is the client name other Matrix users see for this device.
-	DeviceDisplayName string `json:"device_display_name" toml:"device_display_name" mapstructure:"device_display_name"`
 }
 
 // FilesystemSecurityConfig holds fine-grained filesystem access control settings.

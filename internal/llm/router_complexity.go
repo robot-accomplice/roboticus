@@ -9,8 +9,18 @@ import (
 
 type Complexity float64
 
-// estimateComplexity uses heuristics on the request to estimate difficulty.
+// estimateComplexity estimates request difficulty from semantic classification
+// (req.TaskComplexity when supplied by the pipeline) or purely structural
+// request shape (length, turn count, tool count). No English keyword lists
+// are used (KOP-24).
 func estimateComplexity(req *Request) Complexity {
+	if req == nil {
+		return 0
+	}
+	if score, ok := semanticComplexityScore(req.TaskComplexity); ok {
+		return Complexity(score)
+	}
+
 	var score float64
 
 	// Factor 1: Message length (longer = more complex).
@@ -25,6 +35,8 @@ func estimateComplexity(req *Request) Complexity {
 		score += 0.2
 	case totalChars > 500:
 		score += 0.1
+	case totalChars > 150:
+		score += 0.05
 	}
 
 	// Factor 2: Number of messages (more turns = more context to track).
@@ -43,33 +55,10 @@ func estimateComplexity(req *Request) Complexity {
 		}
 	}
 
-	// Factor 4: Content signals.
-	lastMsg := ""
-	if len(req.Messages) > 0 {
-		lastMsg = strings.ToLower(req.Messages[len(req.Messages)-1].Content)
-	}
-
-	complexitySignals := []string{
-		"analyze", "compare", "evaluate", "design", "architect",
-		"implement", "refactor", "debug", "optimize", "explain why",
-		"trade-off", "security", "performance",
-	}
-	for _, signal := range complexitySignals {
-		if strings.Contains(lastMsg, signal) {
-			score += 0.05
-			break
-		}
-	}
-
-	simpleSignals := []string{
-		"hello", "hi", "thanks", "yes", "no", "ok",
-		"what time", "what date", "how are you",
-	}
-	for _, signal := range simpleSignals {
-		if strings.Contains(lastMsg, signal) && totalChars < 100 {
-			score -= 0.2
-			break
-		}
+	// Factor 4: Single-word ultra-short turn (e.g. an acknowledgement or greeting)
+	// stays low complexity even when tools are declared on the request.
+	if len(req.Messages) == 1 && totalChars > 0 && totalChars <= 8 && !strings.Contains(strings.TrimSpace(req.Messages[0].Content), " ") {
+		score -= 0.2
 	}
 
 	// Clamp to [0, 1].

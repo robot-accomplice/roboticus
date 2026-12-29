@@ -27,7 +27,7 @@ func TestConfinedScriptRefusesWhenConfinementUnavailable(t *testing.T) {
 	}
 	orig := confineScriptCommand
 	t.Cleanup(func() { confineScriptCommand = orig })
-	confineScriptCommand = func(string, []string, []string, []string) (string, []string, []string, error) {
+	confineScriptCommand = func(string, []string, []string, []string, []string) (string, []string, []string, error) {
 		return "", nil, nil, errors.New("confiner missing")
 	}
 

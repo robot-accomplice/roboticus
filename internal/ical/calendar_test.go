@@ -15,9 +15,9 @@ func TestRoundTripKeepsEveryValue(t *testing.T) {
 		Title:       "Review, then decide",
 		Description: "First line.\nSecond line; with a semicolon.\nA path C:\\temp and a comma, too.",
 		Location:    "Room 2, Floor 3",
-		Organizer:   "zack@kustum.ae",
+		Organizer:   "zack@example.com",
 		Attendees: []Attendee{
-			{Email: "ea@kustum.ae", Name: "Assistant, Executive", PartStat: "NEEDS-ACTION", Role: "REQ-PARTICIPANT"},
+			{Email: "ea@example.com", Name: "Assistant, Executive", PartStat: "NEEDS-ACTION", Role: "REQ-PARTICIPANT"},
 		},
 		Status:       StatusConfirmed,
 		Sequence:     2,
@@ -178,7 +178,7 @@ func TestQuotedParameterValueMayHoldAColon(t *testing.T) {
 		"BEGIN:VCALENDAR",
 		"BEGIN:VEVENT",
 		"UID:quoted-1@kopos",
-		`ATTENDEE;CN="Ops: on call";ROLE=REQ-PARTICIPANT:mailto:ops@kustum.ae`,
+		`ATTENDEE;CN="Ops: on call";ROLE=REQ-PARTICIPANT:mailto:ops@example.com`,
 		"END:VEVENT",
 		"END:VCALENDAR",
 	}, crlf) + crlf
@@ -187,8 +187,8 @@ func TestQuotedParameterValueMayHoldAColon(t *testing.T) {
 	if len(got.Attendees) != 1 {
 		t.Fatalf("got %d attendees, want 1", len(got.Attendees))
 	}
-	if got.Attendees[0].Email != "ops@kustum.ae" {
-		t.Errorf("Email = %q, want %q", got.Attendees[0].Email, "ops@kustum.ae")
+	if got.Attendees[0].Email != "ops@example.com" {
+		t.Errorf("Email = %q, want %q", got.Attendees[0].Email, "ops@example.com")
 	}
 	if got.Attendees[0].Name != "Ops: on call" {
 		t.Errorf("Name = %q, want %q", got.Attendees[0].Name, "Ops: on call")
@@ -278,11 +278,11 @@ func TestUntrustedValuesCannotWriteNewLines(t *testing.T) {
 	source := Event{
 		UID:       "inject-2@kopos",
 		Start:     time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC),
-		Organizer: "zack@kustum.ae\r\nSUMMARY:Injected organizer",
+		Organizer: "zack@example.com\r\nSUMMARY:Injected organizer",
 		Status:    "CONFIRMED\r\nDESCRIPTION:Injected status",
 		Attendees: []Attendee{
 			{
-				Email: "ops@kustum.ae\r\nLOCATION:Injected location",
+				Email: "ops@example.com\r\nLOCATION:Injected location",
 				Role:  "REQ-PARTICIPANT\r\nSEQUENCE:99",
 			},
 		},
@@ -310,7 +310,7 @@ func TestUntrustedValuesCannotWriteNewLines(t *testing.T) {
 	if len(got.Attendees) != 1 {
 		t.Fatalf("got %d attendees, want 1", len(got.Attendees))
 	}
-	if !strings.HasPrefix(got.Attendees[0].Email, "ops@kustum.ae") {
+	if !strings.HasPrefix(got.Attendees[0].Email, "ops@example.com") {
 		t.Errorf("attendee email = %q: an earlier parameter took the value", got.Attendees[0].Email)
 	}
 	if strings.ContainsAny(got.Attendees[0].Email, ":;,\r\n ") {

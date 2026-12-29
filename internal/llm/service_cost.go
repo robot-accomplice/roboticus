@@ -19,13 +19,6 @@ type CostMetadata struct {
 	Tier      string // routing tier (e.g., "local", "cloud", "premium")
 }
 
-// recordCost logs inference cost to the database for analytics.
-// Populates all Rust-parity fields: model, provider, tokens, cost,
-// latency_ms, quality_score, escalation, turn_id, cached.
-func (s *Service) recordCost(ctx context.Context, providerName string, resp *Response) {
-	s.recordCostWithMeta(ctx, providerName, resp, CostMetadata{})
-}
-
 // recordCostWithMeta logs inference cost with full metadata (Rust parity).
 func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, resp *Response, meta CostMetadata) {
 	if s.store == nil {
@@ -61,18 +54,28 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 		modelName = providerName + "/" + modelName
 	}
 
+	source, jobID := CostSourceFromContext(ctx)
+	var jobIDArg any
+	if jobID != "" {
+		jobIDArg = jobID
+	}
+
 	// Keep the ceiling's memo current: a burst inside one TTL window must not all see the
 	// same pre-burst total and each pass a budget the first call already exhausted.
 	s.noteSpend(cost)
+	s.noteBackgroundSpend(source, cost)
+	s.noteAgencyCloudSpend(source, client.provider.IsLocal, int64(resp.Usage.InputTokens+resp.Usage.OutputTokens), cost)
 
 	_, err := s.store.ExecContext(ctx,
 		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost,
-		 tier, latency_ms, quality_score, escalation, turn_id, cached, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+		 tier, latency_ms, quality_score, escalation, turn_id, cached, source, job_id,
+		 cache_creation_tokens, cache_read_tokens, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
 		fmt.Sprintf("%s-%s-%d", resp.ID, modelName, resp.Usage.OutputTokens),
 		modelName, providerName,
 		resp.Usage.InputTokens, resp.Usage.OutputTokens, cost,
-		tier, meta.Latency, meta.Quality, escalated, meta.TurnID, cached,
+		tier, meta.Latency, meta.Quality, escalated, meta.TurnID, cached, source, jobIDArg,
+		resp.Usage.CacheCreationTokens, resp.Usage.CacheReadTokens,
 	)
 	if err != nil {
 		s.errBus.ReportEvent(errbus.ErrorEvent{
@@ -84,13 +87,4 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 			Metadata:  map[string]string{"provider": providerName, "turn_id": meta.TurnID},
 		})
 	}
-}
-
-func contains(slice []string, s string) bool {
-	for _, v := range slice {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 )
 
 // testKeystore returns an unlocked in-memory keystore that holds the named secrets.
-func testKeystore(t *testing.T, names ...string) *core.Keystore {
+func testKeystore(t *testing.T, names ...string) *keystore.Keystore {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Passphrase: "test"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Passphrase: "test"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
@@ -49,6 +50,23 @@ func TestAuditPosture_SandboxAndRateLimit(t *testing.T) {
 	on.Approvals.Enabled = true
 	if n := CountIssues(AuditPosture(on, "", ks)); n != 0 {
 		t.Errorf("clean posture must have 0 issues, got %d: %+v", n, AuditPosture(on, "", ks))
+	}
+}
+
+func TestAuditPosture_EnabledChannelWithoutOperatorWarns(t *testing.T) {
+	cfg := core.Config{}
+	cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true}
+	cfg.Security.OperatorSenderIDs = nil
+
+	f := findCheck(AuditPosture(cfg, "", testKeystore(t)), "Operator identity")
+	if f.Level != LevelWarn || !strings.Contains(f.Detail, "telegram") {
+		t.Fatalf("expected LevelWarn naming telegram, got %+v", f)
+	}
+
+	cfg.Security.OperatorSenderIDs = []string{"telegram:1000000001"}
+	f = findCheck(AuditPosture(cfg, "", testKeystore(t)), "Operator identity")
+	if f.Level != LevelOK {
+		t.Fatalf("expected LevelOK once operator_sender_ids is set, got %+v", f)
 	}
 }
 

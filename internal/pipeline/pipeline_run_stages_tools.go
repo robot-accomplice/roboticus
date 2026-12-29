@@ -4,6 +4,10 @@ package pipeline
 import (
 	"context"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/artifacts"
+	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turnpolicy"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -34,16 +38,16 @@ func (p *Pipeline) stageToolPruning(ctx context.Context, pc *pipelineContext) {
 	if p.pruner == nil && !pc.policy.LightweightToolSurface {
 		return
 	}
-	pc.tr.BeginSpan("tool_pruning")
-	stats, err := pc.policy.applyToolPolicy(ctx, pc.session, p.pruner)
+	pc.tr.BeginStage(trace.StageToolPruning)
+	stats, err := applyToolPolicy(ctx, pc.policy, pc.session, p.pruner)
 	if err != nil {
 		log.Warn().Err(err).Str("session", pc.session.ID).
 			Msg("tool pruning failed; buildAgentContext will fall back to defensive pruning")
-		pc.tr.Annotate(TraceNSToolSearch+".error", err.Error())
+		pc.tr.Annotate(trace.TraceNSToolSearch+".error", err.Error())
 		pc.tr.EndSpan("error")
 		return
 	}
-	AnnotateToolSearchTrace(pc.tr, stats)
+	trace.AnnotateToolSearchTrace(pc.tr, stats)
 	// KOP-419: record the installed surface so a soak can tell whether the frozen
 	// prefix actually held across turns, instead of inferring it from the latency
 	// the freeze is meant to explain.
@@ -61,14 +65,17 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.RequireArtifactWrite {
 		notes = append(notes, artifactWriteExecutionNote(pc.content, pc.session))
 	}
-	if pc.policy.ToolProfile == ToolProfileFocusedWebRead {
+	if pc.policy.ToolProfile == turnpolicy.ToolProfileFocusedWebRead {
 		notes = append(notes, focusedWebReadExecutionNote(pc.session))
 	}
-	if pc.policy.ToolProfile == ToolProfileFocusedMemoryAction {
+	if pc.policy.ToolProfile == turnpolicy.ToolProfileFocusedMemoryAction {
 		notes = append(notes, focusedMemoryActionExecutionNote(pc.session))
 	}
 	if pc.policy.RequireCommunication {
 		notes = append(notes, communicationExecutionNote(pc.session))
+	}
+	if pc.policy.SuggestCommunication {
+		notes = append(notes, conditionalCommunicationExecutionNote)
 	}
 	if pc.toolGrounded {
 		notes = append(notes, toolGroundingExecutionNote)
@@ -92,6 +99,9 @@ func focusedWebReadExecutionNote(session *Session) string {
 	if len(selectedToolsByOperation(session, agenttools.OperationWebRead)) > 0 {
 		return "This turn requires live public web evidence: prefer direct source/API fetches before generic browser search, treat CAPTCHA/search-shell pages as failures, and ground the answer in observed source values or concrete source failures."
 	}
+	if session != nil && len(session.SelectedToolDefs()) > 0 {
+		return "Public web data is not available because no web-read tool is selected. If the request can be answered with the other available tools on the surface, use them instead of refusing; otherwise state that you cannot verify current external information from the available tool surface."
+	}
 	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
 }
 
@@ -103,8 +113,13 @@ func communicationExecutionNote(session *Session) string {
 	if len(selectedToolsByOperation(session, agenttools.OperationDataWrite)) > 0 {
 		return "This turn instructs you to send a message. Call the selected sending tool and finalize only from its observed result. Never state that a message was sent, or will be sent, without that result: if the send needs approval, say it is waiting for approval; if it failed, report the error."
 	}
-	return "This turn instructs you to send a message, but no message-sending tool is selected. Report that concrete tool-surface blocker. Do not state or imply that the message was sent or will be sent."
+	return "If this turn instructs you to send a message, no message-sending tool is selected: report that concrete tool-surface blocker and do not state or imply that the message was sent or will be sent. If the user is only sharing context or past events rather than asking you to send a message, answer normally without mentioning missing sending tools."
 }
+
+// conditionalCommunicationExecutionNote is the note for a turn where the communication head
+// fired but the turn leans social (turnpolicy SuggestCommunication). It sets no obligation: the
+// model decides from the user's words. A greeting to the agent is answered as a greeting.
+const conditionalCommunicationExecutionNote = "If the user's message asks you to send a message to someone else, send it with a sending tool and report only the observed result; if no sending tool is available, say so. If the message is addressed to you, such as a greeting or thanks, answer it normally: no message needs to be sent."
 
 func focusedMemoryActionExecutionNote(session *Session) string {
 	memoryTools := selectedToolsByOperation(session, agenttools.OperationMemoryRead)
@@ -136,17 +151,17 @@ func focusedMemoryActionExecutionNote(session *Session) string {
 // keeps its obligation and absent synthesis is not a way to shed one; and a DELEGATING planned
 // action overrides the label, because dropping that obligation would re-open the recorded defect
 // where an explicit "have a subagent do X" turn never delegated.
-func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis TaskSynthesis) []string {
+func requiredActionEvidenceForTurn(policy turnpolicy.TurnEnvelopePolicy, synthesis tasksynth.TaskSynthesis) []string {
 	// A send COMMAND outranks the conversational label, for the same reason a delegating
 	// planned action does (see turnIsConversational). The override above exists because a
 	// PROFILE is derived from which tools were retrieved, which is not evidence of what was
 	// asked. RequireCommunication is derived from the user's own imperative, which is direct
 	// evidence of what was asked. Recorded: "email zack the quarterly report" and "reply to
 	// that message and copy me" both synthesize as intent "conversational", so without this
-	// they would shed a send obligation the user plainly stated. This cannot re-open the
-	// 2026-08-12 greeting deadlock: no greeting matches a send imperative, and when no
-	// sending tool is on the surface communicationExecutionNote directs the turn to finalize
-	// by reporting that blocker.
+	// they would shed a send obligation the user plainly stated. Greetings DID match: on
+	// 2026-12-05 "good morning, Duncan!" fired the head (+0.0181 against +0.016), and the
+	// agent answered a greeting with a missing-send-tool blocker. A social-leaning turn
+	// therefore never reaches this branch: turnpolicy demotes it to SuggestCommunication.
 	if policy.RequireCommunication {
 		return requiredActionEvidenceForTurnPolicy(policy)
 	}
@@ -159,22 +174,22 @@ func requiredActionEvidenceForTurn(policy TurnEnvelopePolicy, synthesis TaskSynt
 // turnIsConversational reports a turn the framework classified as social/colloquial rather than as
 // a request for an action. Same predicate PrepareForInference uses to enter Conversation Mode, read
 // from the synthesis rather than the session so it is available where the obligation is set.
-func turnIsConversational(synthesis TaskSynthesis) bool {
+func turnIsConversational(synthesis tasksynth.TaskSynthesis) bool {
 	if synthesis.PlannedAction == "delegate_to_specialist" || synthesis.PlannedAction == "compose_subagent" {
 		return false
 	}
 	return synthesis.Intent == "conversational"
 }
 
-func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
+func requiredActionEvidenceForTurnPolicy(policy turnpolicy.TurnEnvelopePolicy) []string {
 	var evidence []string
 	if policy.RequireArtifactWrite {
 		evidence = append(evidence, string(agenttools.OperationArtifactWrite))
 	}
-	if policy.ToolProfile == ToolProfileFocusedWebRead {
+	if policy.ToolProfile == turnpolicy.ToolProfileFocusedWebRead {
 		evidence = append(evidence, string(agenttools.OperationWebRead))
 	}
-	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
+	if policy.ToolProfile == turnpolicy.ToolProfileFocusedMemoryAction {
 		evidence = append(evidence, string(agenttools.OperationMemoryRead))
 	}
 	// A delegation-imperative turn requires delegation evidence so the delegation-phase
@@ -192,13 +207,13 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	// pruned off the surface, so the agent is asked to "schedule X" but never receives the
 	// cron tool and can only narrate it. The single cron tool serves both list and create,
 	// so any cron use satisfies this — no command-vs-query conflation.
-	if policy.ToolProfile == ToolProfileFocusedScheduling {
+	if policy.ToolProfile == turnpolicy.ToolProfileFocusedScheduling {
 		evidence = append(evidence, string(agenttools.OperationScheduling))
 	}
 	// A send-imperative turn requires data-write evidence, so a turn that only
 	// ANNOUNCES a send cannot finalize. Recorded (loyd 2026-11-18, Duncan Idaho): the
 	// operator said "approved!  send it with me in CC"; the model replied "Sure, I will
-	// send the email to zack@outrider.ae with you in CC now." with finish_reason stop
+	// send the email to zack@example.com with you in CC now." with finish_reason stop
 	// and zero tool calls, and no tool_calls, approval_requests or mail_outbox row was
 	// written. The agent-side evidence guard could not catch it because this function
 	// returned an EMPTY list for that turn: nothing in the policy ever set a data_write
@@ -221,9 +236,9 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 }
 
 func artifactWriteExecutionNote(prompt string, session *Session) string {
-	paths := ExpectedArtifactPaths(prompt)
-	phrases := ExpectedArtifactContentPhrases(prompt)
-	urls := ExpectedSourceURLs(prompt)
+	paths := artifacts.ExpectedArtifactPaths(prompt)
+	phrases := artifacts.ExpectedArtifactContentPhrases(prompt)
+	urls := artifacts.ExpectedSourceURLs(prompt)
 	writeTools := selectedToolsByOperation(session, agenttools.OperationArtifactWrite)
 	sourceTools := selectedToolsByOperation(session, agenttools.OperationWebRead)
 	var sb strings.Builder

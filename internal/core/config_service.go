@@ -11,12 +11,6 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// ApplyConfigSection applies one mutable config section through the canonical
-// patch path. Section ownership lives here rather than in HTTP/CLI connectors.
-func ApplyConfigSection(ctx context.Context, store DBExecer, section string, values map[string]any, opts ConfigPatchOptions) (string, error) {
-	return ApplyConfigSectionAtPath(ctx, store, ConfigFilePath(), section, values, opts)
-}
-
 // ApplyConfigSectionAtPath applies one mutable config section to the selected
 // runtime config file. First-party runtime surfaces must pass the effective
 // config path so isolated/test instances cannot mutate the operator default.
@@ -85,6 +79,7 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		return path, fmt.Errorf("failed to load config: %w", err)
 	}
 	before := merged
+	beforeSurface := authoritySurface(merged)
 
 	// Apply the patch: marshal the current config to JSON, overlay the patch
 	// keys, then unmarshal back into the Config struct. This ensures only
@@ -99,8 +94,12 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		return path, fmt.Errorf("failed to parse config: %w", err)
 	}
 
-	for k, v := range patch {
-		baseMap[k] = v
+	if opts.MergeMapSections {
+		mergePatchMaps(baseMap, patch)
+	} else {
+		for k, v := range patch {
+			baseMap[k] = v
+		}
 	}
 	normalizeLegacySecurityPatch(baseMap)
 
@@ -120,7 +119,7 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	// resurrected from the pre-loaded map, which is exactly why "Remove provider" never
 	// stuck. For such replace-semantics maps, clear the field before the merge so the
 	// patch's set wins verbatim (deletions honored); struct fields still merge-preserve.
-	if _, ok := patch["providers"]; ok {
+	if _, ok := patch["providers"]; ok && !opts.MergeMapSections {
 		merged.Providers = nil
 	}
 	if err := json.Unmarshal(patchedJSON, &merged); err != nil {
@@ -133,8 +132,8 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		msg := fmt.Sprintf("validation failed: %v", err)
 		return path, &ConfigValidationError{Message: msg, Err: err}
 	}
-	if warnings := authorityWarningsFromConfigChange(before.Agency, merged.Agency); len(warnings) > 0 && !opts.AllowAuthorityMutation {
-		return path, &AuthorityConfigChangeError{Warnings: warnings}
+	if err := authorityCheck(before, merged, beforeSurface, opts); err != nil {
+		return path, err
 	}
 	if warnings := unsafeFilesystemWarningsFromPatch(patch); len(warnings) > 0 && !opts.ConfirmUnsafe {
 		return path, &UnsafeConfigChangeError{Warnings: warnings}
@@ -160,8 +159,10 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	// exist yet (first run); the write and lifecycle notify still proceed.
 	_, _ = BackupConfigFile(path, ConfigBackupMaxCount, ConfigBackupMaxAgeDays)
 
-	// Write the validated config as TOML.
-	tomlBytes, err := MarshalTOML(&merged)
+	// Write only the operator's existing TOML keys plus the patched keys, so a small
+	// patch (e.g. `kopos channels connect telegram`) never materializes hundreds of
+	// default fields into the operator's file (KOP-490).
+	tomlBytes, err := marshalPatchedConfigTOML(path, patch, opts)
 	if err != nil {
 		return path, fmt.Errorf("failed to marshal TOML: %w", err)
 	}
@@ -343,11 +344,6 @@ func ReadConfigRawFromPath(path string) ([]byte, error) {
 	return os.ReadFile(selectedConfigPath(path))
 }
 
-// WriteConfigRaw writes raw TOML content directly to the config file.
-func WriteConfigRaw(content []byte) (string, error) {
-	return WriteConfigRawWithOptions(content, ConfigPatchOptions{})
-}
-
 // WriteConfigRawWithOptions writes raw TOML content to the config file after
 // applying the same unsafe-save confirmation contract as structured patches.
 func WriteConfigRawWithOptions(content []byte, opts ConfigPatchOptions) (string, error) {
@@ -364,7 +360,7 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	// config must be REJECTED, never written exit-0 and left to brick the next load.
 	// safeUnmarshalConfig also recovers a decoder panic (a table where a scalar
 	// belongs, which a dotted `config set` can produce) into an error.
-	parsed, err := safeUnmarshalConfig(content)
+	parsed, err := safeUnmarshalConfigForDir(content, instanceDirForConfigPath(path))
 	if err != nil {
 		return path, &ConfigValidationError{Message: fmt.Sprintf("invalid config: %v", err), Err: err}
 	}
@@ -372,8 +368,8 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 		return path, &ConfigValidationError{Message: fmt.Sprintf("validation failed: %v", err), Err: err}
 	}
 
-	if warnings := authorityWarningsFromRawAtPath(path, content); len(warnings) > 0 && !opts.AllowAuthorityMutation {
-		return path, &AuthorityConfigChangeError{Warnings: warnings}
+	if err := authorityCheckRawAtPath(path, content, opts); err != nil {
+		return path, err
 	}
 	if warnings := unsafeFilesystemWarningsFromRaw(content); len(warnings) > 0 && !opts.ConfirmUnsafe {
 		return path, &UnsafeConfigChangeError{Warnings: warnings}
@@ -395,18 +391,6 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	return path, nil
 }
 
-func authorityWarningsFromRawAtPath(path string, content []byte) []string {
-	before, err := LoadConfigFromFile(path)
-	if err != nil {
-		before = DefaultConfig()
-	}
-	after := before
-	if err := tomlUnmarshal(content, &after); err != nil {
-		return nil
-	}
-	return authorityWarningsFromConfigChange(before.Agency, after.Agency)
-}
-
 func unsafeFilesystemWarningsFromRaw(content []byte) []string {
 	var raw map[string]any
 	if err := tomlUnmarshal(content, &raw); err == nil && unsafeFilesystemWarningsFromPatch(raw) != nil {
@@ -422,3 +406,23 @@ func unsafeFilesystemWarningsFromRaw(content []byte) []string {
 	}
 	return nil
 }
+
+// mergePatchMaps recursively overlays src onto dst so partial map-typed patches
+// (such as providers.<name>.<field>) preserve sibling map keys and sibling fields.
+func mergePatchMaps(dst, src map[string]any) {
+	for k, v := range src {
+		if v == nil {
+			delete(dst, k)
+			continue
+		}
+		srcMap, srcIsMap := v.(map[string]any)
+		dstMap, dstIsMap := dst[k].(map[string]any)
+		if srcIsMap && dstIsMap {
+			mergePatchMaps(dstMap, srcMap)
+			continue
+		}
+		dst[k] = v
+	}
+}
+
+// marshalPatchedConfigTOML applies patch onto the raw TOML tree currently on disk

@@ -13,8 +13,10 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent/tools"
+	"kopos/internal/api/routes"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/mcp"
 	"kopos/internal/mcpstate"
@@ -85,13 +87,15 @@ type WSHandlerDeps struct {
 	Tickets             *TicketStore
 	Store               *db.Store
 	Config              *core.Config
+	ConfigHolder        *core.ConfigHolder
 	ConfigPath          string
-	Keystore            *core.Keystore
+	Keystore            *keystore.Keystore
 	LLM                 *llm.Service
 	Pipeline            pipeline.Runner
 	AgentName           string
 	Plugins             *plugin.Registry
 	Tools               *tools.Registry
+	Approvals           routes.ApprovalService
 	Embeddings          *llm.EmbeddingClient
 	ReprovisionEmbedder func(context.Context) (llm.EmbeddingTier, error)
 	RestartChatSidecar  func(context.Context) error
@@ -105,8 +109,24 @@ type WSHandlerDeps struct {
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
-	ChannelTester            workspacestate.ChannelTestSender // live channel "Test" round-trip sender; nil outside the daemon
-	Snapshots                map[string]TopicSnapshotFunc     // topic → snapshot generator
+	// AnswerAgencyDecision records the principal's confirm or decline on a decision that asked
+	// for confirmation; a confirmed one runs after a re-check. nil = the control says so.
+	AnswerAgencyDecision func(ctx context.Context, id string, confirm bool, reason string) (string, error)
+	ChannelTester        workspacestate.ChannelTestSender // live channel "Test" round-trip sender; nil outside the daemon
+	Snapshots            map[string]TopicSnapshotFunc     // topic → snapshot generator
+}
+
+func (d WSHandlerDeps) CurrentConfig() *core.Config {
+	if d.ConfigHolder != nil {
+		return d.ConfigHolder.Current()
+	}
+	return d.Config
+}
+
+func (d WSHandlerDeps) StoreConfig(cfg *core.Config) {
+	if d.ConfigHolder != nil {
+		d.ConfigHolder.Store(cfg)
+	}
 }
 
 func effectiveWSConfigPath(deps WSHandlerDeps) string {
@@ -166,7 +186,7 @@ func HandleWebSocket(deps WSHandlerDeps) http.HandlerFunc {
 			log.Warn().Err(err).Msg("websocket upgrade failed")
 			return
 		}
-		conn.SetReadLimit(websocketReadLimitBytes(deps.Config))
+		conn.SetReadLimit(websocketReadLimitBytes(deps.CurrentConfig()))
 		defer func() { _ = conn.CloseNow() }()
 
 		ctx := r.Context()
@@ -235,14 +255,8 @@ func shouldDeliverEvent(event string, topics *TopicRegistry) bool {
 
 	// Topic-prefixed events: match "workspace.state" against "workspace" subscription.
 	for _, sep := range []string{"."} {
-		for i := 0; i < len(envelope.Type); i++ {
-			if string(envelope.Type[i]) == sep {
-				topicPrefix := envelope.Type[:i]
-				if topics.Has(topicPrefix) {
-					return true
-				}
-				break
-			}
+		if i := strings.Index(envelope.Type, sep); i >= 0 && topics.Has(envelope.Type[:i]) {
+			return true
 		}
 	}
 
@@ -326,6 +340,17 @@ const (
 	controlRBACRolePolicySet     = "rbac.role_policy.set"
 	controlRBACUserRemove        = "rbac.user.remove"
 	controlMemoryClustersList    = "memory.clusters.list"
+	controlMemoryReviewList      = "memory.review.list"
+	controlMemoryReviewApprove   = "memory.review.approve"
+	controlMemoryReviewReject    = "memory.review.reject"
+	controlAgencyBoundsSnapshot  = "agency.bounds.snapshot"
+	controlAgencyBoundsSave      = "agency.bounds.save"
+	controlAgencyIdeaDecide      = "agency.idea.decide"
+	controlAgencyDecisionAnswer  = "agency.decision.answer"
+	controlAgencyGrantAnswer     = "agency.grant.answer"
+	controlAgencyRuleAnswer      = "agency.rule.answer"
+	controlAgencyGrantRevoke     = "agency.grant.revoke"
+	controlApprovalDecide        = "approvals.decide"
 	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )

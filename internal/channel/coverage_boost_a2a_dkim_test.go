@@ -4,6 +4,7 @@ package channel
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -72,22 +73,9 @@ func TestA2AAdapter_Send_TooLarge(t *testing.T) {
 		RecipientID: "peer1",
 		Content:     strings.Repeat("x", 100),
 	})
-	if err == nil {
-		t.Fatal("expected error for oversized message")
-	}
-}
-
-func TestA2AAdapter_Send_Success(t *testing.T) {
-	a, _ := NewA2AAdapter(A2AConfig{})
-	peer, _ := NewA2AAdapter(A2AConfig{})
-	_ = a.EstablishSession("peer1", peer.PublicKeyHex(), "nonce1")
-
-	err := a.Send(context.Background(), OutboundMessage{
-		RecipientID: "peer1",
-		Content:     "hello peer",
-	})
-	if err != nil {
-		t.Fatalf("send: %v", err)
+	// The size check must refuse it, not the missing transport behind it.
+	if err == nil || errors.Is(err, ErrA2ANoTransport) {
+		t.Fatalf("Send = %v, want the size error", err)
 	}
 }
 
@@ -187,16 +175,5 @@ func TestBlockedIP_SpecificRanges(t *testing.T) {
 		if got := netguard.IsBlockedIP(ip); got != tt.blocked {
 			t.Errorf("IsBlockedIP(%s) = %v, want %v", tt.ip, got, tt.blocked)
 		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// web.go -- PlatformName
-// ---------------------------------------------------------------------------
-
-func TestWebAdapter_PlatformNameCoverage(t *testing.T) {
-	a := NewWebAdapter(WebConfig{})
-	if a.PlatformName() != "web" {
-		t.Fatalf("expected web, got %s", a.PlatformName())
 	}
 }

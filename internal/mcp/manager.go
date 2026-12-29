@@ -12,12 +12,20 @@ import (
 
 // ConnectionManager manages the lifecycle of MCP server connections.
 type ConnectionManager struct {
-	mu          sync.RWMutex
-	connections map[string]*Connection
+	mu              sync.RWMutex
+	connections     map[string]*Connection
+	configs         map[string]McpServerConfig
+	reconnectCounts map[string]int
+	lastErrors      map[string]string
+	reconnecting    map[string]bool
+	onToolsChanged  func(serverName string)
 	// sandbox confines stdio child processes before they start. Nil leaves
 	// children unconfined (sandboxing disabled, or a test manager). Set via
 	// WithSandbox from core.Config.SandboxApplier at construction.
 	sandbox func(*exec.Cmd)
+	// envPassthrough is sandbox.env_passthrough: names a stdio server keeps beyond the child env
+	// allowlist (KOP-313). Set via WithEnvPassthrough.
+	envPassthrough []string
 }
 
 // ManagerOption configures a ConnectionManager at construction.
@@ -30,10 +38,20 @@ func WithSandbox(sandbox func(*exec.Cmd)) ManagerOption {
 	return func(m *ConnectionManager) { m.sandbox = sandbox }
 }
 
+// WithEnvPassthrough sets the names a stdio MCP server keeps beyond the child env allowlist.
+// Pass cfg.Sandbox.EnvPassthrough.
+func WithEnvPassthrough(names []string) ManagerOption {
+	return func(m *ConnectionManager) { m.envPassthrough = names }
+}
+
 // NewConnectionManager creates a new connection manager.
 func NewConnectionManager(opts ...ManagerOption) *ConnectionManager {
 	m := &ConnectionManager{
-		connections: make(map[string]*Connection),
+		connections:     make(map[string]*Connection),
+		configs:         make(map[string]McpServerConfig),
+		reconnectCounts: make(map[string]int),
+		lastErrors:      make(map[string]string),
+		reconnecting:    make(map[string]bool),
 	}
 	for _, opt := range opts {
 		opt(m)
@@ -57,27 +75,42 @@ func (m *ConnectionManager) Connect(ctx context.Context, cfg McpServerConfig) er
 
 	switch cfg.Transport {
 	case "stdio":
-		conn, err = ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, m.sandbox)
+		conn, err = ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, m.envPassthrough, m.sandbox)
 	case "sse":
 		if cfg.URL == "" {
 			return fmt.Errorf("mcp: SSE transport requires a URL")
 		}
 		conn, err = ConnectSSEWithConfig(ctx, cfg)
+	case "streamable-http", "streamable_http", "http":
+		if cfg.URL == "" {
+			return fmt.Errorf("mcp: streamable-http transport requires a URL")
+		}
+		conn, err = ConnectStreamableHTTPWithConfig(ctx, cfg)
 	default:
-		return fmt.Errorf("mcp: unsupported transport %q (supported: stdio, sse)", cfg.Transport)
+		return fmt.Errorf("mcp: unsupported transport %q (supported: stdio, streamable-http, sse)", cfg.Transport)
 	}
 
 	if err != nil {
+		m.configs[cfg.Name] = cfg
+		m.lastErrors[cfg.Name] = err.Error()
 		return fmt.Errorf("mcp: connect %s: %w", cfg.Name, err)
 	}
 
+	hidden := conn.applyAllowlist(cfg.ToolAllowlist)
 	log.Info().
 		Str("server", cfg.Name).
 		Int("tools", len(conn.Tools)).
+		Int("hidden_by_allowlist", hidden).
 		Str("server_name", conn.ServerName).
+		Str("protocol_version", conn.ProtocolVersion).
 		Msg("MCP server connected")
 
 	conn.ParallelToolCalls = cfg.ParallelToolCalls
+	conn.Trusted = cfg.Trusted
+	serverName := cfg.Name
+	conn.onToolsChanged = func() { m.handleToolsListChanged(serverName) }
+	conn.onDisconnect = func(cause error) { m.scheduleReconnect(serverName, cause) }
+	m.configs[cfg.Name] = cfg
 	m.connections[cfg.Name] = conn
 	return nil
 }
@@ -125,16 +158,22 @@ func (m *ConnectionManager) Statuses() []ServerStatus {
 	statuses := make([]ServerStatus, 0, len(m.connections))
 	for _, conn := range orderedConnections(m.connections) {
 		status := ServerStatus{
-			Name:          conn.Name,
-			Connected:     true,
-			ToolCount:     len(conn.Tools),
-			ServerName:    conn.ServerName,
-			ServerVersion: conn.ServerVersion,
+			Name:            conn.Name,
+			Connected:       true,
+			ToolCount:       len(conn.Tools),
+			ServerName:      conn.ServerName,
+			ServerVersion:   conn.ServerVersion,
+			ProtocolVersion: conn.ProtocolVersion,
+			ReconnectCount:  m.reconnectCounts[conn.Name],
+			LastError:       m.lastErrors[conn.Name],
 		}
 		if err := conn.receiverErr(); err != nil {
 			status.Connected = false
 			status.ToolCount = 0
 			status.Error = err.Error()
+			if status.LastError == "" {
+				status.LastError = err.Error()
+			}
 		}
 		statuses = append(statuses, status)
 	}
@@ -171,16 +210,40 @@ func (m *ConnectionManager) ConnectedCount() int {
 	return count
 }
 
-// CallTool dispatches a tool call to the appropriate server.
+// CallTool dispatches a tool call to the appropriate server, attempting a
+// transparent reconnect once when a previously configured connection dropped.
 func (m *ConnectionManager) CallTool(ctx context.Context, serverName, toolName string, input []byte) (*ToolCallResult, error) {
 	m.mu.RLock()
 	conn, ok := m.connections[serverName]
+	cfg, hasCfg := m.configs[serverName]
 	m.mu.RUnlock()
 
+	if (!ok || conn.receiverErr() != nil) && hasCfg {
+		if err := m.reconnectOnce(ctx, cfg); err != nil {
+			return nil, fmt.Errorf("mcp: server %q disconnected and reconnect failed: %w", serverName, err)
+		}
+		m.notifyToolsChanged(serverName)
+		m.mu.RLock()
+		conn, ok = m.connections[serverName]
+		m.mu.RUnlock()
+	}
 	if !ok {
 		return nil, fmt.Errorf("mcp: server %q not connected", serverName)
 	}
-	return conn.CallTool(ctx, toolName, input)
+	res, err := conn.CallTool(ctx, toolName, input)
+	if err != nil && hasCfg && ctx.Err() == nil {
+		// Retry once after reconnecting if the transport dropped mid-call.
+		if rbErr := m.reconnectOnce(ctx, cfg); rbErr == nil {
+			m.notifyToolsChanged(serverName)
+			m.mu.RLock()
+			conn = m.connections[serverName]
+			m.mu.RUnlock()
+			if conn != nil {
+				return conn.CallTool(ctx, toolName, input)
+			}
+		}
+	}
+	return res, err
 }
 
 // RefreshTools re-discovers tools for a connected server and updates the live
@@ -210,10 +273,13 @@ func (m *ConnectionManager) Connection(name string) (*Connection, bool) {
 	}
 
 	return &Connection{
-		Name:          conn.Name,
-		Tools:         append([]ToolDescriptor(nil), conn.Tools...),
-		ServerName:    conn.ServerName,
-		ServerVersion: conn.ServerVersion,
+		Name:              conn.Name,
+		Tools:             append([]ToolDescriptor(nil), conn.Tools...),
+		ServerName:        conn.ServerName,
+		ServerVersion:     conn.ServerVersion,
+		ProtocolVersion:   conn.ProtocolVersion,
+		ParallelToolCalls: conn.ParallelToolCalls,
+		Trusted:           conn.Trusted,
 	}, true
 }
 

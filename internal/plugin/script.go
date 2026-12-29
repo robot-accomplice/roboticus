@@ -124,6 +124,8 @@ func (sp *ScriptPlugin) ExecuteTool(ctx context.Context, toolName string, input 
 		Sandbox:             sp.policy.Sandbox,
 		Confine:             sp.policy.ConfineScripts,
 		WritableRoots:       sp.policy.ScriptWritableRoots,
+		EnvPassthrough:      sp.policy.EnvPassthrough,
+		ProtectedPaths:      sp.policy.ProtectedPaths,
 		Runner:              sp.runner,
 	})
 	if err != nil {
@@ -218,7 +220,7 @@ func (sp *ScriptPlugin) Hash() (string, error) {
 
 // ValidateManifest checks a manifest for common errors.
 func ValidateManifest(m *Manifest) error {
-	if m.Name == "" || !validPluginName.MatchString(m.Name) || len(m.Name) > 128 {
+	if !ValidName(m.Name) {
 		return fmt.Errorf("invalid plugin name: %q", m.Name)
 	}
 	if m.Version == "" {

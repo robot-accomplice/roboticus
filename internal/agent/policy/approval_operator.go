@@ -63,3 +63,21 @@ func (m *ApprovalManager) RecordOperatorApproval(id, toolName, toolInput, sessio
 	}
 	return nil
 }
+
+// Renotify sends the notice of a pending request again (KOP-310). The daemon calls it when an
+// answer arrives on a channel that cannot decide, such as email: the answer is data, and the
+// question is asked again where it can be answered. It reports false when the request is not
+// pending here or no notifier is installed.
+func (m *ApprovalManager) Renotify(id string) bool {
+	m.mu.Lock()
+	req, ok := m.requests[id]
+	notifier := m.notifier
+	if !ok || req.Status != ApprovalPending || notifier == nil {
+		m.mu.Unlock()
+		return false
+	}
+	pending := *req
+	m.mu.Unlock()
+	notifier.NotifyPending(pending)
+	return true
+}

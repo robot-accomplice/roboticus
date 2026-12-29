@@ -154,11 +154,16 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 	// provision on the GPU path. Downloading here on ctx (cancelled only by daemon shutdown) means the
 	// probe-timed serve times only the load; the inner ProvisionGGUF calls are then fast idempotent
 	// no-ops (sha256 already matches). The download stays interruptible by shutdown via ctx.
-	if err := llm.ProvisionGGUF(ctx, spec, llm.BundledGGUFPath(d.cfg, spec), provisionHTTPClient(), func(msg string) {
-		log.Info().Str("chat_host", "provision").Msg(msg)
-	}, nil); err != nil {
-		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+	if valid, roErr := llm.EnsureGGUFCacheWritable(d.cfg, spec); roErr != nil {
+		log.Error().Err(roErr).Msg("chat host GGUF provisioning refused (read-only shared cache); local chat route stays unavailable")
 		return
+	} else if !valid {
+		if err := llm.ProvisionGGUF(ctx, spec, llm.BundledGGUFPath(d.cfg, spec), provisionHTTPClient(), func(msg string) {
+			log.Info().Str("chat_host", "provision").Msg(msg)
+		}, nil); err != nil {
+			log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+			return
+		}
 	}
 	if gpuBin := llm.ChatSidecarGPUBinaryPath(d.cfg); gpuBin != "" {
 		// The ACTUAL deployed backend (cuda/rocm/sycl/vulkan), so fallback logs name the real
@@ -290,17 +295,28 @@ func (d *Daemon) publishChatBackend(backend string) {
 // registered, so a failed probe just logs (the breaker handles the unhealthy
 // window). Blocks until ctx is cancelled.
 func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning, onServed, onStartErr func()) {
+	d.chatSidecarStartFailed.Store(false)
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
-	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
-		log.Info().Str("chat_host", "provision").Msg(msg)
-	}, nil); err != nil {
-		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+	if valid, roErr := llm.EnsureGGUFCacheWritable(d.cfg, spec); roErr != nil {
+		log.Error().Err(roErr).Msg("chat host GGUF provisioning refused (read-only shared cache); local chat route stays unavailable")
 		return
+	} else if !valid {
+		if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
+			log.Info().Str("chat_host", "provision").Msg(msg)
+		}, nil); err != nil {
+			log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+			return
+		}
 	}
 
+	startupSpec := spec
+	if startupSpec.Size == 0 {
+		startupSpec.Size = chatGGUFOnDiskSize(d.cfg, spec)
+	}
+	startupTimeout := chatGPUProbeWindowFor(startupSpec)
+
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
-	log.Info().Int("threads", tuning.Threads).Int("ctx_size", tuning.CtxSize).Int("gpu_layers", tuning.GpuLayers).Bool("flash_attn", tuning.FlashAttn).Int("port", port).
-		Msg("bundled chat host: resolved llama-server tuning (host-adaptive; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers,flash_attn})")
+	logResolvedChatTuning(&log.Logger, tuning, startupTimeout, port)
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
@@ -311,7 +327,9 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 			Sandbox:     d.cfg.SandboxApplier(),
 		},
 		proc.SupervisorConfig{
-			Health: func(hctx context.Context) error { return probeChatHealth(hctx, port) },
+			StartupTimeout: startupTimeout,
+			Health:         func(hctx context.Context) error { return probeChatHealth(hctx, port) },
+			Preflight:      proc.PortFree(port),
 			OnHealthy: func() {
 				// /health proves the process is up; before generation we confirm the
 				// model actually has a USABLE chat template. --jinja applies each GGUF's
@@ -396,6 +414,7 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 				// The model never reached healthy (failed to load / crashed on start).
 				// Surface llama-server's own output so "stuck at starting" is diagnosable
 				// instead of opaque — e.g. unsupported arch, bad GGUF, OOM.
+				d.chatSidecarStartFailed.Store(true)
 				log.Error().Str("model", spec.File).Str("llama_server", diagnostic).
 					Msg("bundled chat host failed to start; the model did not become healthy")
 				if onStartErr != nil {
@@ -442,7 +461,7 @@ const (
 	// chatReasoningBudgetMessage is injected before the end-of-thinking tag when a thinking
 	// model hits --reasoning-budget, forcing it to stop reasoning and emit its answer so a
 	// budget hit degrades to a concise final answer instead of a hard, empty cut.
-	chatReasoningBudgetMessage = "You have reached your thinking budget. Stop reasoning now and give your final answer directly and concisely."
+	chatReasoningBudgetMessage = llm.ThinkingBudgetMessage
 )
 
 // chatLlamaServerArgs builds the chat-server invocation: load the GGUF and serve

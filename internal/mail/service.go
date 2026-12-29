@@ -2,10 +2,16 @@ package mail
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
+	"io"
 	"kopos/internal/textutil"
+	"net"
 	netmail "net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"sync"
 	"time"
@@ -100,6 +106,9 @@ func (s *Service) SendWithResult(ctx context.Context, msg OutboundMessage) (Send
 		// message, so the claim must not outlive it: a retry of a message that never went out
 		// has to be allowed through, or one SMTP blip silently cancels the message for good.
 		s.recordOutcome(ctx, msg, OutcomeReleased, err.Error())
+		if permanentSendFailure(err) {
+			return SendResultSent, fmt.Errorf("email smtp send: %w: %w: %w", ErrSendNotAccepted, ErrSendRefused, err)
+		}
 		return SendResultSent, fmt.Errorf("email smtp send: %w: %w", ErrSendNotAccepted, err)
 	case smtpUnknown:
 		// The body was written but the server's final reply never arrived, so the message may
@@ -188,6 +197,95 @@ const (
 	smtpAccepted
 )
 
+// SMTPCheckResult is the outcome of CheckSMTP: the resolved endpoint, security
+// mode, and whether dial + TLS + authentication + QUIT succeeded (KOP-406).
+type SMTPCheckResult struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security"`
+	OK       bool   `json:"ok"`
+	Error    string `json:"error,omitempty"`
+}
+
+// CheckSMTP dials the configured SMTP host, upgrades TLS when required,
+// authenticates when credentials are configured, and sends QUIT. It sends no
+// mail and writes no send-ledger/outbox row (KOP-406).
+func (s *Service) CheckSMTP(ctx context.Context) (SMTPCheckResult, error) {
+	res := SMTPCheckResult{
+		Host:     s.cfg.SMTPHost,
+		Port:     s.cfg.SMTPPort,
+		Security: strings.TrimSpace(s.cfg.SMTPSecurity),
+	}
+	if strings.TrimSpace(s.cfg.SMTPHost) == "" {
+		err := fmt.Errorf("smtp host is not configured")
+		res.Error = err.Error()
+		return res, err
+	}
+	client, transport, err := s.smtpDialAndAuth(ctx)
+	if transport != 0 || err == nil || strings.TrimSpace(res.Security) == "" || strings.EqualFold(res.Security, SecurityAuto) {
+		if t, terr := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity); terr == nil {
+			res.Security = t.String()
+		}
+	}
+	if err != nil {
+		res.Error = err.Error()
+		return res, err
+	}
+	defer func() { _ = client.Close() }()
+	res.Security = transport.String()
+	if err := client.Quit(); err != nil {
+		qerr := fmt.Errorf("quit: %w", err)
+		res.Error = qerr.Error()
+		return res, qerr
+	}
+	res.OK = true
+	return res, nil
+}
+
+// smtpDialAndAuth connects to the configured SMTP server, upgrades STARTTLS
+// when required, and authenticates. Shared by smtpSend and CheckSMTP so live
+// sends and connectivity checks exercise the exact same transport path.
+func (s *Service) smtpDialAndAuth(ctx context.Context) (*smtp.Client, mailTransport, error) {
+	transport, err := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	if err != nil {
+		return nil, transport, settingsFailure{err}
+	}
+	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, transport)
+	if err != nil {
+		return nil, transport, fmt.Errorf("dial: %w", err)
+	}
+	client, err := smtp.NewClient(conn, s.cfg.SMTPHost)
+	if err != nil {
+		_ = conn.Close()
+		return nil, transport, fmt.Errorf("client: %w", err)
+	}
+	if transport == transportStartTLS {
+		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
+			_ = client.Close()
+			return nil, transport, fmt.Errorf("starttls: %w", err)
+		}
+	}
+	if s.cfg.Username != "" {
+		auth := smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)
+		if s.usesOAuth() {
+			token, err := s.oauthToken(ctx)
+			if err != nil {
+				_ = client.Close()
+				return nil, transport, err
+			}
+			auth = &xoauth2Auth{username: s.cfg.Username, token: token, host: s.cfg.SMTPHost}
+		}
+		if err := client.Auth(auth); err != nil {
+			if s.usesOAuth() {
+				s.invalidateOAuthToken()
+			}
+			_ = client.Close()
+			return nil, transport, fmt.Errorf("auth: %w", clientAuthRefusal(err))
+		}
+	}
+	return client, transport, nil
+}
+
 // smtpSend delivers one message over a connection dialed with the configured
 // SMTP transport security. STARTTLS (a local bridge such as Proton Bridge)
 // connects plain and upgrades in-protocol; implicit-TLS and plain are dialed
@@ -196,42 +294,11 @@ const (
 //
 // The returned stage classifies the failure by how far the conversation got; see smtpStage.
 func (s *Service) smtpSend(ctx context.Context, recipients []string, payload string) (smtpStage, error) {
-	transport, err := resolveMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	client, _, err := s.smtpDialAndAuth(ctx)
 	if err != nil {
 		return smtpNotAccepted, err
 	}
-	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, transport)
-	if err != nil {
-		return smtpNotAccepted, fmt.Errorf("dial: %w", err)
-	}
-	client, err := smtp.NewClient(conn, s.cfg.SMTPHost)
-	if err != nil {
-		_ = conn.Close()
-		return smtpNotAccepted, fmt.Errorf("client: %w", err)
-	}
 	defer func() { _ = client.Close() }()
-
-	if transport == transportStartTLS {
-		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
-			return smtpNotAccepted, fmt.Errorf("starttls: %w", err)
-		}
-	}
-	if s.cfg.Username != "" {
-		auth := smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)
-		if s.usesOAuth() {
-			token, err := s.oauthToken(ctx)
-			if err != nil {
-				return smtpNotAccepted, err
-			}
-			auth = &xoauth2Auth{username: s.cfg.Username, token: token, host: s.cfg.SMTPHost}
-		}
-		if err := client.Auth(auth); err != nil {
-			if s.usesOAuth() {
-				s.invalidateOAuthToken()
-			}
-			return smtpNotAccepted, fmt.Errorf("auth: %w", err)
-		}
-	}
 	if err := client.Mail(s.cfg.FromAddress); err != nil {
 		return smtpNotAccepted, fmt.Errorf("mail from: %w", err)
 	}
@@ -338,6 +405,12 @@ func (s *Service) SMTPDomain() string {
 }
 
 func (s *Service) isSenderAllowed(sender string) bool {
+	// The agent's own mail is never inbound, whatever the allowlist says. A reply to itself came
+	// back as a new message and the agent answered it again, every few minutes (2026-12-05).
+	if own := normalizedEmailAddress(s.cfg.FromAddress); own != "" && normalizedEmailAddress(sender) == own {
+		log.Warn().Msg("mail: dropped a message from the agent's own address; an agent never answers its own mail")
+		return false
+	}
 	if len(s.cfg.AllowedSenders) == 0 {
 		return !s.cfg.DenyOnEmpty
 	}
@@ -371,3 +444,46 @@ func normalizedEmailAddress(value string) string {
 	}
 	return strings.ToLower(trimmed)
 }
+
+// settingsFailure marks a send failure that comes from the mail settings, not from the server or
+// the network. The same settings fail the same way on every retry.
+type settingsFailure struct{ err error }
+
+func (e settingsFailure) Error() string { return e.err.Error() }
+func (e settingsFailure) Unwrap() error { return e.err }
+
+// clientAuthRefusal marks an auth error that net/smtp raised itself, without a server reply and
+// without a network failure: for example "unencrypted connection", where the client will not send
+// the password on a connection it does not know is TLS. Nothing on the server changes that.
+func clientAuthRefusal(err error) error {
+	var reply *textproto.Error
+	var netErr net.Error
+	if errors.As(err, &reply) || errors.As(err, &netErr) || errors.Is(err, io.EOF) {
+		return err
+	}
+	return settingsFailure{err}
+}
+
+// permanentSendFailure reports whether a failure before DATA will fail again on a retry: an SMTP
+// 5xx reply, a certificate or TLS-mode error, or a settings failure. A 4xx reply (greylisting,
+// a busy server) and a network failure are transient, and a retry can succeed.
+func permanentSendFailure(err error) bool {
+	var settings settingsFailure
+	if errors.As(err, &settings) {
+		return true
+	}
+	var reply *textproto.Error
+	if errors.As(err, &reply) {
+		return reply.Code >= smtpPermanentReplyMin
+	}
+	var certVerify *tls.CertificateVerificationError
+	var unknownCA x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var tlsMode tls.RecordHeaderError
+	return errors.As(err, &certVerify) || errors.As(err, &unknownCA) || errors.As(err, &hostname) ||
+		errors.As(err, &invalid) || errors.As(err, &tlsMode)
+}
+
+// smtpPermanentReplyMin is the first SMTP reply code of the permanent-failure class (RFC 5321 4.2.1).
+const smtpPermanentReplyMin = 500

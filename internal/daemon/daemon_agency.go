@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"kopos/internal/api"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
 
@@ -40,7 +40,9 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(ctx)
 	d.agencyLoopID++
 	loopID := d.agencyLoopID
+	triggerCh := make(chan struct{}, 1)
 	d.agencyLoopCancel = cancel
+	d.agencyTriggerCh = triggerCh
 	interval := d.agencyCadenceInterval()
 	d.wg.Add(1)
 	go func() {
@@ -49,6 +51,7 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 			d.agencyLoopMu.Lock()
 			if d.agencyLoopID == loopID {
 				d.agencyLoopCancel = nil
+				d.agencyTriggerCh = nil
 			}
 			d.agencyLoopMu.Unlock()
 		}()
@@ -59,6 +62,8 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 			select {
 			case <-ticker.C:
 				d.runAgencyEvaluation(loopCtx)
+			case <-triggerCh:
+				d.runPostDreamingAgencyEvaluation(loopCtx)
 			case <-loopCtx.Done():
 				return
 			}
@@ -66,15 +71,42 @@ func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 	}()
 }
 
+func (d *Daemon) currentConfig() *core.Config {
+	if d == nil {
+		return nil
+	}
+	if d.cfgHolder != nil {
+		return d.cfgHolder.Current()
+	}
+	if cur := d.fallbackCfg.Current(); cur != nil {
+		return cur
+	}
+	return d.cfg
+}
+
 func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyConfig) (map[string]any, error) {
-	if d == nil || d.cfg == nil || d.store == nil {
+	cur := d.currentConfig()
+	if d == nil || cur == nil || d.store == nil {
 		return nil, errors.New("daemon agency runtime is unavailable")
 	}
 	d.agencyLoopMu.Lock()
 	defer d.agencyLoopMu.Unlock()
 
-	d.cfg.Agency = cfg
-	d.agencySvc = newAgencyService(d.cfg, d.store, d.embedClient, d.vaultScan)
+	cur = d.currentConfig()
+	if cur == nil {
+		return nil, errors.New("daemon agency runtime is unavailable")
+	}
+	next := *cur
+	next.Agency = cfg
+	if d.cfgHolder != nil {
+		d.cfgHolder.Store(&next)
+	} else {
+		d.fallbackCfg.Store(&next)
+	}
+	d.agencySvc = newAgencyService(&next, d.store, d.embedClient, d.vaultScan)
+	if d.llm != nil {
+		d.llm.SetAgencyCloudBudget(llm.AgencyCloudBudgetFromConfig(cfg))
+	}
 	if d.agencyLoopCancel != nil {
 		d.agencyLoopCancel()
 		d.agencyLoopCancel = nil
@@ -112,24 +144,31 @@ func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyCo
 }
 
 func (d *Daemon) agencyEvaluationEnabled() bool {
-	return d != nil && d.cfg != nil && d.cfg.Agency.Enabled && d.agencySvc != nil
+	cfg := d.currentConfig()
+	return d != nil && cfg != nil && cfg.Agency.Enabled && !cfg.Agency.Paused && d.agencySvc != nil
 }
 
 func (d *Daemon) agencyCadenceInterval() time.Duration {
-	if d == nil || d.cfg == nil || d.cfg.Agency.CadenceMinutes <= 0 {
+	cfg := d.currentConfig()
+	if d == nil || cfg == nil || cfg.Agency.CadenceMinutes <= 0 {
 		return time.Hour
 	}
-	return time.Duration(d.cfg.Agency.CadenceMinutes) * time.Minute
+	return time.Duration(cfg.Agency.CadenceMinutes) * time.Minute
 }
 
 func (d *Daemon) agencyExecutionLimit() int {
-	if d == nil || d.cfg == nil || d.cfg.Agency.MaxConcurrentTasks < 1 {
+	cfg := d.currentConfig()
+	if d == nil || cfg == nil || cfg.Agency.MaxConcurrentTasks < 1 {
 		return 1
 	}
-	return d.cfg.Agency.MaxConcurrentTasks
+	return cfg.Agency.MaxConcurrentTasks
 }
 
 func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
+	if deferred, reason := d.backgroundInferenceDeferred(ctx); deferred {
+		log.Debug().Str("reason", reason).Msg("agency evaluation deferred")
+		return
+	}
 	// Background autonomous-evaluation writer: yields the serialized writer to startup
 	// and the inference path so agency decisions never stall a turn (per-subsystem fairness).
 	ctx = core.WithDBWriter(ctx, core.DBWriterAgency)
@@ -168,6 +207,8 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 		}
 	}
 	d.surfaceStandingBlocks(results)
+	d.sendAgencyOutreach(ctx, results)
+	d.requestAgencyGrants(ctx, time.Now())
 	log.Info().
 		Int("candidates", len(results)).
 		Int("execute_allowed", counts["execute_allowed"]).
@@ -205,13 +246,24 @@ const agencyRegateRefusedOutcome = "execution_refused_regate"
 // candidate has no Risk field (basis does not persist it); that only affects the
 // unknown-risk propose_only branch, which can never widen execution, so re-gate
 // stays strictly no-more-permissive than the original decision.
-func agencyDecisionStillAdmitsExecution(cfg core.AgencyConfig, decision agency.Decision) bool {
-	regate := agency.NewPolicy(cfg).Classify(agencyCandidateFromDecision(decision))
+func agencyDecisionStillAdmitsExecution(cfg core.AgencyConfig, bounds []core.AgencyBound, decision agency.Decision) bool {
+	regate := agency.NewPolicy(cfg).ClassifyWithBounds(agencyCandidateFromDecision(decision), bounds)
 	return regate.Disposition == agency.DispositionExecuteAllowed
 }
 
 func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
-	if d != nil && d.cfg != nil && !agencyDecisionStillAdmitsExecution(d.cfg.Agency, result.Decision) {
+	var bounds []core.AgencyBound
+	if d != nil && d.store != nil {
+		loaded, err := db.NewAgencyBoundsRepository(d.store).ListBounds(ctx)
+		if err != nil {
+			log.Warn().Err(err).Str("candidate_id", result.Decision.CandidateID).Msg("agency execution refused: bounds unreadable at re-gate")
+			d.updateAgencyDecisionOutcome(ctx, result.AuditID, agencyRegateRefusedOutcome)
+			d.publishAgencyOutcome(result, agencyRegateRefusedOutcome, "agency bounds could not be read: "+err.Error())
+			return
+		}
+		bounds = loaded
+	}
+	if cur := d.currentConfig(); cur != nil && !agencyDecisionStillAdmitsExecution(cur.Agency, bounds, result.Decision) {
 		log.Warn().
 			Str("candidate_id", result.Decision.CandidateID).
 			Str("scope", result.Decision.Scope).
@@ -221,6 +273,12 @@ func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.Evalua
 		d.publishAgencyOutcome(result, agencyRegateRefusedOutcome, "current agency config no longer admits this decision")
 		return
 	}
+	d.runAgencyDecision(ctx, result)
+}
+
+// runAgencyDecision runs a decision that has passed its gate: the re-gate of an execute_allowed
+// decision, or the confirmed re-check of a decision the principal confirmed.
+func (d *Daemon) runAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
 
 	runner := d.agencyExecutionRunner()
 	if runner == nil {
@@ -233,15 +291,30 @@ func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.Evalua
 		return
 	}
 
+	var agencyCfg core.AgencyConfig
+	if cur := d.currentConfig(); cur != nil {
+		agencyCfg = cur.Agency
+	}
 	executor := agencyexec.PipelineExecutor{
 		Runner:          runner,
 		AgentID:         "agency",
 		AgentName:       d.agencyAgentName(),
-		AgencyConfig:    d.cfg.Agency,
+		AgencyConfig:    agencyCfg,
 		CloudModelRoute: d.agencyPrimaryRouteUsesCloud(),
 	}
 	_, err := executor.Execute(ctx, agencyCandidateFromDecision(result.Decision), result.Decision)
 	if err != nil {
+		if errors.Is(err, llm.ErrAgencyCloudBudgetExceeded) {
+			log.Warn().
+				Err(err).
+				Str("candidate_id", result.Decision.CandidateID).
+				Str("scope", result.Decision.Scope).
+				Str("action_class", result.Decision.ActionClass).
+				Msg("agency execution refused by paid-cloud spend guard")
+			d.updateAgencyDecisionOutcome(context.WithoutCancel(ctx), result.AuditID, agencyBudgetPausedOutcome)
+			d.publishAgencyOutcome(result, agencyBudgetPausedOutcome, err.Error())
+			return
+		}
 		log.Warn().
 			Err(err).
 			Str("candidate_id", result.Decision.CandidateID).
@@ -258,110 +331,6 @@ func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.Evalua
 	d.publishAgencyOutcome(result, outcome, "")
 }
 
-// agencyStandingBlockOutcome is the outcome label for a recurring agency block
-// that has crossed the standing-block threshold. It rides the same operator
-// notification seam as other agency outcomes so notification_policy gating and
-// the dashboard event topic apply uniformly.
-const agencyStandingBlockOutcome = "standing_block"
-
-// surfaceStandingBlocks feeds this cycle's blocked decisions to the in-memory
-// streak tracker and emits ONE operator notification per candidate whose block
-// just became standing (blocked for standingBlockThreshold consecutive cycles).
-// This closes the silent-suppression gap where a recurring blocked proposal —
-// e.g. a starved scheduler catch-up rejected every cadence with "candidate
-// action class is not allowed" — never reached the operator despite
-// notification_policy=every_action. The tracker dedupes: a key stays silent
-// after notifying until its block clears and recurs.
-func (d *Daemon) surfaceStandingBlocks(results []agency.EvaluationResult) {
-	if d == nil || d.standingBlockState == nil {
-		return
-	}
-	decisions := make([]agency.Decision, 0, len(results))
-	byKey := make(map[standingBlockKey]agency.Decision, len(results))
-	for _, result := range results {
-		decisions = append(decisions, result.Decision)
-		if result.Decision.Disposition == agency.DispositionBlocked {
-			byKey[keyForDecision(result.Decision)] = result.Decision
-		}
-	}
-
-	d.agencyLoopMu.Lock()
-	crossed := d.standingBlockState.RecordCycle(decisions)
-	d.agencyLoopMu.Unlock()
-
-	for _, key := range crossed {
-		decision := byKey[key]
-		log.Warn().
-			Str("candidate_id", decision.CandidateID).
-			Str("scope", decision.Scope).
-			Str("action_class", decision.ActionClass).
-			Str("reason", decision.Reason).
-			Int("threshold_cycles", standingBlockThreshold).
-			Msg("agency proposal blocked for consecutive cycles; surfacing standing block to operator")
-		d.publishAgencyOutcome(
-			agency.EvaluationResult{Decision: decision},
-			agencyStandingBlockOutcome,
-			decision.Reason,
-		)
-	}
-}
-
-func (d *Daemon) publishAgencyOutcome(result agency.EvaluationResult, outcome, detail string) {
-	if d == nil || d.cfg == nil || d.eventBus == nil || d.cfg.Agency.NotificationPolicy == core.AgencyNotificationSilentAudit {
-		return
-	}
-	payload := map[string]any{
-		"audit_id":      result.AuditID,
-		"candidate_id":  result.Decision.CandidateID,
-		"summary":       result.Decision.Summary,
-		"scope":         result.Decision.Scope,
-		"action_class":  result.Decision.ActionClass,
-		"disposition":   result.Decision.Disposition,
-		"outcome":       outcome,
-		"detail":        detail,
-		"policy":        d.cfg.Agency.NotificationPolicy,
-		"origin":        "runtime",
-		"operator_text": agencyOutcomeOperatorText(result.Decision, outcome, detail),
-	}
-	d.eventBus.PublishEvent("agency.outcome", payload)
-	d.eventBus.NotifyTopicChanged(api.TopicAgency)
-}
-
-func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string) string {
-	summary := strings.TrimSpace(decision.Summary)
-	if summary == "" {
-		summary = strings.TrimSpace(decision.CandidateID)
-	}
-	switch outcome {
-	case "executed":
-		return fmt.Sprintf("Agency action completed: %s", summary)
-	case agency.OutcomeParked:
-		if strings.TrimSpace(detail) != "" {
-			return fmt.Sprintf("Agency parked an item that isn't making progress: %s (%s)", summary, strings.TrimSpace(detail))
-		}
-		return fmt.Sprintf("Agency parked an item that isn't making progress: %s", summary)
-	case "execution_failed":
-		if strings.TrimSpace(detail) == "" {
-			return fmt.Sprintf("Agency action failed: %s", summary)
-		}
-		return fmt.Sprintf("Agency action failed: %s (%s)", summary, strings.TrimSpace(detail))
-	case "execution_skipped_no_runner":
-		return fmt.Sprintf("Agency action was not executed because the runtime pipeline runner is unavailable: %s", summary)
-	case agencyRegateRefusedOutcome:
-		return fmt.Sprintf("Agency action was refused because the current policy no longer admits it: %s", summary)
-	case agencyStandingBlockOutcome:
-		if strings.TrimSpace(detail) != "" {
-			return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s (%s)", standingBlockThreshold, summary, strings.TrimSpace(detail))
-		}
-		return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s", standingBlockThreshold, summary)
-	default:
-		if strings.TrimSpace(detail) == "" {
-			return fmt.Sprintf("Agency action outcome %s: %s", outcome, summary)
-		}
-		return fmt.Sprintf("Agency action outcome %s: %s (%s)", outcome, summary, strings.TrimSpace(detail))
-	}
-}
-
 func (d *Daemon) agencyExecutionRunner() pipeline.Runner {
 	if d == nil {
 		return nil
@@ -376,21 +345,23 @@ func (d *Daemon) agencyExecutionRunner() pipeline.Runner {
 }
 
 func (d *Daemon) agencyAgentName() string {
-	if d == nil || d.cfg == nil || strings.TrimSpace(d.cfg.Agent.Name) == "" {
+	cfg := d.currentConfig()
+	if cfg == nil || strings.TrimSpace(cfg.Agent.Name) == "" {
 		return "Kopos"
 	}
-	return strings.TrimSpace(d.cfg.Agent.Name)
+	return strings.TrimSpace(cfg.Agent.Name)
 }
 
 func (d *Daemon) agencyPrimaryRouteUsesCloud() bool {
-	if d == nil || d.cfg == nil {
+	cfg := d.currentConfig()
+	if cfg == nil {
 		return false
 	}
-	providerName, _, ok := strings.Cut(strings.TrimSpace(d.cfg.Models.Primary), "/")
+	providerName, _, ok := strings.Cut(strings.TrimSpace(cfg.Models.Primary), "/")
 	if !ok {
 		return false
 	}
-	provider, ok := d.cfg.Providers[providerName]
+	provider, ok := cfg.Providers[providerName]
 	return ok && !provider.IsLocal
 }
 

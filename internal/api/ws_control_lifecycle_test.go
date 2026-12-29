@@ -4,13 +4,15 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"kopos/internal/core"
 	"kopos/internal/cronstate"
 	"kopos/internal/pipeline"
-	"kopos/testutil"
+	"kopos/internal/wallet/wallettest"
+	"kopos/internal/testutil"
 )
 
 func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {
@@ -448,10 +450,11 @@ func TestWebSocketControl_ServiceTaskTransitionUsesWalletState(t *testing.T) {
 }
 
 func TestWebSocketControl_ServiceTaskTransitionPersistsEvidence(t *testing.T) {
+	txHashEvidence := "0x" + strings.Repeat("cd", 32)
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO service_requests (id, service_id, requester, parameters_json, status, quoted_amount, currency, recipient, quote_expires_at)
-		 VALUES ('svc-evidence', 'token-swap', 'user', '{}', 'quoted', 1.25, 'USDC', '0xabc', datetime('now', '+1 hour'))`); err != nil {
+		 VALUES ('svc-evidence', 'token-swap', 'user', '{}', 'quoted', 1.25, 'USDC', ?, datetime('now', '+1 hour'))`, wallettest.FakePayee); err != nil {
 		t.Fatalf("seed service request: %v", err)
 	}
 	payload, err := json.Marshal(ControlCommand{
@@ -459,16 +462,16 @@ func TestWebSocketControl_ServiceTaskTransitionPersistsEvidence(t *testing.T) {
 		Patch: map[string]any{
 			"id":              "svc-evidence",
 			"status":          "payment_verified",
-			"payment_tx_hash": "0xabc123",
+			"payment_tx_hash": txHashEvidence,
 			// The proof must match the quote; recipient case is not significant.
 			"paid_amount": 1.25,
-			"recipient":   "0xABC",
+			"recipient":   strings.ToUpper(wallettest.FakePayee[:2]) + strings.ToUpper(wallettest.FakePayee[2:]),
 		},
 	})
 	if err != nil {
 		t.Fatalf("marshal service transition: %v", err)
 	}
-	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store, Config: wallettest.FakeUSDCChainConfig(t, 1_250_000)}, payload)
 	if msg.Type != "service_task.transition.response" {
 		t.Fatalf("service transition type = %q data=%#v", msg.Type, msg.Data)
 	}
@@ -476,7 +479,7 @@ func TestWebSocketControl_ServiceTaskTransitionPersistsEvidence(t *testing.T) {
 	if err := store.QueryRowContext(context.Background(), `SELECT status, COALESCE(payment_tx_hash, ''), COALESCE(payment_verified_at, '') FROM service_requests WHERE id = 'svc-evidence'`).Scan(&status, &txHash, &verifiedAt); err != nil {
 		t.Fatalf("query service evidence: %v", err)
 	}
-	if status != "payment_verified" || txHash != "0xabc123" || verifiedAt == "" {
+	if status != "payment_verified" || txHash != txHashEvidence || verifiedAt == "" {
 		t.Fatalf("service evidence = status:%q tx:%q verified:%q", status, txHash, verifiedAt)
 	}
 }

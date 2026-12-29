@@ -9,6 +9,7 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/db"
+	"kopos/internal/textutil"
 )
 
 // churnTurnRow is one turn's model-call accounting, read from turn_diagnostics.
@@ -162,7 +163,7 @@ func renderChurn(r churnReport) {
 		}
 		table = append(table, []string{
 			fmt.Sprintf("%d", i+1),
-			t.turnID[:min(8, len(t.turnID))],
+			textutil.TruncateBytes(t.turnID, 8),
 			fmt.Sprintf("%d", t.modelCalls),
 			fmt.Sprintf("%d", t.wasted()),
 			fmt.Sprintf("%d/%d/%d", t.guardRetries, t.fallbacks, t.replaySuppressions),

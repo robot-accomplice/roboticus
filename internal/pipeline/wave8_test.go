@@ -2,7 +2,10 @@ package pipeline
 
 import (
 	"testing"
-	"time"
+
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/posturn"
+	"kopos/internal/pipeline/trace"
 )
 
 // --- #72 Guard Verdict Tests ---
@@ -12,33 +15,20 @@ func TestGuardVerdict(t *testing.T) {
 	// verdict: weak_model_floor was the only guard that substituted its own prose for a
 	// model's answer, and it was removed. A guard that supplies replacement Content is
 	// classified from that Content by defaultGuardRecoveryAction, not from a label.
-	if GuardPass != 0 {
-		t.Errorf("GuardPass = %d, want 0", GuardPass)
+	if guards.GuardPass != 0 {
+		t.Errorf("GuardPass = %d, want 0", guards.GuardPass)
 	}
-	if GuardRetryRequested != 1 {
-		t.Errorf("GuardRetryRequested = %d, want 1", GuardRetryRequested)
+	if guards.GuardRetryRequested != 1 {
+		t.Errorf("GuardRetryRequested = %d, want 1", guards.GuardRetryRequested)
 	}
-	if GuardBlocked != 2 {
-		t.Errorf("GuardBlocked = %d, want 2", GuardBlocked)
+	if guards.GuardBlocked != 2 {
+		t.Errorf("GuardBlocked = %d, want 2", guards.GuardBlocked)
 	}
 
 	// Verify GuardResult can carry a verdict.
-	result := GuardResult{Passed: false, Verdict: GuardBlocked, Content: ""}
-	if result.Verdict != GuardBlocked {
+	result := guards.GuardResult{Passed: false, Verdict: guards.GuardBlocked, Content: ""}
+	if result.Verdict != guards.GuardBlocked {
 		t.Error("GuardResult should carry verdict")
-	}
-}
-
-// TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent pins the replacement for the
-// deleted GuardRewritten label: a guard that hands back replacement Content is still reported
-// as a rewrite, because the classification reads the Content rather than trusting the caller
-// to have set a matching verdict.
-func TestDefaultGuardRecoveryAction_RewriteIsClassifiedFromContent(t *testing.T) {
-	if got := defaultGuardRecoveryAction(GuardResult{Passed: false, Content: "replacement"}); got != "rewrite" {
-		t.Errorf("recovery action = %q, want %q", got, "rewrite")
-	}
-	if got := defaultGuardRecoveryAction(GuardResult{Passed: false}); got != "record" {
-		t.Errorf("a failing guard with no replacement should be %q, got %q", "record", got)
 	}
 }
 
@@ -62,24 +52,10 @@ func TestRetryDirectives(t *testing.T) {
 	}
 }
 
-func TestRetryWithGuardsResume(t *testing.T) {
-	chain := NewGuardChain(
-		NewSystemPromptLeakGuard(),
-	)
-	result := retryWithGuardsResume(chain, "hello world", nil, 1)
-	if !result.RetryRequested {
-		// Should pass since "hello world" is fine for the leak guard.
-		_ = result // SA9003: intentionally empty — documenting expected non-retry
-	}
-	if len(result.Violations) > 0 {
-		t.Errorf("expected no violations, got %v", result.Violations)
-	}
-}
-
 func TestActionVerificationGuard_SuccessClaimOnFailure(t *testing.T) {
-	g := &ActionVerificationGuard{}
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{
+	g := &guards.ActionVerificationGuard{}
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{
 			{ToolName: "wallet_transfer", Output: "error: insufficient funds", CallFailed: true},
 		},
 	}
@@ -93,9 +69,9 @@ func TestActionVerificationGuard_SuccessClaimOnFailure(t *testing.T) {
 }
 
 func TestActionVerificationGuard_NoFinancialTools(t *testing.T) {
-	g := &ActionVerificationGuard{}
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{
+	g := &guards.ActionVerificationGuard{}
+	ctx := &guards.GuardContext{
+		ToolResults: []guards.ToolResultEntry{
 			{ToolName: "web_search", Output: "results"},
 		},
 	}
@@ -142,82 +118,10 @@ func TestSpecialistProposal(t *testing.T) {
 // docs/parity-forensics/systems/02-tool-exposure-pruning-and-execution-loop.md
 // for the deduplication history.
 
-// --- #85 Event Bus Tests ---
-
-func TestEventBus(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(10)
-	defer bus.Unsubscribe(ch)
-
-	if bus.SubscriberCount() != 1 {
-		t.Errorf("SubscriberCount = %d, want 1", bus.SubscriberCount())
-	}
-
-	bus.Publish(PipelineEvent{Stage: "test", Data: "hello"})
-
-	select {
-	case event := <-ch:
-		if event.Stage != "test" {
-			t.Errorf("Stage = %q, want %q", event.Stage, "test")
-		}
-		if event.Data != "hello" {
-			t.Errorf("Data = %v, want %q", event.Data, "hello")
-		}
-		if event.Timestamp.IsZero() {
-			t.Error("Timestamp should be auto-set")
-		}
-	default:
-		t.Error("expected event on channel")
-	}
-}
-
-func TestEventBus_Unsubscribe(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(10)
-	bus.Unsubscribe(ch)
-
-	if bus.SubscriberCount() != 0 {
-		t.Errorf("SubscriberCount = %d after unsubscribe, want 0", bus.SubscriberCount())
-	}
-}
-
-func TestEventBus_NonBlocking(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(1) // buffer of 1
-	defer bus.Unsubscribe(ch)
-
-	bus.Publish(PipelineEvent{Stage: "first"})
-
-	// The second publish must not block on a full buffer. A blocking bus stalls the PIPELINE on a
-	// slow observer, so the failure this guards is a turn that never completes -- and the previous
-	// body would have surfaced that as a package-wide timeout with no name attached.
-	done := make(chan struct{})
-	go func() {
-		bus.Publish(PipelineEvent{Stage: "second"})
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Publish blocked on a full subscriber buffer: a slow observer stalls the pipeline")
-	}
-
-	// The FIRST event is the one kept: dropping on overflow must discard the newest, not evict the
-	// oldest, or a subscriber sees an event sequence that never happened.
-	select {
-	case got := <-ch:
-		if got.Stage != "first" {
-			t.Errorf("buffered event = %q, want %q: overflow evicted the queued event instead of dropping the new one", got.Stage, "first")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the buffered event was never delivered")
-	}
-}
-
 // --- #86 Quality Gate Tests ---
 
 func TestQualityGate(t *testing.T) {
-	qg := NewQualityGate()
+	qg := posturn.NewQualityGate()
 
 	if err := qg.Check(""); err == nil {
 		t.Error("empty string should fail quality gate")
@@ -233,13 +137,6 @@ func TestQualityGate(t *testing.T) {
 	repetitive := "the the the the the the the the the the"
 	if err := qg.Check(repetitive); err == nil {
 		t.Error("highly repetitive content should fail")
-	}
-}
-
-func TestQualityGateCustom(t *testing.T) {
-	qg := NewQualityGateCustom(5, 0.9)
-	if err := qg.Check("Hello world"); err != nil {
-		t.Errorf("custom gate should pass: %v", err)
 	}
 }
 
@@ -262,8 +159,8 @@ var (
 
 func TestTraceNamespaceConstants(t *testing.T) {
 	constants := []string{
-		TraceNSPipeline, TraceNSGuard, TraceNSInference, TraceNSRetrieval,
-		TraceNSToolSearch, TraceNSMCP, TraceNSDelegation, TraceNSTaskState,
+		trace.TraceNSPipeline, trace.TraceNSGuard, trace.TraceNSInference, trace.TraceNSRetrieval,
+		trace.TraceNSToolSearch, trace.TraceNSMCP, trace.TraceNSDelegation, trace.TraceNSTaskState,
 	}
 	seen := make(map[string]bool)
 	for _, c := range constants {
@@ -309,51 +206,5 @@ func TestFlightRecorderRecordNewSteps(t *testing.T) {
 	rt.Finish()
 	if len(rt.Steps) != 2 {
 		t.Errorf("expected 2 steps, got %d", len(rt.Steps))
-	}
-}
-
-// --- #71 Guard Pre-computation Tests ---
-
-func TestPrecomputeGuardScores(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "who are you?",
-		PreviousAssistant: "I am an AI assistant.",
-	}
-	precomputeGuardScores(ctx, "I am Claude, a large language model.")
-
-	// Should have auto-classified intents.
-	if len(ctx.Intents) == 0 {
-		t.Error("intents should be populated")
-	}
-
-	// Should have semantic scores.
-	if ctx.SemanticScores == nil {
-		t.Fatal("SemanticScores should be initialized")
-	}
-	if _, ok := ctx.SemanticScores["identity_claim"]; !ok {
-		t.Error("identity_claim score should be set")
-	}
-	if ctx.SemanticScores["identity_claim"] != 1.0 {
-		t.Errorf("identity_claim should be 1.0 for 'i am claude', got %f", ctx.SemanticScores["identity_claim"])
-	}
-	if _, ok := ctx.SemanticScores["prev_overlap"]; !ok {
-		t.Error("prev_overlap score should be set")
-	}
-}
-
-// --- Event Bus timestamp test ---
-
-func TestEventBus_TimestampAutoSet(t *testing.T) {
-	bus := NewEventBus()
-	ch := bus.Subscribe(10)
-	defer bus.Unsubscribe(ch)
-
-	before := time.Now()
-	bus.Publish(PipelineEvent{Stage: "test"})
-	after := time.Now()
-
-	event := <-ch
-	if event.Timestamp.Before(before) || event.Timestamp.After(after) {
-		t.Error("auto-set timestamp should be between before and after")
 	}
 }

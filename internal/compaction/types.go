@@ -45,6 +45,8 @@ type Digest struct {
 	// SourceTokens / DigestTokens quantify the reduction (estimated tokens).
 	SourceTokens int
 	DigestTokens int
+	// Model records the summary model used for this digest ("none" when model-free).
+	Model string
 }
 
 // Proof is the recorded result of the fact-preservation invariant. After a

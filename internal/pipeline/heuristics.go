@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"strings"
 
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 	"kopos/internal/session"
 )
 
@@ -52,7 +54,7 @@ func isShortStructuralActionReference(content string) bool {
 	if lower == "" || len(lower) > 160 || strings.Contains(lower, "?") {
 		return false
 	}
-	if isClearlyNegativeContinuation(lower) {
+	if turntext.IsClearlyNegativeContinuation(lower) {
 		return false
 	}
 	return hasExecutionVerb(lower) && referencesPriorAssistantAction(lower)
@@ -63,8 +65,10 @@ func isShortExplicitCorrectionFollowup(content string) bool {
 	if lower == "" || len(lower) > 160 {
 		return false
 	}
+	if isExplicitImperativeInstruction(content) {
+		return false
+	}
 	return strings.Contains(lower, ", not ") ||
-		strings.Contains(lower, " not ") && strings.ContainsAny(lower, ".,;:") ||
 		strings.Contains(lower, "i meant") ||
 		strings.Contains(lower, "i mean")
 }
@@ -77,7 +81,7 @@ func isShortRetryClarificationFollowup(content string) bool {
 	if !strings.Contains(lower, "retry") && !strings.Contains(lower, "try again") {
 		return false
 	}
-	return containsAny(lower,
+	return turntext.ContainsAny(lower,
 		"explicit path", "using the path", "with the path", "at /", "/users/",
 		"vault", "directory", "folder",
 	)
@@ -120,6 +124,10 @@ func referencesPriorAssistantAction(lower string) bool {
 }
 
 func isShortStateContinuation(content string) bool {
+	return isShortStateContinuationWithSocial(content, isGreetingOrSocialOpener(content))
+}
+
+func isShortStateContinuationWithSocial(content string, isSocial bool) bool {
 	lower := strings.TrimSpace(strings.ToLower(content))
 	if lower == "" || len(lower) > 96 {
 		return false
@@ -130,13 +138,13 @@ func isShortStateContinuation(content string) bool {
 	if strings.Contains(lower, "?") {
 		return false
 	}
-	if isClearlyNegativeContinuation(lower) {
+	if turntext.IsClearlyNegativeContinuation(lower) {
 		return false
 	}
 	// A bare social greeting carries no continuation intent: it must not
 	// silently resume a stale pending action (the persisted context is good,
 	// auto-executing it is not).
-	if isGreetingOrSocialOpener(content) {
+	if isSocial {
 		return false
 	}
 	return true
@@ -165,27 +173,6 @@ func isGreetingOrSocialOpener(content string) bool {
 		"thanks", "thank you", "cheers",
 	} {
 		if lower == g || strings.HasPrefix(lower, g+" ") || strings.HasPrefix(lower, g+",") {
-			return true
-		}
-	}
-	return false
-}
-
-func isClearlyNegativeContinuation(lower string) bool {
-	trimmed := strings.Trim(lower, " \t\r\n.!;:")
-	negative := []string{
-		"no",
-		"no thanks",
-		"not yet",
-		"stop",
-		"cancel",
-		"don't",
-		"do not",
-		"never mind",
-		"nevermind",
-	}
-	for _, marker := range negative {
-		if trimmed == marker || strings.HasPrefix(trimmed, marker+" ") {
 			return true
 		}
 	}
@@ -224,7 +211,7 @@ func previousReplyInvitesSarcasm(previousAssistant string) bool {
 	if lower == "" {
 		return false
 	}
-	return containsAnyMarker(lower, []string{
+	return turntext.ContainsAnyMarker(lower, []string{
 		"i couldn't", "i could not", "i wasn't able", "i was not able",
 		"i'm unable", "i am unable", "i can't", "i cannot",
 		"sorry", "apolog", "my mistake", "i was wrong", "that was incorrect",
@@ -256,20 +243,6 @@ func isShortContradictionFollowup(content string) bool {
 	return false
 }
 
-// ContextualizeShortFollowup expands a short user reaction by prepending the
-// previous assistant reply for context. Returns (expanded_content, is_correction_turn).
-//
-// When sarcasm or contradiction is detected, the expanded content includes
-// coaching instructions for the LLM to handle the reaction appropriately.
-func ContextualizeShortFollowup(session *Session, content string) (string, bool) {
-	return contextualizeShortFollowup(session, content, nil)
-}
-
-func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
-	e := expandShortFollowup(session, content, topicDiverges)
-	return e.content, e.correction
-}
-
 // followupExpansion is the result of classifying a short follow-up.
 // rankingFocus carries only the resolved action and the original task, so tool
 // ranking does not embed the wrapper's execution boilerplate (A(c),
@@ -282,7 +255,7 @@ type followupExpansion struct {
 
 // pendingRankingFocus is the tool-ranking text for a resumed pending action.
 func pendingRankingFocus(action, originalTask string) string {
-	return fmt.Sprintf("Resolved pending action: %s\nOriginal user task: %s", quoteOrUnknown(action), quoteOrUnknown(originalTask))
+	return fmt.Sprintf("Resolved pending action: %s\nOriginal user task: %s", turntext.QuoteOrUnknown(action), turntext.QuoteOrUnknown(originalTask))
 }
 
 // expandShortFollowup is the implementation. topicDiverges, when
@@ -292,6 +265,14 @@ func pendingRankingFocus(action, originalTask string) string {
 // A nil checker preserves the original resume behavior — the gate fails safe
 // toward continuation, never displacing without a positive divergence signal.
 func expandShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) followupExpansion {
+	return expandShortFollowupClassified(session, content, topicDiverges, classify.TurnClassification{})
+}
+
+// expandShortFollowupClassified is expandShortFollowup with the turn's embedding
+// classification. When cl.Classified is true, cl.LeansSocial() replaces the English
+// isGreetingOrSocialOpener word list so phatic openers in any language offer to resume
+// pending work instead of silently executing it (KOP-24).
+func expandShortFollowupClassified(session *Session, content string, topicDiverges func(content, pendingSubject string) bool, cl classify.TurnClassification) followupExpansion {
 	isContradiction := isShortContradictionFollowup(content)
 	isFollowup := isShortFollowupForPreviousReply(content)
 	isReferentialExecution := isShortReferentialExecutionFollowup(content)
@@ -333,10 +314,11 @@ func expandShortFollowup(session *Session, content string, topicDiverges func(co
 	//      is a deterministic lexical judgement, so it does not require the
 	//      optional embedder (fires even when topicDiverges is nil).
 	topicShifted := pending != nil && topicDiverges != nil && topicDiverges(content, pending.ProposedAction)
-	pendingDisplaced := pending != nil && (topicShifted || isExplicitCancellation(content))
+	pendingDisplaced := pending != nil && (topicShifted || turntext.IsExplicitCancellation(content))
 	if pendingDisplaced {
 		pending = nil
 	}
+	isSocial := cl.LeansSocial() || (!cl.Classified && isGreetingOrSocialOpener(content))
 	hasPendingActionState := !pendingDisplaced && (pending != nil || assistantProposedNextAction(previousAssistant))
 	isStateContinuation := !isSarcasm &&
 		!isContradiction &&
@@ -346,10 +328,11 @@ func expandShortFollowup(session *Session, content string, topicDiverges func(co
 		!isReferentialExecution &&
 		!isStructuralActionReference &&
 		hasPendingActionState &&
-		isShortStateContinuation(content)
+		isShortStateContinuationWithSocial(content, isSocial)
 
 	isGreetingResumeOffer := pending != nil &&
-		isGreetingOrSocialOpener(content) &&
+		isSocial &&
+		!isExplicitImperativeInstruction(content) &&
 		!isSarcasm && !isContradiction && !isExplicitCorrection &&
 		!isRetryClarification && !isFollowup && !isReferentialExecution &&
 		!isStructuralActionReference && !isStateContinuation
@@ -363,11 +346,85 @@ func expandShortFollowup(session *Session, content string, topicDiverges func(co
 			"The user sent a social greeting while an earlier task remains unfinished. "+
 				"Greet them back briefly and offer to resume that task; do NOT execute it or call any tools until they explicitly confirm.\n"+
 				"Unfinished pending action: %s\nUser greeting: %s",
-			quoteOrUnknown(pending.ProposedAction), content,
+			turntext.QuoteOrUnknown(pending.ProposedAction), content,
 		)}
 	}
 
 	return buildFollowupContextMessage(session, content, previousAssistant, pending,
 		isSarcasm, isContradiction, isExplicitCorrection, isRetryClarification,
 		isReferentialExecution, isStructuralActionReference, isStateContinuation)
+}
+
+var explicitImperativePrefixes = []string{
+	"reply ", "answer ", "say ", "respond ", "return ", "output ",
+	"list ", "show ", "tell ", "explain ", "describe ", "summarize ",
+	"check ", "run ", "write ", "read ", "find ", "search ", "forget ",
+	"delete ", "remove ", "update ", "edit ", "create ", "send ",
+	"open ", "stop ", "cancel ", "fix ", "build ", "fetch ", "save ",
+	"schedule ", "draft ", "remember ", "continue ", "proceed ", "resume ",
+}
+
+var politeImperativeLeadIns = []string{
+	"please ", "can you ", "could you ", "would you ", "will you ",
+	"hey, ", "hi, ", "hello, ", "hey! ", "hi! ", "hello! ",
+}
+
+// isExplicitImperativeInstruction reports whether content is a direct command or
+// format directive (such as "Reply with one word: confirmed." or "please delete X")
+// that must never be hijacked by the social-greeting resume offer even when an
+// embedding classifier scores a word inside it close to social prototypes.
+func isExplicitImperativeInstruction(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	if hasDirectiveColon(lower) {
+		return true
+	}
+	for range 3 {
+		stripped := false
+		for _, lead := range politeImperativeLeadIns {
+			if strings.HasPrefix(lower, lead) {
+				lower = strings.TrimSpace(strings.TrimPrefix(lower, lead))
+				stripped = true
+				break
+			}
+		}
+		if !stripped {
+			break
+		}
+	}
+	for _, p := range explicitImperativePrefixes {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasDirectiveColon reports whether lower contains a colon used as a directive/format
+// separator (e.g. "reply with one word: confirmed") rather than an emoticon (":)", ":D")
+// or a clock time ("9:30").
+func hasDirectiveColon(lower string) bool {
+	for i := 0; i < len(lower); i++ {
+		if lower[i] != ':' {
+			continue
+		}
+		// Skip clock times like 9:30 or 14:00.
+		if i > 0 && i+1 < len(lower) && lower[i-1] >= '0' && lower[i-1] <= '9' && lower[i+1] >= '0' && lower[i+1] <= '9' {
+			continue
+		}
+		// Skip common emoticons like :), :-(, :d, :p, :/, :o.
+		if i+1 < len(lower) {
+			next := lower[i+1]
+			if next == ')' || next == '(' || next == '-' || next == 'd' || next == 'p' || next == '/' || next == 'o' || next == '|' {
+				continue
+			}
+		}
+		// Directive colons are preceded by a word character and followed by whitespace or end-of-line.
+		if i > 0 && (lower[i-1] >= 'a' && lower[i-1] <= 'z') && (i+1 == len(lower) || lower[i+1] == ' ' || lower[i+1] == '\n') {
+			return true
+		}
+	}
+	return false
 }

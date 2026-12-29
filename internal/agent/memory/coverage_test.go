@@ -6,12 +6,12 @@ import (
 
 	"kopos/internal/agent/memory"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestManager_IngestTurn(t *testing.T) {
 	store := testutil.TempStore(t)
-	mgr := memory.NewManager(memory.Config{TotalTokenBudget: 2048}, store)
+	mgr := memory.NewManager(memory.Config{}, store)
 	if mgr == nil {
 		t.Fatal("nil")
 	}

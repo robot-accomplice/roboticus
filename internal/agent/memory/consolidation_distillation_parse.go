@@ -11,7 +11,6 @@ type episodeFields struct {
 	Outcome         string
 	Learnings       []string
 	FixPatterns     []string
-	EvidenceRefs    []string
 	QualityLabel    string
 	HighQuality     bool
 	OutcomePatterns []EpisodeOutcomePattern
@@ -44,8 +43,6 @@ func parseEpisodeSummary(content string) episodeFields {
 			fields.Learnings = splitSemicolonList(strings.TrimPrefix(segment, "Learnings: "))
 		case strings.HasPrefix(segment, "FixPatterns: "):
 			fields.FixPatterns = splitSemicolonList(strings.TrimPrefix(segment, "FixPatterns: "))
-		case strings.HasPrefix(segment, "EvidenceRefs: "):
-			fields.EvidenceRefs = splitPipeList(strings.TrimPrefix(segment, "EvidenceRefs: "))
 		case strings.HasPrefix(segment, "Quality: "):
 			fields.QualityLabel = strings.TrimSpace(strings.TrimPrefix(segment, "Quality: "))
 		case strings.HasPrefix(segment, "Relations: "):
@@ -76,7 +73,6 @@ func episodeFieldsFromSummary(summary *EpisodeSummary) episodeFields {
 		Outcome:         strings.TrimSpace(summary.Outcome),
 		Learnings:       append([]string(nil), summary.Learnings...),
 		FixPatterns:     append([]string(nil), summary.FixPatterns...),
-		EvidenceRefs:    append([]string(nil), summary.EvidenceRefs...),
 		Relations:       append([]EpisodeRelation(nil), summary.Relations...),
 		OutcomePatterns: append([]EpisodeOutcomePattern(nil), summary.OutcomePatterns...),
 	}
@@ -148,17 +144,6 @@ func parseOutcomePatternList(s string) []EpisodeOutcomePattern {
 func splitSemicolonList(s string) []string {
 	var out []string
 	for _, part := range strings.Split(s, ";") {
-		trimmed := strings.TrimSpace(part)
-		if trimmed != "" {
-			out = append(out, trimmed)
-		}
-	}
-	return out
-}
-
-func splitPipeList(s string) []string {
-	var out []string
-	for _, part := range strings.Split(s, " | ") {
 		trimmed := strings.TrimSpace(part)
 		if trimmed != "" {
 			out = append(out, trimmed)

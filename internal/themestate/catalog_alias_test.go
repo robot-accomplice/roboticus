@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // catalogThemes is a package-level template that must survive being installed.
@@ -38,7 +38,7 @@ func TestInstallCatalogTheme_DoesNotCorruptCatalogGlobal(t *testing.T) {
 
 	testutil.SetHome(t, t.TempDir())
 	store := testutil.TempStore(t)
-	if _, err := InstallCatalogTheme(context.Background(), store, themeID); err != nil {
+	if _, err := InstallCatalogTheme(context.Background(), store, nil, themeID); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 

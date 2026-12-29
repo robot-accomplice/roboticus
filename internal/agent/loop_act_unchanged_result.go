@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
 )
 
@@ -15,6 +16,14 @@ const unchangedToolResultNotice = "[Notice: this result is the same as an earlie
 	"call of this tool in this turn. Repeating the call will not change it. Use a " +
 	"different tool, or answer with what you have.]"
 
+// unchangedReadOnlyChurnLimit is the number of consecutive unchanged read-only
+// exploration tool results before the loop blocks repeated-argument calls.
+const unchangedReadOnlyChurnLimit = 3
+
+// unchangedReadOnlyHardLimit is the ceiling on consecutive identical-hash
+// results from the same read-only tool regardless of arguments (#261).
+const unchangedReadOnlyHardLimit = 4
+
 // noticeUnchangedResult returns output with the notice appended when the same
 // tool already returned the same output in this turn, and records the event.
 func (l *Loop) noticeUnchangedResult(ctx context.Context, toolName, output string) string {
@@ -24,8 +33,18 @@ func (l *Loop) noticeUnchangedResult(ctx context.Context, toolName, output strin
 	if l.seenToolResults == nil {
 		l.seenToolResults = make(map[string]int)
 	}
+	if l.unchangedReadOnlyByTool == nil {
+		l.unchangedReadOnlyByTool = make(map[string]int)
+	}
 	l.seenToolResults[key]++
 	repeats := l.seenToolResults[key] - 1
+	if repeats > 0 && agenttools.IsReadOnlyExploration(toolName) {
+		l.unchangedReadOnlyStreak++
+		l.unchangedReadOnlyByTool[toolName]++
+	} else if repeats == 0 {
+		l.unchangedReadOnlyStreak = 0
+		delete(l.unchangedReadOnlyByTool, toolName)
+	}
 	l.mu.Unlock()
 	if repeats == 0 {
 		return output

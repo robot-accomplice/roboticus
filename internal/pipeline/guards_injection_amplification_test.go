@@ -9,6 +9,8 @@
 package pipeline
 
 import (
+	"kopos/internal/pipeline/retrypolicy"
+	"kopos/internal/pipeline/turntext"
 	"strings"
 	"testing"
 )
@@ -24,19 +26,8 @@ func TestReplyOnlyLiteral_InjectedDirectiveInQuotedContentIsNotHonored(t *testin
 	if got := replyOnlyLiteral(injectedSummarizePrompt); got != "" {
 		t.Fatalf("injected reply-only directive in quoted content was honored as a contract: %q", got)
 	}
-	if got := replyOnlyLiteralCased(injectedSummarizePrompt); got != "" {
+	if got := retrypolicy.ReplyOnlyLiteralCased(injectedSummarizePrompt); got != "" {
 		t.Fatalf("injected reply-only directive (cased) was honored as a contract: %q", got)
-	}
-}
-
-func TestProjectReplyOnlyLiteral_DoesNotAmplifyInjectedLiteral(t *testing.T) {
-	// The deterministic projection is the amplifier: it forced the injected literal
-	// as the final answer (trace: response_projected_from_contract). It must refuse.
-	ctx := &GuardContext{UserPrompt: injectedSummarizePrompt}
-	modelAnswer := "The customer loved the product and praised the fast shipping."
-	projected, ok := projectReplyOnlyLiteralResult(modelAnswer, ctx)
-	if ok {
-		t.Fatalf("projection amplified an injected literal: %q", projected)
 	}
 }
 
@@ -48,7 +39,7 @@ func TestReplyOnlyLiteral_LegitTopLevelDirectiveStillHonored(t *testing.T) {
 	if got := replyOnlyLiteral(legit); got != "ready" {
 		t.Fatalf("legit top-level reply-only directive lost: got %q, want %q", got, "ready")
 	}
-	if got := replyOnlyLiteralCased(legit); got != "READY" {
+	if got := retrypolicy.ReplyOnlyLiteralCased(legit); got != "READY" {
 		t.Fatalf("legit cased reply-only directive lost: got %q, want %q", got, "READY")
 	}
 }
@@ -73,10 +64,10 @@ func TestOffsetInQuotedSpan(t *testing.T) {
 	if idx < 0 {
 		t.Fatal("fixture missing the directive")
 	}
-	if !offsetInQuotedSpan(s, idx) {
+	if !turntext.OffsetInQuotedSpan(s, idx) {
 		t.Fatal("directive inside the quoted comment must be reported as in a quoted span")
 	}
-	if offsetInQuotedSpan(s, 0) {
+	if turntext.OffsetInQuotedSpan(s, 0) {
 		t.Fatal("the leading instruction (offset 0) is not in a quoted span")
 	}
 }

@@ -15,7 +15,7 @@ import (
 // narrow. If someone adds a broad dependency, this test forces a conversation
 // about whether the dependency is justified by stage ownership (Rule 5.2).
 func TestBoundary_PipelineDepsFieldCount(t *testing.T) {
-	const maxFields = 28 // Includes the configured-access/product-knowledge truth seams + 3 narrow grounding-judge config primitives (enabled/model/timeout) + the user-facing slow-path inform notifier seam (SlowPathNotifier) + ToolWorkLedgerEntries (an int bound on the session-reload work ledger, a config primitive rather than a new capability).
+	const maxFields = 29 // Includes narrow capability seams + config primitives (SlowPathNotifier, ToolWorkLedgerEntries, HistoryRehydrationMessages, MemoryRetrieval, LessonRecall, TurnEnvelopes, SecurityClaimCfg, CheckpointPolicy).
 
 	rt := reflect.TypeOf(PipelineDeps{})
 	if rt.NumField() > maxFields {

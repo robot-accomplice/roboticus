@@ -9,7 +9,7 @@ import (
 // once as text and once as markup, wrapped in boundaries.
 func alternativeFixture() string {
 	return crlf(
-		"From: zack@kustum.ae",
+		"From: zack@example.com",
 		"Subject: Lunch",
 		"Content-Type: multipart/alternative; boundary=\"b1\"",
 		"",
@@ -49,7 +49,7 @@ func TestParseRawMessageReadsThePlainTextPart(t *testing.T) {
 // the markup case would pass whichever part the code picked first.
 func TestParseRawMessagePrefersTextOverMarkup(t *testing.T) {
 	raw := crlf(
-		"From: zack@kustum.ae",
+		"From: zack@example.com",
 		"Content-Type: multipart/alternative; boundary=\"b1\"",
 		"",
 		"--b1",
@@ -75,7 +75,7 @@ func TestParseRawMessagePrefersTextOverMarkup(t *testing.T) {
 // that writes markup only still has words, and the reader must get them.
 func TestParseRawMessageFallsBackToTheMarkupPart(t *testing.T) {
 	raw := crlf(
-		"From: zack@kustum.ae",
+		"From: zack@example.com",
 		"Content-Type: multipart/mixed; boundary=\"b1\"",
 		"",
 		"--b1",
@@ -101,7 +101,7 @@ func TestParseRawMessageFallsBackToTheMarkupPart(t *testing.T) {
 // engine must still show the operator what arrived, so the flat body stands.
 func TestParseRawMessageKeepsTheFlatBodyWhenTheWalkReadsNothing(t *testing.T) {
 	raw := crlf(
-		"From: zack@kustum.ae",
+		"From: zack@example.com",
 		"Content-Type: multipart/mixed; boundary=\"b1\"",
 		"",
 		"this message never writes the boundary",
@@ -125,7 +125,7 @@ func TestParseRawMessageKeepsTheFlatBodyWhenTheWalkReadsNothing(t *testing.T) {
 // arbitrary payload in every message record.
 func TestParseRawMessageReportsAnAttachmentWithoutItsContent(t *testing.T) {
 	raw := crlf(
-		"From: zack@kustum.ae",
+		"From: zack@example.com",
 		"Content-Type: multipart/mixed; boundary=\"b1\"",
 		"",
 		"--b1",

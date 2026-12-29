@@ -7,7 +7,7 @@ import (
 
 	"kopos/internal/db"
 	"kopos/internal/mail"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Every mail outcome must map to the value db SQL reads. A missing mapping would make a send's

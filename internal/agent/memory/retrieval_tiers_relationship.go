@@ -5,19 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"kopos/internal/db"
-	"strings"
 )
-
-func (mr *Retriever) retrieveRelationshipMemory(ctx context.Context, query string, mode RetrievalMode, budgetTokens int) string {
-	var b strings.Builder
-	for _, ev := range mr.retrieveRelationshipEvidence(ctx, query, mode, budgetTokens) {
-		b.WriteString("- ")
-		b.WriteString(ev.Content)
-		b.WriteString("\n")
-	}
-	return b.String()
-}
 
 // retrieveRelationshipEvidence returns relationship evidence using the
 // HybridSearch primary path with a LIKE safety net.
@@ -43,6 +31,7 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 		if ev.Content == "" {
 			return dst
 		}
+		ev = mr.withContactContext(ctx, ev)
 		if used+len(ev.Content) > maxChars {
 			return dst
 		}
@@ -52,6 +41,9 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 
 	var evidence []Evidence
 	for _, ev := range mr.retrieveKnowledgeFactEvidence(ctx, query, mode, budgetTokens/2) {
+		evidence = appendEvidence(evidence, ev)
+	}
+	for _, ev := range mr.placeEvidence(ctx, query, mode) {
 		evidence = appendEvidence(evidence, ev)
 	}
 
@@ -66,27 +58,7 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 	}
 
 	scopeSQL, scopeArgs := scopeClause(ctx, "relationship_memory", "relationship_memory")
-	var rows *sql.Rows
-	var err error
-	likeAttempted := false
-	if query != "" && mode != RetrievalRecency {
-		likeAttempted = true
-		like := "%" + query + "%"
-		rows, err = mr.store.QueryContext(ctx,
-			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
-			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
-			 FROM relationship_memory
-			 WHERE (entity_name LIKE ? OR interaction_summary LIKE ?)`+scopeSQL+`
-			 ORDER BY interaction_count DESC, trust_score DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`,
-			append([]any{like, like}, scopeArgs...)...)
-	} else {
-		rows, err = mr.store.QueryContext(ctx,
-			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
-			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
-			 FROM relationship_memory
-			 WHERE 1=1`+scopeSQL+`
-			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`, scopeArgs...)
-	}
+	rows, likeAttempted, err := mr.queryRelationshipPrimary(ctx, query, mode, scopeSQL, scopeArgs)
 	if err != nil {
 		if isHybridMode && isSearch {
 			annotateRetrievalPath(ctx, RetrievalTierRelationship, RetrievalPathEmpty)
@@ -98,34 +70,50 @@ func (mr *Retriever) retrieveRelationshipEvidence(ctx context.Context, query str
 	evidence, likeEmitted = scanRelationshipRows(rows, mode, seenRel, evidence, appendEvidence)
 
 	if query != "" && mode != RetrievalRecency && likeEmitted == 0 {
-		// Final browse fallback when both hybrid and filtered-LIKE found
-		// nothing for this entity. Mirrors the pre-M3.2 behaviour so we
-		// never silently lose relationship context for searches that
-		// don't lexically match.
-		rows, err = mr.store.QueryContext(ctx,
-			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
-			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
-			 FROM relationship_memory
-			 WHERE 1=1`+scopeSQL+`
-			 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT 20`, scopeArgs...)
-		if err != nil {
+		// Final browse fallback when both hybrid and filtered-LIKE found nothing for this entity.
+		browseRows, berr := mr.queryRelationshipBrowse(ctx, scopeSQL, scopeArgs)
+		if berr != nil {
 			if isHybridMode && isSearch {
 				annotateRetrievalPath(ctx, RetrievalTierRelationship, RetrievalPathEmpty)
 			}
 			return evidence
 		}
-		evidence, _ = scanRelationshipRows(rows, mode, seenRel, evidence, appendEvidence)
+		evidence, _ = scanRelationshipRows(browseRows, mode, seenRel, evidence, appendEvidence)
 	}
 
 	if isHybridMode && isSearch {
-		switch {
-		case likeAttempted && likeEmitted > 0:
+		if likeAttempted && likeEmitted > 0 {
 			annotateRetrievalPath(ctx, RetrievalTierRelationship, RetrievalPathLikeFallback)
-		default:
+		} else {
 			annotateRetrievalPath(ctx, RetrievalTierRelationship, RetrievalPathEmpty)
 		}
 	}
 	return evidence
+}
+
+func (mr *Retriever) queryRelationshipPrimary(ctx context.Context, query string, mode RetrievalMode, scopeSQL string, scopeArgs []any) (*sql.Rows, bool, error) {
+	if query != "" && mode != RetrievalRecency {
+		like := "%" + query + "%"
+		rows, err := mr.store.QueryContext(ctx,
+			`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
+			        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
+			 FROM relationship_memory
+			 WHERE (entity_name LIKE ? OR interaction_summary LIKE ?)`+scopeSQL+`
+			 ORDER BY interaction_count DESC, trust_score DESC, COALESCE(updated_at, created_at) DESC LIMIT ?`,
+			withLimit(append([]any{like, like}, scopeArgs...), mr.config.Settings.CandidateLimit)...)
+		return rows, true, err
+	}
+	rows, err := mr.queryRelationshipBrowse(ctx, scopeSQL, scopeArgs)
+	return rows, false, err
+}
+
+func (mr *Retriever) queryRelationshipBrowse(ctx context.Context, scopeSQL string, scopeArgs []any) (*sql.Rows, error) {
+	return mr.store.QueryContext(ctx,
+		`SELECT id, entity_id, entity_name, trust_score, interaction_summary, interaction_count, last_interaction,
+		        julianday('now') - julianday(COALESCE(updated_at, created_at)) AS age_days
+		 FROM relationship_memory
+		 WHERE 1=1`+scopeSQL+`
+		 ORDER BY interaction_count DESC, COALESCE(updated_at, created_at) DESC LIMIT ?`, withLimit(scopeArgs, mr.config.Settings.CandidateLimit)...)
 }
 
 // relationshipHybridLeg runs the BM25+vector hybrid search for the
@@ -138,7 +126,7 @@ func (mr *Retriever) relationshipHybridLeg(ctx context.Context, query string, mo
 	if weight <= 0 {
 		weight = AdaptiveHybridWeight(mr.estimateCorpusSize(ctx))
 	}
-	results := db.HybridSearchScoped(ctx, mr.store, query, 30, weight, ScopeFiltersFrom(ctx))
+	results := mr.searchTier(ctx, query, "relationship_memory", mr.config.Settings.FilteredSearchRows, weight)
 	hybridEmitted := 0
 	var hybridFTS int
 	for _, hr := range results {

@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
+	"kopos/internal/themestate"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,18 +20,63 @@ var dashboardFS embed.FS
 
 // dashboardParts lists each marker line in dashboard/index.html and the file that replaces it.
 // The browser still gets one page, so the CSP nonce scheme and the routes do not change.
-var dashboardParts = []struct{ marker, file string }{
+type dashboardPart struct{ marker, file string }
+
+var dashboardParts = []dashboardPart{
 	{"/*@css*/\n", "dashboard/dashboard.css"},
+	{"/*@pages/sessions.js*/\n", "dashboard/pages/sessions.js"},
+	{"/*@pages/memory.js*/\n", "dashboard/pages/memory.js"},
+	{"/*@pages/skills.js*/\n", "dashboard/pages/skills.js"},
+	{"/*@pages/scheduler.js*/\n", "dashboard/pages/scheduler.js"},
+	{"/*@pages/tasks.js*/\n", "dashboard/pages/tasks.js"},
+	{"/*@pages/integrations.js*/\n", "dashboard/pages/integrations.js"},
+	{"/*@pages/metrics.js*/\n", "dashboard/pages/metrics.js"},
+	{"/*@pages/wallet.js*/\n", "dashboard/pages/wallet.js"},
+	{"/*@pages/models.js*/\n", "dashboard/pages/models.js"},
+	{"/*@pages/agents.js*/\n", "dashboard/pages/agents.js"},
+	{"/*@pages/context.js*/\n", "dashboard/pages/context.js"},
+	{"/*@pages/settings.js*/\n", "dashboard/pages/settings.js"},
+	{"/*@pages/overview.js*/\n", "dashboard/pages/overview.js"},
+	{"/*@pages/chat.js*/\n", "dashboard/pages/chat.js"},
+	{"/*@pages/attention.js*/\n", "dashboard/pages/attention.js"},
+	{"/*@pages/work.js*/\n", "dashboard/pages/work.js"},
+	{"/*@pages/connections.js*/\n", "dashboard/pages/connections.js"},
 }
 
 // dashboardHTML is the assembled page. It is built once, at package init.
-var dashboardHTML = assembleDashboard(dashboardFS)
+var dashboardHTML = injectBuiltinThemes(assembleDashboard(dashboardFS, dashboardParts))
+
+// Builtin theme markers. The palette stylesheet and the manifest list are generated from the
+// Go theme catalog, the one source of the builtin palettes.
+const (
+	dashboardThemesCSSMarker    = "/*@themes*/\n"
+	dashboardThemesJSONMarker   = "/*@builtin-themes*/[]"
+	dashboardDefaultThemeMarker = "/*@default-theme*/''"
+)
+
+func injectBuiltinThemes(page string) string {
+	manifests, err := json.Marshal(themestate.BuiltinThemes())
+	if err != nil {
+		panic(fmt.Sprintf("dashboard: marshal builtin themes: %v", err))
+	}
+	for marker, part := range map[string]string{
+		dashboardThemesCSSMarker:    themestate.BuiltinThemeCSS(),
+		dashboardThemesJSONMarker:   string(manifests),
+		dashboardDefaultThemeMarker: strconv.Quote(themestate.DefaultThemeID),
+	} {
+		if n := strings.Count(page, marker); n != 1 {
+			panic(fmt.Sprintf("dashboard: marker %q occurs %d times, want 1", marker, n))
+		}
+		page = strings.Replace(page, marker, part, 1)
+	}
+	return page
+}
 
 // assembleDashboard puts each part into its marker line in dashboard/index.html. A missing or
 // repeated marker is a build defect, so it panics at init instead of serving a broken page.
-func assembleDashboard(fsys fs.FS) string {
+func assembleDashboard(fsys fs.FS, parts []dashboardPart) string {
 	page := mustReadDashboardFile(fsys, "dashboard/index.html")
-	for _, p := range dashboardParts {
+	for _, p := range parts {
 		if n := strings.Count(page, p.marker); n != 1 {
 			panic(fmt.Sprintf("dashboard: marker %q occurs %d times in index.html, want 1", p.marker, n))
 		}

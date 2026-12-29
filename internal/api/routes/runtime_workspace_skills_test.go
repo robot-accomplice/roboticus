@@ -13,7 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // ─── Skills ───

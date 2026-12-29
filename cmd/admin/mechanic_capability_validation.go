@@ -35,13 +35,13 @@ func resolveCapabilityValidation(cfg core.Config, report map[string]any, jsonOut
 	// Show each unsound definition + its reason (diagnose).
 	if !jsonOut {
 		for _, is := range issues {
-			printMechanicAction(mechanicRepairAction{Name: is.Kind + " " + is.Name, Status: "needs_manual_action", Detail: is.Reason + " (" + is.Path + ")"})
+			printMechanicAction(mechanicRepairAction{Name: is.Kind + " " + is.Name, Status: mechanicStatusNeedsManualAction, Detail: is.Reason + " (" + is.Path + ")"})
 		}
 	}
 
 	// Non-interactive / JSON: report-only (can't safely prompt for a destructive choice).
 	if jsonOut || !isInteractiveStdin() {
-		report["capability_validation"] = map[string]any{"status": "needs_manual_action", "issues": issues}
+		report["capability_validation"] = map[string]any{"status": mechanicStatusNeedsManualAction, "issues": issues}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: "capability_validation", Status: "needs_manual_action", Detail: fmt.Sprintf("%d unsound definition(s); re-run `kopos mechanic repair` interactively to quarantine or delete", len(issues))})
 		}
@@ -55,8 +55,8 @@ func resolveCapabilityValidation(cfg core.Config, report map[string]any, jsonOut
 	fmt.Println("    3) Skip")
 	choice := readMechanicChoice("    Choose [1/2/3]: ", []string{"1", "2", "3"})
 	if choice == "3" {
-		report["capability_validation"] = map[string]any{"status": "needs_manual_action", "action": "skip", "issues": issues}
-		printMechanicAction(mechanicRepairAction{Name: "capability_validation", Status: "needs_manual_action", Detail: "skipped by operator; definitions left in place"})
+		report["capability_validation"] = map[string]any{"status": mechanicStatusNeedsManualAction, "action": "skip", "issues": issues}
+		printMechanicAction(mechanicRepairAction{Name: "capability_validation", Status: mechanicStatusNeedsManualAction, Detail: "skipped by operator; definitions left in place"})
 		return
 	}
 

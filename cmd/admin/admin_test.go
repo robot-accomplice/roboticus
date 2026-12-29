@@ -41,12 +41,23 @@ VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 0, 1200)`); err !=
 }
 
 func TestAdminModelsCmd_DoesNotUseModelsAvailableAPILoopback(t *testing.T) {
-	source, err := os.ReadFile("admin.go")
-	if err != nil {
-		t.Fatalf("read admin.go: %v", err)
-	}
-	if strings.Contains(string(source), "/api/models/available") {
-		t.Fatalf("admin models must not call /api/models/available")
+	withAdminModelsConfig(t)
+
+	callCount := 0
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"unexpected api call"}`))
+	}))
+	defer cleanup()
+
+	captureAdminStdout(t, func() {
+		if err := adminModelsCmd.RunE(adminModelsCmd, nil); err != nil {
+			t.Fatalf("admin models local inventory: %v", err)
+		}
+	})
+	if callCount != 0 {
+		t.Fatalf("admin models must not call API loopback; got %d call(s)", callCount)
 	}
 }
 
@@ -97,16 +108,6 @@ func TestAdminRosterSubagentsCmds_DoNotUseAgentInventoryAPILoopback(t *testing.T
 	if callCount != 0 {
 		t.Fatalf("admin roster/subagents must not call agent inventory API loopback; got %d call(s)", callCount)
 	}
-
-	source, err := os.ReadFile("admin.go")
-	if err != nil {
-		t.Fatalf("read admin.go: %v", err)
-	}
-	for _, banned := range []string{`/api/roster`, `/api/subagents`} {
-		if strings.Contains(string(source), banned) {
-			t.Fatalf("admin inventory retained API loopback marker %q", banned)
-		}
-	}
 }
 
 func TestAdminRosterAndSubagentsCmd_LocalStore(t *testing.T) {
@@ -151,21 +152,28 @@ func TestAdminRosterAndSubagentsCmd_LocalStore(t *testing.T) {
 }
 
 func TestMetricsDBBackedCmds_DoNotUseStatsAPILoopback(t *testing.T) {
-	source, err := os.ReadFile("metrics.go")
-	if err != nil {
-		t.Fatalf("read metrics.go: %v", err)
-	}
-	src := string(source)
-	for _, banned := range []string{
-		`APIGet("/api/stats/costs"`,
-		`APIGet("/api/stats/cache"`,
-		`APIGet("/api/stats/transactions`,
-		`APIGet("/api/stats/capacity"`,
-	} {
-		if strings.Contains(src, banned) {
-			t.Fatalf("db-backed metrics retained API loopback marker %q", banned)
+	withMetricsStore(t, func(*db.Store) {})
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("db-backed metrics command hit daemon API loopback: %s %s", r.Method, r.URL.Path)
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer cleanup()
+
+	captureAdminStdout(t, func() {
+		for _, tc := range []struct {
+			name string
+			cmd  func() error
+		}{
+			{"costs", func() error { return metricsCostsCmd.RunE(metricsCostsCmd, nil) }},
+			{"cache", func() error { return metricsCacheCmd.RunE(metricsCacheCmd, nil) }},
+			{"capacity", func() error { return metricsCapacityCmd.RunE(metricsCapacityCmd, nil) }},
+			{"transactions", func() error { return metricsTransactionsCmd.RunE(metricsTransactionsCmd, nil) }},
+		} {
+			if err := tc.cmd(); err != nil {
+				t.Errorf("metrics %s failed without daemon: %v", tc.name, err)
+			}
 		}
-	}
+	})
 }
 
 func TestAdminStatsCmd_LocalStore(t *testing.T) {

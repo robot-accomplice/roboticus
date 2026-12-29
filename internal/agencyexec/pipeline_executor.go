@@ -10,6 +10,7 @@ import (
 
 	"kopos/internal/agency"
 	"kopos/internal/core"
+	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
 
@@ -32,15 +33,26 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 	if decision.Disposition != agency.DispositionExecuteAllowed {
 		return nil, fmt.Errorf("agency candidate disposition %q is not executable", decision.Disposition)
 	}
-	// Autonomous-spend cost guard (educate, don't forbid): when this autonomous turn
-	// would route cloud but the cloud token budget is exhausted (or zero), DEGRADE it
-	// to the free local route instead of hard-blocking it. No cloud burn, no forbid —
-	// the turn still runs, just locally. Raise agency.cloud_token_daily_limit to allow
-	// agency cloud spend.
+	// Attribute all inference calls inside this turn to "agency" so the paid-cloud
+	// spend guard and background budget share can measure and cap them (KOP-50).
+	ctx = llm.WithCostSource(ctx, llm.CostSourceAgency, candidate.ID)
+	if maxTurns := e.AgencyConfig.EffectiveMaxExecutionTurns(); maxTurns > 0 {
+		ctx = core.WithMaxReactTurns(ctx, maxTurns)
+	}
+	if agency.IsReadOnlyActionClass(decision.ActionClass) && e.AgencyConfig.ReadOnlyNoReasoning {
+		ctx = core.WithForceNoReasoning(ctx)
+	}
+
+	// Autonomous-spend cost guard (educate, don't forbid): when both paid-cloud caps
+	// are 0 (default), degrade this autonomous turn to the free local route AND forbid
+	// cloud fallback via llm.WithLocalOnly so a local failure never silently bills cloud.
 	preferLocal := e.AgencyConfig.PreferLocalModel
-	if e.CloudModelRoute && e.AgencyConfig.CloudTokenDailyLimit <= 0 {
-		log.Info().Msg("agency: cloud token budget is zero, running this autonomous turn on the free local route instead of paid cloud (raise agency.cloud_token_daily_limit to allow agency cloud)")
+	if e.AgencyConfig.CloudTokenDailyLimit <= 0 && e.AgencyConfig.CloudCostDailyLimit <= 0 {
+		if e.CloudModelRoute {
+			log.Info().Msg("agency: cloud token and cost budgets are zero, running this autonomous turn local-only with no cloud fallback (raise agency.cloud_token_daily_limit or agency.cloud_cost_daily_limit to allow agency cloud)")
+		}
 		preferLocal = true
+		ctx = llm.WithLocalOnly(ctx)
 	}
 	content := agencyPipelinePrompt(candidate, decision)
 	cfg := pipeline.PresetCron()

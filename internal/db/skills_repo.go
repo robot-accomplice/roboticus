@@ -60,8 +60,13 @@ func NewSkillsRepository(q Querier) *SkillsRepository {
 	return &SkillsRepository{q: q}
 }
 
-// Upsert inserts or replaces a skill record.
+// Upsert inserts or replaces a skill record. When an existing skill's content
+// hash changes, any active CLI grants for that skill are revoked with an audit
+// trail event so a modified body cannot reuse an earlier approval (KOP-412).
 func (r *SkillsRepository) Upsert(ctx context.Context, row SkillRow) error {
+	grants := NewSkillCLIGrantRepository(r.q)
+	oldHash, existed := grants.currentSkillHash(ctx, row.Name)
+
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO skills
 		 (id, name, kind, description, source_path, content_hash, triggers_json, tool_chain_json,
@@ -89,12 +94,18 @@ func (r *SkillsRepository) Upsert(ctx context.Context, row SkillRow) error {
 		nullIfEmpty(row.ScriptPath), row.RiskLevel, boolToInt(row.Enabled),
 		nullIfEmpty(row.LastLoadedAt), row.Version, row.Author, row.RegistrySource,
 		nullIfEmpty(row.CLIAllowlistJSON))
-	return err
+	if err != nil {
+		return err
+	}
+	return r.reconcileGrantsAfterUpsert(ctx, grants, row.Name, oldHash, row.ContentHash, existed)
 }
 
 // UpsertDiscovered inserts a newly discovered file-backed skill as enabled, or
 // refreshes metadata for an existing row without changing its enabled state.
 func (r *SkillsRepository) UpsertDiscovered(ctx context.Context, row DiscoveredSkillRow) error {
+	grants := NewSkillCLIGrantRepository(r.q)
+	oldHash, existed := grants.currentSkillHash(ctx, row.Name)
+
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO skills
 		 (id, name, kind, description, source_path, content_hash, triggers_json, tool_chain_json,
@@ -116,7 +127,20 @@ func (r *SkillsRepository) UpsertDiscovered(ctx context.Context, row DiscoveredS
 		nullIfEmpty(row.TriggersJSON), nullIfEmpty(row.ToolChainJSON),
 		stringOr(row.Version, "0.0.0"), stringOr(row.Author, "local"), stringOr(row.RegistrySource, "local"),
 		nullIfEmpty(row.CLIAllowlistJSON))
-	return err
+	if err != nil {
+		return err
+	}
+	return r.reconcileGrantsAfterUpsert(ctx, grants, row.Name, oldHash, row.ContentHash, existed)
+}
+
+func (r *SkillsRepository) reconcileGrantsAfterUpsert(ctx context.Context, grants *SkillCLIGrantRepository, name, oldHash, newHash string, existed bool) error {
+	if existed && oldHash != newHash {
+		return grants.revokeIfPresent(ctx, name, "system", "skill content changed")
+	}
+	if !existed && newHash != "" {
+		return grants.bindUnboundGrants(ctx, name, newHash)
+	}
+	return nil
 }
 
 // TouchSkillUsage records that a skill actually executed on the live path.
@@ -277,19 +301,26 @@ func (r *SkillsRepository) SetEnabled(ctx context.Context, name string, enabled 
 	return nil
 }
 
-// Delete removes a skill by name.
-func (r *SkillsRepository) Delete(ctx context.Context, name string) error {
-	_, err := r.q.ExecContext(ctx, `DELETE FROM skills WHERE name = ?`, name)
-	return err
-}
-
-// DeleteByID removes a skill by ID. Returns the number of rows affected.
+// DeleteByID removes a skill by ID and revokes any active CLI grants for its
+// name so a later skill with the same name cannot inherit them (KOP-412).
+// Returns the number of rows affected.
 func (r *SkillsRepository) DeleteByID(ctx context.Context, id string) (int64, error) {
+	var name string
+	_ = r.q.QueryRowContext(ctx, `SELECT name FROM skills WHERE id = ?`, id).Scan(&name)
 	res, err := r.q.ExecContext(ctx, `DELETE FROM skills WHERE id = ?`, id)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return n, err
+	}
+	if name != "" {
+		if rerr := NewSkillCLIGrantRepository(r.q).revokeIfPresent(ctx, name, "system", "skill deleted"); rerr != nil {
+			return n, rerr
+		}
+	}
+	return n, nil
 }
 
 // ToggleByID flips a skill's enabled flag by ID. Returns rows affected.

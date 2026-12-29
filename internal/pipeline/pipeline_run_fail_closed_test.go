@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/testutil"
 )
 
 // (removed) TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial was deleted with the guards and verifier in ad43dc6e:
@@ -19,7 +20,7 @@ func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T)
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
-		Guards:   DefaultGuardChain(),
+		Guards:   guards.DefaultGuardChain(),
 	})
 
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{

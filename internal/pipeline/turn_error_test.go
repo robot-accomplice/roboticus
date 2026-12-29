@@ -7,7 +7,9 @@ import (
 
 	"kopos/internal/agent"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/testutil"
 )
 
 // failingExecutor fails INSIDE the ReAct loop, which is where the failures that matter happen: after
@@ -42,7 +44,7 @@ func failingPipeline(t *testing.T, execErr error) *Pipeline {
 		LLM:       llmSvc,
 		Injection: agent.NewInjectionDetector(),
 		Executor:  &failingExecutor{err: execErr},
-		Guards:    DefaultGuardChain(),
+		Guards:    guards.DefaultGuardChain(),
 	})
 }
 
@@ -60,7 +62,7 @@ func TestRun_FailureCarriesTheTurnIdentity(t *testing.T) {
 		t.Fatal("the executor failed; Run must return an error")
 	}
 
-	sessionID, turnID, ok := TurnIdentity(err)
+	sessionID, turnID, ok := turndiag.TurnIdentity(err)
 	if !ok {
 		t.Fatalf("the failure carries no turn identity, so nothing can inspect what the turn did: %v", err)
 	}
@@ -93,7 +95,7 @@ func TestTurnIdentity_AbsentBeforeAnySessionExists(t *testing.T) {
 	if err == nil {
 		t.Skip("empty input did not fail validation in this configuration")
 	}
-	if _, _, ok := TurnIdentity(err); ok {
+	if _, _, ok := turndiag.TurnIdentity(err); ok {
 		t.Error("a pre-session failure must not claim a turn identity")
 	}
 }

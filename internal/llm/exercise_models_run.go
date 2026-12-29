@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 	"kopos/internal/modelstate"
 	"strings"
 	"time"
@@ -140,11 +140,11 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	if req.SampleModelState != nil {
 		modelStateStart = req.SampleModelState(ctx, model)
 	}
-	resourceStart := hostresources.Sample(ctx)
+	resourceStart := hostsampler.Sample(ctx)
 	start := time.Now()
 	promptTimeout := ExercisePromptTimeout(modelTimeout, ep)
 	dispatch, err = req.SendPrompt(ctx, model, ModelFacingPrompt(ep), promptTimeout)
-	resourceEnd := hostresources.Sample(ctx)
+	resourceEnd := hostsampler.Sample(ctx)
 	if req.SampleModelState != nil {
 		modelStateEnd = req.SampleModelState(ctx, model)
 	}
@@ -206,7 +206,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		// caller can differentiate via outcome.Err==nil
 		// && !outcome.Passed.
 	default:
-		quality, artifactEvidence, gradingReasons := ScoreExerciseResponseWithReasons(ep, dispatch.ResponseText, ResponseEvidence{WrittenArtifact: dispatch.WrittenArtifact, ToolSucceeded: dispatch.ToolSucceeded, ToolOutput: dispatch.ToolOutput, ToolAttempted: dispatch.ToolAttempted, LedgerFault: dispatch.LedgerFault, LedgerConsulted: dispatch.LedgerConsulted, FrameworkFault: outcome.FrameworkFault})
+		quality, artifactEvidence, gradingReasons := ScoreExerciseResponseWithReasons(ep, dispatch.ResponseText, ResponseEvidence{WrittenArtifact: dispatch.WrittenArtifact, ToolSucceeded: dispatch.ToolSucceeded, SucceededTools: dispatch.SucceededTools, RecallMemoryAllEmpty: dispatch.RecallMemoryAllEmpty, ToolOutput: dispatch.ToolOutput, ToolAttempted: dispatch.ToolAttempted, LedgerFault: dispatch.LedgerFault, LedgerConsulted: dispatch.LedgerConsulted, FrameworkFault: outcome.FrameworkFault})
 		if requiredToolPromptMissingExecution(ep, dispatch.PhaseTimings) {
 			quality = minFloat(quality, 0.49)
 		}
@@ -215,7 +215,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		outcome.ArtifactEvidence = artifactEvidence
 		outcome.GradingReasons = gradingReasons
 		outcome.LedgerFault = dispatch.LedgerFault
-		outcome.Passed = quality >= DefaultExercisePassQualityFloor
+		outcome.Passed = ExerciseRowPassed(quality, artifactEvidence)
 		if outcome.Passed {
 			mr.Pass++
 			outcome.OutcomeClass = classifyExercisePass(modelLatencyMs, promptTimeout)
@@ -271,8 +271,6 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 	}
 
 	report := ExerciseReport{}
-	// Asked at most once for the whole run. A framework fault is a property of the environment,
-	// so re-asking for every row it touches would train the operator to dismiss the prompt.
 	faultAlreadyRaised := false
 	unreachableLocalProviders := req.UnreachableLocalProviders
 	if unreachableLocalProviders == nil {
@@ -283,127 +281,167 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
-
-		warmLocal := req.IsLocal(model)
-		localProvider := exerciseModelProvider(model)
-		if warmLocal {
-			if _, blocked := unreachableLocalProviders[localProvider]; blocked {
-				mr := newModelExerciseResult(model)
-				mr.Skipped = true
-				mr.SkipReason = "model unreachable"
-				_, _ = fmt.Fprintf(
-					req.Progress,
-					"\n  %s %s: local provider %s already reported model unreachable; investigate the local model framework before exercising more %s models.\n\n",
-					exerciseErrorText("model unreachable"),
-					model,
-					localProvider,
-					localProvider,
-				)
-				report.Models = append(report.Models, mr)
-				continue
-			}
-		}
-
-		_, _ = fmt.Fprintf(req.Progress, "\n  ▶ Exercising %s\n\n", model)
-
-		modelTimeout := req.ModelTimeout(model)
-		mr := newModelExerciseResult(model)
-
-		var unreachable bool
-		warmLocal, unreachable = runModelWarmup(ctx, req, model, modelTimeout, warmLocal, &mr)
-		if unreachable {
-			unreachableLocalProviders[localProvider] = struct{}{}
-			report.Models = append(report.Models, mr)
-			continue
-		}
-		totalPrompts := len(prompts) * req.Iterations
-		if req.OnPromptHeader != nil {
-			req.OnPromptHeader(totalPrompts)
-		}
-
-		// Aggregation accumulators. Quality averages must use the same
-		// denominator semantics as persisted scorecards: every evaluable scored
-		// row counts. Quality-gate failures retain their measured quality instead
-		// of disappearing from the average or collapsing to zero.
-		acc := newExerciseAccumulator()
-		consecutiveUnreachableFailures := 0
-		consecutiveSlowFailures := 0
-		skipRemainingRows := false
-
-		for iter := 1; iter <= req.Iterations; iter++ {
-			for i, ep := range prompts {
-				if skipRemainingRows {
-					break
-				}
-				if err := ctx.Err(); err != nil {
-					// Partial result is preserved on the report — the
-					// caller sees whatever accumulated before cancel.
-					acc.finalize(&mr)
-					report.Models = append(report.Models, mr)
-					return report, err
-				}
-
-				promptNum := (iter-1)*len(prompts) + i + 1
-				outcome := runExercisePrompt(ctx, req, model, modelTimeout, ep, promptNum, totalPrompts, iter, &mr, &acc)
-
-				if req.OnPrompt != nil {
-					req.OnPrompt(outcome)
-				}
-				// PAUSE IMMEDIATELY on a framework fault, before the next row runs. Finishing the
-				// run and reporting a number would defeat the purpose: a completed run REPLACES
-				// the stored baseline, so continuing through a known-faulty run destroys the last
-				// good evidence rather than merely adding an unreliable figure.
-				if !faultAlreadyRaised && outcome.FrameworkFault != "" {
-					faultAlreadyRaised = true // once per RUN, never once per row or per model
-					if !authorizeFaultedBenchmarkRun(ctx, req, model, outcome.FrameworkFault) {
-						acc.finalize(&mr)
-						report.Models = append(report.Models, mr)
-						return report, ErrBenchmarkAbandoned
-					}
-				}
-				if warmLocal && ExerciseOutcomeIndicatesModelUnreachable(outcome.OutcomeClass) {
-					consecutiveUnreachableFailures++
-				} else {
-					consecutiveUnreachableFailures = 0
-				}
-				if consecutiveUnreachableFailures >= 2 {
-					mr.Skipped = true
-					mr.SkipReason = "model unreachable"
-					unreachableLocalProviders[localProvider] = struct{}{}
-					_, _ = fmt.Fprintf(req.Progress, "    %s\n\n", exerciseErrorText("model unreachable"))
-					skipRemainingRows = true
-					break
-				}
-				// F5/F6: back off THIS run on an open breaker or repeated timeouts so
-				// the exerciser stops burning a full ~75s timeout per prompt against a
-				// known-failing route (and stops holding the breaker open so it can
-				// never see the clean success it needs to recover). Distinct from the
-				// unreachable case above: the provider is NOT marked permanently
-				// unreachable, so recovery is re-tried on the next run.
-				if warmLocal && outcome.OutcomeClass == ExerciseOutcomeProviderTimeout {
-					consecutiveSlowFailures++
-				} else {
-					consecutiveSlowFailures = 0
-				}
-				if warmLocal {
-					if backoff, reason := exerciseRunShouldBackOff(outcome.OutcomeClass, consecutiveSlowFailures); backoff {
-						mr.Skipped = true
-						mr.SkipReason = reason
-						_, _ = fmt.Fprintf(req.Progress, "    %s\n\n", exerciseErrorText(reason))
-						skipRemainingRows = true
-						break
-					}
-				}
-			}
-			if skipRemainingRows {
-				break
-			}
-		}
-
-		acc.finalize(&mr)
-
+		mr, runErr := exerciseSingleModel(ctx, req, model, prompts, unreachableLocalProviders, &faultAlreadyRaised)
 		report.Models = append(report.Models, mr)
+		if runErr != nil {
+			return report, runErr
+		}
+	}
+	return report, nil
+}
+
+func exerciseSingleModel(ctx context.Context, req ExerciseRequest, model string, prompts []ExercisePrompt, unreachableLocalProviders map[string]struct{}, faultAlreadyRaised *bool) (ModelExerciseResult, error) {
+	warmLocal := req.IsLocal(model)
+	localProvider := exerciseModelProvider(model)
+	if warmLocal {
+		if _, blocked := unreachableLocalProviders[localProvider]; blocked {
+			return skipUnreachableLocalModel(req, model, localProvider), nil
+		}
 	}
 
-	return report, nil
+	_, _ = fmt.Fprintf(req.Progress, "\n  ▶ Exercising %s\n\n", model)
+	modelTimeout := req.ModelTimeout(model)
+	mr := newModelExerciseResult(model)
+
+	var unreachable bool
+	warmLocal, unreachable = runModelWarmup(ctx, req, model, modelTimeout, warmLocal, &mr)
+	if unreachable {
+		unreachableLocalProviders[localProvider] = struct{}{}
+		return mr, nil
+	}
+
+	totalPrompts := len(prompts) * req.Iterations
+	if req.OnPromptHeader != nil {
+		req.OnPromptHeader(totalPrompts)
+	}
+	acc := newExerciseAccumulator()
+	err := runExerciseIterations(ctx, req, model, modelTimeout, prompts, totalPrompts, warmLocal, localProvider, unreachableLocalProviders, faultAlreadyRaised, &mr, &acc)
+	acc.finalize(&mr)
+	return mr, err
+}
+
+func skipUnreachableLocalModel(req ExerciseRequest, model, localProvider string) ModelExerciseResult {
+	mr := newModelExerciseResult(model)
+	mr.Skipped = true
+	mr.SkipReason = "model unreachable"
+	_, _ = fmt.Fprintf(
+		req.Progress,
+		"\n  %s %s: local provider %s already reported model unreachable; investigate the local model framework before exercising more %s models.\n\n",
+		exerciseErrorText("model unreachable"),
+		model,
+		localProvider,
+		localProvider,
+	)
+	return mr
+}
+
+func runExerciseIterations(
+	ctx context.Context,
+	req ExerciseRequest,
+	model string,
+	modelTimeout time.Duration,
+	prompts []ExercisePrompt,
+	totalPrompts int,
+	warmLocal bool,
+	localProvider string,
+	unreachableLocalProviders map[string]struct{},
+	faultAlreadyRaised *bool,
+	mr *ModelExerciseResult,
+	acc *exerciseAccumulator,
+) error {
+	consecutiveUnreachable := 0
+	consecutiveSlow := 0
+	for iter := 1; iter <= req.Iterations; iter++ {
+		for i, ep := range prompts {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			promptNum := (iter-1)*len(prompts) + i + 1
+			outcome := runExercisePrompt(ctx, req, model, modelTimeout, ep, promptNum, totalPrompts, iter, mr, acc)
+			if req.OnPrompt != nil {
+				req.OnPrompt(outcome)
+			}
+			if !*faultAlreadyRaised && outcome.FrameworkFault != "" {
+				*faultAlreadyRaised = true
+				if !authorizeFaultedBenchmarkRun(ctx, req, model, outcome.FrameworkFault) {
+					return ErrBenchmarkAbandoned
+				}
+			}
+			if stop := checkLocalExerciseStop(req, warmLocal, localProvider, outcome.OutcomeClass, &consecutiveUnreachable, &consecutiveSlow, unreachableLocalProviders, mr); stop {
+				return nil
+			}
+			if outcome.OutcomeClass == ExerciseOutcomeProviderUnreachable && (warmLocal || localProvider != "") {
+				waitForLocalSidecarRecovery(ctx, req, model)
+			}
+		}
+	}
+	return nil
+}
+
+var (
+	localSidecarRecoveryTimeout = 30 * time.Second
+	localSidecarRecoveryPoll    = 1 * time.Second
+)
+
+// waitForLocalSidecarRecovery polls ProbeModelState after a local sidecar
+// provider_unreachable failure so a transient sidecar crash/restart finishes
+// before the next benchmark row is dispatched (#425).
+func waitForLocalSidecarRecovery(ctx context.Context, req ExerciseRequest, model string) {
+	if req.SampleModelState == nil {
+		return
+	}
+	deadline := time.Now().Add(localSidecarRecoveryTimeout)
+	for {
+		snap := req.SampleModelState(ctx, model)
+		if snap == nil || !strings.EqualFold(snap.StateClass, "provider_unreachable") {
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(localSidecarRecoveryPoll):
+		}
+	}
+}
+
+func checkLocalExerciseStop(
+	req ExerciseRequest,
+	warmLocal bool,
+	localProvider string,
+	outcomeClass ExerciseOutcomeClass,
+	consecutiveUnreachable *int,
+	consecutiveSlow *int,
+	unreachableLocalProviders map[string]struct{},
+	mr *ModelExerciseResult,
+) bool {
+	if !warmLocal {
+		return false
+	}
+	if ExerciseOutcomeIndicatesModelUnreachable(outcomeClass) {
+		*consecutiveUnreachable++
+	} else {
+		*consecutiveUnreachable = 0
+	}
+	if *consecutiveUnreachable >= 2 {
+		mr.Skipped = true
+		mr.SkipReason = "model unreachable"
+		unreachableLocalProviders[localProvider] = struct{}{}
+		_, _ = fmt.Fprintf(req.Progress, "    %s\n\n", exerciseErrorText("model unreachable"))
+		return true
+	}
+	if outcomeClass == ExerciseOutcomeProviderTimeout {
+		*consecutiveSlow++
+	} else {
+		*consecutiveSlow = 0
+	}
+	if backoff, reason := exerciseRunShouldBackOff(outcomeClass, *consecutiveSlow); backoff {
+		mr.Skipped = true
+		mr.SkipReason = reason
+		_, _ = fmt.Fprintf(req.Progress, "    %s\n\n", exerciseErrorText(reason))
+		return true
+	}
+	return false
 }

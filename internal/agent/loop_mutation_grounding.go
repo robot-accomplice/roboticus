@@ -3,6 +3,7 @@ package agent
 
 import (
 	"encoding/json"
+	"kopos/internal/textutil"
 	"slices"
 	"strings"
 	"unicode"
@@ -46,8 +47,20 @@ func normalizeMemoryRecallArgsFromSession(toolName, args string, session *Sessio
 	if strings.TrimSpace(cronJSONFieldString(fields, "memory_id")) != "" {
 		return args, false // a precise id needs no topic backfill
 	}
-	query := lastUserContent(session)
-	if strings.TrimSpace(query) == "" {
+	if strings.TrimSpace(cronJSONFieldString(fields, "tool_call_id")) != "" {
+		return args, false // a tool-result recall by id must not backfill a topic query (#263)
+	}
+	if rawQueries, ok := fields["queries"]; ok && len(strings.TrimSpace(string(rawQueries))) > 2 {
+		return args, false // explicit batch queries need no topic backfill
+	}
+	query := strings.TrimSpace(lastUserContent(session))
+	if query == "" {
+		return args, false
+	}
+	// Never backfill recall_memory with synthetic agency/subagent delegation wrappers
+	// (e.g. "[Delegated to agency] Autonomous agency action approved by runtime policy..."):
+	// searching memory for that boilerplate returns identical noise and feeds recall loops.
+	if strings.HasPrefix(query, "[Delegated to ") {
 		return args, false
 	}
 	encoded, err := json.Marshal(query)
@@ -300,7 +313,7 @@ func recentUserContextByBudget(session *Session, limitMessages, maxChars int) st
 				if remaining <= 0 {
 					break
 				}
-				content = content[:remaining]
+				content = textutil.TruncateBytes(content, remaining)
 			}
 			parts = append(parts, content)
 			used += len(content)

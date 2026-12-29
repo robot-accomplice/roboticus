@@ -312,7 +312,7 @@ func TestGlobFilesTool_NoMatches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if result.Output != "no files matched" {
+	if !strings.HasPrefix(result.Output, "no files matched") {
 		t.Errorf("output = %q", result.Output)
 	}
 }

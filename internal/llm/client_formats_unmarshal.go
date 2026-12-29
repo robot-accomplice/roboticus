@@ -71,6 +71,7 @@ func (c *Client) unmarshalResponse(body io.Reader, requestedModel string) (*Resp
 			log.Warn().
 				Str("category", "tool_call_recovery_blocked").
 				Msg("inline tool-call markers present but none recovered (quoted/attributed display or malformed); not executed")
+			resp.Content = stripUnterminatedToolCall(resp.Content)
 		}
 	}
 
@@ -134,8 +135,10 @@ func (c *Client) unmarshalAnthropicResponse(data []byte) (*Response, error) {
 		} `json:"content"`
 		StopReason string `json:"stop_reason"`
 		Usage      struct {
-			InputTokens  int `json:"input_tokens"`
-			OutputTokens int `json:"output_tokens"`
+			InputTokens              int `json:"input_tokens"`
+			OutputTokens             int `json:"output_tokens"`
+			CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+			CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -166,7 +169,12 @@ func (c *Client) unmarshalAnthropicResponse(data []byte) (*Response, error) {
 		Content:      content,
 		ToolCalls:    toolCalls,
 		FinishReason: normalizeFinishReason(FormatAnthropic, raw.StopReason),
-		Usage:        Usage{InputTokens: raw.Usage.InputTokens, OutputTokens: raw.Usage.OutputTokens},
+		Usage: Usage{
+			InputTokens:         raw.Usage.InputTokens,
+			OutputTokens:        raw.Usage.OutputTokens,
+			CacheCreationTokens: raw.Usage.CacheCreationInputTokens,
+			CacheReadTokens:     raw.Usage.CacheReadInputTokens,
+		},
 	}, nil
 }
 

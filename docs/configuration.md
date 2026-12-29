@@ -441,7 +441,7 @@ Budget percentages control how much of the context window is allocated to each m
 | `semantic_budget` | float | `20` | % allocated to semantic memory (structured knowledge). |
 | `procedural_budget` | float | `15` | % allocated to procedural memory (tool statistics). |
 | `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
-| `embedding_engine` | string | `unset` (bundled) | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs kopos's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
+| `embedding_engine` | string | `unset` (bundled-llama.cpp) | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled-llama.cpp` runs kopos's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled-llama.cpp`; an explicit selection always wins. The retired value `bundled` is still read as `bundled-llama.cpp`. |
 | `embedding_backfill_batch` | int | `0` | Per-tier cap on how many active-but-unembedded memories the consolidation cycle re-embeds each run. `0` uses the built-in default (25). Raise it to heal a large dark corpus faster (more embed calls per cycle); lower it to ease a slow local embedder. |
 
 ```toml
@@ -454,7 +454,7 @@ relationship_budget = 10.0
 # embedding_backfill_batch = 0   # 0 = default 25 rows/tier re-embedded per consolidation cycle
 # Built-in local embedder (default). Switch to an external provider with e.g.
 #   embedding_engine = "ollama"   (and configure it under [providers]).
-embedding_engine = "bundled"
+embedding_engine = "bundled-llama.cpp"
 ```
 
 ### `[memory.retention]` - Decay, Demotion and Pruning Windows
@@ -500,7 +500,7 @@ Invalid values (negative days, a `decay_factor` outside (0, 1], a `decay_floor` 
 Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
 older install that still uses an external embedder get a one-time, plain-language
 notice on daemon start inviting them to switch; to do so, run
-`kopos config set memory.embedding_engine bundled` and restart. Keeping the
+`kopos config set memory.embedding_engine bundled-llama.cpp` and restart. Keeping the
 external setup requires no action - the notice does not repeat until the next update.
 
 ---
@@ -526,6 +526,7 @@ safely to a no-op with a warning. `CGO_ENABLED=0` is preserved.
 | `max_memory_bytes` | int | `0` | Memory cap for the confined process (`0` = unlimited). |
 | `confine_bash` | bool | `true` | Confine every agent `bash` command. It is independent of `enabled`. A confined command can write only beneath the workspace, the file-tool allowed paths, and `allowed_paths` above. `TMPDIR` is `<workspace>/.tmp`, and the shared `/tmp` is not writable. macOS uses `sandbox-exec`, and Linux uses Landlock. If the command cannot be confined, `bash` refuses it (for example, on Windows or on a Linux kernel without Landlock). Set `false` to run `bash` unconfined. |
 | `confine_scripts` | bool | `true` | Confine every plugin script. It is independent of `enabled`. A confined script can write only beneath its plugin directory, a private `TMPDIR` that is removed after the run, `skills.workspace_dir`, and `allowed_paths` above. It cannot write the instance directory. macOS uses `sandbox-exec`, and Linux uses Landlock. If the script cannot be confined, the script does not run (for example, on Windows or on a Linux kernel without Landlock). Set `false` to run plugin scripts unconfined. |
+| `env_passthrough` | list | `[]` | Names of environment variables that a `bash` command, a plugin script or a stdio MCP server keeps. By default a child gets only `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `SHELL` and `TMPDIR`, so it cannot print `KOPOS_MASTER_KEY` or a provider API key. A listed name passes even if it is a secret (for example `GITHUB_TOKEN` for `gh`). A `KOPOS_` name never passes, and the daemon logs a warning. The daemon logs each name that passes, but not its value. |
 
 ---
 
@@ -727,6 +728,7 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 | `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
 | `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
 | `threat_caution_ceiling` | string | `unset` (External) | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` - validation forbids `Operator`, so an injected turn can never reach operator authority. |
+| `untrusted_taint` | bool | `true` | Limits a turn after it reads text that an outside author wrote: mail, calendar, web pages, Slack reads and MCP results. Workspace files and command output do not count. In such a turn a `RiskDangerous` tool is denied, and an outward tool (a send, an invite, a browser action) needs approval when an argument appears in that text. The approval quotes the value and names its source. Set `false` to turn it off for this agent; boot then logs a warning. |
 
 ---
 
@@ -961,7 +963,7 @@ include:
 
 `[approvals]`, `[abuse]`, `[rate_limit]`, `[matrix]`,
 `[classifier]`, `[planner]`, `[themes]`, `[dkim]`, `[cors]`, `[revenue]`, `[heartbeat]`,
-`[circuit_breaker]`, `[self_funding]`, `[yield]`, `[a2a]`, `[context]`, `[context_budget]`,
+`[circuit_breaker]`, `[a2a]`, `[context]`, `[context_budget]`,
 `[browser]`, `[daemon]`, `[update]`, `[tier_adapt]`, `[personality]`, `[digest]`,
 `[compaction]`, `[learning]`, `[multimodal]`, `[voice]`, `[camera]`, `[knowledge]`,
 `[workspace]`, `[devices]`, `[discovery]`, `[obsidian]`, `[tool_search]`, `[apps]`.
@@ -984,7 +986,7 @@ every other config writer, so a concurrent dashboard/CLI change cannot be lost.
 
 **What it will NOT change (refused by design - the operator must use the CLI/dashboard):**
 
-- **Fund-config** - `[wallet]`, `[treasury]`, `[yield]`, `[revenue]`, `[self_funding]`.
+- **Fund-config** - `[wallet]`, `[treasury]`.
   Fund-moving and spend-cap settings stay operator-CLI-only. This is the same
   *absence-of-capability* guarantee that keeps fund-moving tools off the agent surface:
   the agent cannot redirect funds or raise its own spend caps even if asked.

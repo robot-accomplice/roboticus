@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 )
 
 // A turn the framework itself classified as CONVERSATIONAL must not be given an action-proof
@@ -27,8 +29,8 @@ import (
 // operation, and it must not outrank the classification of what the user actually asked for.
 func TestRequiredActionEvidence_ConversationalTurnIsNotObligedToProveAnOperation(t *testing.T) {
 	// The recorded case: cron selected for a greeting.
-	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedScheduling}
-	synthesis := TaskSynthesis{Intent: "conversational", PlannedAction: "execute_directly"}
+	policy := turnpolicy.TurnEnvelopePolicy{ToolProfile: turnpolicy.ToolProfileFocusedScheduling}
+	synthesis := tasksynth.TaskSynthesis{Intent: "conversational", PlannedAction: "execute_directly"}
 
 	if got := requiredActionEvidenceForTurn(policy, synthesis); len(got) != 0 {
 		t.Fatalf("a conversational turn was obliged to prove %v; it can never discharge that, and the "+
@@ -40,13 +42,13 @@ func TestRequiredActionEvidence_ConversationalTurnIsNotObligedToProveAnOperation
 // being imposed on a conversational turn, not scheduling specifically. A greeting that happens to
 // retrieve a write tool must not be obliged to write either.
 func TestRequiredActionEvidence_NoProfileObligesAConversationalTurn(t *testing.T) {
-	synthesis := TaskSynthesis{Intent: "conversational", PlannedAction: "execute_directly"}
-	for name, policy := range map[string]TurnEnvelopePolicy{
+	synthesis := tasksynth.TaskSynthesis{Intent: "conversational", PlannedAction: "execute_directly"}
+	for name, policy := range map[string]turnpolicy.TurnEnvelopePolicy{
 		"artifact write": {RequireArtifactWrite: true},
 		"delegation":     {RequireDelegation: true},
-		"web read":       {ToolProfile: ToolProfileFocusedWebRead},
-		"memory action":  {ToolProfile: ToolProfileFocusedMemoryAction},
-		"scheduling":     {ToolProfile: ToolProfileFocusedScheduling},
+		"web read":       {ToolProfile: turnpolicy.ToolProfileFocusedWebRead},
+		"memory action":  {ToolProfile: turnpolicy.ToolProfileFocusedMemoryAction},
+		"scheduling":     {ToolProfile: turnpolicy.ToolProfileFocusedScheduling},
 	} {
 		if got := requiredActionEvidenceForTurn(policy, synthesis); len(got) != 0 {
 			t.Errorf("%s: conversational turn obliged to prove %v", name, got)
@@ -61,17 +63,17 @@ func TestRequiredActionEvidence_NoProfileObligesAConversationalTurn(t *testing.T
 func TestRequiredActionEvidence_ActionTurnsKeepTheirObligation(t *testing.T) {
 	cases := []struct {
 		name   string
-		policy TurnEnvelopePolicy
+		policy turnpolicy.TurnEnvelopePolicy
 		want   string
 	}{
-		{"scheduling", TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedScheduling}, string(agenttools.OperationScheduling)},
-		{"artifact write", TurnEnvelopePolicy{RequireArtifactWrite: true}, string(agenttools.OperationArtifactWrite)},
-		{"delegation", TurnEnvelopePolicy{RequireDelegation: true}, string(agenttools.OperationDelegation)},
-		{"web read", TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedWebRead}, string(agenttools.OperationWebRead)},
-		{"memory action", TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedMemoryAction}, string(agenttools.OperationMemoryRead)},
+		{"scheduling", turnpolicy.TurnEnvelopePolicy{ToolProfile: turnpolicy.ToolProfileFocusedScheduling}, string(agenttools.OperationScheduling)},
+		{"artifact write", turnpolicy.TurnEnvelopePolicy{RequireArtifactWrite: true}, string(agenttools.OperationArtifactWrite)},
+		{"delegation", turnpolicy.TurnEnvelopePolicy{RequireDelegation: true}, string(agenttools.OperationDelegation)},
+		{"web read", turnpolicy.TurnEnvelopePolicy{ToolProfile: turnpolicy.ToolProfileFocusedWebRead}, string(agenttools.OperationWebRead)},
+		{"memory action", turnpolicy.TurnEnvelopePolicy{ToolProfile: turnpolicy.ToolProfileFocusedMemoryAction}, string(agenttools.OperationMemoryRead)},
 	}
 	// A turn that ASKS for the action: not conversational, so the obligation stands.
-	synthesis := TaskSynthesis{Intent: "task", PlannedAction: "execute_directly"}
+	synthesis := tasksynth.TaskSynthesis{Intent: "task", PlannedAction: "execute_directly"}
 	for _, tc := range cases {
 		got := requiredActionEvidenceForTurn(tc.policy, synthesis)
 		if !hasEvidence(got, tc.want) {
@@ -84,8 +86,8 @@ func TestRequiredActionEvidence_ActionTurnsKeepTheirObligation(t *testing.T) {
 // stronger signal there, and dropping a delegation obligation would re-open the recorded defect
 // where an explicit "have a subagent do X" turn never delegated.
 func TestRequiredActionEvidence_DelegationSurvivesAConversationalIntentLabel(t *testing.T) {
-	policy := TurnEnvelopePolicy{RequireDelegation: true}
-	synthesis := TaskSynthesis{Intent: "conversational", PlannedAction: "delegate_to_specialist"}
+	policy := turnpolicy.TurnEnvelopePolicy{RequireDelegation: true}
+	synthesis := tasksynth.TaskSynthesis{Intent: "conversational", PlannedAction: "delegate_to_specialist"}
 
 	if got := requiredActionEvidenceForTurn(policy, synthesis); !hasEvidence(got, string(agenttools.OperationDelegation)) {
 		t.Fatalf("a delegating turn lost its delegation obligation on an intent label, got %v", got)
@@ -95,9 +97,9 @@ func TestRequiredActionEvidence_DelegationSurvivesAConversationalIntentLabel(t *
 // An UNCLASSIFIED turn keeps its obligation. The rule narrows on a POSITIVE classification of
 // "conversational"; absent synthesis must not become a way to shed obligations.
 func TestRequiredActionEvidence_UnclassifiedTurnKeepsItsObligation(t *testing.T) {
-	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedScheduling}
+	policy := turnpolicy.TurnEnvelopePolicy{ToolProfile: turnpolicy.ToolProfileFocusedScheduling}
 
-	if got := requiredActionEvidenceForTurn(policy, TaskSynthesis{}); !hasEvidence(got, string(agenttools.OperationScheduling)) {
+	if got := requiredActionEvidenceForTurn(policy, tasksynth.TaskSynthesis{}); !hasEvidence(got, string(agenttools.OperationScheduling)) {
 		t.Fatalf("an unclassified turn shed its obligation, got %v", got)
 	}
 }

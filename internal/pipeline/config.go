@@ -1,6 +1,9 @@
 package pipeline
 
-import "kopos/internal/core"
+import (
+	"kopos/internal/core"
+	"kopos/internal/pipeline/guards"
+)
 
 // InferenceMode controls whether the pipeline uses the ReAct loop or SSE streaming.
 type InferenceMode int
@@ -17,15 +20,6 @@ const (
 	SessionFromBody    SessionResolutionMode = iota // Client provides session_id in request
 	SessionFromChannel                              // Derived from (platform, chat_id)
 	SessionDedicated                                // One-off session (cron jobs)
-)
-
-// GuardSetPreset selects which guard chain to apply.
-type GuardSetPreset int
-
-const (
-	GuardSetFull   GuardSetPreset = iota // All guards (10)
-	GuardSetStream                       // Reduced set for SSE (6)
-	GuardSetNone                         // No guards
 )
 
 // AuthorityMode determines how RBAC authority is resolved.
@@ -78,7 +72,7 @@ type Config struct {
 
 	// Inference.
 	InferenceMode InferenceMode
-	GuardSet      GuardSetPreset // Guard set for fresh inference
+	GuardSet      guards.GuardSetPreset // Guard set for fresh inference
 
 	// Authority.
 	AuthorityMode AuthorityMode
@@ -161,9 +155,7 @@ func (c Config) ResolveBudget() int {
 	if c.BudgetTokens[tier] > 0 {
 		return c.BudgetTokens[tier]
 	}
-	// Fallback defaults (match core/config_defaults.go).
-	defaults := [4]int{8000, 8000, 16000, 32000}
-	return defaults[tier]
+	return core.DefaultContextBudgetTiers()[tier]
 }
 
 // ResolveSecurityClaim resolves the session's security claim. EVERY return from the

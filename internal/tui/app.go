@@ -3,8 +3,10 @@ package tui
 import (
 	"context"
 	"fmt"
+	"kopos/internal/textutil"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -50,8 +52,10 @@ type Model struct {
 	height    int
 
 	// Scroll offsets.
-	chatScroll int
-	logScroll  int
+	// chatBack and logBack are how many lines the panel is scrolled back from the newest.
+	// 0 follows new output.
+	chatBack int
+	logBack  int
 
 	// Config.
 	runner Runner
@@ -116,7 +120,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Timestamp: time.Now(),
 		})
 		m.streaming = false
-		m.chatScroll = max(0, len(m.messages)-visibleMessages(m.height))
+		m.chatBack = 0
 		return m, nil
 
 	case errorMsg:
@@ -155,15 +159,17 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				Timestamp: time.Now(),
 			})
 			m.streaming = true
-			m.chatScroll = max(0, len(m.messages)-visibleMessages(m.height))
+			m.chatBack = 0
 			return m, m.sendMessage(content)
 		}
 		return m, nil
 
 	case "backspace":
 		if m.focused == PanelInput && m.cursor > 0 {
-			m.input = m.input[:m.cursor-1] + m.input[m.cursor:]
-			m.cursor--
+			// m.cursor is a byte offset kept on a rune boundary: step over a whole character.
+			_, size := utf8.DecodeLastRuneInString(m.input[:m.cursor])
+			m.input = m.input[:m.cursor-size] + m.input[m.cursor:]
+			m.cursor -= size
 		}
 		return m, nil
 
@@ -176,35 +182,38 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "left":
 		if m.focused == PanelInput && m.cursor > 0 {
-			m.cursor--
+			_, size := utf8.DecodeLastRuneInString(m.input[:m.cursor])
+			m.cursor -= size
 		}
 		return m, nil
 
 	case "right":
 		if m.focused == PanelInput && m.cursor < len(m.input) {
-			m.cursor++
+			_, size := utf8.DecodeRuneInString(m.input[m.cursor:])
+			m.cursor += size
 		}
 		return m, nil
 
 	case "up":
+		// View clamps a scroll-back past the oldest line.
 		switch m.focused {
 		case PanelChat:
-			if m.chatScroll > 0 {
-				m.chatScroll--
-			}
+			m.chatBack++
 		case PanelLogs:
-			if m.logScroll > 0 {
-				m.logScroll--
-			}
+			m.logBack++
 		}
 		return m, nil
 
 	case "down":
 		switch m.focused {
 		case PanelChat:
-			m.chatScroll++
+			if m.chatBack > 0 {
+				m.chatBack--
+			}
 		case PanelLogs:
-			m.logScroll++
+			if m.logBack > 0 {
+				m.logBack--
+			}
 		}
 		return m, nil
 
@@ -241,20 +250,20 @@ func (m Model) View() string {
 		chatStyle = chatStyle.BorderForeground(lipgloss.Color("5"))
 	}
 
-	var chatLines []string
+	chatInner := leftWidth - 2
+	var chatBlocks []string
 	for _, msg := range m.messages {
 		ts := msg.Timestamp.Format("15:04")
 		role := msg.Role
 		if role == "user" {
 			role = "you"
 		}
-		chatLines = append(chatLines, fmt.Sprintf("[%s] %s: %s", ts, role, msg.Content))
+		chatBlocks = append(chatBlocks, fmt.Sprintf("[%s] %s: %s", ts, role, RenderMarkdown(msg.Content, chatInner)))
 	}
 	if m.streaming {
-		chatLines = append(chatLines, "⠿ thinking...")
+		chatBlocks = append(chatBlocks, "⠿ thinking...")
 	}
-	chatContent := strings.Join(chatLines, "\n")
-	chatPanel := chatStyle.Render(chatContent)
+	chatPanel := chatStyle.Render(scrollWindow(chatBlocks, chatInner, chatHeight, m.chatBack))
 
 	// Logs panel.
 	logStyle := lipgloss.NewStyle().
@@ -264,8 +273,7 @@ func (m Model) View() string {
 	if m.focused == PanelLogs {
 		logStyle = logStyle.BorderForeground(lipgloss.Color("5"))
 	}
-	logContent := strings.Join(m.logs, "\n")
-	logPanel := logStyle.Render(logContent)
+	logPanel := logStyle.Render(scrollWindow(m.logs, rightWidth-2, chatHeight, m.logBack))
 
 	// Input panel.
 	inputStyle := lipgloss.NewStyle().
@@ -278,7 +286,8 @@ func (m Model) View() string {
 	if m.focused == PanelInput {
 		// Show cursor.
 		if m.cursor < len(inputContent) {
-			inputContent = inputContent[:m.cursor] + "█" + inputContent[m.cursor+1:]
+			_, size := utf8.DecodeRuneInString(inputContent[m.cursor:])
+			inputContent = inputContent[:m.cursor] + "█" + inputContent[m.cursor+size:]
 		} else {
 			inputContent += "█"
 		}
@@ -297,7 +306,7 @@ func (m Model) View() string {
 	}
 	sessionText := ""
 	if m.sessionID != "" && len(m.sessionID) >= 8 {
-		sessionText = " | session:" + m.sessionID[:8]
+		sessionText = " | session:" + textutil.TruncateBytes(m.sessionID, 8)
 	}
 	statusBar := lipgloss.NewStyle().
 		Width(m.width).
@@ -315,12 +324,27 @@ func (m *Model) addLog(msg string) {
 	m.logs = append(m.logs, fmt.Sprintf("[%s] %s", ts, msg))
 }
 
-func visibleMessages(height int) int {
-	n := height - 8
-	if n < 3 {
-		return 3
+// scrollWindow wraps blocks to width and returns the height lines that end back lines before
+// the newest. The panels used to render every line and ignore the scroll offsets, so a long
+// conversation ran past the panel and up/down did nothing.
+func scrollWindow(blocks []string, width, height, back int) string {
+	if width < 1 {
+		width = 1
 	}
-	return n
+	var lines []string
+	wrap := lipgloss.NewStyle().Width(width)
+	for _, b := range blocks {
+		// Render pads each wrapped line to width; the panel style adds its own padding.
+		for _, l := range strings.Split(wrap.Render(b), "\n") {
+			lines = append(lines, strings.TrimRight(l, " "))
+		}
+	}
+	end := len(lines) - back
+	if end < height {
+		end = min(height, len(lines))
+	}
+	start := max(0, end-height)
+	return strings.Join(lines[start:end], "\n")
 }
 
 // --- Tea messages ---
@@ -381,5 +405,5 @@ func shortID(id string) string {
 	if len(id) <= 8 {
 		return id
 	}
-	return id[:8]
+	return textutil.TruncateBytes(id, 8)
 }

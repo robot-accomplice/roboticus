@@ -13,7 +13,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,14 +27,7 @@ import (
 
 func TestIngestorAdapter_IngestTurn(t *testing.T) {
 	store := testutil.TempStore(t)
-	mgr := memory.NewManager(memory.Config{
-		TotalTokenBudget: 2048,
-		Budgets: memory.TierBudget{
-			Working:  0.4,
-			Episodic: 0.2,
-			Semantic: 0.2,
-		},
-	}, store)
+	mgr := memory.NewManager(memory.Config{}, store)
 	a := &ingestorAdapter{m: mgr}
 
 	sess := session.New("s1", "agent1", "TestBot")

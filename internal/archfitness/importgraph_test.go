@@ -45,8 +45,12 @@ var layerRules = []layerRule{
 		Forbid: []string{"internal/api", "internal/pipeline", "internal/agent", "internal/llm"},
 		// core is imported by db and most of the tree; net/http here drags the
 		// HTTP stack into every cone. Use internal/httpx, oauth or themestate.
-		ForbidTransitive: []string{"net/http"},
-		Reason:           "core is the lowest layer",
+		ForbidTransitive: []string{
+			"net/http",
+			"internal/hostresources/sampler",
+			"github.com/shirou/gopsutil",
+		},
+		Reason: "core is the lowest layer",
 	},
 	{
 		From: "internal/db",
@@ -58,8 +62,12 @@ var layerRules = []layerRule{
 			// is not banned: db never reads inside it.
 			"internal/approvalstate", "internal/mail",
 		},
-		ForbidTransitive: []string{"net/http"},
-		Reason:           "db is the persistence layer and imports no domain or higher layer",
+		ForbidTransitive: []string{
+			"net/http",
+			"internal/hostresources/sampler",
+			"github.com/shirou/gopsutil",
+		},
+		Reason: "db is the persistence layer and imports no domain or higher layer",
 	},
 	{
 		From:   "internal/llm",
@@ -102,9 +110,9 @@ var layerRules = []layerRule{
 		Reason: "wallet must not depend on the API layer",
 	},
 	{
-		From:         "testutil",
+		From:         "internal/testutil",
 		OnlyInternal: []string{"internal/db", "internal/core", "internal/llm"},
-		Reason:       "testutil stays a thin fixture layer",
+		Reason:       "internal/testutil stays a thin fixture layer",
 	},
 }
 
@@ -190,9 +198,9 @@ func recordSourceInputs(root string) error {
 }
 
 // abs turns a module-relative rule path into an import path. Std paths have
-// no "internal/" or "testutil" root and pass through.
+// no "internal/" root and pass through.
 func abs(p string) string {
-	if strings.HasPrefix(p, "internal/") || p == "testutil" || strings.HasPrefix(p, "testutil/") {
+	if strings.HasPrefix(p, "internal/") {
 		return module + "/" + p
 	}
 	return p
@@ -241,8 +249,12 @@ func (g importGraph) violations(rules []layerRule) map[string]string {
 			if len(r.ForbidTransitive) > 0 {
 				c := g.cone(pkg)
 				for _, f := range r.ForbidTransitive {
-					if c[abs(f)] {
-						out[rel(pkg)+" ->> "+f] = r.Reason
+					target := abs(f)
+					for imp := range c {
+						if under(imp, target) {
+							out[rel(pkg)+" ->> "+f] = r.Reason
+							break
+						}
 					}
 				}
 			}
@@ -320,21 +332,24 @@ func TestImportGraph_RulesMatchRealPackages(t *testing.T) {
 // rule logic on a small graph with one new bad edge and one stale entry.
 func TestImportGraph_RatchetDetects(t *testing.T) {
 	g := importGraph{direct: map[string][]string{
-		"kopos/internal/db":       {"kopos/internal/core", "kopos/internal/llm"},
-		"kopos/internal/core":     {"kopos/internal/redact"},
-		"kopos/internal/redact":   {"net/http"},
-		"kopos/testutil":          {"kopos/internal/pipeline"},
-		"kopos/internal/pipeline": nil,
-		"kopos/internal/llm":      nil,
-		"net/http":                nil,
+		"kopos/internal/db":                     {"kopos/internal/core", "kopos/internal/llm"},
+		"kopos/internal/core":                   {"kopos/internal/redact"},
+		"kopos/internal/redact":                 {"net/http", "github.com/shirou/gopsutil/v4/process"},
+		"kopos/internal/testutil":                        {"kopos/internal/pipeline"},
+		"kopos/internal/pipeline":               nil,
+		"kopos/internal/llm":                    nil,
+		"net/http":                              nil,
+		"github.com/shirou/gopsutil/v4/process": nil,
 	}}
 	known := map[string]string{"internal/db -> internal/mail": "KOP-0"}
 	added, stale := diff(g.violations(layerRules), known)
 	want := []string{
+		"internal/core ->> github.com/shirou/gopsutil",
 		"internal/core ->> net/http",
+		"internal/db ->> github.com/shirou/gopsutil",
 		"internal/db ->> net/http",
 		"internal/db -> internal/llm",
-		"testutil -> internal/pipeline",
+		"internal/testutil -> internal/pipeline",
 	}
 	if len(added) != len(want) {
 		t.Fatalf("added = %v, want %d entries for %v", added, len(want), want)

@@ -8,7 +8,7 @@ import (
 
 	"kopos/internal/configstate"
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 const settingsManifest = `[package]

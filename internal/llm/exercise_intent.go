@@ -85,23 +85,33 @@ const (
 	IntentCoding
 )
 
+const (
+	intentLabelExecution     = "EXECUTION"
+	intentLabelDelegation    = "DELEGATION"
+	intentLabelIntrospection = "INTROSPECTION"
+	intentLabelConversation  = "CONVERSATION"
+	intentLabelMemoryRecall  = "MEMORY_RECALL"
+	intentLabelToolUse       = "TOOL_USE"
+	intentLabelCoding        = "CODING"
+)
+
 // String returns the canonical label for this intent class.
 func (ic IntentClass) String() string {
 	switch ic {
 	case IntentExecution:
-		return "EXECUTION"
+		return intentLabelExecution
 	case IntentDelegation:
-		return "DELEGATION"
+		return intentLabelDelegation
 	case IntentIntrospection:
-		return "INTROSPECTION"
+		return intentLabelIntrospection
 	case IntentConversation:
-		return "CONVERSATION"
+		return intentLabelConversation
 	case IntentMemoryRecall:
-		return "MEMORY_RECALL"
+		return intentLabelMemoryRecall
 	case IntentToolUse:
-		return "TOOL_USE"
+		return intentLabelToolUse
 	case IntentCoding:
-		return "CODING"
+		return intentLabelCoding
 	default:
 		return "UNKNOWN"
 	}
@@ -111,19 +121,19 @@ func (ic IntentClass) String() string {
 // Case-insensitive. Returns IntentExecution as fallback for unknown strings.
 func ParseIntentClass(s string) IntentClass {
 	switch strings.ToUpper(s) {
-	case "EXECUTION":
+	case intentLabelExecution:
 		return IntentExecution
-	case "DELEGATION":
+	case intentLabelDelegation:
 		return IntentDelegation
-	case "INTROSPECTION":
+	case intentLabelIntrospection:
 		return IntentIntrospection
-	case "CONVERSATION":
+	case intentLabelConversation:
 		return IntentConversation
-	case "MEMORY_RECALL":
+	case intentLabelMemoryRecall:
 		return IntentMemoryRecall
-	case "TOOL_USE":
+	case intentLabelToolUse:
 		return IntentToolUse
-	case "CODING":
+	case intentLabelCoding:
 		return IntentCoding
 	default:
 		return IntentExecution

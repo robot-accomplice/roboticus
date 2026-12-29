@@ -28,7 +28,7 @@ func (s *Service) buildStreamChain(req *Request) []providerModel {
 	} else if _, ok := s.providers[sProv]; ok {
 		streamPrimaryModel = sProv
 		streamChain = append(streamChain, providerModel{sProv, sProv})
-	} else if s.primary != "" {
+	} else if s.Primary() != "" {
 		// Bare model name — route it through the configured primary provider.
 		streamPrimaryModel = req.Model
 		streamChain = append(streamChain, providerModel{s.primaryProviderName(), streamPrimaryModel})
@@ -62,14 +62,16 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		s.recordModelSelectionFromRequest(ctx, req, req.Model, "routed")
 	}
 	// Fall back to configured primary if routing didn't produce a model.
-	if req.Model == "" && s.primary != "" {
-		req.Model = s.primary
+	if req.Model == "" {
+		if primary := s.Primary(); primary != "" {
+			req.Model = primary
+		}
 	}
 
 	// The spend ceiling applies to BOTH sinks. Stream is the interactive path, so gating only
 	// Complete would have left the busiest spender uncapped while the cap read as enforced.
-	if err := s.checkInferenceBudget(ctx, s.dailyInferenceBudget); err != nil {
-		return closedStreamWithError(err)
+	if err := s.checkInferenceBudget(ctx, s.getDailyInferenceBudget()); err != nil {
+		return streamErrorResult(err)
 	}
 
 	streamChain := s.buildStreamChain(req)
@@ -79,6 +81,10 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 	for idx, pm := range streamChain {
 		client, ok := s.providers[pm.provider]
 		if !ok {
+			continue
+		}
+		if err := s.checkAgencyCloudAllowed(ctx, client.provider, pm); err != nil {
+			lastErr = err
 			continue
 		}
 
@@ -93,6 +99,12 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		if streamReq.ModelCallTimeout <= 0 {
 			streamReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 		}
+		if window, _ := s.ContextWindowForRoute(pm.provider + "/" + pm.model); window > 0 {
+			streamReq.ContextWindow = window
+		}
+		if streamReq.PromptTokens <= 0 {
+			streamReq.PromptTokens = RequestTokens(&streamReq)
+		}
 		// KOP-201: the streamed path dispatches the same request to the same routes, so it needs
 		// the same pre-dispatch refusal. Without it a turn that streams overflows the window and
 		// is refused by the provider, which is the failure this guard exists to prevent.
@@ -103,10 +115,27 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		}
 
 		start := time.Now()
+		logAttemptSend(ctx, pm, streamReq)
 		parentEventID := s.recordStreamAttemptStarted(ctx, obs, client, pm, streamReq)
-		chunks, errs := client.Stream(ctx, &streamReq)
+		// Same turn priority as the complete path. A turn stream holds it until the stream ends.
+		streamCtx, leave, yerr := s.priority.enter(ctx, client.provider.IsLocal)
+		if yerr != nil {
+			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, yerr)
+			lastErr = yerr
+			break
+		}
+		chunks, errs := client.Stream(streamCtx, &streamReq)
 
-		firstChunk, preChunkErr, ok := awaitFirstStreamResult(ctx, chunks, errs)
+		firstChunk, preChunkErr, ok := awaitFirstStreamResult(streamCtx, chunks, errs)
+		if preChunkErr != nil || !ok {
+			leave()
+		}
+		preChunkErr = yieldedErr(streamCtx, preChunkErr)
+		if errors.Is(preChunkErr, ErrYieldedToTurn) {
+			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, preChunkErr)
+			lastErr = preChunkErr
+			break
+		}
 		if preChunkErr != nil {
 			lastErr = preChunkErr
 			recordStreamAttemptFinished(obs, pm, start, parentEventID, nil, preChunkErr)
@@ -123,8 +152,11 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		}
 
 		// Wrap to track circuit breaker state.
-		outChunks, outErrs := s.wrapStreamBreaker(ctx, prependStreamChunk(ctx, firstChunk, chunks), errs, cb, pm.provider,
-			func(usage *Usage, err error) { recordStreamAttemptFinished(obs, pm, start, parentEventID, usage, err) })
+		outChunks, outErrs := s.wrapStreamBreaker(streamCtx, prependStreamChunk(streamCtx, firstChunk, chunks), errs, cb, pm.provider,
+			func(usage *Usage, err error) {
+				leave()
+				recordStreamAttemptFinished(obs, pm, start, parentEventID, usage, err)
+			})
 		return outChunks, outErrs
 	}
 
@@ -150,17 +182,13 @@ func streamErrorResult(err error) (<-chan StreamChunk, <-chan error) {
 
 func awaitFirstStreamResult(ctx context.Context, chunks <-chan StreamChunk, errs <-chan error) (StreamChunk, error, bool) {
 	for {
+		if errs == nil {
+			return awaitChunkOnly(ctx, chunks)
+		}
 		select {
 		case chunk, ok := <-chunks:
 			if !ok {
-				select {
-				case err, ok := <-errs:
-					if ok && err != nil {
-						return StreamChunk{}, err, false
-					}
-				default:
-				}
-				return StreamChunk{}, nil, false
+				return StreamChunk{}, drainStreamError(errs), false
 			}
 			return chunk, nil, true
 		case err, ok := <-errs:
@@ -173,18 +201,30 @@ func awaitFirstStreamResult(ctx context.Context, chunks <-chan StreamChunk, errs
 		case <-ctx.Done():
 			return StreamChunk{}, ctx.Err(), false
 		}
-		if errs == nil {
-			select {
-			case chunk, ok := <-chunks:
-				if !ok {
-					return StreamChunk{}, nil, false
-				}
-				return chunk, nil, true
-			case <-ctx.Done():
-				return StreamChunk{}, ctx.Err(), false
-			}
-		}
 	}
+}
+
+func awaitChunkOnly(ctx context.Context, chunks <-chan StreamChunk) (StreamChunk, error, bool) {
+	select {
+	case chunk, ok := <-chunks:
+		if !ok {
+			return StreamChunk{}, nil, false
+		}
+		return chunk, nil, true
+	case <-ctx.Done():
+		return StreamChunk{}, ctx.Err(), false
+	}
+}
+
+func drainStreamError(errs <-chan error) error {
+	select {
+	case err, ok := <-errs:
+		if ok && err != nil {
+			return err
+		}
+	default:
+	}
+	return nil
 }
 
 func prependStreamChunk(ctx context.Context, first StreamChunk, rest <-chan StreamChunk) <-chan StreamChunk {
@@ -219,18 +259,6 @@ func recordProviderAttemptFailure(cb *CircuitBreaker, err error) {
 }
 
 // IntentQuality returns the intent-class quality tracker for external access.
-
-// closedStreamWithError returns an already-finished stream pair carrying err, for refusals that
-// happen before any provider is contacted. Both channels are closed so a ranging consumer
-// terminates instead of blocking forever on a stream that will never produce a chunk.
-func closedStreamWithError(err error) (<-chan StreamChunk, <-chan error) {
-	chunks := make(chan StreamChunk)
-	errs := make(chan error, 1)
-	close(chunks)
-	errs <- err
-	close(errs)
-	return chunks, errs
-}
 
 // recordStreamAttemptStarted records a streamed model call the same way completeWithFallback records
 // a completed one, including the exact wire body. Before this the stream path recorded nothing: on

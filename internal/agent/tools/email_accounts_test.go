@@ -73,7 +73,7 @@ func TestFolderAndInboxToolsRouteByTheAccountArgument(t *testing.T) {
 func TestDraftEmailRoutesByTheAccountArgument(t *testing.T) {
 	primary, work := &fakeDrafter{}, &fakeDrafter{}
 	_, err := (&DraftEmailTool{Drafter: primary, Accounts: map[string]MailDrafter{"work": work}}).Execute(context.Background(),
-		`{"account": "work", "to": "zack@kustum.ae", "subject": "s", "body": "b"}`, nil)
+		`{"account": "work", "to": "zack@example.com", "subject": "s", "body": "b"}`, nil)
 	if err != nil || work.calls != 1 || primary.calls != 0 {
 		t.Errorf("err=%v work=%d primary=%d; want one draft in the work account only", err, work.calls, primary.calls)
 	}
@@ -89,7 +89,7 @@ func TestSendEmailRoutesByAccountAndKeysTheLedgerPerAccount(t *testing.T) {
 	if _, err := tool.Execute(context.Background(), sendArgs, tctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tool.Execute(context.Background(), `{"account": "work", "to": "zack@kustum.ae", "subject": "Board pack", "body": "Attached."}`, tctx); err != nil {
+	if _, err := tool.Execute(context.Background(), `{"account": "work", "to": "zack@example.com", "subject": "Board pack", "body": "Attached."}`, tctx); err != nil {
 		t.Fatal(err)
 	}
 	if len(primary.calls) != 1 || len(work.calls) != 1 {
@@ -100,7 +100,7 @@ func TestSendEmailRoutesByAccountAndKeysTheLedgerPerAccount(t *testing.T) {
 	}
 	// Claims made before accounts existed must still match, or an upgrade would
 	// let a retried primary send go out twice.
-	legacy := sendEmailKeyPrefix + "s1:" + mail.PayloadHash("zack@kustum.ae", "", "Board pack", "Attached.", "")
+	legacy := sendEmailKeyPrefix + "s1:" + mail.PayloadHash("zack@example.com", "", "Board pack", "Attached.", "")
 	if primary.calls[0].IdempotencyKey != legacy {
 		t.Errorf("primary key = %q, want the pre-account key %q", primary.calls[0].IdempotencyKey, legacy)
 	}

@@ -12,17 +12,16 @@ func detectStructuredContradictions(evidence []Evidence) []session.Contradiction
 	if len(evidence) < 2 {
 		return nil
 	}
-
-	var contradictions []session.ContradictionEvidence
 	seen := make(map[string]struct{})
+	return detectValueConflictContradictions(evidence, seen)
+}
 
+func detectValueConflictContradictions(evidence []Evidence, seen map[string]struct{}) []session.ContradictionEvidence {
+	var contradictions []session.ContradictionEvidence
 	for i := 0; i < len(evidence); i++ {
 		for j := i + 1; j < len(evidence); j++ {
 			shared := contradictionSharedKeywords(evidence[i].Content, evidence[j].Content)
-			if len(shared) < 2 {
-				continue
-			}
-			if !contradictionHasConflictingDiscriminator(evidence[i].Content, evidence[j].Content) {
+			if len(shared) < 2 || !contradictionHasConflictingDiscriminator(evidence[i].Content, evidence[j].Content) {
 				continue
 			}
 			topic := strings.Join(shared[:min(3, len(shared))], ", ")
@@ -43,46 +42,6 @@ func detectStructuredContradictions(evidence []Evidence) []session.Contradiction
 			})
 		}
 	}
-
-	byTier := make(map[MemoryTier][]Evidence)
-	for _, e := range evidence {
-		byTier[e.SourceTier] = append(byTier[e.SourceTier], e)
-	}
-	for tier, entries := range byTier {
-		if len(entries) < 3 {
-			continue
-		}
-		maxScore := entries[0].Score
-		minScore := entries[0].Score
-		for _, e := range entries[1:] {
-			if e.Score > maxScore {
-				maxScore = e.Score
-			}
-			if e.Score < minScore {
-				minScore = e.Score
-			}
-		}
-		spread := maxScore - minScore
-		if spread <= 0.5 {
-			continue
-		}
-		key := "score_spread|" + tier.String()
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		items := make([]string, 0, min(3, len(entries)))
-		for _, e := range entries[:min(3, len(entries))] {
-			items = append(items, truncateForArtifact(e.Content, 160))
-		}
-		contradictions = append(contradictions, session.ContradictionEvidence{
-			Kind:          "score_spread",
-			Topic:         tier.String(),
-			Summary:       fmt.Sprintf("%s tier: high score spread (%.2f), evidence may be inconsistent", tier, spread),
-			EvidenceItems: items,
-		})
-	}
-
 	return contradictions
 }
 
@@ -178,11 +137,4 @@ func contradictionLooksVersion(token string) bool {
 		return true
 	}
 	return strings.Contains(token, "version")
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

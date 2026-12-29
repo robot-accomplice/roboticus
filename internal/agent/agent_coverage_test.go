@@ -1,11 +1,9 @@
 package agent
 
 import (
-	"context"
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
 )
 
 func TestContextBuilder_Compact(t *testing.T) {
@@ -88,34 +86,6 @@ func TestEstimateTokens(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// AbuseTracker: evictOldest (0%)
-// ---------------------------------------------------------------------------
-
-func TestAbuseTracker_EvictOldest(t *testing.T) {
-	store := testutil.TempStore(t)
-	tracker := NewAbuseTracker(AbuseTrackerConfig{
-		Enabled:             true,
-		WindowMinutes:       5,
-		SlowdownThreshold:   0.5,
-		QuarantineThreshold: 0.8,
-		MaxTrackedActors:    2, // small limit to trigger eviction
-	}, store)
-	ctx := context.Background()
-
-	// Fill to capacity.
-	_, _ = tracker.RecordSignal(ctx, AbuseSignal{ActorID: "actor1", SignalType: SignalRateBurst, Severity: 0.3})
-	_, _ = tracker.RecordSignal(ctx, AbuseSignal{ActorID: "actor2", SignalType: SignalRateBurst, Severity: 0.3})
-	// Adding a third should trigger eviction of the oldest.
-	_, _ = tracker.RecordSignal(ctx, AbuseSignal{ActorID: "actor3", SignalType: SignalRateBurst, Severity: 0.3})
-
-	// actor3 should still be tracked.
-	score3 := tracker.GetActorScore("actor3")
-	if score3 == 0 {
-		t.Error("actor3 should have a score after recording signal")
-	}
-}
-
-// ---------------------------------------------------------------------------
 // foldHomoglyph (40% coverage — cover more branches)
 // ---------------------------------------------------------------------------
 
@@ -145,35 +115,6 @@ func TestFoldHomoglyph(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("foldHomoglyph(%U) = %c, want %c", tc.input, got, tc.want)
 		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// stageFromExcess edge cases (context.go)
-// ---------------------------------------------------------------------------
-
-func TestStageFromExcess_Boundaries(t *testing.T) {
-	// Test exact boundary values.
-	if stageFromExcess(1.0) != StageVerbatim {
-		t.Error("1.0 should be Verbatim")
-	}
-	if stageFromExcess(1.01) != StageSelectiveTrim {
-		t.Error("1.01 should be SelectiveTrim")
-	}
-	if stageFromExcess(1.5) != StageSelectiveTrim {
-		t.Error("1.5 should be SelectiveTrim")
-	}
-	if stageFromExcess(1.51) != StageSemanticCompress {
-		t.Error("1.51 should be SemanticCompress")
-	}
-	if stageFromExcess(2.5) != StageSemanticCompress {
-		t.Error("2.5 should be SemanticCompress")
-	}
-	if stageFromExcess(2.51) != StageTopicExtract {
-		t.Error("2.51 should be TopicExtract")
-	}
-	if stageFromExcess(4.01) != StageSkeleton {
-		t.Error("4.01 should be Skeleton")
 	}
 }
 
@@ -217,22 +158,4 @@ func TestCountNonSystem(t *testing.T) {
 	if got := countNonSystem(nil); got != 0 {
 		t.Errorf("countNonSystem(nil) = %d, want 0", got)
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Helper
-// ---------------------------------------------------------------------------
-
-func strContains(s, substr string) bool {
-	return len(s) >= len(substr) && len(substr) > 0 &&
-		strHas(s, substr)
-}
-
-func strHas(s, sub string) bool {
-	for i := 0; i <= len(s)-len(sub); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }

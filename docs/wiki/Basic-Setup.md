@@ -8,7 +8,7 @@ your normal user, not as root.
 Run the installer:
 
 ```sh
-bash <(curl -fsSL https://roboticus.ai/install.sh)
+bash <(curl -fsSL https://kopos.ai/install.sh)
 ```
 
 The installer installs the binary and initializes your user workspace layout:

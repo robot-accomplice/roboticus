@@ -76,4 +76,30 @@ func TestEnforceGroundedActuationRef_PreservesSiblings(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("batch confabulation drops all additional fabricated calls while keeping valid siblings", func(t *testing.T) {
+		loop := newLoop(`{"name":"browser_type","arguments":{"ref":"e5","text":"x"}}`)
+		resp := &llm.Response{
+			ToolCalls: []llm.ToolCall{
+				{Function: llm.ToolCallFunc{Name: "browser_read_page", Arguments: `{}`}},
+				{Function: llm.ToolCallFunc{Name: "browser_type", Arguments: `{"ref":"fake_email","text":"a@b.c"}`}},
+				{Function: llm.ToolCallFunc{Name: "browser_type", Arguments: `{"ref":"fake_city","text":"Zurich"}`}},
+				{Function: llm.ToolCallFunc{Name: "browser_click", Arguments: `{"ref":"submit_button"}`}},
+				{Function: llm.ToolCallFunc{Name: "browser_click", Arguments: `{"ref":"e0"}`}},
+			},
+		}
+		if !loop.enforceGroundedActuationRef(context.Background(), req, resp) {
+			t.Fatal("expected a change")
+		}
+		// Valid read_page, grounded e5, and valid e0 survive; fake_city and submit_button are dropped.
+		if len(resp.ToolCalls) != 3 {
+			t.Fatalf("got %d calls, want 3 (read_page + grounded e5 + valid e0): %+v", len(resp.ToolCalls), resp.ToolCalls)
+		}
+		for _, c := range resp.ToolCalls {
+			ref := extractRefArg(c.Function.Arguments)
+			if ref == "fake_email" || ref == "fake_city" || ref == "submit_button" {
+				t.Fatalf("fabricated ref %q survived batch shaping", ref)
+			}
+		}
+	})
 }

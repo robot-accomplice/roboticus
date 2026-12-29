@@ -5,11 +5,14 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"kopos/internal/security"
 )
 
 // --- List Directory Tool ---
@@ -19,15 +22,17 @@ type ListDirectoryTool struct{}
 
 func (t *ListDirectoryTool) Name() string { return "list_directory" }
 func (t *ListDirectoryTool) Description() string {
-	return "List files and folders in a workspace directory or in an absolute directory inside allowed_paths."
+	return "List files and folders (with byte sizes and UTC modification times) in a workspace directory or in an absolute directory inside allowed_paths."
 }
 func (t *ListDirectoryTool) Risk() RiskLevel { return RiskCaution }
 func (t *ListDirectoryTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."}},"required":[]}`)
+	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed directory","default":"."},"offset":{"type":"integer","description":"0-based entry offset for pagination","default":0},"limit":{"type":"integer","description":"Maximum entries to return (0 uses configured default)"}},"required":[]}`)
 }
 func (t *ListDirectoryTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Path string `json:"path"`
+		Path   string `json:"path"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
 	}
 	args.Path = "."
 	if params != "" {
@@ -44,20 +49,37 @@ func (t *ListDirectoryTool) Execute(_ context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("failed to read directory: %w", err)
 	}
 
+	total := len(entries)
+	start := max(args.Offset, 0)
+	if start > total {
+		start = total
+	}
+	limit := args.Limit
+	if limit <= 0 {
+		limit = effectiveListDirectoryMaxEntries(tctx.ListDirectoryMaxEntries)
+	}
+	end := total
+	if limit > 0 && start+limit < end {
+		end = start + limit
+	}
+
 	var b strings.Builder
-	for _, e := range entries {
+	for _, e := range entries[start:end] {
 		if e.IsDir() {
 			b.WriteString(e.Name() + "/\n")
 		} else {
 			info, _ := e.Info()
-			size := int64(0)
 			if info != nil {
-				size = info.Size()
+				fmt.Fprintf(&b, "%s (%d bytes, modified %s)\n", e.Name(), info.Size(), info.ModTime().UTC().Format(time.RFC3339))
+			} else {
+				fmt.Fprintf(&b, "%s (0 bytes)\n", e.Name())
 			}
-			fmt.Fprintf(&b, "%s (%d bytes)\n", e.Name(), size)
 		}
 	}
-	proof := NewInspectionProof("directory_listing", t.Name(), args.Path, len(entries))
+	if end < total {
+		fmt.Fprintf(&b, "[showing %d-%d of %d entries; pass offset=%d, a subdirectory, or use glob_files to narrow results]\n", start+1, end, total, end)
+	}
+	proof := NewInspectionProof("directory_listing", t.Name(), args.Path, total)
 	return &Result{Output: b.String(), Metadata: proof.Metadata()}, nil
 }
 
@@ -155,6 +177,14 @@ func (t *SearchFilesTool) Execute(_ context.Context, params string, tctx *Contex
 	})
 
 	if len(results) == 0 {
+		if terms := multiWordSearchTerms(query); len(terms) >= 2 {
+			fallback := searchFilesMultiTerm(tctx, resolved, terms, args.CaseSensitive, args.Limit)
+			if len(fallback) > 0 {
+				header := fmt.Sprintf("no exact phrase matches for %q; showing %d multi-term fallback match(es):", args.Query, len(fallback))
+				proof := NewInspectionProof("content_search", t.Name(), args.Path, len(fallback)).WithQuery(args.Query)
+				return &Result{Output: header + "\n" + strings.Join(fallback, "\n"), Metadata: proof.Metadata()}, nil
+			}
+		}
 		proof := NewInspectionProof("content_search", t.Name(), args.Path, 0).WithQuery(args.Query)
 		return &Result{Output: "no matches found", Metadata: proof.Metadata()}, nil
 	}
@@ -225,7 +255,7 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 		if bounded {
 			return &Result{Output: "matched at least 0 files before the recursive search limit was reached", Metadata: proof.Metadata()}, nil
 		}
-		return &Result{Output: "no files matched", Metadata: proof.Metadata()}, nil
+		return &Result{Output: globNoMatchSummary(tctx.GetFS(), resolved), Metadata: proof.Metadata()}, nil
 	}
 	proof := NewInspectionProof("file_glob", t.Name(), args.Path, totalMatches).WithPattern(args.Pattern)
 	output := strings.Join(results, "\n")
@@ -244,7 +274,9 @@ type BashTool struct{}
 
 func (t *BashTool) Name() string { return "bash" }
 func (t *BashTool) Description() string {
-	return "Execute a shell command in the workspace. Use with caution."
+	return "Execute a shell command in the workspace. Use with caution. The command runs in a sandbox: " +
+		"it can write only in the workspace, in $TMPDIR (a private temporary folder) and in configured " +
+		"allowed paths. A write anywhere else, /tmp included, fails with \"Operation not permitted\"."
 }
 func (t *BashTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BashTool) ParameterSchema() json.RawMessage {
@@ -278,10 +310,14 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	defer cancel()
 
 	shellName, shellArgs := shellCommand(args.Command)
-	var env []string
+	// The unconfined path drops the filesystem rules only: its env is scrubbed too (KOP-313).
+	env := security.ChildEnv(os.Environ(), tctx.BashEnvPassthrough)
 	if !tctx.BashUnconfined {
 		shellName, shellArgs, env, err = confineBash(tctx, shellName, shellArgs)
 		if err != nil {
+			if errors.Is(err, security.ErrConfinementUnsupported) {
+				return nil, fmt.Errorf("bash cannot run on this host: %w", err)
+			}
 			return nil, fmt.Errorf("bash refused: the command could not be confined, so it was not run: %w", err)
 		}
 	}
@@ -296,7 +332,17 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 		}, nil
 	}
 
-	return &Result{Output: combined}, nil
+	note := "[note: shell command changes are not backed up and cannot be undone via /undo]"
+	out := combined
+	if strings.TrimSpace(out) == "" {
+		out = note
+	} else {
+		out = strings.TrimRight(out, "\n") + "\n" + note
+	}
+	return &Result{
+		Output:   out,
+		Metadata: json.RawMessage(`{"reversible":false}`),
+	}, nil
 }
 
 // --- Runtime Context Tool ---
@@ -357,4 +403,28 @@ func emptyAsNone(s string) string {
 // resolvePath safely resolves a path within the workspace.
 func resolvePath(workspace, path string, allowedPaths []string) (string, error) {
 	return ResolvePath(path, workspace, &ToolSandboxSnapshot{AllowedPaths: allowedPaths})
+}
+
+const maxGlobNoMatchSummaryEntries = 10
+
+func globNoMatchSummary(fs FileSystem, dir string) string {
+	entries, err := fs.ReadDir(dir)
+	if err != nil || len(entries) > maxGlobNoMatchSummaryEntries {
+		return "no files matched"
+	}
+	if len(entries) == 0 {
+		return "no files matched (directory is empty)"
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() {
+			name += "/"
+		}
+		names = append(names, name)
+	}
+	if len(names) == 1 {
+		return fmt.Sprintf("no files matched (directory contains 1 entry: %s)", names[0])
+	}
+	return fmt.Sprintf("no files matched (directory contains %d entries: %s)", len(names), strings.Join(names, ", "))
 }

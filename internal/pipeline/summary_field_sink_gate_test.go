@@ -15,7 +15,7 @@ import (
 // TestSummaryFieldSink_EveryWrittenKeyIsRecorded is the gate for a whole CLASS of silent
 // instrumentation loss.
 //
-// TurnDiagnosticsRecorder.SetSummaryField and IncrementSummaryCounter dispatch on a string key through
+// turndiag.TurnDiagnosticsRecorder.SetSummaryField and IncrementSummaryCounter dispatch on a string key through
 // a switch with NO default case. An unrecognized key is therefore discarded without a compile error, a
 // log line, or a test failure -- the call looks like instrumentation and records nothing.
 //
@@ -39,8 +39,15 @@ func TestSummaryFieldSink_EveryWrittenKeyIsRecorded(t *testing.T) {
 		t.Fatalf("resolve repo root: %v", err)
 	}
 
-	written := map[string][]string{} // method -> keys
-	sites := 0
+	type parsedGoFile struct {
+		path string
+		dir  string
+		fset *token.FileSet
+		file *ast.File
+	}
+	var parsed []parsedGoFile
+	pkgConsts := map[string]map[string]string{} // dir -> constName -> stringValue
+
 	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -65,7 +72,23 @@ func TestSummaryFieldSink_EveryWrittenKeyIsRecorded(t *testing.T) {
 		if perr != nil {
 			return nil // not our job to police unparseable files; the compiler does that
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
+		dir := filepath.Dir(path)
+		if pkgConsts[dir] == nil {
+			pkgConsts[dir] = map[string]string{}
+		}
+		collectStringConsts(file, pkgConsts[dir])
+		parsed = append(parsed, parsedGoFile{path: path, dir: dir, fset: fset, file: file})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk repo: %v", err)
+	}
+
+	written := map[string][]string{} // method -> keys
+	sites := 0
+	for _, pf := range parsed {
+		consts := pkgConsts[pf.dir]
+		ast.Inspect(pf.file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok || len(call.Args) == 0 {
 				return true
@@ -78,26 +101,18 @@ func TestSummaryFieldSink_EveryWrittenKeyIsRecorded(t *testing.T) {
 			if method != "SetSummaryField" && method != "IncrementSummaryCounter" {
 				return true
 			}
-			lit, ok := call.Args[0].(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
+			key, ok := resolveSummaryKeyArg(call.Args[0], consts)
+			if !ok {
 				// A computed key cannot be checked statically. Fail loudly rather than let a
 				// dynamic key become the hole this gate was built to close.
 				t.Errorf("%s: %s called with a non-literal key; this gate cannot verify it reaches the sink",
-					relTo(root, fset.Position(call.Pos()).String()), method)
-				return true
-			}
-			key, uerr := strconv.Unquote(lit.Value)
-			if uerr != nil {
+					relTo(root, pf.fset.Position(call.Pos()).String()), method)
 				return true
 			}
 			sites++
 			written[method] = append(written[method], key)
 			return true
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk repo: %v", err)
 	}
 	// If the walk finds nothing, the gate is vacuous and would pass forever. Fail instead.
 	if sites == 0 {
@@ -105,7 +120,7 @@ func TestSummaryFieldSink_EveryWrittenKeyIsRecorded(t *testing.T) {
 	}
 
 	for _, method := range []string{"SetSummaryField", "IncrementSummaryCounter"} {
-		handled := handledSummaryKeys(t, filepath.Join(root, "internal", "pipeline", "turn_diagnostics.go"), method)
+		handled := handledSummaryKeys(t, filepath.Join(root, "internal", "pipeline", "turndiag", "turn_diagnostics.go"), method)
 		if len(handled) == 0 {
 			t.Fatalf("could not read the handled key set for %s; the gate cannot verify anything", method)
 		}
@@ -157,6 +172,51 @@ func handledSummaryKeys(t *testing.T, path, method string) map[string]bool {
 		})
 	}
 	return handled
+}
+
+// collectStringConsts records package-level string literal constants declared in file.
+func collectStringConsts(file *ast.File, out map[string]string) {
+	for _, decl := range file.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, name := range vs.Names {
+				if i >= len(vs.Values) {
+					continue
+				}
+				lit, ok := vs.Values[i].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					continue
+				}
+				if val, err := strconv.Unquote(lit.Value); err == nil {
+					out[name.Name] = val
+				}
+			}
+		}
+	}
+}
+
+// resolveSummaryKeyArg resolves a string literal or same-package string constant identifier.
+func resolveSummaryKeyArg(expr ast.Expr, consts map[string]string) (string, bool) {
+	switch e := expr.(type) {
+	case *ast.BasicLit:
+		if e.Kind != token.STRING {
+			return "", false
+		}
+		val, err := strconv.Unquote(e.Value)
+		return val, err == nil
+	case *ast.Ident:
+		val, ok := consts[e.Name]
+		return val, ok
+	default:
+		return "", false
+	}
 }
 
 func relTo(root, pos string) string {

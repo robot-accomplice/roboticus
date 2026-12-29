@@ -63,20 +63,61 @@ func (s GGUFSpec) DownloadURL() string {
 // is defined once across the provision, sidecar, and gc paths.
 const embedderDirName = "embedder"
 
-// BundledGGUFPath is where a provisioned GGUF lives for a given config. It is
-// instance-local (via InstanceDir) so a --config test instance never reads or
-// writes the operator's production embedder.
+// GGUFCacheDir returns the directory where GGUF model weights are stored for
+// cfg. When models.gguf_cache_dir is configured (KOP-173), that shared cache
+// directory is used (expanding a leading "~/"); otherwise the instance-local
+// <instanceDir>/embedder directory is used.
+func GGUFCacheDir(cfg *core.Config) string {
+	if cfg != nil {
+		if raw := strings.TrimSpace(cfg.Models.GGUFCacheDir); raw != "" {
+			if strings.HasPrefix(raw, "~/") {
+				if home, err := os.UserHomeDir(); err == nil && home != "" {
+					raw = filepath.Join(home, raw[2:])
+				}
+			}
+			return filepath.Clean(raw)
+		}
+	}
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName)
+}
+
+// GGUFCacheReadOnly reports whether cfg points at a shared GGUF cache that this
+// non-primary instance is forbidden from modifying or garbage-collecting (KOP-173).
+func GGUFCacheReadOnly(cfg *core.Config) bool {
+	return cfg != nil && strings.TrimSpace(cfg.Models.GGUFCacheDir) != "" && cfg.Models.GGUFCacheReadOnly
+}
+
+// EnsureGGUFCacheWritable checks whether cfg may write spec into its GGUF cache.
+// When GGUFCacheReadOnly(cfg) is true, an existing SHA256-verified weight returns
+// (alreadyValid=true, err=nil) so the caller skips ProvisionGGUF without writing;
+// a missing or invalid weight fails loud so a non-primary instance never writes to
+// the primary's shared cache (KOP-173).
+func EnsureGGUFCacheWritable(cfg *core.Config, spec GGUFSpec) (alreadyValid bool, err error) {
+	if !GGUFCacheReadOnly(cfg) {
+		return false, nil
+	}
+	dest := BundledGGUFPath(cfg, spec)
+	if existing, hashErr := FileSHA256(dest); hashErr == nil && existing == spec.SHA256 {
+		return true, nil
+	}
+	return false, fmt.Errorf("shared GGUF cache %s is read-only and %s is missing or failed SHA256 verification; provision it from the primary instance",
+		GGUFCacheDir(cfg), SafeArtifactBasename(spec.File))
+}
+
+// BundledGGUFPath is where a provisioned GGUF lives for a given config. It uses
+// GGUFCacheDir(cfg) — the shared cache when models.gguf_cache_dir is set, or the
+// instance-local embedder directory by default.
 //
 // The local file is stored under a CONTAINED basename: spec.File can originate from
 // an untrusted HuggingFace repo tree path (the recursive=true tree carries verbatim
 // paths), so a crafted "../../kopos.toml" or an absolute path must never escape
-// the instance embedder dir as a write destination. SafeArtifactBasename collapses
+// the cache dir as a write destination. SafeArtifactBasename collapses
 // any directory/traversal segments to a single flat filename that filepath.Join
 // cannot climb out of. The download URL still uses the full spec.File (see
 // DownloadURL); only the on-disk destination is flattened. ProvisionGGUF fail-closes
 // the residual empty/traversal-only case.
 func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
-	return filepath.Join(core.InstanceDir(cfg), embedderDirName, SafeArtifactBasename(spec.File))
+	return filepath.Join(GGUFCacheDir(cfg), SafeArtifactBasename(spec.File))
 }
 
 // SafeArtifactBasename reduces an untrusted remote artifact path (a GGUF file, a
@@ -86,9 +127,11 @@ func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
 // waiting to be reintroduced. Anchoring with a leading "/" before Clean means
 // leading ".." segments are discarded (climb above root is a no-op) rather than
 // surviving as a ".." basename, so filepath.Base then yields a contained name for
-// every input; an empty/traversal-only path collapses to "/" (rejected on write).
+// every input; an empty/traversal-only path collapses to the separator (rejected on write).
+// Leading separators are trimmed first: on Windows "//host/share" is a UNC volume, so an
+// input that already starts with "/" would gain a second one and Base would return `\`.
 func SafeArtifactBasename(file string) string {
-	return filepath.Base(filepath.Clean("/" + file))
+	return filepath.Base(filepath.Clean("/" + strings.TrimLeft(file, `/\`)))
 }
 
 // ProvisionGGUF ensures destPath holds the exact pinned GGUF, downloading it

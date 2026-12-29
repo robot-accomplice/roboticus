@@ -283,7 +283,7 @@ func FindPageTarget(baseURL string) (*CdpTarget, error) {
 	}
 
 	for _, t := range targets {
-		if t.Type == "page" && t.WebSocketDebuggerURL != "" {
+		if t.Type == cdpTargetTypePage && t.WebSocketDebuggerURL != "" {
 			return &t, nil
 		}
 	}

@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/keystore"
+	"kopos/internal/testutil"
 )
 
 func TestKeystoreRekeyCmd_RekeysFile(t *testing.T) {
@@ -23,7 +24,7 @@ func TestKeystoreRekeyCmd_RekeysFile(t *testing.T) {
 	t.Setenv("KOPOS_NEW_MASTER_KEY_CONFIRM", "new-pass")
 
 	path := filepath.Join(home, ".kopos", "keystore.enc")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "old-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "old-pass"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +39,10 @@ func TestKeystoreRekeyCmd_RekeysFile(t *testing.T) {
 		t.Fatalf("keystore rekey: %v", err)
 	}
 
-	if _, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "old-pass"}); err == nil {
+	if _, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "old-pass"}); err == nil {
 		t.Fatal("expected old passphrase to fail")
 	}
-	ks2, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "new-pass"})
+	ks2, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "new-pass"})
 	if err != nil {
 		t.Fatalf("open with new passphrase: %v", err)
 	}
@@ -62,7 +63,7 @@ func TestKeystoreRekeyCmd_RejectsMismatchedConfirmation(t *testing.T) {
 	t.Setenv("KOPOS_NEW_MASTER_KEY_CONFIRM", "wrong-pass")
 
 	path := filepath.Join(home, ".kopos", "keystore.enc")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "old-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "old-pass"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestKeystoreSetCmd_WritesLocalKeystoreWithoutDaemon(t *testing.T) {
 	}
 
 	path := filepath.Join(home, ".kopos", "keystore.enc")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
@@ -106,7 +107,7 @@ func TestKeystoreSetCmd_WritesLocalKeystoreWithoutDaemon(t *testing.T) {
 }
 
 func TestProviderKeystoreStatusRows_UsesRuntimeLookupCascade(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
 		Passphrase: "test-pass",
 	})
@@ -164,7 +165,7 @@ func TestVerifyProviderAccess_UsesRuntimeLookupCascade(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ks, err := core.OpenKeystore(core.KeystoreConfig{
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{
 		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
 		Passphrase: "test-pass",
 	})
@@ -247,7 +248,7 @@ func TestKeystoreSetCmd_NormalizesEnvironmentStyleProviderAlias(t *testing.T) {
 	}
 
 	path := filepath.Join(home, ".kopos", "keystore.enc")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
@@ -269,7 +270,7 @@ func TestKeystoreSetGetRemoveCmd_SupportsExactNamedSecrets(t *testing.T) {
 	}
 
 	path := filepath.Join(home, ".kopos", "keystore.enc")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
@@ -290,7 +291,7 @@ func TestKeystoreSetGetRemoveCmd_SupportsExactNamedSecrets(t *testing.T) {
 		t.Fatalf("keystore remove exact secret: %v", err)
 	}
 
-	ks2, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks2, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("reopen keystore: %v", err)
 	}
@@ -305,7 +306,7 @@ func TestKeystoreRemoveCmd_RemovesConventionalAndLegacyProviderKeys(t *testing.T
 	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
 
 	path := filepath.Join(home, ".kopos", "keystore.enc")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +324,7 @@ func TestKeystoreRemoveCmd_RemovesConventionalAndLegacyProviderKeys(t *testing.T
 		t.Fatalf("keystore remove: %v", err)
 	}
 
-	ks2, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	ks2, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}

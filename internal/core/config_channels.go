@@ -195,13 +195,9 @@ type TelegramConfig struct {
 	TokenRef string `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
 	// AllowedChatIDs restricts which Telegram chat ids may reach the agent. Empty allows none.
 	AllowedChatIDs []int64 `json:"allowed_chat_ids,omitempty" toml:"allowed_chat_ids" mapstructure:"allowed_chat_ids"`
-	// PollTimeoutSeconds is the long-poll timeout used when webhook_mode is false.
+	// PollTimeoutSeconds is the long-poll timeout.
 	PollTimeoutSeconds int `json:"poll_timeout_seconds" toml:"poll_timeout_seconds" mapstructure:"poll_timeout_seconds"`
-	// WebhookMode receives updates via webhook instead of long polling; requires webhook_path.
-	WebhookMode bool `json:"webhook_mode" toml:"webhook_mode" mapstructure:"webhook_mode"`
-	// WebhookPath is the HTTP path the webhook is served on (with webhook_mode).
-	WebhookPath string `json:"webhook_path,omitempty" toml:"webhook_path" mapstructure:"webhook_path"`
-	// WebhookSecret is the shared secret Telegram must present on webhook calls (with webhook_mode).
+	// WebhookSecret is the shared secret Telegram must present on webhook calls.
 	WebhookSecret string `json:"webhook_secret,omitempty" toml:"webhook_secret" mapstructure:"webhook_secret"`
 }
 
@@ -233,8 +229,6 @@ type DiscordConfig struct {
 	// TokenRef names the keystore entry holding the bot token. Tokens are never read from the
 	// environment or stored in config.
 	TokenRef string `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
-	// ApplicationID is the Discord application id the bot runs as.
-	ApplicationID string `json:"application_id" toml:"application_id" mapstructure:"application_id"`
 	// AllowedGuildIDs restricts which guilds may reach the agent. Empty allows none.
 	AllowedGuildIDs []string `json:"allowed_guild_ids,omitempty" toml:"allowed_guild_ids" mapstructure:"allowed_guild_ids"`
 }
@@ -307,8 +301,6 @@ type EmailConfig struct {
 	// A client secret, when the provider needs one, comes from the keystore
 	// (email_oauth2_client_secret).
 	OAuth2ClientID string `json:"oauth2_client_id,omitempty" toml:"oauth2_client_id" mapstructure:"oauth2_client_id"`
-	// IMAPIdleEnabled uses IMAP IDLE for push delivery instead of interval polling.
-	IMAPIdleEnabled bool `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
 	// Accounts adds more mailboxes, keyed by name, for the agent mail tools (the "account"
 	// argument). The settings above are the primary account, named "default". Inbound
 	// mail is read from the primary account only. A name must match
@@ -419,6 +411,10 @@ type VoiceRuntimeConfig struct {
 	// WhisperSidecarModelName is the exact model identifier the whisper sidecar names
 	// in every transcript it produces, for forensic traceability.
 	WhisperSidecarModelName string `json:"whisper_sidecar_model_name,omitempty" toml:"whisper_sidecar_model_name" mapstructure:"whisper_sidecar_model_name"`
+	// WhisperSidecarExtraArgs appends additional raw CLI arguments to the bundled
+	// whisper-server invocation after Kopos's derived flags (for example ["--threads", "4"]
+	// or ["--language", "en"]). Empty by default.
+	WhisperSidecarExtraArgs []string `json:"whisper_sidecar_extra_args,omitempty" toml:"whisper_sidecar_extra_args" mapstructure:"whisper_sidecar_extra_args"`
 	// FFmpegPath is ffmpeg binary.
 	FFmpegPath string `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
 	// InputDeviceID is input device.

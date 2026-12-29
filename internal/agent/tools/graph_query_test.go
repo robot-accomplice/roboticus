@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func seedGraph(t *testing.T, store *db.Store, rows [][4]string) {

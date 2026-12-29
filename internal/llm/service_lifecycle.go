@@ -52,8 +52,8 @@ func (s *Service) SeedStartup(ctx context.Context, store *db.Store) {
 	}
 
 	// Log cold-start models that may need baselining.
-	models := []string{s.primary}
-	models = append(models, s.fallbacks...)
+	models := []string{s.Primary()}
+	models = append(models, s.Fallbacks()...)
 	for _, m := range models {
 		if m == "" {
 			continue
@@ -96,47 +96,3 @@ func splitModelSpec(spec string) (provider, model string) {
 	}
 	return spec, ""
 }
-
-// resolveProviderChain returns the ordered list of provider names to try.
-// Note: this returns a flat list of providers, NOT (provider, model) pairs.
-// For inference, use the chain-building logic in completeWithFallback/Stream
-// which properly pairs each provider with its correct model name.
-func (s *Service) resolveProviderChain(providerHint string) []string {
-	var chain []string
-
-	// If the hint matches a provider name directly, use it first.
-	if _, ok := s.providers[providerHint]; ok {
-		chain = append(chain, providerHint)
-	}
-
-	// Add primary provider (extracted from "provider/model" format).
-	if s.primary != "" {
-		primaryProvider, _ := splitModelSpec(s.primary)
-		if !contains(chain, primaryProvider) {
-			if _, ok := s.providers[primaryProvider]; ok {
-				chain = append(chain, primaryProvider)
-			}
-		}
-	}
-
-	// Add fallback providers.
-	for _, fb := range s.fallbacks {
-		fbProvider, _ := splitModelSpec(fb)
-		if !contains(chain, fbProvider) {
-			if _, ok := s.providers[fbProvider]; ok {
-				chain = append(chain, fbProvider)
-			}
-		}
-	}
-
-	// Add any remaining providers as last resort.
-	for name := range s.providers {
-		if !contains(chain, name) {
-			chain = append(chain, name)
-		}
-	}
-
-	return chain
-}
-
-// CostMetadata holds additional metadata for cost recording.

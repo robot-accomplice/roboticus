@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/classify/classifytest"
+	"kopos/internal/pipeline/turntext"
 )
 
 func platformTestPath(parts ...string) string {
@@ -15,35 +19,13 @@ func platformTestPath(parts ...string) string {
 	return filepath.Join(append([]string{root}, parts...)...)
 }
 
-// inspectionLeaningTurn stands in for the embedder inspection head deciding
-// "inspection". Unit tests have no embedder; TestTurnInspectionCalibrationSoak
-// proves the head makes this call on real prompts. Tests that pass
-// TurnClassification{} instead prove the literal path parse alone suffices.
-var inspectionLeaningTurn = TurnClassification{Classified: true, InspectionMargin: 0.1}
-
-// schedulingLeaningTurn stands in for the embedder scheduling head deciding
-// a turn is scheduling work (KOP-428 B2). No word list decides it.
-var schedulingLeaningTurn = TurnClassification{
-	Classified:           true,
-	SchedulingMargin:     TurnSchedulingThreshold + 0.1,
-	IntentActionMargin:   0.1,
-	IntentQuestionMargin: -0.1,
-	IntentSocialMargin:   -0.1,
-}
-
-// socialLeaningTurn, questionLeaningTurn and actionLeaningTurn stand in for the
-// embedder intent heads deciding a turn. Each margin is cos(turn, head) minus the
-// best competitor, so the leaning head is positive and the others negative.
+// The head fixtures live in classifytest, so that the pipeline and its
+// sub-packages share one copy. These are the short local names.
 var (
-	socialLeaningTurn = TurnClassification{
-		Classified: true, IntentSocialMargin: 0.1, IntentActionMargin: -0.1, IntentQuestionMargin: -0.1,
-	}
-	questionLeaningTurn = TurnClassification{
-		Classified: true, IntentQuestionMargin: 0.1, IntentActionMargin: -0.1, IntentSocialMargin: -0.1,
-	}
-	actionLeaningTurn = TurnClassification{
-		Classified: true, IntentActionMargin: 0.1, IntentQuestionMargin: -0.1, IntentSocialMargin: -0.1,
-	}
+	inspectionLeaningTurn = classifytest.InspectionLeaning
+	schedulingLeaningTurn = classifytest.SchedulingLeaning
+	questionLeaningTurn   = classifytest.QuestionLeaning
+	liveWebLeaningTurn    = classifytest.LiveWebLeaning
 )
 
 func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
@@ -80,7 +62,7 @@ func TestResolveInspectionTarget_ExplicitAllowedPath(t *testing.T) {
 			platformTestPath("Users", "operator", "Desktop", "My Vault"),
 			codeRoot,
 		},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 
 	if resolution.ClarificationRequired {
@@ -95,7 +77,7 @@ func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
 	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	desktopVault := platformTestPath("Users", "operator", "Desktop", "My Vault")
 	content := "are you sure about that? the vault in question is at " + strings.Replace(desktopVault, string(filepath.Separator)+"My Vault", " My Vault", 1)
-	if !looksLikeFocusedInspectionTurn(content, false) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, false) {
 		t.Fatal("path clarification follow-up should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
@@ -105,7 +87,7 @@ func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
 			desktopVault,
 			filepath.Join(workspace, "Vault"),
 		},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("path clarification follow-up should resolve without clarification")
@@ -139,7 +121,7 @@ func TestResolveInspectionTarget_CodeFolderAlias(t *testing.T) {
 	workspace := platformTestPath("Users", "operator", ".kopos", "workspace")
 	codeRoot := platformTestPath("Users", "operator", "code")
 	content := "Duncan, what are the ten most recently update projects in my code folder?"
-	if !looksLikeFocusedInspectionTurn(content, true) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, true) {
 		t.Fatal("code folder inventory question should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
@@ -165,7 +147,7 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
 	content := "give me the file distribution in the folder ~"
-	if !looksLikeFocusedInspectionTurn(content, false) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, false) {
 		t.Fatal("tilde home inspection should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
@@ -176,7 +158,7 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 			platformTestPath("Users", "operator", "code"),
 			home,
 		},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("tilde home alias should resolve without clarification")
@@ -193,14 +175,14 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 	}
 	want := filepath.Join(home, "code", "kopos")
 	content := "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation."
-	if !looksLikeFocusedInspectionTurn(content, false) {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, false) {
 		t.Fatal("repo architecture review should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
 		content,
 		platformTestPath("Users", "operator", ".kopos", "workspace"),
 		[]string{filepath.Join(home, "code")},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("tilde project path should resolve without clarification")
@@ -222,7 +204,7 @@ func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t
 		content,
 		workspace,
 		[]string{codeRoot},
-		TurnClassification{},
+		classify.TurnClassification{},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("explicit docs path should resolve without clarification")
@@ -237,18 +219,11 @@ func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t
 }
 
 func TestReferencesPriorInspectionRoot_SameDocsTree(t *testing.T) {
-	if !looksLikeFocusedInspectionTurn("Still in the docs tree, identify architecture-related docs you see.", true) {
+	if !turntext.LooksLikeFocusedInspectionTurn("Still in the docs tree, identify architecture-related docs you see.", true) {
 		t.Fatal("same docs-tree follow-up should be a focused inspection turn")
 	}
 	if !referencesPriorInspectionRoot("Still in the docs tree, identify architecture-related docs you see.") {
 		t.Fatal("same docs-tree follow-up should reference prior inspection root")
-	}
-}
-
-func TestLooksLikeFocusedInspectionTurn_ReturnToTopicUsesPriorToolFactsIsSynthesis(t *testing.T) {
-	content := "Return to the original topic. What did we narrow the Kopos technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
-	if looksLikeFocusedInspectionTurn(content, true) {
-		t.Fatal("return-to-topic synthesis over prior tool-backed facts should not become a fresh inspection turn")
 	}
 }
 
@@ -325,7 +300,7 @@ func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
 	codeRoot := platformTestPath("Users", "operator", "code")
 	currentRoot := filepath.Join(codeRoot, "kopos-v1.0.8-verifier")
 	content := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
-	if !looksLikeSourceBackedCodeTask(content) {
+	if !turntext.LooksLikeSourceBackedCodeTask(content) {
 		t.Fatal("source-backed refactor prompt should be detected")
 	}
 	resolution := ResolveSourceCodeTarget(
@@ -353,11 +328,28 @@ func TestLooksLikeFocusedInspectionTurn_NoLeanNoPathIsNotInspection(t *testing.T
 		"you have a draft email in gmail, please show me the contents so I can approve them for sending",
 		"great, show me the content of that one draft",
 	} {
-		if looksLikeFocusedInspectionTurn(content, false) {
+		if turntext.LooksLikeFocusedInspectionTurn(content, false) {
 			t.Errorf("forced onto the inspection path without an embedder lean or a path: %q", content)
 		}
-		if got := ResolveInspectionTarget(content, "/ws", nil, TurnClassification{}); got.PromptSummary != "" || got.ClarificationRequired || len(got.ResolvedPaths) > 0 {
+		if got := ResolveInspectionTarget(content, "/ws", nil, classify.TurnClassification{}); got.PromptSummary != "" || got.ClarificationRequired || len(got.ResolvedPaths) > 0 {
 			t.Errorf("ResolveInspectionTarget marked an inspection turn without a lean or a path: %q", content)
+		}
+	}
+}
+
+// ResolveInspectionTarget must route through the owner rather than composing its own wording.
+func TestResolveInspectionTarget_UsesTheOwnedShaping(t *testing.T) {
+	cases := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"unresolved", ResolveInspectionTarget("what is in my vault", "/ws", nil, inspectionLeaningTurn).PromptSummary, turntext.InspectionShapingUnresolved()},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s: ResolveInspectionTarget composed its own text instead of using the "+
+				"owner.\n got: %s\nwant: %s", c.name, c.got, c.want)
 		}
 	}
 }

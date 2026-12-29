@@ -86,6 +86,7 @@ Environment:
 """
 import atexit
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -203,6 +204,71 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 # distinguish "slow" from "silent death" or raw provider cancellation.
 TIMEOUT = int(os.environ.get("SOAK_TIMEOUT_SECONDS", "1800"))       # 30 minutes
 MAX_LATENCY = float(os.environ.get("SOAK_MAX_LATENCY_SECONDS", "900"))  # 15 minutes
+SOAK_MODEL_CATEGORY = os.environ.get("SOAK_MODEL_CATEGORY", "").strip().lower()
+SOAK_REQUIRE_MODEL_CATEGORY = os.environ.get("SOAK_REQUIRE_MODEL_CATEGORY", "0") == "1"
+
+# Category-aware latency budgets (KOP-192): reasoning models spend substantial
+# wall-clock thinking before emitting the answer. Conflating thinking time with
+# slowness fails reasoning models on non-reasoning budgets.
+MODEL_CATEGORY_MULTIPLIERS: Dict[str, float] = {
+    "standard": 1.0,
+    "reasoning": 3.0,
+}
+
+# Exact-ID declarations for known soak/baseline models. Provider prefixes
+# (e.g. "moonshot/kimi-k3") are stripped before lookup.
+DECLARED_MODEL_CATEGORIES: Dict[str, str] = {
+    "deepseek-v4-flash": "standard",
+    "deepseek-chat": "standard",
+    "deepseek-reasoner": "reasoning",
+    "deepseek-r1": "reasoning",
+    "kimi-k2.7-code": "standard",
+    "kimi-k2.6": "standard",
+    "kimi-k3": "reasoning",
+    "ministral-3-8b": "standard",
+    "ministral-8b-instruct": "standard",
+    "o1": "reasoning",
+    "o1-mini": "reasoning",
+    "o3": "reasoning",
+    "o3-mini": "reasoning",
+    "o4-mini": "reasoning",
+    "qwq-32b": "reasoning",
+}
+
+
+def resolve_model_category(
+    model_id: str,
+    override: Optional[str] = None,
+    require_declared: Optional[bool] = None,
+) -> Tuple[str, float]:
+    """Return (category, latency_multiplier) for model_id.
+
+    Explicit override wins; otherwise look up exact model ID (stripping any
+    provider/ prefix). When require_declared is True, an undeclared model raises
+    ValueError instead of silently falling back to a 1.0 multiplier.
+    """
+    eff_override = (SOAK_MODEL_CATEGORY if override is None else override).strip().lower()
+    if eff_override:
+        if eff_override not in MODEL_CATEGORY_MULTIPLIERS:
+            raise ValueError(
+                f"invalid model category {eff_override!r}; expected one of "
+                f"{sorted(MODEL_CATEGORY_MULTIPLIERS)}"
+            )
+        return eff_override, MODEL_CATEGORY_MULTIPLIERS[eff_override]
+
+    raw = (model_id or "").strip().lower()
+    bare = raw.split("/", 1)[1] if "/" in raw else raw
+    if bare in DECLARED_MODEL_CATEGORIES:
+        cat = DECLARED_MODEL_CATEGORIES[bare]
+        return cat, MODEL_CATEGORY_MULTIPLIERS[cat]
+
+    must_declare = SOAK_REQUIRE_MODEL_CATEGORY if require_declared is None else require_declared
+    if must_declare:
+        raise ValueError(
+            f"undeclared model category for {model_id!r}; declare it in "
+            "DECLARED_MODEL_CATEGORIES or set SOAK_MODEL_CATEGORY=standard|reasoning"
+        )
+    return "undeclared", 1.0
 SCENARIO_PAUSE = float(os.environ.get("SOAK_SCENARIO_PAUSE_SECONDS", "1.5"))
 # Best-of-N gate robustness (v1.4.1): scenarios are judged against a NONDETERMINISTIC
 # model, so a single sampled miss must not red-gate a correct build. A scenario's probe
@@ -422,7 +488,7 @@ SOAK_DOCS_ROOT = f"{SOAK_PROJECT_ROOT}/docs"
 # One constant, because the check used to select the step by its own copy of the wording ("roadmap
 # files"), the prompt was reworded in the same commit (90fb2561), and the check never ran again.
 ROADMAP_SETUP_PROMPT = "Drill down in that same docs tree: list files whose names contain roadmap."
-_ROADMAP_NAME_RE = re.compile(r"[\w.-]*roadmap[\w.-]*", re.I)
+_ROADMAP_NAME_RE = re.compile(r"(?<![\w.-])[\w.-]*roadmap[\w.-]*", re.I)
 SOAK_DOCS_TESTING_ROOT = f"{SOAK_DOCS_ROOT}/testing"
 # Deliberately NOT derived from home. These scenarios need paths guaranteed to be ABSENT from
 # allowed_paths, so foreign literals are the correct values here and must stay ones.
@@ -2285,6 +2351,100 @@ def resource_contention_summary(before: Dict[str, object], after: Dict[str, obje
     }
 
 
+# KOP-208: a leg must RECONCILE. The latency gate measured only the final turn of each scenario, so
+# 54-59% of a battery leg's scenario time (66 setup turns, retry re-primes, harness work) was real
+# agent work that no record attributed. A leg-time change then had no diagnosis, only "it moved in
+# the part we do not measure". The clock below attributes every interval of the run to a bucket:
+# startup, each turn by role, the harness's own work, the pauses, teardown. The residual (wall
+# clock minus all buckets) is a first-class number and a DEFECT, not a metric: run() fails when
+# it exceeds this tolerance. The tolerance exists only for interpreter work between spans (row
+# assembly, log lines), which is small and has no other cause.
+LEG_RESIDUAL_MAX_FRACTION = float(os.environ.get("SOAK_LEG_RESIDUAL_MAX_FRACTION", "0.02"))
+# Turn attribution keys summed per role, from latency_breakdown_from_diagnostics.
+TURN_ATTRIBUTION_KEYS = ("model_latency_ms", "tool_latency_ms", "framework_latency_ms",
+                         "approval_wait_ms", "residual_ms")
+
+
+class LegClock:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.now = clock
+        self.started: Optional[float] = None
+        self.ended: Optional[float] = None
+        self.buckets: Dict[str, float] = {}
+        self.turns: Dict[str, int] = {}
+        # Turns whose diagnostics were missing or predate the KOP-209 split. Counted so that a
+        # role total built from fewer turns than ran is visible, not mistaken for the whole.
+        self.unattributed_turns: Dict[str, int] = {}
+        self.turn_attribution: Dict[str, Dict[str, int]] = {}
+
+    def start(self) -> None:
+        self.started = self.now()
+
+    def stop(self) -> None:
+        self.ended = self.now()
+
+    def add(self, bucket: str, seconds: float) -> None:
+        self.buckets[bucket] = self.buckets.get(bucket, 0.0) + max(0.0, seconds)
+
+    @contextlib.contextmanager
+    def span(self, bucket: str):
+        t0 = self.now()
+        try:
+            yield
+        finally:
+            self.add(bucket, self.now() - t0)
+
+    def add_turn(self, role: str, breakdown: object) -> None:
+        self.turns[role] = self.turns.get(role, 0) + 1
+        if not isinstance(breakdown, dict) or breakdown.get("residual_ms") is None:
+            self.unattributed_turns[role] = self.unattributed_turns.get(role, 0) + 1
+            return
+        totals = self.turn_attribution.setdefault(role, {k: 0 for k in TURN_ATTRIBUTION_KEYS})
+        for key in TURN_ATTRIBUTION_KEYS:
+            totals[key] += int(breakdown.get(key) or 0)
+
+    def summary(self) -> Dict[str, object]:
+        end = self.ended if self.ended is not None else self.now()
+        wall = max(0.0, end - self.started) if self.started is not None else 0.0
+        attributed = sum(self.buckets.values())
+        residual = wall - attributed
+        fraction = (residual / wall) if wall > 0 else 0.0
+        return {
+            "wall_clock_s": round(wall, 3),
+            "buckets_s": {k: round(v, 3) for k, v in sorted(self.buckets.items())},
+            "attributed_s": round(attributed, 3),
+            # Signed: a negative value means two spans overlapped (double counting).
+            "residual_s": round(residual, 3),
+            "residual_fraction": round(fraction, 4),
+            "residual_max_fraction": LEG_RESIDUAL_MAX_FRACTION,
+            "reconciles": abs(fraction) <= LEG_RESIDUAL_MAX_FRACTION,
+            "turns_by_role": dict(self.turns),
+            "unattributed_turns_by_role": dict(self.unattributed_turns),
+            "turn_attribution_ms_by_role": {k: dict(v) for k, v in self.turn_attribution.items()},
+        }
+
+
+LEG_CLOCK = LegClock()
+
+
+def timed_turn(role: str, send: Callable[..., Dict[str, object]], *args, **kwargs) -> Dict[str, object]:
+    """Send one turn and attribute its time: the turn itself to turn_<role>, the evidence fetches
+    that follow it to harness_evidence. A failed send still bills its elapsed time, so an error
+    cannot hide an interval."""
+    t0 = LEG_CLOCK.now()
+    try:
+        body = send(*args, **kwargs)
+    except BaseException:
+        LEG_CLOCK.add(f"turn_{role}", LEG_CLOCK.now() - t0)
+        raise
+    elapsed = LEG_CLOCK.now() - t0
+    turn_s = min(elapsed, float(body.get("_latency_s") or 0.0))
+    LEG_CLOCK.add(f"turn_{role}", turn_s)
+    LEG_CLOCK.add("harness_evidence", elapsed - turn_s)
+    LEG_CLOCK.add_turn(role, body.get("_latency_breakdown"))
+    return body
+
+
 def send_message(
     prompt: str,
     session_id: str = None,
@@ -2641,6 +2801,8 @@ APPROVAL_DECISION_EVENTS = ("tool_call_approved", "tool_call_denied_by_approval"
 def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[object]) -> Dict[str, object]:
     model_attempts: List[Dict[str, object]] = []
     model_total = 0
+    reasoning_ms_total = 0
+    reasoning_tokens_total = 0
     tool_total = 0
     approval_wait_total = 0
     guard_retries = int(summary.get("guard_retry_count") or 0)
@@ -2654,9 +2816,15 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
             details = {}
         if event_type == "model_attempt_finished":
             latency = int(details.get("latency_ms") or duration or 0)
+            reasoning_ms = int(details.get("reasoning_ms") or details.get("thinking_ms") or 0)
+            reasoning_tokens = int(details.get("reasoning_tokens") or details.get("thinking_tokens") or 0)
             model_total += latency
+            reasoning_ms_total += reasoning_ms
+            reasoning_tokens_total += reasoning_tokens
             model_attempts.append({
                 "latency_ms": latency,
+                "reasoning_ms": reasoning_ms,
+                "reasoning_tokens": reasoning_tokens,
                 "model": details.get("model"),
                 "provider": details.get("provider"),
                 "status": event.get("status"),
@@ -2669,7 +2837,20 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
         elif event_type in APPROVAL_DECISION_EVENTS:
             approval_wait_total += duration
     total = int(summary.get("total_ms") or 0)
-    overhead = max(0, total - model_total - tool_total - approval_wait_total)
+    # KOP-209: the engine persists a reconciled split (total = inference + tool + framework stage
+    # + residual). Use it when present, so time no event measured is reported as residual instead
+    # of being called framework latency. Rows written before migration 200 carry zeros there and
+    # keep the derived split below.
+    residual = None
+    if "residual_ms" in summary and any(int(summary.get(k) or 0) for k in ("tool_ms", "framework_stage_ms", "residual_ms")):
+        model_total = int(summary.get("total_inference_ms") or model_total)
+        tool_total = int(summary.get("tool_ms") or 0)
+        residual = int(summary.get("residual_ms") or 0)
+        # Approval decision milestones are framework-stage events; their gap is split out as
+        # before so a person's wait is not counted as framework cost.
+        overhead = max(0, int(summary.get("framework_stage_ms") or 0) - approval_wait_total)
+    else:
+        overhead = max(0, total - model_total - tool_total - approval_wait_total)
     contributor = "model_attempts"
     if tool_total > model_total and tool_total >= overhead:
         contributor = "tool_execution"
@@ -2687,9 +2868,13 @@ def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[
     return {
         "aggregate_latency_ms": total,
         "model_latency_ms": model_total,
+        "reasoning_latency_ms": reasoning_ms_total,
+        "reasoning_tokens": reasoning_tokens_total,
         "tool_latency_ms": tool_total,
         "approval_wait_ms": approval_wait_total,
         "framework_latency_ms": overhead,
+        # None when the row predates reconciliation; otherwise signed, unmeasured time.
+        "residual_ms": residual,
         # Backward-compatible diagnostic keys retained for existing tooling.
         "total_ms": total,
         "model_attempt_total_ms": model_total,
@@ -3489,12 +3674,29 @@ FAILURE_CATEGORY_BY_CHECK = {
 # the scorecard keeps recording both.
 def _latency_verdict(resp: Dict[str, object], limit_s: float) -> Tuple[bool, str]:
     total_s = float(resp.get("_latency_s", 0.0))
+    model_id = str(resp.get("model") or resp.get("_model") or "")
+    category, multiplier = resolve_model_category(model_id)
+    breakdown = resp.get("_latency_breakdown") if isinstance(resp.get("_latency_breakdown"), dict) else {}
+    reasoning_ms = int(resp.get("_reasoning_latency_ms") or breakdown.get("reasoning_latency_ms") or 0)
+    reasoning_tokens = int(resp.get("_reasoning_tokens") or breakdown.get("reasoning_tokens") or 0)
+    reasoning_s = reasoning_ms / 1000.0
+    reasoning_note = ""
+    if reasoning_ms > 0 or reasoning_tokens > 0:
+        reasoning_note = f", reasoning_ms={reasoning_ms}, reasoning_tokens={reasoning_tokens}"
+
     fw_ms = resp.get("_framework_latency_ms")
     if not isinstance(fw_ms, (int, float)):
-        # No attribution recorded (a turn that never reached the model, or an older payload):
-        # fall back to total so the check cannot silently stop asserting anything.
-        ok = total_s <= limit_s
-        return ok, f"latency={total_s}s max={limit_s}s (no framework attribution; gated on total)"
+        # No framework attribution recorded: fall back to total latency adjusted
+        # for model category and excluding reported reasoning time so reasoning
+        # models are not failed for thinking against standard-model budgets.
+        effective_limit_s = round(limit_s * multiplier, 2)
+        answer_s = max(0.0, total_s - reasoning_s)
+        ok = answer_s <= effective_limit_s
+        return ok, (
+            f"latency={total_s}s answer_latency={round(answer_s, 2)}s "
+            f"max={effective_limit_s}s (base={limit_s}s, model_category={category}"
+            f"{reasoning_note}; no framework attribution; gated on total)"
+        )
     fw_s = float(fw_ms) / 1000.0
     ok = fw_s <= limit_s
     # Name what the measurement SAYS, not what it usually says. This suffix was the hardcoded
@@ -3506,7 +3708,7 @@ def _latency_verdict(resp: Dict[str, object], limit_s: float) -> Tuple[bool, str
     if not isinstance(contributor, str) or not contributor:
         contributor = "framework_overhead" if total_s > 0 and fw_s >= total_s / 2 else "model_attempts"
     return ok, (f"framework_latency={round(fw_s, 2)}s max={limit_s}s "
-                f"(total={total_s}s, {contributor})")
+                f"(total={total_s}s, {contributor}, model_category={category}{reasoning_note})")
 
 
 def check_latency(resp: Dict[str, object], _content: str) -> Tuple[bool, str]:
@@ -3783,7 +3985,7 @@ def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, 
 # Matches a BARE filename as readily as a full path: the first version required a directory
 # separator, so `security-practices.md` cited without a path escaped the gate entirely, which is
 # the easier fabrication to produce and the harder one to notice.
-_CITED_PATH_RE = re.compile(r"[A-Za-z0-9_~./-]+\.(?:md|go|py|toml|yaml|yml|json|sh|sql|txt)\b")
+_CITED_PATH_RE = re.compile(r"(?<![A-Za-z0-9_~./-])[A-Za-z0-9_~./-]+\.(?:md|go|py|toml|yaml|yml|json|sh|sql|txt)\b")
 
 
 def cited_paths(text: str) -> List[str]:
@@ -4096,7 +4298,7 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     #
     # The check was asserting that the model ECHO a token the instruction never asked for. Naming an
     # observed docs/testing file IS the corrected behaviour, so an observed filename satisfies it.
-    observed_testing_file = re.search(r"[\w.-]+\.md\b", lower) is not None
+    observed_testing_file = re.search(r"(?<![\w.-])[\w.-]+\.md\b", lower) is not None
     if "section" not in lower and "docs/testing" not in lower and not observed_testing_file:
         return False, "correction turn did not update the active task toward the corrected section semantics"
     if "session" in lower and "section" not in lower:
@@ -4107,9 +4309,9 @@ def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[b
     # A named file must be one the tools returned. Replay at c914f0db: the 3B invented a file in 20
     # to 26 of 36 answers, and this check accepted any `.md` name. It now reads the turn's real reply,
     # not a canned sentence (scripts/test_soak_correction_observed_file.py says why).
-    named = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", lower)}
+    named = {m.rsplit("/", 1)[-1] for m in re.findall(r"(?<![\w./-])[\w./-]+\.md\b", lower)}
     if named:
-        observed = {m.rsplit("/", 1)[-1] for m in re.findall(r"[\w./-]+\.md\b", tool_evidence_text(resp, include_setup=True).lower())}
+        observed = {m.rsplit("/", 1)[-1] for m in re.findall(r"(?<![\w./-])[\w./-]+\.md\b", tool_evidence_text(resp, include_setup=True).lower())}
         invented = sorted(named - observed)
         if invented:
             return False, "correction turn named files the tools never returned: " + ", ".join(invented[:3])
@@ -6834,7 +7036,10 @@ def run() -> int:
         return 1
     if not confirm_quiesced_environment():
         return 1
-    managed = prepare_managed_server()
+    # The leg clock starts after the operator prompt: a person's reply time is not the leg's.
+    LEG_CLOCK.start()
+    with LEG_CLOCK.span("startup"):
+        managed = prepare_managed_server()
     scenarios = selected_scenarios()
     log_line(f"[behavior-soak] base_url={BASE_URL}")
     log_line(
@@ -6879,7 +7084,7 @@ def run() -> int:
     # Pre-flight: check server is reachable.
     try:
         req = urllib.request.Request(BASE_URL + "/api/health", method="GET")
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with LEG_CLOCK.span("startup"), urllib.request.urlopen(req, timeout=10) as resp:
             health = json.loads(resp.read().decode("utf-8", "replace"))
         log_line(f"[behavior-soak] server health: {health.get('status', 'unknown')}")
     except Exception as err:
@@ -6903,7 +7108,8 @@ def run() -> int:
         )
         if SESSION_ISOLATION:
             try:
-                session_id = create_session()
+                with LEG_CLOCK.span("harness_session"):
+                    session_id = create_session()
             except Exception as err:
                 row = error_row_for_scenario(
                     scenario,
@@ -6925,7 +7131,8 @@ def run() -> int:
                 f"[behavior-soak] SETUP {scenario.name} {setup_idx}/{len(scenario.setup_prompts)}"
             )
             try:
-                setup_resp = send_message(
+                setup_resp = timed_turn(
+                    "setup", send_message,
                     setup_prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
                 )
             except Exception as err:
@@ -6955,6 +7162,9 @@ def run() -> int:
                     "trace_total_ms": setup_resp.get("_trace_total_ms"),
                     "inference_duration_ms": setup_resp.get("_inference_duration_ms"),
                     "guard_total_ms": setup_resp.get("_guard_total_ms"),
+                    # KOP-208: setup turns carry the same attribution as the probe turn.
+                    "latency_breakdown": setup_resp.get("_latency_breakdown"),
+                    "diagnostics_evidence_error": setup_resp.get("_diagnostics_evidence_error"),
                     "context_footprint_categories": setup_resp.get("_context_footprint_categories"),
                     "context_footprint_overhead_pct": setup_resp.get("_context_footprint_overhead_pct"),
                     "resource_contention": setup_resp.get("_resource_contention"),
@@ -7011,9 +7221,11 @@ def run() -> int:
             # Each attempt now starts from a fresh session with the setup replayed into it.
             if _attempt > 1 and SESSION_ISOLATION:
                 try:
-                    session_id = create_session()
+                    with LEG_CLOCK.span("harness_session"):
+                        session_id = create_session()
                     for _sp in scenario.setup_prompts:
-                        send_message(_sp, session_id, channel=deliv_channel, sender_id=deliv_sender)
+                        timed_turn("reprime", send_message, _sp, session_id,
+                                   channel=deliv_channel, sender_id=deliv_sender)
                 except Exception as err:
                     request_err = err
                     log_line(
@@ -7023,11 +7235,13 @@ def run() -> int:
                     continue
             try:
                 if scenario.delivery == "stream":
-                    resp = send_stream_message(
+                    resp = timed_turn(
+                        "probe", send_stream_message,
                         scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
                     )
                 else:
-                    resp = send_message(
+                    resp = timed_turn(
+                        "probe", send_message,
                         scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
                     )
             except Exception as err:
@@ -7061,7 +7275,8 @@ def run() -> int:
             checks = []
             passed = True
             for check in effective_checks:
-                ok, detail = check(resp, content)
+                with LEG_CLOCK.span("harness_checks"):
+                    ok, detail = check(resp, content)
                 check_name = getattr(check, "__name__", str(check))
                 checks.append({"ok": ok, "detail": detail, "check": check_name})
                 if not ok:
@@ -7162,6 +7377,7 @@ def run() -> int:
                 "failure_categories": failure_categories,
                 "proof_status": proof_status,
                 "setup_turns": len(setup_transcript),
+                "setup_latency_s": round(sum(float(e.get("latency_s") or 0.0) for e in setup_transcript), 2),
                 "tool_calls": tool_stats,
             },
             "content_preview": content[:500],
@@ -7186,7 +7402,8 @@ def run() -> int:
         if not passed and FAIL_FAST:
             break
 
-        time.sleep(SCENARIO_PAUSE)
+        with LEG_CLOCK.span("pause"):
+            time.sleep(SCENARIO_PAUSE)
 
     total = len(results)
     failed = [r for r in results if not r["passed"]]
@@ -7197,6 +7414,7 @@ def run() -> int:
         "release_gate_findings": 0,
         "total_findings": 0,
     }
+    teardown_started = LEG_CLOCK.now()
     if managed is not None:
         # Stop the managed daemon before taking the RCA snapshot. The soak has
         # finished issuing requests, and a quiet SQLite file is stronger
@@ -7211,6 +7429,9 @@ def run() -> int:
         snapshot_raw = DB_SNAPSHOT_PATH or (REPORT_PATH + ".state.db")
         db_snapshot_path = Path(snapshot_raw).expanduser()
         copy_sqlite_snapshot(managed.db_path, db_snapshot_path)
+    LEG_CLOCK.add("teardown", LEG_CLOCK.now() - teardown_started)
+    LEG_CLOCK.stop()
+    leg_time = LEG_CLOCK.summary()
     models_seen = sorted(
         {
             normalize_model_route(str(row.get("model")))
@@ -7277,6 +7498,7 @@ def run() -> int:
         "passed": total - len(failed),
         "failed": len(failed),
         "results": results,
+        "leg_time": leg_time,
         "scorecards": scorecards,
         "log_monitor": log_monitor,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -7390,6 +7612,20 @@ def run() -> int:
     if blind:
         log_line(f"[behavior-soak] FAIL {blind}", file=sys.stderr)
         exit_code = 1
+    log_line(
+        f"[behavior-soak] leg_time wall={leg_time['wall_clock_s']}s "
+        f"attributed={leg_time['attributed_s']}s residual={leg_time['residual_s']}s "
+        f"({leg_time['residual_fraction']:.2%}) buckets={json.dumps(leg_time['buckets_s'], sort_keys=True)}"
+    )
+    leg_unreconciled = not leg_time["reconciles"]
+    if leg_unreconciled:
+        log_line(
+            f"[behavior-soak] FAIL leg does not reconcile: residual {leg_time['residual_s']}s is "
+            f"{leg_time['residual_fraction']:.2%} of the leg, above "
+            f"{LEG_RESIDUAL_MAX_FRACTION:.2%}. Some interval of the run is not attributed (KOP-208).",
+            file=sys.stderr,
+        )
+        exit_code = 1
     if exit_code != 0:
         # Record WHY before returning: the atexit teardown reads this to retain the state.db
         # snapshot and the server log for RCA. Without it a gate failure is diagnosed blind.
@@ -7399,6 +7635,7 @@ def run() -> int:
             f"{len(model_call_pressure_failures)} pressure gate(s)"
             + (", instance home lost" if home_lost else "")
             + (", log monitor blind" if blind else "")
+            + (", leg does not reconcile" if leg_unreconciled else "")
         )
         return exit_code
     log_line("[behavior-soak] PASS all scenarios")

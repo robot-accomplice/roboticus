@@ -5,7 +5,8 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/testutil"
 )
 
 // meteredExecutor reports two model attempts through the inference observer, the
@@ -32,13 +33,13 @@ func (e *meteredExecutor) RunLoop(ctx context.Context, session *Session) (string
 func TestRun_TurnTokensAreTheSumOfEveryModelAttempt(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &meteredExecutor{attempts: [][2]int{{5600, 120}, {5900, 410}}}
-	pipe := New(PipelineDeps{Store: store, Executor: exec, Guards: DefaultGuardChain()})
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Guards: guards.DefaultGuardChain()})
 
 	cfg := PresetAPI()
 	cfg.DecompositionGate = false
 	cfg.DelegatedExecution = false
 	cfg.TaskOperatingState = "test"
-	cfg.GuardSet = GuardSetNone
+	cfg.GuardSet = guards.GuardSetNone
 
 	outcome, err := pipe.Run(context.Background(), cfg, Input{Content: "show me the draft", AgentID: "test-agent"})
 	if err != nil {

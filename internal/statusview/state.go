@@ -81,11 +81,14 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 			// sidecar is ACTUALLY serving (queried live), not just the configured
 			// expectation — a sidecar reuses an already-provisioned GGUF across restarts,
 			// so it can serve a different model than the config names. Falls back to the
-			// configured value when the sidecar is unreachable (daemon down).
-			if cfg.Models.LocalChatHost.Enable && llm.IsBundledChatRoute(cfg.Models.Primary) {
+			// configured value when the sidecar is unreachable (daemon down). The sidecar is
+			// matched by endpoint, not name (KOP-418): an operator may declare it as
+			// [providers.local-qwen], and the label keeps that operator name.
+			if cfg.Models.LocalChatHost.Enable && llm.RouteServedByChatSidecar(cfg, cfg.Models.Primary) {
 				port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
 				if actual, ok := llm.ProbeBundledChatModel(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), 2*time.Second); ok {
-					snap.Model = llm.SidecarChatProviderName + "/" + actual
+					provider, _, _ := strings.Cut(strings.TrimSpace(cfg.Models.Primary), "/")
+					snap.Model = provider + "/" + actual
 				}
 			}
 		}
@@ -137,8 +140,10 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 // no live probe is available, so the configured tier is reported instead.
 func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time, tier llm.EmbeddingTier) map[string]any {
 	providers := []llm.ProviderStatus{}
+	chatRouteConfigured := false
 	if llmSvc != nil {
 		providers = llmSvc.Status()
+		chatRouteConfigured = llmSvc.ChatRouteConfigured()
 	}
 	if tier.Mode == "" {
 		tier = llm.ResolveEmbeddingTier(cfg)
@@ -172,7 +177,9 @@ func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time,
 		"cache_entries":          0,
 		"cache_hit_rate_pct":     0.0,
 		"providers":              providers,
-		"embedding":              tier,
+		// True when a configured chat route can authenticate; see llm.Service.ChatRouteConfigured.
+		"chat_route_configured": chatRouteConfigured,
+		"embedding":             tier,
 		// Which embedder backend the config selects (bundled sidecar vs a
 		// config-resolved provider) — so status shows whether the bundled
 		// embedder is the active engine, distinct from the live tier/mode.

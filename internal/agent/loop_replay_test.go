@@ -126,7 +126,7 @@ func TestLoop_SuppressesReplayOfSuccessfulSideEffectingToolCallsByProtectedResou
 					Type: "function",
 					Function: llm.ToolCallFunc{
 						Name:      "obsidian_write",
-						Arguments: `{"path":"note.md","content":"# second"}`,
+						Arguments: `{"path":"note.md","content":"# first"}`,
 					},
 				}},
 			},
@@ -191,7 +191,7 @@ func TestLoop_SuppressesReplayFromSessionHistoryAcrossFreshLoop(t *testing.T) {
 					Type: "function",
 					Function: llm.ToolCallFunc{
 						Name:      "obsidian_write",
-						Arguments: `{"path":"note.md","content":"# second"}`,
+						Arguments: `{"path":"note.md","content":"# first"}`,
 					},
 				}},
 			},

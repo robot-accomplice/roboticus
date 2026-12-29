@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // The EA creates its briefing and inbox-check jobs through this API. If the handler dropped the

@@ -334,6 +334,7 @@ func runLocalMemoryConsolidation(ctx context.Context) (map[string]any, error) {
 		"orphaned":            report.Orphaned,
 		"tier_synced":         report.TierSynced,
 		"skills_conf_synced":  report.SkillsConfSynced,
+		"phases":              report.Phases,
 	}, nil
 }
 

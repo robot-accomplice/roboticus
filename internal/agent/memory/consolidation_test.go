@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPipeline_GatingPreventsFrequentRuns(t *testing.T) {
@@ -174,6 +174,7 @@ func TestPipeline_Phase3_EpisodicPromotion(t *testing.T) {
 	ctx := context.Background()
 	pipe := NewConsolidationPipeline()
 	pipe.MinInterval = 0
+	pipe.Distiller = &mockDistiller{} // promotion needs a distilled fact
 
 	// 3 episodic entries similar enough for promotion (Jaccard > 0.5) but
 	// different enough to avoid within-tier dedup (Jaccard < 0.85).

@@ -61,11 +61,7 @@ func NewEngine(cfg Config) *Engine {
 		&authorityRule{},
 		&financialRule{maxAmountCents: cfg.MaxTransferCents},
 		&pathProtectionRule{workspaceOnly: cfg.WorkspaceOnly, allowedPaths: workspaceOnlyRoots(cfg)},
-		&rateLimitRule{
-			maxPerMinute: cfg.RateLimitPerMinute,
-			calls:        make(map[string][]time.Time),
-		},
-		&validationRule{maxParamBytes: cfg.MaxParamBytes},
+		&validationRule{maxParamBytes: cfg.MaxParamBytes, bashConfined: cfg.BashConfined},
 		&configProtectionRule{},
 	}
 	// Per-role tool gating (v1.4.0 RBAC): only when a loader is injected (daemon over
@@ -74,6 +70,12 @@ func NewEngine(cfg Config) *Engine {
 	if cfg.RoleToolPolicyLoader != nil {
 		rules = append(rules, &roleToolPolicyRule{load: cfg.RoleToolPolicyLoader})
 	}
+	// The rate limit records each call it allows, so it runs last: a call that a later rule
+	// denies must not use the budget.
+	rules = append(rules, &rateLimitRule{
+		maxPerMinute: cfg.RateLimitPerMinute,
+		calls:        make(map[string][]time.Time),
+	})
 	return &Engine{rules: rules}
 }
 
@@ -88,6 +90,22 @@ func workspaceOnlyRoots(cfg Config) []string {
 	return roots
 }
 
+// SetAllowedPaths live-updates the pathProtectionRule's allowed roots without
+// rebuilding the policy engine (KOP-84 config hot-reload).
+func (e *Engine) SetAllowedPaths(workspace string, allowedPaths []string) {
+	if e == nil {
+		return
+	}
+	roots := workspaceOnlyRoots(Config{Workspace: workspace, AllowedPaths: allowedPaths})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, r := range e.rules {
+		if pr, ok := r.(*pathProtectionRule); ok {
+			pr.allowedPaths = roots
+		}
+	}
+}
+
 // Config controls policy engine thresholds.
 type Config struct {
 	MaxTransferCents   int64    // max financial transfer in cents (default 10000 = $100)
@@ -100,6 +118,9 @@ type Config struct {
 	// (tools.ResolvePath) already does, and a policy that denies what the sandbox allows
 	// refuses the model's own files.
 	Workspace string
+	// BashConfined reports that the OS sandbox confines every bash command (sandbox.confine_bash).
+	// Only then may the bash command use shell syntax; unconfined, it gets the full validation check.
+	BashConfined bool
 	// RoleToolPolicyLoader, when non-nil, enables per-role tool gating (v1.4.0 RBAC):
 	// the engine adds a rule that denies a tool the bound user's RBAC role forbids.
 	// Injected by the daemon over the RBAC repo; nil elsewhere leaves behavior unchanged.

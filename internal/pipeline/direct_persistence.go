@@ -7,16 +7,17 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/db"
+	"kopos/internal/pipeline/turndiag"
 	"kopos/internal/textutil"
 )
 
 // diagSnippet returns a bounded, single-line snippet of content for diagnostic
 // events — the pipeline-side counterpart to the loop's loopContentSnippet, so
 // every content-decision event records a legible head of what was selected.
-func diagSnippet(s string, max int) string {
+func diagSnippet(s string, maxLen int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > max {
-		return textutil.TruncateBytes(s, max) + "…"
+	if len(s) > maxLen {
+		return textutil.TruncateBytes(s, maxLen) + "…"
 	}
 	return s
 }
@@ -26,7 +27,7 @@ func diagSnippet(s string, max int) string {
 // visible in turn_diagnostic_events (Rule 14) rather than reading as a clean
 // "ok" finalize. The answer was delivered to the user but is absent from durable
 // history, so a later turn may reconstruct a hole and confabulate.
-func (p *Pipeline) recordAssistantPersistFailed(ctx context.Context, dr *TurnDiagnosticsRecorder, sess *Session, content string, err error) {
+func (p *Pipeline) recordAssistantPersistFailed(ctx context.Context, dr *turndiag.TurnDiagnosticsRecorder, sess *Session, content string, err error) {
 	log.Error().Err(err).Str("session", sess.ID).Msg("failed to persist assistant message to durable history")
 	if dr == nil {
 		return
@@ -63,7 +64,7 @@ func (p *Pipeline) persistAssistantMessage(ctx context.Context, sess *Session, c
 	// sessions.updated_at drives ListSessions order and the DB quiescence check; a
 	// stamp failure was only logged before, which left both stale.
 	if err := db.NewSessionRepository(p.store).StoreAssistantReply(
-		context.WithoutCancel(ctx), id, sess.ID, content, topicTag); err != nil {
+		context.WithoutCancel(ctx), id, sess.ID, content, topicTag, sess.TurnOutsideAuthorSource()); err != nil {
 		return "", err
 	}
 	return id, nil

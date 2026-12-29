@@ -21,6 +21,34 @@ type SchemaField struct {
 	Properties  map[string]SchemaField `json:"properties,omitempty"`
 	Immutable   bool                   `json:"immutable,omitempty"`
 	Critical    bool                   `json:"critical,omitempty"`
+	Essential   bool                   `json:"essential,omitempty"`
+}
+
+// essentialFields are the settings an operator sets up or changes in normal use. The
+// settings UI shows them in each section; every other field (tuning knobs, budgets, row
+// limits, worker parameters) sits in the section's Advanced expander. A critical field is
+// always shown, so it is not repeated here. Keep this list short: it is the approachable
+// face of each section, not a ranking of importance.
+var essentialFields = map[string]bool{
+	"agent.name":                             true,
+	"agent.workspace":                        true,
+	"agent.delegation_enabled":               true,
+	"models.primary":                         true,
+	"models.fallbacks":                       true,
+	"models.routing.mode":                    true,
+	"server.port":                            true,
+	"server.bind":                            true,
+	"server.api_key":                         true,
+	"security.trusted_sender_ids":            true,
+	"security.operator_sender_ids":           true,
+	"security.filesystem.workspace_only":     true,
+	"security.filesystem.tool_allowed_paths": true,
+	"session.scope_mode":                     true,
+	"session.ttl_seconds":                    true,
+	"cache.prompt_compression":               true,
+	"treasury.daily_cap":                     true,
+	"treasury.per_payment_cap":               true,
+	"treasury.daily_inference_budget":        true,
 }
 
 // criticalFields marks config fields whose correct value is foundational to the
@@ -31,6 +59,12 @@ var criticalFields = map[string]bool{
 	"memory.embedding_provider": true,
 	"memory.embedding_model":    true,
 }
+
+// essentialProviderKeys are the provider settings (core.ProviderConfig JSON keys) that a
+// provider card shows; the card puts every other key (paths, headers, wire format,
+// behavior flags) in its Advanced expander. Providers are a map, not schema fields, so
+// they have this list instead of entries in essentialFields.
+var essentialProviderKeys = []string{"url", "is_local"}
 
 // immutableSections lists top-level config sections that require a restart.
 var immutableSections = map[string]bool{
@@ -74,13 +108,6 @@ var knownEnums = map[string][]string{
 	"security.trusted_authority":     core.SettableAuthorityNames(),
 	"security.api_authority":         core.SettableAuthorityNames(),
 	"context_budget.channel_minimum": core.ValidChannelMinimums(),
-	// Settable yield protocol/chain come from core's single source, scoped to the
-	// IMPLEMENTED values (internal/wallet/yield.go is Aave V3 on Base). The old
-	// hand-typed sets offered compound/ethereum/polygon, which had no
-	// implementation — non-functional config (Rule 16). Unimplemented
-	// protocols/chains are roadmapped (yield-multi-protocol-chain-support).
-	"yield.protocol": core.ValidYieldProtocols(),
-	"yield.chain":    core.ValidYieldChains(),
 }
 
 // modelPolicyReasonCodes / modelPolicySources come from the llm runtime single
@@ -174,10 +201,20 @@ var fieldDescriptions = map[string]string{
 	"agency.cadence_minutes":                      "Minutes between scheduled agency evaluations.",
 	"agency.max_concurrent_tasks":                 "Maximum concurrent autonomous tasks.",
 	"agency.cloud_token_daily_limit":              "Daily cloud-token ceiling for agency-initiated work. 0 blocks unattended cloud inference.",
+	"agency.cloud_cost_daily_limit":               "Per-window paid-cloud USD ceiling for agency-initiated work. 0 sets no separate USD ceiling.",
+	"agency.cloud_budget_window_hours":            "Rolling window in hours for agency paid-cloud token and cost caps. 0 defaults to 24.",
 	"agency.allowed_scopes":                       "Runtime state scopes the agency service may inspect.",
 	"agency.allowed_action_classes":               "Action classes the agency policy may consider.",
 	"agency.quiet_hours_start":                    "Optional local quiet-hours start time in HH:MM.",
 	"agency.quiet_hours_end":                      "Optional local quiet-hours end time in HH:MM.",
+	"agency.earned_autonomy.enabled":              "Let the agent ask to act alone in an action class you often confirm.",
+	"agency.earned_autonomy.min_decisions":        "Confirm or decline answers in one class before the agent may ask.",
+	"agency.earned_autonomy.min_acceptance_rate":  "Share of those answers that must be confirmations (0-1).",
+	"agency.earned_autonomy.window_days":          "Days the answers count, and days a refused request blocks a new one.",
+	"agency.outreach.enabled":                     "Let the agent message the operator unasked with ideas it generated.",
+	"agency.outreach.max_per_day":                 "Most unasked messages in one local day.",
+	"agency.outreach.min_interval_minutes":        "Shortest time between two unasked messages.",
+	"agency.outreach.platforms":                   "Channels for unasked messages; empty means every operator channel.",
 	"agency.notification_policy":                  "How agency outcomes are reported to the operator.",
 	"server.port":                                 "HTTP server port. Requires restart.",
 	"server.bind":                                 "Network interface to bind. Requires restart.",
@@ -189,7 +226,6 @@ var fieldDescriptions = map[string]string{
 	"models.policy":                               "Per-model lifecycle policy map controlling whether each model is enabled, niche-only, disabled, or benchmark-only, together with operator-visible reasons and evidence.",
 	"models.role_eligibility":                     "Per-model role eligibility map controlling whether each model may be used by the orchestrator, subagents, or both.",
 	"mechanic.quarantine_retention_days":          "Days to retain mechanic-quarantined rows before permanent purge eligibility.",
-	"models.stream_by_default":                    "Stream LLM responses by default.",
 	"models.routing.mode":                         "Routing strategy: primary, fallback, auto, metascore, etc.",
 	"models.routing.confidence_threshold":         "Minimum confidence to accept a model's response.",
 	"models.routing.local_first":                  "Prefer locally-hosted models when available.",
@@ -210,6 +246,7 @@ var fieldDescriptions = map[string]string{
 	"wallet.chain_id":                             "Blockchain chain ID. Requires restart.",
 	"wallet.rpc_url":                              "RPC endpoint URL for blockchain. Requires restart.",
 	"wallet.balance_poll_seconds":                 "Seconds between wallet balance checks.",
+	"wallet.payment_confirmations":                "Blocks that must hold a service payment before it counts as paid.",
 	"cache.enabled":                               "Enable semantic cache.",
 	"cache.ttl_seconds":                           "Cache entry time-to-live in seconds.",
 	"cache.similarity_threshold":                  "Minimum similarity for cache hits.",
@@ -228,7 +265,8 @@ func BuildSchema(cfg *core.Config) map[string]any {
 	defaults := core.DefaultConfig()
 	fields := walkStruct(reflect.ValueOf(defaults), reflect.ValueOf(*cfg), "", "")
 	return map[string]any{
-		"fields": fields,
+		"fields":                  fields,
+		"essential_provider_keys": essentialProviderKeys,
 	}
 }
 
@@ -340,6 +378,9 @@ func walkStruct(defaultVal, currentVal reflect.Value, prefix, section string) []
 		}
 		if criticalFields[dottedPath] {
 			sf.Critical = true
+		}
+		if essentialFields[dottedPath] {
+			sf.Essential = true
 		}
 
 		fields = append(fields, sf)

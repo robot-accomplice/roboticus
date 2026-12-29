@@ -35,7 +35,7 @@ func simulator(t *testing.T, body string) (*Store, *calendar.Client) {
 
 	client, err := calendar.NewClient(calendar.Config{
 		CalendarURL: srv.CalendarURL(),
-		Identity:    "zack@kustum.ae",
+		Identity:    "zack@example.com",
 	})
 	if err != nil {
 		t.Fatalf("building the client: %v", err)
@@ -53,8 +53,8 @@ func testEvent(uid string, start time.Time) calendar.Event {
 		Start:     start,
 		End:       start.Add(30 * time.Minute),
 		Title:     "Weekly review",
-		Organizer: "zack@kustum.ae",
-		Attendees: []calendar.Attendee{{Email: "zack@kustum.ae"}},
+		Organizer: "zack@example.com",
+		Attendees: []calendar.Attendee{{Email: "zack@example.com"}},
 	}
 }
 
@@ -286,7 +286,7 @@ func TestReplyWritesThePartStatBack(t *testing.T) {
 	}
 	var found bool
 	for _, at := range read.Event.Attendees {
-		if at.Email == "zack@kustum.ae" {
+		if at.Email == "zack@example.com" {
 			found = true
 			if at.PartStat != calendar.PartStatAccepted {
 				t.Errorf("the partstat read back is %q, want %q", at.PartStat, calendar.PartStatAccepted)
@@ -294,7 +294,7 @@ func TestReplyWritesThePartStatBack(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("the resource read back names no attendee zack@kustum.ae")
+		t.Error("the resource read back names no attendee zack@example.com")
 	}
 }
 

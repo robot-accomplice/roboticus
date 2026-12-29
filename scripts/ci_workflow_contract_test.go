@@ -3,6 +3,7 @@ package scripts_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -48,60 +49,31 @@ func TestCIWorkflowPromotionControlIsExactShapeAndExactSHA(t *testing.T) {
 	}
 }
 
-func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
+// The Lint job gates every later job. It runs the newest golangci-lint, not a pinned one: an old
+// pin stops loading the module when go.mod moves to a newer Go (2.12.2 at go 1.27.0, 2.13.1 at Go
+// 1.27.2 export data), and the newest release is built with the newest Go. The action itself
+// stays pinned by commit SHA: that pin is for supply-chain safety, not for the linter version.
+// scripts/golangci-pin.sh reads this line, so local runs follow it.
+func TestCIWorkflowRunsTheNewestGolangCILint(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("cwd: %v", err)
 	}
-	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "ci.yml")
-	raw, err := os.ReadFile(workflowPath)
+	raw, err := os.ReadFile(filepath.Join(testDir, "..", ".github", "workflows", "ci.yml"))
 	if err != nil {
 		t.Fatalf("read CI workflow: %v", err)
 	}
 	workflow := string(raw)
-
-	required := []string{
-		"uses: golangci/golangci-lint-action@v9",
-		"version: v2.14.0",
-	}
-	for _, marker := range required {
+	for _, marker := range []string{
+		"uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a",
+		"version: latest",
+	} {
 		if !strings.Contains(workflow, marker) {
 			t.Fatalf("CI workflow missing golangci-lint marker %q", marker)
 		}
 	}
-	for _, stale := range []string{"version: v2.11.4", "version: v2.12.2", "version: v2.13.1"} {
-		if strings.Contains(workflow, stale) {
-			t.Fatalf("CI workflow still pins stale golangci-lint %q", stale)
-		}
-	}
-
-	// THE PIN IS COUPLED TO go.mod, and that was learned the hard way rather than declared.
-	//
-	// golangci-lint refuses to load its configuration when the Go version it was BUILT with is
-	// lower than the version the module targets, and exits 3 without linting a single file:
-	// "the Go language version (go1.26) used to build golangci-lint is lower than the targeted
-	// Go version (1.27.0)". Lint gates every downstream job, so one stale pin skipped nine of
-	// them on the first CI run this branch ever had. The identical error appeared locally at the
-	// same time, from a stale golangci-lint shadowing a newer one on PATH: same coupling, two
-	// environments, stated nowhere.
-	//
-	// Asserted here rather than in a second file. A version pin duplicated across two tests is
-	// the same defect this suite already names elsewhere, where a third hand-written copy of a
-	// vocabulary is how the first two came to disagree.
-	const (
-		pinnedGo        = "1.27.4"
-		lintBuiltWithGo = "go1.27.1" // what v2.14.0 is built with; it reads 1.27.4 export data
-	)
-	gomodRaw, err := os.ReadFile(filepath.Join(testDir, "..", "go.mod"))
-	if err != nil {
-		t.Fatalf("read go.mod: %v", err)
-	}
-	if !strings.Contains(string(gomodRaw), "\ngo "+pinnedGo+"\n") {
-		t.Fatalf("go.mod no longer targets Go %s.\n\n"+
-			"The golangci-lint pin above (v2.14.0, built with %s) is chosen for that target. "+
-			"Confirm the pinned linter is built with the new Go version or later, bump the pin, "+
-			"and update both constants here. Discovering this from a red CI run costs the whole "+
-			"downstream matrix, because Lint gates it.", pinnedGo, lintBuiltWithGo)
+	if pin := regexp.MustCompile(`(?m)^\s*version: v?\d`).FindString(workflow); pin != "" {
+		t.Fatalf("CI workflow pins a linter version (%q): run the newest release", strings.TrimSpace(pin))
 	}
 }
 

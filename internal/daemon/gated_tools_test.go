@@ -9,8 +9,8 @@ import (
 )
 
 // TestEffectiveGatedTools_DefaultGatesEvaluate encodes the swarm D2 decision: when the
-// browser runtime is enabled, browser_evaluate (arbitrary in-page JS) is approval-gated by
-// default even if the operator did not list it; browser_click/type are NOT auto-gated.
+// browser runtime is enabled, browser_evaluate (arbitrary in-page JS) joins the gated set by
+// default (it blocks only under approvals.enabled=true) even if the operator did not list it; browser_click/type are NOT auto-gated.
 func TestEffectiveGatedTools_DefaultGatesEvaluate(t *testing.T) {
 	evalName := (&agenttools.BrowserEvaluateTool{}).Name()
 	clickName := (&agenttools.BrowserClickTool{}).Name()
@@ -59,7 +59,7 @@ func TestEffectiveGatedTools_DefaultGatesEvaluate(t *testing.T) {
 // TestEffectiveGatedTools_DefaultGatesCameraCapture pins the fix for the false consent
 // premise: camera_capture claims granted consent only when a call was actually confirmed, and
 // reaching Execute means the operator approved this capture only if the tool is actually
-// approval-gated. A RiskDangerous declaration alone routes through the per-turn authority
+// approval-gated and approvals.enabled=true. A RiskDangerous declaration alone routes through the per-turn authority
 // engine, not a live per-call prompt, so without an auto-gate an already-elevated or
 // injection-steered turn captures a photo with no confirmation. When the camera runtime is
 // enabled, camera_capture must join the gated set from the camera flag alone.

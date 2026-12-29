@@ -59,7 +59,7 @@ func TestNewHeartbeatDaemon(t *testing.T) {
 	}
 }
 
-func TestHeartbeatDaemon_AdjustInterval(t *testing.T) {
+func TestAdjustedIntervalForTier(t *testing.T) {
 	tests := []struct {
 		name     string
 		base     time.Duration
@@ -77,78 +77,17 @@ func TestHeartbeatDaemon_AdjustInterval(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewHeartbeatDaemon(tt.base, nil)
-			d.adjustInterval(tt.tier)
-			if d.interval != tt.expected {
-				t.Fatalf("expected %v, got %v", tt.expected, d.interval)
+			got := adjustedIntervalForTier(tt.base, tt.tier)
+			if got != tt.expected {
+				t.Fatalf("expected %v, got %v", tt.expected, got)
 			}
 		})
 	}
 }
 
-func TestHeartbeatDaemon_RunCancelledImmediately(t *testing.T) {
-	task := &mockTask{kind: TaskCacheEvict, result: TaskResult{Success: true}}
-	d := NewHeartbeatDaemon(10*time.Second, []HeartbeatTask{task})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	done := make(chan struct{})
-	go func() {
-		d.Run(ctx, func() *TickContext {
-			return &TickContext{SurvivalTier: core.SurvivalTierStable, Timestamp: time.Now()}
-		})
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Run did not return after cancel")
-	}
-}
-
-func TestHeartbeatDaemon_TasksExecuted(t *testing.T) {
-	task := &mockTask{kind: TaskMetricSnapshot, result: TaskResult{Success: true}}
-	d := NewHeartbeatDaemon(20*time.Millisecond, []HeartbeatTask{task})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-
-	d.Run(ctx, func() *TickContext {
-		return &TickContext{SurvivalTier: core.SurvivalTierStable, Timestamp: time.Now()}
-	})
-
-	count := task.callCount.Load()
-	if count == 0 {
-		t.Fatal("expected task to be called at least once")
-	}
-}
-
-func TestHeartbeatDaemon_WakeTrigger(t *testing.T) {
-	task := &mockTask{
-		kind:   TaskSurvivalCheck,
-		result: TaskResult{Success: true, ShouldWake: true},
-	}
-	d := NewHeartbeatDaemon(20*time.Millisecond, []HeartbeatTask{task})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
-	defer cancel()
-
-	d.Run(ctx, func() *TickContext {
-		return &TickContext{SurvivalTier: core.SurvivalTierStable, Timestamp: time.Now()}
-	})
-
-	// ShouldWake causes an immediate re-run, so call count should be > number of ticks.
-	count := task.callCount.Load()
-	if count < 2 {
-		t.Fatalf("expected wake to cause extra runs, got %d calls", count)
-	}
-}
-
 func TestHeartbeatTaskKind_Constants(t *testing.T) {
 	kinds := []HeartbeatTaskKind{
-		TaskSurvivalCheck, TaskUSDCMonitor, TaskYield, TaskMemoryPrune,
+		TaskSurvivalCheck, TaskUSDCMonitor, TaskMemoryPrune,
 		TaskCacheEvict, TaskMetricSnapshot, TaskAgentCardRefresh,
 	}
 	seen := make(map[HeartbeatTaskKind]bool)
@@ -179,7 +118,6 @@ func TestDomainForTask(t *testing.T) {
 	}{
 		{TaskSurvivalCheck, "financial"},
 		{TaskUSDCMonitor, "financial"},
-		{TaskYield, "financial"},
 		{TaskMemoryPrune, "memory"},
 		{TaskCacheEvict, "memory"},
 		{TaskMetricSnapshot, "monitoring"},
@@ -278,5 +216,35 @@ func TestTickContext_Fields(t *testing.T) {
 	}
 	if tc.SurvivalTier != core.SurvivalTierGrowth {
 		t.Fatal("SurvivalTier mismatch")
+	}
+}
+
+func TestRunDistributed_SurvivalTierBackoffIsPerDomainAndRaceFree(t *testing.T) {
+	financialTask := &mockTask{kind: TaskUSDCMonitor, result: TaskResult{Success: true}}
+	memoryTask := &mockTask{kind: TaskCacheEvict, result: TaskResult{Success: true}}
+	d := NewHeartbeatDaemon(20*time.Millisecond, []HeartbeatTask{financialTask, memoryTask})
+
+	intervals := DomainIntervals{
+		Financial:  20 * time.Millisecond,
+		Memory:     20 * time.Millisecond,
+		Monitoring: 20 * time.Millisecond,
+		Default:    20 * time.Millisecond,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+
+	// Dead tier triggers backoff (clamped to >=10s) after the first tick on each domain,
+	// so neither domain should tick repeatedly inside 150ms, and running concurrently
+	// across 2 domains must be race-free under -race.
+	d.RunDistributed(ctx, intervals, func() *TickContext {
+		return &TickContext{SurvivalTier: core.SurvivalTierDead, Timestamp: time.Now()}
+	})
+
+	if got := financialTask.callCount.Load(); got != 1 {
+		t.Fatalf("financial task ticks under Dead backoff = %d, want 1", got)
+	}
+	if got := memoryTask.callCount.Load(); got != 1 {
+		t.Fatalf("memory task ticks under Dead backoff = %d, want 1", got)
 	}
 }

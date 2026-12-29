@@ -11,7 +11,7 @@ import (
 // coreFileBaseline is the number of non-test .go files in internal/core.
 // KOP-20 shrinks core to config, paths and context IDs. The count may only
 // go down: lower this number in the same change that removes a file.
-const coreFileBaseline = 107
+const coreFileBaseline = 102
 
 // checkFileRatchet fails when got is above the baseline (core grew) or below
 // it (the baseline is stale and must come down with the change).

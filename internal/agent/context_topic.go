@@ -33,6 +33,15 @@ type topicSummaryCandidate struct {
 
 var currentSessionAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
 
+type anchorCandidate struct {
+	anchor  string
+	context string
+	named   bool
+	score   int
+	order   int
+	tokens  int
+}
+
 func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Message, latestUserContent string, tokenBudget int) []llm.Message {
 	if len(messages) == 0 || tokenBudget <= 0 || !wantsCurrentSessionTopicAnchor(latestUserContent) {
 		return nil
@@ -42,74 +51,14 @@ func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Messag
 		return nil
 	}
 
-	type anchorCandidate struct {
-		anchor  string
-		context string
-		named   bool
-		score   int
-		order   int
-		tokens  int
-	}
 	latestLower := strings.ToLower(latestUserContent)
-	latestTerms := relevanceTerms(latestUserContent)
-	byAnchor := make(map[string]anchorCandidate)
-	for i, msg := range messages {
-		if msg.Role != "user" && msg.Role != "assistant" {
-			continue
-		}
-		if strings.TrimSpace(msg.Content) == "" || msg.Content == latestUserContent {
-			continue
-		}
-		for _, anchor := range currentSessionAnchorRe.FindAllString(msg.Content, -1) {
-			normalized := strings.ToLower(strings.Trim(anchor, "`\"'.,;:()[]{}"))
-			if len(normalized) < 8 || strings.Count(normalized, "-") == 0 {
-				continue
-			}
-			context := topicSnippet(msg.Content)
-			summary := fmt.Sprintf("[Current-session topic anchor] %s: %s", normalized, context)
-			tokens := cb.estimateTokens(summary)
-			if tokens <= 0 || tokens > tokenBudget {
-				continue
-			}
-			score := relevanceScore(context, latestTerms) + 50 + i
-			if strings.Contains(latestLower, normalized) {
-				score += 200
-			}
-			contextLower := strings.ToLower(context)
-			named := isExplicitNamedConcernContext(contextLower)
-			if named {
-				score += 300
-			}
-			if prev, ok := byAnchor[normalized]; !ok || score > prev.score {
-				byAnchor[normalized] = anchorCandidate{
-					anchor:  normalized,
-					context: context,
-					named:   named,
-					score:   score,
-					order:   i,
-					tokens:  tokens,
-				}
-			}
-		}
-	}
-	if len(byAnchor) == 0 {
+	candidates := cb.collectTopicAnchorCandidates(messages, latestUserContent, latestLower, tokenBudget)
+	if len(candidates) == 0 {
 		return nil
 	}
 
-	candidates := make([]anchorCandidate, 0, len(byAnchor))
-	for _, candidate := range byAnchor {
-		candidates = append(candidates, candidate)
-	}
 	if wantsReturnToPriorTopic(latestLower) {
-		var namedCandidates []anchorCandidate
-		for _, candidate := range candidates {
-			if candidate.named {
-				namedCandidates = append(namedCandidates, candidate)
-			}
-		}
-		if len(namedCandidates) > 0 {
-			candidates = namedCandidates
-		}
+		candidates = preferNamedAnchorCandidates(candidates)
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].score == candidates[j].score {
@@ -118,6 +67,72 @@ func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Messag
 		return candidates[i].score > candidates[j].score
 	})
 
+	return buildTopicAnchorMessages(candidates, tokenBudget)
+}
+
+func (cb *ContextBuilder) collectTopicAnchorCandidates(messages []llm.Message, latestUserContent, latestLower string, tokenBudget int) []anchorCandidate {
+	latestTerms := relevanceTerms(latestUserContent)
+	byAnchor := make(map[string]anchorCandidate)
+	for i, msg := range messages {
+		if (msg.Role != "user" && msg.Role != "assistant") || strings.TrimSpace(msg.Content) == "" || msg.Content == latestUserContent {
+			continue
+		}
+		cb.scanMessageTopicAnchors(msg.Content, i, latestLower, latestTerms, tokenBudget, byAnchor)
+	}
+	candidates := make([]anchorCandidate, 0, len(byAnchor))
+	for _, candidate := range byAnchor {
+		candidates = append(candidates, candidate)
+	}
+	return candidates
+}
+
+func (cb *ContextBuilder) scanMessageTopicAnchors(content string, order int, latestLower string, latestTerms map[string]struct{}, tokenBudget int, byAnchor map[string]anchorCandidate) {
+	for _, anchor := range currentSessionAnchorRe.FindAllString(content, -1) {
+		normalized := strings.ToLower(strings.Trim(anchor, "`\"'.,;:()[]{}"))
+		if len(normalized) < 8 || strings.Count(normalized, "-") == 0 {
+			continue
+		}
+		context := topicSnippet(content)
+		summary := fmt.Sprintf("[Current-session topic anchor] %s: %s", normalized, context)
+		tokens := cb.estimateTokens(summary)
+		if tokens <= 0 || tokens > tokenBudget {
+			continue
+		}
+		score := relevanceScore(context, latestTerms) + 50 + order
+		if strings.Contains(latestLower, normalized) {
+			score += 200
+		}
+		named := isExplicitNamedConcernContext(strings.ToLower(context))
+		if named {
+			score += 300
+		}
+		if prev, ok := byAnchor[normalized]; !ok || score > prev.score {
+			byAnchor[normalized] = anchorCandidate{
+				anchor:  normalized,
+				context: context,
+				named:   named,
+				score:   score,
+				order:   order,
+				tokens:  tokens,
+			}
+		}
+	}
+}
+
+func preferNamedAnchorCandidates(candidates []anchorCandidate) []anchorCandidate {
+	var namedCandidates []anchorCandidate
+	for _, candidate := range candidates {
+		if candidate.named {
+			namedCandidates = append(namedCandidates, candidate)
+		}
+	}
+	if len(namedCandidates) > 0 {
+		return namedCandidates
+	}
+	return candidates
+}
+
+func buildTopicAnchorMessages(candidates []anchorCandidate, tokenBudget int) []llm.Message {
 	used := 0
 	var selected []llm.Message
 	for _, candidate := range candidates {

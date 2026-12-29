@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 )
 
 // ComponentConfigReloader is the interface consumable config subsystems
@@ -18,7 +18,7 @@ import (
 // ApplyConfig triggers the caller to roll back every previously applied
 // reloader by calling ApplyConfig with the arguments swapped.
 type ComponentConfigReloader interface {
-	ApplyConfig(ctx context.Context, old, new *Config) error
+	ApplyConfig(ctx context.Context, old, next *Config) error
 
 	// OwnedConfigFields returns the dotted config paths this reloader actually LIVE-APPLIES
 	// (e.g. "agent.log_level"). It is part of the interface, not an optional add-on, so a
@@ -426,13 +426,13 @@ var daemonLifecycle *ConfigLifecycle
 // anything else added after someone last remembered this function) reported NO changed fields at
 // all -- while the watcher still emitted StatusApplied. A reflection walk cannot forget a section
 // the way a maintainer can.
-func changedFields(old, new *Config) []string {
-	if old == nil || new == nil {
+func changedFields(old, next *Config) []string {
+	if old == nil || next == nil {
 		return nil
 	}
 	seen := make(map[string]bool)
 	var sections []string
-	for _, path := range changedLeafPaths(old, new) {
+	for _, path := range changedLeafPaths(old, next) {
 		section := path
 		if i := strings.Index(path, "."); i >= 0 {
 			section = path[:i]

@@ -11,7 +11,7 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/hostresources"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // This file is an ADVERSARIAL point-test suite for the v1.4.0 mechanic-autonomic ACT guard:

@@ -6,6 +6,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // The local-speed timeout message must describe the machine it is shown on (KOP-190 (#438)).
@@ -22,7 +23,7 @@ import (
 func timeoutDegradedTurn() FailurePresentationInput {
 	return FailurePresentationInput{
 		Err: core.NewError(core.ErrLLM, "empty response"),
-		Events: []TurnDiagnosticEvent{{
+		Events: []turndiag.TurnDiagnosticEvent{{
 			Type:    "fallback_triggered",
 			Details: map[string]any{"reason_code": "provider_timeout"},
 		}},

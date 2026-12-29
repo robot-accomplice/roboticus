@@ -60,20 +60,25 @@ type Source interface {
 	ListGGUFs(ctx context.Context, repo string) ([]GGUF, error)
 }
 
-// DefaultSourceName is the source used when the caller specifies none.
-const DefaultSourceName = "huggingface"
+// Canonical catalog source names.
+const (
+	// DefaultSourceName is the source used when the caller specifies none.
+	DefaultSourceName = "huggingface"
+	// HuggingBaySourceName is the canonical id for the Hugging Bay catalog source.
+	HuggingBaySourceName = "huggingbay"
+)
 
 // SourceNames lists the selectable source ids, in display order (default first).
-func SourceNames() []string { return []string{"huggingface", "huggingbay"} }
+func SourceNames() []string { return []string{DefaultSourceName, HuggingBaySourceName} }
 
 // ByName returns the catalog Source for a source id (aliases accepted: "hf",
 // "bay"/"hb"). An empty name resolves to the default (HuggingFace). client may be
 // nil (each source applies its own default timeout).
 func ByName(name string, client *http.Client) (Source, error) {
 	switch canonicalSourceName(name) {
-	case "huggingface":
+	case DefaultSourceName:
 		return newHuggingFace(client), nil
-	case "huggingbay":
+	case HuggingBaySourceName:
 		return newHuggingBay(client), nil
 	default:
 		return nil, fmt.Errorf("unknown catalog source %q (valid: %s)", strings.TrimSpace(name), strings.Join(SourceNames(), ", "))
@@ -84,10 +89,10 @@ func ByName(name string, client *http.Client) (Source, error) {
 // (lowercased) input for anything unrecognized so ByName can report it.
 func canonicalSourceName(name string) string {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "", "huggingface", "hf":
-		return "huggingface"
-	case "huggingbay", "hugging-bay", "hb", "bay":
-		return "huggingbay"
+	case "", DefaultSourceName, "hf":
+		return DefaultSourceName
+	case HuggingBaySourceName, "hugging-bay", "hb", "bay":
+		return HuggingBaySourceName
 	default:
 		return strings.ToLower(strings.TrimSpace(name))
 	}

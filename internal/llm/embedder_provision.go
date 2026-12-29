@@ -68,8 +68,12 @@ func EnsureEmbeddingModel(ctx context.Context, cfg *core.Config, onStatus func(s
 	if name == BundledEmbedderProviderName {
 		spec := BundledNomicGGUF
 		dest := BundledGGUFPath(cfg, spec)
-		if err := ProvisionGGUF(ctx, spec, dest, pullHTTPClient, func(msg string) { emitStatus(onStatus, msg) }, nil); err != nil {
-			return BundledRuntimeName, spec.File, fmt.Errorf("provision %s %s: %w", BundledRuntimeName, spec.File, err)
+		if valid, roErr := EnsureGGUFCacheWritable(cfg, spec); roErr != nil {
+			return BundledRuntimeName, spec.File, fmt.Errorf("provision %s %s: %w", BundledRuntimeName, spec.File, roErr)
+		} else if !valid {
+			if err := ProvisionGGUF(ctx, spec, dest, pullHTTPClient, func(msg string) { emitStatus(onStatus, msg) }, nil); err != nil {
+				return BundledRuntimeName, spec.File, fmt.Errorf("provision %s %s: %w", BundledRuntimeName, spec.File, err)
+			}
 		}
 		emitStatus(onStatus, "ready")
 		return BundledRuntimeName, spec.File, nil

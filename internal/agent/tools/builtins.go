@@ -3,9 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"kopos/internal/core"
@@ -46,11 +48,13 @@ func (t *ReadFileTool) Description() string {
 }
 func (t *ReadFileTool) Risk() RiskLevel { return RiskCaution }
 func (t *ReadFileTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed path"}},"required":["path"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Workspace-relative path or absolute allowed path"},"offset":{"type":"integer","description":"Optional 1-based start line for paginated reads"},"limit":{"type":"integer","description":"Optional max lines to return when paginating"}},"required":["path"]}`)
 }
 func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Path string `json:"path"`
+		Path   string `json:"path"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
@@ -61,14 +65,14 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, err
 	}
 
-	data, err := tctx.GetFS().ReadFile(resolved)
+	data, err := readToolFile(tctx, resolved)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file: %w", err)
-	}
-
-	const maxBytes = 1 << 20 // 1MB
-	if len(data) > maxBytes {
-		return nil, fmt.Errorf("file exceeds 1MB limit (%d bytes)", len(data))
+		if errors.Is(err, os.ErrNotExist) {
+			if hints := suggestClosestSiblingFiles(resolved, 5); len(hints) > 0 {
+				return nil, fmt.Errorf("%w (closest matches in %s: %s)", err, filepath.Base(filepath.Dir(resolved)), strings.Join(hints, ", "))
+			}
+		}
+		return nil, err
 	}
 
 	// Refuse a binary file rather than returning its bytes under a success status. A caller that
@@ -78,24 +82,60 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, fmt.Errorf("%s is %s, not readable text: %s", args.Path, description, remedy)
 	}
 
-	proof := NewArtifactReadProof("workspace_file", args.Path, string(data))
-	return &Result{Output: string(data), Metadata: proof.Metadata()}, nil
+	fullText := string(data)
+	out := paginateReadFileOutput(fullText, args.Offset, args.Limit, effectiveReadFileMaxBytes(tctx.ReadFileMaxBytes))
+	proof := NewArtifactReadProof("workspace_file", args.Path, fullText)
+	return &Result{Output: out, Metadata: proof.Metadata()}, nil
 }
 
-func rejectProtectedSourceArtifactWrite(path string, tctx *Context) error {
+func sameResolvedPath(a, b string) bool {
+	ca := strings.TrimSpace(a)
+	cb := strings.TrimSpace(b)
+	if ca == "" || cb == "" {
+		return false
+	}
+	ca = canonicalSandboxPath(filepath.Clean(ca))
+	cb = canonicalSandboxPath(filepath.Clean(cb))
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+func rejectProtectedSourceArtifactWrite(rawPath, resolved string, tctx *Context, resolveFn func(string) (string, error)) error {
 	if tctx == nil || len(tctx.ProtectedReadOnlyPaths) == 0 {
 		return nil
 	}
-	key := strings.TrimSpace(strings.ToLower(path))
-	if key == "" {
-		return nil
+	matches := func(candidate string) bool {
+		if resolveFn != nil && resolved != "" {
+			if candResolved, err := resolveFn(candidate); err == nil && sameResolvedPath(resolved, candResolved) {
+				return true
+			}
+		}
+		return sameResolvedPath(rawPath, candidate)
 	}
 	for _, protected := range tctx.ProtectedReadOnlyPaths {
-		if strings.TrimSpace(strings.ToLower(protected)) == key {
-			return fmt.Errorf("refusing to overwrite prompt-declared source artifact %q; use a read tool instead", path)
+		if matches(protected) {
+			return fmt.Errorf("refusing to overwrite prompt-declared source artifact %q; use a read tool instead", rawPath)
 		}
 	}
 	return nil
+}
+
+func attachTurnBackupMetadata(res *Result, backup TurnFileBackup) {
+	if res == nil || backup.BackupPath == "" {
+		return
+	}
+	meta := map[string]any{}
+	if len(res.Metadata) > 0 {
+		_ = json.Unmarshal(res.Metadata, &meta)
+	}
+	meta["backup_path"] = backup.BackupPath
+	meta["reversible"] = true
+	if raw, err := json.Marshal(meta); err == nil {
+		res.Metadata = raw
+	}
+	res.Output += fmt.Sprintf(" (pre-edit backup: %s)", backup.BackupPath)
 }
 
 // --- Write File Tool ---
@@ -131,13 +171,17 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
 	}
-	if err := rejectProtectedSourceArtifactWrite(args.Path, tctx); err != nil {
-		return nil, err
-	}
-
 	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
+	}
+	if err := rejectProtectedSourceArtifactWrite(args.Path, resolved, tctx, tctx.ResolveReadPath); err != nil {
+		return nil, err
+	}
+
+	backup, err := tctx.FileBackups.SnapshotBeforeWrite(tctx.GetFS(), resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to back up existing file before write: %w", err)
 	}
 
 	if err := tctx.GetFS().MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
@@ -160,12 +204,18 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 	if _, err := f.WriteString(args.Content); err != nil {
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close file: %w", err)
+	}
+	_ = tctx.FileBackups.RecordAfterWrite(tctx.GetFS(), resolved)
 
 	proof := NewArtifactProof("workspace_file", args.Path, args.Content, args.Append).WithResolvedPath(resolved)
-	return &Result{
+	res := &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
-	}, nil
+	}
+	attachTurnBackupMetadata(res, backup)
+	return res, nil
 }
 
 // --- Obsidian Write Tool ---
@@ -210,17 +260,38 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 	if filepath.Ext(relPath) == "" {
 		relPath += ".md"
 	}
-	if err := rejectProtectedSourceArtifactWrite(relPath, tctx); err != nil {
+	resolveObsidianNote := func(raw string) (string, error) {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			return "", fmt.Errorf("path is required")
+		}
+		if filepath.IsAbs(p) {
+			if filepath.Ext(p) == "" {
+				p += ".md"
+			}
+			return resolvePath(vaultRoot, p, tctx.AllowedPaths)
+		}
+		p = strings.TrimPrefix(p, "/")
+		if filepath.Ext(p) == "" {
+			p += ".md"
+		}
+		return resolvePath(vaultRoot, filepath.Join(vaultRoot, p), tctx.AllowedPaths)
+	}
+	resolved, err := resolveObsidianNote(relPath)
+	if err != nil {
 		return nil, err
 	}
-
-	resolved, err := resolvePath(vaultRoot, filepath.Join(vaultRoot, relPath), tctx.AllowedPaths)
-	if err != nil {
+	if err := rejectProtectedSourceArtifactWrite(relPath, resolved, tctx, resolveObsidianNote); err != nil {
 		return nil, err
 	}
 
 	if int64(len(args.Content)) > core.MaxObsidianNoteBytes {
 		return nil, fmt.Errorf("note exceeds maximum size of %d bytes", core.MaxObsidianNoteBytes)
+	}
+
+	backup, err := tctx.FileBackups.SnapshotBeforeWrite(tctx.GetFS(), resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to back up existing note before write: %w", err)
 	}
 
 	if err := tctx.GetFS().MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
@@ -243,12 +314,18 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 	if _, err := f.WriteString(args.Content); err != nil {
 		return nil, fmt.Errorf("failed to write note: %w", err)
 	}
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close note: %w", err)
+	}
+	_ = tctx.FileBackups.RecordAfterWrite(tctx.GetFS(), resolved)
 
 	proof := NewArtifactProof("obsidian_note", relPath, args.Content, args.Append).WithResolvedPath(resolved)
-	return &Result{
+	res := &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
-	}, nil
+	}
+	attachTurnBackupMetadata(res, backup)
+	return res, nil
 }
 
 func (t *ObsidianWriteTool) resolveVaultRoot(explicitRoot string, tctx *Context) (string, error) {
@@ -310,18 +387,22 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 	if args.OldText == "" {
 		return nil, fmt.Errorf("old_text is required for edit_file; use write_file to create or overwrite an artifact")
 	}
-	if err := rejectProtectedSourceArtifactWrite(args.Path, tctx); err != nil {
-		return nil, err
-	}
-
 	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
+	if err := rejectProtectedSourceArtifactWrite(args.Path, resolved, tctx, tctx.ResolveReadPath); err != nil {
+		return nil, err
+	}
 
-	data, err := tctx.GetFS().ReadFile(resolved)
+	data, err := readToolFile(tctx, resolved)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file: %w", err)
+		if errors.Is(err, os.ErrNotExist) {
+			if hints := suggestClosestSiblingFiles(resolved, 5); len(hints) > 0 {
+				return nil, fmt.Errorf("%w (closest matches in %s: %s)", err, filepath.Base(filepath.Dir(resolved)), strings.Join(hints, ", "))
+			}
+		}
+		return nil, err
 	}
 
 	content := string(data)
@@ -336,15 +417,23 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		newContent = strings.Replace(content, args.OldText, args.NewText, 1)
 	}
 
+	backup, err := tctx.FileBackups.SnapshotBeforeWrite(tctx.GetFS(), resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to back up existing file before edit: %w", err)
+	}
+
 	if err := tctx.GetFS().WriteFile(resolved, []byte(newContent), 0o644); err != nil {
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
+	_ = tctx.FileBackups.RecordAfterWrite(tctx.GetFS(), resolved)
 
 	proof := NewArtifactProof("workspace_file", args.Path, newContent, false).WithResolvedPath(resolved)
-	return &Result{
+	res := &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
-	}, nil
+	}
+	attachTurnBackupMetadata(res, backup)
+	return res, nil
 }
 
 // FileWriteSink is a tool that writes the file WriteDestination names. The declaration is
@@ -382,4 +471,21 @@ func writeDestination(params string) string {
 		return ""
 	}
 	return pathargs.FirstValue(fields, pathargs.FileAliases)
+}
+
+// readToolFile reads a file for a tool, refusing one over MaxFileBytes before its bytes are
+// loaded. Checking the size after ReadFile, as read_file did, still loads a multi-gigabyte file
+// into daemon memory first, and edit_file had no size check at all.
+func readToolFile(tctx *Context, resolved string) ([]byte, error) {
+	if info, err := tctx.GetFS().Stat(resolved); err == nil && info != nil && info.Size() > MaxFileBytes {
+		return nil, fmt.Errorf("file exceeds 1MB limit (%d bytes)", info.Size())
+	}
+	data, err := tctx.GetFS().ReadFile(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read file: %w", err)
+	}
+	if len(data) > MaxFileBytes { // the file grew between Stat and ReadFile
+		return nil, fmt.Errorf("file exceeds 1MB limit (%d bytes)", len(data))
+	}
+	return data, nil
 }

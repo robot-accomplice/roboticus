@@ -11,6 +11,7 @@ import (
 
 type Manifest struct {
 	SchemaVersion      string       `json:"schema_version"`
+	PackVersion        string       `json:"pack_version,omitempty"`
 	Release            string       `json:"release"`
 	Authority          string       `json:"authority"`
 	Rules              []string     `json:"rules"`

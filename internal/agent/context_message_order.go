@@ -38,29 +38,32 @@ func lastUserIndex(messages []llm.Message) int {
 	return -1
 }
 
-// placeOverlayNotes inserts the resolved overlay notes at overlayAnchor. When contractLast is
-// set, the last note is the output-contract note and goes at the end instead.
-func placeOverlayNotes(messages, notes []llm.Message, contractLast bool) []llm.Message {
-	var contract []llm.Message
-	if contractLast {
-		contract = []llm.Message{notes[len(notes)-1]}
-		notes = notes[:len(notes)-1]
-	}
-	if len(notes) > 0 {
+// placeOverlayNotes inserts the first anchored notes at overlayAnchor and appends the rest, the
+// loop's continuation brief and then the output-contract note, at the end.
+//
+// WHY two positions. The session notes are set by the pipeline once per turn, so at a fixed anchor
+// they never change the prefix. The continuation brief is rebuilt after every tool result (the
+// web-read or generic instruction, plus any new open issue), so at the anchor each change rewrote
+// the turn from there on: 8 of 18 calls of the 35B bars turn ac9f7a5a (2026-12-07), and 837 s of
+// re-reading across the eight bench tasks. At the tail a change costs only the brief, and its "the
+// tool results above" is true. The contract note stays last, the position the replay measured
+// (pipeline outputContractNote).
+func placeOverlayNotes(messages, notes []llm.Message, anchored int) []llm.Message {
+	if anchored > 0 {
 		at := overlayAnchor(messages)
-		messages = append(messages[:at], append(notes, messages[at:]...)...)
+		messages = append(messages[:at], append(append([]llm.Message(nil), notes[:anchored]...), messages[at:]...)...)
 	}
-	return append(messages, contract...)
+	return append(messages, notes[anchored:]...)
 }
 
-// overlayAnchor returns where the trailing overlay notes go: right after the first exchange
+// overlayAnchor returns where the anchored overlay notes go: right after the first exchange
 // (an assistant message and its tool results) that follows the turn's last user message. With
 // no exchange yet, or no user message, it returns len(messages), the end.
 //
-// The notes are constant within a turn (the pipeline sets the session notes before the loop,
-// and the continuation brief repeats), so a fixed anchor keeps each call of the turn a prefix of
-// the next. At the end they formed a trailing message that the next call replaced with a tool
-// exchange. Later system messages in history, such as the instruction reminder, still append.
+// The anchored notes are constant within a turn (the pipeline sets them before the loop), so a
+// fixed anchor keeps each call of the turn a prefix of the next. At the end they formed a trailing
+// message that the next call replaced with a tool exchange. Later system messages in history, such
+// as the instruction reminder, still append.
 func overlayAnchor(messages []llm.Message) int {
 	lastUser := lastUserIndex(messages)
 	if lastUser < 0 {

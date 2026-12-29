@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -76,6 +77,7 @@ func ParseToolCallsFromTextWithShapes(content string) ([]ToolCall, []string) {
 	unquoted := redactAttributedCalls(redactQuotedRegions(content))
 	record("xml_invoke", parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke"))
 	record("xml_toolcall", parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall"))
+	record("qwen_function", parseXMLInvokeToolCalls(unquoted, qwenFunctionPattern, qwenParameterPattern, "text_qwen_function"))
 	record("bare_tag", parseBareTagToolCalls(unquoted))
 	record("tool_calls_array", parseToolCallsArrayEnvelope(content))
 	// The one shape the system prompt documents.
@@ -122,6 +124,7 @@ func StripToolCallsFromText(content string) string {
 	}
 	content = dsmlToolCallsPattern.ReplaceAllString(content, "")
 	content = xmlInvokePattern.ReplaceAllString(content, "")
+	content = qwenToolCallBlockPattern.ReplaceAllString(content, "")
 	content = xmlToolCallPattern.ReplaceAllString(content, "")
 	content = stripBareTagToolCalls(content)
 	content = xmlFunctionCallsWrapperPattern.ReplaceAllString(content, "")
@@ -143,13 +146,19 @@ func StripToolCallsFromText(content string) string {
 		return normalizeStrippedToolCallText(content)
 	}
 
+	// Spans arrive grouped by marker, not by position, and two markers can claim overlapping
+	// text. Cut them in position order and never move the cursor backward, or text between
+	// spans is written twice and a later call survives the strip.
+	slices.SortFunc(spans, func(a, b span) int { return a.start - b.start })
 	var out strings.Builder
 	last := 0
 	for _, s := range spans {
 		if s.start > last {
 			out.WriteString(content[last:s.start])
 		}
-		last = s.end
+		if s.end > last {
+			last = s.end
+		}
 	}
 	if last < len(content) {
 		out.WriteString(content[last:])
@@ -295,54 +304,13 @@ func buildDSMLToolCall(rawName, rawBody string, index int) (ToolCall, bool) {
 		return ToolCall{}, false
 	}
 	return ToolCall{
-		ID:   fmt.Sprintf("text_dsml_%d", index),
+		ID:   mintTextToolCallID(fmt.Sprintf("dsml:%d", index)),
 		Type: "function",
 		Function: ToolCallFunc{
 			Name:      name,
 			Arguments: string(encoded),
 		},
 	}, true
-}
-
-// parseXMLInvokeToolCalls recovers the Anthropic-style and plain-XML inline
-// tool-call formats (same invoke/parameter shape as DSML, without the DSML
-// delimiters). invokePat captures (name, body); paramPat captures (name, value)
-// inside the body. Mirrors buildDSMLToolCall.
-func parseXMLInvokeToolCalls(content string, invokePat, paramPat *regexp.Regexp, idPrefix string) []ToolCall {
-	var calls []ToolCall
-	for _, match := range invokePat.FindAllStringSubmatch(content, -1) {
-		if len(match) < 3 {
-			continue
-		}
-		name := strings.TrimSpace(match[1])
-		if name == "" {
-			continue
-		}
-		args := map[string]string{}
-		for _, param := range paramPat.FindAllStringSubmatch(match[2], -1) {
-			if len(param) < 3 {
-				continue
-			}
-			paramName := strings.TrimSpace(param[1])
-			if paramName == "" {
-				continue
-			}
-			args[paramName] = strings.TrimSpace(param[2])
-		}
-		encoded, err := json.Marshal(args)
-		if err != nil {
-			continue
-		}
-		calls = append(calls, ToolCall{
-			ID:   fmt.Sprintf("%s_%d", idPrefix, len(calls)+1),
-			Type: "function",
-			Function: ToolCallFunc{
-				Name:      name,
-				Arguments: string(encoded),
-			},
-		})
-	}
-	return calls
 }
 
 // extractToolInvocation parses a JSON block into a ToolCall.
@@ -367,7 +335,7 @@ func extractToolInvocation(jsonStr string) (ToolCall, bool) {
 				// Shorthand: name is the tool_call value, params from root.
 				params := extractParams(raw)
 				return ToolCall{
-					ID:   fmt.Sprintf("text_%s", name),
+					ID:   mintTextToolCallID("shorthand:" + name),
 					Type: "function",
 					Function: ToolCallFunc{
 						Name:      name,
@@ -395,7 +363,7 @@ func extractToolInvocation(jsonStr string) (ToolCall, bool) {
 	params := extractParams(callPayload)
 
 	return ToolCall{
-		ID:   fmt.Sprintf("text_%s", name),
+		ID:   mintTextToolCallID("json:" + name),
 		Type: "function",
 		Function: ToolCallFunc{
 			Name:      name,
@@ -461,45 +429,6 @@ func extractParams(m map[string]json.RawMessage) string {
 	return "{}"
 }
 
-// ---------- Provider error classification (Rust parity) ----------
-
-// ClassifyProviderError maps a raw error string into one of 8 canonical
-// categories, matching Rust's classify_provider_error().
-func ClassifyProviderError(raw string) string {
-	lower := strings.ToLower(raw)
-
-	switch {
-	case strings.Contains(lower, "circuit breaker"):
-		return "provider temporarily unavailable"
-	case strings.Contains(lower, "no api key") || strings.Contains(lower, "no provider configured"):
-		return "no provider configured for this model"
-	case strings.Contains(lower, "401") || strings.Contains(lower, "403") || strings.Contains(lower, "authentication"):
-		return "provider authentication error"
-	case strings.Contains(lower, "429") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "rate_limit"):
-		return "provider rate limit reached"
-	case strings.Contains(lower, "402") || strings.Contains(lower, "quota") || strings.Contains(lower, "billing") || strings.Contains(lower, "credit"):
-		return "provider quota or billing issue"
-	case strings.Contains(lower, "500") || strings.Contains(lower, "502") || strings.Contains(lower, "503") || strings.Contains(lower, "504"):
-		return "provider server error"
-	case strings.Contains(lower, "request failed") || strings.Contains(lower, "timeout") || strings.Contains(lower, "connection"):
-		return "network error reaching provider"
-	default:
-		return "provider error"
-	}
-}
-
-// ProviderFailureUserMessage generates a user-facing message for a provider
-// failure, matching Rust's provider_failure_user_message().
-// When messageStored is true the user's input was persisted and will be retried;
-// otherwise the user should re-send.
-func ProviderFailureUserMessage(lastError string, messageStored bool) string {
-	classified := ClassifyProviderError(lastError)
-	if messageStored {
-		return fmt.Sprintf("I wasn't able to process your message (%s). Your message has been saved and I'll try again shortly.", classified)
-	}
-	return fmt.Sprintf("I wasn't able to process your message (%s). Could you please try sending it again?", classified)
-}
-
 // bareToolCallPattern matches the ATTRIBUTE-LESS Qwen2.5 / ChatML / Hermes tool call:
 //
 //	<tool_call>
@@ -529,7 +458,7 @@ func parseBareTagToolCalls(content string) []ToolCall {
 	var calls []ToolCall
 	for _, m := range bareToolCallPattern.FindAllStringSubmatch(content, -1) {
 		if tc, ok := extractToolInvocation(m[1]); ok {
-			tc.ID = fmt.Sprintf("text_bare_toolcall_%d", len(calls)+1)
+			tc.ID = mintTextToolCallID(fmt.Sprintf("bare:%d", len(calls)+1))
 			calls = append(calls, tc)
 		}
 	}
@@ -542,7 +471,7 @@ func parseBareTagToolCalls(content string) []ToolCall {
 		return nil
 	}
 	if tc, ok := lastBalancedObjectBefore(content[:idx]); ok {
-		tc.ID = "text_bare_toolcall_orphaned_1"
+		tc.ID = mintTextToolCallID("bare_orphaned:1")
 		return []ToolCall{tc}
 	}
 	return nil
@@ -643,7 +572,7 @@ func parseToolCallsArrayEnvelope(content string) []ToolCall {
 		}
 		for _, item := range items {
 			if tc, ok := extractToolInvocation(string(item)); ok {
-				tc.ID = fmt.Sprintf("text_tool_calls_%d", len(calls)+1)
+				tc.ID = mintTextToolCallID(fmt.Sprintf("tool_calls:%d", len(calls)+1))
 				calls = append(calls, tc)
 			}
 		}

@@ -11,6 +11,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/daemon"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/mechanic"
 )
 
@@ -48,7 +49,7 @@ func mechanicDomainProgress(w io.Writer) mechanic.Progress {
 // config so `check` and `repair` drive the SAME domain set. The workspace grounding
 // judge is best-effort (nil degrades the workspace domain to mechanical-only).
 func buildMechanicDeps(store *db.Store, cfg *core.Config) mechanic.Deps {
-	ks, _ := core.OpenKeystoreMachineForConfig(cfg)
+	ks, _ := keystore.OpenKeystoreMachineForConfig(cfg)
 	return mechanic.Deps{
 		Store:                   store,
 		Config:                  cfg,
@@ -86,7 +87,7 @@ func reportMechanicDomains(ctx context.Context, deps mechanic.Deps) (bool, error
 		proposedAny = true
 		printMechanicAction(mechanicRepairAction{
 			Name:   d.Domain,
-			Status: "needs_manual_action",
+			Status: mechanicStatusNeedsManualAction,
 			Detail: fmt.Sprintf("%d proposal(s): run `kopos mechanic repair` to apply", len(d.Proposed)),
 		})
 		for _, a := range d.Proposed {
@@ -180,7 +181,7 @@ func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, prompt mecha
 
 		printMechanicAction(mechanicRepairAction{
 			Name:   d.Domain,
-			Status: "needs_manual_action",
+			Status: mechanicStatusNeedsManualAction,
 			Detail: fmt.Sprintf("%d proposal(s)", len(d.Proposed)),
 		})
 		// Informational (manual / dead-ref) proposals: shown, never prompted or applied.
@@ -197,15 +198,15 @@ func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, prompt mecha
 	}
 
 	if !proposedAny {
-		printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "healthy", Detail: "no maintenance actions proposed"})
+		printMechanicAction(mechanicRepairAction{Name: mechanicDomainMaintenance, Status: "healthy", Detail: "no maintenance actions proposed"})
 		return nil
 	}
 	if !applyableAny {
-		printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "needs_manual_action", Detail: "manual action needed; nothing to auto-apply"})
+		printMechanicAction(mechanicRepairAction{Name: mechanicDomainMaintenance, Status: mechanicStatusNeedsManualAction, Detail: "manual action needed; nothing to auto-apply"})
 		return nil
 	}
 	if len(acceptedDomains) == 0 {
-		printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "needs_manual_action", Detail: "declined; nothing changed"})
+		printMechanicAction(mechanicRepairAction{Name: mechanicDomainMaintenance, Status: mechanicStatusNeedsManualAction, Detail: "declined; nothing changed"})
 		return nil
 	}
 
@@ -255,8 +256,8 @@ func renderMechanicApplyResult(result mechanic.ApplyResult) {
 	}
 	if result.FailedCount > 0 {
 		printMechanicAction(mechanicRepairAction{
-			Name:   "maintenance",
-			Status: "needs_manual_action",
+			Name:   mechanicDomainMaintenance,
+			Status: mechanicStatusNeedsManualAction,
 			Detail: fmt.Sprintf("%d applied, %d failed; re-run `kopos mechanic repair` to retry the failures",
 				result.AppliedCount, result.FailedCount),
 		})

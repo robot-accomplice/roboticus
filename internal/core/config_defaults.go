@@ -1,6 +1,9 @@
 package core
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // DefaultAgencyMaxCandidateAttempts is the executed-attempt budget after which
 // an agency candidate is parked (service gate) and its working-memory source
@@ -85,10 +88,20 @@ const AgencyVaultNotesPerLoop = 1
 // (contradiction-detection-soak-calibration).
 const AgencyVaultCandidateLimit = 20
 
-// DefaultConfig returns a Config with sensible defaults.
+// DefaultConfig returns a Config with sensible defaults anchored to the active
+// instance directory (ConfigDir(), which follows --config / KOPOS_CONFIG /
+// --profile and falls back to ~/.kopos when unset).
 func DefaultConfig() Config {
-	home := homeDir()
-	dataDir := filepath.Join(home, ".kopos")
+	return DefaultConfigForDir(ConfigDir())
+}
+
+// DefaultConfigForDir returns a Config with sensible defaults whose
+// instance-owned paths (workspace, logs, database, providers_file, wallet,
+// plugins) are anchored to dataDir rather than hardcoded to ~/.kopos (KOP-490).
+func DefaultConfigForDir(dataDir string) Config {
+	if strings.TrimSpace(dataDir) == "" {
+		dataDir = ConfigDir()
+	}
 
 	return Config{
 		Agent:         defaultAgentConfig(dataDir),
@@ -98,7 +111,7 @@ func DefaultConfig() Config {
 		Providers:     make(map[string]ProviderConfig),
 		ProvidersFile: filepath.Join(dataDir, "providers.toml"),
 		Memory:        defaultMemoryConfig(),
-		Cache:         CacheConfig{CompressionTargetRatio: 0.5},
+		Cache:         CacheConfig{CompressionTargetRatio: 0.5, PromptCacheTTL: "auto"},
 		Treasury:      defaultTreasuryConfig(),
 		Session:       SessionConfig{ScopeMode: "peer", TTLSeconds: 86400},
 		Wallet:        defaultWalletConfig(dataDir),
@@ -112,18 +125,22 @@ func DefaultConfig() Config {
 		Themes:         ThemesConfig{CatalogURL: "https://kopos.ai/registry/themes.json"},
 		Approvals:      ApprovalsConfig{TimeoutSeconds: 300},
 		Agency:         defaultAgencyConfig(),
-		CircuitBreaker: CircuitBreakerConfig{Threshold: 3, WindowSeconds: 60, CooldownSeconds: 60, MaxCooldownSeconds: 900},
-		SelfFunding:    SelfFundingConfig{Tax: SelfFundingTaxConfig{Enabled: false, Rate: 0.0}},
-		Yield:          defaultYieldConfig(),
+		CircuitBreaker: CircuitBreakerConfig{Threshold: 3, WindowSeconds: 60},
 		A2A:            defaultA2AConfig(),
 		Context:        defaultContextConfig(),
 		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true, RequireObservedNavigation: true},
 		WebTools:       WebToolsConfig{WebSearchEnabled: false, WebSearchURL: DefaultWebSearchURL, HTTPFetchEnabled: false, GholaEnabled: false},
-		Daemon:         DaemonConfig{AutoRestart: false},
-		Update:         UpdateConfig{Enabled: true, CheckIntervalHours: 24},
-		TierAdapt:      TierAdaptConfig{Enabled: false, T2DefaultPreamble: "Be concise and direct. Focus on accuracy.", T3T4Passthrough: true},
-		Digest:         DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
-		Compaction:     CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
+		Subagents: SubagentsConfig{
+			MaxConcurrency: DefaultSubagentsMaxConcurrency,
+			MaxIterations:  DefaultSubagentsMaxIterations,
+			TimeoutSeconds: DefaultSubagentsTimeoutSeconds,
+			MaxDepth:       DefaultSubagentsMaxDepth,
+		},
+		Daemon:     DaemonConfig{},
+		Update:     UpdateConfig{Enabled: true},
+		TierAdapt:  TierAdaptConfig{Enabled: false},
+		Digest:     DigestConfig{Enabled: true, MaxTokens: 512, DecayHalfLifeDays: 7.0},
+		Compaction: CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
 
 		Learning:   defaultLearningConfig(),
 		Multimodal: defaultMultimodalConfig(),
@@ -131,9 +148,9 @@ func DefaultConfig() Config {
 		Listen:     defaultListenConfig(),
 		Camera:     defaultCameraConfig(),
 		Knowledge:  KnowledgeConfig{Enabled: false},
-		Workspace:  WorkspaceCfg{IndexingEnabled: false},
-		Devices:    DeviceConfig{PairingEnabled: false},
-		Discovery:  DiscoveryConfig{MDNSEnabled: false},
+		Workspace:  WorkspaceCfg{},
+		Devices:    DeviceConfig{},
+		Discovery:  DiscoveryConfig{},
 		Obsidian:   ObsidianConfig{Enabled: false},
 		Backups:    defaultBackupsConfig(),
 		Mechanic:   MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
@@ -145,7 +162,11 @@ func DefaultConfig() Config {
 			SecurityDays:          DefaultSecurityRetentionDays,
 			ScratchpadArchiveDays: DefaultScratchpadArchiveRetentionDays,
 		},
-		Heartbeat:     defaultHeartbeatConfig(),
+		Heartbeat: defaultHeartbeatConfig(),
+		Scheduler: SchedulerConfig{
+			MaxExecutionTurns: DefaultSchedulerMaxExecutionTurns,
+			NoReasoning:       true,
+		},
 		ContextBudget: defaultContextBudgetConfig(),
 		ToolSearch:    defaultToolSearchConfig(),
 	}
@@ -162,16 +183,9 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		LogLevel:                    "info",
 		LogFormat:                   LogFormatConsole,
 		DelegationEnabled:           true,
-		DelegationMinComplexity:     0.35,
-		DelegationMinUtilityMargin:  0.15, // Rust parity
-		SpecialistRequiresApproval:  true, // Rust parity
 		CompositionPolicy:           "propose",
 		SkillCreationRigor:          "validate", // Rust parity: generate|validate|full
 		OutputValidationPolicy:      "sample",   // Rust parity: strict|sample|off
-		OutputValidationSampleRate:  0.1,        // Rust parity
-		MaxOutputRetries:            2,          // Rust parity
-		RetirementSuccessThreshold:  0.7,        // Rust parity
-		RetirementMinDelegations:    10,         // Rust parity
 		SlowPathInformEnabled:       false,
 	}
 }
@@ -179,39 +193,32 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 // defaultServerConfig returns the default ServerConfig sub-struct.
 func defaultServerConfig(dataDir string) ServerConfig {
 	return ServerConfig{
-		Port:                      DefaultServerPort,
-		Bind:                      DefaultServerBind,
-		LogDir:                    filepath.Join(dataDir, "logs"),
-		CronMaxConcurrency:        8,
-		LogMaxDays:                7,
-		RateLimitRequests:         100,
-		RateLimitWindowSecs:       60,
-		PerIPRateLimitRequests:    300,
-		PerActorRateLimitRequests: 200,
+		Port:       DefaultServerPort,
+		Bind:       DefaultServerBind,
+		LogDir:     filepath.Join(dataDir, "logs"),
+		LogMaxDays: 7,
 	}
 }
 
 // defaultModelsConfig returns the default ModelsConfig sub-struct.
 func defaultModelsConfig() ModelsConfig {
 	return ModelsConfig{
-		Primary:         "claude-sonnet-4-20250514",
-		Policy:          map[string]ModelPolicyConfig{},
-		RoleEligibility: map[string]ModelRoleConfig{},
+		Primary:                    DefaultPrimaryModel(),
+		Policy:                     map[string]ModelPolicyConfig{},
+		RoleEligibility:            map[string]ModelRoleConfig{},
+		LightTurnNoReasoning:       true,
+		BackgroundIdleDeferSeconds: DefaultBackgroundIdleDeferSeconds,
 		Routing: RoutingConfig{
 			Mode:                   "auto",
-			ConfidenceThreshold:    0.9,
-			EstimatedOutputTokens:  500,
 			AccuracyFloor:          0.5,
 			AccuracyMinObs:         5,
 			LatencyBudgetFraction:  1.0,
 			CostAware:              false,
 			PerProviderTimeoutSecs: 30,
-			MaxFallbackAttempts:    6,
 			LocalFirst:             true,
 		},
 		TieredInference: TieredInferenceConfig{
-			ConfidenceFloor:           0.6,
-			EscalationLatencyBudgetMs: 3000,
+			ConfidenceFloor: 0.6,
 		},
 	}
 }
@@ -226,10 +233,6 @@ func defaultTreasuryConfig() TreasuryConfig {
 		DailyInferenceBudget: 50.0,   // Rust parity: default_inference_budget() = 50.0
 		DailyCap:             2000.0, // Go-unique alias — mirrors DailyTransferLimit
 		TransferLimit:        500.0,  // Go-unique alias — mirrors HourlyTransferLimit
-		RevenueSwap: RevenueSwapConfig{
-			TargetSymbol: "USDC",
-			DefaultChain: "ETH",
-		},
 	}
 }
 
@@ -240,6 +243,9 @@ func defaultWalletConfig(dataDir string) WalletConfig {
 		ChainID:            8453,
 		RPCURL:             "https://mainnet.base.org",
 		BalancePollSeconds: 60,
+		// Base makes a block about every 2 s, so 3 confirmations cost about 6 s and keep a
+		// shallow reorg from un-paying a request that was already marked paid.
+		PaymentConfirmations: 3,
 	}
 }
 
@@ -278,15 +284,27 @@ func defaultSkillsConfig() SkillsConfig {
 // defaultAgencyConfig returns the default AgencyConfig sub-struct.
 func defaultAgencyConfig() AgencyConfig {
 	return AgencyConfig{
-		Enabled:              false,
-		AgencyLevel:          AgencyLevelDisabled,
-		AutonomyLevel:        AutonomyLevelAlwaysAsk,
-		CadenceMinutes:       360,
-		MaxConcurrentTasks:   1,
-		CloudTokenDailyLimit: 0,
-		AllowedScopes:        []string{"scheduler", "tasks", "memory"},
-		AllowedActionClasses: []string{"observe", "summarize", "diagnose"},
-		NotificationPolicy:   AgencyNotificationSummaryOnly,
+		Enabled:                false,
+		AgencyLevel:            AgencyLevelDisabled,
+		AutonomyLevel:          AutonomyLevelAlwaysAsk,
+		CadenceMinutes:         360,
+		MaxConcurrentTasks:     1,
+		CloudTokenDailyLimit:   0,
+		CloudCostDailyLimit:    0,
+		CloudBudgetWindowHours: DefaultAgencyCloudBudgetWindowHours,
+		AllowedScopes:          []string{"scheduler", "tasks", "memory"},
+		AllowedActionClasses:   []string{"observe", "summarize", "diagnose"},
+		NotificationPolicy:     AgencyNotificationSummaryOnly,
+		ReadOnlyNoReasoning:    true,
+		Outreach: AgencyOutreachConfig{
+			MaxPerDay:          DefaultAgencyOutreachMaxPerDay,
+			MinIntervalMinutes: DefaultAgencyOutreachMinIntervalMinutes,
+		},
+		EarnedAutonomy: AgencyEarnedAutonomyConfig{
+			MinDecisions:      DefaultEarnedAutonomyMinDecisions,
+			MinAcceptanceRate: DefaultEarnedAutonomyMinAcceptanceRate,
+			WindowDays:        DefaultEarnedAutonomyWindowDays,
+		},
 		// Park unresolvable candidates instead of re-investigating forever
 		// (recorded 2026-06-11: a junk item burned one cloud call per
 		// minute for days and accreted 23k audit rows).
@@ -301,26 +319,14 @@ func defaultAgencyConfig() AgencyConfig {
 	}
 }
 
-// defaultYieldConfig returns the default YieldConfig sub-struct.
-func defaultYieldConfig() YieldConfig {
-	return YieldConfig{
-		Enabled:             false,
-		Protocol:            "aave",
-		Chain:               "base",
-		MinDeposit:          50.0,
-		WithdrawalThreshold: 30.0,
-	}
-}
-
 // defaultA2AConfig returns the default A2AConfig sub-struct.
 func defaultA2AConfig() A2AConfig {
 	return A2AConfig{
-		Enabled:                true,
-		MaxMessageSize:         65536,
-		RateLimitPerPeer:       10,
-		SessionTimeoutSeconds:  3600,
-		RequireOnChainIdentity: true,
-		NonceTTLSeconds:        7200,
+		Enabled:               true,
+		MaxMessageSize:        65536,
+		RateLimitPerPeer:      10,
+		SessionTimeoutSeconds: 3600,
+		NonceTTLSeconds:       7200,
 	}
 }
 
@@ -328,9 +334,6 @@ func defaultA2AConfig() A2AConfig {
 func defaultContextConfig() ContextConfig {
 	return ContextConfig{
 		MaxTokens:               128000,
-		SoftTrimRatio:           0.8,
-		HardClearRatio:          0.95,
-		PreserveRecent:          10,
 		CheckpointEnabled:       false,
 		CheckpointIntervalTurns: 10,
 	}
@@ -340,11 +343,6 @@ func defaultContextConfig() ContextConfig {
 func defaultLearningConfig() LearningConfig {
 	return LearningConfig{
 		Enabled:                    true,
-		MinSequenceLength:          3,
-		MinSuccessRatio:            0.7,
-		PriorityBoostOnSuccess:     5,
-		PriorityDecayOnFailure:     10, // intentional 2:1 asymmetry with boost
-		MaxLearnedSkills:           100,
 		StaleProceduralDays:        30,
 		DeadSkillPriorityThreshold: 0,
 	}
@@ -354,7 +352,6 @@ func defaultLearningConfig() LearningConfig {
 func defaultMultimodalConfig() MultimodalConfig {
 	return MultimodalConfig{
 		VisionEnabled:        false,
-		AudioEnabled:         false,
 		MaxImageSizeBytes:    10 << 20, // 10 MiB
 		MaxAudioSizeBytes:    25 << 20, // 25 MiB
 		MaxVideoSizeBytes:    50 << 20, // 50 MiB
@@ -414,11 +411,8 @@ func defaultHeartbeatConfig() HeartbeatConfig {
 	return HeartbeatConfig{
 		IntervalSeconds:            60,
 		TreasuryIntervalSeconds:    300,
-		YieldIntervalSeconds:       600,
 		MemoryIntervalSeconds:      60,
 		MaintenanceIntervalSeconds: 60,
-		SessionIntervalSeconds:     60,
-		DiscoveryIntervalSeconds:   300,
 	}
 }
 
@@ -467,4 +461,10 @@ func defaultToolSearchConfig() ToolSearchConfig {
 			"search_capabilities", // search tools and skills by meaning before declining (KOP-407)
 		},
 	}
+}
+
+// DefaultContextBudgetTiers are the default token budgets of the context tiers L0 to L3.
+func DefaultContextBudgetTiers() [4]int {
+	d := defaultContextBudgetConfig()
+	return [4]int{d.L0, d.L1, d.L2, d.L3}
 }

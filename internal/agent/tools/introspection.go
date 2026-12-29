@@ -51,7 +51,7 @@ func (t *IntrospectionTool) ParameterSchema() json.RawMessage {
 		"properties": {
 			"aspect": {
 				"type": "string",
-				"enum": ["capabilities", "tools", "runtime", "memory", "all"],
+				"enum": ["capabilities", "tools", "subagents", "runtime", "memory", "all"],
 				"description": "Which aspect to introspect (default: all)"
 			}
 		}
@@ -71,6 +71,9 @@ func (t *IntrospectionTool) Execute(ctx context.Context, params string, _ *Conte
 
 	if p.Aspect == "capabilities" || p.Aspect == "all" {
 		sections = append(sections, t.capabilities())
+	}
+	if p.Aspect == "subagents" || p.Aspect == "capabilities" || p.Aspect == "all" {
+		sections = append(sections, t.subagents())
 	}
 	if p.Aspect == "tools" || p.Aspect == "all" {
 		sections = append(sections, t.tools())
@@ -110,13 +113,63 @@ func (t *IntrospectionTool) capabilities() string {
 }
 
 func (t *IntrospectionTool) tools() string {
-	names := t.toolNames()
+	var names []string
+	if t.toolNames != nil {
+		names = t.toolNames()
+	}
 	var sb strings.Builder
 	sb.WriteString("## Available Tools\n")
 	for _, name := range names {
 		fmt.Fprintf(&sb, "- %s\n", name)
 	}
 	return sb.String()
+}
+
+// subagents returns a structured breakdown of registered subagent capabilities
+// grouped by aspect (orchestration/creation, roles/roster, status/lifecycle)
+// so summaries reliably cover every available dimension rather than a subset
+// of a flat tool list (KOP-40).
+func (t *IntrospectionTool) subagents() string {
+	var names []string
+	if t.toolNames != nil {
+		names = t.toolNames()
+	}
+	var creation, roster, status []string
+	for _, raw := range names {
+		name := strings.TrimSpace(raw)
+		lower := strings.ToLower(name)
+		switch {
+		case lower == "orchestrate-subagents" || lower == "compose-subagent" || lower == "retry-task" ||
+			strings.Contains(lower, "spawn_subagent") || strings.Contains(lower, "delegate"):
+			creation = append(creation, name)
+		case strings.Contains(lower, "roster") || (strings.Contains(lower, "subagent") && strings.Contains(lower, "role")):
+			roster = append(roster, name)
+		case strings.Contains(lower, "subagent") && (strings.Contains(lower, "status") || strings.Contains(lower, "cancel") || strings.Contains(lower, "list")):
+			status = append(status, name)
+		}
+	}
+	if len(creation) == 0 && len(roster) == 0 && len(status) == 0 {
+		return "## Subagent Functionality\n- Status: No subagent tools are currently registered in this runtime."
+	}
+	var sb strings.Builder
+	sb.WriteString("## Subagent Functionality\n")
+	sb.WriteString("Cover all three aspects below when summarizing subagent capabilities:\n")
+	if len(creation) > 0 {
+		fmt.Fprintf(&sb, "- Creation & Orchestration: %s\n", strings.Join(creation, ", "))
+	} else {
+		sb.WriteString("- Creation & Orchestration: not registered\n")
+	}
+	if len(roster) > 0 {
+		fmt.Fprintf(&sb, "- Roles & Roster Discovery: %s\n", strings.Join(roster, ", "))
+	} else {
+		sb.WriteString("- Roles & Roster Discovery: not registered\n")
+	}
+	if len(status) > 0 {
+		fmt.Fprintf(&sb, "- Status & Lifecycle Management: %s\n", strings.Join(status, ", "))
+	} else {
+		sb.WriteString("- Status & Lifecycle Management: not registered\n")
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 func (t *IntrospectionTool) runtimeInfo() string {

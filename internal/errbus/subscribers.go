@@ -97,13 +97,13 @@ type RingBufferSubscriber struct {
 }
 
 // NewRingBufferSubscriber creates a ring buffer that holds the last cap events.
-func NewRingBufferSubscriber(cap int) *RingBufferSubscriber {
-	if cap < 1 {
-		cap = 1000
+func NewRingBufferSubscriber(capVal int) *RingBufferSubscriber {
+	if capVal < 1 {
+		capVal = 1000
 	}
 	return &RingBufferSubscriber{
-		buf: make([]ErrorEvent, cap),
-		cap: cap,
+		buf: make([]ErrorEvent, capVal),
+		cap: capVal,
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/keystore"
 	"kopos/internal/mail"
 	"kopos/internal/mail/maildb"
 	"kopos/internal/mailruntime"
@@ -77,7 +78,7 @@ func primaryAs[T any](svc *mail.Service) T {
 // channels.email.accounts. The "account" tool argument selects the account. A tool is
 // registered when at least one account has the server it needs. An account whose config
 // fails to load is skipped with a boot advisory that names it, so the other accounts still work.
-func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, store *db.Store, ks *core.Keystore) {
+func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, store *db.Store, ks *keystore.Keystore, operatorEmails []core.OperatorEmail) {
 	var primary mailAccountServices
 	if cfg, err := mailruntime.ConfigFromCore(emailCfg, ks); err != nil {
 		skipMailAccount(core.EmailPrimaryAccountName, err)
@@ -100,8 +101,9 @@ func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, st
 
 	// send_email (KOP-293 gap 7). RiskDangerous, so every send goes through the approval gate.
 	if send := (&agenttools.SendEmailTool{
-		Sender:   primaryAs[agenttools.MailSender](primary.sender),
-		Accounts: servicesAs[agenttools.MailSender](others, senderOf),
+		Sender:         primaryAs[agenttools.MailSender](primary.sender),
+		Accounts:       servicesAs[agenttools.MailSender](others, senderOf),
+		OperatorEmails: operatorEmails,
 	}); send.Sender != nil || len(send.Accounts) > 0 {
 		tools.Register(send)
 	}
@@ -137,4 +139,14 @@ func skipMailAccount(name string, err error) {
 	bootAdvisory(msg, func() {
 		log.Warn().Str("mail_account", name).Err(err).Msg("mail account skipped: its mail tools are not available")
 	})
+}
+
+// operatorEmails reads the operator's own addresses for send_email. A profile that does not load
+// gives none; the prompt phase loads the same profile and reports the error to the operator.
+func operatorEmails(workspace string) []core.OperatorEmail {
+	op, err := core.LoadOperatorConfig(workspace, "")
+	if err != nil {
+		return nil
+	}
+	return op.Identity.Emails
 }

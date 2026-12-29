@@ -3,8 +3,10 @@ package pipeline
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turntext"
 )
 
 type InspectionTargetResolution struct {
@@ -25,63 +27,17 @@ type SourceCodeTargetResolution struct {
 	PromptSummary string
 }
 
-// looksLikeFocusedInspectionTurn detects bounded workspace/filesystem
-// inspection. The embedder's inspection head decides (leansInspection, from
-// TurnClassification.LeansInspection); a
-// literal path parsed from the prompt is the one lexical fact that also counts.
-// On abstain (no classification) the turn is not forced onto the inspection
-// path. KOP-402 replaced the verb/target word lists that sat here.
-func looksLikeFocusedInspectionTurn(content string, leansInspection bool) bool {
-	lower := strings.ToLower(strings.TrimSpace(content))
-	if lower == "" || isContextSettingOnlyTurn(lower) || isPriorEvidenceSynthesisTurn(lower) {
-		return false
-	}
-	return leansInspection || len(extractInspectionPathCandidates(content)) > 0
-}
-
-func isPriorEvidenceSynthesisTurn(lower string) bool {
-	return containsAnyMarker(lower, []string{"return to the original topic", "original topic"}) &&
-		containsAnyMarker(lower, []string{"tool-backed facts", "observed docs facts", "previous facts"}) &&
-		containsAnyMarker(lower, []string{"affect the recommendation", "recommendation", "synthesize", "use those"})
-}
-
-// recallsPriorObservationTurn detects a continuation/correction turn that asks
-// the agent to RESTATE or CONTINUE from something it already observed earlier in
-// the session — "name one file you observed", "the doc you listed", "continue
-// the same task" — as opposed to a fresh inspection directive ("list the files
-// in X", "identify the docs you see"). The distinguishing signal is a
-// past-tense, second-person reference to the agent's own prior inspection act:
-// present-tense "you see"/"you can see" is a fresh look, not a recall, and is
-// intentionally excluded. A recall turn is truthfully answerable from the
-// conversation, so it must not carry a fresh in-turn inspection-evidence
-// obligation. Callers gate this on genuine prior in-session context so a
-// first-turn fabrication ("a file I observed" with no inspection ever) is still
-// caught.
-func recallsPriorObservationTurn(prompt string) bool {
-	lower := strings.ToLower(strings.TrimSpace(prompt))
-	if lower == "" {
-		return false
-	}
-	return containsAnyMarker(lower, []string{
-		"you observed", "you saw", "you found", "you listed",
-		"you noted", "you mentioned", "you identified", "you spotted",
-		"you reported", "you already", "observed earlier", "saw earlier",
-		"listed earlier", "noted earlier", "mentioned earlier",
-		"file you observed", "files you observed", "you observed there",
-	})
-}
-
 func referencesPriorInspectionRoot(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {
 		return false
 	}
-	return containsAnyMarker(lower, []string{"same", "still", "that", "current", "prior", "previous"}) &&
-		containsAnyMarker(lower, []string{"tree", "folder", "directory", "path", "docs", "project", "repo", "repository"})
+	return turntext.ContainsAnyMarker(lower, []string{"same", "still", "that", "current", "prior", "previous"}) &&
+		turntext.ContainsAnyMarker(lower, []string{"tree", "folder", "directory", "path", "docs", "project", "repo", "repository"})
 }
 
-func ResolveInspectionTarget(content, workspace string, allowedPaths []string, cl TurnClassification) InspectionTargetResolution {
-	if !looksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
+func ResolveInspectionTarget(content, workspace string, allowedPaths []string, cl classify.TurnClassification) InspectionTargetResolution {
+	if !turntext.LooksLikeFocusedInspectionTurn(content, cl.LeansInspection()) {
 		return InspectionTargetResolution{}
 	}
 
@@ -94,24 +50,24 @@ func ResolveInspectionTarget(content, workspace string, allowedPaths []string, c
 	case 0:
 		return InspectionTargetResolution{
 			ClarificationRequired: true,
-			PromptSummary:         inspectionShapingUnresolved(),
+			PromptSummary:         turntext.InspectionShapingUnresolved(),
 		}
 	case 1:
 		return InspectionTargetResolution{
 			ResolvedPaths: resolved,
-			PromptSummary: inspectionShapingResolved(resolved[0]),
+			PromptSummary: turntext.InspectionShapingResolved(resolved[0]),
 		}
 	default:
 		return InspectionTargetResolution{
 			ResolvedPaths:         resolved,
 			ClarificationRequired: true,
-			PromptSummary:         inspectionShapingCandidates(resolved),
+			PromptSummary:         turntext.InspectionShapingCandidates(resolved),
 		}
 	}
 }
 
 func resolveExplicitInspectionPaths(content, workspace string, allowedPaths []string) []string {
-	raw := extractInspectionPathCandidates(content)
+	raw := turntext.ExtractInspectionPathCandidates(content)
 	if len(raw) == 0 {
 		return nil
 	}
@@ -127,7 +83,14 @@ func resolveExplicitInspectionPaths(content, workspace string, allowedPaths []st
 func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []string) []string {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	var resolved []string
+	resolved = append(resolved, resolveVaultAliases(lower, workspace, allowedPaths)...)
+	resolved = append(resolved, resolveWorkspaceAndCodeAliases(lower, workspace, allowedPaths)...)
+	resolved = append(resolved, resolveHomeAliases(lower, workspace, allowedPaths)...)
+	return resolved
+}
 
+func resolveVaultAliases(lower, workspace string, allowedPaths []string) []string {
+	var resolved []string
 	if strings.Contains(lower, "desktop") && strings.Contains(lower, "vault") {
 		for _, path := range allowedPaths {
 			pathLower := strings.ToLower(filepath.ToSlash(path))
@@ -137,26 +100,27 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 			}
 		}
 	}
-
 	if strings.Contains(lower, "workspace") && strings.Contains(lower, "vault") {
 		workspaceVault := filepath.Clean(filepath.Join(workspace, "Vault"))
 		if _, ok := qualifyInspectionPath(workspaceVault, workspace, allowedPaths); ok {
 			resolved = append(resolved, workspaceVault)
 		}
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(filepath.ToSlash(path))
-			if strings.Contains(pathLower, "/workspace/vault") {
+			if strings.Contains(strings.ToLower(filepath.ToSlash(path)), "/workspace/vault") {
 				resolved = append(resolved, filepath.Clean(path))
 			}
 		}
 	}
+	return resolved
+}
 
-	if strings.Contains(lower, "workspace") && (strings.Contains(lower, "projects") || strings.Contains(lower, "files") || strings.Contains(lower, "contents")) {
-		if workspace != "" {
-			resolved = append(resolved, filepath.Clean(workspace))
-		}
+func resolveWorkspaceAndCodeAliases(lower, workspace string, allowedPaths []string) []string {
+	var resolved []string
+	if workspace != "" && strings.Contains(lower, "workspace") &&
+		turntext.ContainsAnyMarker(lower, []string{"projects", "files", "contents"}) {
+		resolved = append(resolved, filepath.Clean(workspace))
 	}
-	if strings.Contains(lower, "code folder") || strings.Contains(lower, "code directory") || strings.Contains(lower, "code repo") || strings.Contains(lower, "code repos") {
+	if turntext.ContainsAnyMarker(lower, []string{"code folder", "code directory", "code repo", "code repos"}) {
 		for _, path := range allowedPaths {
 			pathLower := strings.ToLower(path)
 			if strings.HasSuffix(pathLower, string(filepath.Separator)+"code") || strings.EqualFold(filepath.Base(path), "code") {
@@ -164,29 +128,31 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 			}
 		}
 	}
+	return resolved
+}
 
-	if strings.Contains(lower, "home folder") || strings.Contains(lower, "home directory") || strings.Contains(lower, "my home") {
+func resolveHomeAliases(lower, workspace string, allowedPaths []string) []string {
+	var resolved []string
+	if turntext.ContainsAnyMarker(lower, []string{"home folder", "home directory", "my home"}) {
 		if home := currentUserHomeDir(); home != "" {
 			if path, ok := qualifyInspectionPath(home, workspace, allowedPaths); ok {
 				resolved = append(resolved, path)
 			}
 		}
 	}
-
 	commonHomeAliases := map[string][]string{
-		"Downloads": []string{"downloads", "download folder", "downloads folder"},
-		"Desktop":   []string{"desktop", "desktop folder"},
-		"Documents": []string{"documents", "documents folder"},
+		"Downloads": {"downloads", "download folder", "downloads folder"},
+		"Desktop":   {"desktop", "desktop folder"},
+		"Documents": {"documents", "documents folder"},
 	}
 	for dir, markers := range commonHomeAliases {
-		if !containsAnyMarker(lower, markers) {
+		if !turntext.ContainsAnyMarker(lower, markers) {
 			continue
 		}
 		if path := resolveHomeChildAlias(dir, workspace, allowedPaths); path != "" {
 			resolved = append(resolved, path)
 		}
 	}
-
 	return resolved
 }
 
@@ -205,67 +171,6 @@ func resolveHomeChildAlias(dir, workspace string, allowedPaths []string) string 
 		}
 	}
 	return ""
-}
-
-var absolutePathCandidateRE = regexp.MustCompile(`/[^\n\r\t,;]+`)
-var windowsDrivePathCandidateRE = regexp.MustCompile(`[A-Za-z]:[\\/][^\n\r\t,;]+`)
-var uncPathCandidateRE = regexp.MustCompile(`\\\\[^\\/\s]+[\\/][^\n\r\t,;]+`)
-var tildePathCandidateRE = regexp.MustCompile(`(?:^|\s)(~(?:[\\/][^\n\r\t,;]+)?)`)
-
-func extractInspectionPathCandidates(content string) []string {
-	matches := absolutePathCandidateRE.FindAllString(content, -1)
-	matches = append(matches, windowsDrivePathCandidateRE.FindAllString(content, -1)...)
-	matches = append(matches, uncPathCandidateRE.FindAllString(content, -1)...)
-	tildeMatches := tildePathCandidateRE.FindAllStringSubmatch(content, -1)
-	if len(matches) == 0 && len(tildeMatches) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(matches)+len(tildeMatches))
-	for _, match := range matches {
-		candidate := cleanInspectionPathCandidate(match)
-		if strings.Contains(candidate, "/Desktop ") && !strings.Contains(candidate, "/Desktop/") {
-			candidate = strings.Replace(candidate, "/Desktop ", "/Desktop/", 1)
-		}
-		if strings.Contains(candidate, `\Desktop `) && !strings.Contains(candidate, `\Desktop\`) {
-			candidate = strings.Replace(candidate, `\Desktop `, `\Desktop\`, 1)
-		}
-		if candidate != "" {
-			out = append(out, candidate)
-		}
-	}
-	for _, match := range tildeMatches {
-		if len(match) < 2 {
-			continue
-		}
-		candidate := cleanInspectionPathCandidate(match[1])
-		if candidate != "" {
-			out = append(out, candidate)
-		}
-	}
-	return out
-}
-
-func cleanInspectionPathCandidate(candidate string) string {
-	candidate = strings.TrimSpace(candidate)
-	candidate = strings.Trim(candidate, "\"'`()[]{}<>")
-	candidate = strings.TrimRight(candidate, ".!?")
-	lower := strings.ToLower(candidate)
-	cutAt := -1
-	for _, marker := range []string{
-		" and ", " then ", " when ", " where ", " which ", " that ",
-		" so ", " but ", " before ", " after ", " report ", " return ",
-		" reply ", " provide ", ". report ", ". return ", ". reply ", ". provide ",
-	} {
-		if idx := strings.Index(lower, marker); idx >= 0 {
-			if cutAt < 0 || idx < cutAt {
-				cutAt = idx
-			}
-		}
-	}
-	if cutAt >= 0 {
-		candidate = strings.TrimSpace(candidate[:cutAt])
-	}
-	return strings.TrimRight(candidate, ".!?")
 }
 
 func qualifyInspectionPath(candidate, workspace string, allowedPaths []string) (string, bool) {

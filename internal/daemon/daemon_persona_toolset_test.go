@@ -8,6 +8,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/channel"
 	"kopos/internal/core"
+	"kopos/internal/keystore"
 	"kopos/internal/mailruntime"
 )
 
@@ -22,7 +23,7 @@ import (
 // registered conditionally. Nothing here reaches the network: the tool constructors
 // build clients and keep them, and the registry is discarded.
 func TestPersonaToolNamesAreRegisterableBuiltins(t *testing.T) {
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatal(err)
 	}

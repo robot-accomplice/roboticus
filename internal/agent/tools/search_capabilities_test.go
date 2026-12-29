@@ -12,7 +12,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // capabilityVecs is the geometry of the test catalog. Each capability points

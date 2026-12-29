@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -16,9 +17,14 @@ import (
 	"kopos/internal/appstate"
 	"kopos/internal/core"
 	"kopos/internal/db"
+	"kopos/internal/db/vecstore"
 	"kopos/internal/errbus"
+	"kopos/internal/keystore"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turnsettings"
+	"kopos/internal/security"
 )
 
 // LocalPipelineRuntime is the local, non-HTTP runtime used by CLI commands that
@@ -39,6 +45,12 @@ type BenchmarkRuntime struct {
 	// stopSidecar tears down a chat host THIS runtime started. Nil when one was already
 	// serving, so a runtime never stops a sidecar it does not own.
 	stopSidecar func()
+	// vectorIndex is the memory vector index this runtime opened; nil when it did not open.
+	vectorIndex *vecstore.Index
+	// turnWorkspaceRoot is the run's scratch root when the workspace is isolated, and
+	// empty otherwise. turnSeq numbers the turn workspaces created inside it.
+	turnWorkspaceRoot string
+	turnSeq           atomic.Int64
 }
 
 // pipelineRuntimeOptions distinguishes the isolated benchmark runtime from the
@@ -119,7 +131,7 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 		return bundledChatSidecarReachable(ctx)
 	})
 
-	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
+	ks, ksErr := keystore.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, benchmark provider key management unavailable")
 	}
@@ -156,34 +168,14 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	// problem justifies.
 	approvalsCfg := policy.ApprovalsConfig{BlockedTools: cfg.Approvals.BlockedTools}
 	if !opts.noOperator {
-		approvalsCfg = policy.ApprovalsConfig{
-			Enabled:        cfg.Approvals.Enabled,
-			GatedTools:     effectiveGatedTools(cfg),
-			BlockedTools:   cfg.Approvals.BlockedTools,
-			TimeoutSeconds: cfg.Approvals.TimeoutSeconds,
-			Rules:          approvalRules(cfg.Approvals.Rules),
-			Approvers:      cfg.Approvals.Approvers,
-		}
+		approvalsCfg = approvalsConfig(cfg)
 	}
 	approvalMgr := policy.NewApprovalManager(approvalsCfg)
 
 	memMgr := memory.NewManager(memory.Config{
-		TotalTokenBudget: 2048,
-		Budgets: memory.TierBudget{
-			Working:      cfg.Memory.WorkingBudget / 100.0,
-			Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-			Semantic:     cfg.Memory.SemanticBudget / 100.0,
-			Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-			Relationship: cfg.Memory.RelationshipBudget / 100.0,
-		},
+		ToolSummaryMaxChars: cfg.Memory.EffectiveToolSummaryMaxChars(),
 	}, store)
-	retriever := memory.NewRetriever(benchmarkRetrievalConfig(cfg), memory.TierBudget{
-		Working:      cfg.Memory.WorkingBudget / 100.0,
-		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
-		Semantic:     cfg.Memory.SemanticBudget / 100.0,
-		Procedural:   cfg.Memory.ProceduralBudget / 100.0,
-		Relationship: cfg.Memory.RelationshipBudget / 100.0,
-	}, store)
+	retriever := memory.NewRetriever(retrievalConfigFrom(cfg), tierBudgetFrom(cfg), store)
 
 	embedClient := benchmarkEmbeddingClient(cfg)
 	tools, err := benchmarkToolRegistry(ctx, cfg, store, embedClient)
@@ -212,6 +204,9 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 		stopSidecar()
 		return nil, fmt.Errorf("benchmark runtime: boundary secret: %w", err)
 	}
+	// Opened after the last early return, so a failed start never holds the index file.
+	vectorIndex := openVectorIndex(ctx, cfg, store)
+	retriever.SetVectorIndex(vectorIndex)
 	pipe := newBenchmarkPipeline(benchmarkPipelineParams{
 		cfg:            cfg,
 		modelWorkspace: modelWorkspace,
@@ -232,14 +227,18 @@ func newPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store, 
 	})
 
 	rt := &BenchmarkRuntime{
-		Pipeline: pipe,
-		Store:    store,
-		bgWorker: bgWorker,
-		errBus:   errBus,
-		cancel:   cancel,
+		Pipeline:    pipe,
+		Store:       store,
+		bgWorker:    bgWorker,
+		errBus:      errBus,
+		cancel:      cancel,
+		vectorIndex: vectorIndex,
 	}
 	if startedSidecar {
 		rt.stopSidecar = stopSidecar
+	}
+	if opts.isolateWorkspace {
+		rt.turnWorkspaceRoot = modelWorkspace
 	}
 	return rt, nil
 }
@@ -257,59 +256,14 @@ func (r *BenchmarkRuntime) Close() {
 	if r.errBus != nil {
 		r.errBus.Drain(3 * time.Second)
 	}
+	if r.vectorIndex != nil {
+		_ = r.vectorIndex.Close()
+	}
 	// Last: the sidecar outlives the pipeline that was using it, so it is stopped only after
 	// in-flight work has drained.
 	if r.stopSidecar != nil {
 		r.stopSidecar()
 	}
-}
-
-// newBenchmarkLLMService constructs the LLM service for the benchmark runtime
-// from the resolved provider list and routing config.
-func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *errbus.ErrorBus) (*llm.Service, error) {
-	llmSvc, err := llm.NewService(llm.ServiceConfig{
-		// The service resolves keys through the keystore it was HANDED, rather than whatever was
-		// last installed process-wide (KOP-120 (#354)).
-		KeyResolver: resolveKey,
-		Providers:   providers,
-		Primary:     cfg.Models.Primary,
-		Fallbacks:   cfg.Models.Fallback,
-		// Every service in the process spends against the SAME daily total, so each one carries
-		// the ceiling. Auxiliary services have no operator channel, so they refuse rather than ask.
-		DailyInferenceBudget: cfg.Treasury.DailyInferenceBudget,
-		// The MEASURED window of every route served by the bundled chat host. It is what the
-		// dispatch guard refuses an oversized request against (KOP-201).
-		BundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
-		Policies:           llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy),
-		Router: llm.RouterConfig{
-			CostAware:             cfg.Models.Routing.CostAware,
-			LocalFirst:            cfg.Models.Routing.LocalFirst,
-			AccuracyFloor:         cfg.Models.Routing.AccuracyFloor,
-			AccuracyMinObs:        cfg.Models.Routing.AccuracyMinObs,
-			PerProviderTimeoutSec: cfg.Models.Routing.PerProviderTimeoutSecs,
-			LatencyBudgetFraction: cfg.Models.Routing.LatencyBudgetFraction,
-		},
-		RoleEligibility: func() map[string]llm.RoleEligibility {
-			out := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
-			for model, eligibility := range cfg.Models.RoleEligibility {
-				out[model] = llm.RoleEligibility{
-					Orchestrator: eligibility.Orchestrator,
-					Subagent:     eligibility.Subagent,
-					Reason:       eligibility.Reason,
-				}
-			}
-			return out
-		}(),
-		BGWorker:      bgWorker,
-		ErrBus:        errBus,
-		ToolBlocklist: cfg.Models.ToolBlocklist,
-		ToolAllowlist: cfg.Models.ToolAllowlist,
-		Multimodal:    cfg.Multimodal,
-	}, store)
-	if err != nil {
-		return nil, fmt.Errorf("benchmark runtime: init LLM: %w", err)
-	}
-	return llmSvc, nil
 }
 
 // benchmarkPipelineParams carries the constructed runtime dependencies into
@@ -359,11 +313,13 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 	toolSearchCfg.CatalogScope = persona.scope
 	personaToolNames := persona.names
 	return pipeline.New(pipeline.PipelineDeps{
-		Store:     p.store,
-		LLM:       p.llmSvc,
-		Injection: &injectionAdapter{det: p.injection},
-		Retriever: &retrieverAdapter{r: p.retriever, intent: pipeline.NewSemanticIntentClassifier(p.embedClient)},
-		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store, policy: p.policyEngine, approvals: p.approvalMgr},
+		MemoryRetrieval: cfg.Memory.RetrievalSettings(),
+		TurnEnvelopes:   cfg.TurnEnvelopes,
+		Store:           p.store,
+		LLM:             p.llmSvc,
+		Injection:       &injectionAdapter{det: p.injection},
+		Retriever:       &retrieverAdapter{r: p.retriever, intent: classify.NewSemanticIntentClassifier(p.embedClient)},
+		Skills:          &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store, policy: p.policyEngine, approvals: p.approvalMgr},
 		Executor: &executorAdapter{
 			llmSvc:                   p.llmSvc,
 			store:                    p.store,
@@ -376,11 +332,14 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			toolSearchCfg:            toolSearchCfg,
 			promptConfig:             p.basePromptCfg,
 			budgetCfg:                &cfg.ContextBudget,
+			memoryBudgets:            memoryBudgetsFromConfig(cfg.Memory),
 			bundledChatCtxSize:       resolveChatTuning(cfg).CtxSize,
 			cacheCfg:                 &cfg.Cache,
 			useDigest:                false,
 			maxTurnDuration:          time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            cfg.Agent.AutonomyMaxReactTurns,
+			maxReadOnlyExploration:   cfg.Agent.MaxReadOnlyExploration,
+			readOnlyHardCap:          cfg.Agent.ReadOnlyHardCap,
 			toolResultContextTokens:  cfg.Agent.ToolResultContextTokens,
 			parallelToolWorkers:      cfg.Agent.ParallelToolWorkers,
 			overflowParker:           newScratchpadOverflowParker(p.store),
@@ -389,6 +348,9 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			browserActuation:         browserActuationLabel(cfg.Browser),
 			bashUnconfined:           bashUnconfined(cfg.Sandbox),
 			bashExtraWritableRoots:   cfg.Sandbox.AllowedPaths,
+			bashEnvPassthrough:       cfg.Sandbox.EnvPassthrough,
+			protectedPaths:           cfg.ProtectedPaths(),
+			untrustedTaintOff:        !cfg.Security.UntrustedTaint,
 			toolRecorder:             &toolCallRecorderAdapter{store: p.store},
 			skillNames:               p.skillInv.Names,
 		},
@@ -408,17 +370,11 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			skillNames:         p.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{
+			store:            p.store,
 			tools:            p.tools,
 			embedClient:      p.embedClient,
 			toolSearchCfg:    toolSearchCfg,
 			personaToolNames: personaToolNames,
-		},
-		Capabilities: &capabilitySummaryAdapter{
-			store:      p.store,
-			tools:      p.tools,
-			promptBase: p.basePromptCfg,
-			skillNames: p.skillInv.Names,
-			access:     pipeline.ConfiguredAccessFromConfig(cfg),
 		},
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(cfg),
@@ -429,7 +385,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		Workspace:     p.modelWorkspace,
 		AllowedPaths:  cfg.Security.AllowedPaths,
 		ObsidianVault: cfg.Obsidian.VaultPath,
-		CheckpointPolicy: &pipeline.CheckpointPolicy{
+		CheckpointPolicy: &turnsettings.CheckpointPolicy{
 			Enabled:       cfg.Context.CheckpointEnabled,
 			IntervalTurns: cfg.Context.CheckpointIntervalTurns,
 		},
@@ -439,7 +395,9 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 func benchmarkToolRegistry(ctx context.Context, cfg *core.Config, store *db.Store, ec *llm.EmbeddingClient) (*agent.ToolRegistry, error) {
 	tools := agent.NewToolRegistry()
 	tools.Register(&agenttools.EchoTool{})
-	tools.Register(&agenttools.BashTool{})
+	if security.BashAvailable(cfg.Sandbox.ConfineBash) {
+		tools.Register(&agenttools.BashTool{})
+	}
 	tools.Register(&agenttools.ReadFileTool{})
 	tools.Register(&agenttools.WriteFileTool{})
 	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {
@@ -453,7 +411,7 @@ func benchmarkToolRegistry(ctx context.Context, cfg *core.Config, store *db.Stor
 	tools.Register(&agenttools.CronTool{})
 	tools.Register(&agenttools.RuntimeContextTool{})
 	tools.Register(&agenttools.MemoryStatsTool{})
-	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
+	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, version, tools.Names)
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
 	tools.Register(&agenttools.RequestToolsTool{})
@@ -462,6 +420,7 @@ func benchmarkToolRegistry(ctx context.Context, cfg *core.Config, store *db.Stor
 	tools.Register(&agenttools.FetchAssetTool{})
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays, &cfg.Memory.Retention))
 	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
+	tools.Register(agenttools.NewMemoryForgetTool(store))
 	tools.Register(agenttools.NewScratchpadTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))

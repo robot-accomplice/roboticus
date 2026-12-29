@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"kopos/internal/core"
 	"kopos/internal/netguard"
 	"kopos/internal/textutil"
 )
@@ -165,12 +166,22 @@ func looksLikeSearchProviderChallenge(body []byte) bool {
 
 // HTTPFetchTool fetches content from a URL.
 type HTTPFetchTool struct {
-	httpClient *http.Client
-	resolver   netguard.Resolver
+	httpClient       *http.Client
+	resolver         netguard.Resolver
+	maxDownloadBytes int
 }
 
-// NewHTTPFetchTool creates an HTTP fetch tool.
+// NewHTTPFetchTool creates an HTTP fetch tool with the default download cap.
 func NewHTTPFetchTool() *HTTPFetchTool {
+	return NewHTTPFetchToolWithMaxBytes(core.DefaultWebMaxFetchDownloadBytes)
+}
+
+// NewHTTPFetchToolWithMaxBytes creates an HTTP fetch tool bounded to maxBytes
+// (non-positive falls back to core.DefaultWebMaxFetchDownloadBytes).
+func NewHTTPFetchToolWithMaxBytes(maxBytes int) *HTTPFetchTool {
+	if maxBytes <= 0 {
+		maxBytes = core.DefaultWebMaxFetchDownloadBytes
+	}
 	return &HTTPFetchTool{
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
@@ -181,15 +192,16 @@ func NewHTTPFetchTool() *HTTPFetchTool {
 				return nil
 			},
 		},
-		resolver: net.DefaultResolver,
+		resolver:         net.DefaultResolver,
+		maxDownloadBytes: maxBytes,
 	}
 }
 
-func (t *HTTPFetchTool) Name() string { return "http_fetch" }
+func (t *HTTPFetchTool) Name() string { return toolNameHTTPFetch }
 
 // maxFetchDownloadBytes bounds what http_fetch downloads (bandwidth and memory). It is not the
 // context budget: the model-facing token budget is applied centrally, per result, by the agent loop.
-const maxFetchDownloadBytes = 256 * 1024
+const maxFetchDownloadBytes = core.DefaultWebMaxFetchDownloadBytes
 
 func (t *HTTPFetchTool) Description() string { return "Fetch content from a URL via HTTP GET." }
 func (t *HTTPFetchTool) Risk() RiskLevel     { return RiskCaution }
@@ -247,7 +259,11 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, tctx *Contex
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchDownloadBytes))
+	limit := int64(t.maxDownloadBytes)
+	if limit <= 0 {
+		limit = maxFetchDownloadBytes
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return nil, fmt.Errorf("reading response: %w", err)
 	}

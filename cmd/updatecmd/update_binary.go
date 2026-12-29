@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // binaryName returns the expected release artifact name for the current platform.
@@ -71,6 +72,50 @@ func downloadReleaseAsset(ctx context.Context, asset ReleaseAsset) (string, erro
 
 // performUpdate downloads the latest release, verifies its checksum, and replaces
 // the running binary.
+// downloadAndVerifyReleaseChecksums fetches SHA256SUMS.txt from the release,
+// verifies its detached Ed25519 signature (SHA256SUMS.txt.sig) whenever the
+// binary has a pinned release public key (KOP-427), and parses the checksum map.
+// Shared across binary and runtime archive updates so every release asset
+// passes the same authenticity gate.
+func downloadAndVerifyReleaseChecksums(ctx context.Context, rel LatestRelease, announce bool) (map[string]string, error) {
+	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
+	if err != nil {
+		return nil, fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
+	}
+	if announce {
+		cmdutil.PrintStep("Downloading checksums")
+	}
+	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
+	if err != nil {
+		return nil, fmt.Errorf("failed to download checksums: %w", err)
+	}
+	defer func() { _ = os.Remove(checksumPath) }()
+
+	if strings.TrimSpace(update.PinnedReleasePublicKeyHex) != "" {
+		sigAsset, sigErr := findAsset(rel, update.ChecksumSignatureAssetName)
+		if sigErr != nil {
+			return nil, fmt.Errorf("release %s missing %s (signed updates required): %w", rel.TagName, update.ChecksumSignatureAssetName, sigErr)
+		}
+		sigPath, dlErr := downloadReleaseAsset(ctx, sigAsset)
+		if dlErr != nil {
+			return nil, fmt.Errorf("failed to download %s: %w", update.ChecksumSignatureAssetName, dlErr)
+		}
+		defer func() { _ = os.Remove(sigPath) }()
+		if err := update.VerifyChecksumFileSignatureIfPinned(checksumPath, sigPath); err != nil {
+			return nil, fmt.Errorf("release signature verification failed: %w", err)
+		}
+		if announce {
+			cmdutil.PrintStep("Release signature verified")
+		}
+	}
+
+	checksums, err := update.ParseChecksumFile(checksumPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse checksums: %w", err)
+	}
+	return checksums, nil
+}
+
 func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) error {
 	name := binaryName()
 
@@ -80,9 +125,8 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 		return err
 	}
 
-	// Locate checksum asset.
-	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
-	if err != nil {
+	// Ensure SHA256SUMS.txt exists before prompting the user.
+	if _, err := findAsset(rel, "SHA256SUMS.txt"); err != nil {
 		return fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
 	}
 
@@ -93,17 +137,9 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 		}
 	}
 
-	// Download checksum file.
-	cmdutil.PrintStep("Downloading checksums")
-	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
+	checksums, err := downloadAndVerifyReleaseChecksums(ctx, rel, true)
 	if err != nil {
-		return fmt.Errorf("failed to download checksums: %w", err)
-	}
-	defer func() { _ = os.Remove(checksumPath) }()
-
-	checksums, err := update.ParseChecksumFile(checksumPath)
-	if err != nil {
-		return fmt.Errorf("failed to parse checksums: %w", err)
+		return err
 	}
 	expectedHash, ok := checksums[name]
 	if !ok {
@@ -130,13 +166,9 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	}
 
 	// Replace the running binary atomically.
-	execPath, err := os.Executable()
+	execPath, err := updateExecPathFunc()
 	if err != nil {
 		return fmt.Errorf("failed to determine executable path: %w", err)
-	}
-	execPath, err = filepath.EvalSymlinks(execPath)
-	if err != nil {
-		return fmt.Errorf("failed to resolve executable path: %w", err)
 	}
 
 	// Move the downloaded binary into the same directory as the current binary,

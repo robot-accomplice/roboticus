@@ -34,7 +34,7 @@ func NewGPUProvisionClient(timeout time.Duration) *http.Client {
 // .github/workflows/release.yml and the SHA256 pins below; the release workflow and
 // this provisioner are two consumers of the same pinned assets, and
 // TestGPUBinaryPinsMatchReleaseWorkflow fails the build if they drift.
-const LlamaCppReleaseTag = "b9632"
+const LlamaCppReleaseTag = "b13603"
 
 // llamaCppReleaseBaseURL is the GitHub release download base. A package var (not a
 // const) so a test can point it at an httptest server serving a crafted archive.
@@ -82,11 +82,11 @@ func gpuBinaryAssetForPlatform(goos, goarch string) (gpuBinaryAsset, bool) {
 }
 
 // gpuBinaryAssetsForPlatform returns the llama-server archive(s) to fetch for a (platform,
-// backend) — SHA256-pinned to LlamaCppReleaseTag. Most backends are a single archive; Windows
-// CUDA also needs the separate CUDA runtime (cudart) archive extracted alongside it, so it
-// returns two. ok=false means that backend has no prebuilt asset for the platform in this
-// release (e.g. no Linux CUDA in b9632, no vendor-native on arm64/macOS) — the caller falls back
-// to Vulkan. Pins are verbatim from the ggml-org/llama.cpp b9632 release digests; they MUST match
+// backend) — SHA256-pinned to LlamaCppReleaseTag. Most backends are a single archive; CUDA
+// also needs its separate CUDA runtime (cudart) archive extracted alongside it, so it returns
+// two. ok=false means that backend has no prebuilt asset for the platform in this release
+// (e.g. no Linux ROCm in b13603, no vendor-native on arm64/macOS) — the caller falls back to
+// Vulkan. Pins are verbatim from the ggml-org/llama.cpp b13603 release digests; they MUST match
 // .github/workflows/release.yml (TestGPUBinaryPinsMatchReleaseWorkflow guards the coupling).
 func gpuBinaryAssetsForPlatform(goos, goarch string, backend GPUBackendID) ([]gpuBinaryAsset, bool) {
 	tag := LlamaCppReleaseTag
@@ -95,30 +95,33 @@ func gpuBinaryAssetsForPlatform(goos, goarch string, backend GPUBackendID) ([]gp
 	case "linux/amd64":
 		switch backend {
 		case GPUBackendIDVulkan:
-			return []gpuBinaryAsset{a("ubuntu-vulkan-x64.tar.gz", "c87a0508dbd87ef8eb5f3841f0a4d85a5ee3a6e716b4c208d20a08def8f79fb9")}, true
-		case GPUBackendIDROCm:
-			return []gpuBinaryAsset{a("ubuntu-rocm-7.2-x64.tar.gz", "e740af074cf3c64c48e4e69c8b9f1c673c3fcf54bebe5d3f3a34706062f25203")}, true
+			return []gpuBinaryAsset{a("ubuntu-vulkan-x64.tar.gz", "06a00889d3c78ba3420eb9923051837fb66951243c4786eff6c7991521511d7d")}, true
+		case GPUBackendIDCUDA:
+			return []gpuBinaryAsset{
+				a("ubuntu-cuda-12.8-x64.tar.gz", "5d0b6fbadda08ef57338fc03775922fb560d9c5dff59cafeb8c157e709eb0827"),
+				{"cudart-llama-" + tag + "-bin-ubuntu-cuda-12.8-x64.tar.gz", "9f80dac6f196780cc5eb58780275e250aabd0b6710108cd2e6f7af7201257f3b"},
+			}, true
 		case GPUBackendIDSYCL:
-			return []gpuBinaryAsset{a("ubuntu-sycl-fp16-x64.tar.gz", "d171ddf5dd224713f9ba3dc2e6a50fe3281c3353db861e66a1e8bf2f6fb2854a")}, true
+			return []gpuBinaryAsset{a("ubuntu-sycl-fp16-x64.tar.gz", "0f8f2e13ed971f468fa9ddba3679b5a7997164f01cc388d55342570b7ac6c19d")}, true
 		}
 	case "linux/arm64":
 		if backend == GPUBackendIDVulkan {
-			return []gpuBinaryAsset{a("ubuntu-vulkan-arm64.tar.gz", "56be780d59e24ddd28328d9dcd432e02d9620fe731d95f85e188933acd58381d")}, true
+			return []gpuBinaryAsset{a("ubuntu-vulkan-arm64.tar.gz", "22e6ce8e3e03c31a77fef9987885f400a1122e84293fc2b446a0cefe86db96e5")}, true
 		}
 	case "windows/amd64":
 		switch backend {
 		case GPUBackendIDVulkan:
-			return []gpuBinaryAsset{a("win-vulkan-x64.zip", "90b914ff48167370190477ff3f54fd2c4eb034a305b943913eaa310eda78793d")}, true
+			return []gpuBinaryAsset{a("win-vulkan-x64.zip", "a29d9bf366af4c9f0c4d712990ebe2f867567b616746e66c341cc75465271b70")}, true
 		case GPUBackendIDCUDA:
 			// CUDA needs the runtime libs (cudart64/cublas) alongside the server binary.
 			return []gpuBinaryAsset{
-				a("win-cuda-12.4-x64.zip", "0eb3bb780d99d19dca3d438a8b841abfd932d25f5dfe4d9e30e4e9e3dc4b2c78"),
+				a("win-cuda-12.4-x64.zip", "a4233b55ba70efcdc54b57880601374696dca3e9b6cc47f040b7233011004139"),
 				{"cudart-llama-bin-win-cuda-12.4-x64.zip", "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"},
 			}, true
 		case GPUBackendIDROCm:
-			return []gpuBinaryAsset{a("win-hip-radeon-x64.zip", "86955004c294db609b5a80b4a56e20355d3dc4d6ed9d2844bffe6c0751005c08")}, true
+			return []gpuBinaryAsset{a("win-rocm-10.0-x64.zip", "a9e1a0c86aac0cef1af1cd528be65b8f00ad2c76699a6414d3f5c5efd723c261")}, true
 		case GPUBackendIDSYCL:
-			return []gpuBinaryAsset{a("win-sycl-x64.zip", "89fbf62692601df25c7b56215dc0e75728be93e4d08ec4c59badaaebdbfa4e09")}, true
+			return []gpuBinaryAsset{a("win-sycl-x64.zip", "df17444186eee26311c6723a1e04b00acdeb324124bc18b5ac411050675b2395")}, true
 		}
 	}
 	return nil, false

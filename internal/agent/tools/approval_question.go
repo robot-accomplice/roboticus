@@ -11,7 +11,7 @@ import (
 // calls to the person who must approve it.
 //
 // WHY THE WORDING LIVES ON THE TOOL. A generic renderer can only print the argument names the
-// schema uses, so it produces "Platform: telegram / Recipient: 8086033392 / Text: ...". Those are
+// schema uses, so it produces "Platform: telegram / Recipient: 1000000001 / Text: ...". Those are
 // the machine's words, not a sentence a person reads (Jon, 2026-11-23). The alternative, a central
 // table of per-tool wording, would be a second place that has to stay in step with every schema.
 // The tool already owns its argument names, so it owns the words for them. One mechanism, no

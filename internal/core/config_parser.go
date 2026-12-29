@@ -35,10 +35,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
-	"kopos/engine/events"
+	"kopos/internal/events"
 )
 
 // ConfigParser owns the read→parse→validate→normalize pipeline for configuration
@@ -135,19 +136,31 @@ func (r *ParseResult) Failed() bool {
 // The returned ParseResult carries the parsed config (nil on failure), the
 // content hash, timing, and any non-fatal warnings. Every config mutation path
 // delegates to this method through the package-level parser instance.
+func instanceDirForConfigPath(path string) string {
+	if path == "" {
+		return ConfigDir()
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		return filepath.Dir(abs)
+	}
+	return filepath.Dir(path)
+}
+
 func (p *ConfigParser) ParseFile(path string) *ParseResult {
 	result := &ParseResult{
 		Source:   path,
 		LoadedAt: time.Now(),
 	}
+	instanceDir := instanceDirForConfigPath(path)
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			// Return a default config with an ErrNotFound so callers can decide
-			// whether to seed or fail. The default is normalized so a first-run
-			// caller gets usable defaults, not "~/.kopos/..." literals.
-			cfg := DefaultConfig()
+			// whether to seed or fail. The default is normalized and anchored to
+			// the target config's directory so a first-run or separate-instance
+			// caller never leaks paths into ~/.kopos (KOP-490).
+			cfg := DefaultConfigForDir(instanceDir)
 			cfg.NormalizePaths()
 			result.Config = &cfg
 			result.Err = fmt.Errorf("%w: config file %s", ErrNotFound, path)
@@ -157,8 +170,7 @@ func (p *ConfigParser) ParseFile(path string) *ParseResult {
 		return result
 	}
 
-	result.Hash = sha256.Sum256(data)
-	result = p.ParseBytes(data, path)
+	result = p.parseBytesForDir(data, path, instanceDir)
 	result.Hash = sha256.Sum256(data)
 	return result
 }
@@ -168,16 +180,20 @@ func (p *ConfigParser) ParseFile(path string) *ParseResult {
 // and event attribution. Unlike ParseFile, it does NOT hash the bytes (callers
 // typically already have them and track their own hash).
 func (p *ConfigParser) ParseBytes(data []byte, source string) *ParseResult {
+	return p.parseBytesForDir(data, source, ConfigDir())
+}
+
+func (p *ConfigParser) parseBytesForDir(data []byte, source, instanceDir string) *ParseResult {
 	result := &ParseResult{
 		Source:   source,
 		LoadedAt: time.Now(),
 	}
 
-	// Parse: start from defaults and overlay the bytes. This is the same merge
-	// strategy LoadConfigFromFile uses: defaults are the base, TOML overlays on
-	// top. The zero-value fallback means a file with only 2 fields still yields
-	// a fully populated Config.
-	cfg := DefaultConfig()
+	// Parse: start from defaults anchored to instanceDir and overlay the bytes.
+	// This is the same merge strategy LoadConfigFromFile uses: defaults are the
+	// base, TOML overlays on top. The zero-value fallback means a file with only
+	// 2 fields still yields a fully populated Config rooted in its instance dir.
+	cfg := DefaultConfigForDir(instanceDir)
 	p.mu.RLock()
 	unmarshal := p.unmarshal
 	p.mu.RUnlock()
@@ -188,6 +204,11 @@ func (p *ConfigParser) ParseBytes(data []byte, source string) *ParseResult {
 		// wrapped only the library error, so errors.Is(err, ErrConfig) was false for
 		// a malformed file while it was true for a semantically invalid one, the
 		// same class of failure reported two different ways.
+		result.Err = WrapError(ErrConfig, fmt.Sprintf("parse config %s", source), err)
+		return result
+	}
+
+	if err := rejectRemovedModelOverrideKeys(data); err != nil {
 		result.Err = WrapError(ErrConfig, fmt.Sprintf("parse config %s", source), err)
 		return result
 	}

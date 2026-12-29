@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/api/routes"
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -73,6 +74,9 @@ func registerMemoryRoutes(r chi.Router, state *AppState) {
 	r.Get("/api/memory/semantic/{category}", routes.GetSemanticMemoryByCategory(state.Store))
 	r.Get("/api/memory/search", routes.SearchMemory(state.Store))
 	r.Post("/api/memory/consolidate", routes.TriggerConsolidation(state.Store, state.Config))
+	r.Get("/api/memory/review", routes.ListMemoryReview(state.Store))
+	r.Post("/api/memory/review/{id}/approve", routes.ApproveMemoryReview(state.Store))
+	r.Post("/api/memory/review/{id}/reject", routes.RejectMemoryReview(state.Store))
 	r.Post("/api/knowledge/ingest", routes.IngestKnowledge(state.Store))
 	r.Get("/api/stats/memory-analytics", routes.GetMemoryAnalytics(state.Store))
 	r.Get("/api/memory/health", routes.MemoryHealth(state.Store))
@@ -129,7 +133,6 @@ func registerSkillPluginRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/plugins/{name}/enable", routes.EnablePlugin(state.Plugins, state.Tools, state.Embeddings))
 	r.Post("/api/plugins/{name}/disable", routes.DisablePlugin(state.Plugins, state.Tools, state.Embeddings))
 	r.Post("/api/plugins/catalog/install", routes.InstallPlugin(state.Config, state.Plugins, state.Tools, state.Embeddings))
-	r.Post("/api/plugins/{name}/execute/{tool}", routes.ExecutePluginTool(state.Plugins))
 }
 
 // registerStatsModelRoutes registers stats, model, and recommendation routes.
@@ -172,9 +175,13 @@ func registerStatsModelRoutes(r chi.Router, state *AppState, agentName string, a
 // registerChannelConfigRoutes registers channel and config routes.
 func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	// Channels.
-	r.Get("/api/channels/status", routes.GetChannelsStatus(state.Config, state.Keystore))
+	r.Get("/api/channels/status", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.GetChannelsStatus(cfg, state.Keystore)
+	}))
 	r.Get("/api/channels/dead-letter", routes.GetDeadLetters(state.Store))
-	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config, state.ChannelTester))
+	r.Post("/api/channels/{name}/test", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.TestChannel(cfg, state.ChannelTester)
+	}))
 	r.Post("/api/channels/dead-letter/{id}/replay", routes.ReplayDeadLetter(state.Store))
 
 	// Outbound write queue. It is a separate queue from delivery: delivery sends messages to a
@@ -186,11 +193,15 @@ func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/outbound/prune", routes.PruneOutboundSucceeded(state.Store, state.EventBus))
 
 	// Config.
-	r.Get("/api/config", routes.GetConfig(state.Config, state.Keystore))
-	r.Put("/api/config", routes.UpdateConfig(state.Config, state.Store, state.ConfigPath))
+	r.Get("/api/config", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.GetConfig(cfg, state.Keystore)
+	}))
+	r.Put("/api/config", routes.UpdateConfig(state.CurrentConfig(), state.Store, state.ConfigPath))
 	r.Get("/api/config/capabilities", routes.GetCapabilities())
 	r.Get("/api/config/status", routes.GetConfigStatus())
-	r.Get("/api/config/schema", routes.GetConfigSchema(state.Config))
+	r.Get("/api/config/schema", withCurrentConfig(state, func(cfg *core.Config) http.HandlerFunc {
+		return routes.GetConfigSchema(cfg)
+	}))
 	r.Get("/api/config/raw", routes.GetConfigRaw(state.ConfigPath))
 	r.Put("/api/config/raw", routes.UpdateConfigRaw(state.ConfigPath))
 }
@@ -218,7 +229,7 @@ func registerWalletServiceRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/services/quote", routes.CreateServiceQuote(state.Store))
 	r.Get("/api/services/requests", routes.ListServiceRequests(state.Store))
 	r.Get("/api/services/requests/{id}", routes.GetServiceRequest(state.Store))
-	r.Post("/api/services/requests/{id}/payment/verify", routes.VerifyServicePayment(state.Store))
+	r.Post("/api/services/requests/{id}/payment/verify", routes.VerifyServicePayment(state.Store, state.Config))
 	r.Post("/api/services/requests/{id}/fulfill", routes.FulfillServiceRequest(state.Store))
 	r.Post("/api/services/requests/{id}/fail", routes.FailServiceRequest(state.Store))
 	r.Get("/api/services/opportunities", routes.ListRevenueOpportunities(state.Store))
@@ -244,6 +255,7 @@ func registerRuntimeRoutes(r chi.Router, state *AppState, mcpToolSurface *mcpToo
 	// Workspace.
 	r.Get("/api/workspace/state", routes.GetWorkspaceState(state.Store, state.Config))
 	r.Get("/api/workspace/tasks", routes.ListWorkspaceTasks(state.Store))
+	r.Get("/api/workspace/tasks/board", routes.GetWorkspaceTaskBoard(state.Store))
 	r.Get("/api/admin/task-events", routes.GetTaskEvents(state.Store))
 
 	// v1.0.6: system warnings (config-defaults-used, ambient DB
@@ -259,8 +271,10 @@ func registerRuntimeRoutes(r chi.Router, state *AppState, mcpToolSurface *mcpToo
 	r.Get("/api/runtime/discovery", routes.GetRuntimeDiscovery(state.Store))
 	r.Post("/api/runtime/discovery", routes.RegisterDiscoveredAgent(state.Store))
 	r.Post("/api/runtime/discovery/{id}/verify", routes.VerifyDiscoveredAgent(state.Store))
-	r.Get("/api/runtime/devices", routes.GetRuntimeDevices(state.Store))
-	r.Post("/api/runtime/devices/pair", routes.PairRuntimeDevice(state.Store))
+	r.Get("/api/runtime/devices", routes.GetRuntimeDevices(state.Store, state.Keystore))
+	r.Get("/api/runtime/inflight", routes.GetRuntimeInFlight(state.InFlightTurns))
+	r.Get("/inflight", routes.GetRuntimeInFlight(state.InFlightTurns))
+	r.Post("/api/runtime/devices/pair", routes.PairRuntimeDevice(state.Store, state.Keystore))
 	r.Post("/api/runtime/devices/{id}/verify", routes.VerifyPairedDevice(state.Store))
 	r.Delete("/api/runtime/devices/{id}", routes.UnpairDevice(state.Store))
 	r.Get("/api/runtime/mcp", routes.GetMCPRuntime(state.Config, state.MCP))
@@ -287,7 +301,7 @@ func registerTracesThemesRoutes(r chi.Router, state *AppState) {
 	// Themes.
 	r.Get("/api/themes", routes.GetThemesList())
 	r.Get("/api/themes/catalog", routes.GetThemeCatalog(state.Store))
-	r.Post("/api/themes/catalog/install", routes.InstallCatalogTheme(state.Store))
+	r.Post("/api/themes/catalog/install", routes.InstallCatalogTheme(state.Store, state.Config))
 	r.Post("/api/themes/catalog/uninstall", routes.UninstallCatalogTheme(state.Store))
 	r.Get("/api/themes/{id}/textures/{filename}", routes.ServeThemeTexture())
 	r.Get("/api/themes/active", routes.GetActiveTheme(state.Store))
@@ -353,6 +367,7 @@ func registerAgentAdminRoutes(r chi.Router, state *AppState) {
 	r.Get("/api/observability/traces/{id}/waterfall", routes.TraceWaterfall(state.Store))
 	r.Get("/api/observability/delegation/outcomes", routes.DelegationOutcomes(state.Store))
 	r.Get("/api/observability/delegation/stats", routes.DelegationStats(state.Store))
+	r.Get("/api/observability/turns/stats", routes.TurnStats(state.Store))
 
 	// Keystore.
 	r.Get("/api/keystore/status", routes.KeystoreStatus(state.Keystore))
@@ -403,6 +418,10 @@ func registerDashboardRoutes(r chi.Router, cfg ServerConfig, wsTickets *TicketSt
 // registerWebSocketRoute registers /ws outside APIKeyAuth. HandleWebSocket makes the access
 // decision itself, because a browser presents a ticket, not the key.
 func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig, state *AppState, mcpToolSurface *mcpToolSurface, wsTickets *TicketStore) {
+	wsAgentName := ""
+	if curCfg := state.CurrentConfig(); curCfg != nil {
+		wsAgentName = curCfg.Agent.Name
+	}
 	r.Get("/ws", HandleWebSocket(WSHandlerDeps{
 		BackgroundCtx:            ctx,
 		Bus:                      state.EventBus,
@@ -410,13 +429,15 @@ func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig,
 		Tickets:                  wsTickets,
 		Store:                    state.Store,
 		Config:                   state.Config,
+		ConfigHolder:             state.ConfigHolder,
 		ConfigPath:               state.ConfigPath,
 		Keystore:                 state.Keystore,
 		LLM:                      state.LLM,
 		Pipeline:                 state.Pipeline,
-		AgentName:                state.Config.Agent.Name,
+		AgentName:                wsAgentName,
 		Plugins:                  state.Plugins,
 		Tools:                    state.Tools,
+		Approvals:                state.Approvals,
 		Embeddings:               state.Embeddings,
 		ReprovisionEmbedder:      state.ReprovisionEmbedder,
 		RestartChatSidecar:       state.RestartChatSidecar,
@@ -426,6 +447,7 @@ func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig,
 		MCPSurface:               mcpToolSurface,
 		ReloadSkills:             state.ReloadSkills,
 		ApplyAgencyRuntimeConfig: state.ApplyAgencyRuntimeConfig,
+		AnswerAgencyDecision:     state.AnswerAgencyDecision,
 		ChannelTester:            state.ChannelTester,
 		Snapshots:                BuildTopicSnapshots(state),
 	}))

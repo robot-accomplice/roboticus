@@ -20,7 +20,7 @@ import (
 )
 
 func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := channelstate.ReplayDeadLetter(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
 	if errors.Is(err, sql.ErrNoRows) {
 		return controlErrorWithRequest("dead_letter.replay.error", "not_found", "dead-letter entry not found", nil, requestID)
@@ -39,8 +39,8 @@ func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd 
 }
 
 func handleMCPCatalogListControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	result := mcpstate.ReadCatalog(ctx, deps.Config)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	result := mcpstate.ReadCatalog(ctx, deps.CurrentConfig())
 	return ServerMessage{
 		Type:      "mcp.catalog.list.response",
 		Data:      controlResponseData(requestID, result),
@@ -49,8 +49,8 @@ func handleMCPCatalogListControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 }
 
 func handleMCPServerTestControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := mcpstate.TestServer(ctx, deps.Config, stringFromPatch(cmd.Patch, "name"))
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	result, err := mcpstate.TestServer(ctx, deps.CurrentConfig(), stringFromPatch(cmd.Patch, "name"))
 	if errors.Is(err, mcpstate.ErrServerNotFound) {
 		return controlErrorWithRequest("mcp.server.test.error", "not_found", "MCP server not found", nil, requestID)
 	}
@@ -65,16 +65,16 @@ func handleMCPServerTestControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 }
 
 func handleMCPToolsRefreshControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := mcpstate.RefreshTools(ctx, deps.MCP, deps.MCPSurface, stringFromPatch(cmd.Patch, "name"))
 	if errors.Is(err, mcpstate.ErrMCPUnavailable) {
-		return controlErrorWithRequest("mcp.tools.refresh.error", "unavailable", "MCP runtime unavailable", nil, requestID)
+		return controlErrorWithRequest(wsEvtMCPToolsRefreshError, "unavailable", "MCP runtime unavailable", nil, requestID)
 	}
 	if errors.Is(err, mcpstate.ErrNotConnected) {
-		return controlErrorWithRequest("mcp.tools.refresh.error", "not_connected", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtMCPToolsRefreshError, "not_connected", err.Error(), nil, requestID)
 	}
 	if err != nil {
-		return controlErrorWithRequest("mcp.tools.refresh.error", "refresh_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtMCPToolsRefreshError, "refresh_failed", err.Error(), nil, requestID)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicMCP)
@@ -92,7 +92,7 @@ func handleMCPToolsRefreshControl(ctx context.Context, deps WSHandlerDeps, cmd C
 // fetch (which the dashboard runtime-blocks); reprovision is a potentially slow
 // model pull, handled synchronously like skill.catalog.install.
 func handleProvisionEmbedderControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	if deps.ReprovisionEmbedder == nil {
 		return controlErrorWithRequest("models.provision-embedder.error", "provision_unavailable", "embedder provisioning is unavailable", nil, requestID)
 	}
@@ -105,7 +105,7 @@ func handleProvisionEmbedderControl(ctx context.Context, deps WSHandlerDeps, cmd
 	}
 	return ServerMessage{
 		Type:      "models.provision-embedder.response",
-		Data:      map[string]any{"request_id": requestID, "embedding": tier},
+		Data:      map[string]any{wsFieldRequestID: requestID, "embedding": tier},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -115,17 +115,17 @@ func handleProvisionEmbedderControl(ctx context.Context, deps WSHandlerDeps, cmd
 // canonical core.SetLocalChatHostModel; the switch is effective on restart (the
 // model auto-downloads + SHA-verifies then), so the response flags restart_required.
 func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	model, ok := llm.ChatModelByID(id)
 	if !ok {
-		return controlErrorWithRequest("local_runtime.set_model.error", "unknown_model", "unknown local chat model: "+id, nil, requestID)
+		return controlErrorWithRequest(wsEvtLocalRuntimeSetModelErr, "unknown_model", "unknown local chat model: "+id, nil, requestID)
 	}
 	if deps.Store == nil {
-		return controlErrorWithRequest("local_runtime.set_model.error", "store_unavailable", "state store unavailable", nil, requestID)
+		return controlErrorWithRequest(wsEvtLocalRuntimeSetModelErr, wsErrStoreUnavailable, wsMsgStateStoreUnavailable, nil, requestID)
 	}
-	if deps.Config == nil {
-		return controlErrorWithRequest("local_runtime.set_model.error", "config_unavailable", "configuration unavailable", nil, requestID)
+	if deps.CurrentConfig() == nil {
+		return controlErrorWithRequest(wsEvtLocalRuntimeSetModelErr, "config_unavailable", "configuration unavailable", nil, requestID)
 	}
 	// Download with a progress bar, pin after SHA-verify, and activate live (no daemon
 	// restart) — the same path as the catalog install, so "Enable & download" is no longer
@@ -139,11 +139,11 @@ func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd 
 	}
 	spec := llm.GGUFSpec{Repo: gg.Repo, Revision: gg.Revision, File: gg.File, SHA256: gg.SHA256, Size: gg.Size}
 	if !startChatModelInstall(deps, spec, gg) {
-		return controlErrorWithRequest("local_runtime.set_model.error", "already_downloading", "a model download is already in progress", nil, requestID)
+		return controlErrorWithRequest(wsEvtLocalRuntimeSetModelErr, "already_downloading", "a model download is already in progress", nil, requestID)
 	}
 	return ServerMessage{
 		Type:      "local_runtime.set_model.response",
-		Data:      map[string]any{"request_id": requestID, "id": model.ID, "label": model.Label, "downloading": true, "restart_required": false},
+		Data:      map[string]any{wsFieldRequestID: requestID, "id": model.ID, "label": model.Label, "downloading": true, wsFieldRestartRequired: false},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -153,9 +153,9 @@ func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd 
 // via the canonical core.DisableLocalChatHost. Effective on restart (the chat host
 // and router are built once at boot), so the response flags restart_required.
 func handleLocalChatHostDisableControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	if deps.Store == nil {
-		return controlErrorWithRequest("local_runtime.disable_model.error", "store_unavailable", "state store unavailable", nil, requestID)
+		return controlErrorWithRequest("local_runtime.disable_model.error", wsErrStoreUnavailable, wsMsgStateStoreUnavailable, nil, requestID)
 	}
 	if _, err := core.DisableLocalChatHost(ctx, deps.Store); err != nil {
 		return controlErrorWithRequest("local_runtime.disable_model.error", "disable_failed", err.Error(), nil, requestID)
@@ -171,7 +171,7 @@ func handleLocalChatHostDisableControl(ctx context.Context, deps WSHandlerDeps, 
 	}
 	return ServerMessage{
 		Type:      "local_runtime.disable_model.response",
-		Data:      map[string]any{"request_id": requestID, "restart_required": false},
+		Data:      map[string]any{wsFieldRequestID: requestID, wsFieldRestartRequired: false},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -181,10 +181,10 @@ func handleLocalChatHostDisableControl(ctx context.Context, deps WSHandlerDeps, 
 // is immutable at runtime (the router builds at boot), so the response flags
 // restart_required.
 func handleModelSetOrderControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	primary := stringFromPatch(cmd.Patch, "primary")
 	if primary == "" {
-		return controlErrorWithRequest("models.routing.set_order.error", "missing_primary", "a primary model is required", nil, requestID)
+		return controlErrorWithRequest(wsEvtModelsRoutingOrderError, "missing_primary", "a primary model is required", nil, requestID)
 	}
 	var fallbacks []string
 	if arr, ok := cmd.Patch["fallbacks"].([]any); ok {
@@ -195,23 +195,23 @@ func handleModelSetOrderControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 		}
 	}
 	if deps.Store == nil {
-		return controlErrorWithRequest("models.routing.set_order.error", "store_unavailable", "state store unavailable", nil, requestID)
+		return controlErrorWithRequest(wsEvtModelsRoutingOrderError, wsErrStoreUnavailable, wsMsgStateStoreUnavailable, nil, requestID)
 	}
 	if _, err := core.SetModelOrder(ctx, deps.Store, primary, fallbacks); err != nil {
-		return controlErrorWithRequest("models.routing.set_order.error", "set_failed", err.Error(), nil, requestID)
+		return controlErrorWithRequest(wsEvtModelsRoutingOrderError, "set_failed", err.Error(), nil, requestID)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicRouting)
 	}
 	return ServerMessage{
 		Type:      "models.routing.set_order.response",
-		Data:      map[string]any{"request_id": requestID, "primary": primary, "fallbacks": fallbacks, "restart_required": true},
+		Data:      map[string]any{wsFieldRequestID: requestID, "primary": primary, "fallbacks": fallbacks, wsFieldRestartRequired: true},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillsReloadControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	if deps.ReloadSkills == nil {
 		return controlErrorWithRequest("skills.reload.error", "reload_unavailable", "skills reload is unavailable", nil, requestID)
 	}
@@ -223,14 +223,14 @@ func handleSkillsReloadControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	return ServerMessage{
 		Type:      "skills.reload.response",
-		Data:      map[string]any{"request_id": requestID, "status": "reloaded"},
+		Data:      map[string]any{wsFieldRequestID: requestID, "status": "reloaded"},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := skillstate.InstallFromCatalog(ctx, deps.Store, deps.Config, skillstate.InstallRequest{
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	result, err := skillstate.InstallFromCatalog(ctx, deps.Store, deps.CurrentConfig(), skillstate.InstallRequest{
 		Name:    stringFromPatch(cmd.Patch, "name"),
 		Content: stringFromPatch(cmd.Patch, "content"),
 	})
@@ -240,13 +240,13 @@ func handleSkillInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.install.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillActivateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := skillstate.ActivateCatalogSkill(ctx, deps.Store, stringFromPatch(cmd.Patch, "name"))
 	if err != nil {
 		return skillMutationError("skill.activate.error", err, requestID)
@@ -254,13 +254,13 @@ func handleSkillActivateControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.activate.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := skillstate.Update(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"), skillstate.UpdateRequest{
 		Description: optionalStringFromPatch(cmd.Patch, "description"),
 		RiskLevel:   optionalStringFromPatch(cmd.Patch, "risk_level"),
@@ -272,27 +272,27 @@ func handleSkillUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.update.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillSourceReadControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := skillstate.ReadSource(ctx, deps.Store, deps.Config, stringFromPatch(cmd.Patch, "id"))
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	result, err := skillstate.ReadSource(ctx, deps.Store, deps.CurrentConfig(), stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return skillMutationError("skill.source.read.error", err, requestID)
 	}
 	return ServerMessage{
 		Type:      "skill.source.read.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillSourceUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	result, err := skillstate.UpdateSource(ctx, deps.Store, deps.Config, skillstate.SourceUpdateRequest{
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	result, err := skillstate.UpdateSource(ctx, deps.Store, deps.CurrentConfig(), skillstate.SourceUpdateRequest{
 		ID:      stringFromPatch(cmd.Patch, "id"),
 		Content: stringFromPatch(cmd.Patch, "content"),
 	})
@@ -302,13 +302,13 @@ func handleSkillSourceUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.source.update.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillToggleControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := skillstate.Toggle(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return skillMutationError("skill.toggle.error", err, requestID)
@@ -316,13 +316,13 @@ func handleSkillToggleControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.toggle.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleSkillDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := skillstate.Delete(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return skillMutationError("skill.delete.error", err, requestID)
@@ -330,14 +330,14 @@ func handleSkillDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	notifySkillsChanged(deps)
 	return ServerMessage{
 		Type:      "skill.delete.response",
-		Data:      skillResponseData(requestID, result),
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
 func handleThemeInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	theme, err := themestate.InstallCatalogTheme(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	theme, err := themestate.InstallCatalogTheme(ctx, deps.Store, deps.CurrentConfig(), stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return themeMutationError("theme.install.error", err, requestID)
 	}
@@ -350,7 +350,7 @@ func handleThemeInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 }
 
 func handleThemeUninstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	err := themestate.UninstallCatalogTheme(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
 	if err != nil {
 		return themeMutationError("theme.uninstall.error", err, requestID)
@@ -358,7 +358,7 @@ func handleThemeUninstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	notifyThemeCatalogChanged(deps)
 	return ServerMessage{
 		Type:      "theme.uninstall.response",
-		Data:      map[string]any{"request_id": requestID, "status": "uninstalled"},
+		Data:      map[string]any{wsFieldRequestID: requestID, "status": "uninstalled"},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -371,9 +371,9 @@ func notifyThemeCatalogChanged(deps WSHandlerDeps) {
 }
 
 func themeMutationError(messageType string, err error, requestID string) ServerMessage {
-	code := "mutation_failed"
+	code := wsErrMutationFailed
 	if errors.Is(err, themestate.ErrInvalidThemeRequest) {
-		code = "invalid_request"
+		code = wsErrInvalidRequest
 	} else if errors.Is(err, themestate.ErrThemeNotFound) {
 		code = "not_found"
 	} else if errors.Is(err, themestate.ErrBuiltinTheme) {
@@ -389,22 +389,15 @@ func notifySkillsChanged(deps WSHandlerDeps) {
 }
 
 func skillMutationError(messageType string, err error, requestID string) ServerMessage {
-	code := "mutation_failed"
+	code := wsErrMutationFailed
 	if errors.Is(err, db.ErrNoRowsAffected) || errors.Is(err, sql.ErrNoRows) {
 		code = "not_found"
 	}
 	return controlErrorWithRequest(messageType, code, err.Error(), nil, requestID)
 }
 
-func skillResponseData(requestID string, result any) map[string]any {
-	data := map[string]any{"request_id": requestID}
-	raw, _ := json.Marshal(result)
-	_ = json.Unmarshal(raw, &data)
-	return data
-}
-
 func handleSubagentCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := agentstate.CreateSubagent(ctx, deps.Store, subagentRequestFromPatch(cmd.Patch))
 	if err != nil {
 		return subagentMutationError("subagent.create.error", err, requestID)
@@ -418,7 +411,7 @@ func handleSubagentCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 }
 
 func handleSubagentUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	name := stringFromPatch(cmd.Patch, "name")
 	result, err := agentstate.UpdateSubagent(ctx, deps.Store, name, subagentRequestFromPatch(cmd.Patch))
 	if err != nil {
@@ -433,7 +426,7 @@ func handleSubagentUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 }
 
 func handleSubagentToggleControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := agentstate.ToggleSubagent(ctx, deps.Store, stringFromPatch(cmd.Patch, "name"))
 	if err != nil {
 		return subagentMutationError("subagent.toggle.error", err, requestID)
@@ -447,7 +440,7 @@ func handleSubagentToggleControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 }
 
 func handleSubagentDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	result, err := agentstate.DeleteSubagent(ctx, deps.Store, stringFromPatch(cmd.Patch, "name"))
 	if err != nil {
 		return subagentMutationError("subagent.delete.error", err, requestID)
@@ -481,7 +474,7 @@ func notifyAgentsChanged(deps WSHandlerDeps) {
 }
 
 func subagentMutationError(messageType string, err error, requestID string) ServerMessage {
-	code := "mutation_failed"
+	code := wsErrMutationFailed
 	if errors.Is(err, db.ErrNoRowsAffected) {
 		code = "not_found"
 	}
@@ -489,7 +482,7 @@ func subagentMutationError(messageType string, err error, requestID string) Serv
 }
 
 func controlResponseData(requestID string, result any) map[string]any {
-	data := map[string]any{"request_id": requestID}
+	data := map[string]any{wsFieldRequestID: requestID}
 	raw, _ := json.Marshal(result)
 	_ = json.Unmarshal(raw, &data)
 	return data

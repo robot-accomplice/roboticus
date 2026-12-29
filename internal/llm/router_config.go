@@ -210,7 +210,7 @@ func filterProfilesForCapabilityEvidence(profiles []ModelProfile, req *Request, 
 	}
 	observed := make([]ModelProfile, 0, len(profiles))
 	for _, profile := range profiles {
-		if profile.CapabilityEvidence != "unexercised" {
+		if profile.CapabilityEvidence != capabilityEvidenceUnexercised {
 			observed = append(observed, profile)
 		}
 	}

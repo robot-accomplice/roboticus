@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestExecutiveState_ResumesAcrossSimulatedRestart proves that a multi-step
@@ -56,8 +56,8 @@ func TestExecutiveState_ResumesAcrossSimulatedRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Transient noise that must be discarded.
-	mm.storeWorkingMemoryWithImportance(ctx, "s-resume", "turn_summary", "chatter", 2)
-	mm.storeWorkingMemoryWithImportance(ctx, "s-resume", "note", "scratch", 2)
+	mm.storeWorkingMemoryTagged(ctx, "s-resume", "turn_summary", "chatter", 2, nil)
+	mm.storeWorkingMemoryTagged(ctx, "s-resume", "note", "scratch", 2, nil)
 
 	// Step 2 & 3: persist + simulate boot-time vet.
 	mm.PersistWorkingMemory(ctx)
@@ -130,9 +130,9 @@ func TestExecutiveState_RestartHonorsDiscardRules(t *testing.T) {
 	if err := mm.RecordPlan(ctx, "s-disc", "t-disc", "carry plan", PlanPayload{Subgoals: []string{"a"}}); err != nil {
 		t.Fatal(err)
 	}
-	mm.storeWorkingMemoryWithImportance(ctx, "s-disc", "turn_summary", "s1", 5)
-	mm.storeWorkingMemoryWithImportance(ctx, "s-disc", "note", "n1", 5)
-	mm.storeWorkingMemoryWithImportance(ctx, "s-disc", "goal", "keep me", 8)
+	mm.storeWorkingMemoryTagged(ctx, "s-disc", "turn_summary", "s1", 5, nil)
+	mm.storeWorkingMemoryTagged(ctx, "s-disc", "note", "n1", 5, nil)
+	mm.storeWorkingMemoryTagged(ctx, "s-disc", "goal", "keep me", 8, nil)
 
 	mm.PersistWorkingMemory(ctx)
 	mm.VetWorkingMemory(ctx, DefaultVetConfig())

@@ -21,30 +21,32 @@ package pipeline
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"kopos/internal/pipeline/slowpath"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turndiag"
 )
 
 // fakeSlowPathNotifier records every Deliver call so the test can assert exactly
 // what the user-facing seam emitted.
 type fakeSlowPathNotifier struct {
 	mu       sync.Mutex
-	delivers []SlowPathInform
+	delivers []slowpath.Inform
 }
 
-func (f *fakeSlowPathNotifier) Deliver(_ context.Context, inform SlowPathInform) {
+func (f *fakeSlowPathNotifier) Deliver(_ context.Context, inform slowpath.Inform) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.delivers = append(f.delivers, inform)
 }
 
-func (f *fakeSlowPathNotifier) calls() []SlowPathInform {
+func (f *fakeSlowPathNotifier) calls() []slowpath.Inform {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]SlowPathInform(nil), f.delivers...)
+	return append([]slowpath.Inform(nil), f.delivers...)
 }
 
 func newTestPC() *pipelineContext {
@@ -64,14 +66,14 @@ func newTestPC() *pipelineContext {
 // guarantee; the suppressed second call is the anti-spam guarantee.
 func TestSlowPathInform_FiresExactlyOnce(t *testing.T) {
 	notifier := &fakeSlowPathNotifier{}
-	p := &Pipeline{slowPathNotifier: notifier}
+	p := &Pipeline{slowPath: slowpath.NewInformer(notifier)}
 	pc := newTestPC()
 
 	// Simulate the watchdog firing on three successive probes of the same
 	// long-running stage.
-	p.slowPathInform(context.Background(), pc)
-	p.slowPathInform(context.Background(), pc)
-	p.slowPathInform(context.Background(), pc)
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{})
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{})
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{})
 
 	calls := notifier.calls()
 	if len(calls) != 1 {
@@ -90,96 +92,15 @@ func TestSlowPathInform_FiresExactlyOnce(t *testing.T) {
 // no notifier wired (tests, non-channel callers) must not panic and must deliver
 // nothing. nil = safe no-op.
 func TestSlowPathInform_NilNotifierIsNoOp(t *testing.T) {
-	p := &Pipeline{slowPathNotifier: nil}
+	p := &Pipeline{slowPath: slowpath.NewInformer(nil)}
 	pc := newTestPC()
 
-	p.slowPathInform(context.Background(), pc) // must not panic
+	p.slowPathInform(context.Background(), pc, turndiag.LivenessSnapshot{}) // must not panic
 
 	if pc.slowPathInformed {
 		// With no notifier there is nothing to fire; the once-guard should not be
 		// consumed, so a later-wired notifier would still light up.
 		t.Fatal("nil notifier must not consume the once-per-turn guard")
-	}
-}
-
-// TestSlowPathInform_DeadlineNearOffersToRaiseLimit proves that when the per-turn
-// deadline is within the inform window, the user is offered to keep going / raise
-// the limit — the inform-during-countdown affordance, not a silent slide into a
-// canned timeout give-up.
-func TestSlowPathInform_DeadlineNearOffersToRaiseLimit(t *testing.T) {
-	notifier := &fakeSlowPathNotifier{}
-	p := &Pipeline{slowPathNotifier: notifier}
-	pc := newTestPC()
-
-	ctx, cancel := context.WithTimeout(context.Background(), slowPathDeadlineWindow/2)
-	defer cancel()
-
-	p.slowPathInform(ctx, pc)
-
-	calls := notifier.calls()
-	if len(calls) != 1 {
-		t.Fatalf("expected one inform; got %d", len(calls))
-	}
-	if !containsRaiseLimitOffer(calls[0].Message) {
-		t.Fatalf("near the deadline the inform must offer to raise the limit; got %q", calls[0].Message)
-	}
-}
-
-// TestSlowPathInform_NoDeadlineOmitsRaiseLimitOffer proves the converse: a turn
-// with no context deadline (ample time) gets the plain "still working" notice
-// without the raise-limit affordance, so we don't cry wolf about a limit that
-// isn't close.
-func TestSlowPathInform_NoDeadlineOmitsRaiseLimitOffer(t *testing.T) {
-	notifier := &fakeSlowPathNotifier{}
-	p := &Pipeline{slowPathNotifier: notifier}
-	pc := newTestPC()
-
-	p.slowPathInform(context.Background(), pc) // no deadline on ctx
-
-	calls := notifier.calls()
-	if len(calls) != 1 {
-		t.Fatalf("expected one inform; got %d", len(calls))
-	}
-	if containsRaiseLimitOffer(calls[0].Message) {
-		t.Fatalf("with no deadline the inform must NOT offer to raise the limit; got %q", calls[0].Message)
-	}
-}
-
-// TestSlowPathInformMessage_PoolContract pins the whole phrase pool: every cold-start
-// phrase must say the model is WARMING UP (loading, not stalled); every steady-state
-// phrase must NOT claim a cold start; NO phrase may use an em-dash (operator hard
-// rule); the deadline-near variant appends the raise-limit affordance and the plain
-// variant never does; and the steady-state pool must offer real variety so a session
-// of slow turns does not repeat one canned line (the operator directive that
-// motivated the pool). Iterating the whole pool proves the contract for every phrase.
-func TestSlowPathInformMessage_PoolContract(t *testing.T) {
-	for i := 0; i <= len(slowPathPhrases)+len(slowPathColdPhrases); i++ {
-		cold := slowPathInformMessage(true, false, i)
-		if !containsFold(cold, "warming up") {
-			t.Fatalf("cold-start phrase %d must say the model is warming up; got %q", i, cold)
-		}
-		warm := slowPathInformMessage(false, false, i)
-		if containsFold(warm, "warming up") {
-			t.Fatalf("steady-state phrase %d must not claim a cold start; got %q", i, warm)
-		}
-		if strings.ContainsRune(cold, '—') || strings.ContainsRune(warm, '—') {
-			t.Fatalf("slow-path phrase %d must not use an em-dash; cold=%q warm=%q", i, cold, warm)
-		}
-		if near := slowPathInformMessage(false, true, i); !containsRaiseLimitOffer(near) {
-			t.Fatalf("deadline-near phrase %d must offer to raise the limit; got %q", i, near)
-		}
-		if containsRaiseLimitOffer(warm) {
-			t.Fatalf("steady-state phrase %d must NOT offer the limit without a deadline; got %q", i, warm)
-		}
-	}
-	// Variety: distinct indices yield distinct steady-state phrasing, so the operator
-	// does not see one canned line repeated every slow turn.
-	seen := map[string]bool{}
-	for i := 0; i < len(slowPathPhrases); i++ {
-		seen[slowPathInformMessage(false, false, i)] = true
-	}
-	if len(seen) < 10 {
-		t.Fatalf("steady-state pool must offer real variety; only %d distinct phrases", len(seen))
 	}
 }
 
@@ -191,14 +112,14 @@ func TestSlowPathInformMessage_PoolContract(t *testing.T) {
 // probe-interval wait).
 func TestRunStageWatchdog_FiresInformOnThresholdCrossing(t *testing.T) {
 	notifier := &fakeSlowPathNotifier{}
-	p := &Pipeline{slowPathNotifier: notifier}
+	p := &Pipeline{slowPath: slowpath.NewInformer(notifier)}
 
 	pc := newTestPC()
-	pc.tr = NewTraceRecorder()
+	pc.tr = trace.NewTraceRecorder()
 	pc.tr.BeginSpan("stage_inference")
 	// Backdate the span start so CurrentSpan().Duration is already past the
 	// threshold on the first (immediate) probe — no wall-clock wait.
-	pc.tr.backdateCurrentSpanForTest(stageLivenessThreshold + time.Second)
+	pc.tr.BackdateCurrentSpanForTest(stageLivenessThreshold + time.Second)
 
 	done := make(chan struct{})
 	go p.runStageWatchdog(context.Background(), pc, done)
@@ -216,45 +137,5 @@ func TestRunStageWatchdog_FiresInformOnThresholdCrossing(t *testing.T) {
 
 	if got := len(notifier.calls()); got != 1 {
 		t.Fatalf("watchdog must fire exactly one inform per turn even across repeated probes; got %d", got)
-	}
-}
-
-func containsRaiseLimitOffer(msg string) bool {
-	return containsFold(msg, "raise the limit")
-}
-
-func containsFold(haystack, needle string) bool {
-	return strings.Contains(strings.ToLower(haystack), strings.ToLower(needle))
-}
-
-// The slow-path interstitial is deduped per CONVERSATION, not per turn (#27): consecutive
-// slow turns in one session must not repeat "still working". markSlowPathInformed is the
-// session-scoped guard — first time true (deliver), thereafter false — bounded so a long
-// daemon can't leak.
-func TestSlowPathInform_SessionScopedDedup(t *testing.T) {
-	p := &Pipeline{}
-
-	// First slow turn in session s1 delivers; a later slow turn in s1 does not.
-	if !p.markSlowPathInformed("s1") {
-		t.Fatal("first slow turn in a session must deliver the interstitial")
-	}
-	if p.markSlowPathInformed("s1") {
-		t.Fatal("a later slow turn in the same session must NOT repeat the interstitial")
-	}
-	// A different session is independent.
-	if !p.markSlowPathInformed("s2") {
-		t.Fatal("a different session must get its own first interstitial")
-	}
-	// No session id falls back to deliver (the per-turn guard still prevents intra-turn spam).
-	if !p.markSlowPathInformed("") {
-		t.Fatal("an empty session id must not suppress delivery")
-	}
-
-	// Bounded: past the cap the set resets rather than growing unbounded.
-	for i := 0; i < slowPathSessionsCap+10; i++ {
-		p.markSlowPathInformed("cap-" + strconv.Itoa(i))
-	}
-	if len(p.slowPathSessions) > slowPathSessionsCap {
-		t.Fatalf("dedup set must stay bounded at %d, got %d", slowPathSessionsCap, len(p.slowPathSessions))
 	}
 }

@@ -11,23 +11,27 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/core"
-	"kopos/internal/hostresources"
+	hostsampler "kopos/internal/hostresources/sampler"
 )
 
 const (
 	visionPreprocessingPrompt       = "Describe the supplied image evidence factually. Base the answer only on visible image content. Do not infer identity, intent, or hidden context."
 	visionEvidenceInstructionPrefix = "Use this evidence as the visible content of the attached image when answering. Do not ask the user to upload the image again merely because the final route receives text-only evidence."
 	visionEvidenceMemoMaxEntries    = 256
+	// imageNotShownNote replaces an image on a route that cannot read images, so the model can tell
+	// the operator it did not see the image instead of the turn failing.
+	imageNotShownNote = "[An image was attached here. It was not shown to you: this model cannot read images.]"
 )
 
 func (s *Service) preprocessImagesForTextOnlyRoute(ctx context.Context, req *Request, client *Client, target providerModel) error {
 	if s == nil || req == nil || client == nil || client.provider == nil {
 		return nil
 	}
-	if req.NoEscalate || !client.provider.Behavior.RejectImageContent || !requestContainsImageContent(req) {
+	if req.NoEscalate || !client.rejectsImages() || !requestContainsImageContent(req) {
 		return nil
 	}
 	if !s.multimodal.VisionEnabled || !s.multimodal.AutoDescribeImages {
+		req.Messages = replaceImageContentWithNote(req.Messages)
 		return nil
 	}
 
@@ -49,65 +53,82 @@ func (s *Service) preprocessImagesForTextOnlyRoute(ctx context.Context, req *Req
 				"text_provider":  target.provider,
 				"text_model":     target.model,
 				"vision_route":   visionRoute,
-				"host_resources": hostresources.Sample(ctx),
+				"host_resources": hostsampler.Sample(ctx),
 			},
 		)
 	}
 	return nil
 }
 
-func (s *Service) describeImagesForTextRoute(ctx context.Context, req *Request) (string, string, error) {
+func (s *Service) resolveVisionClient() (string, string, string, *Client, error) {
 	visionSpec := strings.TrimSpace(s.multimodal.VisionModel)
 	if visionSpec == "" {
-		return "", "", core.NewError(core.ErrLLM, "image content requires multimodal.vision_model for centralized vision preprocessing")
+		return "", "", "", nil, core.NewError(core.ErrLLM, "image content requires multimodal.vision_model for centralized vision preprocessing")
 	}
 	visionProvider, visionModel := splitModelSpec(visionSpec)
 	if visionProvider == "" || visionModel == "" {
-		return "", "", core.NewError(core.ErrLLM, fmt.Sprintf("invalid multimodal.vision_model %q; expected provider/model", visionSpec))
+		return "", "", "", nil, core.NewError(core.ErrLLM, fmt.Sprintf("invalid multimodal.vision_model %q; expected provider/model", visionSpec))
 	}
 	client, ok := s.providers[visionProvider]
 	if !ok || client == nil || client.provider == nil {
-		return "", "", core.NewError(core.ErrLLM, fmt.Sprintf("vision provider %q is not configured", visionProvider))
+		return "", "", "", nil, core.NewError(core.ErrLLM, fmt.Sprintf("vision provider %q is not configured", visionProvider))
 	}
-	if client.provider.Behavior.RejectImageContent {
-		return "", "", core.NewError(core.ErrLLM, fmt.Sprintf("vision provider %q does not support image content", visionProvider))
+	if client.rejectsImages() {
+		return "", "", "", nil, core.NewError(core.ErrLLM, fmt.Sprintf("vision provider %q does not support image content", visionProvider))
 	}
+	return visionSpec, visionProvider, visionModel, client, nil
+}
 
-	memoKey := visionEvidenceMemoKey(ctx, visionSpec, req)
-	if s.visionMemo != nil && memoKey != "" {
-		if description, route, ok := s.visionMemo.Get(memoKey); ok {
-			log.Info().
-				Str("vision_route", route).
-				Str("turn_id", core.TurnIDFromCtx(ctx)).
-				Msg("runtime vision preprocessing reused turn-scoped image evidence")
-			if obs := inferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("vision_preprocessing_reused", "ok",
-					"reused turn-scoped vision evidence",
-					"The runtime reused image evidence already generated during this turn instead of reinterpreting the same media.",
-					map[string]any{
-						"vision_route": route,
-					},
-				)
-			}
-			return description, route, nil
-		}
+func (s *Service) lookupMemoizedVision(ctx context.Context, memoKey string) (string, string, bool) {
+	if s.visionMemo == nil || memoKey == "" {
+		return "", "", false
 	}
+	description, route, ok := s.visionMemo.Get(memoKey)
+	if !ok {
+		return "", "", false
+	}
+	log.Info().
+		Str("vision_route", route).
+		Str("turn_id", core.TurnIDFromCtx(ctx)).
+		Msg("runtime vision preprocessing reused turn-scoped image evidence")
+	if obs := inferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("vision_preprocessing_reused", "ok",
+			"reused turn-scoped vision evidence",
+			"The runtime reused image evidence already generated during this turn instead of reinterpreting the same media.",
+			map[string]any{"vision_route": route},
+		)
+	}
+	return description, route, true
+}
 
+func collectVisionPromptParts(messages []Message) []ContentPart {
 	parts := []ContentPart{TextPart(visionPreprocessingPrompt)}
-	for _, msg := range req.Messages {
-		if strings.TrimSpace(msg.Content) != "" {
-			parts = append(parts, TextPart("User prompt context: "+strings.TrimSpace(msg.Content)))
+	for _, msg := range messages {
+		if text := strings.TrimSpace(msg.Content); text != "" {
+			parts = append(parts, TextPart("User prompt context: "+text))
 		}
 		for _, part := range msg.ContentParts {
 			if part.Type == ContentPartText && strings.TrimSpace(part.Text) != "" {
 				parts = append(parts, TextPart("User prompt context: "+strings.TrimSpace(part.Text)))
-				continue
-			}
-			if isImageContentPart(part) {
+			} else if isImageContentPart(part) {
 				parts = append(parts, part)
 			}
 		}
 	}
+	return parts
+}
+
+func (s *Service) describeImagesForTextRoute(ctx context.Context, req *Request) (string, string, error) {
+	visionSpec, visionProvider, visionModel, client, err := s.resolveVisionClient()
+	if err != nil {
+		return "", "", err
+	}
+	memoKey := visionEvidenceMemoKey(ctx, visionSpec, req)
+	if description, route, ok := s.lookupMemoizedVision(ctx, memoKey); ok {
+		return description, route, nil
+	}
+
+	parts := collectVisionPromptParts(req.Messages)
 	if !requestPartsContainImage(parts) {
 		return "", "", nil
 	}
@@ -197,6 +218,22 @@ func replaceImageContentWithVisionEvidence(messages []Message, description, visi
 			inserted = true
 		}
 		out[i].Content = strings.TrimSpace(content)
+		out[i].ContentParts = nil
+	}
+	return out
+}
+
+// replaceImageContentWithNote turns each message's image parts into imageNotShownNote and keeps
+// its text, for a route that cannot read images and has no vision route to describe them.
+func replaceImageContentWithNote(messages []Message) []Message {
+	out := make([]Message, len(messages))
+	for i, msg := range messages {
+		out[i] = msg
+		if !requestPartsContainImage(msg.ContentParts) {
+			continue
+		}
+		text := strings.TrimSpace(firstNonEmpty(msg.Content, ContentPartsTextProjection(msg.ContentParts)))
+		out[i].Content = strings.TrimSpace(text + "\n\n" + imageNotShownNote)
 		out[i].ContentParts = nil
 	}
 	return out

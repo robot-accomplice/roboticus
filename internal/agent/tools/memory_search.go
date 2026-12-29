@@ -26,6 +26,14 @@ type memResult struct {
 	// render time because the renderer no longer has the store. Empty means the source table
 	// records no provenance, which reads as asserted and stays silent -- see memory.Provenance.
 	Provenance string `json:"provenance,omitempty"`
+	// provenanceUnread marks a row whose provenance lookup failed. It limits the turn as an outside
+	// row does (fail closed) but carries no disclosure, which would state a source nobody read.
+	provenanceUnread bool
+	// SourceTurnID and SourceSessionID record the turn/session that produced this memory row
+	// (when known), carried into recall_memory diagnostic events for contamination tracing (#235).
+	SourceTurnID    string `json:"source_turn_id,omitempty"`
+	SourceSessionID string `json:"source_session_id,omitempty"`
+	sourceScopeKey  string
 }
 
 const memoryPreviewCap = 300 // ceiling for a single preview line
@@ -69,6 +77,7 @@ func searchMemories(ctx context.Context, store *db.Store, query string, limit in
 	// once, for whatever both legs produced. Doing it after the legs rather than inside them keeps
 	// it to one query per source table instead of one per hit.
 	backfillProvenance(ctx, store, results)
+	backfillMemoryOrigins(ctx, store, results)
 
 	reinforceMemoryConfidence(ctx, store, results)
 
@@ -127,11 +136,8 @@ func appendFTSMemoryMatches(ctx context.Context, store *db.Store, query string, 
 func backfillProvenance(ctx context.Context, store *db.Store, results []memResult) {
 	byTable := map[string][]string{}
 	for _, r := range results {
-		switch r.SourceTable {
-		case "semantic_memory", "procedural_memory":
-			if r.Provenance == "" {
-				byTable[r.SourceTable] = append(byTable[r.SourceTable], r.SourceID)
-			}
+		if db.HasProvenance(r.SourceTable) && r.Provenance == "" {
+			byTable[r.SourceTable] = append(byTable[r.SourceTable], r.SourceID)
 		}
 	}
 	for table, ids := range byTable {
@@ -140,15 +146,21 @@ func backfillProvenance(ctx context.Context, store *db.Store, results []memResul
 		for i, id := range ids {
 			args[i] = id
 		}
-		// The table name is not user input: it comes from the closed switch above, so this
+		// The table name is not user input: db.HasProvenance accepts only its closed list, so this
 		// interpolation cannot carry a caller's string into SQL.
 		rows, err := store.QueryContext(ctx,
-			`SELECT id, COALESCE(provenance, '') FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
+			`SELECT id, `+db.ProvenanceSQL(table)+` FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
 		if err != nil {
 			// A failed lookup must not silently downgrade a distilled row to "asserted" by
-			// omission. Say so, and leave the value empty rather than inventing one.
-			log.Debug().Err(err).Str("table", table).
-				Msg("recall: could not read provenance; those entries will not carry a disclosure")
+			// omission. Say so, and leave the value empty rather than inventing one. The row
+			// still limits the turn (provenanceUnread): unknown provenance fails closed.
+			log.Warn().Err(err).Str("table", table).
+				Msg("recall: could not read provenance; those entries carry no disclosure and limit the turn")
+			for i := range results {
+				if results[i].SourceTable == table && results[i].Provenance == "" {
+					results[i].provenanceUnread = true
+				}
+			}
 			continue
 		}
 		found := map[string]string{}
@@ -197,7 +209,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	rows, err := store.QueryContext(ctx,
 		`SELECT 'knowledge_facts', id,
 		   subject || ' ' || relation || ' ' || object,
-		   'graph', ''
+		   'graph', `+db.ProvenanceSQL("knowledge_facts")+`
 		 FROM knowledge_facts
 		 WHERE (subject LIKE ? OR relation LIKE ? OR object LIKE ?)`+kfScope+`
 		 LIMIT ?`,
@@ -256,6 +268,11 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 // de-scaffolded for (v1.3.10 soak RCA continuity_after_blocked_execution).
 const emptyRecallSignal = "recall_empty"
 
+// recalledToolOutputTag marks a recalled tool_event value: the start of an earlier tool output,
+// kept by memory. The model reads it as what it is: it never passed
+// that tool's own filters, so it is not an answer to the user (turn 4576f425, 2026-12-05).
+const recalledToolOutputTag = "[tool output] "
+
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
@@ -289,6 +306,9 @@ func renderMemoryResults(query string, results []memResult) string {
 		if prov := memory.Provenance(r.Provenance); prov.NeedsDisclosure() {
 			suffix = " " + prov.Disclosure()
 		}
+		if r.Category == memory.ToolEventClassification {
+			preview = recalledToolOutputTag + preview
+		}
 		fmt.Fprintf(&b, "%d. %s (recall id: %s)%s\n", i+1, preview, r.SourceID, suffix)
 	}
 	return strings.TrimRight(b.String(), "\n")
@@ -299,7 +319,8 @@ func renderMemoryResults(query string, results []memResult) string {
 // (ParseInspectionProof / ParseArtifactProof / ReplayFingerprintForResult)
 // return not-ok on it.
 type memoryFactEnvelope struct {
-	Facts []memoryFact `json:"memory_facts"`
+	Facts    []memoryFact           `json:"memory_facts"`
+	Recalled []RecalledMemoryOrigin `json:"recalled_memories,omitempty"`
 }
 
 type memoryFact struct {
@@ -309,20 +330,28 @@ type memoryFact struct {
 }
 
 // buildMemoryFactEnvelope serializes up to 5 candidates into the machine-only
-// fact envelope. Returns nil when there is nothing to carry.
+// fact envelope, along with the source turn/session origin of every recalled
+// memory for turn diagnostics (#235). Returns nil when there is nothing to carry.
 func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 	if len(results) == 0 {
 		return nil
 	}
-	env := memoryFactEnvelope{}
+	env := memoryFactEnvelope{
+		Recalled: make([]RecalledMemoryOrigin, 0, len(results)),
+	}
 	for _, r := range results {
-		subj := r.Category
-		if subj == "" {
-			subj = r.SourceTable
-		}
-		env.Facts = append(env.Facts, memoryFact{Subject: subj, Value: r.Content, Source: r.SourceTable})
-		if len(env.Facts) >= 5 {
-			break
+		env.Recalled = append(env.Recalled, RecalledMemoryOrigin{
+			MemoryID:        r.SourceID,
+			SourceTable:     r.SourceTable,
+			SourceTurnID:    r.SourceTurnID,
+			SourceSessionID: r.SourceSessionID,
+		})
+		if len(env.Facts) < 5 {
+			subj := r.Category
+			if subj == "" {
+				subj = r.SourceTable
+			}
+			env.Facts = append(env.Facts, memoryFact{Subject: subj, Value: r.Content, Source: r.SourceTable})
 		}
 	}
 	b, err := json.Marshal(env)
@@ -332,61 +361,13 @@ func buildMemoryFactEnvelope(results []memResult) json.RawMessage {
 	return b
 }
 
-// StripMemoryRecallEnvelope removes renderMemoryResults' self-narrating envelope, returning only
-// the recalled values. It returns "" when there is nothing but narration.
-//
-// It lives here, beside the function that writes that envelope, because it has to know the exact
-// format: a header line, then numbered "N. value (recall id: X)" entries. Anywhere else it would be
-// a guess about another file's output that drifts silently the first time the format changes.
-//
-// Needed because the envelope is written for the MODEL and was reaching the USER. The header and
-// the empty-signal are the memory subsystem describing its own lookup; neither is an answer to
-// anything a user asked. This is the second time this shape has been fixed here -- the first was
-// v1.3.10, when a weak local model echoed an in-result imperative verbatim as its reply, which is
-// why the guidance moved into the tool description. The echo no longer needs a model: the finalize
-// fallback joins tool output into prose directly when the model produced none.
-func StripMemoryRecallEnvelope(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" || strings.HasPrefix(trimmed, emptyRecallSignal) {
-		return ""
-	}
-	// A LOOKUP MISS carries no recalled values, whatever prefix it arrives with. The id-miss
-	// path now emits the empty signal above, but this form shipped as a user's answer before
-	// it did -- "No memory entry with id 'task_status_...'. Recall by topic instead: call
-	// recall_memory with a query describing what you need." was the reply to "What is 2+2?
-	// One word." (reproduced 2026-08-27). Recognising the narration is this function's whole
-	// job, so it is recognised here too rather than relying on one caller's prefix.
-	if strings.HasPrefix(trimmed, "No memory entry with id ") {
-		return ""
-	}
-	lines := strings.Split(trimmed, "\n")
-	kept := make([]string, 0, len(lines))
-	for _, line := range lines {
-		l := strings.TrimSpace(line)
-		if l == "" || strings.HasPrefix(l, "recall_memory found ") {
-			continue
-		}
-		// "1. value (recall id: abc)" -> "value". The id is a handle for the model to fetch more
-		// with; to a reader it is noise that makes a recalled fact look like a database dump.
-		if i := strings.Index(l, ". "); i > 0 && i <= 3 && isAllDigits(l[:i]) {
-			l = l[i+2:]
-		}
-		if j := strings.LastIndex(l, " (recall id: "); j > 0 {
-			l = l[:j]
-		}
-		kept = append(kept, strings.TrimSpace(l))
-	}
-	return strings.TrimSpace(strings.Join(kept, "\n"))
-}
-
-func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
+// anyOutsideRow reports whether a recall returns a fact taken from text an outside author wrote
+// (dreaming plan F6). Such a result limits the turn as the mail or page it came from would.
+func anyOutsideRow(results []memResult) bool {
+	for _, r := range results {
+		if r.provenanceUnread || memory.Provenance(r.Provenance) == memory.ProvenanceOutside {
+			return true
 		}
 	}
-	return true
+	return false
 }

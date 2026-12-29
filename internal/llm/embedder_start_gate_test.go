@@ -110,3 +110,27 @@ func dimOf(v [][]float32) int {
 	}
 	return len(v[0])
 }
+
+// A sidecar that flaps rebinds the client to the same provider every few seconds. Each hook run
+// re-embeds every tool descriptor, so a rebind that changes nothing must not run the hooks (#40).
+// A change of provider still must.
+func TestProviderChangeHook_SkipsARebindToTheSameProvider(t *testing.T) {
+	ec := NewStartingEmbeddingClient()
+	runs := 0
+	ec.OnProviderChange(func() { runs++ })
+
+	ec.BindProvider(SidecarProvider(1), "sidecar-v1")
+	ec.BindProvider(SidecarProvider(1), "sidecar-v1")
+	ec.BindProvider(SidecarProvider(1), "sidecar-v1")
+	if runs != 1 {
+		t.Fatalf("hooks ran %d times for three binds to one provider; want 1", runs)
+	}
+	ec.BindProvider(SidecarProvider(2), "sidecar-v1")
+	if runs != 2 {
+		t.Fatalf("hooks ran %d times; a bind to a new endpoint must run them", runs)
+	}
+	ec.BindProvider(SidecarProvider(2), "sidecar-v2")
+	if runs != 3 {
+		t.Fatalf("hooks ran %d times; a new runtime version is a new vector space and must run them", runs)
+	}
+}

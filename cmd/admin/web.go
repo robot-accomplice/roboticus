@@ -29,11 +29,11 @@ var webCmd = &cobra.Command{
 func openBrowser(url string) error {
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", url).Start()
+		return exec.Command(core.ResolveSystemBinary("open"), url).Start()
 	case "linux":
-		return exec.Command("xdg-open", url).Start()
+		return exec.Command(core.ResolveSystemBinary("xdg-open"), url).Start()
 	case "windows":
-		return exec.Command("cmd", "/c", "start", url).Start()
+		return exec.Command(core.ResolveSystemBinary("cmd"), "/c", "start", url).Start()
 	default:
 		return fmt.Errorf("unsupported platform %s; open %s manually", runtime.GOOS, url)
 	}

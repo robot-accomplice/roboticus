@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"kopos/internal/core"
 	"kopos/internal/textutil"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,108 +18,6 @@ import (
 	"kopos/internal/db"
 	"kopos/internal/llm"
 )
-
-// ErrMaxTurns is returned when the ReAct loop exceeds the configured turn limit.
-var ErrMaxTurns = errors.New("max turns exceeded")
-
-// LoopState represents the current phase of the ReAct state machine.
-type LoopState int
-
-const (
-	StateThinking   LoopState = iota // LLM is generating a response
-	StateActing                      // Executing a tool call
-	StateObserving                   // Processing tool results
-	StatePersisting                  // Saving state (memory, context)
-	StateReflecting                  // Interpreting observed results without reopening tools
-	StateIdle                        // No progress detected
-	StateDone                        // Terminal state
-	StateSuspended                   // Terminal for THIS run: turn yielded awaiting async approval; a reconciler resumes it
-)
-
-func (s LoopState) String() string {
-	switch s {
-	case StateThinking:
-		return "thinking"
-	case StateActing:
-		return "acting"
-	case StateObserving:
-		return "observing"
-	case StatePersisting:
-		return "persisting"
-	case StateReflecting:
-		return "reflecting"
-	case StateIdle:
-		return "idle"
-	case StateDone:
-		return "done"
-	case StateSuspended:
-		return "suspended"
-	default:
-		return fmt.Sprintf("unknown(%d)", int(s))
-	}
-}
-
-// Action represents what the agent decided to do in this iteration.
-type Action int
-
-const (
-	ActionThink   Action = iota // Continue reasoning
-	ActionAct                   // Invoke a tool
-	ActionObserve               // Process observation
-	ActionPersist               // Save state
-	ActionReflect               // Interpret observed results without tools
-	ActionNoOp                  // Nothing useful happened
-	ActionFinish                // Terminate loop
-)
-
-// LoopConfig controls the ReAct loop behavior.
-type LoopConfig struct {
-	MaxTurns int // Maximum thinking iterations before forced stop
-	// ToolResultContextTokens bounds what one tool result may inject into context (0 = auto,
-	// negative disables). agent.tool_result_context_tokens.
-	ToolResultContextTokens int
-	// ParallelToolWorkers bounds concurrent parallel-safe tool calls per response (0 = auto,
-	// negative disables). agent.parallel_tool_workers.
-	ParallelToolWorkers    int
-	IdleThreshold          int           // Consecutive NoOps before entering Idle state
-	LoopWindow             int           // Sliding window size for loop detection
-	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
-	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
-	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
-	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
-	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
-	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the
-	// same content pasted into the request. Zero value (External) is the fail-closed default.
-	ThreatCautionCeiling core.AuthorityLevel
-	// ReceiptRetentionMaxCount bounds actuation-receipt retention, passed into each turn's ToolContext
-	// (0 = default, negative = keep all). Sourced from BrowserConfig so the audit-evidence window is
-	// operator-configured rather than a hardcoded ~4-day default.
-	ReceiptRetentionMaxCount int
-	// BrowserActuation is the effective browser posture, passed into each turn's ToolContext so the
-	// agent can see whether actuation really executes before it plans around it.
-	BrowserActuation string
-	// BashUnconfined and BashExtraWritableRoots are passed into each turn's ToolContext; see
-	// tools.Context. The zero value is the confined default.
-	BashUnconfined         bool
-	BashExtraWritableRoots []string
-
-	// BoundarySecret is the HMAC key for output trust-boundary verification. It
-	// MUST match the key used to tag the system prompt; a nil/empty key makes
-	// boundary tags forgeable, defeating injection-boundary detection.
-	BoundarySecret []byte
-}
-
-// DefaultLoopConfig returns sensible defaults.
-func DefaultLoopConfig() LoopConfig {
-	return LoopConfig{
-		MaxTurns:               core.DefaultMaxReactTurns, // single source; operator override is agent.autonomy_max_react_turns
-		MaxLoopDuration:        300 * time.Second,         // 5 min — local models need 60-80s per call
-		IdleThreshold:          3,
-		LoopWindow:             3,
-		MaxSameRouteNoProgress: 2,
-		MaxReadOnlyExploration: 4,
-	}
-}
 
 // recentCall tracks a tool invocation for loop detection.
 type recentCall struct {
@@ -183,16 +81,35 @@ type Loop struct {
 	lastNoProgress            recentInferenceOutcome
 	avoidedRoutes             map[string]bool // per-turn: "provider/model" routes excluded after a no-progress churn so the next inference advances to a fallback (F-A5)
 	readOnlyExplorationStreak int
-	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
-	failedCalls               map[string]int    // tool+params → failure count (error dedup)
-	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
-	seenToolResults           map[string]int    // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
-	traceEntries              []ReactTraceEntry // flight recorder
+	totalReadOnlyCalls        int             // per-turn cumulative read-only calls across all profiles (#261)
+	recalledEvidenceIDs       map[string]bool // tool_call_ids already recalled via recall_memory in this turn
+	recallDedup               sync.Map        // thread-safe tool_call_id dedup passed to recall_memory ToolContext
+	unchangedReadOnlyStreak   int
+	unchangedReadOnlyByTool   map[string]int             // per-tool unchanged read-only result streak (#210)
+	seenReadOnlyArgs          map[string]map[string]bool // tool -> canonical args seen in this turn (#243)
+	hydratedTools             map[string]bool            // tools loaded via request_tools in this turn (#259)
+	ranTools                  map[string]bool            // tools that have executed at least once in this turn (#259)
+	readOnlyExplorationStops  int                        // per-turn: times the churn guard stopped read-only exploration (1: not run, 2: reflect, 3: end)
+	lengthRetries             int                        // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
+	truncatedToolRetries      int                        // per-turn count of finish_reason=length truncated tool-call recoveries (#221)
+	compactNextThink          bool                       // set after finish_reason=length so the retry compacts before sending (KOP-498)
+	lastTruncatedPromptTok    int                        // estimated tokens of the request that hit finish_reason=length
+	finalReplyRequested       bool                       // per-turn: the tools-off final-reply call ran (at most once; loop_final_reply.go)
+	finalReplyErr             error                      // per-turn: provider/transport error from requestFinalReply so Run does not mask it as empty_model_response (#449)
+	promiseContinuationUsed   bool                       // per-turn: one continuation after a promise-only reply with no artifact write (#265)
+	failedCalls               map[string]int             // tool+params → failure count (error dedup)
+	consecutiveToolErrors     map[string]int             // tool → consecutive errors regardless of args (#255)
+	successfulCalls           map[string]int             // protected resource/effect fingerprint → prior successes in this turn
+	seenToolResults           map[string]int             // tool+result hash → times returned in this turn (KOP-399 unchanged-result notice)
+	traceEntries              []ReactTraceEntry          // flight recorder
+	turnFileBackups           *agenttools.TurnFileBackupLedger
 	doneReason                string
 	promptInventoryRecorded   bool          // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
 	dynamicTailHash           string        // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
 	refusals                  []turnRefusal // this turn's calls the approval gate or a path-ending policy denial refused (see loop_approval_refusal.go)
 	prevPromptDigests         [][32]byte    // wire-form digest of each message of the previous model call in this turn (KOP-398 prefix check)
+	prevPromptHeads           []string      // first prefixCheckHeadBytes of each message of the previous model call (names what a rewrite changed)
+	prevPromptTailFrom        int           // index where the previous call's trailing overlay notes start (a swap from there on is tail_only)
 
 	// scopeCache holds this turn's resolved per-subagent tool allow-list (KOP-325); see subagent_tool_scope.go.
 	scopeCache subagentScopeCache
@@ -227,11 +144,19 @@ type Loop struct {
 	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
 	// identity_ref injection. nil disables identity_ref gracefully.
 	identity agenttools.IdentityResolver
+	// subagentRunner executes roster subagents in isolated child loops (KOP-314).
+	subagentRunner agenttools.SubagentRunner
+	// delegationDepth tracks nesting depth (0 = root/parent, 1 = child subagent).
+	delegationDepth int
 	// suspended is set (async approval mode only) when a gated tool call yielded the turn
 	// awaiting operator approval. Non-nil makes Run terminate with ErrTurnSuspended; a
 	// reconciler later re-runs the turn, which resumes from the persisted session.
 	// See loop_suspend.go for the suspend/resume mechanism.
 	suspended *suspendInfo
+	// compactedToolCalls tracks tool_call_id -> tool_name for tool results sent
+	// to the model as compacted stubs during this loop, so a subsequent
+	// recall_memory(tool_call_id=...) emits a context_eviction_regret signal (KOP-179).
+	compactedToolCalls map[string]string
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -274,16 +199,24 @@ type LoopDeps struct {
 	// context budget. nil still bounds the result, but the notice says the remainder is
 	// unavailable rather than pointing at a retrieval path that does not exist.
 	OverflowParker OverflowParker
+	// SubagentRunner executes roster subagents in isolated child loops (KOP-314).
+	SubagentRunner agenttools.SubagentRunner
+	// DelegationDepth tracks nesting depth (0 = parent, 1 = child subagent).
+	DelegationDepth int
 }
 
 type ToolExecutionRecord struct {
-	TurnID     string
-	ToolCallID string
-	ToolName   string
-	Input      string
-	Output     string
-	Status     string
-	DurationMs int64
+	TurnID               string
+	ToolCallID           string
+	ToolName             string
+	Input                string
+	Output               string
+	Status               string
+	DurationMs           int64
+	ErrorStreak          int
+	ExplorationStreak    int
+	StreakGuardExemption string
+	RecalledMemories     []agenttools.RecalledMemoryOrigin
 }
 
 type ToolCallRecorder interface {
@@ -314,6 +247,8 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		embedder:        deps.Embedder,
 		browser:         deps.Browser,
 		identity:        deps.Identity,
+		subagentRunner:  deps.SubagentRunner,
+		delegationDepth: deps.DelegationDepth,
 	}
 }
 
@@ -359,9 +294,14 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	// on Windows two adjacent time.Now() reads can be equal, skipping the
 	// deadline branch entirely. Production callers route through
 	// effectiveLoopDuration, which never yields a non-positive value.
-	deadline := time.Now().Add(loopDuration)
+	ctx, dl := l.newLoopDeadline(ctx, loopDuration)
 	l.mu.Lock()
-	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
+	l.lengthRetries = 0        // per-turn: length-overrun continuations are bounded within a single Run
+	l.truncatedToolRetries = 0 // per-turn: truncated tool-call recoveries are bounded within a single Run
+	l.readOnlyExplorationStops = 0
+	l.finalReplyRequested = false
+	l.finalReplyErr = nil
+	l.promiseContinuationUsed = false
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
 	// Resume entry: when the resume driver has seeded a previously-yielded tool call onto the
 	// session, start in StateActing so we dispatch it directly from the message history instead
@@ -385,6 +325,11 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			l.mu.Unlock()
 			final := l.finalizeContent(ctx, session)
 			l.recordTerminalSelection(ctx, session, final, "state_done.finalizeContent")
+			if strings.TrimSpace(final) == "" {
+				if err := l.finalReplyError(); err != nil {
+					return "", err
+				}
+			}
 			return final, nil
 		}
 		if l.suspended != nil {
@@ -395,9 +340,8 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		state := l.state
 		l.mu.Unlock()
 
-		// Wall-clock deadline check (Rust: react_deadline).
-		if time.Now().After(deadline) {
-			return l.finalizeOnDeadline(ctx, session, loopDuration)
+		if expired, limit := dl.check(ctx); expired {
+			return l.finalizeOnDeadline(ctx, session, limit)
 		}
 
 		select {
@@ -461,13 +405,11 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 // (same-route churn, idle filler suppression) legitimately finalize empty and
 // are handled downstream.
 
-// injectInstructionReminder adds a compact directive summary to prevent
-// system prompt instruction fade in long conversations (Rust: build_instruction_reminder).
-func (l *Loop) injectInstructionReminder(session *Session) {
-	reminder := "[Instruction reminder: Stay focused on the user's request. " +
-		"Use tools when needed. Be concise and direct. " +
-		"If a task is complete, say so clearly.]"
-	session.AddSystemMessage(reminder)
-}
+// instructionReminderText is layered as a trailing system overlay on long turns
+// (turnCount >= 8, every 4 iterations) to prevent system prompt instruction fade
+// without mutating session.Messages or invalidating the KV-cache prefix.
+const instructionReminderText = "[Instruction reminder: Stay focused on the user's request. " +
+	"Use tools when needed. Be concise and direct. " +
+	"If a task is complete, say so clearly.]"
 
-// think calls the LLM and interprets the response.
+	// think calls the LLM and interprets the response.

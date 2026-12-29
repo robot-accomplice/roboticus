@@ -194,9 +194,11 @@
       "owner": "internal/api/dashboard/index.html",
       "sourcePaths": [
         "internal/api/dashboard/index.html",
+        "internal/api/dashboard/pages/",
         "internal/api/dashboard/dashboard.css",
         "internal/api/dashboard.go",
         "internal/api/dashboard_modularity_test.go",
+        "internal/api/dashboard_browser_test.go",
         "ARCHITECTURE.md"
       ],
       "runtime": "Browser JavaScript",
@@ -1013,7 +1015,12 @@
         "Group memory embeddings into a rebuildable knowledge-graph clustering (threshold-incremental cosine grouping) so episodic recall spans topics and semantic structure is queryable.",
         "Link entity surface forms to one knowledge-graph node (canonicalEntityKey folds case/whitespace/punctuation/leading-article variants) so traversal spans variants; in-memory KnowledgeGraph only, knowledge_facts unchanged.",
         "Project the knowledge_facts graph into an AGENT-OWNED, rebuildable Obsidian-style markdown vault under the agent workspace (WriteKnowledgeVault) — a new filesystem write surface distinct from the SQLite store.",
-        "Offer HippoRAG-style associative retrieval (PersonalizedPageRank spreading activation over the existing graph adjacency) as a prototype for multi-hop memory association."
+        "Offer HippoRAG-style associative retrieval (PersonalizedPageRank spreading activation over the existing graph adjacency) as a prototype for multi-hop memory association.",
+        "Mark facts that do not fade (durable facts) in the fact_durability step of idle curation; a durable fact is retired only when a newer durable fact with the same relation supersedes it (store trigger semantic_durable_retire_guard).",
+        "Capture lessons from the principal's corrections in the correction_capture step of idle curation (the model names the act of the message, code decides), and recall the stored lessons on operator turns as a block marked as notes with no authority.",
+        "Extract facts from outside-author tool results (mail, web, any tool tools.TaintsTurn marks) in the source_extraction step of idle curation (F6): each fact is stored with provenance outside and a framework-framed sentence naming its source, is never durable, and carries the KOP-311 turn taint to any turn that recalls it (memory band rows are recorded on the session; recall_memory results are marked OutsideAuthor and enveloped). Review candidates expire after memory.review.expiry_hours with one operator notice; hygiene clears aged curation-log payloads and keeps the watermark rows.",
+        "Rank each retrieval tier's candidates in its own search pool (db.SearchPool: one memory table and, where the table holds outside text, one source class), filtered in SQL before the limit, so a large class of rows cannot take every place; outside rows rank at memory.outside_rank_weight against the principal's rows of the same tier.",
+        "Keep the memory band small (F7): the procedural tier matches the content words of the question (db.ContentTerms) and has no browse fallback, so a question that names no procedure gets no tool counters or workflows; evidence rows show only tier, canonical, authority and age."
       ],
       "owner": "internal/agent/memory, internal/memorystate, internal/db memory repositories",
       "sourcePaths": [
@@ -1026,7 +1033,19 @@
         "internal/memorystate/",
         "internal/db/memory_repo.go",
         "internal/db/memory_clusters.go",
-        "docs/memory-architecture-spec.md"
+        "docs/memory-architecture-spec.md",
+        "internal/agent/memory/consolidation_fact_durability.go",
+        "internal/agent/memory/consolidation_corrections.go",
+  "internal/agent/memory/consolidation_source_extraction.go",
+  "internal/agent/memory/consolidation_review_queue.go",
+  "internal/db/source_extraction.go",
+  "internal/db/hygiene_curation_payloads.go",
+  "docs/design/dreaming-f6-sources.md",
+        "internal/agent/memory/lesson_recall.go",
+        "internal/agent/memory/retrieval_band.go",
+        "internal/agent/memory/retrieval_tiers_procedural.go",
+        "internal/agent/memory/recall_eval.go",
+        "docs/design/dreaming-plan.md"
       ],
       "runtime": "Go services backed by SQLite",
       "interfaces": [
@@ -1036,7 +1055,9 @@
         "knowledge-graph clustering (AssignClusters, ClusterMemories) — threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, kopos memory cluster CLI",
         "entity linking (canonicalEntityKey) for graph node identity",
         "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, kopos memory vault CLI) — writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
-        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) — HippoRAG-style spreading activation prototype"
+        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) — HippoRAG-style spreading activation prototype",
+        "kopos memory recall-eval (recall, band tokens and precision on recall case sets; --show-band)",
+        "lesson block on operator turns (trace annotation LessonRecallKey)"
       ],
       "dependencies": [
         "sqlite-store",
@@ -1051,7 +1072,9 @@
         "Memory retrieval must respect session scope and explicit cross-channel consent."
       ],
       "observability": [
-        "Memory curation logs, retrieval artifacts, memory topic snapshots."
+        "Memory curation logs, retrieval artifacts, memory topic snapshots.",
+        "Trace annotation retrieval.band: every injected item with tier, table, row id, score, retrieval leg (via) and token cost. The rendered band no longer shows score or leg, so the trace is the record.",
+        "Trace annotation of the lessons each operator turn received, to tell a lesson not shown from a lesson not followed."
       ],
       "relatedFlows": [
         "memory-lifecycle",
@@ -1067,7 +1090,8 @@
       ],
       "verification": [
         "Memory repository tests",
-        "Behavioral memory recall soaks"
+        "Behavioral memory recall soaks",
+        "recall-eval on the English recall sets (plain, paraphrase, time, typo, episodes) against a store copy"
       ]
     },
     {
@@ -1654,7 +1678,7 @@
       "owner": "internal/tracestate, internal/api/routes, internal/pipeline trace/diagnostics",
       "sourcePaths": [
         "internal/tracestate/",
-        "internal/pipeline/trace.go",
+        "internal/pipeline/trace/",
         "internal/api/routes/traces.go",
         "internal/api/logbuffer.go",
         "internal/core/logging.go"
@@ -1777,7 +1801,7 @@
     },
     {
       "id": "test-release-harness",
-      "type": "module",
+      "type": "deployment-unit",
       "name": "Test, soak, benchmark, and release harness",
       "summary": "Release gates, behavior soaks, model benchmarks, lint/race/test execution, manual drill evidence, and release collateral synchronization.",
       "responsibilities": [
@@ -1905,8 +1929,8 @@
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
-        "internal/pipeline/perception.go",
-        "internal/pipeline/turn_policy.go",
+        "internal/pipeline/perception/perception.go",
+        "internal/pipeline/turnpolicy/turn_policy.go",
         "internal/pipeline/turn_policy_context.go",
         "internal/pipeline/turn_policy_filter.go"
       ],
@@ -1958,7 +1982,8 @@
         "Render the turn's dynamic grounding in front of the user turn, including a granted '## Source-Backed Documentation' passage, and render the output-contract note (the contracts OutputContractGuard enforces, restated from its parsers) as the last message of the request.",
         "On a turn that refers back to an earlier topic, render what this session's earlier file searches and directory listings found (pipeline findingsNote, from the tool-work ledger) after the names note, following the user turn.",
         "Keep the prompts of one ReAct turn append-only so llama-server reuses its KV prefix: the grounding stays in front of the user turn on every call, and the other overlay notes (continuation brief, session notes) are anchored after the first assistant/tool exchange; only the output-contract note and pending reminders stay at the end.",
-        "Sign the stable system prompt's HMAC trust boundary with one key per daemon process (made at boot, held in memory only, never written to disk), so message 0 is byte-identical across sessions and llama-server reuses its KV prefix on the first call of every session (KOP-396; replaces the v1.3.8 per-session key)."
+        "Sign the stable system prompt's HMAC trust boundary with one key per daemon process (made at boot, held in memory only, never written to disk), so message 0 is byte-identical across sessions and llama-server reuses its KV prefix on the first call of every session (KOP-396; replaces the v1.3.8 per-session key).",
+        "Make each new request of a session extend the previous one (the prompt ledger): keep the previous request when the session reload window drops its oldest messages, defer a new compaction digest while the previous request can be kept, and build fresh, with the digest, only when keeping is unsafe or exceeds the budget (dreaming F8, docs/design/dreaming-f8-digest.md)."
       ],
       "owner": "internal/daemon and internal/pipeline",
       "sourcePaths": [
@@ -2089,10 +2114,10 @@
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
-        "internal/pipeline/guards.go",
-        "internal/pipeline/guard_registry.go",
+        "internal/pipeline/guards/guards.go",
+        "internal/pipeline/guards/guard_registry.go",
         "internal/pipeline/guard_retry.go",
-        "internal/pipeline/post_success_retry_policy.go"
+        "internal/pipeline/retrypolicy/post_success_retry_policy.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -2144,8 +2169,8 @@
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
-        "internal/pipeline/post_turn.go",
-        "internal/pipeline/trace.go",
+        "internal/pipeline/posturn/post_turn.go",
+        "internal/pipeline/trace/",
         "internal/core/bgwork.go"
       ],
       "runtime": "Go module",
@@ -2297,11 +2322,16 @@
       "id": "agency-policy-engine",
       "type": "module",
       "name": "Agency/autonomy policy engine",
-      "summary": "Applies finite agency and autonomy levels, token budgets, scopes, quiet hours, action classes, confirmation rules, and safety blocks.",
+      "summary": "Applies finite agency and autonomy levels, token budgets, scopes, action classes, operator bounds, the pause switch, confirmation rules, and safety blocks. Quiet hours hold back unasked messages.",
       "responsibilities": [
         "Evaluate proposed work against agency level.",
         "Evaluate confirmation requirements against autonomy level.",
         "Enforce cloud token budgets.",
+        "Apply operator bounds from the agency questionnaire (agency_bounds): never, confirm or propose_only per action class, and the safety-floor scenario by risk flags. Bounds only tighten; the service reads them each cycle and the daemon re-reads them at the execute boundary.",
+        "Stop every unasked action while agency.paused is set; resuming needs the authority confirmation.",
+        "Run a requires_confirmation decision once when the principal confirms it (/confirm, Agency tab), after a re-check against the current config and bounds.",
+        "Ask the principal to let the agent act alone in an action class it often confirms (agency.earned_autonomy, agency_grant_requests); only the principal's grant writes a granted bound, which lifts only autonomy-level confirmation.",
+        "Send each newly proposed idea to the operator routes inside agency.outreach (enabled, max_per_day, min_interval_minutes, platforms) and outside the quiet hours; record every send, hold and failure in agency_outreach. The operator answers with /accept or /reject and a reason.",
         "Produce auditable dispositions."
       ],
       "owner": "internal/agency",
@@ -3324,7 +3354,7 @@
         "Stores and retrieves provider and integration secrets through the encrypted local keystore."
       ],
       "sourcePaths": [
-        "internal/core/keystore.go"
+        "internal/keystore/keystore.go"
       ],
       "dependencies": [],
       "dataHandled": [],
@@ -3335,7 +3365,7 @@
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
-      "owner": "internal/core",
+      "owner": "internal/keystore",
       "runtime": "Go configuration module"
     },
     {
@@ -3347,7 +3377,8 @@
         "Maintains browser-local presentation state derived from websocket topic snapshots and events."
       ],
       "sourcePaths": [
-        "internal/api/dashboard/index.html"
+        "internal/api/dashboard/index.html",
+        "internal/api/dashboard/pages/"
       ],
       "dependencies": [],
       "dataHandled": [],

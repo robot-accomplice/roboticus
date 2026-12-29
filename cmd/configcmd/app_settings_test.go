@@ -9,13 +9,13 @@ import (
 	"testing"
 
 	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/keystore"
+	"kopos/internal/testutil"
 )
 
 func testSettingsEnv(t *testing.T) *appSettingEnv {
 	t.Helper()
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "pw"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "ks.enc"), Passphrase: "pw"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"slices"
 	"sort"
 	"time"
 
@@ -22,6 +21,8 @@ import (
 	"kopos/internal/localruntimeview"
 	"kopos/internal/mcp"
 	"kopos/internal/pipeline"
+	"kopos/internal/pipeline/classify"
+	"kopos/internal/pipeline/turnsettings"
 )
 
 // ── Phase 8: Channel adapters ───────────────────────────────────────────────
@@ -87,125 +88,6 @@ func (b *daemonBuilder) wireChatAdmission() {
 	}
 }
 
-// effectiveGatedTools is the operator's gated_tools list plus the browser tools the swarm
-// voted to default-gate. Currently: browser_evaluate (arbitrary in-page JavaScript, which is
-// RCE-equivalent and cannot be defended by a local model against prompt injection) requires
-// operator approval by default whenever the browser runtime is enabled — even if the operator
-// did not list it. browser_click/type are intentionally NOT auto-gated (validated, selector-
-// bound, and auto-gating them causes approval fatigue that itself degrades security); they stay
-// on the authority engine plus optional gated_tools. This does NOT enable approvals: with
-// approvals disabled the gate is a no-op, matching the "advise, not parent" posture.
-func effectiveGatedTools(cfg *core.Config) []string {
-	gated := append([]string(nil), cfg.Approvals.GatedTools...)
-	if cfg.Browser.Enabled {
-		name := (&agenttools.BrowserEvaluateTool{}).Name()
-		if !slices.Contains(gated, name) {
-			gated = append(gated, name)
-		}
-		warnUngatedBrowserEvaluate(cfg, name)
-	}
-	if cfg.Camera.Enabled {
-		// camera_capture drives the physical camera. Its RiskDangerous declaration reaches the
-		// authority engine, but the authority engine is a per-turn level, not a live per-call
-		// gesture: without an explicit gate an already-elevated turn (or an injection-steered one)
-		// takes a photo with no operator confirmation. The tool no longer papers over that by
-		// hardcoding granted consent; it submits granted only when an enabled gate actually confirmed
-		// THIS call, so camera.require_consent can still block an unconfirmed capture. Auto-gate it,
-		// like browser_evaluate, so reaching Execute means the operator approved this specific capture
-		// and that approval IS the consent.
-		name := (&agenttools.CameraCaptureTool{}).Name()
-		if !slices.Contains(gated, name) {
-			gated = append(gated, name)
-		}
-		warnUngatedCamera(cfg, name)
-	}
-	return appendChannelSendGatedTools(cfg, appendSlackGatedTools(cfg, appendCalendarGatedTools(cfg, gated)))
-}
-
-// warnUngatedBrowserEvaluate tells the operator, at boot, when the auto-gate they are relying on is
-// not actually in force.
-//
-// The architecture data described this mitigation unconditionally -- "browser_evaluate is
-// default-gated as RCE-equivalent whenever the browser runtime is enabled" -- and omitted the
-// approvals.enabled precondition (KOP-108 (#342)). That data is not a README: it is the substrate the agent
-// reads to answer questions about itself, so an operator asking "is browser_evaluate gated?" was
-// told yes while an RCE-equivalent tool ran like any other. A doc that overstates a safety property
-// on an RCE-equivalent surface is a safety defect, not a documentation one.
-//
-// The claims are corrected. This is the other half: the operator running the affected configuration
-// should learn it from their own daemon, not from reading the source. It ADVISES and does not
-// restrict -- forcing approvals on because we disapprove of the combination would be parenting, and
-// the operator turned them off deliberately.
-func warnUngatedBrowserEvaluate(cfg *core.Config, toolName string) {
-	if cfg.Approvals.Enabled {
-		return
-	}
-	const msg = "browser_evaluate runs arbitrary in-page JavaScript (RCE-equivalent) and is in the gated set, but approvals.enabled=false so gating does not block it: it will execute on request with a warning. Set approvals.enabled=true to make the gate effective, or disable the browser runtime."
-	bootAdvisory(msg, func() {
-		log.Warn().
-			Str("tool", toolName).
-			Bool("browser_enabled", true).
-			Bool("approvals_enabled", false).
-			Msg(msg)
-	})
-}
-
-// warnUngatedCamera tells the operator, at boot, that the camera_capture auto-gate they may be
-// relying on for per-capture consent is not actually in force when approvals are disabled.
-//
-// It is the camera analogue of warnUngatedBrowserEvaluate: with approvals.enabled=false the gate is
-// a no-op, so camera_capture executes on request without an interactive per-capture confirmation. The
-// tool then submits UNCONFIRMED consent (never a hardcoded grant), so camera.require_consent stays the
-// live hard gate that blocks the capture. It ADVISES and does not restrict, matching the
-// advise-not-parent posture; the operator may have disabled approvals deliberately.
-func warnUngatedCamera(cfg *core.Config, toolName string) {
-	if cfg.Approvals.Enabled {
-		return
-	}
-	const msg = "camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so the approval gate does not block it: it will capture on request with a warning, recording consent as unconfirmed rather than granted. Set approvals.enabled=true to make the approval gate effective, set camera.require_consent=true to block unconfirmed captures, or disable the camera runtime."
-	bootAdvisory(msg, func() {
-		log.Warn().
-			Str("tool", toolName).
-			Bool("camera_enabled", true).
-			Bool("approvals_enabled", false).
-			Msg(msg)
-	})
-}
-
-// warnUnattendedCameraCapture tells the operator, at boot, when the opt-ins that let a turn with no
-// human present trigger a physical camera capture are in force together: camera.enabled,
-// approvals.enabled=false, and camera.require_consent=false. With all three set the interactive gate
-// is a no-op AND require_consent is off, so the unconfirmed-consent capture the tool submits is not
-// blocked by anything.
-//
-// The turn class this is about is the AUTONOMOUS one (cron/agency), which resolves to
-// AuthoritySelfGenerated and therefore CLEARS the RiskDangerous authority floor camera_capture sits
-// behind. An ambient listen turn does NOT: PresetListen pins it to AuthorityExternal, and the policy
-// engine denies a RiskDangerous tool below AuthoritySelfGenerated whatever these three settings say
-// (pinned by TestAuthorityFloor_AmbientTurnCannotInvokeDangerousTool in internal/agent/policy).
-// This advisory previously named the ambient case and listed listen.enabled as a trigger, which was
-// wrong in both directions: it warned about a capture the floor already refused, and it stayed silent
-// for the autonomous capture that can really happen when listen is off.
-//
-// It ADVISES and does not restrict, matching the advise-not-parent posture: every one is a
-// non-default opt-in the operator may want. But a compound exposure that no single setting names is
-// exactly what an operator should hear from their own daemon rather than discover in the field.
-func warnUnattendedCameraCapture(cfg *core.Config) {
-	unattendedCameraExposed := cfg.Camera.Enabled && !cfg.Approvals.Enabled &&
-		!cfg.Camera.RequireConsent
-	if !unattendedCameraExposed {
-		return
-	}
-	const msg = "camera.enabled while approvals.enabled=false and camera.require_consent=false: an autonomous (cron/agency) turn can trigger a camera_capture with no approval prompt and no per-capture consent, so a photo can be taken with no human present. Enable approvals.enabled, or set camera.require_consent=true, to restore a gate. Ambient listen turns are separately refused by the authority floor and are not affected by this."
-	bootAdvisory(msg, func() {
-		log.Warn().
-			Bool("camera_enabled", true).
-			Bool("approvals_enabled", false).
-			Bool("camera_require_consent", false).
-			Msg(msg)
-	})
-}
-
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
 func (b *daemonBuilder) phasePipeline() error {
 	// Resolve the operator-configured tool-search knobs into the agent-
@@ -221,17 +103,11 @@ func (b *daemonBuilder) phasePipeline() error {
 	// this was instantiated in Phase 11 — too late for the loop to
 	// consult `ClassifyTool`, which is why blocked/gated tool lists were
 	// architectural dead code (closed in v1.0.8).
-	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
-		Enabled:        b.cfg.Approvals.Enabled,
-		GatedTools:     effectiveGatedTools(b.cfg),
-		BlockedTools:   b.cfg.Approvals.BlockedTools,
-		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
-		Rules:          approvalRules(b.cfg.Approvals.Rules),
-		Approvers:      b.cfg.Approvals.Approvers,
-	})
+	b.approvalMgr = policy.NewApprovalManager(approvalsConfig(b.cfg))
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
 	warnUnattendedCameraCapture(b.cfg)
 	warnPopulatedButDisabledSections(b.cfg)
+	warnUntrustedTaintOff(b.cfg)
 	warnUnsupportedConfigKeys(b.opts.ConfigPath)
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
@@ -264,92 +140,109 @@ func (b *daemonBuilder) phasePipeline() error {
 		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
 	}
 
+	b.execAdapter = &executorAdapter{
+		llmSvc:                   b.llmSvc,
+		store:                    b.store,
+		tools:                    b.tools,
+		policy:                   b.policyEngine,
+		approvals:                b.approvalMgr,
+		injection:                b.injection,
+		memMgr:                   b.memMgr,
+		embedClient:              b.embedClient,
+		toolSearchCfg:            b.toolSearchCfg,
+		promptConfig:             b.basePromptCfg,
+		budgetCfg:                &b.cfg.ContextBudget,
+		memoryBudgets:            memoryBudgetsFromConfig(b.cfg.Memory),
+		bundledChatCtxSize:       resolveChatTuning(b.cfg).CtxSize,
+		cacheCfg:                 &b.cfg.Cache,
+		useDigest:                b.cfg.Compaction.UseDigest,
+		lightTurnNoReasoning:     b.cfg.Models.LightTurnNoReasoning,
+		maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+		maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
+		maxReadOnlyExploration:   b.cfg.Agent.MaxReadOnlyExploration,
+		readOnlyHardCap:          b.cfg.Agent.ReadOnlyHardCap,
+		toolResultContextTokens:  b.cfg.Agent.ToolResultContextTokens,
+		parallelToolWorkers:      b.cfg.Agent.ParallelToolWorkers,
+		overflowParker:           newScratchpadOverflowParker(b.store),
+		router:                   b.router,
+		threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,
+		receiptRetentionMaxCount: b.cfg.Browser.ReceiptRetentionMaxCount,
+		listDirectoryMaxEntries:  b.cfg.Agent.ListDirectoryMaxEntries,
+		readFileMaxBytes:         b.cfg.Agent.ReadFileMaxBytes,
+		defaultAgentID:           b.cfg.Agent.ID,
+		browserActuation:         browserActuationLabel(b.cfg.Browser),
+		bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
+		bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,
+		bashEnvPassthrough:       b.cfg.Sandbox.EnvPassthrough,
+		protectedPaths:           b.cfg.ProtectedPaths(),
+		untrustedTaintOff:        !b.cfg.Security.UntrustedTaint,
+		toolRecorder:             &toolCallRecorderAdapter{store: b.store},
+		skillNames:               b.skillInv.Names,
+		littleLamb:               buildConstrainedCaller(b.cfg),
+		browser:                  b.browser,
+		identity:                 identityResolverForConfig(b.cfg, b.ks),
+		subagentsCfg:             b.cfg.Subagents,
+	}
+
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:                 b.store,
 		LLM:                   b.llmSvc,
 		SlowPathNotifier:      slowPathNotifierIfEnabled(b.cfg, b.router),
 		ToolWorkLedgerEntries: b.cfg.Session.ToolWorkLedgerEntries,
 		Injection:             &injectionAdapter{det: b.injection},
-		Retriever:             &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
+		Retriever:             &retrieverAdapter{r: b.retriever, intent: classify.NewSemanticIntentClassifier(b.embedClient)},
 		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store, policy: b.policyEngine, approvals: b.approvalMgr},
-		Executor: &executorAdapter{
-			llmSvc:                   b.llmSvc,
-			store:                    b.store,
-			tools:                    b.tools,
-			policy:                   b.policyEngine,
-			approvals:                b.approvalMgr,
-			injection:                b.injection,
-			memMgr:                   b.memMgr,
-			embedClient:              b.embedClient,
-			toolSearchCfg:            b.toolSearchCfg,
-			promptConfig:             b.basePromptCfg,
-			budgetCfg:                &b.cfg.ContextBudget,
-			bundledChatCtxSize:       resolveChatTuning(b.cfg).CtxSize,
-			cacheCfg:                 &b.cfg.Cache,
-			useDigest:                b.cfg.Compaction.UseDigest,
-			maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
-			maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
-			toolResultContextTokens:  b.cfg.Agent.ToolResultContextTokens,
-			parallelToolWorkers:      b.cfg.Agent.ParallelToolWorkers,
-			overflowParker:           newScratchpadOverflowParker(b.store),
-			router:                   b.router,
-			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,
-			receiptRetentionMaxCount: b.cfg.Browser.ReceiptRetentionMaxCount,
-			browserActuation:         browserActuationLabel(b.cfg.Browser),
-			bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
-			bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,
-			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
-			skillNames:               b.skillInv.Names,
-			littleLamb:               buildConstrainedCaller(b.cfg),
-			browser:                  b.browser,
-			identity:                 identityResolverForConfig(b.cfg, b.ks),
-		},
-		Ingestor: &ingestorAdapter{m: b.memMgr},
-		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},
+		Executor:              b.execAdapter,
+		Ingestor:              &ingestorAdapter{m: b.memMgr},
+		Refiner:               &nicknameAdapter{llm: b.llmSvc, store: b.store},
 		Streamer: &streamAdapter{
-			bundledChatCtxSize: resolveChatTuning(b.cfg).CtxSize,
-			llmSvc:             b.llmSvc,
-			store:              b.store,
-			tools:              b.tools,
-			embedClient:        b.embedClient,
-			toolSearchCfg:      b.toolSearchCfg,
-			promptConfig:       b.basePromptCfg,
-			budgetCfg:          &b.cfg.ContextBudget,
-			cacheCfg:           &b.cfg.Cache,
-			useDigest:          b.cfg.Compaction.UseDigest,
-			skillNames:         b.skillInv.Names,
+			bundledChatCtxSize:   resolveChatTuning(b.cfg).CtxSize,
+			lightTurnNoReasoning: b.cfg.Models.LightTurnNoReasoning,
+			llmSvc:               b.llmSvc,
+			store:                b.store,
+			tools:                b.tools,
+			embedClient:          b.embedClient,
+			toolSearchCfg:        b.toolSearchCfg,
+			promptConfig:         b.basePromptCfg,
+			budgetCfg:            &b.cfg.ContextBudget,
+			cacheCfg:             &b.cfg.Cache,
+			useDigest:            b.cfg.Compaction.UseDigest,
+			skillNames:           b.skillInv.Names,
 		},
-		Pruner: &prunerAdapter{
-			tools:            b.tools,
-			embedClient:      b.embedClient,
-			toolSearchCfg:    b.toolSearchCfg,
-			personaToolNames: b.personaSurface.names,
-		},
-		Capabilities: &capabilitySummaryAdapter{
-			store:      b.store,
-			tools:      b.tools,
-			promptBase: b.basePromptCfg,
-			skillNames: b.skillInv.Names,
-			access:     pipeline.ConfiguredAccessFromConfig(b.cfg),
-		},
-		Access: &capabilitySummaryAdapter{
-			access: pipeline.ConfiguredAccessFromConfig(b.cfg),
-		},
-		ProductKnowledge: productKnowledgeGrounder,
-		BGWorker:         b.bgWorker,
-		Embeddings:       b.embedClient,
-		ErrBus:           b.errBus,
-		Dashboard:        b.eventBus,
-		Workspace:        b.cfg.Agent.Workspace,
-		AllowedPaths:     b.cfg.Security.AllowedPaths,
-		ObsidianVault:    b.cfg.Obsidian.VaultPath,
-		SecurityClaimCfg: core.ClaimSecurityConfigFromConfig(b.cfg),
-		CheckpointPolicy: &pipeline.CheckpointPolicy{
+		Pruner: func() *prunerAdapter {
+			b.prunerAdapter = &prunerAdapter{
+				store:            b.store,
+				tools:            b.tools,
+				embedClient:      b.embedClient,
+				toolSearchCfg:    b.toolSearchCfg,
+				personaToolNames: b.personaSurface.names,
+			}
+			return b.prunerAdapter
+		}(),
+		Access: func() *capabilitySummaryAdapter {
+			b.accessAdapter = &capabilitySummaryAdapter{access: pipeline.ConfiguredAccessFromConfig(b.cfg)}
+			return b.accessAdapter
+		}(),
+		ProductKnowledge:           productKnowledgeGrounder,
+		BGWorker:                   b.bgWorker,
+		Embeddings:                 b.embedClient,
+		ErrBus:                     b.errBus,
+		Dashboard:                  b.eventBus,
+		Workspace:                  b.cfg.Agent.Workspace,
+		AllowedPaths:               b.cfg.Security.AllowedPaths,
+		ObsidianVault:              b.cfg.Obsidian.VaultPath,
+		SecurityClaimCfg:           core.ClaimSecurityConfigFromConfig(b.cfg),
+		MemoryRetrieval:            b.cfg.Memory.RetrievalSettings(),
+		HistoryRehydrationMessages: b.cfg.Sessions.EffectiveHistoryRehydrationMessages(),
+		LessonRecall:               b.cfg.Memory.CorrectionCapture.Settings(),
+		TurnEnvelopes:              b.cfg.TurnEnvelopes,
+		CheckpointPolicy: &turnsettings.CheckpointPolicy{
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
 		DelegationDisabled: !b.cfg.Agent.DelegationEnabled,
 	})
+	b.pipe.SetAgencyChat(b.agencyChatHooks())
 
 	bootStep(10, bootSteps, "Pipeline assembled")
 	log.Info().Msg("[startup 10/12] pipeline assembled")
@@ -383,7 +276,7 @@ func (b *daemonBuilder) phaseSupport() error {
 
 	// MCP connection manager. Spawned stdio servers are confined per the
 	// configured sandbox policy (no-op when sandboxing is disabled).
-	b.mcpMgr = mcp.NewConnectionManager(mcp.WithSandbox(b.cfg.SandboxApplier()))
+	b.mcpMgr = mcp.NewConnectionManager(mcp.WithSandbox(b.cfg.SandboxApplier()), mcp.WithEnvPassthrough(b.cfg.Sandbox.EnvPassthrough))
 	pluginRegistry, err := buildPluginRegistry(b.cfg)
 	if err != nil {
 		return err
@@ -401,6 +294,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		LLM:             b.llmSvc,
 		Embeddings:      b.embedClient,
 		Config:          b.cfg,
+		ConfigHolder:    b.cfgHolder,
 		ConfigPath:      b.opts.ConfigPath,
 		Keystore:        b.ks,
 		EventBus:        b.eventBus,
@@ -424,6 +318,9 @@ func (b *daemonBuilder) phaseSupport() error {
 			return b.daemonRef.claimFacts(ctx, platform, senderID, chatID)
 		},
 		ChannelTester: &channelTestSender{router: b.router, cfg: b.cfg},
+		InFlightTurns: func() []map[string]any {
+			return b.daemonRef.inFlightTurnSummaries()
+		},
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := b.skillInv.Reload(ctx)
 			return err
@@ -434,6 +331,7 @@ func (b *daemonBuilder) phaseSupport() error {
 			}
 			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
 		},
+		AnswerAgencyDecision: b.answerAgencyDecisionHook,
 		LocalRuntimeStatus: func() *localruntimeview.SidecarStatus {
 			if b.daemonRef == nil {
 				return nil

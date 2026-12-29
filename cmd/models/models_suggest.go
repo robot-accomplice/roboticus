@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
-	"kopos/internal/llm"
 	"kopos/internal/modelbench"
+	"kopos/internal/textutil"
 	"os"
 	"strings"
 
@@ -49,7 +49,13 @@ func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	available, providerNames := scanAvailableModels(cfg)
+	scorecardEntries, scorecardErr := recommendScorecardEntries(cmd.Context(), cfg)
+	if scorecardErr != nil {
+		fmt.Fprintf(os.Stderr, "warning: measured scorecard unavailable, treating models as unmeasured: %v\n", scorecardErr)
+	}
+	measuredByModel := aggregateMeasuredQuality(scorecardEntries)
+
+	available, providerNames := scanAvailableModels(cfg, measuredByModel)
 	if providerNames == nil {
 		fmt.Println("  No providers configured. Nothing to suggest.")
 		return nil
@@ -77,10 +83,10 @@ func runModelsSuggestScan(cmd *cobra.Command, args []string) error {
 }
 
 // scanAvailableModels probes every configured provider and returns what each one
-// actually serves, with the locality and cost facts ranking needs. A nil
-// providerNames means no providers are configured at all, which is a different
-// outcome from providers that served nothing.
-func scanAvailableModels(cfg core.Config) (available []modelEntry, providerNames []string) {
+// actually serves, with the locality, cost, and measured quality facts ranking
+// needs. A nil providerNames means no providers are configured at all, which is
+// a different outcome from providers that served nothing.
+func scanAvailableModels(cfg core.Config, measuredByModel map[string]measuredQualityInfo) (available []modelEntry, providerNames []string) {
 	providers := providerURLsFromCore(cfg)
 	if len(providers) == 0 {
 		return nil, nil
@@ -112,7 +118,7 @@ func scanAvailableModels(cfg core.Config) (available []modelEntry, providerNames
 				name:     fullName,
 				local:    isLocal,
 				costRate: costRate,
-				quality:  llm.LookupBaselineQuality(fullName),
+				measured: measuredByModel[fullName],
 			})
 		}
 	}
@@ -136,11 +142,14 @@ func presentRecommendation(ranked, chain []modelEntry) {
 	if remaining := len(ranked) - len(chain); remaining > 0 {
 		_ = printBenchmarkField(os.Stdout, "Not shown", fmt.Sprintf("%d lower-quality or unevaluated model(s)", remaining))
 	}
+	if !hasMeasuredModels(ranked) {
+		_ = printBenchmarkField(os.Stdout, "Advisory", unmeasuredExerciseAdvice(ranked))
+	}
 	fmt.Println()
 }
 
 // suggestRationale states why a model earned its slot, in the operator's terms:
-// where it runs, what it costs, and what the quality figure is actually based on.
+// where it runs, what it costs, and whether it has real measured evidence.
 func suggestRationale(m modelEntry) string {
 	locality := "Cloud"
 	if m.local {
@@ -152,18 +161,19 @@ func suggestRationale(m modelEntry) string {
 	} else if m.costRate > 0 {
 		costLabel = fmt.Sprintf("$%.6f/tok", m.costRate)
 	}
-	if !m.quality.Known {
-		return fmt.Sprintf("%s; %s; quality No baseline; no evaluation data, run 'kopos models exercise %s'",
+	if !m.measured.known {
+		return fmt.Sprintf("%s; %s; unmeasured: run 'kopos models exercise %s'",
 			locality, costLabel, m.name)
 	}
-	rationale := fmt.Sprintf("%s; %s; quality %.2f (%s)", locality, costLabel, m.quality.AvgQuality, llm.BaselinePriorLabel)
-	best := strings.ToLower(m.quality.BestIntent)
-	worst := strings.ToLower(m.quality.WorstIntent)
-	if best == worst {
-		return rationale + "; even performance across intent classes"
+	rationale := fmt.Sprintf("%s; %s; measured quality %.0f%% (%d obs)",
+		locality, costLabel, m.measured.avgQuality*100, m.measured.observations)
+	best := strings.ToLower(m.measured.bestIntent)
+	worst := strings.ToLower(m.measured.worstIntent)
+	if best == "" || best == worst {
+		return rationale
 	}
 	return rationale + fmt.Sprintf("; strongest %s (%.0f%%), weakest %s (%.0f%%)",
-		best, m.quality.ByIntent[m.quality.BestIntent]*100, worst, m.quality.ByIntent[m.quality.WorstIntent]*100)
+		best, m.measured.bestQuality*100, worst, m.measured.worstQuality*100)
 }
 
 // readSuggestChoice prints the menu and blocks on the operator. Isolated so the
@@ -172,9 +182,9 @@ func readSuggestChoice() string {
 	fmt.Println("  [A] Apply to config (replace current primary + fallbacks)")
 	fmt.Println("  [M] Merge with config (keep current primary, add as fallbacks)")
 	fmt.Println("  [T] Show TOML snippet only")
-	fmt.Println("  [N] Cancel")
+	fmt.Println("  [N] Cancel (default)")
 	fmt.Println()
-	fmt.Print("  Choice [A/M/T/N]: ")
+	fmt.Print("  Choice [A/M/T/N] (default N): ")
 
 	var input string
 	if _, err := fmt.Scanln(&input); err != nil && err.Error() != "unexpected newline" {
@@ -306,7 +316,7 @@ Examples:
 			for _, entry := range result.PreviewChanges {
 				prompt := entry.Prompt
 				if len(prompt) > 72 {
-					prompt = prompt[:72] + "..."
+					prompt = textutil.TruncateBytes(prompt, 72) + "..."
 				}
 				rows = append(rows, []string{
 					entry.Model,

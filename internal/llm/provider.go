@@ -56,6 +56,10 @@ type Provider struct {
 	// a standard keyed provider returns HTTP 402 to mean "out of credits", which must
 	// map to ErrCreditExhausted, never trigger an on-chain wallet payment.
 	X402Enabled bool `json:"x402_enabled,omitempty"`
+	// PromptCaching controls provider prompt caching (nil = default on for Anthropic).
+	PromptCaching *bool `json:"prompt_caching,omitempty"`
+	// PromptCacheTTL selects the Anthropic cache TTL ("5m", "1h", or "auto").
+	PromptCacheTTL string `json:"prompt_cache_ttl,omitempty"`
 }
 
 // ProviderBehavior describes provider-specific deviations from a shared wire
@@ -120,6 +124,16 @@ type Message struct {
 	Metadata         json.RawMessage `json:"metadata,omitempty"`
 	TopicTag         string          `json:"-"` // Set by pipeline; not sent to provider.
 	ContextKind      string          `json:"-"` // Request-footprint category; not sent to provider.
+	// EarlierSitting marks a message from before the session's current sitting (a pause longer
+	// than the sitting gap). Set when history is loaded; not sent to provider. Only such messages
+	// are split by topic and summarized: the current sitting stays verbatim.
+	EarlierSitting bool `json:"-"`
+	// SessionSeq is the 1-based position of a message in the session history it was built from, set
+	// by the context builder for one request; 0 marks a message the builder added. Not sent to provider.
+	SessionSeq int `json:"-"`
+	// TurnOnly marks a message the session added during a turn that the store does not keep, so
+	// the next turn's history will not have it (a system note). Not sent to provider.
+	TurnOnly bool `json:"-"`
 	// ToolFailed carries the executor's own verdict on a tool result, so downstream
 	// consumers read the call outcome instead of re-deriving it from the output text.
 	// The model-facing rendering of that verdict is the "Error: " prefix
@@ -131,6 +145,11 @@ type Message struct {
 	// denial is distinguishable from a tool that broke without reading the output text. Not sent
 	// to the provider, and not serialized: the only reader is the current turn's message list.
 	ToolStatus string `json:"-"`
+	// OutsideAuthor marks a successful tool result that an outside author wrote: mail, calendar,
+	// web, Slack or MCP text (KOP-311). The agent loop sets it from tools.TaintsTurn when it adds
+	// the result. The turn-taint gate and memory ingestion read this one fact, so they cannot
+	// disagree about which text was untrusted. Not sent and not serialized, like ToolFailed.
+	OutsideAuthor bool `json:"-"`
 }
 
 // ToolCall represents a tool invocation requested by the model.
@@ -213,6 +232,7 @@ type ToolChoice string
 const (
 	ToolChoiceAuto     ToolChoice = "auto"
 	ToolChoiceRequired ToolChoice = "required"
+	ToolChoiceNone     ToolChoice = "none"
 )
 
 // Request is a provider-agnostic inference request.
@@ -233,6 +253,16 @@ type Request struct {
 	// model's raw capability — no cache hits, no fallback contamination, no
 	// polluting the cache with synthetic prompts.
 	NoEscalate bool `json:"-"`
+	// NoReasoning asks a local hybrid-reasoning model to answer without a reasoning phase, for
+	// short structured calls whose token limit a reasoning phase would use up before any answer
+	// (measured 2026-12-09: 80 of 80 tokens on reasoning, empty content). Sent to local providers
+	// only, as the chat template variable enable_thinking=false; a template without that variable
+	// ignores it. Not sent to the provider as a field.
+	NoReasoning bool `json:"-"`
+	// ReasoningEffort requests an explicit reasoning effort level ("none", "low",
+	// "medium", "high") on OpenAI-compatible endpoints (Strata, llama.cpp, cloud
+	// reasoning models). Empty omits the field so the provider's default applies (#28).
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	// AgentRole carries the execution role for this request ("orchestrator" or
 	// "subagent"). Routing uses it to apply role-specific model eligibility and
 	// diagnostics. Not sent to the provider.
@@ -258,6 +288,17 @@ type Request struct {
 	// ContextBudget is the active turn-envelope budget used to assemble this
 	// request. It is internal RCA/dashboard evidence and is not sent to providers.
 	ContextBudget int `json:"-"`
+	// ContextWindow is the resolved model's total context window in tokens (0 = unknown).
+	// Used with PromptTokens to derive the remaining output room for local providers.
+	// Not sent to the provider.
+	ContextWindow int `json:"-"`
+	// PromptTokens is the estimated token count of this request's prompt (messages + tools).
+	// Used with ContextWindow to derive remaining output room for local providers.
+	// Not sent to the provider.
+	PromptTokens int `json:"-"`
+	// OccupancyLedger carries the live Context Occupancy System ledger for this
+	// request, including participant token mutations (KOP-184). Not sent to the provider.
+	OccupancyLedger *ContextLedger `json:"-"`
 	// AvoidRoutes lists "provider/model" routes the selector must SKIP for this
 	// request when a viable alternative exists — the agent loop populates it after a
 	// same-route no-progress churn so the next inference advances to a fallback route
@@ -315,8 +356,10 @@ type Response struct {
 
 // Usage tracks token consumption for cost accounting.
 type Usage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens         int `json:"input_tokens"`
+	OutputTokens        int `json:"output_tokens"`
+	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
+	CacheReadTokens     int `json:"cache_read_tokens,omitempty"`
 }
 
 // Cost returns the estimated cost based on provider pricing.

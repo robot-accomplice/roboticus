@@ -68,61 +68,82 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 			return
 		}
 
-		chunks, errs := llmSvc.Stream(outcome.StreamContext(r.Context()), streamReq)
-		outcome.Model = streamReq.Model
-		_ = writeSSEPayload(w, flusher, map[string]any{
-			"type": "stream_start", "session_id": outcome.SessionID, "turn_id": outcome.TurnID, "model": outcome.Model,
-		})
-
-		var fullContent strings.Builder
-		for chunk := range chunks {
-			fullContent.WriteString(chunk.Delta)
+		var fin pipeline.StreamFinalizer
+		if len(finalizer) > 0 {
+			fin = finalizer[0]
 		}
+		streamAgentSSE(w, flusher, r, llmSvc, outcome, streamReq, fin)
+	}
+}
 
-		select {
-		case streamErr := <-errs:
-			if streamErr != nil {
-				if len(finalizer) > 0 && finalizer[0] != nil {
-					finalizer[0].FailStream(r.Context(), outcome, streamErr)
-				}
-				_ = writeSSEPayload(w, flusher, map[string]any{"type": "error", "error": streamErr.Error()})
-				return
-			}
-		default:
-		}
+func streamAgentSSE(
+	w http.ResponseWriter,
+	flusher http.Flusher,
+	r *http.Request,
+	llmSvc *llm.Service,
+	outcome *pipeline.Outcome,
+	streamReq *llm.Request,
+	fin pipeline.StreamFinalizer,
+) {
+	chunks, errs := llmSvc.Stream(outcome.StreamContext(r.Context()), streamReq)
+	outcome.Model = streamReq.Model
+	_ = writeSSEPayload(w, flusher, map[string]any{
+		"type": "stream_start", "session_id": outcome.SessionID, "turn_id": outcome.TurnID, "model": outcome.Model,
+	})
 
-		finalContent := fullContent.String()
-		if len(finalizer) > 0 && finalizer[0] != nil {
-			if err := finalizer[0].FinalizeStream(r.Context(), outcome, finalContent); err != nil {
-				_ = writeSSEPayload(w, flusher, map[string]any{
-					"type":       "error",
-					"session_id": outcome.SessionID,
-					"turn_id":    outcome.TurnID,
-					"error":      pipeline.UserVisibleFailureMessage(err),
-				})
-				return
-			}
-			finalContent = outcome.Content
-		}
-		for _, delta := range streamDeltas(finalContent) {
-			if err := writeSSEPayload(w, flusher, map[string]any{
-				"type": "chunk", "delta": delta,
-			}); err != nil {
-				log.Trace().Err(err).Msg("stream: SSE chunk write failed")
-				return
-			}
-		}
+	var fullContent strings.Builder
+	for chunk := range chunks {
+		fullContent.WriteString(chunk.Delta)
+	}
 
+	if streamErr := drainStreamError(errs); streamErr != nil {
+		if fin != nil {
+			fin.FailStream(r.Context(), outcome, streamErr)
+		}
+		_ = writeSSEPayload(w, flusher, map[string]any{"type": "error", "error": streamErr.Error()})
+		return
+	}
+
+	finalContent := fullContent.String()
+	if fin != nil {
+		if err := fin.FinalizeStream(r.Context(), outcome, finalContent); err != nil {
+			_ = writeSSEPayload(w, flusher, map[string]any{
+				"type":       "error",
+				"session_id": outcome.SessionID,
+				"turn_id":    outcome.TurnID,
+				"error":      pipeline.UserVisibleFailureMessage(err),
+			})
+			return
+		}
+		finalContent = outcome.Content
+	}
+	for _, delta := range streamDeltas(finalContent) {
 		if err := writeSSEPayload(w, flusher, map[string]any{
-			"type":       "stream_end",
-			"session_id": outcome.SessionID,
-			"turn_id":    outcome.TurnID,
-			"model":      outcome.Model,
-			"tokens_in":  outcome.TokensIn,
-			"tokens_out": outcome.TokensOut,
+			"type": "chunk", "delta": delta,
 		}); err != nil {
-			log.Trace().Err(err).Msg("stream: SSE done write failed")
+			log.Trace().Err(err).Msg("stream: SSE chunk write failed")
+			return
 		}
+	}
+
+	if err := writeSSEPayload(w, flusher, map[string]any{
+		"type":       "stream_end",
+		"session_id": outcome.SessionID,
+		"turn_id":    outcome.TurnID,
+		"model":      outcome.Model,
+		"tokens_in":  outcome.TokensIn,
+		"tokens_out": outcome.TokensOut,
+	}); err != nil {
+		log.Trace().Err(err).Msg("stream: SSE done write failed")
+	}
+}
+
+func drainStreamError(errs <-chan error) error {
+	select {
+	case err := <-errs:
+		return err
+	default:
+		return nil
 	}
 }
 

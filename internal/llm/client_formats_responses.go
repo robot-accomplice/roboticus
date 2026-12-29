@@ -47,6 +47,8 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 
 func (c *Client) openAICompatibleToolChoice(choice ToolChoice, model string) string {
 	switch choice {
+	case ToolChoiceNone:
+		return string(ToolChoiceNone)
 	case ToolChoiceRequired:
 		providerRejects := c.provider != nil && (c.provider.Format == FormatOllama || c.provider.Behavior.RejectRequiredToolChoice)
 		if providerRejects || modelRejectsRequiredToolChoice(model) {

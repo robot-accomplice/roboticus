@@ -3,10 +3,12 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"kopos/internal/core"
 	"kopos/internal/llm"
 	"kopos/internal/session"
 	"kopos/internal/textutil"
+	"regexp"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -41,6 +43,23 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 
 	trimmed := strings.TrimSpace(resp.Content)
 
+	// After a path-ending denial this call writes the reply and nothing else (KOP-394): a request
+	// for more execution or a tool call is not honoured, and its text, if any, is the answer.
+	// With no text, finalizeContent states the refusal from the record: the model wrote nothing.
+	if l.policyStoppedThisTurn() {
+		finalized := strings.TrimSpace(scrubControlSentinels(resp.Content))
+		if taken, remainder := detectContinueExecution(resp.Content); taken {
+			finalized = strings.TrimSpace(remainder)
+		}
+		if cleaned, ok, rejectReason := validateFinalReply(finalized); ok {
+			session.AddAssistantMessageWithPhase(cleaned, nil, "reflect")
+			recordReflectFinalized(ctx, "policy_stop_model_reply", cleaned)
+		} else if finalized != "" {
+			recordReflectFinalized(ctx, "rejected:"+rejectReason, "")
+		}
+		return ActionFinish, nil
+	}
+
 	if taken, remainder := detectContinueExecution(resp.Content); taken {
 		return l.continueReflectionExecution(ctx, session, remainder,
 			"post-observation reflection requested more execution",
@@ -54,20 +73,21 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return l.continueReflectionWithToolCalls(ctx, session, trimmed, resp), nil
 	}
 
+	// An empty reflection commits nothing. finalizeContent then asks the model once more for the
+	// reply (requestFinalReply); the framework no longer joins raw tool output in its place.
 	if trimmed == "" {
-		if toolResultCount(session) > 0 {
-			content := strings.TrimSpace(l.synthesizeFromToolResults(session))
-			if content != "" {
-				session.AddAssistantMessageWithPhase(content, nil, "reflect")
-			}
-		}
-		recordReflectFinalized(ctx, "empty_synthesized_from_tools", session.LastAssistantContent())
+		recordReflectFinalized(ctx, "empty", "")
 		return ActionFinish, nil
 	}
 
 	finalized := scrubControlSentinels(resp.Content)
-	session.AddAssistantMessageWithPhase(finalized, nil, "reflect")
-	recordReflectFinalized(ctx, "model_synthesis", finalized)
+	cleaned, ok, rejectReason := validateFinalReply(finalized)
+	if !ok {
+		recordReflectFinalized(ctx, "rejected:"+rejectReason, "")
+		return ActionFinish, nil
+	}
+	session.AddAssistantMessageWithPhase(cleaned, nil, "reflect")
+	recordReflectFinalized(ctx, "model_synthesis", cleaned)
 	return ActionFinish, nil
 }
 
@@ -93,10 +113,10 @@ func recordReflectFinalized(ctx context.Context, path, content string) {
 }
 
 // loopContentSnippet returns a bounded, single-line snippet for diagnostics.
-func loopContentSnippet(content string, max int) string {
+func loopContentSnippet(content string, maxLen int) string {
 	s := strings.Join(strings.Fields(content), " ")
-	if len(s) > max {
-		return textutil.TruncateBytes(s, max) + "…"
+	if len(s) > maxLen {
+		return textutil.TruncateBytes(s, maxLen) + "…"
 	}
 	return s
 }
@@ -158,11 +178,126 @@ func (l *Loop) continueReflectionWithToolCalls(ctx context.Context, sess *Sessio
 // Architecture-rule anchor: docs/architecture-rules-diagrams.md
 // §6.7 "ReAct Reflection Memory Layering".
 func (l *Loop) buildReflectRequest(ctx context.Context, sess *Session, totof session.TOTOF) *llm.Request {
-	overlay := []string{reflectInstruction, totof.RenderOverlay()}
+	return l.buildToolsOffRequest(ctx, sess, reflectInstruction, totof)
+}
+
+// buildToolsOffRequest is the reflect request shape with its instruction as a parameter, shared by
+// reflect and the final-reply call (loop_final_reply.go) so the two cannot drift apart.
+func (l *Loop) buildToolsOffRequest(ctx context.Context, sess *Session, instruction string, totof session.TOTOF) *llm.Request {
+	overlay := []string{instruction, totof.RenderOverlay()}
+	if note := refusalNote(l.refusalsThisTurn()); note != "" {
+		overlay = append(overlay, note)
+	}
 	req := l.context.BuildRequestWithTrailingSystemOverlay(sess, overlay)
 	applyRequestControlsFromContext(ctx, req)
 	req.Tools = nil
+	req.Messages = sanitizeToolsOffMessages(collapseToolsOffEvidence(req.Messages))
 	return req
+}
+
+const (
+	toolsOffEvidenceHeader = "EVIDENCE COLLECTED DURING THIS TURN (reference notes only; answer the user in plain prose and do not imitate this format):"
+	toolsOffToolUseBlock   = "---\n## Tool Use\nTools are disabled for this final reply. Answer directly in plain language using only the observed results in this conversation.\n---\n"
+)
+
+var (
+	toolUseSectionDelimitedRE = regexp.MustCompile(`(?s)---\n## Tool Use\n.*?---\n`)
+	toolUseSectionPlainRE     = regexp.MustCompile(`(?s)## Tool Use\n.*?(?:\n---\n|\n## |\z)`)
+	recallStubMarkerRE        = regexp.MustCompile(`(?i)call\s+recall_memory\s+with\s+tool_call_id`)
+)
+
+// sanitizeToolsOffMessages removes contradictory tool-calling instructions from
+// system messages on a tools-off request (reflect / requestFinalReply) so the
+// model is never simultaneously told "tools are disabled" and "you MUST call
+// search_capabilities / emit JSON tool_call" (#299).
+func sanitizeToolsOffMessages(msgs []llm.Message) []llm.Message {
+	const (
+		toolGroundingInjectedNote = "The answer to this turn depends on current or external state. Check that state with a tool before you answer. If no available tool can check it, say so instead of answering from memory."
+		toolGroundingToolsOffNote = "The answer to this turn depends on current or external state. If the observed results do not show that state, say so instead of answering from memory."
+	)
+	out := make([]llm.Message, len(msgs))
+	for i, m := range msgs {
+		c := m.Content
+		switch m.Role {
+		case "system":
+			if toolUseSectionDelimitedRE.MatchString(c) {
+				c = toolUseSectionDelimitedRE.ReplaceAllString(c, toolsOffToolUseBlock)
+			} else if toolUseSectionPlainRE.MatchString(c) {
+				c = toolUseSectionPlainRE.ReplaceAllStringFunc(c, func(match string) string {
+					if strings.HasSuffix(match, "\n## ") {
+						return toolsOffToolUseBlock + "\n## "
+					}
+					return toolsOffToolUseBlock
+				})
+			}
+			c = strings.ReplaceAll(c, toolGroundingInjectedNote, toolGroundingToolsOffNote)
+			c = strings.ReplaceAll(c,
+				"Check that state with a tool before you answer.",
+				"If the observed results do not show that state, say so instead of answering from memory.",
+			)
+		case "user":
+			// kopos appends toolGroundingExecutionNote to the turn's user message.
+			// Match only the exact framework-injected note so user words stay untouched.
+			c = strings.ReplaceAll(c, toolGroundingInjectedNote, toolGroundingToolsOffNote)
+		}
+		m.Content = c
+		out[i] = m
+	}
+	return out
+}
+
+// collapseToolsOffEvidence removes structured tool-call and tool-result messages from a
+// tools-off request and folds their observations into a single system evidence block.
+// Compacted stubs that tell the model to call recall_memory are omitted and replaced
+// with a count of omitted results so the tools-off prompt never instructs a tool call (#299).
+func collapseToolsOffEvidence(msgs []llm.Message) []llm.Message {
+	var evidence []string
+	omittedStubs := 0
+	out := make([]llm.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Role == "tool" || m.ToolCallID != "" {
+			name := strings.TrimSpace(m.Name)
+			if name == "" {
+				name = "tool"
+			}
+			body := strings.TrimSpace(m.Content)
+			if body == "" {
+				continue
+			}
+			if recallStubMarkerRE.MatchString(body) {
+				omittedStubs++
+				continue
+			}
+			evidence = append(evidence, "- ["+name+"] "+body)
+			continue
+		}
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			continue
+		}
+		out = append(out, m)
+	}
+	if omittedStubs > 0 {
+		evidence = append(evidence, fmt.Sprintf("- [omitted] %d earlier tool result(s) were compacted and are not shown.", omittedStubs))
+	}
+	if len(evidence) == 0 {
+		return out
+	}
+	block := llm.Message{
+		Role:        "system",
+		Content:     toolsOffEvidenceHeader + "\n" + strings.Join(evidence, "\n"),
+		ContextKind: llm.ContextKindExecutionOverlay,
+	}
+	// Place the evidence block right before any trailing reflection/instruction overlays so
+	// the model reads the evidence and then the final-reply instruction last.
+	insertAt := len(out)
+	for insertAt > 0 && out[insertAt-1].Role == "system" &&
+		(out[insertAt-1].ContextKind == llm.ContextKindReflection || out[insertAt-1].ContextKind == llm.ContextKindExecutionOverlay) {
+		insertAt--
+	}
+	out = append(out, llm.Message{})
+	copy(out[insertAt+1:], out[insertAt:])
+	out[insertAt] = block
+	return out
 }
 
 // logReflectRequest emits the send-side reflection instrumentation.
@@ -184,7 +319,7 @@ func logReflectRequest(turn int, sess *Session, totof session.TOTOF, req *llm.Re
 func logReflectResponse(turn int, sess *Session, route string, resp *llm.Response) {
 	respSnippet := resp.Content
 	if len(respSnippet) > 200 {
-		respSnippet = respSnippet[:200] + "…"
+		respSnippet = textutil.TruncateBytes(respSnippet, 200) + "…"
 	}
 	log.Info().
 		Int("turn", turn).

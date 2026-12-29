@@ -91,7 +91,9 @@ var initCmd = &cobra.Command{
 	},
 }
 
-const defaultConfigTOML = `# Kopos configuration file
+var defaultConfigTOML = fmt.Sprintf(defaultConfigTOMLTemplate, core.DefaultPrimaryModel())
+
+const defaultConfigTOMLTemplate = `# Kopos configuration file
 
 [agent]
 name = "kopos"
@@ -107,7 +109,7 @@ bind = "localhost"
 path = "~/.kopos/kopos.db"
 
 [models]
-primary = "claude-sonnet-4-20250514"
+primary = %q
 
 [models.routing]
 mode = "primary"

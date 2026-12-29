@@ -73,7 +73,7 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 	if refused != nil {
 		// The daemon is running and refused us. A local repair now would write the live
 		// database from a second process, so abort the whole repair.
-		report["maintenance"] = map[string]any{"status": "refused", "routed_via": "daemon", "detail": refused.Error()}
+		report[mechanicDomainMaintenance] = map[string]any{"status": "refused", mechanicDetailRoutedVia: "daemon", "detail": refused.Error()}
 		return false, nil, fmt.Errorf("repair aborted, no local writes: %w", refused)
 	}
 	if daemonUp {
@@ -82,18 +82,18 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 		}
 		var data map[string]any
 		var rmErr error
-		mechanicStep(jsonOut, "maintenance", func() mechanicRepairAction {
+		mechanicStep(jsonOut, mechanicDomainMaintenance, func() mechanicRepairAction {
 			data, rmErr = client.RunMaintenance(ctx, true)
 			if rmErr != nil {
-				return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: rmErr.Error()}
+				return mechanicRepairAction{Name: mechanicDomainMaintenance, Status: "failed", Detail: rmErr.Error()}
 			}
-			return mechanicRepairAction{Name: "maintenance", Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"}
+			return mechanicRepairAction{Name: mechanicDomainMaintenance, Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"}
 		})
 		if rmErr != nil {
-			report["maintenance"] = map[string]any{"status": "failed", "routed_via": "daemon", "detail": rmErr.Error()}
+			report[mechanicDomainMaintenance] = map[string]any{"status": "failed", mechanicDetailRoutedVia: "daemon", "detail": rmErr.Error()}
 			return true, nil, nil
 		}
-		report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "daemon", "report": data["report"]}
+		report[mechanicDomainMaintenance] = map[string]any{"status": "repaired", mechanicDetailRoutedVia: "daemon", "report": data["report"]}
 		return true, nil, nil
 	}
 
@@ -102,7 +102,7 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 	// The full VACUUM here is the slowest mechanic step, so it spins.
 	var repair mechanic.RepairReport
 	var repairErr error
-	mechanicStep(jsonOut, "maintenance", func() mechanicRepairAction {
+	mechanicStep(jsonOut, mechanicDomainMaintenance, func() mechanicRepairAction {
 		repair, repairErr = mechanic.RunDatabaseRepair(ctx, store, mechanic.RepairOptions{
 			Prune:                   true,
 			FullVacuum:              true,
@@ -111,21 +111,21 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 			MemoryRetention:         &cfg.Memory.Retention,
 		})
 		if repairErr != nil {
-			return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: repairErr.Error()}
+			return mechanicRepairAction{Name: mechanicDomainMaintenance, Status: "failed", Detail: repairErr.Error()}
 		}
 		rep := repair.Maintenance
 		return mechanicRepairAction{
-			Name:   "maintenance",
+			Name:   mechanicDomainMaintenance,
 			Status: "repaired",
-			Detail: fmt.Sprintf("fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v %.2f MB",
-				rep.FTSRebuilt, rep.LeasesCleared, rep.AbuseEventsPruned, rep.Vacuumed, rep.SizeMB),
+			Detail: fmt.Sprintf("fts_rebuilt=%v leases_cleared=%d vacuumed=%v %.2f MB",
+				rep.FTSRebuilt, rep.LeasesCleared, rep.Vacuumed, rep.SizeMB),
 		}
 	})
 	if repairErr != nil {
-		report["maintenance"] = map[string]any{"status": "failed", "routed_via": "local", "detail": repairErr.Error()}
+		report[mechanicDomainMaintenance] = map[string]any{"status": "failed", mechanicDetailRoutedVia: "local", "detail": repairErr.Error()}
 		return false, nil, nil
 	}
-	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": repair.Maintenance}
+	report[mechanicDomainMaintenance] = map[string]any{"status": "repaired", mechanicDetailRoutedVia: "local", "report": repair.Maintenance}
 	return false, &repair, nil
 }
 
@@ -149,23 +149,23 @@ func renderDeadLetterStatus(ctx context.Context, store *db.Store, report map[str
 		) {
 			replayed, err := db.NewDeliveryRepository(store).ReplayAllDeadLetters(ctx)
 			if err != nil {
-				report["dead_letters"] = map[string]any{"status": "failed", "count": status.Count, "detail": err.Error()}
-				printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "failed", Detail: "replay failed: " + err.Error()})
+				report[mechanicCheckDeadLetters] = map[string]any{"status": "failed", "count": status.Count, "detail": err.Error()}
+				printMechanicAction(mechanicRepairAction{Name: mechanicCheckDeadLetters, Status: "failed", Detail: "replay failed: " + err.Error()})
 				return
 			}
-			report["dead_letters"] = map[string]any{"status": "repaired", "replayed": replayed}
-			printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "repaired", Detail: fmt.Sprintf("replayed %d delivery(ies) to pending for retry", replayed)})
+			report[mechanicCheckDeadLetters] = map[string]any{"status": "repaired", "replayed": replayed}
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckDeadLetters, Status: "repaired", Detail: fmt.Sprintf("replayed %d delivery(ies) to pending for retry", replayed)})
 			return
 		}
-		report["dead_letters"] = map[string]any{"status": "needs_manual_action", "count": status.Count, "oldest_created_at": status.OldestCreatedAt}
+		report[mechanicCheckDeadLetters] = map[string]any{"status": mechanicStatusNeedsManualAction, "count": status.Count, "oldest_created_at": status.OldestCreatedAt}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "needs_manual_action", Detail: detail})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckDeadLetters, Status: mechanicStatusNeedsManualAction, Detail: detail})
 		}
 		return
 	}
-	report["dead_letters"] = map[string]any{"status": "healthy", "count": status.Count, "oldest_created_at": status.OldestCreatedAt}
+	report[mechanicCheckDeadLetters] = map[string]any{"status": "healthy", "count": status.Count, "oldest_created_at": status.OldestCreatedAt}
 	if !jsonOut {
-		printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "healthy", Detail: "queue is empty"})
+		printMechanicAction(mechanicRepairAction{Name: mechanicCheckDeadLetters, Status: "healthy", Detail: "queue is empty"})
 	}
 }
 
@@ -175,145 +175,145 @@ func renderDeadLetterStatus(ctx context.Context, store *db.Store, report map[str
 // derived_memory_hygiene, mechanic_quarantine_retention).
 func renderHygieneReport(report map[string]any, h db.HygieneReport, retentionDays int, jsonOut bool) {
 	if h.OrphanReactTraces > 0 {
-		report["orphan_react_traces"] = map[string]any{"status": "repaired", "deleted": h.OrphanReactTraces}
+		report[mechanicCheckOrphanReactTraces] = map[string]any{"status": "repaired", "deleted": h.OrphanReactTraces}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "repaired", Detail: fmt.Sprintf("deleted %d orphan row(s)", h.OrphanReactTraces)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckOrphanReactTraces, Status: "repaired", Detail: fmt.Sprintf("deleted %d orphan row(s)", h.OrphanReactTraces)})
 		}
 	} else {
-		report["orphan_react_traces"] = map[string]any{"status": "healthy", "deleted": int64(0)}
+		report[mechanicCheckOrphanReactTraces] = map[string]any{"status": "healthy", "deleted": int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "healthy", Detail: "no orphan rows found"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckOrphanReactTraces, Status: "healthy", Detail: "no orphan rows found"})
 		}
 	}
 
 	if h.StaledMemories > 0 || h.QuarantinedRows > 0 || h.DeletedFacts > 0 {
-		report["false_capability_denial_memories"] = map[string]any{
-			"status":           "repaired",
-			"staled_rows":      h.StaledMemories,
-			"quarantined_rows": h.QuarantinedRows,
-			"deleted_facts":    h.DeletedFacts,
-			"repair_rationale": "false capability-denial memories are non-reinforcing audit artifacts",
+		report[mechanicCheckFalseCapabilityDenialMem] = map[string]any{
+			"status":                      "repaired",
+			mechanicDetailStaledRows:      h.StaledMemories,
+			mechanicDetailQuarantinedRows: h.QuarantinedRows,
+			"deleted_facts":               h.DeletedFacts,
+			mechanicDetailRepairRationale: "false capability-denial memories are non-reinforcing audit artifacts",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "repaired", Detail: fmt.Sprintf("quarantined %d row(s); staled %d memory row(s); deleted %d fact row(s)", h.QuarantinedRows, h.StaledMemories, h.DeletedFacts)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckFalseCapabilityDenialMem, Status: "repaired", Detail: fmt.Sprintf("quarantined %d row(s); staled %d memory row(s); deleted %d fact row(s)", h.QuarantinedRows, h.StaledMemories, h.DeletedFacts)})
 		}
 	} else {
-		report["false_capability_denial_memories"] = map[string]any{"status": "healthy", "staled_rows": int64(0), "quarantined_rows": int64(0), "deleted_facts": int64(0)}
+		report[mechanicCheckFalseCapabilityDenialMem] = map[string]any{"status": "healthy", mechanicDetailStaledRows: int64(0), mechanicDetailQuarantinedRows: int64(0), "deleted_facts": int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "healthy", Detail: "no active false capability-denial rows found"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckFalseCapabilityDenialMem, Status: "healthy", Detail: "no active false capability-denial rows found"})
 		}
 	}
 
 	if h.VolatileToolEventStaled > 0 || h.VolatileToolEventQuarantined > 0 {
-		report["volatile_tool_event_memories"] = map[string]any{
-			"status":           "repaired",
-			"staled_rows":      h.VolatileToolEventStaled,
-			"quarantined_rows": h.VolatileToolEventQuarantined,
-			"repair_rationale": "tool-event memories recording one-time mutations, failures, or transport noise are not durable knowledge and resurface as stale facts",
+		report[mechanicCheckVolatileToolEventMem] = map[string]any{
+			"status":                      "repaired",
+			mechanicDetailStaledRows:      h.VolatileToolEventStaled,
+			mechanicDetailQuarantinedRows: h.VolatileToolEventQuarantined,
+			mechanicDetailRepairRationale: "tool-event memories recording one-time mutations, failures, or transport noise are not durable knowledge and resurface as stale facts",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "volatile_tool_event_memories", Status: "repaired", Detail: fmt.Sprintf("quarantined %d row(s); staled %d memory row(s)", h.VolatileToolEventQuarantined, h.VolatileToolEventStaled)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckVolatileToolEventMem, Status: "repaired", Detail: fmt.Sprintf("quarantined %d row(s); staled %d memory row(s)", h.VolatileToolEventQuarantined, h.VolatileToolEventStaled)})
 		}
 	} else {
-		report["volatile_tool_event_memories"] = map[string]any{"status": "healthy", "staled_rows": int64(0), "quarantined_rows": int64(0)}
+		report[mechanicCheckVolatileToolEventMem] = map[string]any{"status": "healthy", mechanicDetailStaledRows: int64(0), mechanicDetailQuarantinedRows: int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "volatile_tool_event_memories", Status: "healthy", Detail: "no active volatile tool-event rows found"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckVolatileToolEventMem, Status: "healthy", Detail: "no active volatile tool-event rows found"})
 		}
 	}
 
 	if h.InactiveIndexRows > 0 || h.InactiveFTSRows > 0 || h.InactiveEmbeddingRows > 0 {
-		report["derived_memory_hygiene"] = map[string]any{
-			"status":                    "repaired",
-			"deleted_memory_index_rows": h.InactiveIndexRows,
-			"deleted_memory_fts_rows":   h.InactiveFTSRows,
-			"deleted_embedding_rows":    h.InactiveEmbeddingRows,
-			"repair_rationale":          "derived memory rows (index, FTS, and the embeddings vector index) must not outlive active source memory state, or stale content resurfaces via search/recall",
+		report[mechanicCheckDerivedMemoryHygiene] = map[string]any{
+			"status":                      "repaired",
+			"deleted_memory_index_rows":   h.InactiveIndexRows,
+			"deleted_memory_fts_rows":     h.InactiveFTSRows,
+			"deleted_embedding_rows":      h.InactiveEmbeddingRows,
+			mechanicDetailRepairRationale: "derived memory rows (index, FTS, and the embeddings vector index) must not outlive active source memory state, or stale content resurfaces via search/recall",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "repaired", Detail: fmt.Sprintf("deleted %d index row(s); %d FTS row(s); %d embedding row(s)", h.InactiveIndexRows, h.InactiveFTSRows, h.InactiveEmbeddingRows)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckDerivedMemoryHygiene, Status: "repaired", Detail: fmt.Sprintf("deleted %d index row(s); %d FTS row(s); %d embedding row(s)", h.InactiveIndexRows, h.InactiveFTSRows, h.InactiveEmbeddingRows)})
 		}
 	} else {
-		report["derived_memory_hygiene"] = map[string]any{"status": "healthy", "deleted_memory_index_rows": int64(0), "deleted_memory_fts_rows": int64(0), "deleted_embedding_rows": int64(0)}
+		report[mechanicCheckDerivedMemoryHygiene] = map[string]any{"status": "healthy", "deleted_memory_index_rows": int64(0), "deleted_memory_fts_rows": int64(0), "deleted_embedding_rows": int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "healthy", Detail: "no stale derived memory rows found"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckDerivedMemoryHygiene, Status: "healthy", Detail: "no stale derived memory rows found"})
 		}
 	}
 
 	if h.PurgedQuarantine > 0 {
-		report[mechanicQuarantineRetentionAction] = map[string]any{"status": "repaired", "purged_rows": h.PurgedQuarantine, "retention_days": retentionDays}
+		report[mechanicQuarantineRetentionAction] = map[string]any{"status": "repaired", mechanicDetailPurgedRows: h.PurgedQuarantine, "retention_days": retentionDays}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "repaired", Detail: fmt.Sprintf("purged %d expired quarantine row(s)", h.PurgedQuarantine)})
 		}
 	} else {
-		report[mechanicQuarantineRetentionAction] = map[string]any{"status": "healthy", "purged_rows": int64(0), "retention_days": retentionDays}
+		report[mechanicQuarantineRetentionAction] = map[string]any{"status": "healthy", mechanicDetailPurgedRows: int64(0), "retention_days": retentionDays}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "healthy", Detail: "no expired quarantine rows found"})
 		}
 	}
 
 	if h.SchemaTablesRegistered > 0 || h.SchemaRowCountsFixed > 0 || h.SchemaStaleEntries > 0 {
-		report["schema_registry_reconcile"] = map[string]any{
-			"status":            "repaired",
-			"tables_registered": h.SchemaTablesRegistered,
-			"row_counts_fixed":  h.SchemaRowCountsFixed,
-			"stale_entries":     h.SchemaStaleEntries,
-			"repair_rationale":  "the hippocampus schema registry is the trust anchor; drift makes the agent reason about tables/row-counts that do not match reality",
+		report[mechanicCheckSchemaRegistryReconcile] = map[string]any{
+			"status":                      "repaired",
+			"tables_registered":           h.SchemaTablesRegistered,
+			"row_counts_fixed":            h.SchemaRowCountsFixed,
+			"stale_entries":               h.SchemaStaleEntries,
+			mechanicDetailRepairRationale: "the hippocampus schema registry is the trust anchor; drift makes the agent reason about tables/row-counts that do not match reality",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "schema_registry_reconcile", Status: "repaired", Detail: fmt.Sprintf("registered %d table(s); corrected %d row-count(s); pruned %d stale entry(ies)", h.SchemaTablesRegistered, h.SchemaRowCountsFixed, h.SchemaStaleEntries)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckSchemaRegistryReconcile, Status: "repaired", Detail: fmt.Sprintf("registered %d table(s); corrected %d row-count(s); pruned %d stale entry(ies)", h.SchemaTablesRegistered, h.SchemaRowCountsFixed, h.SchemaStaleEntries)})
 		}
 	} else {
-		report["schema_registry_reconcile"] = map[string]any{"status": "healthy", "tables_registered": int64(0), "row_counts_fixed": int64(0), "stale_entries": int64(0)}
+		report[mechanicCheckSchemaRegistryReconcile] = map[string]any{"status": "healthy", "tables_registered": int64(0), "row_counts_fixed": int64(0), "stale_entries": int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "schema_registry_reconcile", Status: "healthy", Detail: "schema registry already consistent"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckSchemaRegistryReconcile, Status: "healthy", Detail: "schema registry already consistent"})
 		}
 	}
 
 	if h.ForeignIdentityResiduePurged > 0 {
-		report["foreign_identity_residue"] = map[string]any{
-			"status":           "repaired",
-			"purged_rows":      h.ForeignIdentityResiduePurged,
-			"repair_rationale": "prior-Postgres 'pg:' identity keys describe tables/data/personas absent here and are an active hallucination source",
+		report[mechanicCheckForeignIdentityResidue] = map[string]any{
+			"status":                      "repaired",
+			mechanicDetailPurgedRows:      h.ForeignIdentityResiduePurged,
+			mechanicDetailRepairRationale: "prior-Postgres 'pg:' identity keys describe tables/data/personas absent here and are an active hallucination source",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "repaired", Detail: fmt.Sprintf("quarantined+purged %d foreign-identity key(s)", h.ForeignIdentityResiduePurged)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckForeignIdentityResidue, Status: "repaired", Detail: fmt.Sprintf("quarantined+purged %d foreign-identity key(s)", h.ForeignIdentityResiduePurged)})
 		}
 	} else {
-		report["foreign_identity_residue"] = map[string]any{"status": "healthy", "purged_rows": int64(0)}
+		report[mechanicCheckForeignIdentityResidue] = map[string]any{"status": "healthy", mechanicDetailPurgedRows: int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "healthy", Detail: "no foreign-identity residue found"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckForeignIdentityResidue, Status: "healthy", Detail: "no foreign-identity residue found"})
 		}
 	}
 
 	if h.MisclassifiedFinancialEvents > 0 {
-		report["misclassified_financial_events"] = map[string]any{
-			"status":           "repaired",
-			"retagged_rows":    h.MisclassifiedFinancialEvents,
-			"repair_rationale": "episodic rows tagged financial_event whose content carries no financial marker were miscategorized (coding answers, capability blurbs, guard rejections)",
+		report[mechanicCheckMisclassifiedFinancialEvents] = map[string]any{
+			"status":                      "repaired",
+			"retagged_rows":               h.MisclassifiedFinancialEvents,
+			mechanicDetailRepairRationale: "episodic rows tagged financial_event whose content carries no financial marker were miscategorized (coding answers, capability blurbs, guard rejections)",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "misclassified_financial_events", Status: "repaired", Detail: fmt.Sprintf("quarantined+re-tagged %d misclassified row(s)", h.MisclassifiedFinancialEvents)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckMisclassifiedFinancialEvents, Status: "repaired", Detail: fmt.Sprintf("quarantined+re-tagged %d misclassified row(s)", h.MisclassifiedFinancialEvents)})
 		}
 	} else {
-		report["misclassified_financial_events"] = map[string]any{"status": "healthy", "retagged_rows": int64(0)}
+		report[mechanicCheckMisclassifiedFinancialEvents] = map[string]any{"status": "healthy", "retagged_rows": int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "misclassified_financial_events", Status: "healthy", Detail: "no misclassified financial_event rows found"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckMisclassifiedFinancialEvents, Status: "healthy", Detail: "no misclassified financial_event rows found"})
 		}
 	}
 
 	if h.GarbageKnowledgeFacts > 0 {
-		report["garbage_knowledge_facts"] = map[string]any{
-			"status":           "repaired",
-			"quarantined_rows": h.GarbageKnowledgeFacts,
-			"repair_rationale": "fragment-shaped triples (non-entity subject, generic relation, default confidence) are extraction debris from response prose, not graph facts",
+		report[mechanicCheckGarbageKnowledgeFacts] = map[string]any{
+			"status":                      "repaired",
+			mechanicDetailQuarantinedRows: h.GarbageKnowledgeFacts,
+			mechanicDetailRepairRationale: "fragment-shaped triples (non-entity subject, generic relation, default confidence) are extraction debris from response prose, not graph facts",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "garbage_knowledge_facts", Status: "repaired", Detail: fmt.Sprintf("quarantined %d fragment triple(s)", h.GarbageKnowledgeFacts)})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckGarbageKnowledgeFacts, Status: "repaired", Detail: fmt.Sprintf("quarantined %d fragment triple(s)", h.GarbageKnowledgeFacts)})
 		}
 	} else {
-		report["garbage_knowledge_facts"] = map[string]any{"status": "healthy", "quarantined_rows": int64(0)}
+		report[mechanicCheckGarbageKnowledgeFacts] = map[string]any{"status": "healthy", mechanicDetailQuarantinedRows: int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "garbage_knowledge_facts", Status: "healthy", Detail: "no fragment-shaped knowledge facts found"})
+			printMechanicAction(mechanicRepairAction{Name: mechanicCheckGarbageKnowledgeFacts, Status: "healthy", Detail: "no fragment-shaped knowledge facts found"})
 		}
 	}
 }

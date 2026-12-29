@@ -13,8 +13,8 @@ func TestParseChannelScopeKey(t *testing.T) {
 		wantPlatform string
 		wantSenderID string
 	}{
-		{"telegram:8086033392", true, "telegram", "8086033392"},
-		{"peer:telegram:8086033392", true, "telegram", "8086033392"},
+		{"telegram:1000000001", true, "telegram", "1000000001"},
+		{"peer:telegram:1000000001", true, "telegram", "1000000001"},
 		{"discord:12345", true, "discord", "12345"},
 		{"group:whatsapp:447700900000", true, "whatsapp", "447700900000"},
 		{"email:jon@example.com", true, "email", "jon@example.com"},
@@ -38,8 +38,8 @@ func TestParseChannelScopeKey(t *testing.T) {
 // Non-channel scopes are dropped.
 func TestRankCandidates(t *testing.T) {
 	rows := []ScopeKeyActivity{
-		{ScopeKey: "telegram:8086033392", Sessions: 5, LastActive: "2026-06-17"},
-		{ScopeKey: "peer:telegram:8086033392", Sessions: 3, LastActive: "2026-06-16"},
+		{ScopeKey: "telegram:1000000001", Sessions: 5, LastActive: "2026-06-17"},
+		{ScopeKey: "peer:telegram:1000000001", Sessions: 3, LastActive: "2026-06-16"},
 		{ScopeKey: "discord:111", Sessions: 1, LastActive: "2026-06-10"},
 		{ScopeKey: "agency:hash", Sessions: 99, LastActive: "2026-06-17"},
 	}
@@ -48,8 +48,8 @@ func TestRankCandidates(t *testing.T) {
 		t.Fatalf("want 2 candidates (agency dropped), got %d: %+v", len(got), got)
 	}
 	// telegram aggregates 5+3=8 sessions -> ranks first over discord (1).
-	if got[0].Platform != "telegram" || got[0].SenderID != "8086033392" || got[0].Sessions != 8 {
-		t.Errorf("top candidate = %+v; want telegram/8086033392/8 sessions", got[0])
+	if got[0].Platform != "telegram" || got[0].SenderID != "1000000001" || got[0].Sessions != 8 {
+		t.Errorf("top candidate = %+v; want telegram/1000000001/8 sessions", got[0])
 	}
 	if got[1].Platform != "discord" {
 		t.Errorf("second candidate = %+v; want discord", got[1])

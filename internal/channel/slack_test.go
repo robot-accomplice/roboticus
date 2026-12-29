@@ -177,7 +177,7 @@ func TestSlackSocket_AcksEveryEnvelopeAndDeliversOnlyAllowedHumanMessages(t *tes
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- a.RunSocket(ctx) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() { cancel(); assert.ErrorIs(t, <-done, context.Canceled, "RunSocket must stop on cancel") })
 
 	assert.Eventually(t, func() bool { return len(f.ackedIDs()) == 7 }, 5*time.Second, 10*time.Millisecond)
 	assert.Equal(t, []string{"env-1", "env-2", "env-3", "env-4", "env-5", "env-6", "env-7"}, f.ackedIDs())
@@ -392,7 +392,7 @@ func TestSlackSocket_UserModeDropsTheEAsOwnPosts(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- a.RunSocket(ctx) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() { cancel(); assert.ErrorIs(t, <-done, context.Canceled, "RunSocket must stop on cancel") })
 
 	require.Eventually(t, func() bool { return len(f.ackedIDs()) == 2 }, 5*time.Second, 10*time.Millisecond)
 	var got []*InboundMessage

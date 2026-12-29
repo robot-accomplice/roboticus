@@ -128,19 +128,38 @@ func TriggerConsolidation(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		opts := pipeline.ConsolidationOpts{}
 		if cfg != nil {
 			opts.Retention = &cfg.Memory.Retention
+			opts.FactExtraction = cfg.Memory.FactExtraction
+			opts.EpisodeSummary = cfg.Memory.EpisodeSummary
+			opts.PrincipalNames = cfg.Memory.PrincipalNames
+			opts.FactDurability = cfg.Memory.FactDurability
+			opts.CorrectionCapture = cfg.Memory.CorrectionCapture
+			opts.SourceExtraction = cfg.Memory.SourceExtraction
+			opts.Inspiration = cfg.Memory.Inspiration
+			opts.Review = cfg.Memory.Review
+			opts.Curation = cfg.Memory.Curation
 		}
 		report := pipeline.RunMemoryConsolidation(r.Context(), store, force, opts)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"operation": "memory_curation",
 			"report": map[string]any{
-				"indexed":            report.Indexed,
-				"deduped":            report.Deduped,
-				"promoted":           report.Promoted,
-				"confidence_decayed": report.ConfidenceDecayed,
-				"importance_decayed": report.ImportanceDecayed,
-				"pruned":             report.Pruned,
-				"orphaned":           report.Orphaned,
+				"indexed":             report.Indexed,
+				"images_described":    report.ImagesDescribed,
+				"facts_extracted":     report.FactsExtracted,
+				"source_facts":        report.SourceFactsExtracted,
+				"reviews_expired":     report.ReviewsExpired,
+				"entities_typed":      report.EntitiesTyped,
+				"episodes_summarized": report.EpisodesSummarized,
+				"facts_decided":       report.FactsDecided,
+				"lessons_captured":    report.LessonsCaptured,
+				"replies_retired":     report.RepliesRetired,
+				"deduped":             report.Deduped,
+				"promoted":            report.Promoted,
+				"confidence_decayed":  report.ConfidenceDecayed,
+				"importance_decayed":  report.ImportanceDecayed,
+				"pruned":              report.Pruned,
+				"orphaned":            report.Orphaned,
+				"phases":              report.Phases,
 			},
 		})
 	}

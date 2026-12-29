@@ -7,7 +7,8 @@ import (
 	"testing"
 
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/pipeline/turndiag"
+	"kopos/internal/testutil"
 )
 
 // TestToolSchemaDiagnostics_RoundTripToRecordedState proves the three request-sizing figures survive
@@ -26,7 +27,7 @@ import (
 func TestToolSchemaDiagnostics_RoundTripToRecordedState(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{Store: store})
-	dr := NewTurnDiagnosticsRecorder("sess-overflow", "turn-overflow", "api")
+	dr := turndiag.NewTurnDiagnosticsRecorder("sess-overflow", "turn-overflow", "api")
 
 	defs := []llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{
 		Name:       "browser_click",

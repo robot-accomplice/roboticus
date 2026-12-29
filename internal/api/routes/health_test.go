@@ -10,7 +10,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kopos/internal/core"
-	"kopos/testutil"
+	"kopos/internal/keystore"
+	"kopos/internal/testutil"
 )
 
 func TestWriteError_ClientError(t *testing.T) {
@@ -188,7 +189,7 @@ func TestTestChannel(t *testing.T) {
 
 func TestSetProviderKey(t *testing.T) {
 	t.Setenv("KOPOS_MASTER_KEY", "test-key-for-unit-tests")
-	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(t.TempDir(), "test.enc")})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(t.TempDir(), "test.enc")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,32 +233,25 @@ func TestUpdateConfig(t *testing.T) {
 	}
 }
 
-func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
+// The external API may not change security: a fail-open filesystem setting is refused even with
+// the unsafe confirmation header. Only an operator surface may change it (config authority).
+func TestUpdateConfig_SecurityChangeIsRefusedOnTheExternalAPI(t *testing.T) {
 	store := testutil.TempStore(t)
 	tmpDir := t.TempDir()
 	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
-	handler := UpdateConfig(&cfg, store)
 	body := `{"security":{"filesystem":{"deny_on_empty_allowlist":false}}}`
-	req := httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
-	}
-	resp := jsonBody(t, rec)
-	if resp["confirmation_required"] != true {
-		t.Fatalf("confirmation_required = %v, want true", resp["confirmation_required"])
-	}
-
-	req = httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
-	req.Header.Set("X-Kopos-Confirm-Unsafe", "true")
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("confirmed status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	for _, confirm := range []string{"", "true"} {
+		req := httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
+		if confirm != "" {
+			req.Header.Set("X-Kopos-Confirm-Unsafe", confirm)
+		}
+		rec := httptest.NewRecorder()
+		UpdateConfig(&cfg, store).ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("confirm=%q: status = %d, want 403, body = %s", confirm, rec.Code, rec.Body.String())
+		}
 	}
 }
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"kopos/internal/db"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // Consolidation rewrites memory (merges, promotes, deletes). Each rewrite must keep the scope
@@ -148,6 +148,7 @@ func TestPromotion_CarriesSourceScopesToSemanticRow(t *testing.T) {
 	store := testutil.TempStore(t)
 	seedWeather(t, store, "a", weatherA, principalA, projectX)
 	pipe := NewConsolidationPipeline()
+	pipe.Distiller = &mockDistiller{} // promotion needs a distilled fact
 	pipe.MinInterval = 0
 
 	r := pipe.Run(context.Background(), store)
@@ -173,6 +174,7 @@ func TestPromotion_NeverGroupsAcrossScopeSets(t *testing.T) {
 	seedWeather(t, store, "a", weatherA, principalA)
 	seedWeather(t, store, "b", weatherB, principalB)
 	pipe := NewConsolidationPipeline()
+	pipe.Distiller = &mockDistiller{} // promotion needs a distilled fact
 	pipe.MinInterval = 0
 
 	r := pipe.Run(context.Background(), store)
@@ -206,6 +208,7 @@ func TestPromotion_UnscopedGroupGivesUnscopedRow(t *testing.T) {
 	store := testutil.TempStore(t)
 	seedWeather(t, store, "u", weatherA)
 	pipe := NewConsolidationPipeline()
+	pipe.Distiller = &mockDistiller{} // promotion needs a distilled fact
 	pipe.MinInterval = 0
 
 	r := pipe.Run(context.Background(), store)

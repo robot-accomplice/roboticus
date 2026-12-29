@@ -8,7 +8,9 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"strings"
 
 	"kopos/internal/llm"
 )
@@ -26,6 +28,31 @@ const promptFullTextEnvVar = "KOPOS_DIAG_PROMPT_FULLTEXT"
 // window the turn was budgeted against. Exported because the model benchmark reads it back to
 // stamp the applied window on each exercise row (KOP-408).
 const EventContextBudgetResolved = "context_budget_resolved"
+
+// ContextBudgetResolvedDetails is the typed payload for EventContextBudgetResolved.
+// Shared by the producer (Loop.recordPromptInventory) and consumer (modelbench) so
+// key renames are compile-time facts rather than silent zero-value decodes (KOP-461).
+type ContextBudgetResolvedDetails struct {
+	ModelContextWindow       int    `json:"model_context_window"`
+	ModelContextWindowSource string `json:"model_context_window_source"`
+	ModelContextWindowRoute  string `json:"model_context_window_route"`
+	SidecarCtxSize           int    `json:"sidecar_ctx_size"`
+	InputBudget              int    `json:"input_budget"`
+}
+
+// DetailsMap converts the typed payload into the map accepted by InferenceObserver.RecordEvent
+// through its own JSON tags so producer and consumer share one key definition.
+func (d ContextBudgetResolvedDetails) DetailsMap() map[string]any {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil
+	}
+	return m
+}
 
 // recordPromptInventory captures the assembled, model-facing system prompt as a
 // bounded RCA artifact (ordered section inventory with per-section occurrence
@@ -52,23 +79,26 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 	// budget is blown. So a correct budget looked identical to no budget at all, and the window had
 	// to be back-solved from the warning's other fields. A number the system routinely gets wrong
 	// must be observable when it is RIGHT, not merely when it fails.
+	// Provenance, not decoration: the window was recorded for three days on two
+	// hosts with no way to tell that it was a guess off the model name rather than
+	// the serving sidecar's real --ctx-size. "sidecar" is measured; "table" is a
+	// guess; "unknown" is neither.
+	budgetDetails := ContextBudgetResolvedDetails{
+		ModelContextWindow:       l.modelContextWindow(),
+		ModelContextWindowSource: l.modelContextWindowSource(),
+		ModelContextWindowRoute:  l.modelContextWindowRoute(),
+		SidecarCtxSize:           l.sidecarCtxSize(),
+		InputBudget:              l.context.InputBudget(),
+	}
 	obs.RecordEvent(EventContextBudgetResolved, "info",
 		"context window resolved and input budget derived",
 		"Recorded the model context window this turn was budgeted against, where that window came from, and the resulting input budget, so an over- or under-sized budget is visible in recorded state instead of being inferred from an overflow warning.",
-		map[string]any{
-			"model_context_window": l.modelContextWindow(),
-			// Provenance, not decoration: the window was recorded for three days on two
-			// hosts with no way to tell that it was a guess off the model name rather than
-			// the serving sidecar's real --ctx-size. "sidecar" is measured; "table" is a
-			// guess; "unknown" is neither.
-			"model_context_window_source": l.modelContextWindowSource(),
-			// The two inputs that decide "sidecar" vs "table". Without them a table
-			// window is unattributable: it looks identical whether the sidecar had no
-			// size to give or the route string never resolved to the sidecar.
-			"model_context_window_route": l.modelContextWindowRoute(),
-			"sidecar_ctx_size":           l.sidecarCtxSize(),
-			"input_budget":               l.context.InputBudget(),
-		})
+		budgetDetails.DetailsMap())
+	if l.context != nil {
+		if fullEst := l.context.estimateRequestTokens(req.Messages, req.Tools); fullEst > 0 {
+			obs.SetSummaryField("request_approx_tokens", fullEst)
+		}
+	}
 
 	// The tool-schema backstop's decision, recorded where an observer exists.
 	//
@@ -105,7 +135,9 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 	// residual means they could not cover it, and the newest tool result may still be stubbed.
 	if f, ok := l.context.consumeMemoryYield(); ok {
 		status, summary := "warn", "memory bands yielded to keep the conversation floor"
-		if f.Residual > 0 {
+		if f.Frozen {
+			status, summary = "info", "memory bands stayed frozen to preserve the KV prefix"
+		} else if f.Residual > 0 {
 			status, summary = "error", "memory bands could not cover the conversation floor"
 		}
 		obs.RecordEvent("context_memory_yielded", status, summary,
@@ -195,4 +227,88 @@ func assembledDynamicTail(messages []llm.Message) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func isCompactedToolResultStub(content string) bool {
+	return strings.Contains(content, "Its output was removed to stay within the context window") ||
+		strings.Contains(content, overflowCompactedToolStub)
+}
+
+// recordRequestToolResultStubs records the compacted tool-result stubs actually
+// sent in req.Messages for this model attempt so claims that outputs were
+// stripped or compacted can be verified against recorded state (#263).
+func (l *Loop) recordRequestToolResultStubs(ctx context.Context, turn int, req *llm.Request) {
+	if req == nil {
+		return
+	}
+	toolMessages := 0
+	var stubs []map[string]any
+	for _, m := range req.Messages {
+		if m.Role != "tool" {
+			continue
+		}
+		toolMessages++
+		if isCompactedToolResultStub(m.Content) {
+			if m.ToolCallID != "" {
+				l.mu.Lock()
+				if l.compactedToolCalls == nil {
+					l.compactedToolCalls = make(map[string]string)
+				}
+				l.compactedToolCalls[m.ToolCallID] = m.Name
+				l.mu.Unlock()
+			}
+			stubs = append(stubs, map[string]any{
+				"tool_call_id": m.ToolCallID,
+				"tool_name":    m.Name,
+				"stub":         m.Content,
+			})
+		}
+	}
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil || toolMessages == 0 {
+		return
+	}
+	obs.RecordEvent("request_tool_result_stubs", "info",
+		"recorded compacted tool result stubs sent in model request",
+		"Recorded each compacted tool-result stub and its tool_call_id sent to the model on this attempt so compaction/stripping claims can be verified from recorded state.",
+		map[string]any{
+			"turn":               turn,
+			"tool_message_count": toolMessages,
+			"stub_count":         len(stubs),
+			"stubs":              stubs,
+		})
+}
+
+// recordEvictionRegretIfMatched emits a context_eviction_regret diagnostic event
+// when the model explicitly re-fetches a previously compacted tool result via
+// recall_memory(tool_call_id=...) in the same loop (KOP-179).
+func (l *Loop) recordEvictionRegretIfMatched(ctx context.Context, toolName, rawArgs string) {
+	if toolName != "recall_memory" || strings.TrimSpace(rawArgs) == "" {
+		return
+	}
+	var args struct {
+		ToolCallID string `json:"tool_call_id"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil || strings.TrimSpace(args.ToolCallID) == "" {
+		return
+	}
+	callID := strings.TrimSpace(args.ToolCallID)
+	l.mu.Lock()
+	evictedTool, evicted := l.compactedToolCalls[callID]
+	turn := l.turnCount
+	l.mu.Unlock()
+	if !evicted {
+		return
+	}
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("context_eviction_regret", "warning",
+			"model re-fetched a compacted tool result",
+			"A tool result that context compaction replaced with a stub was later re-fetched by tool_call_id via recall_memory, indicating the compaction bound was tighter than the task needed.",
+			map[string]any{
+				"turn":                 turn,
+				"evicted_tool_call_id": callID,
+				"evicted_tool_name":    evictedTool,
+				"refetch_tool":         toolName,
+			})
+	}
 }

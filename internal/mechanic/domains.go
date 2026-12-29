@@ -83,8 +83,8 @@ func databaseActions(rep RepairReport) []Action {
 	const reversal = "restore from the most recent database snapshot (backups/)"
 	m := rep.Maintenance
 	actions := []Action{{
-		Summary: fmt.Sprintf("database maintenance: fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v (%.2f MB), integrity=%s",
-			m.FTSRebuilt, m.LeasesCleared, m.AbuseEventsPruned, m.Vacuumed, m.SizeMB, rep.IntegrityRecheck),
+		Summary: fmt.Sprintf("database maintenance: fts_rebuilt=%v leases_cleared=%d vacuumed=%v (%.2f MB), integrity=%s",
+			m.FTSRebuilt, m.LeasesCleared, m.Vacuumed, m.SizeMB, rep.IntegrityRecheck),
 		Reversal: reversal,
 	}}
 
@@ -126,6 +126,11 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 		report.Err = err
 		return report, err
 	}
+	providerDrift, err := core.ProviderConfigDrift(d.path)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
 
 	if !apply {
 		repairs, err := core.ProposedConfigRepairs(d.path)
@@ -138,9 +143,10 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 			report.Err = uerr
 			return report, uerr
 		}
-		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs, UnsupportedKeys: unsupported}
+		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs, UnsupportedKeys: unsupported, ProviderDrift: providerDrift}
 		report.Proposed = append(configActions(repairs, false), deadRefActions(deadRefs)...)
 		report.Proposed = append(report.Proposed, unsupportedKeyActions(unsupported)...)
+		report.Proposed = append(report.Proposed, providerDriftActions(providerDrift)...)
 		return report, nil
 	}
 
@@ -165,39 +171,35 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 	}
 
 	report.Detail = ConfigApplyResult{
-		Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs, UnsupportedKeys: commented,
+		Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs, UnsupportedKeys: commented, ProviderDrift: providerDrift,
 	}
 	report.Applied = configActions(applied, true, backupPath)
 	report.Applied = append(report.Applied, commentedKeyActions(commented)...)
-	report.Proposed = deadRefActions(deadRefs)
+	report.Proposed = append(deadRefActions(deadRefs), providerDriftActions(providerDrift)...)
 	return report, nil
 }
 
-// unsupportedKeyActions renders keys the runtime cannot read as proposals.
-//
-// They are reported as their own actions rather than folded into the repair list because the remedy
-// differs: a healable field has a correct value to write, while an unsupported key has no valid value
-// at all -- it is a typo, or a setting this version removed or renamed. The proposal says which,
-// because "unsupported" alone does not tell an operator whether to fix the spelling or drop the line.
-func unsupportedKeyActions(keys []string) []Action {
+// unsupportedKeyActions renders unsupported keys as proposals: what each one does now, and what the
+// repair will do to it. Both texts come from core's classification, so neither can claim an effect
+// the loader does not have.
+func unsupportedKeyActions(keys []core.UnsupportedKey) []Action {
 	out := make([]Action, 0, len(keys))
-	for _, k := range keys {
+	for _, u := range keys {
 		out = append(out, Action{
-			Key: "config-unsupported:" + k,
-			Summary: fmt.Sprintf("%s is set but this version has no such setting, so it has no effect "+
-				"(a typo, or a key an earlier version used)", k),
+			Key:      "config-unsupported:" + u.Key,
+			Summary:  u.Found() + "; " + u.Plan(),
 			Reversal: "commented out, not deleted: the line and its value stay in the file behind a #",
 		})
 	}
 	return out
 }
 
-// commentedKeyActions renders what the confirmed apply actually commented.
-func commentedKeyActions(keys []string) []Action {
+// commentedKeyActions renders what the confirmed apply actually did to each key.
+func commentedKeyActions(keys []core.UnsupportedKey) []Action {
 	out := make([]Action, 0, len(keys))
-	for _, k := range keys {
+	for _, u := range keys {
 		out = append(out, Action{
-			Summary:  fmt.Sprintf("commented out %s (no such setting in this version)", k),
+			Summary:  u.Done(),
 			Reversal: "remove the leading # to restore the line",
 		})
 	}
@@ -209,9 +211,24 @@ func commentedKeyActions(keys []string) []Action {
 type ConfigProposeResult struct {
 	Repairs  []core.ConfigRepair `json:"repairs"`
 	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
-	// UnsupportedKeys are set in the file but readable by no struct field: a typo, or a key an
-	// earlier version used. They have no effect and nothing said so before this (KOP-91 (#324)).
-	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
+	// UnsupportedKeys are set in the file but readable by no struct field (KOP-91 (#324)), each with
+	// what it actually does: most have no effect, a deprecated key may still be carried.
+	UnsupportedKeys []core.UnsupportedKey       `json:"unsupported_keys,omitempty"`
+	ProviderDrift   []core.ProviderDriftFinding `json:"provider_drift,omitempty"`
+}
+
+func providerDriftActions(findings []core.ProviderDriftFinding) []Action {
+	out := make([]Action, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, Action{
+			Summary: fmt.Sprintf("providers.%s.%s drifted from bundled default (current=%s, bundled=%s): %s",
+				f.Provider, f.Field, quote(f.Current), quote(f.Bundled), f.Reason),
+			Reversal: "the mechanic reports provider config drift without auto-reverting user overrides",
+			Remediation: fmt.Sprintf("update [providers.%s].%s to %s (or remove the override to inherit the bundled default), then verify with `kopos models check --live`",
+				f.Provider, f.Field, f.Bundled),
+		})
+	}
+	return out
 }
 
 // deadRefActions renders dead model references as report-only Proposed actions,
@@ -250,8 +267,10 @@ type ConfigApplyResult struct {
 	Repairs    []core.ConfigRepair `json:"repairs"`
 	BackupPath string              `json:"backup_path"`
 	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
-	// UnsupportedKeys are the keys this pass COMMENTED OUT: set in the file, readable by nothing.
-	UnsupportedKeys []string `json:"unsupported_keys,omitempty"`
+	// UnsupportedKeys are the keys this pass COMMENTED OUT, each with what it did before. A carried
+	// deprecated key had its value written to its replacement first.
+	UnsupportedKeys []core.UnsupportedKey       `json:"unsupported_keys,omitempty"`
+	ProviderDrift   []core.ProviderDriftFinding `json:"provider_drift,omitempty"`
 }
 
 // configRepairsKey is the SINGLE Selection key shared by every config repair. The

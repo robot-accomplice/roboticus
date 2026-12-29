@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"kopos/internal/core"
 )
@@ -46,6 +47,17 @@ const (
 	// the per-item confirm surface; every move is reversible (quarantined, never
 	// deleted).
 	workspaceQuarantineKey = "workspace:quarantine"
+
+	// defaultWorkspaceJudgeMaxCandidates bounds how many ambiguous candidates
+	// (stale unlinked vault notes, test fixtures) a single workspace pass sends to
+	// the LLM judge. Large vaults can hold hundreds of stale unlinked notes; an
+	// unbounded loop starves a single-slot local model and blows the domain deadline.
+	defaultWorkspaceJudgeMaxCandidates = 10
+
+	// defaultWorkspaceJudgePassBudget caps total wall-clock time spent in the LLM
+	// judge loop per workspace pass so `kopos mechanic check` always completes
+	// promptly even on a busy local inference server.
+	defaultWorkspaceJudgePassBudget = 30 * time.Second
 )
 
 // detritusExactNames are OS/editor artifacts matched by EXACT base name. These
@@ -96,9 +108,11 @@ var scratchSuffixes = []string{
 // the Obsidian vault path used only for orphaned-note candidacy; empty disables
 // that class.
 type workspaceDomain struct {
-	root      string
-	vaultRoot string
-	judge     WorkspaceJudge
+	root               string
+	vaultRoot          string
+	judge              WorkspaceJudge
+	maxJudgeCandidates int
+	judgePassBudget    time.Duration
 }
 
 func (d workspaceDomain) Name() string   { return DomainWorkspace }
@@ -156,11 +170,32 @@ func (d workspaceDomain) judgeDetritus(ctx context.Context) []ambiguousCandidate
 	if len(cands) == 0 {
 		return nil
 	}
+	maxCands := d.maxJudgeCandidates
+	if maxCands <= 0 {
+		maxCands = defaultWorkspaceJudgeMaxCandidates
+	}
+	if len(cands) > maxCands {
+		cands = cands[:maxCands]
+	}
+	budget := d.judgePassBudget
+	if budget <= 0 {
+		budget = defaultWorkspaceJudgePassBudget
+	}
+	passCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+
 	var confirmed []ambiguousCandidate
 	for _, c := range cands {
-		verdict, err := d.judge.ClassifyFile(ctx, c.evidence)
+		if passCtx.Err() != nil {
+			break
+		}
+		verdict, err := d.judge.ClassifyFile(passCtx, c.evidence)
 		if err != nil {
-			continue // fail-safe: a judge error never proposes the file
+			// Fail-safe: a judge error never proposes the file. It also ends the pass: the next
+			// file goes to the same route, which just failed. Recorded 2026-12-05: a local route
+			// slower than the 6s judge deadline took one timed-out call per candidate, back to
+			// back, for the whole workspace. The rest wait for the next heartbeat.
+			break
 		}
 		if verdict.proposeDetritus() {
 			confirmed = append(confirmed, c)
@@ -198,7 +233,7 @@ func (d workspaceDomain) quarantineJudge(cands []ambiguousCandidate) ([]Action, 
 	var applied []Action
 	for _, c := range cands {
 		dst := filepath.Join(quarantineDir, filepath.Base(c.absPath))
-		if !core.IsPathAllowed(dst, d.root, nil) {
+		if !core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: dst, WorkspaceRoot: d.root}).Allowed {
 			continue
 		}
 		if err := os.Rename(c.absPath, dst); err != nil {
@@ -245,7 +280,7 @@ func (d workspaceDomain) scan() ([]string, error) {
 		}
 		// Containment belt-and-suspenders: the path must resolve inside the root.
 		full := filepath.Join(root, name)
-		if !core.IsPathAllowed(full, root, nil) {
+		if !core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: full, WorkspaceRoot: root}).Allowed {
 			continue
 		}
 		out = append(out, name)
@@ -313,7 +348,8 @@ func (d workspaceDomain) quarantine(names []string) ([]Action, []string, error) 
 		src := filepath.Join(d.root, name)
 		dst := filepath.Join(quarantineDir, name)
 		// Containment: both ends must stay inside the workspace root.
-		if !core.IsPathAllowed(src, d.root, nil) || !core.IsPathAllowed(dst, d.root, nil) {
+		if !core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: src, WorkspaceRoot: d.root}).Allowed ||
+			!core.CheckPathAccess(core.PathAccessRequest{Surface: "mechanic_workspace", Target: dst, WorkspaceRoot: d.root}).Allowed {
 			continue
 		}
 		if err := os.Rename(src, dst); err != nil {

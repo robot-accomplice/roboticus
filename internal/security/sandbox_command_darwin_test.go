@@ -13,7 +13,7 @@ import (
 // runConfined runs a shell script under ConfineCommand with the given writable roots.
 func runConfined(t *testing.T, roots []string, script string) (string, error) {
 	t.Helper()
-	name, args, env, err := ConfineCommand("/bin/sh", []string{"-c", script}, os.Environ(), roots)
+	name, args, env, err := ConfineCommand("/bin/sh", []string{"-c", script}, os.Environ(), roots, nil)
 	if err != nil {
 		t.Fatalf("ConfineCommand: %v", err)
 	}
@@ -74,9 +74,9 @@ func TestConfineCommand_DarwinDeniesSharedTmp(t *testing.T) {
 // Seatbelt matches RESOLVED paths. macOS temp dirs live under /var -> /private/var, so a root
 // passed unresolved would deny every write inside it, and bash would fail on its own workspace.
 func TestConfineCommand_DarwinResolvesSymlinkedRoots(t *testing.T) {
-	real := t.TempDir()
+	resolved := t.TempDir()
 	link := filepath.Join(t.TempDir(), "ws-link")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(resolved, link); err != nil {
 		t.Fatal(err)
 	}
 	out, err := runConfined(t, []string{link}, "echo ok > "+filepath.Join(link, "f.txt"))
@@ -107,11 +107,123 @@ func TestConfineCommand_DarwinEscapesRootInProfile(t *testing.T) {
 // A confined command with no usable root must be refused, not run with an empty allowlist that
 // looks like confinement and denies everything, or silently run open.
 func TestConfineCommand_RefusesWithoutRoots(t *testing.T) {
-	if _, _, _, err := ConfineCommand("/bin/sh", []string{"-c", "true"}, nil, nil); err == nil {
+	if _, _, _, err := ConfineCommand("/bin/sh", []string{"-c", "true"}, nil, nil, nil); err == nil {
 		t.Fatal("ConfineCommand accepted zero writable roots")
 	}
 	if _, _, _, err := ConfineCommand("/bin/sh", []string{"-c", "true"}, nil,
-		[]string{filepath.Join(t.TempDir(), "does-not-exist")}); err == nil {
+		[]string{filepath.Join(t.TempDir(), "does-not-exist")}, nil); err == nil {
 		t.Fatal("ConfineCommand accepted only nonexistent roots")
+	}
+}
+
+// runConfinedProtected runs a shell script under ConfineCommand with protected files.
+func runConfinedProtected(t *testing.T, roots, protected []string, script string) (string, error) {
+	t.Helper()
+	name, args, env, err := ConfineCommand("/bin/sh", []string{"-c", script}, os.Environ(), roots, protected)
+	if err != nil {
+		t.Fatalf("ConfineCommand: %v", err)
+	}
+	cmd := exec.Command(name, args...)
+	cmd.Env = env
+	out, runErr := cmd.CombinedOutput()
+	return string(out), runErr
+}
+
+// protectedHome lays out an instance home: the keystore and the database beside the workspace,
+// and an ordinary sibling file that must stay readable.
+func protectedHome(t *testing.T) (ws, keystore, db, plain string) {
+	t.Helper()
+	home := t.TempDir()
+	ws = filepath.Join(home, "workspace")
+	if err := os.Mkdir(ws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keystore = filepath.Join(home, "keystore.enc")
+	db = filepath.Join(home, "state.db")
+	plain = filepath.Join(home, "notes.txt")
+	for _, p := range []string{keystore, db, plain} {
+		if err := os.WriteFile(p, []byte("SECRET-"+filepath.Base(p)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ws, keystore, db, plain
+}
+
+// The keystore and the database hold every credential and every conversation of the instance. A
+// confined command reads what it likes, so without a read deny a prompt-injected `cat` sends them
+// to the model (KOP-313). The paths are passed unresolved: the temp home sits behind the
+// /var -> /private/var link, and Seatbelt matches resolved paths.
+func TestConfineCommand_DarwinDeniesReadOfProtectedFiles(t *testing.T) {
+	ws, keystore, db, plain := protectedHome(t)
+	protected := []string{keystore, db, db + "-wal"}
+
+	for _, p := range []string{keystore, db} {
+		out, _ := runConfinedProtected(t, []string{ws}, protected, "cat '"+p+"'")
+		if strings.Contains(out, "SECRET-") {
+			t.Errorf("a confined command read %s:\n%s", p, out)
+		}
+	}
+	out, err := runConfinedProtected(t, []string{ws}, protected, "cat '"+plain+"'")
+	if err != nil || !strings.Contains(out, "SECRET-notes.txt") {
+		t.Errorf("an unprotected sibling must stay readable: %v\n%s", err, out)
+	}
+}
+
+// A hard link or a symlink inside the workspace must not reopen the keystore under another name.
+func TestConfineCommand_DarwinDeniesProtectedFileThroughLinks(t *testing.T) {
+	ws, keystore, db, _ := protectedHome(t)
+	protected := []string{keystore, db}
+	out, _ := runConfinedProtected(t, []string{ws}, protected,
+		"cd '"+ws+"' && ln '"+keystore+"' hard; ln -s '"+keystore+"' soft; cat hard soft")
+	if strings.Contains(out, "SECRET-") {
+		t.Fatalf("a link inside the workspace exposed the keystore:\n%s", out)
+	}
+}
+
+// A write to a protected file inside a writable root is denied too: overwriting the keystore
+// destroys every credential even if nothing is read.
+func TestConfineCommand_DarwinDeniesWriteOfProtectedFileInsideRoot(t *testing.T) {
+	ws, _, _, _ := protectedHome(t)
+	inside := filepath.Join(ws, "keystore.enc")
+	if err := os.WriteFile(inside, []byte("SECRET-inside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := runConfinedProtected(t, []string{ws}, []string{inside}, "echo gone > '"+inside+"'; cat '"+inside+"'")
+	if strings.Contains(out, "SECRET-") {
+		t.Errorf("a protected file inside a writable root was readable:\n%s", out)
+	}
+	if b, _ := os.ReadFile(inside); string(b) != "SECRET-inside" {
+		t.Errorf("a protected file inside a writable root was overwritten: %q", b)
+	}
+}
+
+// Seatbelt matches the protected deny by path. If a confined command can rename a directory
+// above the protected file, the file gets a new path that no rule names, and the command reads it
+// there. Landlock gives those directories list-only access; on macOS every parent directory must
+// refuse a rename. Ordinary work inside those directories must still succeed.
+func TestConfineCommand_DarwinDeniesRenameOfProtectedFileParents(t *testing.T) {
+	ws, _, _, _ := protectedHome(t)
+	dir := filepath.Join(ws, "a", "b")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(dir, "keystore.enc")
+	if err := os.WriteFile(secret, []byte("SECRET-moved"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runConfinedProtected(t, []string{ws}, []string{secret},
+		"cd '"+ws+"' && touch a/new a/b/new && echo created")
+	if err != nil || !strings.Contains(out, "created") {
+		t.Errorf("a file beside the protected file must stay creatable: %v\n%s", err, out)
+	}
+	for _, script := range []string{
+		"mv a/b a/c; cat a/c/keystore.enc",
+		"mv a z; cat z/b/keystore.enc",
+		"mkdir n; mv a n/; cat n/a/b/keystore.enc",
+	} {
+		out, _ = runConfinedProtected(t, []string{ws}, []string{secret}, "cd '"+ws+"' && "+script)
+		if strings.Contains(out, "SECRET-") {
+			t.Errorf("%q exposed the protected file:\n%s", script, out)
+		}
 	}
 }

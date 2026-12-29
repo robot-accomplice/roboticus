@@ -91,7 +91,7 @@ func actionToArgs(action *BrowserAction) []string {
 	case ActionClick:
 		return []string{"click", action.Selector}
 	case ActionType:
-		return []string{"type", action.Selector, action.Text}
+		return []string{string(ActionType), action.Selector, action.Text}
 	case ActionScreenshot:
 		return []string{"screenshot"}
 	case ActionPDF:

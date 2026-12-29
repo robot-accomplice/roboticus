@@ -10,7 +10,7 @@ import (
 func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.RawMessage) ServerMessage {
 	var cmd ControlCommand
 	if err := json.Unmarshal(data, &cmd); err != nil {
-		return controlError("control.error", "invalid_request", "invalid control payload", nil)
+		return controlError("control.error", wsErrInvalidRequest, "invalid control payload", nil)
 	}
 	switch strings.TrimSpace(cmd.Command) {
 	case controlAgencyConfigPatch:
@@ -83,6 +83,28 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRBACUserRemoveControl(ctx, deps, cmd)
 	case controlMemoryClustersList:
 		return handleMemoryClustersListControl(ctx, deps, cmd)
+	case controlMemoryReviewList:
+		return handleMemoryReviewListControl(ctx, deps, cmd)
+	case controlMemoryReviewApprove:
+		return handleMemoryReviewApproveControl(ctx, deps, cmd)
+	case controlMemoryReviewReject:
+		return handleMemoryReviewRejectControl(ctx, deps, cmd)
+	case controlAgencyBoundsSnapshot:
+		return handleAgencyBoundsSnapshotControl(ctx, deps, cmd)
+	case controlAgencyBoundsSave:
+		return handleAgencyBoundsSaveControl(ctx, deps, cmd)
+	case controlAgencyIdeaDecide:
+		return handleAgencyIdeaDecideControl(ctx, deps, cmd)
+	case controlAgencyDecisionAnswer:
+		return handleAgencyDecisionAnswerControl(ctx, deps, cmd)
+	case controlAgencyGrantAnswer:
+		return handleAgencyGrantAnswerControl(ctx, deps, cmd)
+	case controlAgencyRuleAnswer:
+		return handleAgencyRuleAnswerControl(ctx, deps, cmd)
+	case controlAgencyGrantRevoke:
+		return handleAgencyGrantRevokeControl(ctx, deps, cmd)
+	case controlApprovalDecide:
+		return handleApprovalDecideControl(ctx, deps, cmd)
 	case controlMCPOAuthStart:
 		return handleMCPOAuthStartControl(ctx, deps, cmd)
 	case controlPluginInstall:

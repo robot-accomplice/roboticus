@@ -120,6 +120,67 @@ func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T)
 	}
 }
 
+func TestMarshalOpenAI_LocalProviderStripsReasoningContent(t *testing.T) {
+	makeReq := func(model string) *Request {
+		return &Request{
+			Model: model,
+			Tools: []ToolDef{{
+				Type:     "function",
+				Function: ToolFuncDef{Name: "search", Parameters: json.RawMessage(`{"type":"object"}`)},
+			}},
+			Messages: []Message{
+				{Role: "user", Content: "look this up"},
+				{
+					Role:             "assistant",
+					Content:          "",
+					ReasoningContent: "long prior chain-of-thought that should not be re-tokenized locally",
+					ToolCalls: []ToolCall{{
+						ID: "call_1", Type: "function",
+						Function: ToolCallFunc{Name: "search", Arguments: `{"query":"test"}`},
+					}},
+				},
+				{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "result"},
+			},
+		}
+	}
+
+	// Local provider without RequireReasoningContentForToolCalls strips reasoning_content.
+	localClient := &Client{provider: &Provider{Format: FormatOpenAI, IsLocal: true}}
+	data, err := localClient.marshalRequest(makeReq("gemma-4-26B-A4B-it"))
+	if err != nil {
+		t.Fatalf("marshal local: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal local: %v", err)
+	}
+	assistantMsg := raw["messages"].([]any)[1].(map[string]any)
+	if _, has := assistantMsg["reasoning_content"]; has {
+		t.Fatalf("local provider must strip reasoning_content, got %v", assistantMsg["reasoning_content"])
+	}
+
+	// Local provider with RequireReasoningContentForToolCalls preserves it.
+	localReqClient := &Client{provider: &Provider{
+		Format:  FormatOpenAI,
+		IsLocal: true,
+		Behavior: ProviderBehavior{
+			RequireReasoningContentForToolCalls: true,
+		},
+	}}
+	dataDS, err := localReqClient.marshalRequest(makeReq("deepseek-reasoner"))
+	if err != nil {
+		t.Fatalf("marshal local deepseek: %v", err)
+	}
+	var rawDS map[string]any
+	if err := json.Unmarshal(dataDS, &rawDS); err != nil {
+		t.Fatalf("unmarshal local deepseek: %v", err)
+	}
+	assistantMsgDS := rawDS["messages"].([]any)[1].(map[string]any)
+	if assistantMsgDS["reasoning_content"] == nil {
+		t.Fatalf("provider requiring reasoning_content for tool calls must preserve it")
+	}
+}
+
 func TestPrepareRequest_OpenAICompatibleDowngradesStructuredToolHistoryWhenNoToolsSelected(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{

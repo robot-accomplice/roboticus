@@ -3,7 +3,9 @@ package session
 
 import (
 	"encoding/json"
+	"regexp"
 	"sort"
+	"strings"
 
 	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
@@ -167,10 +169,55 @@ func (s *Session) AssistantContentForCurrentTurn() string {
 	}
 	for i := len(s.messages) - 1; i >= start; i-- {
 		if s.messages[i].Role == "assistant" {
-			return s.messages[i].Content
+			// An assistant message that carries tool calls is mid-loop planning
+			// narration (e.g. "I'll inspect the workspace..."), not a final answer
+			// (KOP-488). Return "" so finalizeContent asks the model once with
+			// tools off to write a real reply from the turn's tool results.
+			if len(s.messages[i].ToolCalls) > 0 {
+				return ""
+			}
+			finalContent := s.messages[i].Content
+			if strings.TrimSpace(finalContent) != "" && !strings.Contains(finalContent, "```") {
+				if priorBlocks := s.priorToolCallCodeBlocks(start, i); len(priorBlocks) > 0 {
+					return strings.TrimSpace(finalContent) + "\n\n" + strings.Join(priorBlocks, "\n\n")
+				}
+			}
+			return finalContent
 		}
 	}
 	return ""
+}
+
+var completeFencedCodeBlockRE = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\r?\\n(.*?)\\r?\\n```")
+
+// priorToolCallCodeBlocks returns non-empty, non-tool-call fenced code blocks
+// from the most recent earlier assistant tool-call message in the current turn
+// (between start and finalIdx). Planning prose outside the fence is never copied,
+// preserving the KOP-488 rule while keeping inline code answers that the model
+// emitted alongside a write_file call (#303).
+func (s *Session) priorToolCallCodeBlocks(start, finalIdx int) []string {
+	for i := finalIdx - 1; i >= start; i-- {
+		m := s.messages[i]
+		if m.Role != "assistant" || len(m.ToolCalls) == 0 || !strings.Contains(m.Content, "```") {
+			continue
+		}
+		matches := completeFencedCodeBlockRE.FindAllStringSubmatch(m.Content, -1)
+		var blocks []string
+		for _, match := range matches {
+			if len(match) < 2 {
+				continue
+			}
+			body := strings.TrimSpace(match[1])
+			if body == "" || strings.Contains(body, `"tool_call"`) {
+				continue
+			}
+			blocks = append(blocks, strings.TrimSpace(match[0]))
+		}
+		if len(blocks) > 0 {
+			return blocks
+		}
+	}
+	return nil
 }
 
 // TurnCount returns the number of user messages (conversation turns).
@@ -211,4 +258,41 @@ func (s *Session) OrderToolResults(callOrder []string) {
 	for i, slot := range slots {
 		s.messages[slot] = results[i]
 	}
+}
+
+// MarkOutsideAuthor marks the tool result for callID as text that an outside author wrote
+// (KOP-311). See llm.Message.OutsideAuthor.
+func (s *Session) MarkOutsideAuthor(callID string) {
+	for i := len(s.messages) - 1; i >= 0; i-- {
+		if s.messages[i].Role == "tool" && s.messages[i].ToolCallID == callID {
+			s.messages[i].OutsideAuthor = true
+			return
+		}
+	}
+}
+
+// TurnOutsideAuthorSource names the tool of the latest outside-author result in the current turn,
+// or "" when the turn read none. The turn starts at the last user message: the session is rebuilt
+// for each turn, and only the turn input adds a user message.
+//
+// A turn whose memory band holds an outside-author row (SetRecalledOutside) and that read no such
+// tool result names memory:<tool>: the taint follows the recalled text.
+func (s *Session) TurnOutsideAuthorSource() string {
+	msgs := s.messages
+	for i := len(msgs) - 1; i >= 0; i-- {
+		switch {
+		case msgs[i].Role == "user":
+			return s.recalledOutsideSource()
+		case msgs[i].Role == "tool" && msgs[i].OutsideAuthor:
+			return msgs[i].Name
+		}
+	}
+	return s.recalledOutsideSource()
+}
+
+func (s *Session) recalledOutsideSource() string {
+	if len(s.recalledOutside) == 0 {
+		return ""
+	}
+	return RecalledOutsideSourcePrefix + s.recalledOutside[0].Source
 }

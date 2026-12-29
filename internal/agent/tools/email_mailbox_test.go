@@ -45,7 +45,7 @@ func (f *fakeMailbox) ListFolders(context.Context) ([]mail.MailFolder, error) {
 // The agent acts on a message by the UID that search_mail prints. Without the
 // UID in the output, read_mail and move_mail have nothing to act on.
 func TestSearchMailPrintsTheUIDAndCapsTheLimit(t *testing.T) {
-	fake := &fakeMailbox{found: []mail.MailSummary{{UID: 42, From: "zack@kustum.ae", Subject: "Budget", Date: "Mon, 16 Nov 2026"}}}
+	fake := &fakeMailbox{found: []mail.MailSummary{{UID: 42, From: "zack@example.com", Subject: "Budget", Date: "Mon, 16 Nov 2026"}}}
 	tool := &SearchMailTool{Mailbox: fake}
 
 	res, err := tool.Execute(context.Background(), `{"folder":"Projects","from":"zack","limit":9999}`, nil)
@@ -58,7 +58,7 @@ func TestSearchMailPrintsTheUIDAndCapsTheLimit(t *testing.T) {
 	if fake.gotQuery.Limit != mail.MaxSearchLimit {
 		t.Fatalf("limit = %d, want the cap %d", fake.gotQuery.Limit, mail.MaxSearchLimit)
 	}
-	for _, want := range []string{"uid 42", "zack@kustum.ae", "Budget"} {
+	for _, want := range []string{"uid 42", "zack@example.com", "Budget"} {
 		if !strings.Contains(res.Output, want) {
 			t.Fatalf("output lacks %q:\n%s", want, res.Output)
 		}
@@ -73,7 +73,7 @@ func TestReadMailNeedsAUID(t *testing.T) {
 }
 
 func TestReadMailShowsTheBody(t *testing.T) {
-	fake := &fakeMailbox{item: mail.MailItem{UID: 7, Folder: "INBOX", From: "ana@kustum.ae", Subject: "Travel", Body: "Flights are booked."}}
+	fake := &fakeMailbox{item: mail.MailItem{UID: 7, Folder: "INBOX", From: "ana@example.com", Subject: "Travel", Body: "Flights are booked."}}
 	res, err := (&ReadMailTool{Mailbox: fake}).Execute(context.Background(), `{"uid":7}`, nil)
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -140,6 +140,34 @@ func TestMailboxToolRiskAndSemantics(t *testing.T) {
 		}
 		if got := OperationClassForName(tool.Name()); got != OperationDataWrite {
 			t.Errorf("%s class = %v, want data_write", tool.Name(), got)
+		}
+	}
+}
+
+// Every line list_mail_folders prints must name a folder the mail service can open, because the
+// agent copies the line as the folder argument (turn 6058e2da: `Drafts (\Drafts)` refused by IMAP).
+// This ties the printed form to mail.FolderName, so a change to either one breaks here.
+func TestListedFolderLinesResolveToTheirNames(t *testing.T) {
+	folders := []mail.MailFolder{
+		{Name: "INBOX"}, {Name: "Drafts", SpecialUse: `\Drafts`}, {Name: "Sent", SpecialUse: `\Sent`},
+		{Name: "All Mail", SpecialUse: `\All`}, {Name: "Labels/Review Later"},
+	}
+	res, err := (&ListMailFoldersTool{Mailbox: &fakeMailbox{folders: folders}}).Execute(context.Background(), "", nil)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	var printed []string
+	for _, line := range strings.Split(res.Output, "\n") {
+		if rest, ok := strings.CutPrefix(line, "- "); ok {
+			printed = append(printed, rest)
+		}
+	}
+	if len(printed) != len(folders) {
+		t.Fatalf("printed %d folder lines, want %d:\n%s", len(printed), len(folders), res.Output)
+	}
+	for i, line := range printed {
+		if got := mail.FolderName(line); got != folders[i].Name {
+			t.Errorf("printed %q resolves to %q, want %q", line, got, folders[i].Name)
 		}
 	}
 }

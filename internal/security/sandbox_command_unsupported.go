@@ -7,10 +7,15 @@ import (
 	"runtime"
 )
 
-// ConfineCommand has no implementation on this platform, so it refuses. The operator can choose to
-// run bash unconfined with sandbox.confine_bash = false; the code does not choose it for them.
-func ConfineCommand(_ string, _, _, _ []string) (string, []string, []string, error) {
-	return "", nil, nil, fmt.Errorf(
-		"confine: command confinement is not supported on %s; set sandbox.confine_bash or sandbox.confine_scripts = false to run unconfined",
-		runtime.GOOS)
+func commandConfinementSupportedOS() bool { return false }
+func networkIsolationSupportedOS() bool   { return false }
+
+// ConfineCommand has no implementation on this platform, so it refuses.
+func ConfineCommand(_ string, _, _, _, _ []string) (string, []string, []string, error) {
+	return "", nil, nil, fmt.Errorf("confine: %w (%s)", ErrConfinementUnsupported, runtime.GOOS)
+}
+
+// ConfineCommandNoNetwork has no implementation on this platform, so it refuses.
+func ConfineCommandNoNetwork(_ string, _, _, _, _ []string) (string, []string, []string, error) {
+	return "", nil, nil, fmt.Errorf("confine: %w (%s)", ErrNetworkIsolationUnsupported, runtime.GOOS)
 }

@@ -254,12 +254,6 @@ func (sl *Loader) loadStructured(path string) (*Skill, error) {
 	}, nil
 }
 
-// HashSkillContent returns the hex-encoded SHA-256 hash of the given content.
-// Used for change detection and cache invalidation.
-func HashSkillContent(content []byte) string {
-	return fmt.Sprintf("%x", sha256.Sum256(content))
-}
-
 // LoadedSkillKind distinguishes the two dual-format skill representations.
 type LoadedSkillKind int
 
@@ -277,18 +271,6 @@ type LoadedSkill struct {
 	Instruction *core.InstructionSkill
 	Hash        string
 	Path        string
-}
-
-// LoadRecursive walks one or more directories (e.g. learned/, custom/) and
-// returns all skills found. Subdirectory failures are logged but don't abort.
-func LoadRecursive(dirs ...string) []*Skill {
-	loader := NewLoader()
-	var all []*Skill
-	for _, dir := range dirs {
-		skills := loader.LoadFromDir(dir)
-		all = append(all, skills...)
-	}
-	return all
 }
 
 // Matcher matches user input against loaded skill triggers.
@@ -312,13 +294,6 @@ type Matcher struct {
 // activates on the lexical gate alone (used by tests and embedder-less paths).
 func NewMatcher(skills []*Skill) *Matcher {
 	return &Matcher{skills: skills}
-}
-
-// NewSemanticMatcher creates a matcher whose activation is gated by both the
-// lexical pre-filter and embedding-semantic confirmation. A nil embedder is
-// allowed and degrades to lexical-only.
-func NewSemanticMatcher(skills []*Skill, embedder RelevanceEmbedder) *Matcher {
-	return &Matcher{skills: skills, embedder: embedder}
 }
 
 // SetSkills replaces the loaded skill set (used by hot-reload). The

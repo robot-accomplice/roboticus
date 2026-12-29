@@ -3,11 +3,15 @@ package pipeline
 
 import (
 	"context"
+	"kopos/internal/core"
 	"strings"
 	"testing"
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/perception"
+	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
 )
 
@@ -22,12 +26,12 @@ func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *test
 		t.Fatal("dataset continuation should not be classified as correction")
 	}
 
-	synthesis := SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
+	synthesis := tasksynth.SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
 	policyContent := EffectiveTurnPolicyContent(expanded, sess)
-	got := DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
+	got := turnpolicy.DeriveTurnEnvelopePolicyClassified(policyContent, synthesis, perception.BuildPerceptionClassified(policyContent, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
 
-	if got.ToolProfile != ToolProfileFocusedWebRead {
-		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+	if got.ToolProfile != turnpolicy.ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, turnpolicy.ToolProfileFocusedWebRead)
 	}
 	if got.LightweightToolSurface {
 		t.Fatal("dataset continuation with live travel data must not suppress web-read tools")
@@ -50,10 +54,10 @@ func TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo(t *
 	if !strings.Contains(got, "weather and political conditions") || !strings.Contains(got, "impact my flights") {
 		t.Fatalf("policy content did not preserve prior live-info task: %q", got)
 	}
-	synthesis := SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
-	policy := DeriveTurnEnvelopePolicyClassified(got, synthesis, BuildPerceptionClassified(got, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn)
-	if policy.ToolProfile != ToolProfileFocusedWebRead {
-		t.Fatalf("ToolProfile = %q, want %q", policy.ToolProfile, ToolProfileFocusedWebRead)
+	synthesis := tasksynth.SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
+	policy := turnpolicy.DeriveTurnEnvelopePolicyClassified(got, synthesis, perception.BuildPerceptionClassified(got, synthesis, liveWebLeaningTurn), 5, liveWebLeaningTurn, core.TurnEnvelopesConfig{})
+	if policy.ToolProfile != turnpolicy.ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", policy.ToolProfile, turnpolicy.ToolProfileFocusedWebRead)
 	}
 }
 
@@ -71,12 +75,12 @@ func TestApplyToolPolicy_FocusedWebReadExcludesRuntimeContext(t *testing.T) {
 		},
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:         TurnWeightStandard,
-		ToolProfile:    ToolProfileFocusedWebRead,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:         turnpolicy.TurnWeightStandard,
+		ToolProfile:    turnpolicy.ToolProfileFocusedWebRead,
 		AllowRetrieval: false,
 		MaxTools:       6,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -111,12 +115,12 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedSchedulingPinsSchedulingTools(
 		}, nil
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:              TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:              turnpolicy.TurnWeightStandard,
 		MaxTools:            4,
-		ToolProfile:         ToolProfileFocusedScheduling,
+		ToolProfile:         turnpolicy.ToolProfileFocusedScheduling,
 		AllowRetryExpansion: true,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -150,12 +154,12 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedInspectionPinsFilesystemTools(
 		}, nil
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:              TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:              turnpolicy.TurnWeightStandard,
 		MaxTools:            4,
-		ToolProfile:         ToolProfileFocusedInspection,
+		ToolProfile:         turnpolicy.ToolProfileFocusedInspection,
 		AllowRetryExpansion: true,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -202,12 +206,12 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedAnalysisAuthoringPinsInspectio
 		}, nil
 	}
 
-	stats, err := (TurnEnvelopePolicy{
-		Weight:              TurnWeightStandard,
+	stats, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:              turnpolicy.TurnWeightStandard,
 		MaxTools:            8,
-		ToolProfile:         ToolProfileFocusedAnalysisAuthoring,
+		ToolProfile:         turnpolicy.ToolProfileFocusedAnalysisAuthoring,
 		AllowRetryExpansion: true,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -285,11 +289,11 @@ func TestApplyToolPolicy_PinSurvivesProfileAdmitList(t *testing.T) {
 			}, agenttools.ToolSearchStats{CandidatesSelected: 2, EmbeddingStatus: "ok"}, nil
 		},
 	}
-	_, err := (TurnEnvelopePolicy{
-		Weight:      TurnWeightStandard,
+	_, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:      turnpolicy.TurnWeightStandard,
 		MaxTools:    4,
-		ToolProfile: ToolProfileFocusedInspection,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+		ToolProfile: turnpolicy.ToolProfileFocusedInspection,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -323,12 +327,12 @@ func TestApplyToolPolicy_PinSurvivesMaxToolsTruncation(t *testing.T) {
 			}, agenttools.ToolSearchStats{CandidatesSelected: 6, EmbeddingStatus: "ok"}, nil
 		},
 	}
-	_, err := (TurnEnvelopePolicy{
-		Weight:               TurnWeightStandard,
+	_, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:               turnpolicy.TurnWeightStandard,
 		MaxTools:             3,
 		RequireArtifactWrite: true,
-		ToolProfile:          ToolProfileFocusedAuthoring,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+		ToolProfile:          turnpolicy.ToolProfileFocusedAuthoring,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -364,12 +368,12 @@ func TestApplyToolPolicy_AuthorityMutationOverridesPin(t *testing.T) {
 			}, agenttools.ToolSearchStats{CandidatesSelected: 2, EmbeddingStatus: "ok"}, nil
 		},
 	}
-	_, err := (TurnEnvelopePolicy{
-		Weight:               TurnWeightStandard,
+	_, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:               turnpolicy.TurnWeightStandard,
 		MaxTools:             4,
 		RequireArtifactWrite: true,
-		ToolProfile:          ToolProfileFocusedAuthoring,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+		ToolProfile:          turnpolicy.ToolProfileFocusedAuthoring,
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
@@ -392,12 +396,12 @@ func TestApplyToolPolicy_RetrievalExclusionOverridesMemoryPin(t *testing.T) {
 			}, agenttools.ToolSearchStats{CandidatesSelected: 3, EmbeddingStatus: "ok"}, nil
 		},
 	}
-	_, err := (TurnEnvelopePolicy{
-		Weight:         TurnWeightStandard,
+	_, err := applyToolPolicy(context.Background(), turnpolicy.TurnEnvelopePolicy{
+		Weight:         turnpolicy.TurnWeightStandard,
 		MaxTools:       4,
-		ToolProfile:    ToolProfileFocusedScheduling,
+		ToolProfile:    turnpolicy.ToolProfileFocusedScheduling,
 		AllowRetrieval: false,
-	}).applyToolPolicy(context.Background(), sess, pruner)
+	}, sess, pruner)
 	if err != nil {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}

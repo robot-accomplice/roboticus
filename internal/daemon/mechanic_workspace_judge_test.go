@@ -103,3 +103,27 @@ func TestParseWorkspaceVerdict(t *testing.T) {
 		t.Errorf("unknown classification must fail safe to working_file, got %+v", v)
 	}
 }
+
+type failingJudgeLLM struct{ calls int }
+
+func (f *failingJudgeLLM) Complete(context.Context, *llm.Request) (*llm.Response, error) {
+	f.calls++
+	return nil, context.DeadlineExceeded
+}
+
+// A judge call that failed judged nothing, so it must surface as an error. Before, a timeout
+// returned (working file, nil), which the caller could not tell apart from a real verdict
+// (recorded 2026-12-05: the judge timed out on Strata every 6s). The verdict on error stays the
+// fail-safe working file, so the file is kept.
+func TestWorkspaceJudge_LLMFailureIsAnError(t *testing.T) {
+	fake := &failingJudgeLLM{}
+	j := newMechanicWorkspaceJudge(fake, "strata/m")
+	ev := mechanic.FileEvidence{Name: "x.tmp"}
+	v, err := j.ClassifyFile(context.Background(), ev)
+	if err == nil {
+		t.Fatal("a failed judge call returned no error: the pass cannot tell it apart from a real verdict")
+	}
+	if v.Classification != mechanic.VerdictWorkingFile {
+		t.Errorf("verdict on error = %q, want the fail-safe working file", v.Classification)
+	}
+}

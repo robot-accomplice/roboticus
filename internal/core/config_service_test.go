@@ -27,7 +27,7 @@ func TestApplyConfigPatch_WalletSectionPersists(t *testing.T) {
 			"balance_poll_seconds": 30,
 		},
 	}
-	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	if err != nil {
 		t.Fatalf("apply wallet patch: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestApplyConfigPatch_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 		},
 	}
 
-	_, err := ApplyConfigPatch(context.Background(), nil, patch)
+	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{AllowAuthoritySurface: true})
 	var unsafeErr *UnsafeConfigChangeError
 	if !errors.As(err, &unsafeErr) {
 		t.Fatalf("err = %v, want UnsafeConfigChangeError", err)
@@ -68,7 +68,7 @@ func TestApplyConfigPatch_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 		t.Fatalf("warnings = %#v, want fail-open warning", unsafeErr.Warnings)
 	}
 
-	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	if err != nil {
 		t.Fatalf("confirmed patch: %v", err)
 	}
@@ -92,13 +92,13 @@ func TestApplyConfigPatch_LegacyFailOpenPathRequiresConfirmationAndMapsToFilesys
 		},
 	}
 
-	_, err := ApplyConfigPatch(context.Background(), nil, patch)
+	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{AllowAuthoritySurface: true})
 	var unsafeErr *UnsafeConfigChangeError
 	if !errors.As(err, &unsafeErr) {
 		t.Fatalf("err = %v, want UnsafeConfigChangeError", err)
 	}
 
-	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	if err != nil {
 		t.Fatalf("confirmed legacy patch: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *tes
 		},
 	}
 
-	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	var authorityErr *AuthorityConfigChangeError
 	if !errors.As(err, &authorityErr) {
 		t.Fatalf("err = %v, want AuthorityConfigChangeError", err)
@@ -169,7 +169,7 @@ func TestApplyConfigPatch_AgencyCloudTokenBudgetIncreaseRequiresAuthoritySurface
 		},
 	}
 
-	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	var authorityErr *AuthorityConfigChangeError
 	if !errors.As(err, &authorityErr) {
 		t.Fatalf("err = %v, want AuthorityConfigChangeError", err)
@@ -184,7 +184,7 @@ func TestApplyConfigSectionRejectsUnknownSection(t *testing.T) {
 	setHome(t, tmp)
 	writeDefaultConfigForServiceTest(t)
 
-	_, err := ApplyConfigSection(context.Background(), nil, "unknown_section", map[string]any{}, ConfigPatchOptions{})
+	_, err := ApplyConfigSectionAtPath(context.Background(), nil, ConfigFilePath(), "unknown_section", map[string]any{}, ConfigPatchOptions{})
 	var sectionErr *InvalidConfigSectionError
 	if !errors.As(err, &sectionErr) {
 		t.Fatalf("err = %v, want InvalidConfigSectionError", err)
@@ -200,7 +200,7 @@ func TestWriteConfigRaw_AgencyAuthorityMutationRequiresAuthoritySurface(t *testi
 	writeDefaultConfigForServiceTest(t)
 
 	raw := []byte("[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\ncadence_minutes = 5\nmax_concurrent_tasks = 4\nallowed_scopes = [\"scheduler\", \"tasks\", \"memory\", \"vault\"]\nallowed_action_classes = [\"observe\", \"summarize\", \"diagnose\", \"queue_scheduler_job\"]\nnotification_policy = \"silent_audit\"\n")
-	_, err := WriteConfigRawWithOptions(raw, ConfigPatchOptions{ConfirmUnsafe: true})
+	_, err := WriteConfigRawWithOptions(raw, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	var authorityErr *AuthorityConfigChangeError
 	if !errors.As(err, &authorityErr) {
 		t.Fatalf("err = %v, want AuthorityConfigChangeError", err)
@@ -215,13 +215,13 @@ func TestWriteConfigRaw_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 	setHome(t, tmp)
 
 	raw := []byte("[security.filesystem]\ndeny_on_empty_allowlist = false\n")
-	_, err := WriteConfigRaw(raw)
+	_, err := WriteConfigRawWithOptions(raw, ConfigPatchOptions{AllowAuthoritySurface: true})
 	var unsafeErr *UnsafeConfigChangeError
 	if !errors.As(err, &unsafeErr) {
 		t.Fatalf("err = %v, want UnsafeConfigChangeError", err)
 	}
 
-	path, err := WriteConfigRawWithOptions(raw, ConfigPatchOptions{ConfirmUnsafe: true})
+	path, err := WriteConfigRawWithOptions(raw, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthoritySurface: true})
 	if err != nil {
 		t.Fatalf("confirmed raw write: %v", err)
 	}

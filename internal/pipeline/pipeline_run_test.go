@@ -6,8 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/llm"
+	"kopos/internal/pipeline/guards"
+	"kopos/internal/pipeline/tasksynth"
+	"kopos/internal/pipeline/trace"
+	"kopos/internal/pipeline/turnpolicy"
 )
 
 // stubExecutor is a minimal ToolExecutor for pipeline tests.
@@ -114,7 +117,7 @@ func (e *deferralThenFalseCapabilityDenialExecutor) RunLoop(_ context.Context, s
 
 type executionNoteCaptureExecutor struct {
 	responses     []string
-	toolResultsBy [][]ToolResultEntry
+	toolResultsBy [][]guards.ToolResultEntry
 	notes         []string
 	users         []string
 	calls         int
@@ -137,7 +140,7 @@ func (e *executionNoteCaptureExecutor) RunLoop(_ context.Context, session *Sessi
 	}
 	if e.calls < len(e.toolResultsBy) {
 		for i, tr := range e.toolResultsBy[e.calls] {
-			session.AddToolResult("execution-note-capture-"+strconv.Itoa(e.calls)+"-"+strconv.Itoa(i), tr.ToolName, tr.Output, toolResultSignalsFailure(tr))
+			session.AddToolResult("execution-note-capture-"+strconv.Itoa(e.calls)+"-"+strconv.Itoa(i), tr.ToolName, tr.Output, guards.ToolResultSignalsFailure(tr))
 		}
 	}
 	e.calls++
@@ -157,44 +160,16 @@ func (e *memoryContextCaptureExecutor) RunLoop(_ context.Context, session *Sessi
 
 type routingTraceExecutor struct {
 	model string
-	trace *TraceRecorder
+	trace *trace.TraceRecorder
 }
 
 func (e *routingTraceExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
 	if e.trace != nil {
-		e.trace.Annotate(TraceNSInference+".routing.winner", e.model)
-		e.trace.Annotate(TraceNSInference+".routing.trace_source", "actual_request")
+		e.trace.Annotate(trace.TraceNSInference+".routing.winner", e.model)
+		e.trace.Annotate(trace.TraceNSInference+".routing.trace_source", "actual_request")
 	}
 	session.AddAssistantMessage("routed model response", nil)
 	return "routed model response", 1, nil
-}
-
-type emptyFinalExecutor struct{}
-
-func (e *emptyFinalExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	session.AddAssistantMessage("", nil)
-	return "", 1, nil
-}
-
-type countOnlyRawListingExecutor struct{}
-
-func (e *countOnlyRawListingExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	proof := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 3).WithPattern("**/*.md")
-	raw := "README.md\ndocs/architecture-gap-report.md\ndocs/regression-test-matrix.md"
-	session.AddToolResultWithMetadata("call-1", "glob_files", raw, proof.Metadata(), false)
-	session.AddAssistantMessage(raw, nil)
-	return raw, 1, nil
-}
-
-type countOnlyExactToolResultExecutor struct{}
-
-func (e *countOnlyExactToolResultExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
-	bounded := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 50).WithPattern("**/*.md")
-	session.AddToolResultWithMetadata("call-1", "glob_files", "matched at least 50 files; showing first 50 due to limit", bounded.Metadata(), false)
-	session.AddToolResult("call-2", "run_command", "97\n97", false)
-	content := "At least 50."
-	session.AddAssistantMessage(content, nil)
-	return content, 1, nil
 }
 
 // stubRetriever is a minimal MemoryRetriever for pipeline tests.
@@ -220,14 +195,14 @@ func TestStageMemoryRetrieval_AllowRetrievalFalseSuppressesMemoryHandles(t *test
 	pc := &pipelineContext{
 		session: sess,
 		content: "tell me about the tools you can use, pick one at random, and use it",
-		tr:      NewTraceRecorder(),
-		synthesis: TaskSynthesis{
+		tr:      trace.NewTraceRecorder(),
+		synthesis: tasksynth.TaskSynthesis{
 			Intent:          "question",
 			Complexity:      "simple",
 			RetrievalNeeded: true,
 		},
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedInspection,
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedInspection,
 			AllowRetrieval: false,
 		},
 	}
@@ -248,9 +223,9 @@ func TestStageToolExecutionNote_FocusedWebReadRequiresLiveEvidenceOrBlocker(t *t
 	pc := &pipelineContext{
 		session: sess,
 		content: "What is the weather in Mayran, Switzerland right now?",
-		tr:      NewTraceRecorder(),
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedWebRead,
+		tr:      trace.NewTraceRecorder(),
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedWebRead,
 			MaxTools:       6,
 			AllowRetrieval: false,
 		},
@@ -277,9 +252,9 @@ func TestStageToolExecutionNote_FocusedWebReadDirectsSelectedWebToolUse(t *testi
 	pc := &pipelineContext{
 		session: sess,
 		content: "What is the weather in Mayran, Switzerland right now?",
-		tr:      NewTraceRecorder(),
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedWebRead,
+		tr:      trace.NewTraceRecorder(),
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedWebRead,
 			MaxTools:       6,
 			AllowRetrieval: false,
 		},
@@ -309,9 +284,9 @@ func TestStageToolExecutionNote_FocusedMemoryActionDirectsEvidenceUse(t *testing
 	pc := &pipelineContext{
 		session: sess,
 		content: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
-		tr:      NewTraceRecorder(),
-		policy: TurnEnvelopePolicy{
-			ToolProfile:    ToolProfileFocusedMemoryAction,
+		tr:      trace.NewTraceRecorder(),
+		policy: turnpolicy.TurnEnvelopePolicy{
+			ToolProfile:    turnpolicy.ToolProfileFocusedMemoryAction,
 			MaxTools:       8,
 			AllowRetrieval: true,
 		},

@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/testutil"
+	"kopos/internal/wallet/wallettest"
+	"kopos/internal/testutil"
 )
 
 func TestListServiceRequests_QueryError(t *testing.T) {
@@ -141,11 +142,12 @@ func TestVerifyServicePayment(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO service_requests
 		 (id, service_id, requester, parameters_json, status, quoted_amount, recipient, quote_expires_at, created_at)
-		 VALUES ('sr-verify1', 'svc1', 'user1', '{}', 'quoted', 50.0, 'wallet1', datetime('now', '+1 day'), datetime('now'))`)
+		 VALUES ('sr-verify1', 'svc1', 'user1', '{}', 'quoted', 50.0, ?, datetime('now', '+1 day'), datetime('now'))`, wallettest.FakePayee)
 
-	r := chiRouter("POST", "/api/revenue/service-requests/{id}/verify-payment", VerifyServicePayment(store))
+	cfg := wallettest.FakeUSDCChainConfig(t, 50_000_000)
+	r := chiRouter("POST", "/api/revenue/service-requests/{id}/verify-payment", VerifyServicePayment(store, cfg))
 	req := httptest.NewRequest("POST", "/api/revenue/service-requests/sr-verify1/verify-payment",
-		strings.NewReader(`{"tx_hash":"0xverify1","amount_usdc":50.0,"recipient":"wallet1"}`))
+		strings.NewReader(`{"tx_hash":"0x`+strings.Repeat("ab", 32)+`","amount_usdc":50.0,"recipient":"`+wallettest.FakePayee+`"}`))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 

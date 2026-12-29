@@ -9,7 +9,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestAPIResponseShapes validates that dashboard-critical endpoints return
@@ -291,11 +291,4 @@ func requireField(t *testing.T, data map[string]any, field string) {
 	if _, ok := data[field]; !ok {
 		t.Errorf("missing required field %q in response", field)
 	}
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

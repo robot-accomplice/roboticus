@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"kopos/internal/core"
@@ -33,13 +34,36 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Build context-aware request (continuation trailing-overlay layering
 	// is documented on buildThinkRequest).
 	req := l.buildThinkRequest(ctx, session)
+	if overBudget := l.compactRequestBeforeCall(ctx, session, turn, req); overBudget {
+		l.terminate("loop terminated: prompt exceeds input budget after compaction")
+		return ActionFinish, nil
+	}
 	logThinkRequest(turn, session, req)
 	l.recordPromptInventory(ctx, req)
+	l.recordRequestToolResultStubs(ctx, turn, req)
 	l.recordPromptPrefix(ctx, req)
 
 	resp, err := l.llm.Complete(ctx, req)
+	if err != nil && errors.Is(err, core.ErrContextCapacity) {
+		if compacted, beforeTok, afterTok := compactRequestOnOverflow(req.Messages); compacted != nil {
+			log.Warn().
+				Str("event", "context_overflow_compacted_retry").
+				Str("session", session.ID).
+				Int("turn", turn).
+				Int("before_tokens", beforeTok).
+				Int("after_tokens", afterTok).
+				Msg("context window overflow; retrying once with compacted history")
+			req.Messages = compacted
+			invalidatePromptLedger(session.ID)
+			l.recordRequestToolResultStubs(ctx, turn, req)
+			resp, err = l.llm.Complete(ctx, req)
+		}
+	}
 	if err != nil {
 		return ActionFinish, core.WrapError(core.ErrLLM, "thinking failed", err)
+	}
+	if resp != nil && resp.Usage.InputTokens > 0 && l.context != nil {
+		l.context.RecordMeasuredPrompt(req, resp.Usage.InputTokens)
 	}
 
 	// Sanitize model output: HMAC boundary verification + L4 injection scan.
@@ -67,7 +91,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// A finish_reason=length overrun with NO answer (typically a thinking model that spent
 	// the window on reasoning_content) must be handled as a budget overrun BEFORE the
 	// no-progress detector, or the empty pass is mistaken for churn (#32).
-	if handled, action := l.handleLengthTruncation(ctx, session, route, resp); handled {
+	if handled, action := l.handleLengthTruncation(ctx, session, route, req, resp); handled {
 		return action, nil
 	}
 
@@ -87,7 +111,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// (turn 054fe3b7 shipped one to a user), so it is not persisted; it is recorded and retried, and
 	// the same-route detector below bounds the retries.
 	continuesExecution, _ := detectContinueExecution(resp.Content)
-	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(resp.Content) == ""
+	placeholderOnly := len(resp.ToolCalls) == 0 && strings.TrimSpace(stripEmptyCodeFences(resp.Content)) == ""
 	replayEcho := len(resp.ToolCalls) == 0 && llm.IsProviderReplayTranscript(resp.Content)
 	nonTerminalFiller := (placeholderOnly || replayEcho) && !continuesExecution
 	if replayEcho {
@@ -116,7 +140,13 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// the model narrated alongside the call is kept: the turn is not terminating here, so this
 	// content is not a candidate answer.
 	if len(resp.ToolCalls) > 0 {
-		session.AddAssistantMessageWithReasoning(scrubControlSentinels(resp.Content), resp.ReasoningContent, resp.ToolCalls, "think")
+		narration := scrubControlSentinels(resp.Content)
+		session.AddAssistantMessageWithReasoning(narration, resp.ReasoningContent, resp.ToolCalls, "think")
+		if fn := core.TurnProgressFromContext(ctx); fn != nil {
+			if status := toolCallProgressStatus(resp.Model, route, narration, resp.ToolCalls); status != "" {
+				fn(ctx, turn, status)
+			}
+		}
 		return ActionAct, nil
 	}
 
@@ -137,17 +167,45 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// structured required-evidence gate above — so finalize it directly: no redundant second inference,
 	// no answer drift from re-synthesizing a good answer. Only an EMPTY answer that has tool evidence to
 	// synthesize is handed to the reflect FINALIZER, whose tools-disabled LLM synthesis is a grounded
-	// answer (better than the deterministic synthesizeFromToolResults skeleton) for the weak-model empty
+	// answer for the weak-model empty
 	// case. This is a code-forced refinement of the design vote's "reflect-as-finalizer" (which would
 	// re-infer EVERY no-tool turn, doubling inference and risking drift); see .swarm/bus/escalations.md.
-	if strings.TrimSpace(resp.Content) == "" && toolResultsSeen > 0 {
+	if strings.TrimSpace(stripEmptyCodeFences(resp.Content)) == "" && toolResultsSeen > 0 {
 		return ActionReflect, nil
 	}
-	// A reply that advanced nothing (empty, or a replay echo) has no answer to finalize. An empty one
+	// A reply that advanced nothing (empty, empty code fence, or a replay echo) has no answer to finalize. An empty one
 	// with tool evidence went to reflect above; everything else thinks again. detectSameRouteNoProgress (above) bounds this:
 	// at MaxSameRouteNoProgress it advances off the route or terminates the turn.
 	if nonTerminalFiller {
 		return ActionThink, nil
+	}
+
+	// Defect 4 (#265): do not accept a promise-only reply ("I'll create ./disk_check.sh")
+	// when the turn asked for an artifact and no matching write has occurred yet. Give
+	// the model at most one continuation with the write tool on the surface.
+	l.mu.Lock()
+	canContinuePromise := !l.promiseContinuationUsed
+	l.mu.Unlock()
+	if canContinuePromise && isPromiseOnlyReply(resp.Content) {
+		if target, needsArtifact := missingArtifactTarget(session); needsArtifact {
+			l.mu.Lock()
+			l.promiseContinuationUsed = true
+			l.mu.Unlock()
+			l.ensureWriteToolOnSurface(session)
+			instruction := "You said you would create " + target + ". Create it now, or say plainly why you cannot."
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("promise_only_reply_continued", "warning",
+					"continued turn after promise-only reply with no artifact write",
+					"The model replied with a future-tense promise instead of writing the requested artifact, so the loop ran one continuation with the write tool available.",
+					map[string]any{
+						"reply_text":     resp.Content,
+						"missing_action": "create " + target,
+					})
+			}
+			artifact := session.BuildContinuationArtifact(resp.Content, instruction)
+			session.SetContinuationArtifact(&artifact)
+			return ActionThink, nil
+		}
 	}
 
 	// Defensive scrub: the line-aware detectContinueExecution lives in the reflect phase, not here.
@@ -158,31 +216,29 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	return ActionFinish, nil
 }
 
-// buildThinkRequest constructs the think-phase LLM request, layering a
-// continuation brief as a trailing system overlay when present and applying
-// the artifact-write phase constraint.
-//
-// Working-memory / trailing-overlay: when a continuation artifact is present,
-// we layer the continuation brief as a TRAILING SYSTEM OVERLAY on top
-// of the full session history rather than replacing history with a
-// synthetic 2-message scaffold. Previously the continuation path
-// called BuildRequestWithMessages(session, continuation.Messages()),
-// which dropped every prior user/assistant/tool turn for the
-// duration of the continuation think — the model lost the original
-// user task and was answering a synthetic re-extraction of it
-// instead of the real conversation.
-//
-// Architecture-rule anchor: docs/architecture-rules-diagrams.md
-// §6.7 "ReAct Reflection Memory Layering". TOTOF / continuation are
-// a tighter action-request lens layered on top of conversation
+const maxPreCallCompactionPasses = 8
+
+// compactRequestBeforeCall enforces the calibrated input budget and context-window
+// output reserve BEFORE calling the provider, and compacts any retry scheduled after
+// a finish_reason=length truncation so the same oversized prompt is never resent (KOP-498).
+// Returns true when the request STILL exceeds max_allowed after all compaction passes
 // memory, never a replacement.
 func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Request {
 	continuation := session.ConsumeContinuationArtifact()
-	var req *llm.Request
+	var overlay []string
 	if continuation != nil {
 		// RenderOverlay already carries the continuation instruction under its own heading; adding
 		// it here again sent the same text twice on every continuation think.
-		overlay := []string{continuation.RenderOverlay()}
+		overlay = append(overlay, continuation.RenderOverlay())
+	}
+	// Instruction anti-fade: layer compact reminder at the trailing overlay on long turns
+	// (turnCount >= 8, every 4 iterations) instead of mutating session history mid-turn so
+	// the KV-cache prompt prefix stays append-only.
+	if l.turnCount >= 8 && l.turnCount%4 == 0 {
+		overlay = append(overlay, instructionReminderText)
+	}
+	var req *llm.Request
+	if len(overlay) > 0 {
 		req = l.context.BuildRequestWithTrailingSystemOverlay(session, overlay)
 	} else {
 		req = l.context.BuildRequest(session)
@@ -330,53 +386,4 @@ func (l *Loop) terminateSameRouteNoProgress(ctx context.Context, session *Sessio
 	}
 	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
 	return ActionFinish
-}
-
-const (
-	// maxLengthTruncationRetries bounds the answerless finish_reason=length recovery to a
-	// SINGLE forced-conclusion continuation per turn: if the model overruns its budget
-	// again after being told to answer directly, retrying only burns the serial slot.
-	maxLengthTruncationRetries = 1
-	// lengthTruncationContinuation forces a direct answer with fresh budget after an
-	// answerless length overrun (typically a thinking model that spent the window reasoning).
-	lengthTruncationContinuation = "Your previous response was cut off before you produced an answer because it exceeded the generation budget. Answer the user's request now, directly and concisely, with no preamble and no extended reasoning."
-)
-
-// handleLengthTruncation intercepts a generation that stopped on finish_reason=length with
-// NO usable answer — a budget overrun, classically a thinking model that spent its whole
-// window on reasoning_content (the observed ~62s empty pass). Left alone that empty pass is
-// mistaken for no-progress churn (#32) or placeholder filler. Instead: record it distinctly
-// (Rule 14), do ONE bounded continuation forcing a direct answer, and if it overruns again
-// terminate honestly (finalizeContent presents the fallback) rather than churn or fabricate.
-// Returns handled=false for the normal paths (a non-empty truncated answer, a truncated tool
-// call, or any non-length finish) so this only nets the answerless overrun.
-func (l *Loop) handleLengthTruncation(ctx context.Context, session *Session, route string, resp *llm.Response) (bool, Action) {
-	if resp == nil || resp.FinishReason != llm.FinishReasonLength {
-		return false, ActionNoOp
-	}
-	if strings.TrimSpace(resp.Content) != "" || len(resp.ToolCalls) > 0 {
-		return false, ActionNoOp
-	}
-	l.mu.Lock()
-	l.lengthRetries++
-	retries := l.lengthRetries
-	l.mu.Unlock()
-
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-		obs.RecordEvent("length_truncation_no_answer", "warning",
-			"generation hit the token budget before producing an answer",
-			"The model stopped on finish_reason=length with empty content: it spent its generation budget (typically a thinking model's reasoning_content) without reaching an answer. Handled as a budget overrun, not no-progress churn.",
-			map[string]any{"route": route, "retry": retries})
-	}
-
-	if retries > maxLengthTruncationRetries {
-		// Forced a conclusion once and it still overran: terminate honestly instead of
-		// looping. finalizeContent presents the honest no-answer fallback.
-		l.terminate("loop terminated: generation truncated before an answer")
-		return true, ActionFinish
-	}
-	// One bounded continuation forcing a direct, concise answer with fresh budget.
-	artifact := session.BuildContinuationArtifact(lengthTruncationContinuation, continuationInstruction)
-	session.SetContinuationArtifact(&artifact)
-	return true, ActionThink
 }

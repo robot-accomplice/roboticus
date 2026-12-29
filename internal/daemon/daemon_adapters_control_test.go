@@ -9,7 +9,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/pipeline"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 	"os"
 	"path/filepath"
 	"runtime"

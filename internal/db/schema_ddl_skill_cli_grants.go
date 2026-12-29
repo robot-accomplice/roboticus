@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS skill_cli_grants (
     binary TEXT NOT NULL,
     actor TEXT,
     reason TEXT,
+    content_hash TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (skill, binary)
 );

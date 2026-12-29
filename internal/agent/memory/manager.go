@@ -33,18 +33,14 @@ func DefaultTierBudget() TierBudget {
 	}
 }
 
-// Config controls the memory manager.
+// Config controls the memory manager. Tier budgets live on Retriever (not Manager, #38).
 type Config struct {
-	TotalTokenBudget int
-	Budgets          TierBudget
+	ToolSummaryMaxChars int
 }
 
 // DefaultConfig returns sensible defaults.
 func DefaultConfig() Config {
-	return Config{
-		TotalTokenBudget: 2048,
-		Budgets:          DefaultTierBudget(),
-	}
+	return Config{}
 }
 
 // TurnType classifies what kind of conversation turn occurred.
@@ -60,10 +56,18 @@ const (
 
 // Manager handles memory ingestion and retrieval across the layered stores.
 type Manager struct {
-	config      Config
-	store       *db.Store
-	errBus      *errbus.ErrorBus
-	embedClient *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
+	config                   Config
+	store                    *db.Store
+	errBus                   *errbus.ErrorBus
+	embedClient              *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
+	compactionCompleter           llm.Completer
+	compactionModel               string
+	compactionSummaryEnabled      bool
+	compactionKeepRecent          int
+	compactionBudgetTokens        int
+	compactionMaxPrevDigestRunes  int
+	compactionUserVerbatimMax     int
+	compactionDedupAssistant      *bool
 }
 
 // NewManager creates a memory manager with the given config.
@@ -80,6 +84,25 @@ func (mm *Manager) SetErrBus(eb *errbus.ErrorBus) { mm.errBus = eb }
 // hybrid retrieval via cosine similarity. The client self-rebinds on reprovision,
 // so the semantic tier activates here without re-calling this setter.
 func (mm *Manager) SetEmbeddingClient(ec *llm.EmbeddingClient) { mm.embedClient = ec }
+
+// SetCompactionSummarizer configures the optional KOP-298 compaction summary model
+// pass. When enabled is false or completer is nil, compaction runs deterministically.
+func (mm *Manager) SetCompactionSummarizer(completer llm.Completer, model string, enabled bool) {
+	mm.compactionCompleter = completer
+	mm.compactionModel = strings.TrimSpace(model)
+	mm.compactionSummaryEnabled = enabled
+}
+
+// SetCompactionTuning configures the runtime compaction window, token budget,
+// carried previous-digest rune cap, user verbatim threshold, and assistant echo
+// deduplication (0 falls back to package defaults).
+func (mm *Manager) SetCompactionTuning(keepRecent, budgetTokens, maxPrevDigestRunes, userVerbatimMaxRunes int, dedupAssistantEchoes bool) {
+	mm.compactionKeepRecent = keepRecent
+	mm.compactionBudgetTokens = budgetTokens
+	mm.compactionMaxPrevDigestRunes = maxPrevDigestRunes
+	mm.compactionUserVerbatimMax = userVerbatimMaxRunes
+	mm.compactionDedupAssistant = &dedupAssistantEchoes
+}
 
 // embedAndStore generates an embedding for content and persists it to the
 // embeddings table.
@@ -100,6 +123,12 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	if len(vec) == 0 {
 		return
 	}
+	version, ok := ec.StorableVersion(vec)
+	if !ok {
+		log.Warn().Str("source", sourceTable).Str("id", sourceID).Str("provider_version", ec.CurrentEmbeddingVersion()).
+			Msg("embedAndStore: provider fell back to n-gram, vector not stored; backfill will retry")
+		return
+	}
 
 	preview := safeUTF8Truncate(content, 200)
 	blob := db.EmbeddingToBlob(vec)
@@ -111,7 +140,7 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	_, err = mm.store.ExecContext(ctx,
 		`INSERT OR IGNORE INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		db.NewID(), sourceTable, sourceID, preview, blob, len(vec), ec.CurrentEmbeddingVersion())
+		db.NewID(), sourceTable, sourceID, preview, blob, len(vec), version)
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: insert failed")
 		return
@@ -127,7 +156,7 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	}
 
 	rows, err := mm.store.QueryContext(ctx,
-		`SELECT content FROM working_memory WHERE session_id = ?
+		`SELECT content, COALESCE(tags, '') FROM working_memory WHERE session_id = ?
 		 ORDER BY importance DESC, created_at DESC LIMIT 5`, sessionID)
 	if err != nil {
 		return
@@ -135,10 +164,11 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	defer func() { _ = rows.Close() }()
 
 	var parts []string
+	untrustedSource := ""
 	totalLen := 0
 	for rows.Next() {
-		var content string
-		if rows.Scan(&content) != nil {
+		var content, rawTags string
+		if rows.Scan(&content, &rawTags) != nil {
 			continue
 		}
 		if totalLen+len(content) > 500 {
@@ -146,6 +176,9 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 		}
 		parts = append(parts, content)
 		totalLen += len(content)
+		if src := UntrustedSourceFromTags(unmarshalTags(rawTags)); src != "" && untrustedSource == "" {
+			untrustedSource = src
+		}
 	}
 	if len(parts) == 0 {
 		return
@@ -154,8 +187,19 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	summary := strings.Join(parts, "; ")
 	// Observed, not asserted: a session summary is the agent's record of a turn it conducted, and
 	// that turn may have handled untrusted material.
+	if untrustedSource != "" {
+		// A summarized entry came from a turn that read outside-author text (KOP-311).
+		mm.holdForReview(ctx, ReviewCandidate{Layer: ReviewLayerSemantic, Origin: ReviewOriginSessionSummary,
+			Category: "session_summary", Key: sessionID, Value: summary, Provenance: ProvenanceObserved,
+			UntrustedSource: untrustedSource})
+		return
+	}
 	mm.storeSemanticMemory(ctx, "session_summary", sessionID, summary, ProvenanceObserved)
 }
+
+// ToolEventClassification marks an episodic row that holds the start of a tool output. A recall
+// shows it to the model, but it is not an answer to the user The model writes the reply.
+const ToolEventClassification = "tool_event"
 
 // derivableTools are tools whose output is ephemeral and should NOT be stored
 // as episodic memory (Rust: is_derivable). Storing these leads to stale-fact
@@ -207,90 +251,33 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 
 	last := messages[len(messages)-1]
 	turnType := classifyTurn(messages)
+	// The outside-author source of this turn, or "" (KOP-311). The agent loop marked each result.
+	taintSource := session.TurnOutsideAuthorSource()
+	var turnTags []string
+	if taintSource != "" {
+		turnTags = []string{UntrustedTag(taintSource)}
+	}
 
 	// Embedding-based classification upgrade: if keyword-based classification
 	// returned a non-ToolUse type and an embed client is available, try
 	// embedding-based classification for better accuracy.
-	if ec := mm.embedClient; turnType != TurnToolUse && ec != nil {
-		for i := len(messages) - 1; i >= 0; i-- {
-			if messages[i].Role == "user" && messages[i].Content != "" {
-				if embType, ok := classifyTurnWithEmbeddings(ctx, ec, messages[i].Content); ok {
-					turnType = embType
-				}
-				break
-			}
-		}
-	}
+	turnType = mm.upgradeTurnTypeWithEmbeddings(ctx, messages, turnType)
 
-	// Working memory: store turn summary with correct importance (Rust: importance=3).
-	// Recall-hygiene: a pure greeting / bare acknowledgement / bot self-status carries no
-	// recallable fact — storing it makes it retrievable, so it gets recalled and re-emitted
-	// (the self-reinforcing greeting loop on a small local model). Skip those; keep all
-	// substantive replies (the predicate is high-precision by design — see #18).
-	if last.Role == "assistant" && last.Content != "" {
-		if shouldSkipLowValueTurnSummary(last.Content) {
-			log.Debug().Msg("skipping low-value turn summary (greeting/ack/self-status) in memory ingestion")
-		} else {
-			summary := safeUTF8Truncate(last.Content, 200)
-			mm.storeWorkingMemoryWithImportance(ctx, session.ID, "turn_summary", summary, 3)
-		}
-	}
-
-	// Episodic: tool use events (skip derivable tools to avoid stale facts).
+	mm.ingestWorkingTurnSummary(ctx, session.ID, last, turnTags)
 	if turnType == TurnToolUse {
-		for _, m := range messages {
-			if m.Role == "tool" {
-				if derivableTools[m.Name] {
-					log.Debug().Str("tool", m.Name).Msg("skipping derivable tool in memory ingestion")
-					continue
-				}
-				event := summarizeToolOutput(m.Name, m.Content) // Summarize JSON; plain-text truncated to 150 chars
-				// Volatile/noise tool events (failures, empty results, transport
-				// plumbing, and one-time mutable-state mutations) must not become
-				// durable recallable memory — that is the cron-confabulation root
-				// cause, where a stale "created cron job X" record resurfaced as a
-				// current fact. The owning table is the source of truth, not memory.
-				if shouldSkipVolatileToolEventMemory(event) {
-					log.Debug().Str("tool", m.Name).Msg("skipping volatile/noise tool event in memory ingestion")
-					continue
-				}
-				// Dedup check: don't store if identical episodic content exists.
-				if !mm.episodicContentExists(ctx, event) {
-					mm.storeEpisodicMemoryWithImportance(ctx, "tool_event", event, 7)
-				}
-			}
-		}
+		mm.ingestToolUseEpisodes(ctx, messages)
 	}
-
-	// Episodic: financial interactions (importance=8).
-	//
-	// The turn is tagged TurnFinancial from the USER message's wording, but the
-	// row we persist is the ASSISTANT reply. A user can mention a wallet/balance
-	// in a turn whose answer is a coding explanation or capability blurb, which
-	// would then be mislabeled 'financial_event' (45 such active rows found in
-	// production: string-reversal answers, "I'm an autonomous AI agent...", guard
-	// rejections). Gate the label on the stored content itself carrying a
-	// financial signal, so non-financial replies fall through to the
-	// reasoning/creative path instead of being miscategorized.
 	if turnType == TurnFinancial && contentIsFinancial(last.Content) {
 		content := safeUTF8Truncate(last.Content, 300)
 		if !mm.episodicContentExists(ctx, content) {
-			mm.storeEpisodicMemoryWithImportance(ctx, "financial_event", content, 8)
+			mm.storeEpisodicMemoryMarked(ctx, "financial_event", content, 8, taintSource)
 		}
-	}
-
-	// Semantic: long reasoning/creative responses (confidence=0.6).
-	if (turnType == TurnReasoning || turnType == TurnCreative) && len(last.Content) >= 100 {
-		key := semanticKey(last.Content)
-		// Session message content: observed by the agent during a turn, not asserted by anyone.
-		mm.storeSemanticMemory(ctx, "knowledge", key, safeUTF8Truncate(last.Content, 500), ProvenanceObserved)
 	}
 
 	// Procedural: tool success/failure tracking.
 	for _, m := range messages {
 		if m.Role == "tool" {
-			success := !isToolFailure(m.Content)
-			mm.recordToolStat(ctx, m.Name, success)
+			mm.recordToolStat(ctx, m.Name, !isToolFailure(m.Content))
 		}
 	}
 
@@ -304,6 +291,63 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 		trustScore = 0.75
 	}
 	mm.ingestRelationshipsWithTrust(ctx, messages, trustScore)
+}
+
+func (mm *Manager) upgradeTurnTypeWithEmbeddings(ctx context.Context, messages []llm.Message, turnType TurnType) TurnType {
+	ec := mm.embedClient
+	if turnType == TurnToolUse || ec == nil {
+		return turnType
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" && messages[i].Content != "" {
+			if embType, ok := classifyTurnWithEmbeddings(ctx, ec, messages[i].Content); ok {
+				return embType
+			}
+			break
+		}
+	}
+	return turnType
+}
+
+func (mm *Manager) ingestWorkingTurnSummary(ctx context.Context, sessionID string, last llm.Message, turnTags []string) {
+	if last.Role != "assistant" || last.Content == "" {
+		return
+	}
+	if shouldSkipLowValueTurnSummary(last.Content) {
+		log.Debug().Msg("skipping low-value turn summary (greeting/ack/self-status) in memory ingestion")
+		return
+	}
+	summary := safeUTF8Truncate(last.Content, 200)
+	mm.storeWorkingMemoryTagged(ctx, sessionID, "turn_summary", summary, 3, turnTags)
+}
+
+func (mm *Manager) ingestToolUseEpisodes(ctx context.Context, messages []llm.Message) {
+	for _, m := range messages {
+		if m.Role != "tool" {
+			continue
+		}
+		if derivableTools[m.Name] {
+			log.Debug().Str("tool", m.Name).Msg("skipping derivable tool in memory ingestion")
+			continue
+		}
+		var event string
+		if mm.config.ToolSummaryMaxChars > 0 {
+			event = summarizeToolOutputWithLimit(m.Name, m.Content, mm.config.ToolSummaryMaxChars)
+		} else {
+			event = summarizeToolOutput(m.Name, m.Content)
+		}
+		if shouldSkipVolatileToolEventMemory(event) {
+			log.Debug().Str("tool", m.Name).Msg("skipping volatile/noise tool event in memory ingestion")
+			continue
+		}
+		if !mm.episodicContentExists(ctx, event) {
+			source := ""
+			if m.OutsideAuthor {
+				source = m.Name
+			}
+			mm.storeEpisodicMemoryMarked(ctx, ToolEventClassification, event, 7, source)
+		}
+	}
 }
 
 // episodicContentExists checks if identical episodic content already exists.
@@ -333,12 +377,13 @@ func safeUTF8Truncate(s string, maxBytes int) string {
 	return textutil.TruncateBytes(s, maxBytes)
 }
 
-// storeWorkingMemoryWithImportance writes to working_memory with explicit importance.
-func (mm *Manager) storeWorkingMemoryWithImportance(ctx context.Context, sessionID, entryType, content string, importance int) {
+// storeWorkingMemoryTagged writes to working_memory with explicit importance and tags. Tags are the
+// marking primitive working memory shares with the scratchpad (KOP-311).
+func (mm *Manager) storeWorkingMemoryTagged(ctx context.Context, sessionID, entryType, content string, importance int, tags []string) {
 	_, err := mm.store.ExecContext(ctx,
-		`INSERT INTO working_memory (id, session_id, entry_type, content, importance)
-		 VALUES (?, ?, ?, ?, ?)`,
-		db.NewID(), sessionID, entryType, content, importance,
+		`INSERT INTO working_memory (id, session_id, entry_type, content, importance, tags)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		db.NewID(), sessionID, entryType, content, importance, marshalTags(tags),
 	)
 	if err != nil {
 		log.Warn().Err(err).Msg("failed to store working memory")
@@ -346,4 +391,3 @@ func (mm *Manager) storeWorkingMemoryWithImportance(ctx context.Context, session
 }
 
 // storeEpisodicMemory writes to the episodic_memory table with default importance.
-// storeEpisodicMemoryWithImportance writes with explicit importance (Rust parity).

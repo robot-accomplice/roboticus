@@ -32,6 +32,9 @@ func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {
 	}
 	required := session.RequiredActionEvidence()
 	if len(required) == 0 {
+		if session.NoToolsForTurn() {
+			return llm.ToolChoiceNone
+		}
 		return ""
 	}
 	requiredClasses := make(map[agenttools.OperationClass]struct{}, len(required))

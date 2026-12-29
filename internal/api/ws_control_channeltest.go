@@ -12,12 +12,12 @@ import (
 )
 
 func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	platform := stringFromPatch(cmd.Patch, "platform")
 	if strings.TrimSpace(platform) == "" {
 		platform = stringFromPatch(cmd.Patch, "channel")
 	}
-	result, err := workspacestate.TestChannelLive(context.Background(), deps.Config, deps.ChannelTester, platform)
+	result, err := workspacestate.TestChannelLive(context.Background(), deps.CurrentConfig(), deps.ChannelTester, platform)
 	if errors.Is(err, workspacestate.ErrUnknownChannel) {
 		return controlErrorWithRequest("channel.test.error", "unknown_channel", "unknown channel platform", nil, requestID)
 	}
@@ -33,16 +33,16 @@ func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMess
 	return ServerMessage{
 		Type: "channel.test.response",
 		Data: map[string]any{
-			"request_id": requestID,
-			"result":     result,
-			"platform":   result.Platform,
-			"configured": result.Configured,
-			"enabled":    result.Enabled,
-			"sent":       result.Sent,
-			"recipient":  result.Recipient,
-			"note":       result.Note,
-			"awaiting":   result.Awaiting,
-			"token":      result.Token,
+			wsFieldRequestID: requestID,
+			"result":         result,
+			"platform":       result.Platform,
+			"configured":     result.Configured,
+			"enabled":        result.Enabled,
+			"sent":           result.Sent,
+			"recipient":      result.Recipient,
+			"note":           result.Note,
+			"awaiting":       result.Awaiting,
+			"token":          result.Token,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
@@ -54,7 +54,7 @@ func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMess
 // double-click or a test that already confirmed/timed out does not surface a scary
 // failure. On a real cancel it pushes a channels snapshot so the annotation clears.
 func handleChannelTestCancelControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
 	platform := stringFromPatch(cmd.Patch, "platform")
 	if strings.TrimSpace(platform) == "" {
 		platform = stringFromPatch(cmd.Patch, "channel")
@@ -72,9 +72,9 @@ func handleChannelTestCancelControl(deps WSHandlerDeps, cmd ControlCommand) Serv
 	return ServerMessage{
 		Type: "channel.test.cancel.response",
 		Data: map[string]any{
-			"request_id": requestID,
-			"platform":   platform,
-			"cancelled":  cancelled,
+			wsFieldRequestID: requestID,
+			"platform":       platform,
+			"cancelled":      cancelled,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

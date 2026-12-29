@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS episodic_memory (
     owner_id TEXT,
     memory_state TEXT NOT NULL DEFAULT 'active',
     state_reason TEXT,
+    operating_age_sec REAL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_episodic_importance ON episodic_memory(importance DESC, created_at DESC);
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS semantic_memory (
     key TEXT NOT NULL,
     value TEXT NOT NULL,
     confidence REAL NOT NULL DEFAULT 0.8,
+    operating_age_sec REAL,
     memory_state TEXT NOT NULL DEFAULT 'active',
     state_reason TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -955,31 +957,6 @@ CREATE TABLE IF NOT EXISTS model_policies (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_model_policies_state ON model_policies(state);
-
-CREATE TABLE IF NOT EXISTS agency_decisions (
-    id TEXT PRIMARY KEY,
-    candidate_id TEXT NOT NULL,
-    summary TEXT NOT NULL,
-    scope TEXT NOT NULL,
-    action_class TEXT NOT NULL,
-    disposition TEXT NOT NULL CHECK(disposition IN ('observe_only', 'propose_only', 'execute_allowed', 'requires_confirmation', 'blocked')),
-    reason TEXT NOT NULL,
-    evidence_json TEXT NOT NULL DEFAULT '[]',
-    config_json TEXT NOT NULL DEFAULT '{}',
-    basis_json TEXT NOT NULL DEFAULT '{}',
-    outcome TEXT NOT NULL DEFAULT 'pending',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_agency_decisions_created ON agency_decisions(created_at);
-CREATE INDEX IF NOT EXISTS idx_agency_decisions_disposition ON agency_decisions(disposition);
-CREATE INDEX IF NOT EXISTS idx_agency_decisions_scope ON agency_decisions(scope);
--- #23: the agency-churn hygiene counts agency_decisions per candidate_id (a correlated
--- COUNT over 'memory-diagnose-<id>' filtered by outcome) once per unresolved_question.
--- Without this index that COUNT full-scans agency_decisions (59846 rows) for every one of
--- thousands of questions, holding the single serialized writer ~57s per hygiene cycle
--- while pruning nothing (the 2026-06-26 writer-contention signal). The composite covers
--- the candidate_id equality + the outcome IN (...) filter.
-CREATE INDEX IF NOT EXISTS idx_agency_decisions_candidate_outcome ON agency_decisions(candidate_id, outcome);
 
 CREATE TABLE IF NOT EXISTS agency_evaluations (
     id TEXT PRIMARY KEY,

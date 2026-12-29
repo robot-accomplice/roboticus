@@ -10,7 +10,7 @@ import (
 	"kopos/internal/compaction"
 	"kopos/internal/db"
 	"kopos/internal/llm"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 // TestConsumeDigest_EndToEnd_Persisted is the Finding-1 end-to-end proof across the
@@ -136,6 +136,20 @@ func TestConsumeDigest_SlidWindowFallsBack(t *testing.T) {
 	}
 	if _, ok := consumeDigest(slid, digest, 3, boundaryFP); ok {
 		t.Fatal("slid window must fall back (identity anchor), not splice at the stale count and drop live messages")
+	}
+
+	// When the reloaded window slid forward by 1 message but the anchor ("old3")
+	// is still present at index 1, consumeDigest must locate the anchor and splice
+	// right after it so every newer message survives without falling back to raw history.
+	slidWithAnchor := []llm.Message{
+		mkMsg("assistant", "old2"), mkMsg("user", "old3"), mkMsg("assistant", "recent1"), mkMsg("user", "recent2"),
+	}
+	out, ok := consumeDigest(slidWithAnchor, digest, 3, boundaryFP)
+	if !ok {
+		t.Fatal("slid window with anchor still present must splice at the anchor")
+	}
+	if len(out) != 3 || out[0].Content != "[digest]" || out[1].Content != "recent1" || out[2].Content != "recent2" {
+		t.Fatalf("unexpected splice on slid window with anchor: %+v", out)
 	}
 }
 

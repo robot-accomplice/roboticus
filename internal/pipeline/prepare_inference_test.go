@@ -6,8 +6,9 @@ import (
 	"testing"
 
 	"kopos/internal/core"
+	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
-	"kopos/testutil"
+	"kopos/internal/testutil"
 )
 
 func TestPrepareForInference_DoesNotPrecompactSessionMessages(t *testing.T) {
@@ -25,7 +26,7 @@ func TestPrepareForInference_DoesNotPrecompactSessionMessages(t *testing.T) {
 		t.Fatalf("test setup invalid: before=%d", before)
 	}
 
-	pipe.PrepareForInference(t.Context(), sess, 0, TurnEnvelopePolicy{})
+	pipe.PrepareForInference(t.Context(), sess, 0, turnpolicy.TurnEnvelopePolicy{})
 
 	after := len(sess.Messages())
 	if after != before {
@@ -79,8 +80,8 @@ func TestPipeline_DoesNotPrecompactSessionBeforeExecutor(t *testing.T) {
 		t.Fatalf("test setup invalid: before=%d", before)
 	}
 
-	if _, err := pipe.runStandardInference(context.Background(), Config{}, sess, "m1", "t1"); err != nil {
-		t.Fatalf("runStandardInference: %v", err)
+	if _, err := pipe.runStandardInferenceWithTrace(context.Background(), Config{}, sess, "m1", "t1", nil); err != nil {
+		t.Fatalf("runStandardInferenceWithTrace: %v", err)
 	}
 
 	after := len(sess.Messages())
@@ -106,8 +107,8 @@ func TestPrepareForInference_SuppressesConversationModeWhenContinuationApplied(t
 	sess.SetTaskVerificationHints("conversational", "simple", "execute_directly", nil)
 	sess.SetTurnExecutionNote("Current-turn continuation context\nExecution instruction: execute the resolved pending action now")
 
-	pipe.PrepareForInference(t.Context(), sess, 0, TurnEnvelopePolicy{
-		Weight:                 TurnWeightLight,
+	pipe.PrepareForInference(t.Context(), sess, 0, turnpolicy.TurnEnvelopePolicy{
+		Weight:                 turnpolicy.TurnWeightLight,
 		LightweightToolSurface: true,
 	})
 
@@ -124,8 +125,8 @@ func TestPrepareForInference_AddsSocialTurnConversationModeInstruction(t *testin
 	sess.AddUserMessage("What's going on?")
 	sess.SetTaskVerificationHints("conversational", "simple", "execute_directly", nil)
 
-	pipe.PrepareForInference(t.Context(), sess, 0, TurnEnvelopePolicy{
-		Weight:                 TurnWeightLight,
+	pipe.PrepareForInference(t.Context(), sess, 0, turnpolicy.TurnEnvelopePolicy{
+		Weight:                 turnpolicy.TurnWeightLight,
 		LightweightToolSurface: true,
 	})
 
@@ -140,6 +141,18 @@ func TestPrepareForInference_AddsSocialTurnConversationModeInstruction(t *testin
 	}
 	if !found {
 		t.Fatal("expected conversation mode instruction to be injected")
+	}
+	if !sess.NoToolsForTurn() {
+		t.Fatal("expected pure social greeting in Conversation Mode to set NoToolsForTurn (KOP-395)")
+	}
+	// A subsequent non-greeting turn must clear NoToolsForTurn.
+	sess.AddUserMessage("Check my calendar for tomorrow.")
+	sess.SetTaskVerificationHints("task", "simple", "execute_directly", nil)
+	pipe.PrepareForInference(t.Context(), sess, 0, turnpolicy.TurnEnvelopePolicy{
+		Weight: turnpolicy.TurnWeightStandard,
+	})
+	if sess.NoToolsForTurn() {
+		t.Fatal("non-greeting turn must reset NoToolsForTurn to false")
 	}
 }
 
