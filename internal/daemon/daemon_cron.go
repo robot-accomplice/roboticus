@@ -24,6 +24,18 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 		Str("creator_authority", core.AuthorityName(creator)).Msg("cron job executing")
 	// Attribute inference costs to cron + job_id for background budget enforcement (KOP-320).
 	ctx = llm.WithCostSource(ctx, llm.CostSourceCron, job.ID)
+	if d.cfg != nil {
+		if d.cfg.Scheduler.NoReasoning {
+			ctx = core.WithForceNoReasoning(ctx)
+		}
+		maxTurns := d.cfg.Scheduler.MaxExecutionTurns
+		if maxTurns == 0 {
+			maxTurns = core.DefaultSchedulerMaxExecutionTurns
+		}
+		if maxTurns > 0 {
+			ctx = core.WithMaxReactTurns(ctx, maxTurns)
+		}
+	}
 	input := pipeline.Input{
 		// Cap the run at the authority of whoever created or last changed the job, so a job a
 		// Peer wrote cannot run with the SelfGenerated authority PresetCron otherwise grants.

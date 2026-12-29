@@ -107,6 +107,19 @@ type AbuseConfig struct {
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 }
 
+// SchedulerConfig controls autonomous scheduled (cron) turn execution.
+type SchedulerConfig struct {
+	// MaxExecutionTurns caps ReAct iterations per scheduled cron run.
+	// 0 = auto (DefaultSchedulerMaxExecutionTurns); negative uses agent.autonomy_max_react_turns.
+	MaxExecutionTurns int `json:"max_execution_turns" toml:"max_execution_turns" mapstructure:"max_execution_turns"`
+	// NoReasoning disables the thinking phase on scheduled cron turns to avoid
+	// multi-thousand-token reasoning overhead on routine checks.
+	NoReasoning bool `json:"no_reasoning" toml:"no_reasoning" mapstructure:"no_reasoning"`
+}
+
+// DefaultSchedulerMaxExecutionTurns is the default ReAct turn ceiling per cron run.
+const DefaultSchedulerMaxExecutionTurns = 8
+
 // RateLimitConfig controls per-IP HTTP rate limiting.
 type RateLimitConfig struct {
 	// Enabled is per-IP HTTP rate limiting. (gates below)

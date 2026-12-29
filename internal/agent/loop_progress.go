@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"strings"
 
-
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/llm"
@@ -223,10 +222,9 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 	if !isDirectExecutionTurn(session) || isReadOnlyInspectionRequest(session) {
 		return readOnlyGuardTrigger{}
 	}
-	// Do not suppress request_tools (the escape hatch to load the action tool) or
-	// the first call to a tool hydrated via request_tools in this turn; subsequent
-	// calls count toward the streak normally (#259).
-	if strings.EqualFold(strings.TrimSpace(tc.Function.Name), agenttools.RequestToolsName) ||
+	// Do not suppress tool-discovery calls (request_tools, get_tool_list, etc.) or
+	// the first call to a tool hydrated via request_tools in this turn (#259).
+	if isToolDiscoveryCall(tc.Function.Name) ||
 		l.isFirstCallToHydratedTool(tc.Function.Name) {
 		return readOnlyGuardTrigger{}
 	}
@@ -289,6 +287,8 @@ func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName strin
 		if agenttools.IsReadOnlyExploration(toolName) {
 			l.totalReadOnlyCalls++
 		}
+	case isToolDiscoveryCall(toolName):
+		l.totalReadOnlyCalls++
 	case agenttools.IsReadOnlyExploration(toolName):
 		l.readOnlyExplorationStreak++
 		l.totalReadOnlyCalls++

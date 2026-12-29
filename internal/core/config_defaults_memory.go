@@ -116,6 +116,9 @@ type MemoryConfig struct {
 	// an unbounded batch trades that for a context-bloat problem, which is worse because it
 	// degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax).
 	RecallBatchMax int `json:"recall_batch_max" toml:"recall_batch_max" mapstructure:"recall_batch_max"`
+	// RecallMaxOutputBytes caps bytes returned by a single recall_memory call before truncating
+	// with a narrowing hint. 0 = auto (DefaultMemoryRecallMaxOutputBytes); negative disables cap.
+	RecallMaxOutputBytes int `json:"recall_max_output_bytes" toml:"recall_max_output_bytes" mapstructure:"recall_max_output_bytes"`
 	// TurnBudgetTokens is the memory, in tokens, that one turn may retrieve. 0 = auto
 	// (DefaultMemoryTurnBudgetTokens). The tier budgets above divide it.
 	TurnBudgetTokens int `json:"turn_budget_tokens" toml:"turn_budget_tokens" mapstructure:"turn_budget_tokens"`

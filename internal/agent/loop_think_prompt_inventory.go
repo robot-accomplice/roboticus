@@ -135,7 +135,9 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 	// residual means they could not cover it, and the newest tool result may still be stubbed.
 	if f, ok := l.context.consumeMemoryYield(); ok {
 		status, summary := "warn", "memory bands yielded to keep the conversation floor"
-		if f.Residual > 0 {
+		if f.Frozen {
+			status, summary = "info", "memory bands stayed frozen to preserve the KV prefix"
+		} else if f.Residual > 0 {
 			status, summary = "error", "memory bands could not cover the conversation floor"
 		}
 		obs.RecordEvent("context_memory_yielded", status, summary,

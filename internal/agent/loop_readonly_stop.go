@@ -4,11 +4,25 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/ledgervocab"
 	"kopos/internal/llm"
 )
+
+// isToolDiscoveryCall reports whether toolName is a lightweight tool-discovery
+// call. Discovery calls are excluded from the short read-only exploration streak
+// so finding the right tool does not starve the subsequent diagnostic call, while
+// still remaining bounded by read_only_hard_cap and unchanged_result.
+func isToolDiscoveryCall(toolName string) bool {
+	switch strings.ToLower(strings.TrimSpace(toolName)) {
+	case agenttools.RequestToolsName, "get_tool_list", "search_capabilities", "list-available-skills":
+		return true
+	default:
+		return false
+	}
+}
 
 // readOnlyStopMessage formats the tool result returned when a read-only churn
 // guard stops a call. It speaks to the MODEL, never to the user, and uses the

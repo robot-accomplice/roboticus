@@ -162,7 +162,11 @@ func DefaultConfigForDir(dataDir string) Config {
 			SecurityDays:          DefaultSecurityRetentionDays,
 			ScratchpadArchiveDays: DefaultScratchpadArchiveRetentionDays,
 		},
-		Heartbeat:     defaultHeartbeatConfig(),
+		Heartbeat: defaultHeartbeatConfig(),
+		Scheduler: SchedulerConfig{
+			MaxExecutionTurns: DefaultSchedulerMaxExecutionTurns,
+			NoReasoning:       true,
+		},
 		ContextBudget: defaultContextBudgetConfig(),
 		ToolSearch:    defaultToolSearchConfig(),
 	}

@@ -58,6 +58,7 @@ type executorAdapter struct {
 	parallelToolWorkers     int
 	listDirectoryMaxEntries int
 	readFileMaxBytes        int
+	defaultAgentID          string
 	// router backs the per-run UserInformer: the loop's channel back to the user for the
 	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
 	router *channel.Router
@@ -157,6 +158,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	receiptRetentionMaxCount := a.receiptRetentionMaxCount
 	listDirectoryMaxEntries := a.listDirectoryMaxEntries
 	readFileMaxBytes := a.readFileMaxBytes
+	defaultAgentID := a.defaultAgentID
 	bashExtraWritableRoots := append([]string(nil), a.bashExtraWritableRoots...)
 	protectedPaths := append([]string(nil), a.protectedPaths...)
 	untrustedTaintOff := a.untrustedTaintOff
@@ -186,6 +188,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.ReceiptRetentionMaxCount = receiptRetentionMaxCount
 	loopCfg.ListDirectoryMaxEntries = listDirectoryMaxEntries
 	loopCfg.ReadFileMaxBytes = readFileMaxBytes
+	loopCfg.DefaultAgentID = defaultAgentID
 	loopCfg.BrowserActuation = a.browserActuation
 	loopCfg.BashUnconfined = a.bashUnconfined
 	loopCfg.BashExtraWritableRoots = bashExtraWritableRoots
@@ -245,6 +248,7 @@ func (a *executorAdapter) ApplyHotConfig(next *core.Config) {
 	a.receiptRetentionMaxCount = next.Browser.ReceiptRetentionMaxCount
 	a.listDirectoryMaxEntries = next.Agent.ListDirectoryMaxEntries
 	a.readFileMaxBytes = next.Agent.ReadFileMaxBytes
+	a.defaultAgentID = next.Agent.ID
 	a.bashExtraWritableRoots = append([]string(nil), next.Sandbox.AllowedPaths...)
 	a.protectedPaths = append([]string(nil), next.ProtectedPaths()...)
 	a.untrustedTaintOff = !next.Security.UntrustedTaint

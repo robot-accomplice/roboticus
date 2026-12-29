@@ -52,6 +52,11 @@ const (
 	// up front (brief, profile, artifact locations), not for bulk retrieval.
 	DefaultMemoryRecallBatchMax = 8
 
+	// DefaultMemoryRecallMaxOutputBytes caps bytes returned by one recall_memory call when
+	// memory.recall_max_output_bytes is 0 (auto), preventing single recalls from bloating
+	// every subsequent ReAct iteration in the turn.
+	DefaultMemoryRecallMaxOutputBytes = 4096
+
 	// Forget-memory tool blast-radius bounds: operator-only supersession of poisoned or mistaken
 	// recall entries requires at least MinForgetMemoryQueryRunes characters for substring queries
 	// and refuses to mutate more than max_matches (default DefaultForgetMemoryMaxMatches, ceiling

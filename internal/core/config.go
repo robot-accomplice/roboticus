@@ -65,6 +65,7 @@ type Config struct {
 	DKIM          DKIMConfig          `json:"dkim" toml:"dkim" mapstructure:"dkim"`
 	CORS          CORSConfig          `json:"cors" toml:"cors" mapstructure:"cors"`
 	Heartbeat     HeartbeatConfig     `json:"heartbeat" toml:"heartbeat" mapstructure:"heartbeat"`
+	Scheduler     SchedulerConfig     `json:"scheduler" toml:"scheduler" mapstructure:"scheduler"`
 
 	// New kopos-compatible sections.
 
