@@ -119,3 +119,50 @@ func TestInspirationDedupHash_IgnoresNextStepRewording(t *testing.T) {
 		t.Fatalf("reworded next_step for the same title produced different hashes: %q vs %q", h1, h2)
 	}
 }
+
+func TestPhaseInspirationReflection_SkipsUnchangedInputsAndBacklogCap(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		VALUES ('fact-1', 'travel', 'flight', 'Flight leaves Sunday at 14:20', 0.9, 'active')`); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	p := &ConsolidationPipeline{
+		FactExtractor: &fakeExtractor{replyFor: func(string) string {
+			calls++
+			return `{"ideas":[{"title":"Confirm flight time","rationale":"r","next_step":"Check airline","evidence":["semantic_memory:fact-1"]}]}`
+		}},
+		FactExtraction: core.MemoryFactExtractionConfig{}.Settings(),
+		Inspiration:    core.MemoryInspirationConfig{MaxPendingIdeas: 5}.Settings(),
+	}
+	if n := p.phaseInspirationReflection(ctx, store); n != 1 {
+		t.Fatalf("first run stored %d ideas, want 1", n)
+	}
+	if calls != 1 {
+		t.Fatalf("first run calls = %d, want 1", calls)
+	}
+
+	// Second run with identical inputs must skip the LLM call completely.
+	if n := p.phaseInspirationReflection(ctx, store); n != 0 {
+		t.Fatalf("unchanged second run stored %d ideas, want 0", n)
+	}
+	if calls != 1 {
+		t.Fatalf("unchanged second run still invoked LLM: calls=%d, want 1", calls)
+	}
+
+	// Adding a new fact changes inputs, but hitting MaxPendingIdeas=1 must also skip the LLM call.
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		VALUES ('fact-2', 'travel', 'hotel', 'Hotel check-in at 15:00', 0.9, 'active')`); err != nil {
+		t.Fatal(err)
+	}
+	p.Inspiration.MaxPendingIdeas = 1
+	if n := p.phaseInspirationReflection(ctx, store); n != 0 {
+		t.Fatalf("backlog-capped run stored %d ideas, want 0", n)
+	}
+	if calls != 1 {
+		t.Fatalf("backlog-capped run still invoked LLM: calls=%d, want 1", calls)
+	}
+}

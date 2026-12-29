@@ -224,3 +224,23 @@ func TurnProgressFromContext(ctx context.Context) TurnProgressFunc {
 	fn, _ := ctx.Value(turnProgressKey{}).(TurnProgressFunc)
 	return fn
 }
+
+type maxReactTurnsKey struct{}
+
+// WithMaxReactTurns attaches a per-turn ReAct iteration ceiling to ctx (e.g. agency.max_execution_turns).
+// Only positive values narrow the loop's MaxTurns.
+func WithMaxReactTurns(ctx context.Context, maxTurns int) context.Context {
+	if maxTurns <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, maxReactTurnsKey{}, maxTurns)
+}
+
+// MaxReactTurnsFromCtx returns the per-turn ReAct iteration ceiling attached to ctx, or 0.
+func MaxReactTurnsFromCtx(ctx context.Context) int {
+	if ctx == nil {
+		return 0
+	}
+	n, _ := ctx.Value(maxReactTurnsKey{}).(int)
+	return n
+}

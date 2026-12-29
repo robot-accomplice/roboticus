@@ -334,3 +334,30 @@ func TestPromptLedger_ReusesToolSupersetAcrossShrinkingTurns(t *testing.T) {
 		t.Fatalf("new unseen tool must trigger rebuild with new tool, got %+v", req3.Tools)
 	}
 }
+
+func TestAssembleRequest_LightTurnNoReasoning(t *testing.T) {
+	sess := freshLedgerSession(t, "light-no-reasoning")
+	sess.SetTurnEnvelopePolicy("light", "", "")
+	sess.SetTaskVerificationHints("conversation", "simple", "", nil)
+
+	cb := NewContextBuilder(DefaultContextConfig())
+	req := cb.buildRequestFromMessages(sess, []llm.Message{{Role: "user", Content: "Thanks!"}}, nil)
+	if !req.NoReasoning {
+		t.Fatal("expected NoReasoning=true for light conversation turn when LightTurnNoReasoning is enabled")
+	}
+
+	// Task turn must still allow reasoning even if weight is light.
+	sess.SetTaskVerificationHints("task", "simple", "", nil)
+	reqTask := cb.buildRequestFromMessages(sess, []llm.Message{{Role: "user", Content: "Check logs"}}, nil)
+	if reqTask.NoReasoning {
+		t.Fatal("expected NoReasoning=false for task intent turn")
+	}
+
+	// Disabling LightTurnNoReasoning turns it off even on light conversation turns.
+	sess.SetTaskVerificationHints("conversation", "simple", "", nil)
+	cb.SetLightTurnNoReasoning(false)
+	reqOff := cb.buildRequestFromMessages(sess, []llm.Message{{Role: "user", Content: "Thanks!"}}, nil)
+	if reqOff.NoReasoning {
+		t.Fatal("expected NoReasoning=false when LightTurnNoReasoning is disabled")
+	}
+}

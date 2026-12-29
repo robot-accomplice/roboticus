@@ -21,3 +21,12 @@ func TestLocalTimeLine_NamesTheWeekday(t *testing.T) {
 		t.Fatalf("local time line %q lost the RFC 3339 timestamp", line)
 	}
 }
+
+func TestLocalTimeLine_TruncatesToMinuteForStablePrefix(t *testing.T) {
+	tz := time.FixedZone("", 3600)
+	a := time.Date(2026, 12, 8, 23, 24, 5, 0, tz)
+	b := time.Date(2026, 12, 8, 23, 24, 59, 0, tz)
+	if localTimeLine(a) != localTimeLine(b) {
+		t.Fatalf("localTimeLine differed within the same minute:\n  a=%q\n  b=%q", localTimeLine(a), localTimeLine(b))
+	}
+}

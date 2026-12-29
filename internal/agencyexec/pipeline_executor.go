@@ -36,6 +36,9 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 	// Attribute all inference calls inside this turn to "agency" so the paid-cloud
 	// spend guard and background budget share can measure and cap them (KOP-50).
 	ctx = llm.WithCostSource(ctx, llm.CostSourceAgency, candidate.ID)
+	if maxTurns := e.AgencyConfig.EffectiveMaxExecutionTurns(); maxTurns > 0 {
+		ctx = core.WithMaxReactTurns(ctx, maxTurns)
+	}
 
 	// Autonomous-spend cost guard (educate, don't forbid): when both paid-cloud caps
 	// are 0 (default), degrade this autonomous turn to the free local route AND forbid

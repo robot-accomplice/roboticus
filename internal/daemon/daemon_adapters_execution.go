@@ -44,8 +44,9 @@ type executorAdapter struct {
 	promptConfig    agent.PromptConfig
 	budgetCfg       *core.ContextBudgetConfig
 	memoryBudgets   map[string]float64
-	cacheCfg        *core.CacheConfig
-	useDigest       bool
+	cacheCfg             *core.CacheConfig
+	useDigest            bool
+	lightTurnNoReasoning bool
 	maxTurnDuration        time.Duration
 	maxReactTurns          int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
 	maxReadOnlyExploration int // agent.max_read_only_exploration; 0 = auto, <0 = disabled
@@ -146,6 +147,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	maxReactTurns := a.maxReactTurns
 	maxReadOnlyExploration := a.maxReadOnlyExploration
 	readOnlyHardCap := a.readOnlyHardCap
+	lightTurnNoReasoning := a.lightTurnNoReasoning
 	toolResultContextTokens := a.toolResultContextTokens
 	parallelToolWorkers := a.parallelToolWorkers
 	maxTurnDuration := a.maxTurnDuration
@@ -155,9 +157,13 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	protectedPaths := append([]string(nil), a.protectedPaths...)
 	untrustedTaintOff := a.untrustedTaintOff
 	a.cfgMu.RUnlock()
+	ctxBuilder.SetLightTurnNoReasoning(lightTurnNoReasoning)
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(maxReactTurns, loopCfg.MaxTurns)
+	if capTurns := core.MaxReactTurnsFromCtx(ctx); capTurns > 0 && (loopCfg.MaxTurns <= 0 || capTurns < loopCfg.MaxTurns) {
+		loopCfg.MaxTurns = capTurns
+	}
 	if maxReadOnlyExploration < 0 {
 		loopCfg.MaxReadOnlyExploration = 0
 	} else if maxReadOnlyExploration > 0 {
@@ -224,6 +230,7 @@ func (a *executorAdapter) ApplyHotConfig(next *core.Config) {
 	a.maxReactTurns = next.Agent.AutonomyMaxReactTurns
 	a.maxReadOnlyExploration = next.Agent.MaxReadOnlyExploration
 	a.readOnlyHardCap = next.Agent.ReadOnlyHardCap
+	a.lightTurnNoReasoning = next.Models.LightTurnNoReasoning
 	a.maxTurnDuration = time.Duration(next.Agent.AutonomyMaxTurnDurationSecs) * time.Second
 	a.toolResultContextTokens = next.Agent.ToolResultContextTokens
 	a.parallelToolWorkers = next.Agent.ParallelToolWorkers
@@ -347,7 +354,8 @@ type streamAdapter struct {
 	skillNames    func() []string
 	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
 	// bundled chat route (see effectiveContextWindow).
-	bundledChatCtxSize int
+	bundledChatCtxSize   int
+	lightTurnNoReasoning bool
 }
 
 func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session) (*llm.Request, error) {
@@ -356,6 +364,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 		promptCfg.Skills = a.skillNames()
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
+	ctxBuilder.SetLightTurnNoReasoning(a.lightTurnNoReasoning)
 	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
