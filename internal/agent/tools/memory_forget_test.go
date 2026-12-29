@@ -137,4 +137,64 @@ func TestMemoryForgetTool_BlastRadiusAndValidation(t *testing.T) {
 	if activeCount != 3 {
 		t.Fatalf("blast-radius refusal mutated rows: active=%d, want 3", activeCount)
 	}
+
+	// Message embeddings exceeding max_matches must also refuse without mutating.
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions) VALUES
+			('me1', 'session_messages', 'm1', 'Needle one', X'00000000', 1),
+			('me2', 'session_messages', 'm2', 'Needle two', X'00000000', 1),
+			('me3', 'session_messages', 'm3', 'Needle three', X'00000000', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tool.Execute(ctx, `{"query":"Needle","reason":"too many","max_matches":2}`, opCtx); err == nil || !strings.Contains(err.Error(), "exceeds max_matches") {
+		t.Fatalf("expected blast-radius refusal on message embeddings, got %v", err)
+	}
+	var msgEmbCount int
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM embeddings WHERE source_table = 'session_messages'`).Scan(&msgEmbCount)
+	if msgEmbCount != 3 {
+		t.Fatalf("message embedding refusal mutated rows: count=%d, want 3", msgEmbCount)
+	}
+}
+
+func TestMemoryForgetTool_SupersedesDurableFactAndCleansFTS(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state, durability) VALUES
+			('sem-durable', 'fact', 'home_city', 'Operator lives in Atlantis.', 0.95, 'active', 'durable')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO memory_index (id, source_table, source_id, summary) VALUES
+			('idx-dur', 'semantic_memory', 'sem-durable', 'Operator lives in Atlantis.')`); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewMemoryForgetTool(store)
+	opCtx := &Context{Authority: core.AuthorityOperator}
+	res, err := tool.Execute(ctx, `{"query":"Atlantis","reason":"wrong city"}`, opCtx)
+	if err != nil {
+		t.Fatalf("forget_memory failed on durable semantic fact: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(res.Output), &payload); err != nil {
+		t.Fatalf("unmarshal output: %v", err)
+	}
+	if int(payload["semantic_superseded"].(float64)) != 1 || int(payload["fts_removed"].(float64)) != 1 {
+		t.Fatalf("unexpected durable forget payload: %+v", payload)
+	}
+
+	var state, reason string
+	if err := store.QueryRowContext(ctx, `SELECT memory_state, COALESCE(state_reason,'') FROM semantic_memory WHERE id = 'sem-durable'`).Scan(&state, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if state != "superseded" || reason != "operator forget: wrong city" {
+		t.Fatalf("durable row state=%q reason=%q, want superseded + operator forget: wrong city", state, reason)
+	}
+	var ftsCount int
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_fts WHERE source_table = 'semantic_memory' AND source_id = 'sem-durable'`).Scan(&ftsCount)
+	if ftsCount != 0 {
+		t.Fatalf("memory_fts still holds forgotten durable row: count=%d", ftsCount)
+	}
 }

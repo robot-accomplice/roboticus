@@ -143,7 +143,10 @@ func (m *mechanicScratchpadDistiller) DistillScratchpad(ctx context.Context, ent
 
 	// Tag the caller: a tagged non-pipeline caller is background, so it yields to a user turn
 	// on a local route (llm turnPriority), and a failure names it.
-	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "mechanic_scratchpad_distiller"), scratchpadDistillTimeout)
+	cctx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "mechanic_scratchpad_distiller"), llm.CostSourceBackground, "mechanic_scratchpad_distiller"),
+		scratchpadDistillTimeout,
+	)
 	defer cancel()
 
 	// APPROVED OFF-PIPELINE LLM CALLER: the scratchpad distiller is a bounded, propose-only
@@ -155,7 +158,8 @@ func (m *mechanicScratchpadDistiller) DistillScratchpad(ctx context.Context, ent
 		Model: m.model,
 		// NoEscalate pins this maintenance call to its local route with no fallback fan-out, so it
 		// can never reach a paid provider even if the construction-time gate is ever loosened.
-		NoEscalate: true,
+		NoEscalate:  true,
+		NoReasoning: true,
 		Messages: []llm.Message{
 			{Role: "system", Content: scratchpadDistillPrompt},
 			{Role: "user", Content: b.String()},

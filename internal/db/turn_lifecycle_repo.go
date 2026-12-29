@@ -16,6 +16,7 @@ const (
 	TurnStatusCompleted   = "completed"
 	TurnStatusFailed      = "failed"
 	TurnStatusInterrupted = "interrupted"
+	TurnStatusSuspended   = "suspended"
 
 	InterruptedResolutionRetried = "retried"
 	InterruptedResolutionClosed  = "closed"
@@ -160,13 +161,17 @@ func (s *Store) ReconcileOrphanedRunningTurns(ctx context.Context, currentProces
 	}
 
 	var reconciled []InterruptedTurnRow
+	var firstErr error
 	for _, o := range orphans {
 		ranTools, incompleteTools := s.summarizeTurnToolCalls(ctx, o.turnID)
 
 		if _, err := s.ExecContext(ctx,
 			`UPDATE turns SET status = ?, ended_at = datetime('now') WHERE id = ?`,
 			TurnStatusInterrupted, o.turnID); err != nil {
-			return reconciled, fmt.Errorf("mark orphaned turn interrupted: %w", err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("mark orphaned turn %s interrupted: %w", o.turnID, err)
+			}
+			continue
 		}
 		_ = s.ReleaseSessionWriter(ctx, o.sessionID, o.turnID)
 
@@ -186,8 +191,8 @@ func (s *Store) ReconcileOrphanedRunningTurns(ctx context.Context, currentProces
 				interruptionID, o.turnID, o.sessionID, reason,
 				ranTools, incompleteTools, ranTools,
 				o.ch, o.recipient, o.input,
-			); err != nil {
-				return reconciled, fmt.Errorf("insert crash turn_interruption: %w", err)
+			); err != nil && firstErr == nil {
+				firstErr = fmt.Errorf("insert crash turn_interruption for %s: %w", o.turnID, err)
 			}
 		}
 
@@ -204,8 +209,8 @@ func (s *Store) ReconcileOrphanedRunningTurns(ctx context.Context, currentProces
 				"turn marked interrupted at startup after prior process stopped",
 				"The daemon restarted while this turn was in flight.",
 				fmt.Sprintf(`{"prior_process":%q,"tools_completed":%q,"tools_in_flight":%q}`, o.procID, ranTools, incompleteTools),
-			); err != nil {
-				return reconciled, fmt.Errorf("insert turn_interrupted_recovery diagnostic event: %w", err)
+			); err != nil && firstErr == nil {
+				firstErr = fmt.Errorf("insert turn_interrupted_recovery diagnostic event for %s: %w", o.turnID, err)
 			}
 		}
 
@@ -221,7 +226,7 @@ func (s *Store) ReconcileOrphanedRunningTurns(ctx context.Context, currentProces
 			CreatedAt:            o.createdAt,
 		})
 	}
-	return reconciled, nil
+	return reconciled, firstErr
 }
 
 func (s *Store) summarizeTurnToolCalls(ctx context.Context, turnID string) (completed, inFlight string) {

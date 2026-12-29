@@ -61,7 +61,8 @@ func (p *ConsolidationPipeline) phaseEntities(ctx context.Context, store *db.Sto
 	}
 	repo := db.NewFactRepository(store)
 	typed := 0
-	for request := 0; typed < cfg.UnitsPerRun; request++ {
+	maxRequests := cfg.UnitsPerRun
+	for request := 0; typed < cfg.UnitsPerRun && request < maxRequests; request++ {
 		facts, err := repo.PendingEntityFacts(ctx, cfg.EntityFactsPerRequest, cfg.MaxAttempts)
 		if err != nil {
 			notePhase(ctx, phaseEntitiesName, typed, "could not read pending facts: "+err.Error())
@@ -77,10 +78,14 @@ func (p *ConsolidationPipeline) phaseEntities(ctx context.Context, store *db.Sto
 			notePhase(ctx, phaseEntitiesName, typed, consolidationYieldedRestReason)
 			return typed
 		}
-		n, yielded := p.typeEntities(ctx, repo, facts)
+		n, yielded, commitFailed := p.typeEntities(ctx, repo, facts)
 		typed += n
 		if yielded {
 			notePhase(ctx, phaseEntitiesName, typed, consolidationYieldedCancelReason)
+			return typed
+		}
+		if commitFailed {
+			notePhase(ctx, phaseEntitiesName, typed, "could not commit entity typing result")
 			return typed
 		}
 	}
@@ -88,7 +93,7 @@ func (p *ConsolidationPipeline) phaseEntities(ctx context.Context, store *db.Sto
 }
 
 // typeEntities sends one request for facts, writes what it finds and records the result.
-func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactRepository, facts []db.EntityFact) (typed int, yielded bool) {
+func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactRepository, facts []db.EntityFact) (typed int, yielded bool, commitFailed bool) {
 	cfg := p.FactExtraction
 	known, kerr := repo.KnownEntities(ctx, cfg.EntityKnownNames)
 	if kerr != nil {
@@ -129,9 +134,9 @@ func (p *ConsolidationPipeline) typeEntities(ctx context.Context, repo *db.FactR
 	}
 	if werr := repo.CommitEntityTyping(ctx, recs); werr != nil {
 		log.Warn().Err(werr).Msg("entity typing: could not write the result")
-		return 0, byTurn
+		return 0, byTurn, true
 	}
-	return typed, byTurn
+	return typed, byTurn, false
 }
 
 // entityResolver maps the names of a reply to the entities memory holds.

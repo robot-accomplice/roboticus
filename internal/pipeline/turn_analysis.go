@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/llm"
 )
 
@@ -56,11 +57,14 @@ func AnalyzeRecordedTurn(ctx context.Context, td *TurnData, llmSvc TurnAnalysisL
 	// upgrades it to prose when a model is available. See the off-pipeline LLM
 	// caller registry in ARCHITECTURE.md.
 	if llmSvc != nil {
-		resp, err := llmSvc.Complete(ctx, &llm.Request{
-			Model:     llmSvc.MaintenanceModel(),
-			Messages:  []llm.Message{{Role: "user", Content: BuildTurnAnalysisPrompt(td, tips)}},
-			MaxTokens: 1200,
-			AgentRole: "subagent",
+		callCtx := llm.WithCostSource(core.WithLLMCaller(ctx, "turn_analysis"), llm.CostSourceBackground, "turn_analysis")
+		resp, err := llmSvc.Complete(callCtx, &llm.Request{
+			Model:       llmSvc.MaintenanceModel(),
+			Messages:    []llm.Message{{Role: "user", Content: BuildTurnAnalysisPrompt(td, tips)}},
+			MaxTokens:   1200,
+			AgentRole:   "subagent",
+			NoReasoning: true,
+			NoEscalate:  true,
 		})
 		if err == nil {
 			analysisText = resp.Content

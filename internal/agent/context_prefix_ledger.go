@@ -35,12 +35,15 @@ import (
 const maxPromptLedgerSessions = 64
 
 type promptLedgerEntry struct {
-	messages []llm.Message          // the request as last built for the session
-	history  []ledgerHistoryMessage // the session history the request was built from
-	head     [32]byte               // the fixed head: system prompt, tool catalog and lessons
-	tools    [32]byte               // tool schemas, which render ahead of every message
-	context  [32]byte               // retrieved context the model last received
-	used     uint64
+	messages  []llm.Message          // the request as last built for the session
+	history   []ledgerHistoryMessage // the session history the request was built from
+	head      [32]byte               // the fixed head: system prompt, tool catalog and lessons
+	coreHead  [32]byte               // system prompt and lessons only (excludes tool catalog)
+	tools     [32]byte               // tool schemas, which render ahead of every message
+	toolDefs  []llm.ToolDef   // exact tool schemas sent on the previous request
+	toolMap   map[string][32]byte    // tool name -> digest of its ToolDefinition
+	context   [32]byte               // retrieved context the model last received
+	used      uint64
 }
 
 // ledgerHistoryMessage is one session message as the ledger compares it.
@@ -99,8 +102,11 @@ func (cb *ContextBuilder) ledgerCanExtend(session *Session, history []llm.Messag
 	if prev == nil {
 		return false
 	}
-	head, _, _ := splitPreamble(st.result)
-	if head != prev.head || digestOf(cb.toolDefs) != prev.tools {
+	head, coreHead, _, _ := splitPreamble(st.result)
+	toolsDigest := digestOf(cb.toolDefs)
+	sameTools := head == prev.head && toolsDigest == prev.tools
+	reusableSuperset := coreHead == prev.coreHead && len(cb.toolDefs) > 0 && surfaceWidenAllowed(session) && toolsSubsetOf(cb.toolDefs, prev.toolMap)
+	if !sameTools && !reusableSuperset {
 		return false
 	}
 	_, reason := coveredHistory(prev.history, history)
@@ -113,21 +119,24 @@ func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Mess
 	if session == nil || session.ID == "" || fresh == nil {
 		return fresh, false
 	}
-	head, retrieved, firstSession := splitPreamble(fresh.Messages)
+	head, coreHead, retrieved, firstSession := splitPreamble(fresh.Messages)
 	tools := digestOf(fresh.Tools)
 
 	promptLedgerMu.Lock()
 	prev := promptLedger[session.ID]
 	promptLedgerMu.Unlock()
 
-	kept, reason := cb.extendPrevious(prev, history, st, fresh, head, tools, retrieved, firstSession)
+	kept, keptTools, reason := cb.extendPrevious(session, prev, history, st, fresh, head, coreHead, tools, retrieved, firstSession)
 	out := fresh
 	if kept != nil {
 		out = &llm.Request{}
 		*out = *fresh
 		out.Messages = kept.messages
+		if keptTools != nil {
+			out.Tools = keptTools
+		}
 	} else {
-		kept = ledgerEntryFor(fresh.Messages, history, head, tools, digestOf(retrieved))
+		kept = ledgerEntryFor(fresh.Messages, history, head, coreHead, tools, fresh.Tools, digestOf(retrieved))
 	}
 	promptLedgerMu.Lock()
 	promptLedgerClock++
@@ -148,20 +157,37 @@ func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Mess
 }
 
 // extendPrevious builds the extended request, or returns the reason it cannot.
-func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.Message, st *buildState, fresh *llm.Request, head, tools [32]byte, retrieved []llm.Message, firstSession int) (*promptLedgerEntry, string) {
-	switch {
-	case prev == nil:
-		return nil, "no previous request"
-	case st.digestConsumed:
-		return nil, "a compaction digest replaced the history"
-	case prev.head != head:
-		return nil, "the system prompt or tool catalog changed"
-	case prev.tools != tools:
-		return nil, "the tool set changed"
+func (cb *ContextBuilder) extendPrevious(session *Session, prev *promptLedgerEntry, history []llm.Message, st *buildState, fresh *llm.Request, head, coreHead, tools [32]byte, retrieved []llm.Message, firstSession int) (*promptLedgerEntry, []llm.ToolDef, string) {
+	if prev == nil {
+		return nil, nil, "no previous request"
+	}
+	if st.digestConsumed {
+		return nil, nil, "a compaction digest replaced the history"
+	}
+	effectiveHead := head
+	effectiveToolsDigest := tools
+	effectiveToolDefs := fresh.Tools
+	var reusedTools []llm.ToolDef
+
+	if prev.head != head || prev.tools != tools {
+		// When a follow-up turn selects a subset of the previous turn's tools (causing both
+		// fresh.Tools and toolCatalog to shift while system prompt + lessons stay identical),
+		// keep the previous turn's tool superset and catalog so the local KV cache stays warm.
+		// Never widen a tools-off request or a frozen/non-widenable surface.
+		if coreHead == prev.coreHead && len(fresh.Tools) > 0 && surfaceWidenAllowed(session) && toolsSubsetOf(fresh.Tools, prev.toolMap) {
+			effectiveHead = prev.head
+			effectiveToolsDigest = prev.tools
+			effectiveToolDefs = slices.Clone(prev.toolDefs)
+			reusedTools = effectiveToolDefs
+		} else if prev.head != head {
+			return nil, nil, "the system prompt or tool catalog changed"
+		} else {
+			return nil, nil, "the tool set changed"
+		}
 	}
 	covered, reason := coveredHistory(prev.history, history)
 	if reason != "" {
-		return nil, reason
+		return nil, nil, reason
 	}
 	lastOld := -1
 	for i, m := range fresh.Messages {
@@ -170,7 +196,7 @@ func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.
 		}
 	}
 	if lastOld < 0 || firstSession < 0 {
-		return nil, "the fresh build holds none of the previous session messages"
+		return nil, nil, "the fresh build holds none of the previous session messages"
 	}
 	bodyEnd := lastSessionIndex(prev.messages) + 1
 	delta := slices.Clone(fresh.Messages[lastOld+1:])
@@ -180,15 +206,28 @@ func (cb *ContextBuilder) extendPrevious(prev *promptLedgerEntry, history []llm.
 	}
 	messages := append(slices.Clone(prev.messages[:bodyEnd]), delta...)
 
-	if st.budget > 0 && cb.estimateRequestTokens(messages, fresh.Tools)+cb.measuredOverhead() > st.budget {
-		return nil, "keeping the previous request would exceed the budget"
+	if st.budget > 0 && cb.estimateRequestTokens(messages, effectiveToolDefs)+cb.measuredOverhead() > st.budget {
+		return nil, nil, "keeping the previous request would exceed the budget"
 	}
-	entry := ledgerEntryFor(messages, history, head, tools, retrievedDigest)
-	return entry, ""
+	entry := ledgerEntryFor(messages, history, effectiveHead, coreHead, effectiveToolsDigest, effectiveToolDefs, retrievedDigest)
+	return entry, reusedTools, ""
 }
 
-func ledgerEntryFor(messages, history []llm.Message, head, tools, context [32]byte) *promptLedgerEntry {
-	entry := &promptLedgerEntry{messages: messages, head: head, tools: tools, context: context}
+func ledgerEntryFor(messages, history []llm.Message, head, coreHead, tools [32]byte, toolDefs []llm.ToolDef, context [32]byte) *promptLedgerEntry {
+	clonedDefs := slices.Clone(toolDefs)
+	toolMap := make(map[string][32]byte, len(clonedDefs))
+	for _, td := range clonedDefs {
+		toolMap[td.Function.Name] = digestOf(td)
+	}
+	entry := &promptLedgerEntry{
+		messages: messages,
+		head:     head,
+		coreHead: coreHead,
+		tools:    tools,
+		toolDefs: clonedDefs,
+		toolMap:  toolMap,
+		context:  context,
+	}
 	for _, m := range history {
 		entry.history = append(entry.history, ledgerHistoryMessage{
 			digest:  digestOf(m),
@@ -199,6 +238,19 @@ func ledgerEntryFor(messages, history []llm.Message, head, tools, context [32]by
 		})
 	}
 	return entry
+}
+
+func toolsSubsetOf(sub []llm.ToolDef, sup map[string][32]byte) bool {
+	if len(sub) > len(sup) {
+		return false
+	}
+	for _, td := range sub {
+		want, ok := sup[td.Function.Name]
+		if !ok || want != digestOf(td) {
+			return false
+		}
+	}
+	return true
 }
 
 // coveredHistory returns how many leading messages of the current history the previous request
@@ -253,18 +305,23 @@ func coveredHistory(prev []ledgerHistoryMessage, history []llm.Message) (int, st
 	return len(kept), ""
 }
 
-// splitPreamble returns the digest of the fixed head (system prompt, tool catalog and lessons), the
-// retrieved context in front of the history, and the index of the first session message.
-func splitPreamble(msgs []llm.Message) (head [32]byte, retrieved []llm.Message, firstSession int) {
+// splitPreamble returns the digest of the fixed head (system prompt, tool catalog and lessons),
+// the digest of the core head (system prompt and lessons, excluding tool catalog), the retrieved
+// context in front of the history, and the index of the first session message.
+func splitPreamble(msgs []llm.Message) (head, coreHead [32]byte, retrieved []llm.Message, firstSession int) {
 	firstSession = -1
 	var fixed []llm.Message
+	var coreFixed []llm.Message
 	for i, m := range msgs {
 		if m.SessionSeq > 0 {
 			firstSession = i
 			break
 		}
 		switch m.ContextKind {
-		case llm.ContextKindSystem, llm.ContextKindToolCatalog, llm.ContextKindLessons:
+		case llm.ContextKindSystem, llm.ContextKindLessons:
+			fixed = append(fixed, m)
+			coreFixed = append(coreFixed, m)
+		case llm.ContextKindToolCatalog:
 			fixed = append(fixed, m)
 		case llm.ContextKindDynamicGrounding, llm.ContextKindReflection, llm.ContextKindExecutionOverlay:
 			// Placed by position rules of their own; the fresh build puts them after the history.
@@ -272,7 +329,7 @@ func splitPreamble(msgs []llm.Message) (head [32]byte, retrieved []llm.Message, 
 			retrieved = append(retrieved, m)
 		}
 	}
-	return digestOf(fixed), retrieved, firstSession
+	return digestOf(fixed), digestOf(coreFixed), retrieved, firstSession
 }
 
 // insertAtTurnStart puts the retrieved context in front of the new user message (and in front of

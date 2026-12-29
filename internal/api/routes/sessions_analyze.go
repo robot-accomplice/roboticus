@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
@@ -201,13 +202,16 @@ func buildSessionAnalysisText(ctx context.Context, llmSvc *llm.Service, sessionI
 	if llmSvc == nil {
 		return sessionAnalysisResult{Text: pipeline.BuildHeuristicSummary(dedupedTips)}
 	}
-	resp, err := llmSvc.Complete(ctx, &llm.Request{
+	callCtx := llm.WithCostSource(core.WithLLMCaller(ctx, "session_analysis"), llm.CostSourceBackground, "session_analysis")
+	resp, err := llmSvc.Complete(callCtx, &llm.Request{
 		Messages:  []llm.Message{{Role: "user", Content: prompt}},
 		MaxTokens: 1800,
 		// Pin to the local maintenance route (RCA CC-4): a session-less dashboard
 		// diagnostic must not let the router re-decide to cloud when a fallback exists.
-		Model:     llmSvc.MaintenanceModel(),
-		AgentRole: "subagent",
+		Model:       llmSvc.MaintenanceModel(),
+		AgentRole:   "subagent",
+		NoReasoning: true,
+		NoEscalate:  true,
 	})
 	if err != nil {
 		return sessionAnalysisResult{Text: pipeline.BuildHeuristicSummary(dedupedTips)}

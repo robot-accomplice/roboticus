@@ -126,8 +126,9 @@ func (t *MemoryForgetTool) Execute(ctx context.Context, params string, tctx *Con
 		return nil, err
 	}
 	totalMemoryRows := len(episodicMatches) + len(semanticMatches)
-	if totalMemoryRows > maxMatches {
-		return nil, fmt.Errorf("refusing to forget: %d active memories matched (exceeds max_matches=%d); narrow query or pass explicit memory_ids", totalMemoryRows, maxMatches)
+	totalMatched := totalMemoryRows + len(msgEmbeddingIDs)
+	if totalMatched > maxMatches {
+		return nil, fmt.Errorf("refusing to forget: %d active records matched (%d memories, %d message embeddings; exceeds max_matches=%d); narrow query or pass explicit memory_ids", totalMatched, totalMemoryRows, len(msgEmbeddingIDs), maxMatches)
 	}
 
 	allMatches := make([]forgetMemoryMatch, 0, totalMemoryRows)
@@ -156,7 +157,7 @@ func (t *MemoryForgetTool) Execute(ctx context.Context, params string, tctx *Con
 		return &Result{Output: string(out)}, nil
 	}
 
-	epSup, semSup, idxDel, embDel, err := t.applySupersession(ctx, episodicMatches, semanticMatches, msgEmbeddingIDs)
+	epSup, semSup, idxDel, embDel, ftsDel, err := t.applySupersession(ctx, in.Reason, episodicMatches, semanticMatches, msgEmbeddingIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +169,7 @@ func (t *MemoryForgetTool) Execute(ctx context.Context, params string, tctx *Con
 		Int64("semantic_superseded", semSup).
 		Int64("index_removed", idxDel).
 		Int64("embeddings_removed", embDel).
+		Int64("fts_removed", ftsDel).
 		Msg("forget_memory: operator superseded recall records")
 
 	out, _ := json.Marshal(map[string]any{
@@ -177,6 +179,7 @@ func (t *MemoryForgetTool) Execute(ctx context.Context, params string, tctx *Con
 		"semantic_superseded": semSup,
 		"index_removed":       idxDel,
 		"embeddings_removed":  embDel,
+		"fts_removed":         ftsDel,
 		"superseded":          allMatches,
 	})
 	return &Result{Output: string(out)}, nil
@@ -274,46 +277,72 @@ func (t *MemoryForgetTool) findMatches(ctx context.Context, query string, ids []
 	return episodic, semantic, msgEmbeddingIDs, nil
 }
 
-func (t *MemoryForgetTool) applySupersession(ctx context.Context, episodic, semantic []forgetMemoryMatch, msgEmbeddingIDs []string) (epSup, semSup, idxDel, embDel int64, err error) {
+func (t *MemoryForgetTool) applySupersession(ctx context.Context, reason string, episodic, semantic []forgetMemoryMatch, msgEmbeddingIDs []string) (epSup, semSup, idxDel, embDel, ftsDel int64, err error) {
+	stateReason := "operator forget: " + reason
 	err = t.store.InTx(ctx, func(tx *sql.Tx) error {
-		var allSourceIDs []string
+		deleteDerived := func(table string, ids []string) error {
+			if len(ids) == 0 {
+				return nil
+			}
+			ph := placeholders(len(ids))
+			args := make([]any, 0, len(ids)+1)
+			args = append(args, table)
+			args = append(args, stringSliceToAny(ids)...)
+
+			res, execErr := tx.ExecContext(ctx, `DELETE FROM memory_index WHERE source_table = ? AND source_id IN (`+ph+`)`, args...)
+			if execErr != nil {
+				return fmt.Errorf("delete memory_index (%s): %w", table, execErr)
+			}
+			n, _ := res.RowsAffected()
+			idxDel += n
+
+			res, execErr = tx.ExecContext(ctx, `DELETE FROM embeddings WHERE source_table = ? AND source_id IN (`+ph+`)`, args...)
+			if execErr != nil {
+				return fmt.Errorf("delete source embeddings (%s): %w", table, execErr)
+			}
+			n, _ = res.RowsAffected()
+			embDel += n
+
+			res, execErr = tx.ExecContext(ctx, `DELETE FROM memory_fts WHERE source_table = ? AND source_id IN (`+ph+`)`, args...)
+			if execErr != nil {
+				return fmt.Errorf("delete memory_fts (%s): %w", table, execErr)
+			}
+			n, _ = res.RowsAffected()
+			ftsDel += n
+			return nil
+		}
+
 		if len(episodic) > 0 {
 			ids := matchIDs(episodic)
-			allSourceIDs = append(allSourceIDs, ids...)
+			args := make([]any, 0, len(ids)+1)
+			args = append(args, stateReason)
+			args = append(args, stringSliceToAny(ids)...)
 			res, execErr := tx.ExecContext(ctx,
-				`UPDATE episodic_memory SET memory_state = 'superseded' WHERE id IN (`+placeholders(len(ids))+`)`,
-				stringSliceToAny(ids)...)
+				`UPDATE episodic_memory SET memory_state = 'superseded', state_reason = ? WHERE id IN (`+placeholders(len(ids))+`)`,
+				args...)
 			if execErr != nil {
 				return fmt.Errorf("supersede episodic_memory: %w", execErr)
 			}
 			epSup, _ = res.RowsAffected()
+			if execErr := deleteDerived("episodic_memory", ids); execErr != nil {
+				return execErr
+			}
 		}
 		if len(semantic) > 0 {
 			ids := matchIDs(semantic)
-			allSourceIDs = append(allSourceIDs, ids...)
+			args := make([]any, 0, len(ids)+1)
+			args = append(args, stateReason)
+			args = append(args, stringSliceToAny(ids)...)
 			res, execErr := tx.ExecContext(ctx,
-				`UPDATE semantic_memory SET memory_state = 'superseded' WHERE id IN (`+placeholders(len(ids))+`)`,
-				stringSliceToAny(ids)...)
+				`UPDATE semantic_memory SET memory_state = 'superseded', state_reason = ? WHERE id IN (`+placeholders(len(ids))+`)`,
+				args...)
 			if execErr != nil {
 				return fmt.Errorf("supersede semantic_memory: %w", execErr)
 			}
 			semSup, _ = res.RowsAffected()
-		}
-		if len(allSourceIDs) > 0 {
-			ph := placeholders(len(allSourceIDs))
-			args := stringSliceToAny(allSourceIDs)
-			res, execErr := tx.ExecContext(ctx, `DELETE FROM memory_index WHERE source_id IN (`+ph+`)`, args...)
-			if execErr != nil {
-				return fmt.Errorf("delete memory_index: %w", execErr)
+			if execErr := deleteDerived("semantic_memory", ids); execErr != nil {
+				return execErr
 			}
-			idxDel, _ = res.RowsAffected()
-
-			res, execErr = tx.ExecContext(ctx, `DELETE FROM embeddings WHERE source_id IN (`+ph+`)`, args...)
-			if execErr != nil {
-				return fmt.Errorf("delete source embeddings: %w", execErr)
-			}
-			n, _ := res.RowsAffected()
-			embDel += n
 		}
 		if len(msgEmbeddingIDs) > 0 {
 			res, execErr := tx.ExecContext(ctx,
@@ -327,7 +356,7 @@ func (t *MemoryForgetTool) applySupersession(ctx context.Context, episodic, sema
 		}
 		return nil
 	})
-	return epSup, semSup, idxDel, embDel, err
+	return epSup, semSup, idxDel, embDel, ftsDel, err
 }
 
 func matchIDs(matches []forgetMemoryMatch) []string {

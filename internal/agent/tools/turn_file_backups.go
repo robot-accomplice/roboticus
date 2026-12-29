@@ -422,7 +422,7 @@ func ListSessionTurnBackups(root, sessionID string) ([]TurnBackupManifest, error
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].CreatedAt > out[j].CreatedAt
+		return createdAtAfter(out[i].CreatedAt, out[j].CreatedAt)
 	})
 	return out, nil
 }
@@ -596,7 +596,7 @@ func pruneSessionTurnBackups(sessionDir, keepDirName string, maxKeep int) {
 		return
 	}
 	sort.Slice(dirs, func(i, j int) bool {
-		return dirs[i].key > dirs[j].key
+		return createdAtAfter(dirs[i].key, dirs[j].key)
 	})
 	for _, old := range dirs[maxKeep:] {
 		if old.name == keepDirName {
@@ -604,4 +604,18 @@ func pruneSessionTurnBackups(sessionDir, keepDirName string, maxKeep int) {
 		}
 		_ = os.RemoveAll(filepath.Join(sessionDir, old.name))
 	}
+}
+
+// createdAtAfter compares two RFC3339Nano timestamps chronologically rather than
+// lexicographically: RFC3339Nano strips trailing fractional zeros, so "....1Z"
+// sorts greater than "....101Z" as a raw string ('Z' > '0').
+func createdAtAfter(a, b string) bool {
+	ta, errA := time.Parse(time.RFC3339Nano, a)
+	tb, errB := time.Parse(time.RFC3339Nano, b)
+	if errA == nil && errB == nil {
+		if !ta.Equal(tb) {
+			return ta.After(tb)
+		}
+	}
+	return a > b
 }

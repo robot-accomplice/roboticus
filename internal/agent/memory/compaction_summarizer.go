@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"kopos/internal/compaction"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 )
@@ -25,7 +26,10 @@ func (s *llmChaffSummarizer) Summarize(ctx context.Context, chaff string) (strin
 	if s == nil || s.completer == nil || strings.TrimSpace(chaff) == "" {
 		return "", nil
 	}
-	callCtx, cancel := context.WithTimeout(llm.WithCostSource(ctx, "background", "compaction_digest"), compactionSummaryTimeout)
+	callCtx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "compaction_digest"), llm.CostSourceBackground, "compaction_digest"),
+		compactionSummaryTimeout,
+	)
 	defer cancel()
 
 	temp := 0.1
@@ -43,6 +47,8 @@ func (s *llmChaffSummarizer) Summarize(ctx context.Context, chaff string) (strin
 		},
 		MaxTokens:   256,
 		Temperature: &temp,
+		NoReasoning: true,
+		NoEscalate:  true,
 	}
 	resp, err := s.completer.Complete(callCtx, req)
 	if err != nil {

@@ -148,7 +148,10 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 	// Tag the caller (Rule 14) so a failed maintenance classification is attributable
 	// by name in the inference-failure log instead of dumping a throttled goroutine
 	// stack from an "untagged" caller.
-	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "mechanic_workspace_judge"), workspaceJudgeTimeout)
+	cctx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "mechanic_workspace_judge"), llm.CostSourceBackground, "mechanic_workspace_judge"),
+		workspaceJudgeTimeout,
+	)
 	defer cancel()
 
 	var b strings.Builder
@@ -165,7 +168,8 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 		// fan-out, so it can NEVER escalate to a paid cloud provider — the caller only
 		// wires this judge when the route is local (see
 		// BuildMechanicWorkspaceJudgeFromConfig). Belt-and-suspenders for that gate.
-		NoEscalate: true,
+		NoEscalate:  true,
+		NoReasoning: true,
 		Messages: []llm.Message{
 			{Role: "system", Content: workspaceJudgeSystemPrompt},
 			{Role: "user", Content: b.String()},

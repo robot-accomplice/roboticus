@@ -317,12 +317,12 @@ func (p *ConsolidationPipeline) phasePruning(ctx context.Context, store *db.Stor
 func (p *ConsolidationPipeline) orphanCleanupRows(ctx context.Context, store *db.Store) int {
 	total := 0
 
-	// 7a: Orphaned embeddings — source_id not in any memory table.
+	// 7a: Orphaned or retired embeddings — source_id not in active/promoted memory rows.
 	// Migration 039 normalized all legacy short names; only full names remain.
 	res, err := store.ExecContext(ctx,
 		`DELETE FROM embeddings WHERE
-		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory)) OR
-		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory)) OR
+		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory WHERE memory_state IN ('active', 'promoted'))) OR
+		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory WHERE memory_state = 'active')) OR
 		 (source_table = 'procedural_memory' AND source_id NOT IN (SELECT id FROM procedural_memory)) OR
 		 (source_table = 'relationship_memory' AND source_id NOT IN (SELECT id FROM relationship_memory)) OR
 		 (source_table = 'knowledge_facts' AND source_id NOT IN (SELECT id FROM knowledge_facts)) OR
@@ -334,11 +334,11 @@ func (p *ConsolidationPipeline) orphanCleanupRows(ctx context.Context, store *db
 		total += int(n)
 	}
 
-	// 7b: Orphaned index entries — source_id not in source table.
+	// 7b: Orphaned or retired index entries — source_id not in active/promoted source rows.
 	res, err = store.ExecContext(ctx,
 		`DELETE FROM memory_index WHERE
-		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory)) OR
-		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory)) OR
+		 (source_table = 'episodic_memory' AND source_id NOT IN (SELECT id FROM episodic_memory WHERE memory_state IN ('active', 'promoted'))) OR
+		 (source_table = 'semantic_memory' AND source_id NOT IN (SELECT id FROM semantic_memory WHERE memory_state = 'active')) OR
 		 (source_table = 'procedural_memory' AND source_id NOT IN (SELECT id FROM procedural_memory)) OR
 		 (source_table = 'relationship_memory' AND source_id NOT IN (SELECT id FROM relationship_memory)) OR
 		 (source_table = 'knowledge_facts' AND source_id NOT IN (SELECT id FROM knowledge_facts))`)

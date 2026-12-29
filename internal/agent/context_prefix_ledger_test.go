@@ -287,3 +287,50 @@ func digestOver(msgs []llm.Message, n int, text string) func(string) ([]llm.Mess
 		return []llm.Message{{Role: "system", Content: text}}, n, fp, true
 	}
 }
+
+func TestPromptLedger_ReusesToolSupersetAcrossShrinkingTurns(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-tool-superset")
+	toolA := llm.ToolDef{Type: "function", Function: llm.ToolFuncDef{Name: "read_file", Description: "read"}}
+	toolB := llm.ToolDef{Type: "function", Function: llm.ToolFuncDef{Name: "forget_memory", Description: "forget"}}
+	toolC := llm.ToolDef{Type: "function", Function: llm.ToolFuncDef{Name: "write_file", Description: "write"}}
+
+	turn1 := []llm.Message{{Role: "user", Content: "Turn 1"}}
+	cb1 := ledgerBuilder("[Active Memory] A", "g1")
+	cb1.toolDefs = []llm.ToolDef{toolA, toolB}
+	cb1.SetToolCatalog("catalog-without-A-B")
+	req1 := cb1.buildRequestFromMessages(sess, turn1, nil)
+
+	// Turn 2 selects only a subset (toolA) and shifts the complement toolCatalog.
+	// Ledger must extend Turn 1's prefix and keep the superset [toolA, toolB] so KV cache stays warm.
+	turn2 := append(append([]llm.Message{}, turn1...),
+		llm.Message{Role: "assistant", Content: "Answer 1"},
+		llm.Message{Role: "user", Content: "Turn 2"},
+	)
+	cb2 := ledgerBuilder("[Active Memory] B", "g2")
+	cb2.toolDefs = []llm.ToolDef{toolA}
+	cb2.SetToolCatalog("catalog-without-A")
+	req2 := cb2.buildRequestFromMessages(sess, turn2, nil)
+
+	assertExtends(t, req1, req2)
+	if len(req2.Tools) != 2 {
+		t.Fatalf("expected superset of 2 tools to be kept for KV cache stability, got %d", len(req2.Tools))
+	}
+
+	// Tools-off request (0 tools) must NOT re-attach previous tools.
+	cbOff := ledgerBuilder("[Active Memory] B", "g2")
+	cbOff.toolDefs = nil
+	reqOff := cbOff.buildRequestFromMessages(sess, turn2, nil)
+	if len(reqOff.Tools) != 0 {
+		t.Fatalf("tools-off request must remain empty, got %d tools", len(reqOff.Tools))
+	}
+
+	// Re-establish superset, then Turn 3 requests a NEW tool (toolC) not in previous superset -> must rebuild with toolC.
+	_ = cb1.buildRequestFromMessages(sess, turn1, nil)
+	cb3 := ledgerBuilder("[Active Memory] C", "g3")
+	cb3.toolDefs = []llm.ToolDef{toolA, toolC}
+	cb3.SetToolCatalog("catalog-without-A-C")
+	req3 := cb3.buildRequestFromMessages(sess, turn2, nil)
+	if len(req3.Tools) != 2 || req3.Tools[1].Function.Name != "write_file" {
+		t.Fatalf("new unseen tool must trigger rebuild with new tool, got %+v", req3.Tools)
+	}
+}

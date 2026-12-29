@@ -67,9 +67,17 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	if errors.Is(err, agent.ErrTurnSuspended) {
 		// A parked turn's Run invocation is nonetheless over: its deferred cancelRun has fired, so the
 		// registered cancel now points at a dead context. Clear it so a barge-in racing the park does
-		// not Cancel a cancelled context and read back a false "I stopped a live turn". The reconciler
-		// resumes under a fresh turn id, so nothing needs the old entry.
+		// not Cancel a cancelled context and read back a false "I stopped a live turn". Transition the
+		// turns row to 'suspended' and release the session writer fence so the parked row does not stay
+		// stuck in status='running' until daemon restart.
 		p.clearTurnCancellation(pc)
+		if p.store != nil && pc.turnID != "" {
+			sessionID := ""
+			if pc.session != nil {
+				sessionID = pc.session.ID
+			}
+			p.completeTurnLifecycleWithRetry(ctx, pc.turnID, sessionID, db.TurnStatusSuspended)
+		}
 		return
 	}
 	pc.finalized = true
@@ -116,11 +124,29 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 		} else if err != nil {
 			status = db.TurnStatusFailed
 		}
-		if lcErr := p.store.CompleteTurnLifecycle(context.WithoutCancel(ctx), pc.turnID, sessionID, status); lcErr != nil {
-			log.Warn().Err(lcErr).Str("turn", pc.turnID).Str("status", status).Msg("failed to complete turn lifecycle")
-		}
+		p.completeTurnLifecycleWithRetry(ctx, pc.turnID, sessionID, status)
 	}
 	p.endTurnTask(pc, err)
+}
+
+// completeTurnLifecycleWithRetry retries CompleteTurnLifecycle briefly on transient
+// SQLite contention so a completed, failed, or suspended turn is not left stuck in 'running'.
+func (p *Pipeline) completeTurnLifecycleWithRetry(ctx context.Context, turnID, sessionID, status string) {
+	if p.store == nil || turnID == "" {
+		return
+	}
+	bgCtx := context.WithoutCancel(ctx)
+	var lcErr error
+	for attempt := range 3 {
+		lcErr = p.store.CompleteTurnLifecycle(bgCtx, turnID, sessionID, status)
+		if lcErr == nil {
+			return
+		}
+		if attempt < 2 {
+			time.Sleep(time.Duration(50*(attempt+1)) * time.Millisecond)
+		}
+	}
+	log.Warn().Err(lcErr).Str("turn", turnID).Str("status", status).Msg("failed to complete turn lifecycle after retries")
 }
 
 // clearTurnCancellation removes the turn's entry from the cancellation registry. It nil-guards both
