@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -170,6 +171,9 @@ type ServiceConfig struct {
 	// SpendAuthorizer is asked what to do when the budget is reached. Nil = unattended:
 	// the ceiling is enforced without asking, because there is nobody to ask.
 	SpendAuthorizer SpendAuthorizer
+	// BackgroundIdleDeferSeconds defers background callers on local providers for this
+	// many seconds after an interactive turn completes (0 disables deferral).
+	BackgroundIdleDeferSeconds int
 }
 
 // RoleEligibility controls whether a model is eligible for orchestrator and/or
@@ -251,7 +255,10 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	}
 
 	svc := &Service{
-		providers:             clients,
+		providers: clients,
+		priority: turnPriority{
+			idleCooldown: time.Duration(max(cfg.BackgroundIdleDeferSeconds, 0)) * time.Second,
+		},
 		router:                NewRouter(targets, cfg.Router),
 		breakers:              NewBreakerRegistry(cfg.Breaker),
 		dedup:                 NewDedup(),

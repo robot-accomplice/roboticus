@@ -146,13 +146,21 @@ func (r *TurnDiagnosticsRecorder) RecordEvent(eventType, status, operatorSummary
 	id := db.NewID()
 	details = r.annotateLifecycleDetails(eventType, details)
 	atMs := time.Since(r.start).Milliseconds()
+	// While a model inference attempt is active, wall-clock time belongs to that
+	// attempt (recorded via model_attempt_finished). Milestones emitted during
+	// flight (such as stage_liveness_warning) must not bill in-flight model time
+	// to FrameworkStageMs, which otherwise double-counts inference duration.
+	gapMs := int64(0)
+	if r.activeAttempt == nil {
+		gapMs = r.elapsedSincePreviousEvent(atMs)
+	}
 	r.events = append(r.events, TurnDiagnosticEvent{
 		EventID:         id,
 		TurnID:          r.summary.TurnID,
 		Seq:             r.seq,
 		Type:            eventType,
 		AtMs:            atMs,
-		DurationMs:      r.elapsedSincePreviousEvent(atMs),
+		DurationMs:      gapMs,
 		Status:          status,
 		OperatorSummary: operatorSummary,
 		UserSummary:     userSummary,

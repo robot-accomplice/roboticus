@@ -224,7 +224,7 @@ func TestServiceDistiller_PromptContainsAllEntries(t *testing.T) {
 
 	mockLLM := testutil.MockLLMServer(t, func(body map[string]any) (int, any) {
 		if msgs, ok := body["messages"].([]any); ok && len(msgs) > 0 {
-			if msg, ok := msgs[0].(map[string]any); ok {
+			if msg, ok := msgs[len(msgs)-1].(map[string]any); ok {
 				receivedPrompt, _ = msg["content"].(string)
 			}
 		}

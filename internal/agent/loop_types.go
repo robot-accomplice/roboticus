@@ -86,6 +86,8 @@ type LoopConfig struct {
 	// (0 = default, negative = keep all). Sourced from BrowserConfig so the audit-evidence window is
 	// operator-configured rather than a hardcoded ~4-day default.
 	ReceiptRetentionMaxCount int
+	ListDirectoryMaxEntries  int
+	ReadFileMaxBytes         int
 	// BrowserActuation is the effective browser posture, passed into each turn's ToolContext so the
 	// agent can see whether actuation really executes before it plans around it.
 	BrowserActuation string

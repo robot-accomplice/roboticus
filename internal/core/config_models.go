@@ -48,7 +48,15 @@ type ModelsConfig struct {
 	// conversational turns (TurnWeight="light", TaskIntent="conversation") for local
 	// hybrid-reasoning models, preventing 500+ token reasoning overhead on brief replies.
 	LightTurnNoReasoning bool `json:"light_turn_no_reasoning" toml:"light_turn_no_reasoning" mapstructure:"light_turn_no_reasoning"`
+	// BackgroundIdleDeferSeconds defers background LLM callers on local providers for
+	// this many seconds after an interactive turn completes, preventing KV-cache
+	// evictions between consecutive user messages. 0 disables deferral.
+	BackgroundIdleDeferSeconds int `json:"background_idle_defer_seconds" toml:"background_idle_defer_seconds" mapstructure:"background_idle_defer_seconds"`
 }
+
+// DefaultBackgroundIdleDeferSeconds is the default local-provider idle cooldown
+// before background LLM callers may run after an interactive turn finishes.
+const DefaultBackgroundIdleDeferSeconds = 120
 
 // DefaultBenchmarkWorkspaceRetentionRuns is how many `models exercise` scratch
 // workspaces are retained when the knob is unset (0 = auto). Five is enough to

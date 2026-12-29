@@ -281,6 +281,8 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		Browser:                  l.browser,
 		Identity:                 l.identity,
 		ReceiptRetentionMaxCount: l.config.ReceiptRetentionMaxCount,
+		ListDirectoryMaxEntries:  l.config.ListDirectoryMaxEntries,
+		ReadFileMaxBytes:         l.config.ReadFileMaxBytes,
 		BrowserActuation:         l.config.BrowserActuation,
 		BashUnconfined:           l.config.BashUnconfined,
 		BashExtraWritableRoots:   l.config.BashExtraWritableRoots,

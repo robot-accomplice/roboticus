@@ -155,3 +155,22 @@ func TestStoreTurnDiagnostics_PersistsReconciliation(t *testing.T) {
 		t.Errorf("persisted buckets sum to %d, total_ms is %d (%+v)", sum, s.TotalMs, s)
 	}
 }
+
+// Regression (2026-12-29): stage_liveness_warning fires while a model attempt is
+// in flight. Recording its elapsed gap billed in-flight inference wall time to
+// FrameworkStageMs (double-counting ~156s on a 346s turn and driving ResidualMs
+// deeply negative). Milestones emitted while activeAttempt != nil must carry 0ms.
+func TestRecordEvent_MilestoneDuringActiveAttemptDoesNotBillFramework(t *testing.T) {
+	dr := NewTurnDiagnosticsRecorder("s", "t-liveness", "telegram")
+	dr.RecordEvent("model_attempt_started", "info", "", "", nil)
+	// Simulate 25ms elapsed while inference is in flight.
+	time.Sleep(25 * time.Millisecond)
+	dr.RecordEvent("stage_liveness_warning", "warn", "", "", nil)
+
+	dr.mu.Lock()
+	warnDur := dr.events[len(dr.events)-1].DurationMs
+	dr.mu.Unlock()
+	if warnDur != 0 {
+		t.Fatalf("milestone emitted during active inference billed %dms to framework, want 0", warnDur)
+	}
+}

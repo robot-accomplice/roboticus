@@ -199,10 +199,11 @@ func defaultServerConfig(dataDir string) ServerConfig {
 // defaultModelsConfig returns the default ModelsConfig sub-struct.
 func defaultModelsConfig() ModelsConfig {
 	return ModelsConfig{
-		Primary:              DefaultPrimaryModel(),
-		Policy:               map[string]ModelPolicyConfig{},
-		RoleEligibility:      map[string]ModelRoleConfig{},
-		LightTurnNoReasoning: true,
+		Primary:                    DefaultPrimaryModel(),
+		Policy:                     map[string]ModelPolicyConfig{},
+		RoleEligibility:            map[string]ModelRoleConfig{},
+		LightTurnNoReasoning:       true,
+		BackgroundIdleDeferSeconds: DefaultBackgroundIdleDeferSeconds,
 		Routing: RoutingConfig{
 			Mode:                   "auto",
 			AccuracyFloor:          0.5,

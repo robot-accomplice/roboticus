@@ -96,11 +96,12 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *keystore.Keystore, b
 			}
 			return out
 		}(),
-		BGWorker:      bgWorker,
-		ErrBus:        errBus,
-		ToolBlocklist: cfg.Models.ToolBlocklist,
-		ToolAllowlist: cfg.Models.ToolAllowlist,
-		Multimodal:    cfg.Multimodal,
+		BGWorker:                   bgWorker,
+		ErrBus:                     errBus,
+		ToolBlocklist:              cfg.Models.ToolBlocklist,
+		ToolAllowlist:              cfg.Models.ToolAllowlist,
+		Multimodal:                 cfg.Multimodal,
+		BackgroundIdleDeferSeconds: cfg.Models.BackgroundIdleDeferSeconds,
 	}, store)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: init LLM: %w", err)
@@ -266,16 +267,16 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	}
 
 	basePromptCfg := agent.PromptConfig{
-		AgentName:        cfg.Agent.Name,
-		Firmware:         core.FormatFirmwareRules(fwCfg),
-		Personality:      core.FormatOsPersonality(osCfg),
-		Operator:         core.FormatOperatorContext(opCfg),
-		Directives:       core.FormatDirectives(dirCfg),
-		Workspace:        cfg.Agent.Workspace,
-		Skills:           skillNames,
-		Model:            cfg.Models.Primary,
-		ToolNames:        tools.Names(),
-		ToolDescs:        tools.NamesWithDescriptions(),
+		AgentName:                 cfg.Agent.Name,
+		Firmware:                  core.FormatFirmwareRules(fwCfg),
+		Personality:               core.FormatOsPersonality(osCfg),
+		Operator:                  core.FormatOperatorContext(opCfg),
+		Directives:                core.FormatDirectives(dirCfg),
+		Workspace:                 cfg.Agent.Workspace,
+		Skills:                    skillNames,
+		Model:                     cfg.Models.Primary,
+		ToolNames:                 tools.Names(),
+		ToolDescs:                 tools.NamesWithDescriptions(),
 		BoundaryKey:               boundaryKey,
 		IdentityFields:            identityFieldCatalog(ks),
 		CredentialFields:          credentialFieldCatalog(ks),
