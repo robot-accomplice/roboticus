@@ -41,9 +41,15 @@ func (p *ConsolidationPipeline) episodicPromotion(ctx context.Context, store *db
 
 	cur := p.curation()
 	groups, largestGroup := groupSimilarEpisodes(entries, scopeSets, cur.PromotionGroupThreshold, cur.MinPromotionGroup)
-	promoted, scopesCopied, outsideGroups := 0, 0, 0
+	promoted, scopesCopied, outsideGroups, distillAttempts := 0, 0, 0, 0
 	for _, group := range groups {
-		pDelta, sDelta, oDelta := p.promoteEpisodeGroup(ctx, store, entries, group, scopeSets, untrusted, promoted)
+		if p.turnBusy() {
+			break
+		}
+		pDelta, sDelta, oDelta, attempted := p.promoteEpisodeGroup(ctx, store, entries, group, scopeSets, untrusted, distillAttempts)
+		if attempted {
+			distillAttempts++
+		}
 		promoted += pDelta
 		scopesCopied += sDelta
 		outsideGroups += oDelta
@@ -118,12 +124,12 @@ func (p *ConsolidationPipeline) promoteEpisodeGroup(
 	group []int,
 	scopeSets map[string][]db.Scope,
 	untrusted map[string]string,
-	promotedSoFar int,
-) (promotedDelta, scopesCopied, outsideDelta int) {
+	attemptsSoFar int,
+) (promotedDelta, scopesCopied, outsideDelta int, attempted bool) {
 	best := longestPromotionEpisode(entries, group)
-	semanticValue := p.distillEpisodeGroup(ctx, entries, group, promotedSoFar)
+	semanticValue, attempted := p.distillEpisodeGroup(ctx, entries, group, attemptsSoFar)
 	if semanticValue == "" {
-		return 0, 0, 0
+		return 0, 0, 0, attempted
 	}
 
 	groupScopes := scopeSets[best.id]
@@ -136,7 +142,7 @@ func (p *ConsolidationPipeline) promoteEpisodeGroup(
 		copied, err := upsertPromotedSemantic(ctx, store, best.classification, key, semanticValue, groupScopes)
 		if err != nil {
 			log.Warn().Err(err).Msg("consolidation: promotion insert failed")
-			return 0, 0, 0
+			return 0, 0, 0, attempted
 		}
 		scopesCopied = copied
 	}
@@ -149,9 +155,9 @@ func (p *ConsolidationPipeline) promoteEpisodeGroup(
 		}
 	}
 	if source != "" {
-		return 0, 0, 1
+		return 0, 0, 1, attempted
 	}
-	return 1, scopesCopied, 0
+	return 1, scopesCopied, 0, attempted
 }
 
 func longestPromotionEpisode(entries []promotionEpisode, group []int) promotionEpisode {
@@ -164,13 +170,13 @@ func longestPromotionEpisode(entries []promotionEpisode, group []int) promotionE
 	return best
 }
 
-func (p *ConsolidationPipeline) distillEpisodeGroup(ctx context.Context, entries []promotionEpisode, group []int, promotedSoFar int) string {
+func (p *ConsolidationPipeline) distillEpisodeGroup(ctx context.Context, entries []promotionEpisode, group []int, attemptsSoFar int) (string, bool) {
 	maxDistill := p.MaxDistillPerRun
 	if maxDistill <= 0 {
 		maxDistill = p.curation().MaxDistillPerRun
 	}
-	if p.Distiller == nil || promotedSoFar >= maxDistill {
-		return ""
+	if p.Distiller == nil || attemptsSoFar >= maxDistill {
+		return "", false
 	}
 	groupTexts := make([]string, len(group))
 	for gi, idx := range group {
@@ -178,10 +184,10 @@ func (p *ConsolidationPipeline) distillEpisodeGroup(ctx context.Context, entries
 	}
 	distilled, err := p.Distiller.Distill(ctx, groupTexts)
 	if err != nil {
-		log.Debug().Err(err).Msg("consolidation: LLM distillation failed, group waits for the next run")
-		return ""
+		log.Warn().Err(err).Msg("consolidation: LLM distillation failed, group waits for the next run")
+		return "", true
 	}
-	return distilled
+	return distilled, true
 }
 
 func firstUntrustedGroupSource(entries []promotionEpisode, group []int, untrusted map[string]string) string {
