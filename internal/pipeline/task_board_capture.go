@@ -7,6 +7,7 @@ import (
 	"time"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/errbus"
 	"kopos/internal/llm"
@@ -416,9 +417,12 @@ func (p *Pipeline) summarizeWorkOutputTask(ctx context.Context, request, result,
 	// work-output task is already recorded, never on the response path. It writes a
 	// display-only board card and fails soft to "" on any error. See the off-pipeline
 	// LLM caller registry in ARCHITECTURE.md.
-	resp, err := p.llmSvc.Complete(ctx, &llm.Request{
-		Messages:  []llm.Message{{Role: "user", Content: prompt}},
-		MaxTokens: 300,
+	callCtx := llm.WithCostSource(core.WithLLMCaller(ctx, "task_board_summary"), llm.CostSourceBackground, "task_board_summary")
+	resp, err := p.llmSvc.Complete(callCtx, &llm.Request{
+		Messages:    []llm.Message{{Role: "user", Content: prompt}},
+		MaxTokens:   300,
+		NoReasoning: true,
+		NoEscalate:  true,
 	})
 	if err != nil || resp == nil {
 		return ""

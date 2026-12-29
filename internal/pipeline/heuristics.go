@@ -65,8 +65,10 @@ func isShortExplicitCorrectionFollowup(content string) bool {
 	if lower == "" || len(lower) > 160 {
 		return false
 	}
+	if isExplicitImperativeInstruction(content) {
+		return false
+	}
 	return strings.Contains(lower, ", not ") ||
-		strings.Contains(lower, " not ") && strings.ContainsAny(lower, ".,;:") ||
 		strings.Contains(lower, "i meant") ||
 		strings.Contains(lower, "i mean")
 }
@@ -357,22 +359,70 @@ var explicitImperativePrefixes = []string{
 	"reply ", "answer ", "say ", "respond ", "return ", "output ",
 	"list ", "show ", "tell ", "explain ", "describe ", "summarize ",
 	"check ", "run ", "write ", "read ", "find ", "search ", "forget ",
+	"delete ", "remove ", "update ", "edit ", "create ", "send ",
+	"open ", "stop ", "cancel ", "fix ", "build ", "fetch ", "save ",
+	"schedule ", "draft ", "remember ", "continue ", "proceed ", "resume ",
+}
+
+var politeImperativeLeadIns = []string{
+	"please ", "can you ", "could you ", "would you ", "will you ",
+	"hey, ", "hi, ", "hello, ", "hey! ", "hi! ", "hello! ",
 }
 
 // isExplicitImperativeInstruction reports whether content is a direct command or
-// format directive (such as "Reply with one word: confirmed.") that must never be
-// hijacked by the social-greeting resume offer even when an embedding classifier
-// scores a word inside it close to social prototypes.
+// format directive (such as "Reply with one word: confirmed." or "please delete X")
+// that must never be hijacked by the social-greeting resume offer even when an
+// embedding classifier scores a word inside it close to social prototypes.
 func isExplicitImperativeInstruction(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {
 		return false
 	}
-	if strings.Contains(lower, ":") {
+	if hasDirectiveColon(lower) {
 		return true
+	}
+	for range 3 {
+		stripped := false
+		for _, lead := range politeImperativeLeadIns {
+			if strings.HasPrefix(lower, lead) {
+				lower = strings.TrimSpace(strings.TrimPrefix(lower, lead))
+				stripped = true
+				break
+			}
+		}
+		if !stripped {
+			break
+		}
 	}
 	for _, p := range explicitImperativePrefixes {
 		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasDirectiveColon reports whether lower contains a colon used as a directive/format
+// separator (e.g. "reply with one word: confirmed") rather than an emoticon (":)", ":D")
+// or a clock time ("9:30").
+func hasDirectiveColon(lower string) bool {
+	for i := 0; i < len(lower); i++ {
+		if lower[i] != ':' {
+			continue
+		}
+		// Skip clock times like 9:30 or 14:00.
+		if i > 0 && i+1 < len(lower) && lower[i-1] >= '0' && lower[i-1] <= '9' && lower[i+1] >= '0' && lower[i+1] <= '9' {
+			continue
+		}
+		// Skip common emoticons like :), :-(, :d, :p, :/, :o.
+		if i+1 < len(lower) {
+			next := lower[i+1]
+			if next == ')' || next == '(' || next == '-' || next == 'd' || next == 'p' || next == '/' || next == 'o' || next == '|' {
+				continue
+			}
+		}
+		// Directive colons are preceded by a word character and followed by whitespace or end-of-line.
+		if i > 0 && (lower[i-1] >= 'a' && lower[i-1] <= 'z') && (i+1 == len(lower) || lower[i+1] == ' ' || lower[i+1] == '\n') {
 			return true
 		}
 	}

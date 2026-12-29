@@ -165,8 +165,16 @@ func (l *Loop) recordReadOnlyArgs(toolName, args string) {
 }
 
 func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) readOnlyGuardTrigger {
-	if !agenttools.IsReadOnlyExploration(tc.Function.Name) || recallsGatheredEvidence(session, tc) {
+	if !agenttools.IsReadOnlyExploration(tc.Function.Name) {
 		return readOnlyGuardTrigger{}
+	}
+	if recallsGatheredEvidence(session, tc) {
+		l.mu.Lock()
+		alreadyRecalled := l.hasRecalledEvidenceLocked(tc)
+		l.mu.Unlock()
+		if !alreadyRecalled {
+			return readOnlyGuardTrigger{}
+		}
 	}
 	argKey := agenttools.ReplayFingerprintForCall(tc.Function.Name, tc.Function.Arguments).Key
 	l.mu.Lock()
@@ -263,16 +271,21 @@ func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName strin
 	}
 	l.ranTools[strings.ToLower(strings.TrimSpace(toolName))] = true
 	switch {
-	case recallsGatheredEvidence(session, tc):
-		// Reading back evidence the turn already gathered is neither exploration nor execution
-		// progress, so the streak stays where it was.
+	case l.isFirstGatheredEvidenceRecall(session, tc):
+		// Reading back a withheld tool result once is neither exploration nor execution
+		// progress, so the streak stays where it was. Repeated recalls of the same
+		// tool_call_id fall through and count as read-only exploration.
 	case strings.EqualFold(strings.TrimSpace(toolName), "echo"):
 		// echo is a diagnostic no-op, never execution progress (#257).
 	case result != nil && result.Outcome == agenttools.OutcomeFailed:
-		// A failed execution call is not progress.
+		// A failed call is never execution progress; failed read-only calls still count
+		// toward exploration bounds so alternating failing read-only tools cannot loop forever.
+		if agenttools.IsReadOnlyExploration(toolName) {
+			l.readOnlyExplorationStreak++
+			l.totalReadOnlyCalls++
+		}
 	case agenttools.MakesExecutionProgress(toolName):
 		l.readOnlyExplorationStreak = 0
-		l.totalReadOnlyCalls = 0
 	case inspectionEvidenceCountsAsProgress(session, toolName, result):
 		l.readOnlyExplorationStreak = 0
 		if agenttools.IsReadOnlyExploration(toolName) {
@@ -284,6 +297,45 @@ func (l *Loop) noteToolOutcome(session *Session, tc llm.ToolCall, toolName strin
 	default:
 		l.readOnlyExplorationStreak = 0
 	}
+}
+
+// hasRecalledEvidenceLocked reports whether tc's tool_call_id was already recalled in this turn.
+// Caller holds l.mu.
+func (l *Loop) hasRecalledEvidenceLocked(tc llm.ToolCall) bool {
+	var args struct {
+		ToolCallID string `json:"tool_call_id"`
+	}
+	if json.Unmarshal([]byte(tc.Function.Arguments), &args) != nil {
+		return false
+	}
+	id := strings.TrimSpace(args.ToolCallID)
+	return id != "" && l.recalledEvidenceIDs[id]
+}
+
+// isFirstGatheredEvidenceRecall returns true only on the first recall_memory call for a given
+// withheld tool_call_id in this turn. Caller holds l.mu.
+func (l *Loop) isFirstGatheredEvidenceRecall(session *Session, tc llm.ToolCall) bool {
+	if !recallsGatheredEvidence(session, tc) {
+		return false
+	}
+	var args struct {
+		ToolCallID string `json:"tool_call_id"`
+	}
+	if json.Unmarshal([]byte(tc.Function.Arguments), &args) != nil {
+		return false
+	}
+	id := strings.TrimSpace(args.ToolCallID)
+	if id == "" {
+		return false
+	}
+	if l.recalledEvidenceIDs == nil {
+		l.recalledEvidenceIDs = make(map[string]bool)
+	}
+	if l.recalledEvidenceIDs[id] {
+		return false
+	}
+	l.recalledEvidenceIDs[id] = true
+	return true
 }
 
 // recallsGatheredEvidence reports whether tc is a recall_memory call that names, by tool_call_id, a
@@ -401,25 +453,49 @@ func isReadOnlyInspectionRequest(session *Session) bool {
 		return false
 	}
 	mutatingCues := []string{
-		"write ", "create ", "edit ", "modify ", "update ", "delete ", "remove ",
-		"fix ", "refactor ", "implement ", "build ", "send ", "schedule ", "deploy ",
-		"replace ", "patch ", "add a ", "add an ",
+		"write", "create", "edit", "modify", "update", "delete", "remove",
+		"fix", "refactor", "implement", "build", "send", "schedule", "deploy",
+		"replace", "patch", "add a", "add an",
 	}
 	for _, cue := range mutatingCues {
-		if strings.Contains(userText, cue) {
+		if hasWordCue(userText, cue) {
 			return false
 		}
 	}
 	readOnlyCues := []string{
-		"search ", "find ", "list ", "inspect ", "scan ", "grep ", "locate ",
-		"show me ", "check ", "look up ", "look for ",
+		"search", "find", "list", "inspect", "scan", "grep", "locate",
+		"show me", "check", "look up", "look for",
 	}
 	for _, cue := range readOnlyCues {
-		if strings.Contains(userText, cue) {
+		if hasWordCue(userText, cue) {
 			return true
 		}
 	}
 	return false
+}
+
+// hasWordCue reports whether lower contains phrase bounded by non-letter/digit characters
+// (or string edges), preventing false positives like "checklist" matching "list" and false
+// negatives like "delete." missing "delete ".
+func hasWordCue(lower, phrase string) bool {
+	isWord := func(b byte) bool {
+		return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+	}
+	start := 0
+	for {
+		idx := strings.Index(lower[start:], phrase)
+		if idx < 0 {
+			return false
+		}
+		abs := start + idx
+		leftOK := abs == 0 || !isWord(lower[abs-1])
+		end := abs + len(phrase)
+		rightOK := end == len(lower) || !isWord(lower[end])
+		if leftOK && rightOK {
+			return true
+		}
+		start = abs + 1
+	}
 }
 
 // detectLoop checks if the same tool+params has been called repeatedly.

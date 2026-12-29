@@ -193,7 +193,10 @@ func (o outreachSender) draftInVoice(ctx context.Context, kind, facts, fallback 
 	sys.WriteString("- Invite the operator to simply reply in plain English.\n")
 	sys.WriteString("- Output only the message text to send.\n")
 
-	callCtx, cancel := context.WithTimeout(ctx, outreachVoiceTimeout)
+	callCtx, cancel := context.WithTimeout(
+		llm.WithCostSource(core.WithLLMCaller(ctx, "agency_outreach_voice"), llm.CostSourceBackground, "agency_outreach_voice"),
+		outreachVoiceTimeout,
+	)
 	defer cancel()
 	// APPROVED OFF-PIPELINE LLM CALLER: agency outreach voice drafting is a
 	// bounded, non-tool, single-turn phrasing helper with a deterministic
@@ -202,6 +205,7 @@ func (o outreachSender) draftInVoice(ctx context.Context, kind, facts, fallback 
 		Model:       o.voiceModel,
 		MaxTokens:   outreachVoiceMaxTokens,
 		NoReasoning: true,
+		NoEscalate:  true,
 		Messages: []llm.Message{
 			{Role: "system", Content: sys.String()},
 			{Role: "user", Content: facts},

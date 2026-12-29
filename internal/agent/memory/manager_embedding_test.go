@@ -195,10 +195,11 @@ func TestConsolidation_BackfillsEmbeddings(t *testing.T) {
 	ctx := context.Background()
 
 	// Seed episodic entries WITHOUT embeddings (simulating pre-pipeline entries).
+	topics := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
 	for i := 0; i < 5; i++ {
 		_, err := store.ExecContext(ctx,
 			`INSERT INTO episodic_memory (id, classification, content) VALUES (?, 'test', ?)`,
-			db.NewID(), "test episodic entry for backfill verification")
+			db.NewID(), "distinct episodic backfill topic "+topics[i]+" verification entry")
 		if err != nil {
 			t.Fatalf("seed episodic %d: %v", i, err)
 		}

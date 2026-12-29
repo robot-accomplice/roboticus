@@ -484,3 +484,48 @@ func TestExpandShortFollowup_ExplicitImperativeNotHijackedAsSocialGreeting(t *te
 		t.Fatalf("explicit imperative content altered: got %q", e.content)
 	}
 }
+
+func TestIsExplicitImperativeInstruction_PoliteAndDirectiveColon(t *testing.T) {
+	for _, wantTrue := range []string{
+		"Reply with one word: confirmed.",
+		"please delete the old draft",
+		"can you fix the failing test",
+		"hi, update the config file",
+		"Hey! Continue with the deployment",
+	} {
+		if !isExplicitImperativeInstruction(wantTrue) {
+			t.Errorf("isExplicitImperativeInstruction(%q) = false, want true", wantTrue)
+		}
+	}
+	for _, wantFalse := range []string{
+		"good morning :)",
+		"hey, 9:30 already",
+		"hello there",
+		"hi!",
+	} {
+		if isExplicitImperativeInstruction(wantFalse) {
+			t.Errorf("isExplicitImperativeInstruction(%q) = true, want false", wantFalse)
+		}
+	}
+}
+
+func TestIsShortExplicitCorrectionFollowup_DoesNotHijackNegatedImperatives(t *testing.T) {
+	for _, wantFalse := range []string{
+		"Hey, please reply with the exact token SMOKE_RETEST_2_OK and nothing else. Do not call any tools.",
+		"I am not sure, can you check?",
+		"Please do not overwrite the file.",
+	} {
+		if isShortExplicitCorrectionFollowup(wantFalse) {
+			t.Errorf("isShortExplicitCorrectionFollowup(%q) = true, want false", wantFalse)
+		}
+	}
+	for _, wantTrue := range []string{
+		"Madeira, not Madrid.",
+		"I meant the staging database.",
+		"I mean the second file.",
+	} {
+		if !isShortExplicitCorrectionFollowup(wantTrue) {
+			t.Errorf("isShortExplicitCorrectionFollowup(%q) = false, want true", wantTrue)
+		}
+	}
+}

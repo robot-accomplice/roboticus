@@ -90,6 +90,7 @@ func (d *ServiceImageDescriber) DescribeImage(ctx context.Context, req ImageRequ
 	if strings.TrimSpace(core.LLMCallerFromCtx(callCtx)) == "" {
 		callCtx = core.WithLLMCaller(callCtx, "memory_image_description")
 	}
+	callCtx = llm.WithCostSource(callCtx, llm.CostSourceBackground, core.LLMCallerFromCtx(callCtx))
 	call := FactCall{Model: model, Request: recordedImageRequest(r)}
 	resp, err := d.LLMSvc.Complete(callCtx, r)
 	if err != nil {

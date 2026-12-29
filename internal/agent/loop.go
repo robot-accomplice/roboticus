@@ -201,7 +201,8 @@ type Loop struct {
 	lastNoProgress            recentInferenceOutcome
 	avoidedRoutes             map[string]bool // per-turn: "provider/model" routes excluded after a no-progress churn so the next inference advances to a fallback (F-A5)
 	readOnlyExplorationStreak int
-	totalReadOnlyCalls        int // per-turn read-only calls since last execution progress across all profiles (#261)
+	totalReadOnlyCalls        int             // per-turn cumulative read-only calls across all profiles (#261)
+	recalledEvidenceIDs       map[string]bool // tool_call_ids already recalled via recall_memory in this turn
 	unchangedReadOnlyStreak   int
 	unchangedReadOnlyByTool   map[string]int             // per-tool unchanged read-only result streak (#210)
 	seenReadOnlyArgs          map[string]map[string]bool // tool -> canonical args seen in this turn (#243)

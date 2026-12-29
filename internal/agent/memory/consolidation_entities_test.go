@@ -431,3 +431,30 @@ func TestAnAliasNeedsANameThatResemblesTheKnownName(t *testing.T) {
 		t.Fatal("a full form of a known name (Ashley Machen for Ashley) was not kept as an alias")
 	}
 }
+
+func TestPhaseEntities_BoundsFailedAttemptsPerRun(t *testing.T) {
+	store := testutil.TempStore(t)
+	seedFacts(t, store, time.Now().UTC().Add(-time.Hour),
+		`{"subject":"Alice","predicate":"visited","object":"Lisbon","sentence":"Alice visited Lisbon."},
+		 {"subject":"Bob","predicate":"visited","object":"Porto","sentence":"Bob visited Porto."},
+		 {"subject":"Carol","predicate":"visited","object":"Faro","sentence":"Carol visited Faro."},
+		 {"subject":"Dave","predicate":"visited","object":"Braga","sentence":"Dave visited Braga."}`)
+	p := factPipeline(nil)
+	p.FactExtraction.UnitsPerRun = 2
+	p.FactExtraction.EntityFactsPerRequest = 1
+	p.FactExtraction.MaxAttempts = 5
+
+	calls := 0
+	p.FactExtractor = &fakeExtractor{replyFor: func(string) string {
+		calls++
+		return "not valid json"
+	}}
+
+	typed := p.phaseEntities(context.Background(), store)
+	if typed != 0 {
+		t.Fatalf("typed = %d, want 0", typed)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 (bounded by UnitsPerRun even when every reply fails to parse)", calls)
+	}
+}
