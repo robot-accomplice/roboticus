@@ -257,3 +257,47 @@ func TestServiceDistiller_PromptContainsAllEntries(t *testing.T) {
 		}
 	}
 }
+
+type failingCountDistiller struct {
+	calls int
+}
+
+func (f *failingCountDistiller) Distill(_ context.Context, _ []string) (string, error) {
+	f.calls++
+	return "", fmt.Errorf("distillation returned empty response")
+}
+
+// A failing distiller must still be bounded by MaxDistillPerRun attempts rather than
+// looping over every candidate group every hour (observed: 43 failed calls/hour when
+// thinking models exhausted MaxTokens=100 in reasoning_content).
+func TestEpisodicPromotion_BoundsFailedDistillAttempts(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	// Seed 4 distinct groups of 3 identical episodes each (4 > MaxDistillPerRun=2).
+	for g := 0; g < 4; g++ {
+		for k := 0; k < 3; k++ {
+			id := fmt.Sprintf("ep-g%d-k%d", g, k)
+			content := fmt.Sprintf("unique topic%dalpha recurring pattern%dbeta verified", g, g)
+			if _, err := store.ExecContext(ctx,
+				`INSERT INTO episodic_memory (id, classification, content, memory_state) VALUES (?, 'observation', ?, 'active')`,
+				id, content,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	fd := &failingCountDistiller{}
+	p := &ConsolidationPipeline{
+		Distiller:        fd,
+		MaxDistillPerRun: 2,
+	}
+	promoted, _ := p.episodicPromotion(ctx, store)
+	if promoted != 0 {
+		t.Fatalf("promoted = %d, want 0", promoted)
+	}
+	if fd.calls != 2 {
+		t.Fatalf("distill attempts = %d, want 2 (bounded by MaxDistillPerRun even on error)", fd.calls)
+	}
+}

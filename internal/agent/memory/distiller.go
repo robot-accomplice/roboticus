@@ -45,10 +45,12 @@ func (d *ServiceDistiller) Distill(ctx context.Context, entries []string) (strin
 	}
 	callCtx = llm.WithCostSource(callCtx, "background", "memory_distillation")
 	resp, err := d.LLMSvc.Complete(callCtx, &llm.Request{
-		Model:     d.LLMSvc.MaintenanceModel(),
-		AgentRole: "subagent",
-		Messages:  []llm.Message{{Role: "user", Content: prompt.String()}},
-		MaxTokens: 100,
+		Model:       d.LLMSvc.MaintenanceModel(),
+		AgentRole:   "subagent",
+		Messages:    []llm.Message{{Role: "user", Content: prompt.String()}},
+		MaxTokens:   100,
+		NoReasoning: true,
+		NoEscalate:  true,
 	})
 	if err != nil {
 		return "", fmt.Errorf("distillation inference failed: %w", err)
