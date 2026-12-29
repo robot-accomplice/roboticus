@@ -26,3 +26,32 @@ func TestFolderNameAcceptsTheListingForm(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveFolderBySpecialUse(t *testing.T) {
+	folders := []MailFolder{
+		{Name: "INBOX"},
+		{Name: "Sent", SpecialUse: `\Sent`},
+		{Name: "Drafts", SpecialUse: `\Drafts`},
+		{Name: "Trash", SpecialUse: `\Trash`},
+		{Name: "Archive", SpecialUse: `\Archive`},
+		{Name: "Spam", SpecialUse: `\Junk`},
+	}
+
+	cases := map[string]string{
+		"Sent Mail":     "Sent",
+		"Sent Items":    "Sent",
+		"Junk":          "Spam",
+		"Deleted Items": "Trash",
+		"Draft":         "Drafts",
+	}
+	for alias, want := range cases {
+		got, ok := resolveFolderBySpecialUse(folders, alias)
+		if !ok || got != want {
+			t.Errorf("resolveFolderBySpecialUse(%q) = (%q, %v), want (%q, true)", alias, got, ok, want)
+		}
+	}
+
+	if got, ok := resolveFolderBySpecialUse(folders, "Custom/Project"); ok {
+		t.Errorf("non-alias folder should not resolve, got (%q, true)", got)
+	}
+}

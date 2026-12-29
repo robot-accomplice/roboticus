@@ -178,11 +178,11 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		AutonomyMaxTurnDurationSecs: 90, // Rust parity: 90s (was 300)
 		LogLevel:                    "info",
 		LogFormat:                   LogFormatConsole,
-		DelegationEnabled:      true,
-		CompositionPolicy:      "propose",
-		SkillCreationRigor:     "validate", // Rust parity: generate|validate|full
-		OutputValidationPolicy: "sample",   // Rust parity: strict|sample|off
-		SlowPathInformEnabled:  false,
+		DelegationEnabled:           true,
+		CompositionPolicy:           "propose",
+		SkillCreationRigor:          "validate", // Rust parity: generate|validate|full
+		OutputValidationPolicy:      "sample",   // Rust parity: strict|sample|off
+		SlowPathInformEnabled:       false,
 	}
 }
 
@@ -290,6 +290,7 @@ func defaultAgencyConfig() AgencyConfig {
 		AllowedScopes:          []string{"scheduler", "tasks", "memory"},
 		AllowedActionClasses:   []string{"observe", "summarize", "diagnose"},
 		NotificationPolicy:     AgencyNotificationSummaryOnly,
+		ReadOnlyNoReasoning:    true,
 		Outreach: AgencyOutreachConfig{
 			MaxPerDay:          DefaultAgencyOutreachMaxPerDay,
 			MinIntervalMinutes: DefaultAgencyOutreachMinIntervalMinutes,

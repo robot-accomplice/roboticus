@@ -17,6 +17,9 @@ import (
 func TestProactiveMemory_SurfacesSignalNotRawVolume(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s', 'default', 'test')`); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
 
 	// 30 stale-but-high-importance questions (older than the recency window) and
 	// 3 recent-but-low-importance questions (below the floor) are noise. Two recent
@@ -72,6 +75,9 @@ INSERT INTO working_memory (id, session_id, entry_type, content, importance, cre
 func TestProactiveMemory_DoesNotResurfaceExhaustedOrParkedCandidate(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s', 'default', 'test')`); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
 
 	if _, err := store.ExecContext(ctx, `
 INSERT INTO working_memory (id, session_id, entry_type, content, importance, created_at) VALUES
@@ -103,6 +109,39 @@ INSERT INTO working_memory (id, session_id, entry_type, content, importance, cre
 	}
 	if got["parked"] {
 		t.Fatalf("parked candidate must not be re-surfaced")
+	}
+}
+
+func TestProactiveMemory_ExcludesDeletedSessionRows(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('live-sess', 'default', 'test')`); err != nil {
+		t.Fatalf("seed live session: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `
+INSERT INTO working_memory (id, session_id, entry_type, content, importance, created_at) VALUES
+  ('from-live','live-sess','unresolved_question','live question', 9, datetime('now')),
+  ('from-deleted','deleted-sess','unresolved_question','deleted smoke question', 9, datetime('now')),
+  ('from-global','','unresolved_question','global question', 9, datetime('now'))`); err != nil {
+		t.Fatalf("seed working_memory: %v", err)
+	}
+
+	rows, err := NewAgencyCandidateRepository(store).ProactiveMemory(ctx)
+	if err != nil {
+		t.Fatalf("ProactiveMemory: %v", err)
+	}
+	got := map[string]bool{}
+	for _, r := range rows {
+		got[r.ID] = true
+	}
+	if !got["from-live"] {
+		t.Fatalf("live-session row must be surfaced, got %v", got)
+	}
+	if !got["from-global"] {
+		t.Fatalf("global (empty session_id) row must be surfaced, got %v", got)
+	}
+	if got["from-deleted"] {
+		t.Fatalf("deleted-session row must not be surfaced as an agency candidate")
 	}
 }
 

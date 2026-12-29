@@ -461,19 +461,19 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	logContextContract(contractViolations)
 
 	return &llm.Request{
-		Messages:       result,
-		Tools:          cb.toolDefs,
-		ToolChoice:     requiredToolChoice(session, cb.toolDefs),
-		MaxTokens:      0, // no-limit: length is shaped in-prompt, not capped
+		Messages:        result,
+		Tools:           cb.toolDefs,
+		ToolChoice:      requiredToolChoice(session, cb.toolDefs),
+		MaxTokens:       0, // no-limit: length is shaped in-prompt, not capped
 		ContextBudget:   st.budget,
 		ContextWindow:   cb.config.ModelContextWindow,
 		PromptTokens:    cb.estimateRequestTokens(result, cb.toolDefs),
 		OccupancyLedger: ledger,
-		IntentClass:    llmIntentClassForSession(session),
-		AgentRole:      session.AgentRole(),
-		TurnWeight:     session.TurnWeight(),
-		TaskIntent:     session.TaskIntent(),
-		TaskComplexity: session.TaskComplexity(),
-		NoReasoning:    cb.config.LightTurnNoReasoning && session.TurnWeight() == "light" && session.TaskIntent() == "conversation",
+		IntentClass:     llmIntentClassForSession(session),
+		AgentRole:       session.AgentRole(),
+		TurnWeight:      session.TurnWeight(),
+		TaskIntent:      session.TaskIntent(),
+		TaskComplexity:  session.TaskComplexity(),
+		NoReasoning:     cb.config.ForceNoReasoning || (cb.config.LightTurnNoReasoning && session.TurnWeight() == "light" && session.TaskIntent() == "conversation"),
 	}
 }

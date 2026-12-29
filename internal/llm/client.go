@@ -284,6 +284,7 @@ func (c *Client) normalizeProviderMessages(req *Request) ProviderMessageNormaliz
 	return NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format:                       c.provider.Format,
 		Behavior:                     c.provider.Behavior,
+		IsLocal:                      c.provider.IsLocal,
 		Messages:                     req.Messages,
 		DisableStructuredToolHistory: len(req.Tools) == 0,
 	})

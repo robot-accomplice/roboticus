@@ -39,6 +39,9 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 	if maxTurns := e.AgencyConfig.EffectiveMaxExecutionTurns(); maxTurns > 0 {
 		ctx = core.WithMaxReactTurns(ctx, maxTurns)
 	}
+	if agency.IsReadOnlyActionClass(decision.ActionClass) && e.AgencyConfig.ReadOnlyNoReasoning {
+		ctx = core.WithForceNoReasoning(ctx)
+	}
 
 	// Autonomous-spend cost guard (educate, don't forbid): when both paid-cloud caps
 	// are 0 (default), degrade this autonomous turn to the free local route AND forbid

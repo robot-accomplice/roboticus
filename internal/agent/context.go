@@ -80,6 +80,10 @@ type ContextConfig struct {
 	// LightTurnNoReasoning sets NoReasoning on light conversational turns
 	// (TurnWeight="light" && TaskIntent="conversation") for local hybrid-reasoning models.
 	LightTurnNoReasoning bool
+
+	// ForceNoReasoning sets NoReasoning unconditionally on local hybrid-reasoning models
+	// (used for read-only autonomous agency turns when agency.read_only_no_reasoning is enabled).
+	ForceNoReasoning bool
 }
 
 // defaultCharsPerToken is the estimator ratio when the config sets none. 4 chars per token
@@ -92,10 +96,10 @@ const defaultCharsPerToken = 3
 // DefaultContextConfig returns sensible defaults.
 func DefaultContextConfig() ContextConfig {
 	return ContextConfig{
-		MaxTokens:         8192,
-		SoulMaxContextPct: 0.4,
-		SoftTrimRatio:     0.8,
-		HardClearRatio:    0.95,
+		MaxTokens:            8192,
+		SoulMaxContextPct:    0.4,
+		SoftTrimRatio:        0.8,
+		HardClearRatio:       0.95,
 		CharsPerToken:        defaultCharsPerToken,
 		AntiFadeAfter:        10,
 		LightTurnNoReasoning: true,
@@ -108,6 +112,14 @@ func (cb *ContextBuilder) SetLightTurnNoReasoning(enabled bool) {
 		return
 	}
 	cb.config.LightTurnNoReasoning = enabled
+}
+
+// SetForceNoReasoning forces NoReasoning=true on local hybrid-reasoning models for this turn.
+func (cb *ContextBuilder) SetForceNoReasoning(enabled bool) {
+	if cb == nil {
+		return
+	}
+	cb.config.ForceNoReasoning = enabled
 }
 
 // defaultInputBudgetFraction reserves ~25% of the model window for output when
@@ -259,9 +271,9 @@ type ContextBuilder struct {
 	promptCalibMu          sync.Mutex
 	measuredPromptOverhead int
 	memory                 string // current memory block
-	memoryIndex     string // lightweight memory index for recall_memory
-	toolCatalog     string // thin tool catalog injected so the model can call request_tools
-	lessons         string // lessons from the principal's corrections (S1); part of the fixed head
+	memoryIndex            string // lightweight memory index for recall_memory
+	toolCatalog            string // thin tool catalog injected so the model can call request_tools
+	lessons                string // lessons from the principal's corrections (S1); part of the fixed head
 
 	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
 	// proof obligations, capability snapshot, Local time / runtime metadata) that

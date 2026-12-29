@@ -149,6 +149,9 @@ type AgencyConfig struct {
 	// observe/summarize/diagnose checks every cadence tick, so paying a cloud
 	// provider for them is the recurring autonomous-cost burn.
 	PreferLocalModel bool `json:"prefer_local_model" toml:"prefer_local_model" mapstructure:"prefer_local_model"`
+	// ReadOnlyNoReasoning sets NoReasoning on read-only agency turns (observe, summarize, diagnose)
+	// when routed to a local hybrid-reasoning model, avoiding 600-900 token thinking overhead per step.
+	ReadOnlyNoReasoning bool `json:"read_only_no_reasoning" toml:"read_only_no_reasoning" mapstructure:"read_only_no_reasoning"`
 }
 
 // EffectiveMaxExecutionTurns resolves agency.max_execution_turns: 0 defaults to

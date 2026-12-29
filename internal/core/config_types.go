@@ -33,7 +33,17 @@ type ToolSearchConfig struct {
 	// Empty list disables pinning entirely; the default list is applied
 	// when this field is unset.
 	AlwaysInclude []string `json:"always_include" toml:"always_include" mapstructure:"always_include"`
+
+	// CatalogDescMaxRunes bounds each unselected tool's description in the
+	// prompt's Tool catalog section (0 = auto DefaultToolCatalogDescMaxRunes;
+	// negative disables truncation). Compact 1-line entries cut ~2.4K-3.2K
+	// tokens per cold prompt while keeping every tool discoverable via request_tools.
+	CatalogDescMaxRunes int `json:"catalog_desc_max_runes,omitempty" toml:"catalog_desc_max_runes" mapstructure:"catalog_desc_max_runes"`
 }
+
+// DefaultToolCatalogDescMaxRunes is the default rune cap per unselected tool
+// description in the prompt's Tool catalog when catalog_desc_max_runes is 0.
+const DefaultToolCatalogDescMaxRunes = 80
 
 // MCPConfig holds MCP (Model Context Protocol) server configuration.
 type MCPConfig struct {
