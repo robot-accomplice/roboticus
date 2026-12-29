@@ -244,3 +244,20 @@ func MaxReactTurnsFromCtx(ctx context.Context) int {
 	n, _ := ctx.Value(maxReactTurnsKey{}).(int)
 	return n
 }
+
+type forceNoReasoningKey struct{}
+
+// WithForceNoReasoning marks ctx so local hybrid-reasoning models run with NoReasoning=true
+// (e.g. read-only autonomous agency turns when agency.read_only_no_reasoning is enabled).
+func WithForceNoReasoning(ctx context.Context) context.Context {
+	return context.WithValue(ctx, forceNoReasoningKey{}, true)
+}
+
+// ForceNoReasoningFromCtx reports whether ctx requires NoReasoning=true on local models.
+func ForceNoReasoningFromCtx(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(forceNoReasoningKey{}).(bool)
+	return v
+}

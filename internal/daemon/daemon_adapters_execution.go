@@ -31,22 +31,22 @@ import (
 // agenttools.SelectToolDefs instead of bulk-injecting the full
 // registry.
 type executorAdapter struct {
-	cfgMu           sync.RWMutex
-	llmSvc          *llm.Service
-	store           *db.Store
-	tools           *agent.ToolRegistry
-	policy          *policy.Engine
-	approvals       *policy.ApprovalManager
-	injection       *agent.InjectionDetector
-	memMgr          *memory.Manager
-	embedClient     *llm.EmbeddingClient
-	toolSearchCfg   agenttools.ToolSearchConfig
-	promptConfig    agent.PromptConfig
-	budgetCfg       *core.ContextBudgetConfig
-	memoryBudgets   map[string]float64
-	cacheCfg             *core.CacheConfig
-	useDigest            bool
-	lightTurnNoReasoning bool
+	cfgMu                  sync.RWMutex
+	llmSvc                 *llm.Service
+	store                  *db.Store
+	tools                  *agent.ToolRegistry
+	policy                 *policy.Engine
+	approvals              *policy.ApprovalManager
+	injection              *agent.InjectionDetector
+	memMgr                 *memory.Manager
+	embedClient            *llm.EmbeddingClient
+	toolSearchCfg          agenttools.ToolSearchConfig
+	promptConfig           agent.PromptConfig
+	budgetCfg              *core.ContextBudgetConfig
+	memoryBudgets          map[string]float64
+	cacheCfg               *core.CacheConfig
+	useDigest              bool
+	lightTurnNoReasoning   bool
 	maxTurnDuration        time.Duration
 	maxReactTurns          int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
 	maxReadOnlyExploration int // agent.max_read_only_exploration; 0 = auto, <0 = disabled
@@ -158,6 +158,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	untrustedTaintOff := a.untrustedTaintOff
 	a.cfgMu.RUnlock()
 	ctxBuilder.SetLightTurnNoReasoning(lightTurnNoReasoning)
+	ctxBuilder.SetForceNoReasoning(core.ForceNoReasoningFromCtx(ctx))
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(maxReactTurns, loopCfg.MaxTurns)
@@ -365,6 +366,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	ctxBuilder.SetLightTurnNoReasoning(a.lightTurnNoReasoning)
+	ctxBuilder.SetForceNoReasoning(core.ForceNoReasoningFromCtx(ctx))
 	applyContextWindow(ctx, a.llmSvc, ctxBuilder, a.bundledChatCtxSize)
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true

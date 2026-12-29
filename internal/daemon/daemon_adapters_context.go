@@ -181,7 +181,7 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 		searchSource = "fallback"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
-		ctxBuilder.SetToolCatalog(renderToolCatalog(catalog))
+		ctxBuilder.SetToolCatalog(renderToolCatalogWithMaxRunes(catalog, toolSearchCfg.CatalogDescMaxRunes))
 	}
 	return selectedDefs, searchStats, searchSource, selectedSet
 }

@@ -33,6 +33,7 @@ const (
 type ProviderMessageNormalizationInput struct {
 	Format                       APIFormat
 	Behavior                     ProviderBehavior
+	IsLocal                      bool
 	Messages                     []Message
 	DisableStructuredToolHistory bool
 }

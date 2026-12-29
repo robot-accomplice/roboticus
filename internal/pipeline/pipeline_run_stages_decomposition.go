@@ -154,10 +154,17 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 
 	// Persist the synthesis as a plan entry in working memory so later turns
 	// can see the current task's executive state. Record only
-	// when we have real subgoals so we do not spam the table with trivial plans.
-	if len(verificationSubgoalsHint) > 0 && pc.session != nil && p.store != nil {
+	// when we have real subgoals on a non-conversational turn so casual replies
+	// do not pollute Executive State.
+	if shouldRecordTaskSynthesisPlan(pc.synthesis.Intent, verificationSubgoalsHint) && pc.session != nil && p.store != nil {
 		p.recordTaskSynthesisPlan(ctx, pc, verificationSubgoalsHint)
 	}
+}
+
+// shouldRecordTaskSynthesisPlan returns true only when synthesis produced real
+// verification subgoals for a non-conversational turn.
+func shouldRecordTaskSynthesisPlan(intent string, subgoals []string) bool {
+	return len(subgoals) > 0 && intent != "conversational"
 }
 
 // recordTaskSynthesisPlan persists the synthesized plan into working memory

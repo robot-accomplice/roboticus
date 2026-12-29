@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/turnpolicy"
@@ -149,8 +150,15 @@ func promptToolSurface(defs []llm.ToolDef) ([]string, [][2]string) {
 // system-message text injected by ContextBuilder.SetToolCatalog. Returns
 // empty string when entries is empty (no catalog message is injected).
 func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
+	return renderToolCatalogWithMaxRunes(entries, core.DefaultToolCatalogDescMaxRunes)
+}
+
+func renderToolCatalogWithMaxRunes(entries []agenttools.ToolCatalogEntry, maxDescRunes int) string {
 	if len(entries) == 0 {
 		return ""
+	}
+	if maxDescRunes == 0 {
+		maxDescRunes = core.DefaultToolCatalogDescMaxRunes
 	}
 	var sb strings.Builder
 	sb.WriteString("Tool catalog: additional tools you can load with request_tools(names):\n")
@@ -158,10 +166,31 @@ func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
 		sb.WriteString("- ")
 		sb.WriteString(e.Name)
 		sb.WriteString(": ")
-		sb.WriteString(e.Description)
+		sb.WriteString(compactCatalogDescription(e.Description, maxDescRunes))
 		sb.WriteByte('\n')
 	}
 	return strings.TrimRight(sb.String(), "\n")
+}
+
+// compactCatalogDescription condenses a multi-sentence tool description to its first
+// clause/sentence capped at maxRunes (<0 disables truncation), cutting ~65% of catalog
+// bytes while preserving tool discoverability for request_tools.
+func compactCatalogDescription(desc string, maxRunes int) string {
+	s := strings.Join(strings.Fields(desc), " ")
+	if maxRunes < 0 || s == "" {
+		return s
+	}
+	if idx := strings.Index(s, ". "); idx > 0 && idx < maxRunes {
+		s = s[:idx+1]
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 3 {
+		return string(runes[:maxRunes])
+	}
+	return strings.TrimRight(string(runes[:maxRunes-3]), " ,;:") + "..."
 }
 
 // catalogToolNames extracts the tool names from the embedder-ranked catalog band

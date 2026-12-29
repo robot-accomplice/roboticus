@@ -328,32 +328,6 @@ func FolderName(arg string) string {
 	return arg
 }
 
-// openFolder connects and opens a folder: EXAMINE when readOnly, else SELECT.
-// It returns the folder name it opened.
-func (s *Service) openFolder(ctx context.Context, folder string, readOnly bool) (*imapConn, string, error) {
-	folder = FolderName(folder)
-	if folder == "" {
-		folder = inboxFolder
-	}
-	quoted, err := imapQuote(folder)
-	if err != nil {
-		return nil, "", fmt.Errorf("folder: %w", err)
-	}
-	conn, err := s.imapOpen(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	verb := "SELECT"
-	if readOnly {
-		verb = "EXAMINE"
-	}
-	if err := imapCommand(conn, verb+" "+quoted); err != nil {
-		_ = conn.Close()
-		return nil, "", fmt.Errorf("imap open folder %s: %w", folder, err)
-	}
-	return conn, folder, nil
-}
-
 // imapPeek fetches the named header fields and the text of one message by UID
 // with BODY.PEEK. An empty header means the folder holds no such UID.
 func imapPeek(c *imapConn, uid int, fields string) (header, body string, err error) {

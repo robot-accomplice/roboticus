@@ -113,7 +113,7 @@ func (s *openAINormalizeState) normalizeAssistantToolCalls(input ProviderMessage
 		"content":    m.Content,
 		"tool_calls": openAICompatibleToolCalls(m.ToolCalls),
 	}
-	if m.ReasoningContent != "" {
+	if m.ReasoningContent != "" && (!input.IsLocal || input.Behavior.RequireReasoningContentForToolCalls) {
 		msg["reasoning_content"] = m.ReasoningContent
 	}
 	for _, tc := range m.ToolCalls {

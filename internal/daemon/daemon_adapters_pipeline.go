@@ -104,8 +104,9 @@ func resolveToolSearchConfig(c core.ToolSearchConfig) agenttools.ToolSearchConfi
 	}
 
 	return agenttools.ToolSearchConfig{
-		TopK:          topK,
-		TokenBudget:   tokenBudget,
-		AlwaysInclude: alwaysInclude,
+		TopK:                topK,
+		TokenBudget:         tokenBudget,
+		AlwaysInclude:       alwaysInclude,
+		CatalogDescMaxRunes: c.CatalogDescMaxRunes,
 	}
 }
