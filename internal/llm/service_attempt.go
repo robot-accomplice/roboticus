@@ -69,6 +69,10 @@ func (s *Service) recordDeliveredObservations(req *Request, resp *Response, late
 // Rule 13: on loyd (turn 0d2e2cba, 2026-11-18) rejected attempts recorded no
 // tokens, so the turn's real prompt cost was hidden.
 func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm providerModel, latencyMs int64, qScore float64, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte, status string) {
+	timings, hasTimings := ParseRuntimeTimings(rawResponse)
+	if resp != nil && resp.Usage.CacheReadTokens == 0 && hasTimings && timings.CacheN > 0 {
+		resp.Usage.CacheReadTokens = timings.CacheN
+	}
 	// The cost row carries the turn id from the context. Before this, every
 	// inference_costs row had an empty turn_id. Read the value now: the
 	// background worker runs with its own context.
@@ -108,14 +112,14 @@ func (s *Service) recordAttemptUsage(ctx context.Context, resp *Response, pm pro
 	// queryable per attempt: single-slot prefix-cache reuse (cache_n reused / prompt_n
 	// re-evaluated), and WHERE THE LATENCY WENT (prompt evaluation against generation).
 	// Both were recoverable before only by re-parsing the raw provider response.
-	if t, ok := ParseRuntimeTimings(rawResponse); ok {
-		details["kv_cache_n"] = t.CacheN
-		details["kv_prompt_n"] = t.PromptN
-		details["kv_prompt_ms"] = t.PromptMs
-		details["prefill_tokens_per_sec"] = t.PromptPerSecond
-		details["decode_n"] = t.PredictedN
-		details["decode_ms"] = t.PredictedMs
-		details["decode_tokens_per_sec"] = t.PredictedPerSecond
+	if hasTimings {
+		details["kv_cache_n"] = timings.CacheN
+		details["kv_prompt_n"] = timings.PromptN
+		details["kv_prompt_ms"] = timings.PromptMs
+		details["prefill_tokens_per_sec"] = timings.PromptPerSecond
+		details["decode_n"] = timings.PredictedN
+		details["decode_ms"] = timings.PredictedMs
+		details["decode_tokens_per_sec"] = timings.PredictedPerSecond
 	}
 	addTraceEnvelope(details, "provider_response", rawResponse)
 	summary, userSummary := "inference attempt succeeded", "One model candidate completed successfully."
