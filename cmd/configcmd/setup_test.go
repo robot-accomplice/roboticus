@@ -8,6 +8,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/testutil"
 )
 
 func TestBuildConfigTOML_Ollama(t *testing.T) {
@@ -235,7 +236,7 @@ func TestSetupPersonalityCheck_ReportsMisplacedKeysAndExitsNonZero(t *testing.T)
 	if err := os.WriteFile(filepath.Join(ws, "OPERATOR.toml"), []byte("[preferences]\ncontext = \"misplaced\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("KOPOS_HOME", filepath.Join(home, ".kopos"))
 
 	var outBuf, errBuf strings.Builder

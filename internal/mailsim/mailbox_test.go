@@ -13,7 +13,7 @@ subject = "Board pack"
 body = "Please review the board pack."
 
 [[inbox]]
-from = "Zack@Kustum.ae"
+from = "Zack@Example.COM"
 subject = "Follow up"
 body = "Any update?"
 

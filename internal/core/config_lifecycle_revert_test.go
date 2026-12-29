@@ -31,7 +31,7 @@ import (
 // pass against the broken version.
 func TestConfigLifecycle_RejectedChangeRestoresTheRunningConfigOnDisk(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	setHome(t, dir)
 	path := filepath.Join(dir, "kopos.toml")
 
 	good := DefaultConfig()

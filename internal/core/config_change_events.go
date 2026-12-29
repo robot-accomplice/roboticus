@@ -1,9 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sync"
 
 	"kopos/internal/events"
@@ -189,4 +191,98 @@ func EmitConfigChangeEvent(
 	if store != nil {
 		store.Record(recordFromPayload(source, path, payload))
 	}
+}
+
+// (preserving the operator's minimal file without materializing default fields) and
+// returns the marshaled TOML bytes (KOP-490).
+func marshalPatchedConfigTOML(path string, patch map[string]any, opts ConfigPatchOptions) ([]byte, error) {
+	rawTree := make(map[string]any)
+	if raw, err := os.ReadFile(path); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+		if err := tomlUnmarshal(raw, &rawTree); err != nil {
+			return nil, fmt.Errorf("parse existing config %s: %w", path, err)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("read existing config %s: %w", path, err)
+	}
+
+	normPatch, err := normalizePatchForTOML(patch)
+	if err != nil {
+		return nil, err
+	}
+	normalizeLegacySecurityPatch(normPatch)
+	coerceArrayFields(normPatch)
+
+	for k, v := range normPatch {
+		if v == nil {
+			delete(rawTree, k)
+			continue
+		}
+		if k == "providers" && !opts.MergeMapSections {
+			rawTree[k] = stripNilMapValues(v)
+			continue
+		}
+		srcMap, srcIsMap := v.(map[string]any)
+		dstMap, dstIsMap := rawTree[k].(map[string]any)
+		if srcIsMap && dstIsMap {
+			mergePatchMaps(dstMap, srcMap)
+			continue
+		}
+		rawTree[k] = stripNilMapValues(v)
+	}
+
+	return tomlMarshal(rawTree)
+}
+
+func normalizePatchForTOML(patch map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(patch)
+	if err != nil {
+		return nil, fmt.Errorf("encode patch: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var out map[string]any
+	if err := dec.Decode(&out); err != nil {
+		return nil, fmt.Errorf("decode patch: %w", err)
+	}
+	return convertJSONNumbers(out).(map[string]any), nil
+}
+
+func convertJSONNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i
+		}
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+		return x.String()
+	case map[string]any:
+		for k, val := range x {
+			x[k] = convertJSONNumbers(val)
+		}
+		return x
+	case []any:
+		for i, val := range x {
+			x[i] = convertJSONNumbers(val)
+		}
+		return x
+	default:
+		return v
+	}
+}
+
+func stripNilMapValues(v any) any {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	for k, val := range m {
+		if val == nil {
+			delete(m, k)
+			continue
+		}
+		m[k] = stripNilMapValues(val)
+	}
+	return m
 }

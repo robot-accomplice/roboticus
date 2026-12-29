@@ -406,10 +406,7 @@ func formatSiblingSessionActivity(ctx context.Context, store *db.Store, agentID,
 	var sb strings.Builder
 	sb.WriteString("Another session for this operator is active or just completed (memory ingestion may still be settling; check recall_memory if relevant):\n")
 	for _, item := range items {
-		shortID := item.SessionID
-		if len(shortID) > 8 {
-			shortID = shortID[:8]
-		}
+		shortID := textutil.TruncateBytes(item.SessionID, 8)
 		fmt.Fprintf(&sb, "- [%s] session=%s channel=%s: %s\n", item.Status, shortID, item.Channel, item.TopicPreview)
 	}
 	return strings.TrimSpace(sb.String())

@@ -248,12 +248,12 @@ func formatTruncatedToolCallMessage(toolNames []string, outputTokens int) string
 	}
 	if outputTokens > 0 {
 		return fmt.Sprintf(
-			"Your previous output was cut off by the generation length limit after %d tokens while calling %s, so the tool call was not run. Write smaller pieces — for example, write the file in parts or use edit_file to append.",
+			"Your previous output was cut off by the generation length limit after %d tokens while calling %s, so the tool call was not run. Write smaller pieces (for example, write the file in parts or use edit_file to append).",
 			outputTokens, joined,
 		)
 	}
 	return fmt.Sprintf(
-		"Your previous output was cut off by the generation length limit while calling %s, so the tool call was not run. Write smaller pieces — for example, write the file in parts or use edit_file to append.",
+		"Your previous output was cut off by the generation length limit while calling %s, so the tool call was not run. Write smaller pieces (for example, write the file in parts or use edit_file to append).",
 		joined,
 	)
 }

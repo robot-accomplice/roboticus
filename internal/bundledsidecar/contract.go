@@ -355,6 +355,66 @@ var Bundled = []Sidecar{
 			},
 		},
 	},
+	{
+		ID:   "controller",
+		Name: core.BundledRuntimeName,
+		Role: "shadow controller",
+		Evidence: map[Requirement]Evidence{
+			OneName: {
+				Kind:    Structural,
+				Symbols: []Symbol{{Pkg: "internal/core", Name: "BundledRuntimeName"}},
+			},
+			PinnedArtifact: {
+				Kind:    Structural,
+				Symbols: []Symbol{{Pkg: "internal/llm", Name: "GGUFSpec"}},
+				Tests:   []TestRef{{Pkg: "internal/llm", Name: "TestEffectiveControllerHost_DisabledByDefaultAndNeverInChatProviders"}},
+			},
+			ProvisioningWired: {
+				Kind: Structural,
+				Symbols: []Symbol{
+					{Pkg: "internal/llm", Name: "ProvisionGGUF"},
+					{Pkg: "internal/daemon", Name: "Daemon.runControllerSidecar"},
+					{Pkg: "internal/daemon", Name: "Daemon.launchControllerSidecar"},
+					{Pkg: "internal/daemon", Name: "Daemon.startControllerSidecar"},
+				},
+			},
+			FailQuiet: {
+				Kind:  NamedTest,
+				Tests: []TestRef{{Pkg: "internal/daemon", Name: "TestStartControllerSidecar_DisabledByDefaultIsNoOp"}},
+			},
+			CoherenceValidated: {
+				Kind: NamedTest,
+				Tests: []TestRef{
+					{Pkg: "internal/llm", Name: "TestEffectiveControllerHost_DisabledByDefaultAndNeverInChatProviders"},
+					{Pkg: "internal/llm", Name: "TestControllerSidecarPort_DistinctFromAllOtherSidecars"},
+				},
+			},
+			ReadinessProbesEndpoint: {
+				Kind: Structural,
+				Symbols: []Symbol{
+					{Pkg: "internal/daemon", Name: "probeControllerHealth"},
+					{Pkg: "internal/daemon", Name: "Daemon.runControllerSidecar"},
+				},
+				Tests: []TestRef{{Pkg: "internal/llm", Name: "TestControllerClient_TargetsConfiguredPort"}},
+			},
+			LoudFallback: {
+				Kind: NamedTest,
+				Tests: []TestRef{
+					{Pkg: "internal/daemon", Name: "TestQuiesceBundledSidecars_StopsControllerSidecar"},
+				},
+			},
+			MechanicCoverage: {
+				Kind:    Structural,
+				Symbols: []Symbol{{Pkg: "internal/llm", Name: "EffectiveControllerHost"}},
+			},
+			OutputNamesEngineAndModel: {
+				Kind: NamedTest,
+				Tests: []TestRef{
+					{Pkg: "internal/daemon", Name: "TestControllerLlamaServerArgs_DefaultsAndOverrides"},
+				},
+			},
+		},
+	},
 }
 
 // RecordedExemption is one requirement a sidecar cannot satisfy, with the drift it admits.

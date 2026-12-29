@@ -87,7 +87,7 @@ func (t *BrowserLinkGraphTool) Execute(_ context.Context, params string, tctx *C
 			tag = "visited"
 		}
 		if e.Title != "" {
-			fmt.Fprintf(&b, "- [%s] %s — %s\n", tag, e.Title, e.URL)
+			fmt.Fprintf(&b, "- [%s] %s: %s\n", tag, e.Title, e.URL)
 		} else {
 			fmt.Fprintf(&b, "- [%s] %s\n", tag, e.URL)
 		}

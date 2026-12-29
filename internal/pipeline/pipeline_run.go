@@ -338,13 +338,8 @@ func (p *Pipeline) acquireSessionSerializationLock(ctx context.Context, cfg Conf
 	}
 	if cfg.SessionResolution == SessionFromChannel && p.store != nil {
 		scope := fmt.Sprintf("%s:%s", input.Platform, input.ChatID)
-		var sessionID string
-		err := p.store.QueryRowContext(ctx,
-			`SELECT id FROM sessions WHERE agent_id = ? AND scope_key = ? AND status = 'active'
-			 ORDER BY created_at DESC LIMIT 1`,
-			input.AgentID, scope,
-		).Scan(&sessionID)
-		if err == nil && strings.TrimSpace(sessionID) != "" {
+		sessionID, err := p.store.FindActiveSessionIDByScope(ctx, input.AgentID, scope)
+		if err == nil && sessionID != "" {
 			// Lock ordering invariant: channel:* always precedes session:*. Acquiring the canonical
 			// session:<id> lock here before stageSessionResolution prevents a channel turn and an
 			// API turn targeting the same session_id from running concurrently against the same

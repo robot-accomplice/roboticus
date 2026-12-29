@@ -33,7 +33,7 @@ var (
 // grader (#297).
 //
 // It strips non-answer scaffolding (thinking-budget message, boundary markers,
-// stub lines, standalone <tool_call> blocks, provider replay transcripts, empty
+// placeholder lines, standalone <tool_call> blocks, provider replay transcripts, empty
 // code fences) when mixed with a usable answer, and rejects replies that are
 // empty, promise-only, invented <tool_result> output, unclosed/GLM/pipe/bracket
 // tool-call markup, internal evidence notes, or pathological repeated-line loops

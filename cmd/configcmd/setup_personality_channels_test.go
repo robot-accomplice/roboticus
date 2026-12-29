@@ -13,12 +13,13 @@ import (
 
 	"kopos/cmd/internal/cmdutil"
 	"kopos/internal/core"
+	"kopos/internal/testutil"
 )
 
 func setupIsolatedSetupDir(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	testutil.SetHome(t, dir)
 	cfgPath := filepath.Join(dir, "kopos.toml")
 	wsDir := filepath.Join(dir, "workspace")
 	cfg := core.DefaultConfig()
