@@ -116,6 +116,9 @@ type Deps struct {
 	// OnStateChange, when set, reports presence transitions ("listening", "thinking", "idle")
 	// so UI surfaces (such as the robot eyes expression widget) can react in real time.
 	OnStateChange func(state, detail string)
+	// IsMuted, when set, reports whether captured audio should be discarded
+	// (for example while TTS playback is active, preventing speaker echo loops).
+	IsMuted func() bool
 }
 
 // Session is the always-on listen loop: capture -> VAD -> wake -> dispatch. It
@@ -207,6 +210,10 @@ func (s *Session) stream(ctx context.Context) error {
 					return nil
 				}
 				return fmt.Errorf("capture stream closed while still active")
+			}
+			if s.deps.IsMuted != nil && s.deps.IsMuted() {
+				seg.Reset()
+				continue
 			}
 			if segment, done := seg.Push(bytesToSamples(frame.PCM)); done {
 				s.handleSegment(ctx, segment)
