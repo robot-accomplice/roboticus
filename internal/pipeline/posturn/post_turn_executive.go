@@ -88,8 +88,12 @@ func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *sessi
 	if session == nil || session.Autonomous() || strings.EqualFold(strings.TrimSpace(session.AgentID), "agency") {
 		return 0
 	}
+	const maxUnresolvedQuestionsPerTurn = 1
 	opened := 0
 	for _, goal := range ectx.Subgoals {
+		if opened >= maxUnresolvedQuestionsPerTurn {
+			break
+		}
 		trimmed := strings.TrimSpace(goal)
 		if trimmed == "" {
 			continue

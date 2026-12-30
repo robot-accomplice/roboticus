@@ -334,6 +334,10 @@ func (s *Service) candidateBudgetGate(ctx context.Context, candidate CandidateAc
 	}
 
 	if s.cfg.MaxCandidateAttempts > 0 {
+		attemptCap := s.cfg.MaxCandidateAttempts
+		if IsReadOnlyActionClass(candidate.ActionClass) && s.cfg.MaxDiagnoseAttempts > 0 && s.cfg.MaxDiagnoseAttempts < attemptCap {
+			attemptCap = s.cfg.MaxDiagnoseAttempts
+		}
 		windowHours := s.cfg.AttemptWindowHours
 		if windowHours <= 0 {
 			windowHours = 24
@@ -343,7 +347,7 @@ func (s *Service) candidateBudgetGate(ctx context.Context, candidate CandidateAc
 		if err != nil {
 			return gateError
 		}
-		if attempts >= s.cfg.MaxCandidateAttempts {
+		if attempts >= attemptCap {
 			decision := Decision{
 				CandidateID: strings.TrimSpace(candidate.ID),
 				Summary:     strings.TrimSpace(candidate.Summary),
