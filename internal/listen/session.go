@@ -262,7 +262,10 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	now := time.Now()
 	if !matched {
 		heard := strings.TrimSpace(result.Text)
-		if heard != "" && !strings.EqualFold(heard, "[BLANK_AUDIO]") && now.Before(s.wakeArmedUntil) {
+		if isNonSpeechTranscript(heard) {
+			return
+		}
+		if heard != "" && now.Before(s.wakeArmedUntil) {
 			matched = true
 			remainder = heard
 			s.wakeArmedUntil = time.Time{}
@@ -277,9 +280,9 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 			return
 		}
 	} else if strings.TrimSpace(remainder) == "" {
-		// Bare wake phrase ("Duncan"): arm a 12-second follow-up window so the
-		// operator's next spoken phrase is accepted without repeating the wake word.
-		s.wakeArmedUntil = now.Add(12 * time.Second)
+		// Bare wake phrase ("Duncan"): arm a follow-up window so the operator's
+		// next spoken phrase is accepted without repeating the wake word.
+		s.wakeArmedUntil = now.Add(20 * time.Second)
 	} else {
 		s.wakeArmedUntil = time.Time{}
 	}
@@ -289,7 +292,24 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	}
 	if err := s.dispatch(parent, ctx, req, result, remainder); err != nil {
 		log.Error().Err(err).Str("platform", s.cfg.Platform).Msg("listen dispatch failed")
+	} else if strings.TrimSpace(remainder) != "" {
+		// Keep the conversation open for 20 seconds after a completed reply so
+		// natural follow-up questions work without repeating the wake phrase.
+		s.wakeArmedUntil = time.Now().Add(20 * time.Second)
 	}
+}
+
+// isNonSpeechTranscript reports whether Whisper emitted a bracketed or
+// parenthesized non-speech marker such as "[BLANK_AUDIO]" or "(paper rustling)".
+func isNonSpeechTranscript(s string) bool {
+	if s == "" {
+		return true
+	}
+	if (strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]")) ||
+		(strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")")) {
+		return true
+	}
+	return false
 }
 
 // handleTimeout resolves the per-segment transcribe-plus-dispatch deadline: the

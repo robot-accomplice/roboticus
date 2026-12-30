@@ -12,9 +12,11 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/audiocapture"
+	"kopos/internal/camera"
 	"kopos/internal/core"
 	"kopos/internal/errbus"
 	"kopos/internal/listen"
+	"kopos/internal/llm"
 	"kopos/internal/mediadevices"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/inflight"
@@ -274,6 +276,21 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 		}
 		d.speakListenReply(ctx, ack)
 		return nil
+	}
+	if cfg := d.currentConfig(); cfg != nil && cfg.Camera.Enabled && d.listenProviderOverride == nil {
+		if camSvc := buildCameraService(cfg.Camera); camSvc != nil {
+			capCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			res, err := camSvc.Capture(capCtx, camera.CaptureRequest{
+				Channel:   input.Platform,
+				Purpose:   "listen_turn_vision",
+				Consent:   "operator_enabled",
+				Retention: llm.RetentionEphemeral,
+			})
+			cancel()
+			if err == nil && res != nil {
+				input.ContentParts = append(input.ContentParts, res.ContentPart)
+			}
+		}
 	}
 	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetListen(input.Platform), input)
 	if err != nil {
