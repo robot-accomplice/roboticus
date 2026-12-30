@@ -38,7 +38,7 @@ func newBenchmarkFaultPrompt(in io.Reader, out io.Writer) *benchmarkFaultPrompt 
 //
 // Defaults are deliberately no on both. The safe action is to stop and fix the framework: the
 // benchmark can always be re-run, whereas a baseline it overwrites is gone.
-func (p *benchmarkFaultPrompt) AuthorizeFaultedRun(_ context.Context, model, fault string, erasesModels []string) bool {
+func (p *benchmarkFaultPrompt) AuthorizeFaultedRun(ctx context.Context, model, fault string, erasesModels []string) bool {
 	// Everything goes to p.out, including the warnings. cmdutil.PrintWarn writes to global
 	// stdout, so mixing it in here would split the prompt across two sinks -- indistinguishable
 	// on a terminal, but it means the injected writer does not hold what the operator was
@@ -50,7 +50,7 @@ func (p *benchmarkFaultPrompt) AuthorizeFaultedRun(_ context.Context, model, fau
 	_, _ = fmt.Fprintf(p.out, "\n  %s results from this run may be inaccurate: the score reflects the framework\n"+
 		"    refusing the model's tool calls, not the model's ability\n", cmdutil.CLITheme().IconWarn())
 
-	if !p.ask("Continue benchmarking anyway?") {
+	if !p.ask(ctx, "Continue benchmarking anyway?") {
 		return false
 	}
 	// Only now, and only once, name what completing the run costs.
@@ -58,15 +58,34 @@ func (p *benchmarkFaultPrompt) AuthorizeFaultedRun(_ context.Context, model, fau
 		cmdutil.CLITheme().IconWarn(), strings.Join(erasesModels, ", "))
 	_, _ = fmt.Fprintf(p.out, "    the current baseline for those models will be lost, and the faulty\n"+
 		"    figures will feed `models recommend` and the router priors\n")
-	return p.ask("Completing the benchmark will erase current values for these models. Are you sure?")
+	return p.ask(ctx, "Completing the benchmark will erase current values for these models. Are you sure?")
 }
 
-// ask puts one yes/no question, defaulting to NO, reading from the shared reader.
-func (p *benchmarkFaultPrompt) ask(question string) bool {
+// ask puts one yes/no question, defaulting to NO, reading from the shared reader
+// and returning false immediately if ctx is cancelled.
+func (p *benchmarkFaultPrompt) ask(ctx context.Context, question string) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
 	_, _ = fmt.Fprintf(p.out, "\n  %s [y/N] ", question)
-	line, _ := p.lines.ReadString('\n')
-	_, _ = fmt.Fprintln(p.out)
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y")
+	ch := make(chan string, 1)
+	go func() {
+		line, _ := p.lines.ReadString('\n')
+		ch <- line
+	}()
+	if ctx == nil {
+		line := <-ch
+		_, _ = fmt.Fprintln(p.out)
+		return strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y")
+	}
+	select {
+	case <-ctx.Done():
+		_, _ = fmt.Fprintln(p.out)
+		return false
+	case line := <-ch:
+		_, _ = fmt.Fprintln(p.out)
+		return strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y")
+	}
 }
 
 // compile-time proof this satisfies the orchestrator's channel.
