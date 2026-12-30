@@ -59,6 +59,7 @@ func (d *Daemon) reconcileListenSession(cfg *core.Config) {
 		}
 		wasRunning := d.listenRunning
 		d.listenRunning = false
+		d.eyesWindowLaunched = false
 		d.listenMu.Unlock()
 		if wasRunning {
 			log.Info().Msg("listen session stopped via config reload")
@@ -112,6 +113,8 @@ func (d *Daemon) reconcileListenSession(cfg *core.Config) {
 		startedOnce.Do(func() {
 			log.Info().Str("wake_phrase", wakePhrase).Msg("listen session started")
 			d.publishPresenceState("listening", wakePhrase)
+			d.launchEyesWindow(&effectiveCfg)
+			d.startCameraGazeLoop(listenCtx, effectiveCfg)
 		})
 	}
 	runListenSession(listenCtx, effectiveCfg, provider, transcriber, d.dispatchListenTurn, onCaptureOpen, d.publishPresenceState, d.listenBargeInDeps(), &d.wg)
@@ -286,7 +289,13 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 	if cfg == nil || !cfg.Voice.Enabled || strings.TrimSpace(text) == "" {
 		return
 	}
-	svc, err := voice.NewService(voice.ConfigFromCore(*cfg))
+	voiceCfg := voice.ConfigFromCore(*cfg)
+	svc, err := voice.NewService(voiceCfg)
+	if err != nil && runtime.GOOS == "darwin" && !strings.EqualFold(voiceCfg.TTSBackend, voice.BackendMacOSSay) {
+		log.Warn().Err(err).Str("backend", voiceCfg.TTSBackend).Msg("listen egress: falling back to native macOS macos_say TTS")
+		voiceCfg.TTSBackend = voice.BackendMacOSSay
+		svc, err = voice.NewService(voiceCfg)
+	}
 	if err != nil {
 		log.Warn().Err(err).Msg("listen egress: voice service unavailable")
 		return

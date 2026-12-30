@@ -92,6 +92,9 @@
           <button type="button" class="eyes-toggle-btn" id="eyes-btn-style" title="Cycle voice speech style (Normal / Concise / Staccato)" aria-label="Cycle voice speech style">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h2.5l3.5-3v9l-3.5-3H2.5zM11 5.5a3.5 3.5 0 010 5M13 3.8a6 6 0 010 8.4"/></svg>
           </button>
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-popout" title="Open standalone Eyes window" aria-label="Open standalone Eyes window">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5H13.5V6.5M13.5 2.5L7.5 8.5M12.5 9.5V12.5A1 1 0 0111.5 13.5H3.5A1 1 0 012.5 12.5V4.5A1 1 0 013.5 3.5H6.5"/></svg>
+          </button>
         </div>
       </div>
       <div class="sidebar-footer">v<span id="version">&mdash;</span></div>
@@ -9762,6 +9765,12 @@
         state.speechStyle = styles[(idx + 1) % styles.length];
         render();
         patchConfig({ voice: { speech_style: state.speechStyle } }, 'Voice speech style: ' + (state.speechStyle || 'normal'));
+      });
+    }
+    var btnPopout = document.getElementById('eyes-btn-popout');
+    if (btnPopout) {
+      btnPopout.addEventListener('click', function() {
+        window.open('/eyes', 'kopos-eyes', 'width=440,height=280,popup=yes');
       });
     }
 
