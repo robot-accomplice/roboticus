@@ -4,6 +4,7 @@ package pipeline
 import (
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/pipeline/guards"
 )
 
@@ -36,6 +37,21 @@ func PresetAPI() Config {
 		InjectDiagnostics:      true,
 		ChannelLabel:           "api",
 	}
+}
+
+// PresetA2APeer returns the pipeline preset for an authenticated peer Kopos instance
+// delegating a task over /api/a2a/v1/delegate. Authority is capped at the peer's
+// configured authority_ceiling ("peer" default, opt-in "operator" for trusted hosts).
+func PresetA2APeer(authority core.AuthorityLevel) Config {
+	cfg := PresetAPI()
+	cfg.ChannelLabel = "a2a"
+	cfg.NicknameRefinement = false
+	if authority >= core.AuthorityOperator {
+		cfg.AuthorityMode = AuthorityControlSurface
+	} else {
+		cfg.AuthorityMode = AuthorityPeerSurface
+	}
+	return cfg
 }
 
 // PresetTest returns the dry-run preset for the HTTP API. It is PresetAPI with persona

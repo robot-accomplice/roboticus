@@ -324,11 +324,15 @@ func defaultAgencyConfig() AgencyConfig {
 // defaultA2AConfig returns the default A2AConfig sub-struct.
 func defaultA2AConfig() A2AConfig {
 	return A2AConfig{
-		Enabled:               true,
-		MaxMessageSize:        65536,
-		RateLimitPerPeer:      10,
-		SessionTimeoutSeconds: 3600,
-		NonceTTLSeconds:       7200,
+		Enabled:                true,
+		MaxMessageSize:         65536,
+		RateLimitPerPeer:       10,
+		SessionTimeoutSeconds:  3600,
+		NonceTTLSeconds:        7200,
+		RequestTimeoutSeconds:  30,
+		MaxArtifactBytes:       10 << 20, // 10 MiB
+		DelegatePollIntervalMs: 1500,
+		DelegateMaxWaitSeconds: 300,
 	}
 }
 
