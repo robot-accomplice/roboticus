@@ -283,6 +283,14 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 		d.speakListenReply(ctx, ack)
 		return nil
 	}
+	if cfg := d.currentConfig(); cfg != nil && cfg.Listen.Omni.Enabled && d.listenProviderOverride == nil {
+		if cfg.Camera.Enabled {
+			if person := d.CurrentRecognizedPerson(15 * time.Second); person != "" {
+				input.Content = fmt.Sprintf("%s\n[visual identity: looking at %s]", input.Content, person)
+			}
+		}
+		return d.dispatchOmniListenTurn(ctx, cfg, input)
+	}
 	if cfg := d.currentConfig(); cfg != nil && cfg.Camera.Enabled && d.listenProviderOverride == nil {
 		rawUtterance := input.Content
 		if person := d.CurrentRecognizedPerson(15 * time.Second); person != "" {
