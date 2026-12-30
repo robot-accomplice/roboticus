@@ -78,4 +78,20 @@ func TestFaceRecognizer_EnrollAndRecognizeKnownPerson(t *testing.T) {
 	if got[1].Matched || got[1].Name != "Unknown" {
 		t.Fatalf("face 1 = %+v, want Unknown", got[1])
 	}
+
+	// Multi-face targeted enrollment: click the second face on the right side (x=0.6).
+	rightBox := [4]float64{0.6, 0.2, 0.2, 0.3}
+	if _, err := rec2.EnrollFaceAtBox(context.Background(), "Alice", []byte("jpeg"), &rightBox); err != nil {
+		t.Fatalf("EnrollFaceAtBox Alice: %v", err)
+	}
+	gotAfter, err := rec2.Recognize(context.Background(), []byte("jpeg"))
+	if err != nil {
+		t.Fatalf("Recognize after multi-face enroll: %v", err)
+	}
+	if !gotAfter[0].Matched || gotAfter[0].Name != "Jon" {
+		t.Fatalf("face 0 = %+v, want Jon", gotAfter[0])
+	}
+	if !gotAfter[1].Matched || gotAfter[1].Name != "Alice" {
+		t.Fatalf("face 1 = %+v, want Alice", gotAfter[1])
+	}
 }

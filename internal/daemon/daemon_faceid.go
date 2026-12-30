@@ -94,8 +94,14 @@ func (d *Daemon) startFaceRecognitionLoop(ctx context.Context, cfg core.Config, 
 				d.listenMu.Unlock()
 
 				if d.eventBus != nil {
+					known := rec.Store.List()
+					knownNames := make([]string, 0, len(known))
+					for _, fp := range known {
+						knownNames = append(knownNames, fp.Name)
+					}
 					payload := map[string]any{
-						"faces": faces,
+						"faces":       faces,
+						"known_faces": knownNames,
 					}
 					if primary != nil {
 						payload["gaze_x"] = primary.GazeX
@@ -115,6 +121,12 @@ func (d *Daemon) startFaceRecognitionLoop(ctx context.Context, cfg core.Config, 
 // RememberCurrentFace enrolls the primary face currently visible on the live
 // camera stream under name and persists its 128-D SFace faceprint.
 func (d *Daemon) RememberCurrentFace(ctx context.Context, name string) (camera.Faceprint, error) {
+	return d.RememberCurrentFaceAtBox(ctx, name, nil)
+}
+
+// RememberCurrentFaceAtBox enrolls the face closest to targetBox (or largest
+// face when targetBox is nil) from the live camera stream.
+func (d *Daemon) RememberCurrentFaceAtBox(ctx context.Context, name string, targetBox *[4]float64) (camera.Faceprint, error) {
 	if d == nil {
 		return camera.Faceprint{}, fmt.Errorf("daemon is nil")
 	}
@@ -136,7 +148,7 @@ func (d *Daemon) RememberCurrentFace(ctx context.Context, name string) (camera.F
 	if !ok || frame == nil || len(frame.Data) == 0 {
 		return camera.Faceprint{}, fmt.Errorf("no live camera frame available yet")
 	}
-	fp, err := rec.EnrollFromJPEG(ctx, name, frame.Data)
+	fp, err := rec.EnrollFaceAtBox(ctx, name, frame.Data, targetBox)
 	if err != nil {
 		return camera.Faceprint{}, err
 	}

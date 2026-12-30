@@ -104,8 +104,8 @@ func (d *Daemon) Start(s service.Service) error {
 		d.appState.ResumeRuntimeForUpgrade = d.ResumeForUpgrade
 		d.appState.LaunchEyesWindow = d.RelaunchEyesWindow
 		d.appState.LatestCameraFrame = d.LatestCameraFrameJPEG
-		d.appState.RememberFace = func(ctx context.Context, name string) (string, error) {
-			fp, err := d.RememberCurrentFace(ctx, name)
+		d.appState.RememberFace = func(ctx context.Context, name string, box *[4]float64) (string, error) {
+			fp, err := d.RememberCurrentFaceAtBox(ctx, name, box)
 			if err != nil {
 				return "", err
 			}
