@@ -22,6 +22,7 @@ import (
 	"kopos/internal/errbus"
 	"kopos/internal/keystore"
 	"kopos/internal/llm"
+	"kopos/internal/omni"
 	"kopos/internal/pipeline"
 	"kopos/internal/proc"
 	"kopos/internal/voice"
@@ -140,6 +141,12 @@ type Daemon struct {
 	faceRecognizer     *camera.FaceRecognizer
 	lastSeenPerson     string
 	lastSeenAt         time.Time
+	omniMu             sync.Mutex
+	omniSidecar        *omni.Sidecar
+	omniClient         *omni.Client
+	omniInited         bool
+	omniCnt            int
+	omniOutputDir      string
 	listenMuteUntilNs  atomic.Int64
 	standingBlockState *agency.StandingBlockTracker
 	fundingNotifier    *fundingNotificationLatch

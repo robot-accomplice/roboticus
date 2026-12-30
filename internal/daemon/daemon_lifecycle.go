@@ -184,6 +184,7 @@ func (d *Daemon) Stop(s service.Service) error {
 
 	d.logInFlightTurnsOnShutdown()
 	d.stopBackgroundWork()
+	d.stopOmniSidecar()
 
 	// Startup registers subsystem goroutines asynchronously. Wait until that
 	// registration path completes before waiting on the worker group; sync.WaitGroup
