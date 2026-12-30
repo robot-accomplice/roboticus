@@ -420,6 +420,8 @@ type VoiceRuntimeConfig struct {
 	StreamSentences bool `json:"stream_sentences" toml:"stream_sentences" mapstructure:"stream_sentences"`
 	// StreamMinChars sets the minimum rune length per streamed TTS sentence chunk (0 = DefaultVoiceStreamMinChars).
 	StreamMinChars int `json:"stream_min_chars,omitempty" toml:"stream_min_chars" mapstructure:"stream_min_chars"`
+	// SpeechStyle sets optional spoken cadence on voice/listen turns ("" = normal, "concise", "staccato").
+	SpeechStyle string `json:"speech_style,omitempty" toml:"speech_style" mapstructure:"speech_style"`
 	// InputDeviceID is input device.
 	InputDeviceID string `json:"input_device_id,omitempty" toml:"input_device_id" mapstructure:"input_device_id"`
 	// OutputDeviceID is output device.

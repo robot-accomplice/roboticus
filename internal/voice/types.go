@@ -102,6 +102,7 @@ type Config struct {
 	MinConfidence   float64
 	StreamSentences bool
 	StreamMinChars  int
+	SpeechStyle     string
 	APIKey          string
 	APIBaseURL      string
 }
@@ -134,6 +135,7 @@ func ConfigFromCore(cfg core.Config) Config {
 		MinConfidence:         cfg.Voice.MinConfidence,
 		StreamSentences:       cfg.Voice.StreamSentences,
 		StreamMinChars:        cfg.Voice.StreamMinChars,
+		SpeechStyle:           cfg.Voice.SpeechStyle,
 		APIBaseURL:            cfg.Voice.APIBaseURL,
 	}
 	// The key comes from the keystore through the lookup names the LLM providers use. It was
