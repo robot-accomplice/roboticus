@@ -44,15 +44,60 @@ const mailAccountSchema = `
 // primary. An unknown name is an error that lists the known names: a silent fall
 // back to the primary would read, move or send in a mailbox the caller did not name.
 func pickAccount[T any](name string, primary T, others map[string]T) (T, error) {
-	if name == "" || name == core.EmailPrimaryAccountName {
+	return pickAccountWithAliases(name, primary, others, nil)
+}
+
+// pickAccountWithAliases resolves name against canonical account names and optional
+// lowercased aliases (such as configured email addresses). Unknown names still fail
+// closed and list each known account (along with its email alias when known) so the
+// model does not retry unconfigured addresses in a loop.
+func pickAccountWithAliases[T any](name string, primary T, others map[string]T, aliases map[string]string) (T, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" || trimmed == core.EmailPrimaryAccountName {
 		return primary, nil
 	}
-	if seam, ok := others[name]; ok {
+	if seam, ok := others[trimmed]; ok {
 		return seam, nil
 	}
+	if len(aliases) > 0 {
+		if canonical, ok := aliases[strings.ToLower(trimmed)]; ok {
+			if canonical == "" || canonical == core.EmailPrimaryAccountName {
+				return primary, nil
+			}
+			if seam, ok := others[canonical]; ok {
+				return seam, nil
+			}
+		}
+	}
 	var zero T
-	known := append([]string{core.EmailPrimaryAccountName}, slices.Sorted(maps.Keys(others))...)
+	knownKeys := append([]string{core.EmailPrimaryAccountName}, slices.Sorted(maps.Keys(others))...)
+	known := make([]string, 0, len(knownKeys))
+	for _, k := range knownKeys {
+		if addr := accountDisplayAlias(k, aliases); addr != "" {
+			known = append(known, fmt.Sprintf("%s (%s)", k, addr))
+		} else {
+			known = append(known, k)
+		}
+	}
 	return zero, fmt.Errorf("unknown mail account %q: known accounts are %s", name, strings.Join(known, ", "))
+}
+
+func accountDisplayAlias(canonical string, aliases map[string]string) string {
+	if len(aliases) == 0 {
+		return ""
+	}
+	var best string
+	for alias, target := range aliases {
+		if target != canonical {
+			continue
+		}
+		if strings.Contains(alias, "@") && (best == "" || !strings.Contains(best, "@") || alias < best) {
+			best = alias
+		} else if best == "" || (!strings.Contains(best, "@") && alias < best) {
+			best = alias
+		}
+	}
+	return best
 }
 
 // accountLabel names the account in tool errors, so an operator can tell which
@@ -101,8 +146,9 @@ func requireMailbox(m Mailbox) error {
 
 // SearchMailTool finds messages in one folder. It never marks mail as read.
 type SearchMailTool struct {
-	Mailbox  Mailbox
-	Accounts map[string]Mailbox // other accounts by name
+	Mailbox        Mailbox
+	Accounts       map[string]Mailbox // other accounts by name
+	AccountAliases map[string]string  // lowercased email/username -> canonical account name
 }
 
 func (t *SearchMailTool) Name() string    { return toolNameSearchMail }
@@ -165,8 +211,9 @@ func (t *SearchMailTool) Execute(ctx context.Context, params string, _ *Context)
 
 // ReadMailTool reads one message by UID. It never marks mail as read.
 type ReadMailTool struct {
-	Mailbox  Mailbox
-	Accounts map[string]Mailbox // other accounts by name
+	Mailbox        Mailbox
+	Accounts       map[string]Mailbox // other accounts by name
+	AccountAliases map[string]string  // lowercased email/username -> canonical account name
 }
 
 func (t *ReadMailTool) Name() string    { return "read_mail" }
@@ -201,8 +248,9 @@ func (t *ReadMailTool) Execute(ctx context.Context, params string, _ *Context) (
 
 // MoveMailTool moves one message to another folder.
 type MoveMailTool struct {
-	Mailbox  Mailbox
-	Accounts map[string]Mailbox // other accounts by name
+	Mailbox        Mailbox
+	Accounts       map[string]Mailbox // other accounts by name
+	AccountAliases map[string]string  // lowercased email/username -> canonical account name
 }
 
 func (t *MoveMailTool) Name() string    { return "move_mail" }
@@ -243,8 +291,9 @@ func (t *MoveMailTool) Execute(ctx context.Context, params string, _ *Context) (
 
 // ArchiveMailTool moves one message to the folder the server marks \Archive.
 type ArchiveMailTool struct {
-	Mailbox  Mailbox
-	Accounts map[string]Mailbox // other accounts by name
+	Mailbox        Mailbox
+	Accounts       map[string]Mailbox // other accounts by name
+	AccountAliases map[string]string  // lowercased email/username -> canonical account name
 }
 
 func (t *ArchiveMailTool) Name() string    { return "archive_mail" }
@@ -278,8 +327,9 @@ func (t *ArchiveMailTool) Execute(ctx context.Context, params string, _ *Context
 
 // ListMailFoldersTool lists the mail folders and their special use.
 type ListMailFoldersTool struct {
-	Mailbox  Mailbox
-	Accounts map[string]Mailbox // other accounts by name
+	Mailbox        Mailbox
+	Accounts       map[string]Mailbox // other accounts by name
+	AccountAliases map[string]string  // lowercased email/username -> canonical account name
 }
 
 func (t *ListMailFoldersTool) Name() string { return toolNameListMailFolders }
@@ -321,7 +371,7 @@ func (t *ListMailFoldersTool) Execute(ctx context.Context, params string, _ *Con
 }
 
 func (t *SearchMailTool) mailbox(account string) (Mailbox, error) {
-	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	mb, err := pickAccountWithAliases(account, t.Mailbox, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +379,7 @@ func (t *SearchMailTool) mailbox(account string) (Mailbox, error) {
 }
 
 func (t *ReadMailTool) mailbox(account string) (Mailbox, error) {
-	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	mb, err := pickAccountWithAliases(account, t.Mailbox, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +387,7 @@ func (t *ReadMailTool) mailbox(account string) (Mailbox, error) {
 }
 
 func (t *MoveMailTool) mailbox(account string) (Mailbox, error) {
-	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	mb, err := pickAccountWithAliases(account, t.Mailbox, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +395,7 @@ func (t *MoveMailTool) mailbox(account string) (Mailbox, error) {
 }
 
 func (t *ArchiveMailTool) mailbox(account string) (Mailbox, error) {
-	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	mb, err := pickAccountWithAliases(account, t.Mailbox, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +403,7 @@ func (t *ArchiveMailTool) mailbox(account string) (Mailbox, error) {
 }
 
 func (t *ListMailFoldersTool) mailbox(account string) (Mailbox, error) {
-	mb, err := pickAccount(account, t.Mailbox, t.Accounts)
+	mb, err := pickAccountWithAliases(account, t.Mailbox, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}

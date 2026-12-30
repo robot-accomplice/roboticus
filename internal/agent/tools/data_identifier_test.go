@@ -45,3 +45,25 @@ func TestDataTools_QuoteKeywordIdentifiers(t *testing.T) {
 		t.Fatalf("query: %v", err)
 	}
 }
+
+// Chat channels intentionally omit AgentID (""). Data tools must default "" to "default"
+// instead of failing with `agent id "" cannot name a table`.
+func TestDataTools_EmptyAgentIDDefaultsToDefault(t *testing.T) {
+	store := testutil.TempStore(t)
+	tctx := &Context{Store: store, AgentID: ""}
+	ctx := context.Background()
+	if _, err := (&CreateTableTool{}).Execute(ctx,
+		`{"name":"notes","description":"d","columns":[{"name":"body","type":"TEXT"}]}`, tctx); err != nil {
+		t.Fatalf("create with empty AgentID: %v", err)
+	}
+	if _, err := (&InsertRowTool{}).Execute(ctx, `{"table":"notes","data":{"body":"ok"}}`, tctx); err != nil {
+		t.Fatalf("insert with empty AgentID: %v", err)
+	}
+	res, err := (&QueryTableTool{}).Execute(ctx, `{"table":"notes"}`, tctx)
+	if err != nil {
+		t.Fatalf("query with empty AgentID: %v", err)
+	}
+	if !strings.Contains(res.Output, `"ok"`) {
+		t.Fatalf("unexpected query output: %s", res.Output)
+	}
+}

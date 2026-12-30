@@ -19,8 +19,9 @@ type InboxReader interface {
 // mailbox so it can summarize them. It is READ-ONLY — the underlying fetch uses
 // BODY.PEEK, so summarizing the inbox never marks the user's mail as seen.
 type EmailInboxTool struct {
-	Reader   InboxReader
-	Accounts map[string]InboxReader // other accounts by name
+	Reader         InboxReader
+	Accounts       map[string]InboxReader // other accounts by name
+	AccountAliases map[string]string      // lowercased email/username -> canonical account name
 }
 
 func (t *EmailInboxTool) Name() string { return toolNameReadInbox }
@@ -65,7 +66,7 @@ func (t *EmailInboxTool) Execute(ctx context.Context, params string, _ *Context)
 		p.Limit = 100
 	}
 
-	reader, err := pickAccount(p.Account, t.Reader, t.Accounts)
+	reader, err := pickAccountWithAliases(p.Account, t.Reader, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}

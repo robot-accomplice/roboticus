@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
@@ -80,10 +81,25 @@ func primaryAs[T any](svc *mail.Service) T {
 // fails to load is skipped with a boot advisory that names it, so the other accounts still work.
 func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, store *db.Store, ks *keystore.Keystore, operatorEmails []core.OperatorEmail) {
 	var primary mailAccountServices
+	aliasCandidates := map[string]string{}
+	aliasAmbiguous := map[string]bool{}
+	recordAlias := func(accountName, raw string) {
+		key := strings.ToLower(strings.TrimSpace(raw))
+		if key == "" || key == accountName {
+			return
+		}
+		if prev, exists := aliasCandidates[key]; exists && prev != accountName {
+			aliasAmbiguous[key] = true
+			return
+		}
+		aliasCandidates[key] = accountName
+	}
 	if cfg, err := mailruntime.ConfigFromCore(emailCfg, ks); err != nil {
 		skipMailAccount(core.EmailPrimaryAccountName, err)
 	} else {
 		primary = newMailAccountServices("", cfg, store)
+		recordAlias(core.EmailPrimaryAccountName, cfg.FromAddress)
+		recordAlias(core.EmailPrimaryAccountName, cfg.Username)
 	}
 	others := make(map[string]mailAccountServices, len(emailCfg.Accounts))
 	for _, name := range slices.Sorted(maps.Keys(emailCfg.Accounts)) {
@@ -93,6 +109,14 @@ func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, st
 			continue
 		}
 		others[name] = newMailAccountServices(name, cfg, store)
+		recordAlias(name, cfg.FromAddress)
+		recordAlias(name, cfg.Username)
+	}
+	aliases := make(map[string]string, len(aliasCandidates))
+	for k, v := range aliasCandidates {
+		if !aliasAmbiguous[k] {
+			aliases[k] = v
+		}
 	}
 
 	senderOf := func(s mailAccountServices) *mail.Service { return s.sender }
@@ -103,6 +127,7 @@ func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, st
 	if send := (&agenttools.SendEmailTool{
 		Sender:         primaryAs[agenttools.MailSender](primary.sender),
 		Accounts:       servicesAs[agenttools.MailSender](others, senderOf),
+		AccountAliases: aliases,
 		OperatorEmails: operatorEmails,
 	}); send.Sender != nil || len(send.Accounts) > 0 {
 		tools.Register(send)
@@ -115,20 +140,22 @@ func registerMailTools(tools *agent.ToolRegistry, emailCfg *core.EmailConfig, st
 	}
 	// Read-only inbox summary. It fetches with BODY.PEEK, so it never marks mail seen.
 	tools.Register(&agenttools.EmailInboxTool{
-		Reader:   primaryAs[agenttools.InboxReader](primary.mailbox),
-		Accounts: servicesAs[agenttools.InboxReader](others, mailboxOf),
+		Reader:         primaryAs[agenttools.InboxReader](primary.mailbox),
+		Accounts:       servicesAs[agenttools.InboxReader](others, mailboxOf),
+		AccountAliases: aliases,
 	})
 	// Folder tools (KOP-293 gap 5). Reads use EXAMINE and BODY.PEEK; move and archive are
 	// RiskDangerous, so they go through the approval gate.
-	tools.Register(&agenttools.SearchMailTool{Mailbox: mbx, Accounts: mbxAccounts})
-	tools.Register(&agenttools.ReadMailTool{Mailbox: mbx, Accounts: mbxAccounts})
-	tools.Register(&agenttools.ListMailFoldersTool{Mailbox: mbx, Accounts: mbxAccounts})
-	tools.Register(&agenttools.MoveMailTool{Mailbox: mbx, Accounts: mbxAccounts})
-	tools.Register(&agenttools.ArchiveMailTool{Mailbox: mbx, Accounts: mbxAccounts})
+	tools.Register(&agenttools.SearchMailTool{Mailbox: mbx, Accounts: mbxAccounts, AccountAliases: aliases})
+	tools.Register(&agenttools.ReadMailTool{Mailbox: mbx, Accounts: mbxAccounts, AccountAliases: aliases})
+	tools.Register(&agenttools.ListMailFoldersTool{Mailbox: mbx, Accounts: mbxAccounts, AccountAliases: aliases})
+	tools.Register(&agenttools.MoveMailTool{Mailbox: mbx, Accounts: mbxAccounts, AccountAliases: aliases})
+	tools.Register(&agenttools.ArchiveMailTool{Mailbox: mbx, Accounts: mbxAccounts, AccountAliases: aliases})
 	// draft_email (KOP-293 gap 6). RiskDangerous: it writes into the operator's mailbox.
 	tools.Register(&agenttools.DraftEmailTool{
-		Drafter:  primaryAs[agenttools.MailDrafter](primary.drafter),
-		Accounts: servicesAs[agenttools.MailDrafter](others, drafterOf),
+		Drafter:        primaryAs[agenttools.MailDrafter](primary.drafter),
+		Accounts:       servicesAs[agenttools.MailDrafter](others, drafterOf),
+		AccountAliases: aliases,
 	})
 }
 

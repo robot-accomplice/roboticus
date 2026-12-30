@@ -24,12 +24,22 @@ var allowedColumnTypes = map[string]bool{
 const maxAgentTables = 50
 const maxColumns = 64
 
+// effectiveTableAgentID normalizes an omitted agent ID (chat channels send "")
+// to "default", matching db.SeedBenchmarkAgentTables. Non-empty invalid IDs are
+// left untouched so db.AgentTableName still rejects them.
+func effectiveTableAgentID(agentID string) string {
+	if id := strings.TrimSpace(agentID); id != "" {
+		return id
+	}
+	return "default"
+}
+
 // agentTableName builds the fully-qualified agent table name. The agent id is part of an SQL
 // identifier, so it must pass validIdentifier like the table name: an id is configured, not
 // typed by the model, but one with a quote or a space would otherwise reach the statement.
 // Every statement still quotes the name (quoteIdentifier).
 func agentTableName(agentID, name string) (string, error) {
-	return db.AgentTableName(agentID, name)
+	return db.AgentTableName(effectiveTableAgentID(agentID), name)
 }
 
 // quoteIdentifier quotes an SQL identifier. A valid name can still be a keyword ("order").
@@ -109,10 +119,11 @@ func (t *CreateTableTool) Execute(ctx context.Context, params string, tctx *Cont
 	}
 
 	// Check table count limit.
+	agentID := effectiveTableAgentID(tctx.AgentID)
 	var count int
 	err := tctx.Store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM hippocampus WHERE created_by = ? AND agent_owned = 1`,
-		tctx.AgentID).Scan(&count)
+		agentID).Scan(&count)
 	if err != nil {
 		return nil, fmt.Errorf("count agent tables: %w", err)
 	}
@@ -120,7 +131,7 @@ func (t *CreateTableTool) Execute(ctx context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("agent table limit reached (%d/%d)", count, maxAgentTables)
 	}
 
-	tableName, err := agentTableName(tctx.AgentID, args.Name)
+	tableName, err := agentTableName(agentID, args.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +156,7 @@ func (t *CreateTableTool) Execute(ctx context.Context, params string, tctx *Cont
 	_, err = tctx.Store.ExecContext(ctx,
 		`INSERT OR REPLACE INTO hippocampus (table_name, description, columns_json, created_by, agent_owned)
 		 VALUES (?, ?, ?, ?, 1)`,
-		tableName, args.Description, string(colsJSON), tctx.AgentID)
+		tableName, args.Description, string(colsJSON), agentID)
 	if err != nil {
 		return nil, fmt.Errorf("register in hippocampus: %w", err)
 	}
