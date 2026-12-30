@@ -22,7 +22,7 @@ import (
 const macOSEyesHelperSwift = `import Cocoa
 import WebKit
 
-class EyesDelegate: NSObject, NSApplicationDelegate {
+class EyesDelegate: NSObject, NSApplicationDelegate, WKUIDelegate {
     var window: NSWindow!
     let targetURL: URL
     let width: CGFloat
@@ -48,6 +48,7 @@ class EyesDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let webView = WKWebView(frame: rect)
+        webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         webView.autoresizingMask = [.width, .height]
         webView.load(URLRequest(url: targetURL))
@@ -63,6 +64,13 @@ class EyesDelegate: NSObject, NSApplicationDelegate {
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
