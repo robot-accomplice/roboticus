@@ -284,22 +284,25 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 		return nil
 	}
 	if cfg := d.currentConfig(); cfg != nil && cfg.Camera.Enabled && d.listenProviderOverride == nil {
+		rawUtterance := input.Content
 		if person := d.CurrentRecognizedPerson(15 * time.Second); person != "" {
 			input.Content = fmt.Sprintf("[visual identity: looking at %s]\n%s", person, input.Content)
 		}
-		if hot := d.latestCameraCaptureResult(input.Platform, "listen_turn_vision"); hot != nil {
-			input.ContentParts = append(input.ContentParts, hot.EmbeddedContentPart())
-		} else if camSvc := buildCameraService(cfg.Camera); camSvc != nil {
-			capCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-			res, err := camSvc.Capture(capCtx, camera.CaptureRequest{
-				Channel:   input.Platform,
-				Purpose:   "listen_turn_vision",
-				Consent:   llm.ConsentGranted,
-				Retention: llm.RetentionEphemeral,
-			})
-			cancel()
-			if err == nil && res != nil {
-				input.ContentParts = append(input.ContentParts, res.EmbeddedContentPart())
+		if listenUtteranceNeedsVision(rawUtterance) {
+			if hot := d.latestCameraCaptureResult(input.Platform, "listen_turn_vision"); hot != nil {
+				input.ContentParts = append(input.ContentParts, hot.EmbeddedContentPart())
+			} else if camSvc := buildCameraService(cfg.Camera); camSvc != nil {
+				capCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+				res, err := camSvc.Capture(capCtx, camera.CaptureRequest{
+					Channel:   input.Platform,
+					Purpose:   "listen_turn_vision",
+					Consent:   llm.ConsentGranted,
+					Retention: llm.RetentionEphemeral,
+				})
+				cancel()
+				if err == nil && res != nil {
+					input.ContentParts = append(input.ContentParts, res.EmbeddedContentPart())
+				}
 			}
 		}
 	}
@@ -435,6 +438,27 @@ func (d *Daemon) isListenMuted() bool {
 	}
 	until := d.listenMuteUntilNs.Load()
 	return until > 0 && time.Now().UnixNano() < until
+}
+
+// listenUtteranceNeedsVision reports whether a spoken utterance asks about what
+// the agent sees, so non-visual queries (such as weather or reminders) skip heavy
+// multimodal image encoding while still keeping the lightweight face-ID text tag.
+func listenUtteranceNeedsVision(utterance string) bool {
+	low := strings.ToLower(strings.TrimSpace(utterance))
+	if low == "" {
+		return false
+	}
+	for _, cue := range []string{
+		"see ", "see?", "see me", "look", "watch", "camera", "wearing", "holding",
+		"room", "behind me", "desk", "shirt", "glasses", "face", "who am i",
+		"who is", "who's ", "what is this", "what's this", "what am i", "show you",
+		"picture", "photo", "visual", "appear", "color", "colour",
+	} {
+		if strings.Contains(low, cue) {
+			return true
+		}
+	}
+	return false
 }
 
 func buildSpeakerVerifier(cfg core.Config) *listen.SpeakerVerifier {
