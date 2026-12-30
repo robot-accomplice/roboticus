@@ -73,3 +73,33 @@ func TestSpeechStylePromptHint_ScopedToVoiceAndListenOnly(t *testing.T) {
 		t.Fatalf("normal style must disable hint, got %q", got)
 	}
 }
+
+func TestSentenceAccumulator_StreamsIncrementallyAndPreservesAbbreviations(t *testing.T) {
+	acc := NewSentenceAccumulator(20)
+	var emitted []string
+
+	// Title abbreviation must not prematurely split the first sentence.
+	for _, tok := range []string{"Hello ", "Dr. ", "Priya, ", "welcome ", "back."} {
+		emitted = append(emitted, acc.Push(tok)...)
+	}
+	if len(emitted) != 0 {
+		t.Fatalf("expected no emit before trailing boundary, got %#v", emitted)
+	}
+
+	// Trailing space after terminal punctuation completes sentence 1 immediately,
+	// before sentence 2 has even finished streaming.
+	emitted = append(emitted, acc.Push(" ")...)
+	if len(emitted) != 1 || emitted[0] != "Hello Dr. Priya, welcome back." {
+		t.Fatalf("expected first sentence to emit incrementally, got %#v", emitted)
+	}
+
+	// Stream a second sentence and short tail, then Flush.
+	emitted = append(emitted, acc.Push("The sky is clear today. ")...)
+	if len(emitted) != 2 || emitted[1] != "The sky is clear today." {
+		t.Fatalf("expected second sentence to emit incrementally, got %#v", emitted)
+	}
+	emitted = append(emitted, acc.Push("Enjoy")...)
+	if tail := acc.Flush(); tail != "Enjoy" {
+		t.Fatalf("expected Flush to return remaining tail, got %q", tail)
+	}
+}

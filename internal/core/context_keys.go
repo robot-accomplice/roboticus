@@ -261,3 +261,24 @@ func ForceNoReasoningFromCtx(ctx context.Context) bool {
 	v, _ := ctx.Value(forceNoReasoningKey{}).(bool)
 	return v
 }
+
+type textDeltaCallbackKey struct{}
+
+// WithTextDeltaCallback attaches a live token-delta observer to ctx so local
+// streaming completions can forward spoken text chunks (e.g. to sentence-streaming
+// TTS on listen turns) without bypassing tool execution or post-turn finalization.
+func WithTextDeltaCallback(ctx context.Context, fn func(delta string)) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, textDeltaCallbackKey{}, fn)
+}
+
+// TextDeltaCallbackFromCtx returns the text-delta observer attached to ctx, if any.
+func TextDeltaCallbackFromCtx(ctx context.Context) func(delta string) {
+	if ctx == nil {
+		return nil
+	}
+	fn, _ := ctx.Value(textDeltaCallbackKey{}).(func(string))
+	return fn
+}

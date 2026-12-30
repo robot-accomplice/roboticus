@@ -854,26 +854,27 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `adaptive_turn_end` | bool | `false` | n/a | Extends VAD hangover on incomplete mid-clause pauses. | `config_channels.go:65` |
 | `mid_clause_hangover_multiplier` | float64 | `0` | n/a | Scales HangoverFrames when AdaptiveTurnEnd sees an incomplete clause. | `config_channels.go:67` |
 | `authority` | string | `unset` | n/a | Sets default microphone turn authority ("external", "peer", or "operator"). | `config_channels.go:69` |
-| `speaker.enabled` | bool | `false` | n/a | Turns on local voiceprint verification per wake-hit utterance. | `config_authority_validation.go:71` |
-| `speaker.unknown_authority` | string | `unset` | n/a | Sets the authority for unrecognized speakers: "drop" (ignore), "external" (default, chat-only with tools omitted), "peer", or "operator". | `config_authority_validation.go:74` |
-| `speaker.known_authority` | string | `unset` | n/a | Sets the default authority for matched/enrolled speakers: "operator" (default), "peer", or "external". Individual voiceprints may override this. | `config_authority_validation.go:77` |
-| `speaker.min_similarity` | float64 | `0` | n/a | Cosine similarity threshold in (0, 1] required to match an enrolled speaker voiceprint (0 uses DefaultListenSpeakerMinSimilarity = 0.72). | `config_authority_validation.go:80` |
-| `speaker.embedder_bin` | string | `unset` | n/a | Optional path to the local sherpa-onnx speaker embedding binary. | `config_authority_validation.go:82` |
-| `speaker.embedder_model` | string | `unset` | n/a | Optional path to the local ONNX speaker embedding model. | `config_authority_validation.go:84` |
-| `omni.enabled` | bool | `false` | n/a | Routes live listen/vision turns through the duplex omni sidecar. | `config_authority_validation.go:128` |
-| `omni.server_url` | string | `unset` | n/a | Base HTTP URL of llama-omni-server (default http://127.0.0.1:19095). | `config_authority_validation.go:130` |
-| `omni.auto_start` | bool | `false` | n/a | Launches and supervises llama-omni-server when Enabled is true. | `config_authority_validation.go:132` |
-| `omni.binary_path` | string | `unset` | n/a | Path to the llama-omni-server executable. | `config_authority_validation.go:134` |
-| `omni.model_path` | string | `unset` | n/a | Path to the MiniCPM-o GGUF (or LES 2.0 LCO-*.gguf) model file. | `config_authority_validation.go:136` |
-| `omni.context_size` | int | `0` | n/a | Sets -c for llama-omni-server (0 = default 16384). | `config_authority_validation.go:138` |
-| `omni.gpu_layers` | int | `0` | n/a | Sets -ngl for llama-omni-server (0 = default 99). | `config_authority_validation.go:140` |
-| `omni.tts_gpu_layers` | int | `0` | n/a | Sets tts_gpu_layers passed to /v1/stream/omni_init (0 = default 100). | `config_authority_validation.go:142` |
-| `omni.use_tts` | *bool | `unset` | n/a | Enables native omni speech synthesis (nil = true). | `config_authority_validation.go:144` |
-| `omni.duplex_mode` | *bool | `unset` | n/a | Enables native full-duplex time-division multiplexing (nil = true). | `config_authority_validation.go:146` |
-| `omni.vision_backend` | string | `unset` | n/a | Selects "metal" (default) or "coreml". | `config_authority_validation.go:148` |
-| `omni.token2wav_device` | string | `unset` | n/a | Selects the vocoder device (default "gpu:0"). | `config_authority_validation.go:150` |
-| `omni.extra_args` | []string | `[]` | n/a | Appends operator-supplied flags to llama-omni-server without code changes. | `config_authority_validation.go:152` |
-| `omni.request_timeout_seconds` | int | `0` | n/a | Bounds HTTP calls to llama-omni-server (0 = default 60). | `config_authority_validation.go:154` |
+| `speaker.enabled` | bool | `false` | n/a | Turns on local voiceprint verification per wake-hit utterance. | `config_authority_validation.go:82` |
+| `speaker.unknown_authority` | string | `unset` | n/a | Sets the authority for unrecognized speakers: "drop" (ignore), "external" (default, chat-only with tools omitted), "peer", or "operator". | `config_authority_validation.go:85` |
+| `speaker.known_authority` | string | `unset` | n/a | Sets the default authority for matched/enrolled speakers: "operator" (default), "peer", or "external". Individual voiceprints may override this. | `config_authority_validation.go:88` |
+| `speaker.min_similarity` | float64 | `0` | n/a | Cosine similarity threshold in (0, 1] required to match an enrolled speaker voiceprint (0 uses DefaultListenSpeakerMinSimilarity = 0.72). | `config_authority_validation.go:91` |
+| `speaker.embedder_bin` | string | `unset` | n/a | Optional path to the local sherpa-onnx speaker embedding binary. | `config_authority_validation.go:93` |
+| `speaker.embedder_model` | string | `unset` | n/a | Optional path to the local ONNX speaker embedding model. | `config_authority_validation.go:95` |
+| `omni.enabled` | bool | `false` | n/a | Routes live listen/vision turns through the duplex omni sidecar. | `config_authority_validation.go:139` |
+| `omni.server_url` | string | `unset` | n/a | Base HTTP URL of llama-omni-server (default http://127.0.0.1:19095). | `config_authority_validation.go:141` |
+| `omni.auto_start` | bool | `false` | n/a | Launches and supervises llama-omni-server when Enabled is true. | `config_authority_validation.go:143` |
+| `omni.binary_path` | string | `unset` | n/a | Path to the llama-omni-server executable. | `config_authority_validation.go:145` |
+| `omni.model_path` | string | `unset` | n/a | Path to the MiniCPM-o GGUF (or LES 2.0 LCO-*.gguf) model file. | `config_authority_validation.go:147` |
+| `omni.context_size` | int | `0` | n/a | Sets -c for llama-omni-server (0 = default 16384). | `config_authority_validation.go:149` |
+| `omni.gpu_layers` | int | `0` | n/a | Sets -ngl for llama-omni-server (0 = default 99). | `config_authority_validation.go:151` |
+| `omni.tts_gpu_layers` | int | `0` | n/a | Sets tts_gpu_layers passed to /v1/stream/omni_init (0 = default 100). | `config_authority_validation.go:153` |
+| `omni.use_tts` | *bool | `unset` | n/a | Enables native omni speech synthesis (nil = true). | `config_authority_validation.go:155` |
+| `omni.duplex_mode` | *bool | `unset` | n/a | Enables native full-duplex time-division multiplexing (nil = true). | `config_authority_validation.go:157` |
+| `omni.vision_backend` | string | `unset` | n/a | Selects "metal" (default) or "coreml". | `config_authority_validation.go:159` |
+| `omni.token2wav_device` | string | `unset` | n/a | Selects the vocoder device (default "gpu:0"). | `config_authority_validation.go:161` |
+| `omni.extra_args` | []string | `[]` | n/a | Appends operator-supplied flags to llama-omni-server without code changes. | `config_authority_validation.go:163` |
+| `omni.request_timeout_seconds` | int | `0` | n/a | Bounds HTTP calls to llama-omni-server (0 = default 60). | `config_authority_validation.go:165` |
+| `no_reasoning` | *bool | `unset` | n/a | Disables hidden thinking on local hybrid-reasoning models for listen turns (default true). | `config_channels.go:75` |
 
 ## `[camera]`: CameraConfig (`config_subsystems.go:68`)
 

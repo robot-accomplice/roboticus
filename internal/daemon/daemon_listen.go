@@ -314,20 +314,12 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 			}
 		}
 	}
+	cfg := d.currentConfig()
 	authority := strings.TrimSpace(input.ListenAuthority)
-	if authority == "" {
-		if cfg := d.currentConfig(); cfg != nil {
-			authority = cfg.Listen.EffectiveAuthority()
-		}
+	if authority == "" && cfg != nil {
+		authority = cfg.Listen.EffectiveAuthority()
 	}
-	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetListenWithAuthority(input.Platform, authority), input)
-	if err != nil {
-		return err
-	}
-	if outcome != nil && strings.TrimSpace(outcome.Content) != "" {
-		d.speakListenReply(ctx, outcome.Content)
-	}
-	return nil
+	return d.dispatchListenPipeline(ctx, cfg, authority, input)
 }
 
 func (d *Daemon) speakListenReply(ctx context.Context, text string) {
