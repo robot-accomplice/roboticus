@@ -807,6 +807,7 @@ CREATE TABLE IF NOT EXISTS turn_diagnostic_events (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_turn_diagnostic_events_turn_seq ON turn_diagnostic_events(turn_id, seq);
+CREATE INDEX IF NOT EXISTS idx_turn_diagnostic_events_created_at ON turn_diagnostic_events(created_at);
 
 CREATE TABLE IF NOT EXISTS react_traces (
     id TEXT PRIMARY KEY,

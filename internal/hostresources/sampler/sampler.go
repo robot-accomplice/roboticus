@@ -105,21 +105,28 @@ func sampleLive(ctx context.Context) hostresources.Snapshot {
 	if procs, err := process.ProcessesWithContext(sampleCtx); err != nil {
 		recordErr("processes", err)
 	} else {
-		var ollamaRSS uint64
+		var ollamaRSS, localModelRSS uint64
 		for _, proc := range procs {
 			name, err := proc.NameWithContext(sampleCtx)
 			if err != nil {
 				continue
 			}
 			name = strings.ToLower(strings.TrimSpace(name))
-			if name != "ollama" && !strings.Contains(name, "ollama") {
+			isOllama := name == "ollama" || strings.Contains(name, "ollama")
+			isLlama := strings.Contains(name, "llama-server") || strings.Contains(name, "llama_server")
+			if !isOllama && !isLlama {
 				continue
 			}
 			if info, err := proc.MemoryInfoWithContext(sampleCtx); err == nil && info != nil {
-				ollamaRSS += info.RSS
+				if isOllama {
+					ollamaRSS += info.RSS
+				} else {
+					localModelRSS += info.RSS
+				}
 			}
 		}
 		out.OllamaRSSBytes = ollamaRSS
+		out.LocalModelRSSBytes = localModelRSS
 	}
 
 	return out

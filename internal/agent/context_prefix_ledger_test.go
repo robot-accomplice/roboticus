@@ -361,3 +361,37 @@ func TestAssembleRequest_LightTurnNoReasoning(t *testing.T) {
 		t.Fatal("expected NoReasoning=false when LightTurnNoReasoning is disabled")
 	}
 }
+
+// WHY THIS TEST EXISTS: Recorded on live Mac (2026-12-30), every 4-word follow-up voice turn grew
+// the wire prompt by +4 messages and ~5 KB (~1,466 tokens) because a single changed retrieved band
+// (ambient note or recall) caused extendPrevious to re-inject ALL retrieved bands including the
+// unchanged Active Memory and Memory Index. Deduplicating per retrieved message digest keeps
+// unchanged bands out of the delta while still injecting genuinely new or updated bands.
+func TestPromptLedger_DeduplicatesUnchangedRetrievedBandsAcrossTurns(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-dedup-retrieved")
+	turn1 := []llm.Message{{Role: "user", Content: "Hello"}}
+	cb1 := ledgerBuilder("[Active Memory] STABLE-MEMORY", "grounding one")
+	cb1.SetMemoryIndex("[Memory Index] STABLE-INDEX")
+	cb1.systemNotes = []string{"[Ambient] turn-1-note"}
+	req1 := cb1.buildRequestFromMessages(sess, turn1, nil)
+
+	turn2 := append(append([]llm.Message{}, turn1...),
+		llm.Message{Role: "assistant", Content: "Hi there."},
+		llm.Message{Role: "user", Content: "How are you?"})
+	cb2 := ledgerBuilder("[Active Memory] STABLE-MEMORY", "grounding two")
+	cb2.SetMemoryIndex("[Memory Index] STABLE-INDEX")
+	cb2.systemNotes = []string{"[Ambient] turn-2-note"}
+	req2 := cb2.buildRequestFromMessages(sess, turn2, nil)
+
+	assertExtends(t, req1, req2)
+	joined := strings.Join(wireForm(t, req2.Messages), "\n")
+	if n := strings.Count(joined, "STABLE-MEMORY"); n != 1 {
+		t.Fatalf("unchanged Active Memory was re-injected across turns: count=%d, want 1", n)
+	}
+	if n := strings.Count(joined, "STABLE-INDEX"); n != 1 {
+		t.Fatalf("unchanged Memory Index was re-injected across turns: count=%d, want 1", n)
+	}
+	if n := strings.Count(joined, "turn-2-note"); n != 1 {
+		t.Fatalf("changed ambient note must still be injected: count=%d, want 1", n)
+	}
+}
