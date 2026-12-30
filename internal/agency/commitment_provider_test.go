@@ -65,10 +65,10 @@ func TestCommitmentProvider_EmitsActiveDueAndSkipsResolvedOrDismissed(t *testing
 	if len(got) != 2 {
 		t.Fatalf("expected 2 active/waiting_on candidates (resolved/dismissed skipped), got %d: %#v", len(got), got)
 	}
-	if got[0].ID != "commitment-c1" || got[0].ActionClass != ActionClassDiagnose {
-		t.Fatalf("deadline commitment should produce diagnose candidate, got %#v", got[0])
+	if got[0].ID != "commitment-c1" || got[0].ActionClass != ActionClassPrepareBrief {
+		t.Fatalf("deadline commitment should produce prepare_brief candidate, got %#v", got[0])
 	}
-	if got[1].ID != "commitment-c2" || got[1].ActionClass != ActionClassDiagnose || !strings.Contains(got[1].Summary, "check inbox from Sarah") {
+	if got[1].ID != "commitment-c2" || got[1].ActionClass != ActionClassPrepareBrief || !strings.Contains(got[1].Summary, "check inbox from Sarah") {
 		t.Fatalf("waiting_on commitment should preserve verification hint, got %#v", got[1])
 	}
 }

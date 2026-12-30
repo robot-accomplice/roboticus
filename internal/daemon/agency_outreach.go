@@ -35,7 +35,23 @@ func (d *Daemon) newOutreachSender(cur *core.Config) outreachSender {
 		outreach:    db.NewAgencyOutreachRepository(d.store),
 		ideas:       db.NewAgencyBoundsRepository(d.store),
 		rules:       db.NewAgencyRuleProposalsRepository(d.store),
+		commitments: db.NewAgencyCommitmentRepository(d.store),
 		agentName:   strings.TrimSpace(cur.Agent.Name),
+		interruptCtx: func(now time.Time) agency.InterruptionContext {
+			quiet, err := core.ParseQuietHours(cur.Agency.QuietHoursStart, cur.Agency.QuietHoursEnd)
+			inQuiet := err == nil && quiet.Contains(now)
+			atDesk := d.CurrentRecognizedPerson(5*time.Minute) != ""
+			justArrived := d.CurrentRecognizedPerson(2*time.Minute) != ""
+			return agency.InterruptionContext{
+				OperatorAtDesk: atDesk,
+				JustArrived:    justArrived,
+				InQuietHours:   inQuiet,
+				VoiceEnabled:   cur.Voice.Enabled,
+			}
+		},
+		speakCue: func(ctx context.Context, text string) {
+			d.speakListenReply(ctx, text)
+		},
 	}
 	if d.llm != nil && strings.TrimSpace(cur.Models.Primary) != "" {
 		o.voiceLLM = d.llm
@@ -79,11 +95,14 @@ func (d *Daemon) sendAgencyOutreach(ctx context.Context, results []agency.Evalua
 
 // outreachSender sends one idea, rule proposal, or grant request to the operator routes and records the attempt.
 type outreachSender struct {
-	router      noticeRouter
-	operatorIDs []string
-	outreach    *db.AgencyOutreachRepository
-	ideas       *db.AgencyBoundsRepository
-	rules       *db.AgencyRuleProposalsRepository
+	router       noticeRouter
+	operatorIDs  []string
+	outreach     *db.AgencyOutreachRepository
+	ideas        *db.AgencyBoundsRepository
+	rules        *db.AgencyRuleProposalsRepository
+	commitments  *db.AgencyCommitmentRepository
+	interruptCtx func(now time.Time) agency.InterruptionContext
+	speakCue     func(ctx context.Context, text string)
 	voiceLLM    outreachVoiceLLM
 	voiceModel  string
 	agentName   string
@@ -154,12 +173,64 @@ func (o outreachSender) sendDrafted(ctx context.Context, cfg core.AgencyConfig, 
 	if err != nil {
 		return err
 	}
-	ok, why := agency.OutreachDecision(cfg, now, agency.OutreachState{SentToday: sentToday, LastSent: lastSent})
-	if !ok {
-		return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachHeld, Reason: why})
+
+	var score *agency.InterruptionScore
+	if o.commitments != nil && o.interruptCtx != nil {
+		if !cfg.Enabled || !cfg.Outreach.Enabled || cfg.Paused {
+			return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachHeld, Reason: "agency outreach disabled or paused"})
+		}
+		ic := o.interruptCtx(now)
+		mult := 1.0
+		if outcomes, oErr := o.commitments.RecentOutcomes(ctx, kind, 20); oErr == nil {
+			for _, oc := range outcomes {
+				mult = agency.AdjustFeedbackMultiplier(mult, oc)
+			}
+		}
+		ic.FeedbackMultiplier = mult
+		val, urg := 0.80, 0.75
+		if kind == "autonomy grant request" {
+			val, urg = 0.85, 0.85
+		}
+		sc := agency.ScoreInterruption(val, urg, ic, agency.InterruptionThresholds{})
+		score = &sc
+		// Anti-burst floor: never send back-to-back within 15 minutes even on high score.
+		const antiBurstFloor = 15 * time.Minute
+		if !lastSent.IsZero() && now.Sub(lastSent) < antiBurstFloor {
+			_ = o.commitments.RecordInitiativeEvent(ctx, core.AgencyInitiativeEvent{
+				TriggerSource: kind, CommitmentID: key, ActionClass: "outreach",
+				ValueScore: sc.Value, UrgencyScore: sc.Urgency, InterruptionCost: sc.Cost, NetScore: sc.Net,
+				Channel: agency.ChannelSuppress, Outcome: "held", SuppressionReason: "anti_burst_15m",
+			})
+			return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachHeld, Reason: "anti-burst floor (15m)"})
+		}
+		if sc.Channel == agency.ChannelSuppress || sc.Channel == agency.ChannelDigest {
+			_ = o.commitments.RecordInitiativeEvent(ctx, core.AgencyInitiativeEvent{
+				TriggerSource: kind, CommitmentID: key, ActionClass: "outreach",
+				ValueScore: sc.Value, UrgencyScore: sc.Urgency, InterruptionCost: sc.Cost, NetScore: sc.Net,
+				Channel: sc.Channel, Outcome: "held", SuppressionReason: sc.Reason,
+			})
+			return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachHeld, Reason: sc.Reason})
+		}
+	} else {
+		ok, why := agency.OutreachDecision(cfg, now, agency.OutreachState{SentToday: sentToday, LastSent: lastSent})
+		if !ok {
+			return outreach.Record(ctx, db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachHeld, Reason: why})
+		}
 	}
+
 	text := o.draftInVoice(ctx, kind, facts, fallback)
 	platforms, sendErr := o.sendToOperatorPlatforms(ctx, cfg.Outreach.Platforms, text)
+	if score != nil && score.Channel == agency.ChannelVoice && o.speakCue != nil && strings.TrimSpace(text) != "" {
+		o.speakCue(ctx, firstSpokenSentence(text))
+		platforms = append(platforms, "voice")
+	}
+	if o.commitments != nil && score != nil {
+		_ = o.commitments.RecordInitiativeEvent(ctx, core.AgencyInitiativeEvent{
+			TriggerSource: kind, CommitmentID: key, ActionClass: "outreach",
+			ValueScore: score.Value, UrgencyScore: score.Urgency, InterruptionCost: score.Cost, NetScore: score.Net,
+			Channel: score.Channel, Outcome: "surfaced",
+		})
+	}
 	row := db.AgencyOutreachRow{IdeaID: key, Status: db.OutreachSent, Platforms: strings.Join(platforms, ","), Message: text}
 	if sendErr != nil && len(platforms) == 0 {
 		row.Status, row.Reason = db.OutreachFailed, sendErr.Error()
@@ -167,6 +238,19 @@ func (o outreachSender) sendDrafted(ctx context.Context, cfg core.AgencyConfig, 
 		row.Reason = "some channels failed: " + sendErr.Error()
 	}
 	return outreach.Record(ctx, row)
+}
+
+func firstSpokenSentence(text string) string {
+	text = strings.TrimSpace(text)
+	for i, r := range text {
+		if (r == '.' || r == '!' || r == '?') && i >= 12 {
+			return strings.TrimSpace(text[:i+1])
+		}
+	}
+	if len(text) > 160 {
+		return strings.TrimSpace(text[:160])
+	}
+	return text
 }
 
 func (o outreachSender) draftInVoice(ctx context.Context, kind, facts, fallback string) string {

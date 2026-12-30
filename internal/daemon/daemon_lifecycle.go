@@ -12,6 +12,7 @@ import (
 
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
+	"kopos/internal/db"
 	"kopos/internal/listen"
 	"kopos/internal/teaming"
 )
@@ -143,6 +144,11 @@ func (d *Daemon) Start(s service.Service) error {
 			d.tools.Register(&agenttools.QueryPeerMemoryTool{Runtime: rt})
 			d.tools.Register(&agenttools.ShareWithPeerTool{Runtime: rt})
 			d.tools.Register(&agenttools.TransferPeerArtifactTool{Runtime: rt})
+		}
+		if d.store != nil {
+			d.tools.Register(&agenttools.ManageCommitmentTool{
+				Repo: db.NewAgencyCommitmentRepository(d.store),
+			})
 		}
 	}
 
