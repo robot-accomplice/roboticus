@@ -297,41 +297,41 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `curation.tier_sync_boost_min_confidence` | float64 | `0` | n/a | Sets the minimum confidence eligible for tier-sync boosting (0 = DefaultCurationTierSyncBoostMinConfidence). | `config_memory_curation.go:61` |
 | `curation.tier_sync_boost_age_days` | int | `0` | n/a | Sets the minimum age in days before a memory is eligible for tier-sync boosting (0 = DefaultCurationTierSyncBoostAgeDays). | `config_memory_curation.go:63` |
 
-## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:430`)
+## `[turn_envelopes]`: TurnEnvelopesConfig (`config_types.go:459`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `heavy.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `heavy.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `standard.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `standard.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `standard_early.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `standard_early.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `early_session_turns` | int | `0` | n/a | How many turns count as early. 0 = auto (DefaultEarlySessionTurns). | `config_types.go:438` |
-| `widened.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `widened.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `conversational.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `conversational.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `context_setting.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `context_setting.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `inspection.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `inspection.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `delegation.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `delegation.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `analysis_authoring.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `analysis_authoring.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `web_read.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `web_read.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `memory_action.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `memory_action.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `source_code.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `source_code.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `scheduling.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `scheduling.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `artifact_write.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `artifact_write.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
-| `direct_execution.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:423` |
-| `direct_execution.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:425` |
+| `heavy.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `heavy.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `standard.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `standard.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `standard_early.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `standard_early.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `early_session_turns` | int | `0` | n/a | How many turns count as early. 0 = auto (DefaultEarlySessionTurns). | `config_types.go:467` |
+| `widened.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `widened.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `conversational.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `conversational.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `context_setting.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `context_setting.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `inspection.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `inspection.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `delegation.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `delegation.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `analysis_authoring.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `analysis_authoring.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `web_read.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `web_read.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `memory_action.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `memory_action.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `source_code.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `source_code.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `scheduling.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `scheduling.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `artifact_write.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `artifact_write.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
+| `direct_execution.context_budget` | int | `0` | n/a | Context budget of the envelope in tokens. 0 = the default of its kind. | `config_types.go:452` |
+| `direct_execution.max_tools` | int | `0` | n/a | Tool cap of the envelope (0 in the defaults = no cap). 0 = the default of its kind. | `config_types.go:454` |
 
 ## `[cache]`: CacheConfig (`config_types.go:255`)
 
@@ -690,15 +690,25 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `threshold` | int | `3` | n/a | How many consecutive provider failures trip the breaker open. | `config_types.go:400` |
 | `window_seconds` | int | `60` | n/a | Rolling window over which failures are counted toward the threshold. | `config_types.go:402` |
 
-## `[a2a]`: A2AConfig (`config_types.go:406`)
+## `[a2a]`: A2AConfig (`config_types.go:425`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:408` |
-| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:410` |
-| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:412` |
-| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:414` |
-| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:416` |
+| `enabled` | bool | `true` | n/a | Agent-to-agent protocol. | `config_types.go:427` |
+| `max_message_size` | int | `65536` | n/a | Max A2A message bytes. | `config_types.go:429` |
+| `rate_limit_per_peer` | int | `10` | n/a | Per-peer rate limit. | `config_types.go:431` |
+| `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:433` |
+| `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:435` |
+| `request_timeout_seconds` | int | `30` | n/a | Default HTTP timeout for outbound A2A peer requests. | `config_types.go:437` |
+| `max_artifact_bytes` | int | `10485760` | n/a | Bounds the maximum artifact payload accepted over A2A (default 10 MiB). | `config_types.go:439` |
+| `delegate_poll_interval_ms` | int | `1500` | n/a | Polling interval when waiting on an async peer delegation. | `config_types.go:441` |
+| `delegate_max_wait_seconds` | int | `300` | n/a | Caps how long delegate_to_peer waits when wait=true. | `config_types.go:443` |
+| `peers[].name` | string | `unset` | n/a | Unique handle for this peer (e.g. "arrakis", "mac"). | `config_types.go:408` |
+| `peers[].url` | string | `unset` | n/a | Peer's base HTTP(S) URL (e.g. "http://100.101.202.3:18790"). | `config_types.go:410` |
+| `peers[].token` | string | `unset` | n/a | Shared bearer secret for authenticating with this peer (supports "env:VAR"). | `config_types.go:412` |
+| `peers[].capabilities` | []string | `[]` | n/a | Restricts which teaming capabilities this peer may invoke ("status", "delegate", "memory_query", "memory_share", "artifact_transfer"). Empty defaults to all five capabilities. | `config_types.go:416` |
+| `peers[].authority_ceiling` | string | `unset` | n/a | Caps the authority level granted to incoming requests from this peer ("peer" default, or "operator" for trusted operator-owned hosts). | `config_types.go:419` |
+| `peers[].timeout_seconds` | int | `0` | n/a | Overrides a2a.request_timeout_seconds for calls to this peer (0 = default). | `config_types.go:421` |
 
 ## `[context]`: ContextConfig (`config_subsystems.go:332`)
 
@@ -844,12 +854,12 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `adaptive_turn_end` | bool | `false` | n/a | Extends VAD hangover on incomplete mid-clause pauses. | `config_channels.go:65` |
 | `mid_clause_hangover_multiplier` | float64 | `0` | n/a | Scales HangoverFrames when AdaptiveTurnEnd sees an incomplete clause. | `config_channels.go:67` |
 | `authority` | string | `unset` | n/a | Sets default microphone turn authority ("external", "peer", or "operator"). | `config_channels.go:69` |
-| `speaker.enabled` | bool | `false` | n/a | Turns on local voiceprint verification per wake-hit utterance. | `config_authority_validation.go:54` |
-| `speaker.unknown_authority` | string | `unset` | n/a | Sets the authority for unrecognized speakers: "drop" (ignore), "external" (default, chat-only with tools omitted), "peer", or "operator". | `config_authority_validation.go:57` |
-| `speaker.known_authority` | string | `unset` | n/a | Sets the default authority for matched/enrolled speakers: "operator" (default), "peer", or "external". Individual voiceprints may override this. | `config_authority_validation.go:60` |
-| `speaker.min_similarity` | float64 | `0` | n/a | Cosine similarity threshold in (0, 1] required to match an enrolled speaker voiceprint (0 uses DefaultListenSpeakerMinSimilarity = 0.72). | `config_authority_validation.go:63` |
-| `speaker.embedder_bin` | string | `unset` | n/a | Optional path to the local sherpa-onnx speaker embedding binary. | `config_authority_validation.go:65` |
-| `speaker.embedder_model` | string | `unset` | n/a | Optional path to the local ONNX speaker embedding model. | `config_authority_validation.go:67` |
+| `speaker.enabled` | bool | `false` | n/a | Turns on local voiceprint verification per wake-hit utterance. | `config_authority_validation.go:71` |
+| `speaker.unknown_authority` | string | `unset` | n/a | Sets the authority for unrecognized speakers: "drop" (ignore), "external" (default, chat-only with tools omitted), "peer", or "operator". | `config_authority_validation.go:74` |
+| `speaker.known_authority` | string | `unset` | n/a | Sets the default authority for matched/enrolled speakers: "operator" (default), "peer", or "external". Individual voiceprints may override this. | `config_authority_validation.go:77` |
+| `speaker.min_similarity` | float64 | `0` | n/a | Cosine similarity threshold in (0, 1] required to match an enrolled speaker voiceprint (0 uses DefaultListenSpeakerMinSimilarity = 0.72). | `config_authority_validation.go:80` |
+| `speaker.embedder_bin` | string | `unset` | n/a | Optional path to the local sherpa-onnx speaker embedding binary. | `config_authority_validation.go:82` |
+| `speaker.embedder_model` | string | `unset` | n/a | Optional path to the local ONNX speaker embedding model. | `config_authority_validation.go:84` |
 
 ## `[camera]`: CameraConfig (`config_subsystems.go:68`)
 

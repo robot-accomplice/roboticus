@@ -31,6 +31,23 @@ func (c *Config) validateSecurityAuthorities() error {
 				ErrConfig, f.name, strings.Join(ValidAuthorityNames(), ", "), f.value)
 		}
 	}
+	seenPeers := make(map[string]struct{}, len(c.A2A.Peers))
+	for i, peer := range c.A2A.Peers {
+		name := strings.ToLower(strings.TrimSpace(peer.Name))
+		if name == "" {
+			return fmt.Errorf("%w: a2a.peers[%d].name must not be empty", ErrConfig, i)
+		}
+		if _, dup := seenPeers[name]; dup {
+			return fmt.Errorf("%w: duplicate a2a.peers name %q", ErrConfig, peer.Name)
+		}
+		seenPeers[name] = struct{}{}
+		if strings.TrimSpace(peer.URL) == "" {
+			return fmt.Errorf("%w: a2a.peers[%q].url must not be empty", ErrConfig, peer.Name)
+		}
+		if ceil := strings.ToLower(strings.TrimSpace(peer.AuthorityCeiling)); ceil != "" && ceil != "peer" && ceil != "operator" {
+			return fmt.Errorf("%w: a2a.peers[%q].authority_ceiling must be \"peer\" or \"operator\"; got %q", ErrConfig, peer.Name, peer.AuthorityCeiling)
+		}
+	}
 	return nil
 }
 

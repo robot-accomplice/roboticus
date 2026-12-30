@@ -82,6 +82,7 @@ func TestProactiveMemory_DoesNotResurfaceExhaustedOrParkedCandidate(t *testing.T
 	if _, err := store.ExecContext(ctx, `
 INSERT INTO working_memory (id, session_id, entry_type, content, importance, created_at) VALUES
   ('exhausted','s','unresolved_question','exhausted q', 9, datetime('now')),
+  ('delegated-exhausted','s','unresolved_question','delegated smoke q', 9, datetime('now')),
   ('parked','s','unresolved_question','parked q', 9, datetime('now')),
   ('open','s','unresolved_question','still open q', 9, datetime('now'))`); err != nil {
 		t.Fatalf("seed memory: %v", err)
@@ -90,6 +91,8 @@ INSERT INTO working_memory (id, session_id, entry_type, content, importance, cre
 	// 'exhausted' burned the full attempt budget (mix of executed + execution_failed).
 	insertDecision(t, store, "memory-diagnose-exhausted", "executed", 3)
 	insertDecision(t, store, "memory-diagnose-exhausted", "execution_failed", core.DefaultAgencyMaxCandidateAttempts-3)
+	// 'delegated-exhausted' burned the full attempt budget via delegated turns.
+	insertDecision(t, store, "memory-diagnose-delegated-exhausted", "delegated", core.DefaultAgencyMaxCandidateAttempts)
 	// 'parked' has a parked marker (still consulted by the gate).
 	insertDecision(t, store, "memory-diagnose-parked", "parked", 1)
 
@@ -106,6 +109,9 @@ INSERT INTO working_memory (id, session_id, entry_type, content, importance, cre
 	}
 	if got["exhausted"] {
 		t.Fatalf("exhausted candidate must not be re-surfaced")
+	}
+	if got["delegated-exhausted"] {
+		t.Fatalf("delegated-exhausted candidate must not be re-surfaced")
 	}
 	if got["parked"] {
 		t.Fatalf("parked candidate must not be re-surfaced")

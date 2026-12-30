@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/kardianos/service"
@@ -12,6 +13,7 @@ import (
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/listen"
+	"kopos/internal/teaming"
 )
 
 // shutdownDrainMargin is the settling slack the shutdown drain allows on top of the listen barge-in
@@ -114,6 +116,34 @@ func (d *Daemon) Start(s service.Service) error {
 	}
 	if d.tools != nil {
 		d.tools.Register(agenttools.NewRememberFaceTool(d))
+		if d.cfg != nil && d.cfg.A2A.Enabled && len(d.cfg.A2A.Peers) > 0 {
+			selfName := strings.TrimSpace(d.cfg.Agent.Name)
+			if selfName == "" {
+				selfName = "kopos"
+			}
+			rt := &agenttools.TeamingRuntime{
+				Config: func() core.A2AConfig {
+					if d.cfgHolder != nil {
+						if cur := d.cfgHolder.Current(); cur != nil {
+							return cur.A2A
+						}
+					}
+					if d.cfg != nil {
+						return d.cfg.A2A
+					}
+					return core.A2AConfig{}
+				},
+				Client: &teaming.Client{
+					SelfName: selfName,
+					Store:    d.store,
+				},
+			}
+			d.tools.Register(&agenttools.ListPeersTool{Runtime: rt})
+			d.tools.Register(&agenttools.DelegateToPeerTool{Runtime: rt})
+			d.tools.Register(&agenttools.QueryPeerMemoryTool{Runtime: rt})
+			d.tools.Register(&agenttools.ShareWithPeerTool{Runtime: rt})
+			d.tools.Register(&agenttools.TransferPeerArtifactTool{Runtime: rt})
+		}
 	}
 
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("kopos starting")

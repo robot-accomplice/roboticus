@@ -402,6 +402,25 @@ type CircuitBreakerConfig struct {
 	WindowSeconds int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
 }
 
+// A2APeerConfig declares one trusted Kopos peer instance for multi-instance teaming.
+type A2APeerConfig struct {
+	// Name is the unique handle for this peer (e.g. "arrakis", "mac").
+	Name string `json:"name" toml:"name" mapstructure:"name"`
+	// URL is the peer's base HTTP(S) URL (e.g. "http://100.101.202.3:18790").
+	URL string `json:"url" toml:"url" mapstructure:"url"`
+	// Token is the shared bearer secret for authenticating with this peer (supports "env:VAR").
+	Token string `json:"token,omitempty" toml:"token,omitempty" mapstructure:"token"`
+	// Capabilities restricts which teaming capabilities this peer may invoke
+	// ("status", "delegate", "memory_query", "memory_share", "artifact_transfer").
+	// Empty defaults to all five capabilities.
+	Capabilities []string `json:"capabilities,omitempty" toml:"capabilities,omitempty" mapstructure:"capabilities"`
+	// AuthorityCeiling caps the authority level granted to incoming requests from this peer
+	// ("peer" default, or "operator" for trusted operator-owned hosts).
+	AuthorityCeiling string `json:"authority_ceiling,omitempty" toml:"authority_ceiling,omitempty" mapstructure:"authority_ceiling"`
+	// TimeoutSeconds overrides a2a.request_timeout_seconds for calls to this peer (0 = default).
+	TimeoutSeconds int `json:"timeout_seconds,omitempty" toml:"timeout_seconds,omitempty" mapstructure:"timeout_seconds"`
+}
+
 // A2AConfig holds agent-to-agent protocol settings.
 type A2AConfig struct {
 	// Enabled is agent-to-agent protocol.
@@ -414,6 +433,16 @@ type A2AConfig struct {
 	SessionTimeoutSeconds int `json:"session_timeout_seconds" toml:"session_timeout_seconds" mapstructure:"session_timeout_seconds"`
 	// NonceTTLSeconds is nonce TTL.
 	NonceTTLSeconds int `json:"nonce_ttl_seconds" toml:"nonce_ttl_seconds" mapstructure:"nonce_ttl_seconds"`
+	// RequestTimeoutSeconds is the default HTTP timeout for outbound A2A peer requests.
+	RequestTimeoutSeconds int `json:"request_timeout_seconds,omitempty" toml:"request_timeout_seconds,omitempty" mapstructure:"request_timeout_seconds"`
+	// MaxArtifactBytes bounds the maximum artifact payload accepted over A2A (default 10 MiB).
+	MaxArtifactBytes int `json:"max_artifact_bytes,omitempty" toml:"max_artifact_bytes,omitempty" mapstructure:"max_artifact_bytes"`
+	// DelegatePollIntervalMs is the polling interval when waiting on an async peer delegation.
+	DelegatePollIntervalMs int `json:"delegate_poll_interval_ms,omitempty" toml:"delegate_poll_interval_ms,omitempty" mapstructure:"delegate_poll_interval_ms"`
+	// DelegateMaxWaitSeconds caps how long delegate_to_peer waits when wait=true.
+	DelegateMaxWaitSeconds int `json:"delegate_max_wait_seconds,omitempty" toml:"delegate_max_wait_seconds,omitempty" mapstructure:"delegate_max_wait_seconds"`
+	// Peers lists trusted Kopos peer instances for multi-instance teaming.
+	Peers []A2APeerConfig `json:"peers,omitempty" toml:"peers,omitempty" mapstructure:"peers"`
 }
 
 // TurnEnvelope is the size of one kind of turn envelope: the context budget in tokens and the
