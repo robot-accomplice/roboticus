@@ -55,10 +55,35 @@ func (p *MemoryProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) 
 
 	var candidates []CandidateAction
 	for _, m := range entries {
+		if isSelfReferentialAgencyNoise(m.Content) {
+			continue
+		}
 		candidates = append(candidates, memoryCandidate(m.ID, m.SessionID, m.EntryType, m.Content, m.TaskID, m.Importance, m.CreatedAt))
 	}
 
 	return candidates, nil
+}
+
+// isSelfReferentialAgencyNoise filters out internal agency delegation prompts,
+// deployment notices, and synthetic smoke-test strings so Duncan's own runtime
+// bookkeeping never floods the proactive candidate queue.
+func isSelfReferentialAgencyNoise(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return true
+	}
+	for _, marker := range []string{
+		"[delegated to agency]",
+		"autonomous agency action approved by runtime policy",
+		"deployment notice only",
+		"[spoken via microphone; transcript above]",
+		"smoke_nonexistent_",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // rankEntriesSemantically keeps unresolved questions first and orders remaining
