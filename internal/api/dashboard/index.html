@@ -99,6 +99,7 @@
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5H13.5V6.5M13.5 2.5L7.5 8.5M12.5 9.5V12.5A1 1 0 0111.5 13.5H3.5A1 1 0 012.5 12.5V4.5A1 1 0 013.5 3.5H6.5"/></svg>
           </button>
         </div>
+        <button type="button" class="eyes-vision-link" id="eyes-btn-see-what-i-see" title="Open live Vision feed with object & face recognition">See What I See</button>
       </div>
       <div class="sidebar-footer">v<span id="version">&mdash;</span></div>
     </aside>
@@ -9788,12 +9789,13 @@
         patchConfig({ listen: { authority: state.authority } }, state.authority === 'operator' ? 'Mic tools enabled (operator)' : 'Mic chat-only (external)');
       });
     }
+    var openVisionPage = function() {
+      window.open('/vision', 'kopos-vision', 'width=840,height=560,popup=yes');
+    };
     var btnVision = document.getElementById('eyes-btn-vision');
-    if (btnVision) {
-      btnVision.addEventListener('click', function() {
-        window.open('/vision', 'kopos-vision', 'width=760,height=540,popup=yes');
-      });
-    }
+    if (btnVision) btnVision.addEventListener('click', openVisionPage);
+    var btnSeeWhatISee = document.getElementById('eyes-btn-see-what-i-see');
+    if (btnSeeWhatISee) btnSeeWhatISee.addEventListener('click', openVisionPage);
     var btnPopout = document.getElementById('eyes-btn-popout');
     if (btnPopout) {
       btnPopout.addEventListener('click', function() {

@@ -9,6 +9,7 @@ import (
 	"github.com/kardianos/service"
 	"github.com/rs/zerolog/log"
 
+	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/core"
 	"kopos/internal/listen"
 )
@@ -103,6 +104,16 @@ func (d *Daemon) Start(s service.Service) error {
 		d.appState.ResumeRuntimeForUpgrade = d.ResumeForUpgrade
 		d.appState.LaunchEyesWindow = d.RelaunchEyesWindow
 		d.appState.LatestCameraFrame = d.LatestCameraFrameJPEG
+		d.appState.RememberFace = func(ctx context.Context, name string) (string, error) {
+			fp, err := d.RememberCurrentFace(ctx, name)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Remembered %s (%d sample(s))", fp.Name, fp.SampleCount), nil
+		}
+	}
+	if d.tools != nil {
+		d.tools.Register(agenttools.NewRememberFaceTool(d))
 	}
 
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("kopos starting")

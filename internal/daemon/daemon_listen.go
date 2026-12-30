@@ -284,6 +284,9 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 		return nil
 	}
 	if cfg := d.currentConfig(); cfg != nil && cfg.Camera.Enabled && d.listenProviderOverride == nil {
+		if person := d.CurrentRecognizedPerson(15 * time.Second); person != "" {
+			input.Content = fmt.Sprintf("[visual identity: looking at %s]\n%s", person, input.Content)
+		}
 		if hot := d.latestCameraCaptureResult(input.Platform, "listen_turn_vision"); hot != nil {
 			input.ContentParts = append(input.ContentParts, hot.EmbeddedContentPart())
 		} else if camSvc := buildCameraService(cfg.Camera); camSvc != nil {
