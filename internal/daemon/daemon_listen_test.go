@@ -301,3 +301,14 @@ func TestStartListenSession_DisabledIsNoOp(t *testing.T) {
 		t.Fatal("disabled [listen] must start nothing; the WaitGroup blocked, so a session was started")
 	}
 }
+
+func TestListenUtteranceNeedsVision(t *testing.T) {
+	if listenUtteranceNeedsVision("tell me about the weather forecast from monroe louisiana") {
+		t.Fatal("weather query must not trigger heavy camera image encoding")
+	}
+	for _, q := range []string{"can you see me", "what am I holding", "remember what I look like", "who am I"} {
+		if !listenUtteranceNeedsVision(q) {
+			t.Fatalf("expected visual query %q to attach camera frame", q)
+		}
+	}
+}
