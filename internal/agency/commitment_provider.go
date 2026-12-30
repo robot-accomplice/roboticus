@@ -54,10 +54,10 @@ func (p *CommitmentProvider) Candidates(ctx context.Context, cfg core.AgencyConf
 		actionClass := ActionClassObserve
 		switch c.Status {
 		case "blocked", "waiting_on":
-			actionClass = ActionClassDiagnose
+			actionClass = ActionClassPrepareBrief
 		default:
 			if c.DueAt != "" {
-				actionClass = ActionClassDiagnose
+				actionClass = ActionClassPrepareBrief
 			}
 		}
 		refs := []string{"commitment:" + c.ID}

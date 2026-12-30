@@ -29,7 +29,20 @@ func (b *daemonBuilder) agencyChatHooks() botcmd.AgencyChat {
 			if cur := b.cfgHolder.Current(); cur != nil {
 				agencyCfg = cur.Agency
 			}
-			return pipeline.DecideInspirationIdea(ctx, b.store, agencyCfg, id, decision, reason)
+			err := pipeline.DecideInspirationIdea(ctx, b.store, agencyCfg, id, decision, reason)
+			if err == nil && b.store != nil {
+				outcome := "dismissed"
+				if decision == "accepted" || decision == "accept" {
+					outcome = "acted"
+				}
+				_ = db.NewAgencyCommitmentRepository(b.store).RecordInitiativeEvent(ctx, core.AgencyInitiativeEvent{
+					TriggerSource: "proactive idea",
+					CommitmentID:  id,
+					ActionClass:   "outreach_feedback",
+					Outcome:       outcome,
+				})
+			}
+			return err
 		},
 		DecisionAnswerer: b.answerAgencyDecisionHook,
 		GrantAnswerer: func(ctx context.Context, id string, grant bool, reason string) (string, error) {
@@ -73,6 +86,16 @@ func (d *Daemon) answerAgencyDecision(ctx context.Context, idOrPrefix string, co
 	if err := repo.SetConfirmation(ctx, id, answer, reason); err != nil {
 		return "", err
 	}
+	feedbackOutcome := "dismissed"
+	if confirm {
+		feedbackOutcome = "acted"
+	}
+	_ = db.NewAgencyCommitmentRepository(d.store).RecordInitiativeEvent(ctx, core.AgencyInitiativeEvent{
+		TriggerSource: "proactive idea",
+		CommitmentID:  id,
+		ActionClass:   "decision_feedback",
+		Outcome:       feedbackOutcome,
+	})
 	result := agency.EvaluationResult{Decision: decisionFromRecord(rec), AuditID: id, Outcome: rec.Outcome}
 	if !confirm {
 		d.publishAgencyOutcome(result, db.ConfirmationDeclined, reason)
