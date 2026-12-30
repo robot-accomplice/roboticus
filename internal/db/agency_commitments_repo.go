@@ -155,6 +155,41 @@ INSERT INTO agency_initiative_events (
 	return err
 }
 
+// RecentOutcomes returns the most recent operator feedback outcomes
+// ("acted", "dismissed", "ignored") for triggerSource, ordered oldest-first so
+// callers can fold them chronologically through AdjustFeedbackMultiplier.
+func (r *AgencyCommitmentRepository) RecentOutcomes(ctx context.Context, triggerSource string, limit int) ([]string, error) {
+	if r == nil || r.q == nil {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := r.q.QueryContext(ctx, `
+SELECT outcome FROM (
+    SELECT outcome, created_at, rowid
+    FROM agency_initiative_events
+    WHERE trigger_source = ?
+      AND outcome IN ('acted', 'dismissed', 'ignored')
+    ORDER BY created_at DESC, rowid DESC
+    LIMIT ?
+) ORDER BY created_at ASC, rowid ASC`, strings.TrimSpace(triggerSource), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var outcome string
+		if err := rows.Scan(&outcome); err != nil {
+			return nil, err
+		}
+		out = append(out, outcome)
+	}
+	return out, rows.Err()
+}
+
 func newCommitmentID() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
