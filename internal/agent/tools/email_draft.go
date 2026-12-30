@@ -20,8 +20,9 @@ type MailDrafter interface {
 // sent: the operator reviews and sends it from the mail client. It is
 // RiskDangerous because it writes into the operator's mailbox.
 type DraftEmailTool struct {
-	Drafter  MailDrafter
-	Accounts map[string]MailDrafter // other accounts by name
+	Drafter        MailDrafter
+	Accounts       map[string]MailDrafter // other accounts by name
+	AccountAliases map[string]string      // lowercased email/username -> canonical account name
 }
 
 func (t *DraftEmailTool) Name() string    { return "draft_email" }
@@ -59,7 +60,7 @@ func (t *DraftEmailTool) Execute(ctx context.Context, params string, _ *Context)
 	if strings.TrimSpace(p.Subject) == "" || strings.TrimSpace(p.Body) == "" {
 		return nil, fmt.Errorf("subject and body are required")
 	}
-	drafter, err := pickAccount(p.Account, t.Drafter, t.Accounts)
+	drafter, err := pickAccountWithAliases(p.Account, t.Drafter, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}
