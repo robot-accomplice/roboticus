@@ -200,8 +200,11 @@ func PresetListen(platform string) Config {
 // spoken requests may invoke tools.
 func PresetListenWithAuthority(platform, authority string) Config {
 	cfg := PresetListen(platform)
-	if strings.EqualFold(strings.TrimSpace(authority), "operator") {
+	switch strings.ToLower(strings.TrimSpace(authority)) {
+	case "operator":
 		cfg.AuthorityMode = AuthorityControlSurface
+	case "peer":
+		cfg.AuthorityMode = AuthorityPeerSurface
 	}
 	return cfg
 }

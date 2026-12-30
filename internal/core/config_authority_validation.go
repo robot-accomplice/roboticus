@@ -34,11 +34,72 @@ func (c *Config) validateSecurityAuthorities() error {
 	return nil
 }
 
-// EffectiveAuthority resolves the configured microphone authority ("external" by default,
-// or "operator" when explicitly opted in on a private desktop).
+// EffectiveAuthority resolves the default microphone authority ("external", "peer", or "operator")
+// used when speaker verification is disabled or no speakers are enrolled yet.
 func (c ListenConfig) EffectiveAuthority() string {
-	if strings.EqualFold(strings.TrimSpace(c.Authority), "operator") {
+	switch strings.ToLower(strings.TrimSpace(c.Authority)) {
+	case "operator":
+		return "operator"
+	case "peer":
+		return "peer"
+	default:
+		return "external"
+	}
+}
+
+// ListenSpeakerConfig configures optional local voiceprint speaker verification
+// for the always-on microphone channel. All settings are hot-reloadable.
+type ListenSpeakerConfig struct {
+	// Enabled turns on local voiceprint verification per wake-hit utterance.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// UnknownAuthority sets the authority for unrecognized speakers: "drop" (ignore),
+	// "external" (default, chat-only with tools omitted), "peer", or "operator".
+	UnknownAuthority string `json:"unknown_authority,omitempty" toml:"unknown_authority" mapstructure:"unknown_authority"`
+	// KnownAuthority sets the default authority for matched/enrolled speakers:
+	// "operator" (default), "peer", or "external". Individual voiceprints may override this.
+	KnownAuthority string `json:"known_authority,omitempty" toml:"known_authority" mapstructure:"known_authority"`
+	// MinSimilarity is the cosine similarity threshold in (0, 1] required to match
+	// an enrolled speaker voiceprint (0 uses DefaultListenSpeakerMinSimilarity = 0.72).
+	MinSimilarity float64 `json:"min_similarity,omitempty" toml:"min_similarity" mapstructure:"min_similarity"`
+	// EmbedderBin is the optional path to the local sherpa-onnx speaker embedding binary.
+	EmbedderBin string `json:"embedder_bin,omitempty" toml:"embedder_bin" mapstructure:"embedder_bin"`
+	// EmbedderModel is the optional path to the local ONNX speaker embedding model.
+	EmbedderModel string `json:"embedder_model,omitempty" toml:"embedder_model" mapstructure:"embedder_model"`
+}
+
+// DefaultListenSpeakerMinSimilarity is the default cosine similarity floor for speaker match.
+const DefaultListenSpeakerMinSimilarity = 0.72
+
+// EffectiveUnknownAuthority resolves the authority for unrecognized speakers.
+func (c ListenSpeakerConfig) EffectiveUnknownAuthority() string {
+	switch strings.ToLower(strings.TrimSpace(c.UnknownAuthority)) {
+	case "drop":
+		return "drop"
+	case "operator":
+		return "operator"
+	case "peer":
+		return "peer"
+	default:
+		return "external"
+	}
+}
+
+// EffectiveKnownAuthority resolves the default authority for matched/trained speakers.
+func (c ListenSpeakerConfig) EffectiveKnownAuthority() string {
+	switch strings.ToLower(strings.TrimSpace(c.KnownAuthority)) {
+	case "external":
+		return "external"
+	case "peer":
+		return "peer"
+	default:
 		return "operator"
 	}
-	return "external"
+}
+
+// EffectiveMinSimilarity resolves the speaker verification cosine similarity threshold.
+func (c ListenSpeakerConfig) EffectiveMinSimilarity() float64 {
+	if c.MinSimilarity > 0 && c.MinSimilarity <= 1.0 {
+		return c.MinSimilarity
+	}
+	return DefaultListenSpeakerMinSimilarity
 }

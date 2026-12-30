@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -158,7 +159,8 @@ func listenConfigEquivalent(a, b core.ListenConfig) bool {
 		a.HangoverFrames == b.HangoverFrames &&
 		a.AdaptiveTurnEnd == b.AdaptiveTurnEnd &&
 		a.MidClauseHangoverMultiplier == b.MidClauseHangoverMultiplier &&
-		strings.EqualFold(strings.TrimSpace(a.Authority), strings.TrimSpace(b.Authority))
+		strings.EqualFold(strings.TrimSpace(a.Authority), strings.TrimSpace(b.Authority)) &&
+		a.Speaker == b.Speaker
 }
 
 func (d *Daemon) publishPresenceState(state, detail string) {
@@ -250,6 +252,7 @@ func runListenSession(ctx context.Context, cfg core.Config, provider audiocaptur
 		OnStateChange:    onStateChange,
 		IsMuted:          isMuted,
 		OnBargeInRefused: bargeIn.onRefused,
+		SpeakerVerifier:  buildSpeakerVerifier(cfg),
 	}
 	// Assign the canceller only when barge-in is actually wired. Deps.Canceller is an interface, so a
 	// nil *inflight.TurnCanceller stored into it would be a NON-nil interface value, flipping the
@@ -297,9 +300,11 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 			}
 		}
 	}
-	authority := ""
-	if cfg := d.currentConfig(); cfg != nil {
-		authority = cfg.Listen.Authority
+	authority := strings.TrimSpace(input.ListenAuthority)
+	if authority == "" {
+		if cfg := d.currentConfig(); cfg != nil {
+			authority = cfg.Listen.EffectiveAuthority()
+		}
 	}
 	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetListenWithAuthority(input.Platform, authority), input)
 	if err != nil {
@@ -427,4 +432,29 @@ func (d *Daemon) isListenMuted() bool {
 	}
 	until := d.listenMuteUntilNs.Load()
 	return until > 0 && time.Now().UnixNano() < until
+}
+
+func buildSpeakerVerifier(cfg core.Config) *listen.SpeakerVerifier {
+	instDir := core.InstanceDir(&cfg)
+	store, err := listen.NewVoiceprintStore(filepath.Join(instDir, "voiceprints.json"))
+	if err != nil {
+		log.Warn().Err(err).Msg("listen speaker verification: failed to open voiceprint store")
+		return nil
+	}
+	binPath := strings.TrimSpace(cfg.Listen.Speaker.EmbedderBin)
+	if binPath == "" {
+		name := "sherpa-onnx-speaker-id"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		binPath = filepath.Join(instDir, "bin", name)
+	}
+	modelPath := strings.TrimSpace(cfg.Listen.Speaker.EmbedderModel)
+	if modelPath == "" {
+		modelPath = filepath.Join(instDir, "models", "speaker", "speaker.onnx")
+	}
+	return &listen.SpeakerVerifier{
+		Store:    store,
+		Embedder: &listen.SherpaONNXEmbedder{BinaryPath: binPath, ModelPath: modelPath},
+	}
 }
