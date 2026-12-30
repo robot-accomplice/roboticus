@@ -131,6 +131,7 @@ type Daemon struct {
 	listenBaseCtx      context.Context
 	listenActiveCfg    core.ListenConfig
 	listenRunning      bool
+	eyesWindowLaunched bool
 	standingBlockState *agency.StandingBlockTracker
 	fundingNotifier    *fundingNotificationLatch
 	// tools is the fully registered tool surface. Retained so maintenance can check the operator's

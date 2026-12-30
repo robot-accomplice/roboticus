@@ -130,6 +130,7 @@ type Session struct {
 	deps           Deps
 	inFlight       *inFlightTurn
 	bargeInRefused bool
+	wakeArmedUntil time.Time
 	// dispatchWG tracks the barge-in dispatch goroutines so Run drains them before it returns.
 	// The capture-loop goroutine (which is the Run goroutine) is the only one that Adds, and Run
 	// Waits on the same goroutine after the loop exits; the dispatch goroutine only Dones. Without
@@ -251,15 +252,29 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 		return
 	}
 	remainder, matched := MatchWake(result.Text, s.cfg.WakePhrase)
+	now := time.Now()
 	if !matched {
-		if heard := strings.TrimSpace(result.Text); heard != "" {
-			log.Info().
-				Str("platform", s.cfg.Platform).
-				Str("wake_phrase", s.cfg.WakePhrase).
-				Str("heard", textutil.TruncateBytes(heard, transcriptLogLimit)).
-				Msg("listen segment heard without wake phrase")
+		heard := strings.TrimSpace(result.Text)
+		if heard != "" && !strings.EqualFold(heard, "[BLANK_AUDIO]") && now.Before(s.wakeArmedUntil) {
+			matched = true
+			remainder = heard
+			s.wakeArmedUntil = time.Time{}
+		} else {
+			if heard != "" {
+				log.Info().
+					Str("platform", s.cfg.Platform).
+					Str("wake_phrase", s.cfg.WakePhrase).
+					Str("heard", textutil.TruncateBytes(heard, transcriptLogLimit)).
+					Msg("listen segment heard without wake phrase")
+			}
+			return
 		}
-		return
+	} else if strings.TrimSpace(remainder) == "" {
+		// Bare wake phrase ("Duncan"): arm a 12-second follow-up window so the
+		// operator's next spoken phrase is accepted without repeating the wake word.
+		s.wakeArmedUntil = now.Add(12 * time.Second)
+	} else {
+		s.wakeArmedUntil = time.Time{}
 	}
 	if s.deps.OnStateChange != nil {
 		s.deps.OnStateChange("thinking", remainder)

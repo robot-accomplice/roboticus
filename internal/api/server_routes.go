@@ -412,6 +412,7 @@ func registerDashboardRoutes(r chi.Router, cfg ServerConfig, wsTickets *TicketSt
 		r.Use(DashboardLoopbackOnly(cfg.APIKey))
 		r.Get("/", DashboardHandler(mint))
 		r.Get("/dashboard", DashboardHandler(mint))
+		r.Get("/eyes", EyesHandler(mint))
 	})
 }
 
