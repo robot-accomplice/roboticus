@@ -158,7 +158,8 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// undistilled backlog, reclaimable husks, unqueryable tags), WITHOUT moving or
 		// deleting rows (prompt-first). The operator applies via
 		// `kopos mechanic repair`.
-		ScratchpadReport: d.reportScratchpadAvailable,
+		ScratchpadReport:       d.reportScratchpadAvailable,
+		MechanicReportInterval: time.Duration(d.cfg.Heartbeat.MechanicReportIntervalMinutes) * time.Minute,
 		// Rule 14: alarm when a maintenance tick outlasts its own interval — a pass that
 		// overruns is contending with live turns on a small box, a real degradation.
 		OverrunBudget: d.maintenanceHeartbeatInterval(),

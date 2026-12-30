@@ -22,6 +22,7 @@ type Snapshot struct {
 	SwapUsedBytes        uint64   `json:"swap_used_bytes,omitempty"`
 	SwapUsedPercent      float64  `json:"swap_used_percent,omitempty"`
 	OllamaRSSBytes       uint64   `json:"ollama_rss_bytes,omitempty"`
+	LocalModelRSSBytes   uint64   `json:"local_model_rss_bytes,omitempty"`
 	KoposRSSBytes        uint64   `json:"kopos_rss_bytes,omitempty"`
 	Errors               []string `json:"errors,omitempty"`
 }
@@ -39,6 +40,7 @@ func (s Snapshot) Empty() bool {
 		s.SwapUsedBytes == 0 &&
 		s.SwapUsedPercent == 0 &&
 		s.OllamaRSSBytes == 0 &&
+		s.LocalModelRSSBytes == 0 &&
 		s.KoposRSSBytes == 0 &&
 		len(s.Errors) == 0
 }

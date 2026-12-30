@@ -22,6 +22,8 @@ var repairableDerivedObjects = map[string]struct{}{
 	"react_traces":                              {},
 	"turn_diagnostic_events":                    {},
 	"sqlite_autoindex_turn_diagnostic_events_1": {},
+	"idx_turn_diagnostic_events_turn_seq":       {},
+	"idx_turn_diagnostic_events_created_at":     {},
 	tableExerciseResults:                          {},
 	"memory_fts":                                {},
 	"memory_fts_data":                           {},

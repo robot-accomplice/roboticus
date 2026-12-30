@@ -477,3 +477,37 @@ func TestMaintenanceLoopTask_Run_SilentHooksAddNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestMaintenanceLoopTask_RunsMechanicReportsOnInterval(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	calls := 0
+	task := &MaintenanceLoopTask{
+		Store:                  &stubDB{},
+		MechanicReportInterval: time.Hour,
+		Now:                    func() time.Time { return now },
+		AutonomicReport: func(context.Context) string {
+			calls++
+			return "ok"
+		},
+	}
+
+	// First tick runs the mechanic reports.
+	res1 := task.Run(context.Background(), &TickContext{})
+	if !res1.Success || calls != 1 {
+		t.Fatalf("first tick: success=%v calls=%d, want true, 1", res1.Success, calls)
+	}
+
+	// 1 minute later: skipped.
+	now = now.Add(time.Minute)
+	res2 := task.Run(context.Background(), &TickContext{})
+	if !res2.Success || calls != 1 {
+		t.Fatalf("second tick after 1m: success=%v calls=%d, want true, 1", res2.Success, calls)
+	}
+
+	// 60 minutes later: runs again.
+	now = now.Add(time.Hour)
+	res3 := task.Run(context.Background(), &TickContext{})
+	if !res3.Success || calls != 2 {
+		t.Fatalf("third tick after 61m: success=%v calls=%d, want true, 2", res3.Success, calls)
+	}
+}

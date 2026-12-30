@@ -69,15 +69,31 @@ func concludeModelFit(currentFootprint uint64, currentLabel string, medianAvaila
 	}
 }
 
-// medianAvailableBytes returns the median MemoryAvailableBytes across the parsed snapshots, or 0
-// when fewer than modelFitMinSamples carry a value. The median (not the min) resists a single
-// spike while still reflecting sustained contention.
+// medianAvailableBytes returns the median effective available RAM across the parsed snapshots,
+// or 0 when fewer than modelFitMinSamples carry a value. The median (not the min) resists a
+// single spike while still reflecting sustained contention.
+//
+// When the host is NOT actively paging (SwapUsedPercent <= ContendedSwapPercent), the resident
+// RSS of the already-loaded local inference server (llama-server / ollama) is added back to
+// MemoryAvailableBytes (capped at MemoryTotalBytes). Otherwise, vm.Available alone double-counts
+// the currently loaded model and falsely reports that a resident model does not fit in RAM.
 func medianAvailableBytes(snaps []hostresources.Snapshot) uint64 {
 	vals := make([]uint64, 0, len(snaps))
 	for _, s := range snaps {
-		if s.MemoryAvailableBytes > 0 {
-			vals = append(vals, s.MemoryAvailableBytes)
+		if s.MemoryAvailableBytes == 0 {
+			continue
 		}
+		avail := s.MemoryAvailableBytes
+		if s.SwapUsedPercent <= hostresources.ContendedSwapPercent {
+			resident := s.LocalModelRSSBytes + s.OllamaRSSBytes
+			if resident > 0 {
+				avail += resident
+				if s.MemoryTotalBytes > 0 && avail > s.MemoryTotalBytes {
+					avail = s.MemoryTotalBytes
+				}
+			}
+		}
+		vals = append(vals, avail)
 	}
 	if len(vals) < modelFitMinSamples {
 		return 0

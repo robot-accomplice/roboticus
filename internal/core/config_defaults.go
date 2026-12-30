@@ -413,8 +413,9 @@ func defaultHeartbeatConfig() HeartbeatConfig {
 	return HeartbeatConfig{
 		IntervalSeconds:            60,
 		TreasuryIntervalSeconds:    300,
-		MemoryIntervalSeconds:      60,
-		MaintenanceIntervalSeconds: 60,
+		MemoryIntervalSeconds:         60,
+		MaintenanceIntervalSeconds:    60,
+		MechanicReportIntervalMinutes: 60,
 	}
 }
 
