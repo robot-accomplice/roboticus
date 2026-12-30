@@ -86,12 +86,20 @@ func (d *Daemon) startFaceRecognitionLoop(ctx context.Context, cfg core.Config, 
 						primary = &faces[i]
 					}
 				}
+				var arrivalPerson string
 				d.listenMu.Lock()
 				if matchedName != "" {
+					now := time.Now()
+					if shouldTriggerPresenceArrival(d.lastSeenPerson, d.lastSeenAt, matchedName, now) {
+						arrivalPerson = matchedName
+					}
 					d.lastSeenPerson = matchedName
-					d.lastSeenAt = time.Now()
+					d.lastSeenAt = now
 				}
 				d.listenMu.Unlock()
+				if arrivalPerson != "" {
+					d.triggerAgencyOnEvent("presence_arrival", arrivalPerson)
+				}
 
 				if d.eventBus != nil {
 					known := rec.Store.List()
