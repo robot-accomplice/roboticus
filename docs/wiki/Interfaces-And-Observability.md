@@ -102,6 +102,26 @@ sees both the referenced message and the new reply, and escape backslashes in
 MarkdownV2 plain text and inline code so Windows paths and code snippets render
 intact.
 
+## Multi-Instance A2A Peer Teaming
+
+Kopos instances can pair over private HTTPS/Tailscale using `[[a2a.peers]]` in
+`kopos.toml` (hot-reloadable: `name`, `url`, `token`, `capabilities`,
+`authority_ceiling`, `timeout_seconds`):
+
+- **Authenticated A2A v1 routes (`/api/a2a/v1/*`):** constant-time bearer token
+  auth (`A2APeerAuth`) protecting `/status`, `/delegate`, `/delegate/{id}`,
+  `/memory/query`, `/memory/share`, and `/artifacts`.
+- **Authority & trust boundaries:** each peer's incoming turns are capped at
+  `authority_ceiling` (`peer` default; opt-in `operator` for operator-owned
+  hosts so paired agents can self-organize and communicate freely). Every
+  inbound and outbound exchange writes a transparent, auditable row to
+  `peer_interaction_receipts` (recording `direction`, `request_payload`, and
+  `response_payload`, inspectable via `GET /api/a2a/receipts`) and emits an
+  `a2a_interaction` WebSocket event.
+- **Agent teaming tools:** when peers are configured, Kopos registers
+  `list_peers`, `delegate_to_peer`, `query_peer_memory`, `share_with_peer`, and
+  `transfer_peer_artifact` (workspace-confined to `peer-artifacts/<peer>/`).
+
 ## Wallet And Safety
 
 Wallet and finance-adjacent controls must be explicit about what Kopos can

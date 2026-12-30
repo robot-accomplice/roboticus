@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,7 +57,7 @@ func A2APeerAuth(deps A2ATeamingDeps) func(http.Handler) http.Handler {
 			handle := strings.TrimSpace(r.Header.Get(teaming.HeaderPeerHandle))
 			peer, ok := teaming.AuthenticatePeer(cfg.A2A.Peers, token, handle)
 			if !ok {
-				deps.recordReceipt(r.Context(), fallbackHandle(handle), "auth", "deny", "invalid peer bearer token", nil, "denied")
+				deps.recordReceipt(r.Context(), fallbackHandle(handle), "auth", "deny", "invalid peer bearer token", nil, nil, "denied")
 				writeError(w, http.StatusUnauthorized, "unauthorized peer")
 				return
 			}
@@ -80,7 +81,7 @@ func (d A2ATeamingDeps) currentConfig() *core.Config {
 	return d.Config()
 }
 
-func (d A2ATeamingDeps) recordReceipt(ctx context.Context, peerHandle, capability, decision, reason string, payload []byte, outcome string) {
+func (d A2ATeamingDeps) recordReceipt(ctx context.Context, peerHandle, capability, decision, reason string, reqPayload, respPayload []byte, outcome string) {
 	if d.Store != nil {
 		repo := db.NewPeerReceiptRepository(d.Store)
 		_, _ = repo.Record(ctx, db.PeerInteractionReceipt{
@@ -89,7 +90,10 @@ func (d A2ATeamingDeps) recordReceipt(ctx context.Context, peerHandle, capabilit
 			Capability:           capability,
 			GateDecision:         decision,
 			GateReason:           reason,
-			MessageDigest:        db.ComputeMessageDigest(payload),
+			MessageDigest:        db.ComputeMessageDigest(reqPayload),
+			Direction:            "inbound",
+			RequestPayload:       teaming.AuditPayloadString(capability, reqPayload),
+			ResponsePayload:      string(respPayload),
 			Outcome:              outcome,
 			DecidedBy:            "a2a_v1_router",
 		})
@@ -106,7 +110,7 @@ func requirePeerCapability(w http.ResponseWriter, r *http.Request, deps A2ATeami
 		return core.A2APeerConfig{}, false
 	}
 	if !teaming.PeerAllowsCapability(peer, capName) {
-		deps.recordReceipt(r.Context(), peer.Name, capName, "deny", "capability not granted to peer", payload, "denied")
+		deps.recordReceipt(r.Context(), peer.Name, capName, "deny", "capability not granted to peer", payload, nil, "denied")
 		writeError(w, http.StatusForbidden, fmt.Sprintf("peer %q is not authorized for capability %q", peer.Name, capName))
 		return core.A2APeerConfig{}, false
 	}
@@ -147,7 +151,8 @@ func A2APeerStatus(deps A2ATeamingDeps) http.HandlerFunc {
 			Load1:             snap.Load1,
 			CheckedAt:         time.Now().UTC().Format(time.RFC3339),
 		}
-		deps.recordReceipt(r.Context(), peer.Name, teaming.CapStatus, "allow", "", nil, "completed")
+		respBytes, _ := json.Marshal(status)
+		deps.recordReceipt(r.Context(), peer.Name, teaming.CapStatus, "allow", "", nil, respBytes, "completed")
 		writeJSON(w, http.StatusOK, status)
 	}
 }
@@ -197,7 +202,8 @@ func A2APeerDelegate(deps A2ATeamingDeps) http.HandlerFunc {
 		}
 
 		job := deps.Jobs.Create(peer.Name, strings.TrimSpace(req.SessionID))
-		deps.recordReceipt(r.Context(), peer.Name, teaming.CapDelegate, "allow", "authority="+teaming.EffectivePeerAuthorityName(peer), body, "queued")
+		queuedBytes, _ := json.Marshal(job)
+		deps.recordReceipt(r.Context(), peer.Name, teaming.CapDelegate, "allow", "authority="+teaming.EffectivePeerAuthorityName(peer), body, queuedBytes, "queued")
 
 		authority := teaming.EffectivePeerAuthority(peer)
 		go func(jobID, sessionID, text string) {
@@ -214,7 +220,8 @@ func A2APeerDelegate(deps A2ATeamingDeps) http.HandlerFunc {
 			})
 			if runErr != nil {
 				deps.Jobs.Fail(jobID, runErr.Error())
-				deps.recordReceipt(context.Background(), peer.Name, teaming.CapDelegate, "allow", runErr.Error(), body, "failed")
+				failBytes, _ := json.Marshal(map[string]string{"job_id": jobID, "error": runErr.Error()})
+				deps.recordReceipt(context.Background(), peer.Name, teaming.CapDelegate, "allow", runErr.Error(), body, failBytes, "failed")
 				return
 			}
 			outContent := ""
@@ -228,7 +235,8 @@ func A2APeerDelegate(deps A2ATeamingDeps) http.HandlerFunc {
 				}
 			}
 			deps.Jobs.Complete(jobID, outSession, outContent, outModel)
-			deps.recordReceipt(context.Background(), peer.Name, teaming.CapDelegate, "allow", "", body, "completed")
+			doneBytes, _ := json.Marshal(map[string]string{"job_id": jobID, "session_id": outSession, "model": outModel, "output": outContent})
+			deps.recordReceipt(context.Background(), peer.Name, teaming.CapDelegate, "allow", "", body, doneBytes, "completed")
 		}(job.JobID, job.SessionID, prompt)
 
 		writeJSON(w, http.StatusAccepted, job)
@@ -290,8 +298,10 @@ func A2APeerMemoryQuery(deps A2ATeamingDeps) http.HandlerFunc {
 		if cfg := deps.currentConfig(); cfg != nil && strings.TrimSpace(cfg.Agent.Name) != "" {
 			agentName = cfg.Agent.Name
 		}
-		deps.recordReceipt(r.Context(), peer.Name, teaming.CapMemoryQuery, "allow", "", body, "completed")
-		writeJSON(w, http.StatusOK, teaming.MemoryQueryResponse{PeerName: agentName, Items: items})
+		resp := teaming.MemoryQueryResponse{PeerName: agentName, Items: items}
+		respBytes, _ := json.Marshal(resp)
+		deps.recordReceipt(r.Context(), peer.Name, teaming.CapMemoryQuery, "allow", "", body, respBytes, "completed")
+		writeJSON(w, http.StatusOK, resp)
 	}
 }
 
@@ -325,7 +335,8 @@ func A2APeerMemoryShare(deps A2ATeamingDeps) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to store shared memory")
 			return
 		}
-		deps.recordReceipt(r.Context(), peer.Name, teaming.CapMemoryShare, "allow", "", body, "completed")
+		respBytes, _ := json.Marshal(resp)
+		deps.recordReceipt(r.Context(), peer.Name, teaming.CapMemoryShare, "allow", "", body, respBytes, "completed")
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
@@ -357,7 +368,7 @@ func A2APeerArtifactTransfer(deps A2ATeamingDeps) http.HandlerFunc {
 		if err != nil {
 			switch {
 			case errors.Is(err, teaming.ErrInvalidPath), errors.Is(err, teaming.ErrInvalidBase64), errors.Is(err, teaming.ErrChecksumMismatch):
-				deps.recordReceipt(r.Context(), peer.Name, teaming.CapArtifactTransfer, "deny", err.Error(), body, "denied")
+				deps.recordReceipt(r.Context(), peer.Name, teaming.CapArtifactTransfer, "deny", err.Error(), body, nil, "denied")
 				writeError(w, http.StatusBadRequest, err.Error())
 			case errors.Is(err, teaming.ErrArtifactTooBig):
 				writeError(w, http.StatusRequestEntityTooLarge, err.Error())
@@ -368,8 +379,39 @@ func A2APeerArtifactTransfer(deps A2ATeamingDeps) http.HandlerFunc {
 			}
 			return
 		}
-		deps.recordReceipt(r.Context(), peer.Name, teaming.CapArtifactTransfer, "allow", resp.SavedPath, body, "completed")
+		respBytes, _ := json.Marshal(resp)
+		deps.recordReceipt(r.Context(), peer.Name, teaming.CapArtifactTransfer, "allow", resp.SavedPath, body, respBytes, "completed")
 		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+// A2AListReceipts handles GET /api/a2a/receipts so operators can audit the full
+// transparent request and response payloads of every agent-to-agent interaction.
+func A2AListReceipts(store *db.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if store == nil {
+			writeError(w, http.StatusServiceUnavailable, "store not configured")
+			return
+		}
+		limit := 100
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				limit = n
+			}
+		}
+		receipts, err := db.NewPeerReceiptRepository(store).List(r.Context(), db.PeerReceiptFilter{
+			PeerHandle: strings.TrimSpace(r.URL.Query().Get("peer")),
+			Outcome:    strings.TrimSpace(r.URL.Query().Get("outcome")),
+			Limit:      limit,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list A2A receipts")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"count":    len(receipts),
+			"receipts": receipts,
+		})
 	}
 }
 

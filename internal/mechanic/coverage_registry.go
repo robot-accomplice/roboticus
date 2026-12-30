@@ -158,6 +158,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"mediaingress":   {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
 	"listen":         {coverageOwnedElsewhere, "", "the always-on listen loop orchestrates audiocapture, voice, mediaingress and the pipeline: its VAD and wake matcher are pure and it creates no artifact of its own, so each producing subsystem is where the drift is watched"},
 	"selfknowledge":  {coverageStateless, "", "pure grading logic over the config field manifest: enumeration, sampling, tallying and refusal detection with no store, no file and no connection of its own"},
+	"teaming":        {coverageDomain, DomainWiring, "multi-instance A2A peer teaming: configured a2a.peers checked against peer_interaction_receipts for configured-but-inert pairings"},
 	"tui":            {coverageStateless, "", "VERIFIED 2026-07-23: 625 lines across app/ui/markdown, zero kopos imports, no SQL, no filesystem write, no network -- a terminal renderer over state other subsystems own"},
 }
 
