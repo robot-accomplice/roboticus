@@ -156,6 +156,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"voice":          {coverageDomain, DomainCapability, "a configured LOCAL speech backend whose executable or model is not on the box, judged by the runtime's own resolvers; its capture scratch dirs are reclaimed by the disk domain"},
 	"mediaegress":    {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
 	"mediaingress":   {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
+	"omni":           {coverageOwnedElsewhere, "", "optional full-duplex omni sidecar client and process supervisor orchestrated by daemon_omni; creates no durable DB state of its own"},
 	"listen":         {coverageOwnedElsewhere, "", "the always-on listen loop orchestrates audiocapture, voice, mediaingress and the pipeline: its VAD and wake matcher are pure and it creates no artifact of its own, so each producing subsystem is where the drift is watched"},
 	"selfknowledge":  {coverageStateless, "", "pure grading logic over the config field manifest: enumeration, sampling, tallying and refusal detection with no store, no file and no connection of its own"},
 	"teaming":        {coverageDomain, DomainWiring, "multi-instance A2A peer teaming: configured a2a.peers checked against peer_interaction_receipts for configured-but-inert pairings"},

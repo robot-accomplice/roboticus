@@ -69,6 +69,8 @@ type ListenConfig struct {
 	Authority string `json:"authority,omitempty" toml:"authority" mapstructure:"authority"`
 	// Speaker configures local voiceprint speaker verification and per-tier authorities.
 	Speaker ListenSpeakerConfig `json:"speaker" toml:"speaker" mapstructure:"speaker"`
+	// Omni configures the optional full-duplex omni-modal sidecar (llama-omni-server / MiniCPM-o 5.5).
+	Omni ListenOmniConfig `json:"omni" toml:"omni" mapstructure:"omni"`
 }
 
 // EffectiveWakePhrase resolves the wake phrase: the operator's value when set,

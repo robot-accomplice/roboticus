@@ -120,3 +120,60 @@ func (c ListenSpeakerConfig) EffectiveMinSimilarity() float64 {
 	}
 	return DefaultListenSpeakerMinSimilarity
 }
+
+// ListenOmniConfig configures an optional full-duplex omni-modal sidecar
+// (e.g. llama-omni-server running MiniCPM-o 5.5) for unified audio+vision+speech.
+type ListenOmniConfig struct {
+	// Enabled routes live listen/vision turns through the duplex omni sidecar.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// ServerURL is the base HTTP URL of llama-omni-server (default http://127.0.0.1:19095).
+	ServerURL string `json:"server_url,omitempty" toml:"server_url,omitempty" mapstructure:"server_url"`
+	// AutoStart launches and supervises llama-omni-server when Enabled is true.
+	AutoStart bool `json:"auto_start" toml:"auto_start" mapstructure:"auto_start"`
+	// BinaryPath is the path to the llama-omni-server executable.
+	BinaryPath string `json:"binary_path,omitempty" toml:"binary_path,omitempty" mapstructure:"binary_path"`
+	// ModelPath is the path to the MiniCPM-o GGUF (or LES 2.0 LCO-*.gguf) model file.
+	ModelPath string `json:"model_path,omitempty" toml:"model_path,omitempty" mapstructure:"model_path"`
+	// ContextSize sets -c for llama-omni-server (0 = default 16384).
+	ContextSize int `json:"context_size,omitempty" toml:"context_size,omitempty" mapstructure:"context_size"`
+	// GPULayers sets -ngl for llama-omni-server (0 = default 99).
+	GPULayers int `json:"gpu_layers,omitempty" toml:"gpu_layers,omitempty" mapstructure:"gpu_layers"`
+	// TTSGPULayers sets tts_gpu_layers passed to /v1/stream/omni_init (0 = default 100).
+	TTSGPULayers int `json:"tts_gpu_layers,omitempty" toml:"tts_gpu_layers,omitempty" mapstructure:"tts_gpu_layers"`
+	// UseTTS enables native omni speech synthesis (nil = true).
+	UseTTS *bool `json:"use_tts,omitempty" toml:"use_tts,omitempty" mapstructure:"use_tts"`
+	// DuplexMode enables native full-duplex time-division multiplexing (nil = true).
+	DuplexMode *bool `json:"duplex_mode,omitempty" toml:"duplex_mode,omitempty" mapstructure:"duplex_mode"`
+	// VisionBackend selects "metal" (default) or "coreml".
+	VisionBackend string `json:"vision_backend,omitempty" toml:"vision_backend,omitempty" mapstructure:"vision_backend"`
+	// Token2WavDevice selects the vocoder device (default "gpu:0").
+	Token2WavDevice string `json:"token2wav_device,omitempty" toml:"token2wav_device,omitempty" mapstructure:"token2wav_device"`
+	// ExtraArgs appends operator-supplied flags to llama-omni-server without code changes.
+	ExtraArgs []string `json:"extra_args,omitempty" toml:"extra_args,omitempty" mapstructure:"extra_args"`
+	// RequestTimeoutSeconds bounds HTTP calls to llama-omni-server (0 = default 60).
+	RequestTimeoutSeconds int `json:"request_timeout_seconds,omitempty" toml:"request_timeout_seconds,omitempty" mapstructure:"request_timeout_seconds"`
+}
+
+// EffectiveServerURL returns the configured server URL or default loopback port 19095.
+func (c ListenOmniConfig) EffectiveServerURL() string {
+	if u := strings.TrimSpace(c.ServerURL); u != "" {
+		return strings.TrimRight(u, "/")
+	}
+	return "http://127.0.0.1:19095"
+}
+
+// EffectiveUseTTS reports whether native omni TTS is enabled (default true).
+func (c ListenOmniConfig) EffectiveUseTTS() bool {
+	if c.UseTTS == nil {
+		return true
+	}
+	return *c.UseTTS
+}
+
+// EffectiveDuplexMode reports whether full-duplex mode is enabled (default true).
+func (c ListenOmniConfig) EffectiveDuplexMode() bool {
+	if c.DuplexMode == nil {
+		return true
+	}
+	return *c.DuplexMode
+}
