@@ -121,8 +121,11 @@ func (listenReloader) OwnedConfigFields() []string {
 		"listen.hangover_frames",
 		"listen.energy_floor",
 		"listen.min_zero_crossings",
+		"listen.authority",
 		"camera.enabled",
 		"voice.speech_style",
+		"voice.tts_voice",
+		"voice.tts_backend",
 	}
 }
 

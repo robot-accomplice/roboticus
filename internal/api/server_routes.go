@@ -403,16 +403,22 @@ func registerInterviewApprovalRoutes(r chi.Router, state *AppState) {
 // registerDashboardRoutes registers the dashboard page in a loopback-only group. It sits
 // outside APIKeyAuth: a browser cannot send the key, so a key would lock the operator out.
 // With a key set, each page load carries a fresh /ws ticket instead.
-func registerDashboardRoutes(r chi.Router, cfg ServerConfig, wsTickets *TicketStore) {
+func registerDashboardRoutes(r chi.Router, cfg ServerConfig, state *AppState, wsTickets *TicketStore) {
 	var mint func() string
 	if cfg.APIKey != "" {
 		mint = wsTickets.Issue
+	}
+	var latestCameraFrame func() ([]byte, bool)
+	if state != nil {
+		latestCameraFrame = state.LatestCameraFrame
 	}
 	r.Group(func(r chi.Router) {
 		r.Use(DashboardLoopbackOnly(cfg.APIKey))
 		r.Get("/", DashboardHandler(mint))
 		r.Get("/dashboard", DashboardHandler(mint))
 		r.Get("/eyes", EyesHandler(mint))
+		r.Get("/vision", VisionHandler(mint))
+		r.Get("/camera/stream", CameraStreamHandler(latestCameraFrame))
 	})
 }
 
@@ -444,6 +450,7 @@ func registerWebSocketRoute(r chi.Router, ctx context.Context, cfg ServerConfig,
 		RestartChatSidecar:       state.RestartChatSidecar,
 		QuiesceRuntimeForUpgrade: state.QuiesceRuntimeForUpgrade,
 		ResumeRuntimeForUpgrade:  state.ResumeRuntimeForUpgrade,
+		LaunchEyesWindow:         state.LaunchEyesWindow,
 		MCP:                      state.MCP,
 		MCPSurface:               mcpToolSurface,
 		ReloadSkills:             state.ReloadSkills,

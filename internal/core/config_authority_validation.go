@@ -33,3 +33,12 @@ func (c *Config) validateSecurityAuthorities() error {
 	}
 	return nil
 }
+
+// EffectiveAuthority resolves the configured microphone authority ("external" by default,
+// or "operator" when explicitly opted in on a private desktop).
+func (c ListenConfig) EffectiveAuthority() string {
+	if strings.EqualFold(strings.TrimSpace(c.Authority), "operator") {
+		return "operator"
+	}
+	return "external"
+}

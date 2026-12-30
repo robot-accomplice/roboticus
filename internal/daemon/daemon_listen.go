@@ -69,7 +69,7 @@ func (d *Daemon) reconcileListenSession(cfg *core.Config) {
 		d.publishPresenceState("idle", "")
 		return
 	}
-	if d.listenRunning && listenConfigEquivalent(d.listenActiveCfg, cfg.Listen) {
+	if d.listenRunning && listenConfigEquivalent(d.listenActiveCfg, cfg.Listen) && d.cameraActive == cfg.Camera.Enabled {
 		d.listenMu.Unlock()
 		d.publishPresenceState("listening", "")
 		return
@@ -81,6 +81,7 @@ func (d *Daemon) reconcileListenSession(cfg *core.Config) {
 	listenCtx, cancel := context.WithCancel(baseCtx)
 	d.listenCancel = cancel
 	d.listenActiveCfg = cfg.Listen
+	d.cameraActive = cfg.Camera.Enabled
 	d.listenRunning = true
 	d.listenMu.Unlock()
 
@@ -156,7 +157,8 @@ func listenConfigEquivalent(a, b core.ListenConfig) bool {
 		a.EnergyFloor == b.EnergyFloor &&
 		a.HangoverFrames == b.HangoverFrames &&
 		a.AdaptiveTurnEnd == b.AdaptiveTurnEnd &&
-		a.MidClauseHangoverMultiplier == b.MidClauseHangoverMultiplier
+		a.MidClauseHangoverMultiplier == b.MidClauseHangoverMultiplier &&
+		strings.EqualFold(strings.TrimSpace(a.Authority), strings.TrimSpace(b.Authority))
 }
 
 func (d *Daemon) publishPresenceState(state, detail string) {
@@ -173,6 +175,7 @@ func (d *Daemon) publishPresenceState(state, detail string) {
 		payload["camera_enabled"] = cfg.Camera.Enabled
 		payload["speech_style"] = strings.ToLower(strings.TrimSpace(cfg.Voice.SpeechStyle))
 		payload["wake_phrase"] = cfg.Listen.EffectiveWakePhrase()
+		payload["listen_authority"] = cfg.Listen.EffectiveAuthority()
 	}
 	d.eventBus.PublishEvent("presence.state", payload)
 }
@@ -278,21 +281,27 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 		return nil
 	}
 	if cfg := d.currentConfig(); cfg != nil && cfg.Camera.Enabled && d.listenProviderOverride == nil {
-		if camSvc := buildCameraService(cfg.Camera); camSvc != nil {
-			capCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		if hot := d.latestCameraCaptureResult(input.Platform, "listen_turn_vision"); hot != nil {
+			input.ContentParts = append(input.ContentParts, hot.EmbeddedContentPart())
+		} else if camSvc := buildCameraService(cfg.Camera); camSvc != nil {
+			capCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 			res, err := camSvc.Capture(capCtx, camera.CaptureRequest{
 				Channel:   input.Platform,
 				Purpose:   "listen_turn_vision",
-				Consent:   "operator_enabled",
+				Consent:   llm.ConsentGranted,
 				Retention: llm.RetentionEphemeral,
 			})
 			cancel()
 			if err == nil && res != nil {
-				input.ContentParts = append(input.ContentParts, res.ContentPart)
+				input.ContentParts = append(input.ContentParts, res.EmbeddedContentPart())
 			}
 		}
 	}
-	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetListen(input.Platform), input)
+	authority := ""
+	if cfg := d.currentConfig(); cfg != nil {
+		authority = cfg.Listen.Authority
+	}
+	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetListenWithAuthority(input.Platform, authority), input)
 	if err != nil {
 		return err
 	}
@@ -305,17 +314,20 @@ func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) e
 func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 	cfg := d.currentConfig()
 	if cfg == nil || !cfg.Voice.Enabled || strings.TrimSpace(text) == "" {
+		voiceEnabled := cfg != nil && cfg.Voice.Enabled
+		log.Info().Bool("voice_enabled", voiceEnabled).Int("text_len", len(strings.TrimSpace(text))).Msg("listen egress: skipped")
 		return
 	}
-	voiceCfg := voice.ConfigFromCore(*cfg)
-	svc, err := voice.NewService(voiceCfg)
+	voiceCfg := voice.DefaultConfig(voice.ConfigFromCore(*cfg))
+	svc, err := voice.NewSynthesisService(voiceCfg)
 	if err != nil && runtime.GOOS == "darwin" && !strings.EqualFold(voiceCfg.TTSBackend, voice.BackendMacOSSay) {
 		log.Warn().Err(err).Str("backend", voiceCfg.TTSBackend).Msg("listen egress: falling back to native macOS macos_say TTS")
 		voiceCfg.TTSBackend = voice.BackendMacOSSay
-		svc, err = voice.NewService(voiceCfg)
+		voiceCfg = voice.DefaultConfig(voiceCfg)
+		svc, err = voice.NewSynthesisService(voiceCfg)
 	}
 	if err != nil {
-		log.Warn().Err(err).Msg("listen egress: voice service unavailable")
+		log.Warn().Err(err).Str("backend", voiceCfg.TTSBackend).Msg("listen egress: voice service unavailable")
 		return
 	}
 	player, err := voice.NewAudioPlayer(voice.PlaybackConfig{Backend: voice.PlaybackAutoBackend})
@@ -323,6 +335,12 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 		log.Warn().Err(err).Msg("listen egress: audio player unavailable")
 		return
 	}
+	log.Info().
+		Str("backend", voiceCfg.TTSBackend).
+		Str("voice", voiceCfg.TTSVoice).
+		Bool("stream_sentences", cfg.Voice.StreamSentences).
+		Int("text_len", len(strings.TrimSpace(text))).
+		Msg("listen egress: speaking reply")
 	d.publishPresenceState("speaking", text)
 	d.listenMuteUntilNs.Store(time.Now().Add(60 * time.Second).UnixNano())
 	defer func() {
@@ -330,7 +348,7 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 		d.listenMuteUntilNs.Store(time.Now().Add(500 * time.Millisecond).UnixNano())
 		d.publishPresenceState("listening", "")
 	}()
-	playChunk := func(res *voice.SynthesisResult) error {
+	playChunk := func(idx int, res *voice.SynthesisResult) error {
 		if res == nil || len(res.Audio) == 0 {
 			return nil
 		}
@@ -351,26 +369,55 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 		if err := tmp.Close(); err != nil {
 			return err
 		}
-		_, err = player.Play(ctx, tmpPath)
-		return err
+		playRes, err := player.Play(ctx, tmpPath)
+		if err != nil {
+			return err
+		}
+		var playMs int64
+		var playBackend string
+		if playRes != nil {
+			playMs = playRes.Latency.Milliseconds()
+			playBackend = playRes.Backend
+		}
+		log.Info().
+			Int("chunk", idx).
+			Str("backend", res.Backend).
+			Str("player_backend", playBackend).
+			Int("audio_bytes", len(res.Audio)).
+			Int64("synth_ms", res.Latency.Milliseconds()).
+			Int64("play_ms", playMs).
+			Msg("listen egress: chunk played")
+		return nil
 	}
+	synthReq := voice.SynthesisRequest{Voice: voiceCfg.TTSVoice}
 	if cfg.Voice.StreamSentences {
-		if err := svc.SynthesizeStream(ctx, text, voice.SynthesisRequest{}, cfg.Voice.StreamMinChars, func(_ int, _ string, res *voice.SynthesisResult) error {
-			return playChunk(res)
-		}); err != nil && ctx.Err() == nil {
-			log.Warn().Err(err).Msg("listen egress: streaming TTS playback failed")
+		if err := svc.SynthesizeStream(ctx, text, synthReq, cfg.Voice.StreamMinChars, func(idx int, _ string, res *voice.SynthesisResult) error {
+			return playChunk(idx, res)
+		}); err != nil {
+			if ctx.Err() != nil {
+				log.Info().Err(ctx.Err()).Msg("listen egress: streaming playback cancelled")
+			} else {
+				log.Warn().Err(err).Str("backend", voiceCfg.TTSBackend).Msg("listen egress: streaming TTS playback failed")
+			}
 		}
 		return
 	}
-	res, err := svc.Synthesize(ctx, voice.SynthesisRequest{Text: text})
+	synthReq.Text = text
+	res, err := svc.Synthesize(ctx, synthReq)
 	if err != nil {
-		if ctx.Err() == nil {
-			log.Warn().Err(err).Msg("listen egress: TTS synthesis failed")
+		if ctx.Err() != nil {
+			log.Info().Err(ctx.Err()).Msg("listen egress: synthesis cancelled")
+		} else {
+			log.Warn().Err(err).Str("backend", voiceCfg.TTSBackend).Msg("listen egress: TTS synthesis failed")
 		}
 		return
 	}
-	if err := playChunk(res); err != nil && ctx.Err() == nil {
-		log.Warn().Err(err).Msg("listen egress: audio playback failed")
+	if err := playChunk(0, res); err != nil {
+		if ctx.Err() != nil {
+			log.Info().Err(ctx.Err()).Msg("listen egress: playback cancelled")
+		} else {
+			log.Warn().Err(err).Str("backend", voiceCfg.TTSBackend).Int("audio_bytes", len(res.Audio)).Msg("listen egress: audio playback failed")
+		}
 	}
 }
 

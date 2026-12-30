@@ -363,7 +363,7 @@ func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionR
 // wake phrase) into the model prompt.
 func provenancePart(req voice.TranscriptionRequest, result *voice.TranscriptionResult) llm.ContentPart {
 	part := voice.AudioContentPart(req, result)
-	part.Text = ""
+	part.Text = "[spoken via microphone; transcript above]"
 	part.Name = ListenPlatform + "-utterance." + string(voice.AudioWav)
 	return part
 }

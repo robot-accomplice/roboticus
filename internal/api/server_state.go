@@ -32,6 +32,8 @@ type AppState struct {
 	RestartChatSidecar       func(context.Context) error
 	QuiesceRuntimeForUpgrade func(context.Context) []string
 	ResumeRuntimeForUpgrade  func()
+	LaunchEyesWindow         func() error
+	LatestCameraFrame        func() ([]byte, bool)
 	Config                   *core.Config
 	ConfigHolder             *core.ConfigHolder
 	ConfigPath               string

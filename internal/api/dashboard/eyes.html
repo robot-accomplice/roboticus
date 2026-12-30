@@ -53,6 +53,9 @@
     <button type="button" class="hud-btn" id="btn-style" title="Cycle speech style (Normal / Concise / Staccato)" aria-label="Cycle speech style">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h2.5l3.5-3v9l-3.5-3H2.5zM11 5.5a3.5 3.5 0 010 5M13 3.8a6 6 0 010 8.4"/></svg>
     </button>
+    <button type="button" class="hud-btn" id="btn-pip" title="Pin always on top (Picture-in-Picture)" aria-label="Pin always on top" style="display:none">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><rect x="7.5" y="7" width="5" height="4" rx="0.8" fill="currentColor"/></svg>
+    </button>
   </div>
   <div class="hud-bottom">
     <span class="hud-state" id="hud-state">Idle</span>
@@ -65,6 +68,30 @@
       var ctx = canvas.getContext('2d');
       var stateEl = document.getElementById('hud-state');
       var subjectEl = document.getElementById('hud-subject');
+      var isEmbed = /[?&]embed=1\b/.test(window.location.search);
+      var hudTop = document.querySelector('.hud-top');
+      var hudBottom = document.querySelector('.hud-bottom');
+      var btnPip = document.getElementById('btn-pip');
+      if (isEmbed) {
+        if (hudTop) hudTop.style.display = 'none';
+        if (hudBottom) hudBottom.style.display = 'none';
+      } else if (btnPip && window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+        btnPip.style.display = '';
+        btnPip.addEventListener('click', function () {
+          window.documentPictureInPicture.requestWindow({ width: 300, height: 200 }).then(function (pipWin) {
+            pipWin.document.body.style.margin = '0';
+            pipWin.document.body.style.background = '#05070b';
+            pipWin.document.body.style.overflow = 'hidden';
+            var f = pipWin.document.createElement('iframe');
+            f.src = '/eyes';
+            f.style.width = '100vw';
+            f.style.height = '100vh';
+            f.style.border = '0';
+            f.style.display = 'block';
+            pipWin.document.body.appendChild(f);
+          }).catch(function () {});
+        });
+      }
       var btnListen = document.getElementById('btn-listen');
       var btnCamera = document.getElementById('btn-camera');
       var btnStyle = document.getElementById('btn-style');
@@ -516,11 +543,13 @@
         requestAnimationFrame(draw);
       }
 
-      try {
-        if (window.outerWidth > 620 || window.outerHeight > 420) {
-          window.resizeTo(560, 360);
-        }
-      } catch (e) {}
+      if (!isEmbed) {
+        try {
+          if (window.outerWidth > 360 || window.outerHeight > 260) {
+            window.resizeTo(300, 200);
+          }
+        } catch (e) {}
+      }
       syncHUD();
       connectWS();
       requestAnimationFrame(draw);
