@@ -313,8 +313,8 @@
     },
     {
       "id": "add-validation-write-tests-for-invalid-inputs-th",
-      "title": "\"Add validation\" → \"Write tests for invalid inputs,...",
-      "summary": "\"Add validation\" → \"Write tests for invalid inputs, then make them pass\"",
+      "title": "\"Add validation\" \u2192 \"Write tests for invalid inputs,...",
+      "summary": "\"Add validation\" \u2192 \"Write tests for invalid inputs, then make them pass\"",
       "category": "Agent Collaboration",
       "criticality": "medium",
       "order": 290,
@@ -331,8 +331,8 @@
     },
     {
       "id": "fix-the-bug-write-a-test-that-reproduces-it-then",
-      "title": "\"Fix the bug\" → \"Write a test that reproduces it, t...",
-      "summary": "\"Fix the bug\" → \"Write a test that reproduces it, then make it pass\"",
+      "title": "\"Fix the bug\" \u2192 \"Write a test that reproduces it, t...",
+      "summary": "\"Fix the bug\" \u2192 \"Write a test that reproduces it, then make it pass\"",
       "category": "Agent Collaboration",
       "criticality": "medium",
       "order": 300,
@@ -349,8 +349,8 @@
     },
     {
       "id": "refactor-x-ensure-tests-pass-before-and-after",
-      "title": "\"Refactor X\" → \"Ensure tests pass before and after\"",
-      "summary": "\"Refactor X\" → \"Ensure tests pass before and after\"",
+      "title": "\"Refactor X\" \u2192 \"Ensure tests pass before and after\"",
+      "summary": "\"Refactor X\" \u2192 \"Ensure tests pass before and after\"",
       "category": "Agent Collaboration",
       "criticality": "medium",
       "order": 310,
@@ -367,8 +367,8 @@
     },
     {
       "id": "step-verify-check",
-      "title": "[Step] → verify",
-      "summary": "[Step] → verify: [check]",
+      "title": "[Step] \u2192 verify",
+      "summary": "[Step] \u2192 verify: [check]",
       "category": "Agent Collaboration",
       "criticality": "medium",
       "order": 320,
@@ -476,7 +476,7 @@
     {
       "id": "mechanic-two-modes-only",
       "title": "The mechanic has exactly two modes: check and repair",
-      "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `kopos mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `kopos mechanic repair`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics, disk) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-06, v1.4.1): the collapse is complete — the former per-domain subcommands (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias were REMOVED. Every domain, including the prompt-first autonomic ACT surface, now runs inside `check` (read-only diagnosis) and `repair` (apply on explicit operator confirmation). The mechanic is strictly check + repair, with no independent subcommand entry points.",
+      "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `kopos mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `kopos mechanic repair`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics, disk) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-06, v1.4.1): the collapse is complete \u2014 the former per-domain subcommands (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias were REMOVED. Every domain, including the prompt-first autonomic ACT surface, now runs inside `check` (read-only diagnosis) and `repair` (apply on explicit operator confirmation). The mechanic is strictly check + repair, with no independent subcommand entry points.",
       "category": "Architecture",
       "criticality": "high",
       "order": 45,
@@ -547,7 +547,7 @@
       "criticality": "high",
       "order": 330,
       "source": "maintainer",
-      "rationale": "A human does not consciously retrieve from short-term memory; surfacing tiers forced local models to make routing decisions they fail (cross-session grounding A/B, c336288b). Hiding tiers is not removing them — the tiered substrate keeps doing real work beneath a transactional interface.",
+      "rationale": "A human does not consciously retrieve from short-term memory; surfacing tiers forced local models to make routing decisions they fail (cross-session grounding A/B, c336288b). Hiding tiers is not removing them \u2014 the tiered substrate keeps doing real work beneath a transactional interface.",
       "appliesTo": [
         "memory tools",
         "recall and retrieval",
@@ -708,7 +708,7 @@
       "criticality": "high",
       "order": 333,
       "source": "maintainer",
-      "summary": "No guard in Kopos is grandfathered in. Every guard — safety, disclosure, or truth-verification — must justify its own existence or be deleted: (1) in the short term, it must survive an adversarial review starting from the hypothesis that it is unneeded or will false-fire on truthful replies; (2) in the long term, it must prove net positive value through empirical observation from recorded state (true positives caught vs. false positives caused). A guard that never fires usefully, or whose false positives outweigh its real catches, is deleted.",
+      "summary": "No guard in Kopos is grandfathered in. Every guard \u2014 safety, disclosure, or truth-verification \u2014 must justify its own existence or be deleted: (1) in the short term, it must survive an adversarial review starting from the hypothesis that it is unneeded or will false-fire on truthful replies; (2) in the long term, it must prove net positive value through empirical observation from recorded state (true positives caught vs. false positives caused). A guard that never fires usefully, or whose false positives outweigh its real catches, is deleted.",
       "rationale": "Operator directive (2026-12-21) following the Nemotron-Labs-Cascade-3 models exercise RCA, where CapabilityDenialTruthGuard's semantic path falsely blocked 3 of 4 truthful tool-grounded answers and had been misattributed as a model failure. Extends reactive-guards-default-off-earn-reinstatement to govern every active guard over its full lifecycle.",
       "appliesTo": [
         "internal/pipeline/guards",
@@ -982,12 +982,12 @@
     {
       "id": "abort-premortem-release-gate",
       "title": "Front-load the ABORT premortem BEFORE the soak",
-      "summary": "Front-load the ABORT premortem (the `abort` skill) BEFORE the soak, on the frozen implementation of any significant change (release, feature promotion to prod, irreversible migration, public/money-moving cutover) — not after it. Independent adversary subagents (premortem autopsy, five red-team fault lines, failure-review board, binary go/no-go poll) attack the frozen HEAD so security, answer-fidelity, instrumentation (Rule 14), and correctness blockers are caught and fixed BEFORE any soak cycle is spent proving a known-broken change. A NO-GO blocks the soak; GO-WITH-CONDITIONS requires every condition cleared and re-verified before soaking; only a clean GO (or conditions-met) proceeds to soak. Re-affirm on the final frozen HEAD before the develop->main promotion / prod flip, and save the report as an artifact (docs/releases/*-abort.md). It is a human/agent judgment gate, not a CI check, and it pairs with the soak (cheap adversarial pre-gate first, then the soak validates the ABORT-cleared HEAD) rather than replacing it.",
+      "summary": "Front-load the ABORT premortem (the `abort` skill) BEFORE the soak, on the frozen implementation of any significant change (release, feature promotion to prod, irreversible migration, public/money-moving cutover) \u2014 not after it. Independent adversary subagents (premortem autopsy, five red-team fault lines, failure-review board, binary go/no-go poll) attack the frozen HEAD so security, answer-fidelity, instrumentation (Rule 14), and correctness blockers are caught and fixed BEFORE any soak cycle is spent proving a known-broken change. A NO-GO blocks the soak; GO-WITH-CONDITIONS requires every condition cleared and re-verified before soaking; only a clean GO (or conditions-met) proceeds to soak. Re-affirm on the final frozen HEAD before the develop->main promotion / prod flip, and save the report as an artifact (docs/releases/*-abort.md). It is a human/agent judgment gate, not a CI check, and it pairs with the soak (cheap adversarial pre-gate first, then the soak validates the ABORT-cleared HEAD) rather than replacing it.",
       "category": "Release",
       "criticality": "critical",
       "order": 15,
       "source": "maintainer",
-      "rationale": "2026-06-23: an ABORT premortem of 'ship the current state' surfaced a release dealbreaker a normal readiness review missed entirely — kopos upgrade silently never delivered content packs (version-equality gate frozen at 0.11.0), reporting success while the fleet stayed stale. Five independent adversary subagents converged on it with no coordination. The premortem's assert-it-already-failed grammar plus genuinely independent attackers defeat the politeness/hedge failure of a single 'looks good' review; as a standing gate it ensures a future 'ship it' cannot skip the one check that catches silent, self-confirming failures. 2026-07-07: front-loading the ABORT before the soak on the LittleLamb default-on tool-caller returned NO-GO with 6 convertibility conditions — five stations plus a corroborating swarm review caught an exfil-guard bypass, a Rule-14 un-RCA-able over-fire, a fleet-wide correct-answer-discard, and a UTF-8 truncation bug BEFORE any soak ran, i.e. before the soak spent hours proving a hallucination. Front-loading is therefore standard practice: the premortem is the cheap adversarial pre-gate; the soak validates the ABORT-cleared HEAD.",
+      "rationale": "2026-06-23: an ABORT premortem of 'ship the current state' surfaced a release dealbreaker a normal readiness review missed entirely \u2014 kopos upgrade silently never delivered content packs (version-equality gate frozen at 0.11.0), reporting success while the fleet stayed stale. Five independent adversary subagents converged on it with no coordination. The premortem's assert-it-already-failed grammar plus genuinely independent attackers defeat the politeness/hedge failure of a single 'looks good' review; as a standing gate it ensures a future 'ship it' cannot skip the one check that catches silent, self-confirming failures. 2026-07-07: front-loading the ABORT before the soak on the LittleLamb default-on tool-caller returned NO-GO with 6 convertibility conditions \u2014 five stations plus a corroborating swarm review caught an exfil-guard bypass, a Rule-14 un-RCA-able over-fire, a fleet-wide correct-answer-discard, and a UTF-8 truncation bug BEFORE any soak ran, i.e. before the soak spent hours proving a hallucination. Front-loading is therefore standard practice: the premortem is the cheap adversarial pre-gate; the soak validates the ABORT-cleared HEAD.",
       "appliesTo": [
         "release gates",
         "release procedure",
@@ -1293,7 +1293,7 @@
     {
       "id": "os-differences-are-centralized",
       "title": "OS differences are centralized: domain seams for domain concerns, internal/osutil for the rest",
-      "summary": "Correct behavior that depends on the host OS must not be answered ad hoc by whichever caller hits it first. Two homes, by ownership: concerns a domain package's subject is built on (process groups, signals, instance locks, in-place binary replacement) live as build-tagged per-OS implementations behind a platform-neutral interface inside that package (internal/proc, internal/daemon, cmd/updatecmd). Concerns with no domain — any package could need them — live in internal/osutil, which today owns path identity (CanonicalPath for recorded-vs-live comparisons, PathForms for matching a path inside a string). os.SameFile remains the right answer when both operands can be stat'ed at the same moment; filepath.EvalSymlinks alone is NOT canonicalization (no Windows 8.3 expansion, no /private knowledge). The 2026-08-25 Windows CI run is the evidence: one 8.3 equivalence class shipped fixed in one package and latent in five others.",
+      "summary": "Correct behavior that depends on the host OS must not be answered ad hoc by whichever caller hits it first. Two homes, by ownership: concerns a domain package's subject is built on (process groups, signals, instance locks, in-place binary replacement) live as build-tagged per-OS implementations behind a platform-neutral interface inside that package (internal/proc, internal/daemon, cmd/updatecmd). Concerns with no domain \u2014 any package could need them \u2014 live in internal/osutil, which today owns path identity (CanonicalPath for recorded-vs-live comparisons, PathForms for matching a path inside a string). os.SameFile remains the right answer when both operands can be stat'ed at the same moment; filepath.EvalSymlinks alone is NOT canonicalization (no Windows 8.3 expansion, no /private knowledge). The 2026-08-25 Windows CI run is the evidence: one 8.3 equivalence class shipped fixed in one package and latent in five others.",
       "category": "Architecture",
       "criticality": "high",
       "order": 373,
@@ -1424,6 +1424,26 @@
         "external application launchers",
         "internal/core config structs",
         "internal/daemon sidecar args"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "a2a-content-transparency",
+      "title": "All agent-to-agent communication must be transparent and auditable",
+      "summary": "Every inbound and outbound agent-to-agent exchange over /api/a2a/v1/* must persist direction, gate decision, outcome, and full auditable request and response payloads in peer_interaction_receipts (replacing only raw binary artifact blobs with metadata summaries) and remain inspectable via GET /api/a2a/receipts.",
+      "category": "Security",
+      "criticality": "high",
+      "order": 50,
+      "source": "maintainer",
+      "rationale": "Operator directive (2026-12-30): when paired instances self-organize and communicate freely at full trust, the operator must always be able to audit the exact content of every peer exchange after the fact.",
+      "appliesTo": [
+        "internal/teaming",
+        "internal/api/routes/a2a_teaming.go",
+        "internal/db/peer_receipt_repo.go",
+        "peer_interaction_receipts"
       ],
       "protection": {
         "edit": true,

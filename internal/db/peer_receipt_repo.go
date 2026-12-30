@@ -28,6 +28,9 @@ type PeerInteractionReceipt struct {
 	AgencyDecisionID     string `json:"agency_decision_id,omitempty"`
 	ApprovalRequestID    string `json:"approval_request_id,omitempty"`
 	MessageDigest        string `json:"message_digest"`
+	Direction            string `json:"direction,omitempty"`
+	RequestPayload       string `json:"request_payload,omitempty"`
+	ResponsePayload      string `json:"response_payload,omitempty"`
 	SettlementRef        string `json:"settlement_ref,omitempty"`
 	Outcome              string `json:"outcome"`
 	DecidedBy            string `json:"decided_by,omitempty"`
@@ -121,15 +124,20 @@ func (r *PeerReceiptRepository) Record(ctx context.Context, rec PeerInteractionR
 	if strings.TrimSpace(rec.IssuedAt) == "" {
 		rec.IssuedAt = time.Now().UTC().Format(time.RFC3339)
 	}
+	if strings.TrimSpace(rec.Direction) == "" {
+		rec.Direction = "inbound"
+	}
 	_, err := r.q.ExecContext(ctx, `
 		INSERT INTO peer_interaction_receipts (
 			id, peer_handle, agent_card_fingerprint, capability,
 			gate_decision, gate_reason, agency_decision_id, approval_request_id,
-			message_digest, settlement_ref, outcome, decided_by, issued_at, expires_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			message_digest, direction, request_payload, response_payload,
+			settlement_ref, outcome, decided_by, issued_at, expires_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.ID, rec.PeerHandle, rec.AgentCardFingerprint, rec.Capability,
 		rec.GateDecision, rec.GateReason, rec.AgencyDecisionID, rec.ApprovalRequestID,
-		rec.MessageDigest, rec.SettlementRef, rec.Outcome, rec.DecidedBy, rec.IssuedAt, rec.ExpiresAt,
+		rec.MessageDigest, rec.Direction, rec.RequestPayload, rec.ResponsePayload,
+		rec.SettlementRef, rec.Outcome, rec.DecidedBy, rec.IssuedAt, rec.ExpiresAt,
 	)
 	if err != nil {
 		return PeerInteractionReceipt{}, fmt.Errorf("insert peer_interaction_receipt: %w", err)
@@ -142,14 +150,16 @@ func (r *PeerReceiptRepository) Get(ctx context.Context, id string) (*PeerIntera
 	row := r.q.QueryRowContext(ctx, `
 		SELECT id, peer_handle, agent_card_fingerprint, capability,
 		       gate_decision, gate_reason, agency_decision_id, approval_request_id,
-		       message_digest, settlement_ref, outcome, decided_by, issued_at, expires_at, created_at
+		       message_digest, direction, request_payload, response_payload,
+		       settlement_ref, outcome, decided_by, issued_at, expires_at, created_at
 		  FROM peer_interaction_receipts
 		 WHERE id = ?`, id)
 	var rec PeerInteractionReceipt
 	err := row.Scan(
 		&rec.ID, &rec.PeerHandle, &rec.AgentCardFingerprint, &rec.Capability,
 		&rec.GateDecision, &rec.GateReason, &rec.AgencyDecisionID, &rec.ApprovalRequestID,
-		&rec.MessageDigest, &rec.SettlementRef, &rec.Outcome, &rec.DecidedBy,
+		&rec.MessageDigest, &rec.Direction, &rec.RequestPayload, &rec.ResponsePayload,
+		&rec.SettlementRef, &rec.Outcome, &rec.DecidedBy,
 		&rec.IssuedAt, &rec.ExpiresAt, &rec.CreatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -188,7 +198,8 @@ func (r *PeerReceiptRepository) List(ctx context.Context, f PeerReceiptFilter) (
 	query := `
 		SELECT id, peer_handle, agent_card_fingerprint, capability,
 		       gate_decision, gate_reason, agency_decision_id, approval_request_id,
-		       message_digest, settlement_ref, outcome, decided_by, issued_at, expires_at, created_at
+		       message_digest, direction, request_payload, response_payload,
+		       settlement_ref, outcome, decided_by, issued_at, expires_at, created_at
 		  FROM peer_interaction_receipts`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
@@ -208,7 +219,8 @@ func (r *PeerReceiptRepository) List(ctx context.Context, f PeerReceiptFilter) (
 		if err := rows.Scan(
 			&rec.ID, &rec.PeerHandle, &rec.AgentCardFingerprint, &rec.Capability,
 			&rec.GateDecision, &rec.GateReason, &rec.AgencyDecisionID, &rec.ApprovalRequestID,
-			&rec.MessageDigest, &rec.SettlementRef, &rec.Outcome, &rec.DecidedBy,
+			&rec.MessageDigest, &rec.Direction, &rec.RequestPayload, &rec.ResponsePayload,
+			&rec.SettlementRef, &rec.Outcome, &rec.DecidedBy,
 			&rec.IssuedAt, &rec.ExpiresAt, &rec.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan peer_interaction_receipt: %w", err)

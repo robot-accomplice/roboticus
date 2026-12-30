@@ -353,9 +353,39 @@ the agent's response or action.
 
 The shipped video claim is bounded: representative frames from a provided video
 or consented camera frame can be routed through the canonical multimodal
-pipeline and grounded in a response. It is the foundation for continuous video
-monitoring, not a claim that Kopos already performs always-on visual
-awareness or arbitrary temporal video reasoning.
+pipeline and grounded in a response.
+
+## Continuous Camera Stream, Live `/vision`, Face-ID, and Eyes
+
+When `[camera]` is enabled, Kopos runs a continuous low-resolution 16:9 MJPEG
+stream (`640x360`, 8 FPS via `ffmpeg` with `-video_size 1280x720`) instead of
+cold single-shot captures, feeding:
+
+- **Live MJPEG endpoint (`/camera/stream`)** and **Live Vision overlay (`/vision`)**:
+  renders real-time local object detection (MediaPipe EfficientDet-Lite0 in the
+  browser) plus click-to-identify multi-face bounding boxes.
+- **Local Face-ID sidecar (`127.0.0.1:11439`, OpenCV YuNet + SFace):** identifies
+  enrolled faces locally (`faceprints.json`) and injects `[visual identity: looking at <name>]`
+  into listen turns. Operators can enroll faces via the `remember_face` tool or
+  by clicking any face box on `/vision`.
+- **Visual-intent gating:** non-visual listen turns skip raw JPEG `mmproj`
+  encoding while preserving `[visual identity: ...]`, keeping follow-up turns fast.
+- **Always-on-top Eyes widget (`/eyes`):** `300x200` floating window (native
+  macOS `WKWebView`/`NSWindow` with Chrome/Edge `--app` fallback), embedded in
+  the dashboard sidebar via `/eyes?embed=1`, with a 1-click **See What I See**
+  button to open `/vision`.
+
+## Configurable 3-Tier Microphone Speaker Authority
+
+`[listen]` supports hot-reloadable 3-tier authority control:
+
+- `listen.authority`: default authority when speaker verification is off
+  (`external`, `peer`, or `operator`).
+- `listen.speaker.enabled`: enables local voiceprint verification per utterance.
+- `listen.speaker.unknown_authority`: authority for unrecognized speakers
+  (`drop`, `external`, `peer`, or `operator`).
+- `listen.speaker.known_authority`: default authority for enrolled speakers
+  (`operator`, `peer`, or `external`).
 
 ## Expected Failures
 

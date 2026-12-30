@@ -428,9 +428,9 @@
         "Serve the chat host on the CPU/Metal binary first, then a-la-carte provision the host's preferred GPU backend (background-fetch the vendor-native CUDA/ROCm/SYCL else Vulkan llama-server from the pinned llama.cpp release, SHA256-verified), wait for the chat model to serve, and hot-restart onto it with a native->Vulkan->CPU functional-probe fallback.",
         "Provision the pinned chat GGUF UP FRONT on the durable per-launch ctx (cancelled only by daemon shutdown), BEFORE the probe-timed GPU attempt, so a download exceeding the load-sized generation-readiness window (chatGPUProbeWindowFor) is never cancelled and discarded; the inner provisions are then fast idempotent no-ops.",
         "Size the GPU offload to fit (resolveChatGpuLayers/fitGPULayers): AUTO gpu_layers computes a conservative VRAM-fitting partial offload from the GGUF model shape + measured free VRAM instead of a naive full offload that would OOM a large model on a small discrete GPU; operator gpu_layers override wins.",
-        "On each inbound message, pre-resolve the RBAC PRINCIPAL for the (channel, sender) pair (rbacPreResolvedPrincipal — role + role-derived authority) and thread it onto SecurityClaim.PrincipalResolution so the per-role tool policy ENFORCES (previously only authority was resolved and the policy was inert); fail-safe: a nil store, no binding, or any error falls back to config-based authority; passively record the sender's @handle->id (recordInboundUsername).",
+        "On each inbound message, pre-resolve the RBAC PRINCIPAL for the (channel, sender) pair (rbacPreResolvedPrincipal \u2014 role + role-derived authority) and thread it onto SecurityClaim.PrincipalResolution so the per-role tool policy ENFORCES (previously only authority was resolved and the policy was inert); fail-safe: a nil store, no binding, or any error falls back to config-based authority; passively record the sender's @handle->id (recordInboundUsername).",
         "Handle operator-gated in-chat onboarding (/grant): parse in the connector, authorize + write in the daemon (hard operator gate against the operator's own security config, no self-grant, atomic + audited), accepting base roles or packaged presets and an @username (resolved via the directory) or a raw sender id.",
-        "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit — non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids.",
+        "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit \u2014 non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids.",
         "Plumb sandbox.confine_bash (inverted once, by bashUnconfined) and sandbox.allowed_paths into every executor adapter, then agent.LoopConfig, then each turn's tools.Context, so bash confinement is independent of sandbox.enabled."
       ],
       "owner": "internal/daemon",
@@ -591,7 +591,7 @@
         "Avoid becoming a business-logic owner.",
         "Serialize chat-model downloads through a single install slot with a FIFO queue: models.catalog.install honors on_conflict=queue|replace, and with neither returns models.catalog.install.conflict.response carrying the requested + active download so the UI can prompt (cancel-and-replace / queue / cancel-the-new); a canceled or completed download's goroutine drains the queue so queued and cancel-and-replace downloads never race the slot.",
         "Return the persisted knowledge-graph clusters (memory.clusters.list) for the dashboard Memory page.",
-        "Start non-CLI MCP OAuth (mcp.oauth.start): run discovery/dynamic-registration + the PKCE flow on a BACKGROUND context, return the authorize URL for the browser to open, and complete the localhost callback + token storage + config persist asynchronously — the dashboard 'Connect (OAuth)' seam, operator-gated at the connection level."
+        "Start non-CLI MCP OAuth (mcp.oauth.start): run discovery/dynamic-registration + the PKCE flow on a BACKGROUND context, return the authorize URL for the browser to open, and complete the localhost callback + token storage + config persist asynchronously \u2014 the dashboard 'Connect (OAuth)' seam, operator-gated at the connection level."
       ],
       "owner": "internal/api/ws.go and internal/api/ws_topics.go",
       "sourcePaths": [
@@ -905,7 +905,7 @@
       "summary": "Operator-invoked, advisory-only bridge to the external whichllm CLI (a hardware-aware, benchmark-ranked HuggingFace model selector) run via uvx and budgeted to this host's MEASURED available RAM.",
       "responsibilities": [
         "On operator request (kopos models whichllm), rank the broader benchmark-ranked model universe for the current host by feeding whichllm the measured available-RAM budget (availableRAMGiB), not whichllm's own idle/total-RAM default.",
-        "Return advisory suggestions only — never pins, downloads, or switches a model; the operator acts on the output."
+        "Return advisory suggestions only \u2014 never pins, downloads, or switches a model; the operator acts on the output."
       ],
       "owner": "External tool (whichllm on PyPI) invoked via uv/uvx",
       "sourcePaths": [
@@ -921,7 +921,7 @@
         "telemetry"
       ],
       "security": [
-        "Spawned via raw exec.CommandContext, NOT routed through the internal/proc supervised-process seam / Landlock sandbox used for MCP, browser, and the embedder sidecar (see decision supervised-process-confinement) — an accepted gap for an operator-initiated, discovery-only CLI that moves nothing and holds no secrets.",
+        "Spawned via raw exec.CommandContext, NOT routed through the internal/proc supervised-process seam / Landlock sandbox used for MCP, browser, and the embedder sidecar (see decision supervised-process-confinement) \u2014 an accepted gap for an operator-initiated, discovery-only CLI that moves nothing and holds no secrets.",
         "Reaches PyPI to resolve whichllm@latest at invocation time (network dependency); operator-triggered only."
       ],
       "observability": [
@@ -1014,7 +1014,7 @@
         "Curate and repair memory records.",
         "Group memory embeddings into a rebuildable knowledge-graph clustering (threshold-incremental cosine grouping) so episodic recall spans topics and semantic structure is queryable.",
         "Link entity surface forms to one knowledge-graph node (canonicalEntityKey folds case/whitespace/punctuation/leading-article variants) so traversal spans variants; in-memory KnowledgeGraph only, knowledge_facts unchanged.",
-        "Project the knowledge_facts graph into an AGENT-OWNED, rebuildable Obsidian-style markdown vault under the agent workspace (WriteKnowledgeVault) — a new filesystem write surface distinct from the SQLite store.",
+        "Project the knowledge_facts graph into an AGENT-OWNED, rebuildable Obsidian-style markdown vault under the agent workspace (WriteKnowledgeVault) \u2014 a new filesystem write surface distinct from the SQLite store.",
         "Offer HippoRAG-style associative retrieval (PersonalizedPageRank spreading activation over the existing graph adjacency) as a prototype for multi-hop memory association.",
         "Mark facts that do not fade (durable facts) in the fact_durability step of idle curation; a durable fact is retired only when a newer durable fact with the same relation supersedes it (store trigger semantic_durable_retire_guard).",
         "Capture lessons from the principal's corrections in the correction_capture step of idle curation (the model names the act of the message, code decides), and recall the stored lessons on operator turns as a block marked as notes with no authority.",
@@ -1036,11 +1036,11 @@
         "docs/memory-architecture-spec.md",
         "internal/agent/memory/consolidation_fact_durability.go",
         "internal/agent/memory/consolidation_corrections.go",
-  "internal/agent/memory/consolidation_source_extraction.go",
-  "internal/agent/memory/consolidation_review_queue.go",
-  "internal/db/source_extraction.go",
-  "internal/db/hygiene_curation_payloads.go",
-  "docs/design/dreaming-f6-sources.md",
+        "internal/agent/memory/consolidation_source_extraction.go",
+        "internal/agent/memory/consolidation_review_queue.go",
+        "internal/db/source_extraction.go",
+        "internal/db/hygiene_curation_payloads.go",
+        "docs/design/dreaming-f6-sources.md",
         "internal/agent/memory/lesson_recall.go",
         "internal/agent/memory/retrieval_band.go",
         "internal/agent/memory/retrieval_tiers_procedural.go",
@@ -1052,10 +1052,10 @@
         "memory manager",
         "retrieval",
         "memory topic snapshots",
-        "knowledge-graph clustering (AssignClusters, ClusterMemories) — threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, kopos memory cluster CLI",
+        "knowledge-graph clustering (AssignClusters, ClusterMemories) \u2014 threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, kopos memory cluster CLI",
         "entity linking (canonicalEntityKey) for graph node identity",
-        "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, kopos memory vault CLI) — writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
-        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) — HippoRAG-style spreading activation prototype",
+        "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, kopos memory vault CLI) \u2014 writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
+        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) \u2014 HippoRAG-style spreading activation prototype",
         "kopos memory recall-eval (recall, band tokens and precision on recall case sets; --show-band)",
         "lesson block on operator turns (trace annotation LessonRecallKey)"
       ],
@@ -3477,8 +3477,8 @@
         "Apply per-item resiliently: each proposal (plugin quarantine, skill retire, learned-skill prune) is attempted independently; a single failure is recorded with its reason and the batch continues, with per-item applied/failed outcomes reported at the end (mechanic.SummarizeApply -> ApplyResult) - one SQLITE_BUSY never aborts the whole run.",
         "Surface the host hardware assessment (RAM, CPU, GPU backend, recommended chat model) in the mechanic diagnostics output.",
         "Conclude, recommend, and (on operator confirmation) act over the RCA instrumentation via three propose-only autonomic domains: AUTONOMIC reduces the local chat-host ctx_size when recorded turn_diagnostics show memory pressure; TOOL_BLOAT lowers tool_search top_k when recorded request-tool counts show a bloated tool surface; MODEL_FIT recommends a smaller/faster local chat model when the pinned model does not fit the measured host (advisory-only, never writes).",
-        "Keep every autonomic domain TierProposeOnly: each concludes from recorded state with a pure I/O-free conclude* function and writes only through a config-setter primitive after explicit operator confirmation — never auto-applied.",
-        "Reclaim stale safety/undo artifacts via the propose-only DISK domain: retention-bounded, config-driven deletion of over-retention verified DB snapshots, corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups, and orphaned model weights. Retention IS the reversibility (the newest N of each class — the recovery window — are always retained); never auto-applied.",
+        "Keep every autonomic domain TierProposeOnly: each concludes from recorded state with a pure I/O-free conclude* function and writes only through a config-setter primitive after explicit operator confirmation \u2014 never auto-applied.",
+        "Reclaim stale safety/undo artifacts via the propose-only DISK domain: retention-bounded, config-driven deletion of over-retention verified DB snapshots, corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups, and orphaned model weights. Retention IS the reversibility (the newest N of each class \u2014 the recovery window \u2014 are always retained); never auto-applied.",
         "Sweep disposable-scratch workspace artifacts (author-declared `.scratch.md`/`.scratch.txt` suffix) via the propose-only WORKSPACE domain, reversibly quarantined on apply.",
         "Classify EVERY internal package for maintenance coverage (coverage_registry.go): covered by a named domain, watched through the store its rows live in, genuinely stateless, or an honest GAP -- with the gap set ratcheted so coverage can improve but not regress, and every gap required to name the concrete row, artifact or connection that drifts.",
         "Detect configured-but-inert features from recorded state (WIRING domain): a feature enabled in config whose durable evidence table stays empty across a mature instance, and approval gates naming tools that match no registered tool.",
@@ -3519,7 +3519,7 @@
         "DomainRepairer contract",
         "autonomic domains (AUTONOMIC / TOOL_BLOAT / MODEL_FIT): pure conclude* over recorded turn_diagnostics -> propose-only DomainReport",
         "mechanic CLI (--repair, config-repair, autonomic)",
-        "mechanic autonomic: the prompt-first operator ACT entry point that applies the propose-only autonomic domains — previously operator-unreachable (the heartbeat pointed at --repair, which does not drive these domains); NOTE this is a new top-level subcommand vs the rule mechanic-two-modes-only (surfaced for maintainer sign-off)",
+        "mechanic autonomic: the prompt-first operator ACT entry point that applies the propose-only autonomic domains \u2014 previously operator-unreachable (the heartbeat pointed at --repair, which does not drive these domains); NOTE this is a new top-level subcommand vs the rule mechanic-two-modes-only (surfaced for maintainer sign-off)",
         "dead-letter self-complete: the dead-letter check now prompt-first bulk-replays failed deliveries (ReplayAllDeadLetters), reversible; --json still surfaces needs_manual_action (no silent auto-drain)",
         "disk domain (DISK): propose-only, config-driven retention reclaim of over-retention safety/undo artifacts and orphaned model weights (never auto-applied)",
         "DiskReclaimReport heartbeat hook: report-only reclaimable-bytes nudge (disk_reclaimable=<size> across <n> artifact(s)); surfaces, never deletes",
@@ -3539,11 +3539,11 @@
       "security": [
         "Sensitive domains (config and future workspace/plugins/skills/security) are never auto-applied; they propose and write only after explicit operator confirmation.",
         "Runs with SYSTEM authority by construction; it is framework code and is decoupled from the peer-trust authority gate.",
-        "The DISK domain is destructive to disk, including the mechanic's OWN recovery artifacts (DB snapshots, corruption forensics, recovery snapshots) that the database-corruption risk mitigation and Rule-14 RCA rely on; config-driven retention counts (defaults 3/1/3/7) bound how much recovery/RCA history survives, and it is propose-only — never auto-applied until the operator confirms via `kopos mechanic --repair`."
+        "The DISK domain is destructive to disk, including the mechanic's OWN recovery artifacts (DB snapshots, corruption forensics, recovery snapshots) that the database-corruption risk mitigation and Rule-14 RCA rely on; config-driven retention counts (defaults 3/1/3/7) bound how much recovery/RCA history survives, and it is propose-only \u2014 never auto-applied until the operator confirms via `kopos mechanic --repair`."
       ],
       "observability": [
         "Unified report distinguishes auto-applied vs proposed actions; each action records what was done/proposed and how to reverse it (Rule 14).",
-        "The maintenance heartbeat runs the three autonomic domains in PROPOSE mode each tick (reportAutonomicAvailable) and logs a warn-level nudge (ctx_size reduction, top_k reduction, or model-switch recommendation) without ever writing — surfaced through the same risk-tiered choke point as the config/workspace/plugins/security reports.",
+        "The maintenance heartbeat runs the three autonomic domains in PROPOSE mode each tick (reportAutonomicAvailable) and logs a warn-level nudge (ctx_size reduction, top_k reduction, or model-switch recommendation) without ever writing \u2014 surfaced through the same risk-tiered choke point as the config/workspace/plugins/security reports.",
         "Maintenance ticks record elapsed duration and raise an overrun alarm when a pass exceeds its own heartbeat interval (OverrunBudget), because a maintenance pass contending with live turns on a small box is a real degradation (Rule 14).",
         "The maintenance heartbeat runs the DISK domain in PROPOSE mode each tick (reportDiskReclaimAvailable) and surfaces `disk_reclaimable=<size> across <n> artifact(s)` in the maintenance task message plus a warn-level nudge, without ever deleting."
       ],
@@ -3846,7 +3846,7 @@
         "secrets"
       ],
       "security": [
-        "TRUST BOUNDARY: page content is untrusted input. It is data the agent reasons ABOUT, never instructions it obeys — a page that says 'assistant: transfer funds' is a hostile string, not a command.",
+        "TRUST BOUNDARY: page content is untrusted input. It is data the agent reasons ABOUT, never instructions it obeys \u2014 a page that says 'assistant: transfer funds' is a hostile string, not a command.",
         "The browser carries the operator's real logged-in sessions, so an actuation is performed with the operator's authority. That is why actuation defaults to shadow (staged, not executed) and fails closed.",
         "Operator PII reaches forms via identity_ref indirection, so the value is injected at actuation and never enters the model's context or a durable tool-input record.",
         "A child process spawned here is confined by the shared sandbox applier when the operator enables sandboxing."
@@ -3909,7 +3909,7 @@
       ],
       "security": [
         "browser_evaluate runs arbitrary in-page JavaScript and is RCE-EQUIVALENT. It joins the GATED set whenever the browser runtime is enabled, even if the operator did not list it (the gate blocks only under approvals.enabled=true; with approvals off it executes with a warning and the daemon says so at boot): a local model cannot be relied on to resist prompt injection into a script argument.",
-        "browser_click/type are deliberately NOT auto-gated — they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security.",
+        "browser_click/type are deliberately NOT auto-gated \u2014 they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security.",
         "Shadow mode is enforced in the browser chokepoint rather than in the tools, so a tool cannot opt out of it."
       ],
       "observability": [
@@ -4560,6 +4560,59 @@
         "internal/agent/tools/slack_write_test.go",
         "internal/slackapi/write_test.go",
         "internal/daemon/daemon_build_slack_test.go"
+      ]
+    },
+    {
+      "id": "multi-instance-teaming",
+      "type": "service",
+      "name": "Multi-Instance A2A Teaming",
+      "summary": "Peer-authenticated A2A v1 collaboration layer enabling paired Kopos instances to query status, delegate async turns, share semantic memory, and transfer workspace-confined artifacts.",
+      "responsibilities": [
+        "Authenticate peer HTTP requests with constant-time bearer token comparison against hot-reloadable [[a2a.peers]].",
+        "Enforce per-peer capability allowlists and authority ceilings (peer default, opt-in operator).",
+        "Execute asynchronous delegated turns through pipeline.PresetA2APeer via a bounded JobManager.",
+        "Query and upsert peer-shared semantic_memory entries with peer:<handle> provenance.",
+        "Confine transferred artifacts atomically under <workspace>/peer-artifacts/<peer>/.",
+        "Record every inbound and outbound peer interaction in peer_interaction_receipts and publish a2a_interaction events."
+      ],
+      "owner": "Kopos Core",
+      "sourcePaths": [
+        "internal/teaming/",
+        "internal/api/routes/a2a_teaming.go",
+        "internal/agent/tools/teaming.go",
+        "internal/daemon/daemon_lifecycle.go",
+        "internal/pipeline/config_presets.go"
+      ],
+      "runtime": "Go in-process HTTP handlers and outbound client",
+      "interfaces": [
+        "GET /api/a2a/v1/status",
+        "POST /api/a2a/v1/delegate",
+        "GET /api/a2a/v1/delegate/{id}",
+        "POST /api/a2a/v1/memory/query",
+        "POST /api/a2a/v1/memory/share",
+        "POST /api/a2a/v1/artifacts",
+        "Agent tools: list_peers, delegate_to_peer, query_peer_memory, share_with_peer, transfer_peer_artifact"
+      ],
+      "dependencies": [],
+      "dataHandled": [
+        "operator-input",
+        "secrets",
+        "telemetry"
+      ],
+      "security": [
+        "Constant-time bearer token comparison per configured peer; unconfigured or empty-token peers fail closed.",
+        "Per-peer authority_ceiling defaults to peer and only grants operator when explicitly configured.",
+        "Artifact paths are sanitized and confined strictly beneath <workspace>/peer-artifacts/<peer>/."
+      ],
+      "observability": [
+        "Every allow/deny decision is persisted in peer_interaction_receipts and broadcast as an a2a_interaction WebSocket event."
+      ],
+      "relatedFlows": [],
+      "relatedDecisions": [],
+      "knownRisks": [],
+      "verification": [
+        "internal/teaming/teaming_test.go",
+        "internal/mechanic/wiring_domain.go (a2a.peers check)"
       ]
     }
   ]

@@ -149,18 +149,18 @@ func (c *Client) doJSON(ctx context.Context, peer core.A2APeerConfig, capName, m
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		c.recordOutboundReceipt(ctx, peer.Name, capName, payload, "error", err.Error())
+		c.recordOutboundReceipt(ctx, peer.Name, capName, payload, nil, "error", err.Error())
 		return fmt.Errorf("peer %q (%s %s): %w", peer.Name, method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		c.recordOutboundReceipt(ctx, peer.Name, capName, payload, "error", err.Error())
+		c.recordOutboundReceipt(ctx, peer.Name, capName, payload, nil, "error", err.Error())
 		return fmt.Errorf("read peer %q response: %w", peer.Name, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		c.recordOutboundReceipt(ctx, peer.Name, capName, payload, "denied", fmt.Sprintf("http %d", resp.StatusCode))
+		c.recordOutboundReceipt(ctx, peer.Name, capName, payload, respBytes, "denied", fmt.Sprintf("http %d", resp.StatusCode))
 		return fmt.Errorf("peer %q returned HTTP %d: %s", peer.Name, resp.StatusCode, strings.TrimSpace(string(respBytes)))
 	}
 	if out != nil && len(respBytes) > 0 {
@@ -168,11 +168,33 @@ func (c *Client) doJSON(ctx context.Context, peer core.A2APeerConfig, capName, m
 			return fmt.Errorf("decode peer %q response: %w", peer.Name, err)
 		}
 	}
-	c.recordOutboundReceipt(ctx, peer.Name, capName, payload, "completed", "")
+	c.recordOutboundReceipt(ctx, peer.Name, capName, payload, respBytes, "completed", "")
 	return nil
 }
 
-func (c *Client) recordOutboundReceipt(ctx context.Context, peerHandle, capability string, payload []byte, outcome, reason string) {
+// AuditPayloadString formats an A2A payload for transparent storage in peer_interaction_receipts.
+// Artifact transfers replace raw base64 binary blobs with metadata (rel_path, sha256, note, base64_len)
+// while keeping all text/JSON messages verbatim.
+func AuditPayloadString(capability string, raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	if strings.HasSuffix(capability, CapArtifactTransfer) {
+		var art ArtifactTransferRequest
+		if json.Unmarshal(raw, &art) == nil && art.ContentBase64 != "" {
+			summary, _ := json.Marshal(map[string]any{
+				"rel_path":   art.RelPath,
+				"sha256":     art.SHA256,
+				"note":       art.Note,
+				"base64_len": len(art.ContentBase64),
+			})
+			return string(summary)
+		}
+	}
+	return string(raw)
+}
+
+func (c *Client) recordOutboundReceipt(ctx context.Context, peerHandle, capability string, reqPayload, respPayload []byte, outcome, reason string) {
 	if c.Store == nil {
 		return
 	}
@@ -183,7 +205,10 @@ func (c *Client) recordOutboundReceipt(ctx context.Context, peerHandle, capabili
 		Capability:           "outbound:" + capability,
 		GateDecision:         "allow",
 		GateReason:           reason,
-		MessageDigest:        db.ComputeMessageDigest(payload),
+		MessageDigest:        db.ComputeMessageDigest(reqPayload),
+		Direction:            "outbound",
+		RequestPayload:       AuditPayloadString(capability, reqPayload),
+		ResponsePayload:      string(respPayload),
 		Outcome:              outcome,
 		DecidedBy:            "teaming_client",
 	})

@@ -118,6 +118,15 @@ var inertChecks = []inertCheck{
 		args:     []any{string(schedule.TaskCacheEvict)},
 		meaning:  "the maintenance heartbeat is enabled but cache_evict has never recorded a result",
 	},
+	{
+		feature: "multi-instance A2A peer teaming",
+		setting: "a2a.peers",
+		enabled: func(c *core.Config) bool {
+			return c.A2A.Enabled && len(c.A2A.Peers) > 0
+		},
+		evidence: "peer_interaction_receipts",
+		meaning:  "A2A peers are configured but no peer interaction receipt has ever been recorded",
+	},
 }
 
 // wiringDomain detects configured-but-inert features.
