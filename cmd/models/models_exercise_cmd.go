@@ -313,7 +313,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		// continues and every faulted row still carries its FrameworkFault. Blocking an
 		// unattended sweep forever on an unanswerable prompt would be a worse failure than the
 		// one being reported.
-		if !nonInteractive && stdinIsTerminal() {
+		if !nonInteractive && !assumeQuiesced && stdinIsTerminal() {
 			runCtx = llm.WithBenchmarkFaultAuthorizer(runCtx, newBenchmarkFaultPrompt(os.Stdin, os.Stdout))
 		}
 		var (
