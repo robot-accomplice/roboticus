@@ -210,7 +210,7 @@ func (l *Loop) readOnlyExplorationTrigger(session *Session, tc llm.ToolCall) rea
 	// memory-action turns included) so a model cannot burn unlimited read-only
 	// calls until timeout (#261).
 	if hardLimit := l.effectiveReadOnlyHardCap(); hardLimit > 0 {
-		if totalReadOnly >= hardLimit {
+		if totalReadOnly >= hardLimit && !requestToolsHydratesActionTool(tc.Function.Name, tc.Function.Arguments) {
 			return readOnlyGuardTrigger{
 				fired:   true,
 				guard:   "read_only_hard_cap",

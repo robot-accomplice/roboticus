@@ -85,7 +85,7 @@ func (t *ChannelSendTool) Name() string    { return ToolChannelSend }
 func (t *ChannelSendTool) Risk() RiskLevel { return RiskDangerous }
 
 func (t *ChannelSendTool) Description() string {
-	return "Start a message as the EA on one chat channel, for example Telegram, WhatsApp, Discord, Signal or Matrix. Set platform to the channel name and recipient_id to the chat or user id on that platform. A person must approve each message. Use slack_post_message for Slack and send_email for mail."
+	return "Start a proactive message as the EA on another chat channel, for example Telegram, WhatsApp, Discord, Signal or Matrix. Do not call channel_send to reply to the current conversation; your normal text response is delivered automatically. Set platform to the channel name and recipient_id to the chat or user id on that platform. A person must approve each message. Use slack_post_message for Slack and send_email for mail."
 }
 
 func (t *ChannelSendTool) ParameterSchema() json.RawMessage {

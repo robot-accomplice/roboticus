@@ -105,6 +105,8 @@ func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string)
 		return fmt.Sprintf("Agency action was not executed because the runtime pipeline runner is unavailable: %s", summary)
 	case agencyRegateRefusedOutcome:
 		return fmt.Sprintf("Agency action was refused because the current policy no longer admits it: %s", summary)
+	case agencyYieldedToTurnOutcome:
+		return fmt.Sprintf("Agency action deferred while an interactive turn uses the local model: %s", summary)
 	case agencyBudgetPausedOutcome:
 		if strings.TrimSpace(detail) != "" {
 			return fmt.Sprintf("Agency paused by cloud spend guard: %s (%s)", summary, strings.TrimSpace(detail))
