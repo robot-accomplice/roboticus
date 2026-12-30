@@ -131,3 +131,29 @@ func TestConcludeModelFit_MoEIsNotDownsizedOnAFileSizeEstimate(t *testing.T) {
 		t.Fatalf("a MoE was told to downsize on an estimate that cannot describe it: %+v", moe)
 	}
 }
+
+func TestMedianAvailableBytes_CreditsResidentLocalModelWhenNotSwapping(t *testing.T) {
+	// 32 GiB Mac running llama-server (~19 GiB RSS) with ~2 GiB free and low swap.
+	snaps := []hostresources.Snapshot{
+		{MemoryTotalBytes: 32 * gib, MemoryAvailableBytes: 2 * gib, LocalModelRSSBytes: 19 * gib, SwapUsedPercent: 5},
+		{MemoryTotalBytes: 32 * gib, MemoryAvailableBytes: 2 * gib, LocalModelRSSBytes: 19 * gib, SwapUsedPercent: 6},
+		{MemoryTotalBytes: 32 * gib, MemoryAvailableBytes: 2 * gib, LocalModelRSSBytes: 19 * gib, SwapUsedPercent: 7},
+	}
+	avail := medianAvailableBytes(snaps)
+	if avail != 21*gib {
+		t.Fatalf("medianAvailableBytes = %d, want %d (available + resident llama-server RSS)", avail, uint64(21*gib))
+	}
+	if rec := concludeModelFit(uint64(5.5*gib), "Gemma 4", avail, false); rec != nil {
+		t.Fatalf("should not recommend downsizing when resident model + free RAM covers footprint: %+v", rec)
+	}
+
+	// When the host IS actively paging into swap (>50%), do NOT credit resident RSS.
+	swapping := []hostresources.Snapshot{
+		{MemoryTotalBytes: 16 * gib, MemoryAvailableBytes: 2 * gib, LocalModelRSSBytes: 10 * gib, SwapUsedPercent: 65},
+		{MemoryTotalBytes: 16 * gib, MemoryAvailableBytes: 2 * gib, LocalModelRSSBytes: 10 * gib, SwapUsedPercent: 70},
+		{MemoryTotalBytes: 16 * gib, MemoryAvailableBytes: 2 * gib, LocalModelRSSBytes: 10 * gib, SwapUsedPercent: 75},
+	}
+	if got := medianAvailableBytes(swapping); got != 2*gib {
+		t.Fatalf("under heavy swap, medianAvailableBytes = %d, want %d", got, uint64(2*gib))
+	}
+}

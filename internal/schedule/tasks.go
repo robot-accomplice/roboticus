@@ -197,6 +197,10 @@ type MaintenanceLoopTask struct {
 	// delete rows, so the operator applies them via `kopos mechanic repair`.
 	// Returns "" when the lifecycle is healthy.
 	ScratchpadReport func(ctx context.Context) string
+	// MechanicReportInterval gates the propose-only mechanic report sweeps so a fast
+	// maintenance tick (e.g. 60s lease cleanup) does not reload plugins, walk disk reclaim
+	// directories, and scan SQLite diagnostics on every minute. 0 runs on every tick.
+	MechanicReportInterval time.Duration
 	// OverrunBudget is the wall-clock budget for a single maintenance tick. When >0 and a
 	// completing tick exceeds it, Run alarms (Rule 14): background maintenance contending
 	// with live turns on a small box is a real degradation the operator must see, not a
@@ -205,9 +209,10 @@ type MaintenanceLoopTask struct {
 	// Now returns the current time; overridable in tests for a deterministic elapsed.
 	// nil = time.Now.
 	Now           func() time.Time
-	lastBackup    time.Time
-	lastIntegrity time.Time
-	lastHygiene   time.Time
+	lastBackup         time.Time
+	lastIntegrity      time.Time
+	lastHygiene        time.Time
+	lastMechanicReport time.Time
 }
 
 // clock returns the current time, using the injectable Now (tests) or time.Now.
@@ -233,6 +238,13 @@ func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
 		return false
 	}
 	return t.lastHygiene.IsZero() || time.Since(t.lastHygiene) >= t.HygieneInterval
+}
+
+func (t *MaintenanceLoopTask) shouldRunMechanicReports() bool {
+	if t.MechanicReportInterval <= 0 {
+		return true
+	}
+	return t.lastMechanicReport.IsZero() || t.clock().Sub(t.lastMechanicReport) >= t.MechanicReportInterval
 }
 
 func (t *MaintenanceLoopTask) Kind() HeartbeatTaskKind { return TaskCacheEvict }
@@ -274,73 +286,77 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
-	// Report-only config-repair surfacing: prompt-first means the heartbeat never
-	// writes the TOML, so this only tells the operator repairs are available.
 	var configRepairMsg string
-	if t.ConfigRepairsReport != nil {
-		if summary := t.ConfigRepairsReport(ctx); summary != "" {
-			configRepairMsg = " config_repairs_available=" + summary
-		}
-	}
-
-	// Report-only workspace-detritus surfacing: prompt-first means the heartbeat
-	// never moves the operator's files, so this only tells the operator detritus
-	// is available to quarantine via `kopos mechanic repair`.
 	var workspaceDetritusMsg string
-	if t.WorkspaceDetritusReport != nil {
-		if summary := t.WorkspaceDetritusReport(ctx); summary != "" {
-			workspaceDetritusMsg = " workspace_detritus_available=" + summary
-		}
-	}
-
-	// Report-only plugins/skills surfacing: prompt-first means the heartbeat never
-	// quarantines plugins or retires skills; this only tells the operator
-	// reconciliation candidates are available via `kopos mechanic repair`.
 	var pluginsSkillsMsg string
-	if t.PluginsSkillsReport != nil {
-		if summary := t.PluginsSkillsReport(ctx); summary != "" {
-			pluginsSkillsMsg = " plugins_skills_available=" + summary
-		}
-	}
-
-	// Report-only security surfacing: the security domain NEVER mutates, so this
-	// only tells the operator posture findings exist to review via
-	// `kopos mechanic check`.
 	var securityMsg string
-	if t.SecurityFindingsReport != nil {
-		if summary := t.SecurityFindingsReport(ctx); summary != "" {
-			securityMsg = " security_findings=" + summary
-		}
-	}
-
-	// Report-only autonomic surfacing: the autonomic domain rewrites config, so the
-	// heartbeat never applies it; this only tells the operator a self-heal is recommended
-	// (apply via `kopos mechanic --repair`).
 	var autonomicMsg string
-	if t.AutonomicReport != nil {
-		if summary := t.AutonomicReport(ctx); summary != "" {
-			autonomicMsg = " autonomic_recommendation=" + summary
-		}
-	}
-
-	// Report-only disk-reclaim surfacing: the disk domain DELETES files, so the
-	// heartbeat never applies it; this only tells the operator how much is
-	// reclaimable (apply via `kopos mechanic --repair`).
 	var diskReclaimMsg string
-	if t.DiskReclaimReport != nil {
-		if summary := t.DiskReclaimReport(ctx); summary != "" {
-			diskReclaimMsg = " disk_reclaimable=" + summary
-		}
-	}
-
-	// Report-only scratchpad-lifecycle surfacing: the repairs move and delete rows, so the
-	// heartbeat never applies them; this only tells the operator the lifecycle is stuck
-	// (apply via `kopos mechanic repair`).
 	var scratchpadMsg string
-	if t.ScratchpadReport != nil {
-		if summary := t.ScratchpadReport(ctx); summary != "" {
-			scratchpadMsg = " scratchpad_lifecycle=" + summary
+	if t.shouldRunMechanicReports() {
+		// Report-only config-repair surfacing: prompt-first means the heartbeat never
+		// writes the TOML, so this only tells the operator repairs are available.
+		if t.ConfigRepairsReport != nil {
+			if summary := t.ConfigRepairsReport(ctx); summary != "" {
+				configRepairMsg = " config_repairs_available=" + summary
+			}
 		}
+
+		// Report-only workspace-detritus surfacing: prompt-first means the heartbeat
+		// never moves the operator's files, so this only tells the operator detritus
+		// is available to quarantine via `kopos mechanic repair`.
+		if t.WorkspaceDetritusReport != nil {
+			if summary := t.WorkspaceDetritusReport(ctx); summary != "" {
+				workspaceDetritusMsg = " workspace_detritus_available=" + summary
+			}
+		}
+
+		// Report-only plugins/skills surfacing: prompt-first means the heartbeat never
+		// quarantines plugins or retires skills; this only tells the operator
+		// reconciliation candidates are available via `kopos mechanic repair`.
+		if t.PluginsSkillsReport != nil {
+			if summary := t.PluginsSkillsReport(ctx); summary != "" {
+				pluginsSkillsMsg = " plugins_skills_available=" + summary
+			}
+		}
+
+		// Report-only security surfacing: the security domain NEVER mutates, so this
+		// only tells the operator posture findings exist to review via
+		// `kopos mechanic check`.
+		if t.SecurityFindingsReport != nil {
+			if summary := t.SecurityFindingsReport(ctx); summary != "" {
+				securityMsg = " security_findings=" + summary
+			}
+		}
+
+		// Report-only autonomic surfacing: the autonomic domain rewrites config, so the
+		// heartbeat never applies it; this only tells the operator a self-heal is recommended
+		// (apply via `kopos mechanic --repair`).
+		if t.AutonomicReport != nil {
+			if summary := t.AutonomicReport(ctx); summary != "" {
+				autonomicMsg = " autonomic_recommendation=" + summary
+			}
+		}
+
+		// Report-only disk-reclaim surfacing: the disk domain DELETES files, so the
+		// heartbeat never applies it; this only tells the operator how much is
+		// reclaimable (apply via `kopos mechanic --repair`).
+		if t.DiskReclaimReport != nil {
+			if summary := t.DiskReclaimReport(ctx); summary != "" {
+				diskReclaimMsg = " disk_reclaimable=" + summary
+			}
+		}
+
+		// Report-only scratchpad-lifecycle surfacing: the repairs move and delete rows, so the
+		// heartbeat never applies them; this only tells the operator the lifecycle is stuck
+		// (apply via `kopos mechanic repair`).
+		if t.ScratchpadReport != nil {
+			if summary := t.ScratchpadReport(ctx); summary != "" {
+				scratchpadMsg = " scratchpad_lifecycle=" + summary
+			}
+		}
+		// Completion-gate: stamp after the sweeps finish so slow sweeps never refire back-to-back.
+		t.lastMechanicReport = t.clock()
 	}
 
 	var integrityMsg string

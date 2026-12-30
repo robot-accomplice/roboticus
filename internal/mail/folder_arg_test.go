@@ -38,17 +38,35 @@ func TestResolveFolderBySpecialUse(t *testing.T) {
 	}
 
 	cases := map[string]string{
-		"Sent Mail":     "Sent",
-		"Sent Items":    "Sent",
-		"Junk":          "Spam",
-		"Deleted Items": "Trash",
-		"Draft":         "Drafts",
+		"Sent Mail":      "Sent",
+		"Sent Items":     "Sent",
+		"[Gmail]/Sent":   "Sent",
+		"INBOX.Sent":     "Sent",
+		"INBOX/Drafts":   "Drafts",
+		"Junk":           "Spam",
+		"[Gmail]/Spam":   "Spam",
+		"Deleted Items":  "Trash",
+		"[Gmail]/Trash":  "Trash",
+		"Draft":          "Drafts",
 	}
 	for alias, want := range cases {
 		got, ok := resolveFolderBySpecialUse(folders, alias)
 		if !ok || got != want {
 			t.Errorf("resolveFolderBySpecialUse(%q) = (%q, %v), want (%q, true)", alias, got, ok, want)
 		}
+	}
+
+	// Gmail-style folder list without \Archive falls back to \All for "Archive".
+	gmailFolders := []MailFolder{
+		{Name: "INBOX"},
+		{Name: "[Gmail]/Sent Mail", SpecialUse: `\Sent`},
+		{Name: "[Gmail]/All Mail", SpecialUse: `\All`},
+	}
+	if got, ok := resolveFolderBySpecialUse(gmailFolders, "[Gmail]/Sent"); !ok || got != "[Gmail]/Sent Mail" {
+		t.Errorf("resolveFolderBySpecialUse(gmail, [Gmail]/Sent) = (%q, %v), want ([Gmail]/Sent Mail, true)", got, ok)
+	}
+	if got, ok := resolveFolderBySpecialUse(gmailFolders, "Archive"); !ok || got != "[Gmail]/All Mail" {
+		t.Errorf("resolveFolderBySpecialUse(gmail, Archive) = (%q, %v), want ([Gmail]/All Mail, true)", got, ok)
 	}
 
 	if got, ok := resolveFolderBySpecialUse(folders, "Custom/Project"); ok {

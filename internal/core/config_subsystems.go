@@ -169,6 +169,9 @@ type HeartbeatConfig struct {
 	MemoryIntervalSeconds int `json:"memory_interval_seconds" toml:"memory_interval_seconds" mapstructure:"memory_interval_seconds"`
 	// MaintenanceIntervalSeconds is maintenance loop cadence.
 	MaintenanceIntervalSeconds int `json:"maintenance_interval_seconds" toml:"maintenance_interval_seconds" mapstructure:"maintenance_interval_seconds"`
+	// MechanicReportIntervalMinutes is the cadence for heavy propose-only mechanic report sweeps
+	// inside the maintenance loop (0 = run on every maintenance tick; default 60 minutes).
+	MechanicReportIntervalMinutes int `json:"mechanic_report_interval_minutes" toml:"mechanic_report_interval_minutes" mapstructure:"mechanic_report_interval_minutes"`
 }
 
 // KnowledgeConfig holds knowledge base settings.

@@ -41,9 +41,9 @@ type promptLedgerEntry struct {
 	coreHead [32]byte               // system prompt and lessons only (excludes tool catalog)
 	tools    [32]byte               // tool schemas, which render ahead of every message
 	toolDefs []llm.ToolDef          // exact tool schemas sent on the previous request
-	toolMap  map[string][32]byte    // tool name -> digest of its ToolDefinition
-	context  [32]byte               // retrieved context the model last received
-	used     uint64
+	toolMap       map[string][32]byte // tool name -> digest of its ToolDefinition
+	retrievedMsgs map[[32]byte]struct{}
+	used          uint64
 }
 
 // ledgerHistoryMessage is one session message as the ledger compares it.
@@ -137,7 +137,8 @@ func (cb *ContextBuilder) applyPromptLedger(session *Session, history []llm.Mess
 			out.Tools = keptTools
 		}
 	} else {
-		kept = ledgerEntryFor(fresh.Messages, history, head, coreHead, tools, fresh.Tools, digestOf(retrieved))
+		_, initialSeen := diffRetrievedMessages(retrieved, nil)
+		kept = ledgerEntryFor(fresh.Messages, history, head, coreHead, tools, fresh.Tools, initialSeen)
 	}
 	promptLedgerMu.Lock()
 	promptLedgerClock++
@@ -202,33 +203,54 @@ func (cb *ContextBuilder) extendPrevious(session *Session, prev *promptLedgerEnt
 	}
 	bodyEnd := lastSessionIndex(prev.messages) + 1
 	delta := slices.Clone(fresh.Messages[lastOld+1:])
-	retrievedDigest := digestOf(retrieved)
-	if retrievedDigest != prev.context && len(retrieved) > 0 {
-		delta = insertAtTurnStart(delta, retrieved, covered)
+	addedRetrieved, nextRetrieved := diffRetrievedMessages(retrieved, prev.retrievedMsgs)
+	if len(addedRetrieved) > 0 {
+		delta = insertAtTurnStart(delta, addedRetrieved, covered)
 	}
 	messages := append(slices.Clone(prev.messages[:bodyEnd]), delta...)
 
 	if st.budget > 0 && cb.estimateRequestTokens(messages, effectiveToolDefs)+cb.measuredOverhead() > st.budget {
 		return nil, nil, "keeping the previous request would exceed the budget"
 	}
-	entry := ledgerEntryFor(messages, history, effectiveHead, coreHead, effectiveToolsDigest, effectiveToolDefs, retrievedDigest)
+	entry := ledgerEntryFor(messages, history, effectiveHead, coreHead, effectiveToolsDigest, effectiveToolDefs, nextRetrieved)
 	return entry, reusedTools, ""
 }
 
-func ledgerEntryFor(messages, history []llm.Message, head, coreHead, tools [32]byte, toolDefs []llm.ToolDef, context [32]byte) *promptLedgerEntry {
+// diffRetrievedMessages returns only the retrieved messages whose exact wire digest has not
+// already been sent in prevSeen, along with the updated digest set. Deduplicating per message
+// prevents an unchanged Active Memory or Memory Index band from being re-injected on every turn
+// whenever a single sibling band (such as an ambient note or semantic recall) changes.
+func diffRetrievedMessages(retrieved []llm.Message, prevSeen map[[32]byte]struct{}) ([]llm.Message, map[[32]byte]struct{}) {
+	nextSeen := make(map[[32]byte]struct{}, len(prevSeen)+len(retrieved))
+	for d := range prevSeen {
+		nextSeen[d] = struct{}{}
+	}
+	var added []llm.Message
+	for _, m := range retrieved {
+		d := digestOf(m)
+		if _, ok := nextSeen[d]; ok {
+			continue
+		}
+		nextSeen[d] = struct{}{}
+		added = append(added, m)
+	}
+	return added, nextSeen
+}
+
+func ledgerEntryFor(messages, history []llm.Message, head, coreHead, tools [32]byte, toolDefs []llm.ToolDef, retrievedMsgs map[[32]byte]struct{}) *promptLedgerEntry {
 	clonedDefs := slices.Clone(toolDefs)
 	toolMap := make(map[string][32]byte, len(clonedDefs))
 	for _, td := range clonedDefs {
 		toolMap[td.Function.Name] = digestOf(td)
 	}
 	entry := &promptLedgerEntry{
-		messages: messages,
-		head:     head,
-		coreHead: coreHead,
-		tools:    tools,
-		toolDefs: clonedDefs,
-		toolMap:  toolMap,
-		context:  context,
+		messages:      messages,
+		head:          head,
+		coreHead:      coreHead,
+		tools:         tools,
+		toolDefs:      clonedDefs,
+		toolMap:       toolMap,
+		retrievedMsgs: retrievedMsgs,
 	}
 	for _, m := range history {
 		entry.history = append(entry.history, ledgerHistoryMessage{

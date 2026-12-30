@@ -77,8 +77,8 @@ The TOML path is each field's `toml:` tag; nested structs flatten with dotted ke
 | `role_eligibility.<name>.controller` | bool | `false` | n/a | Marks this model eligible for the auxiliary controller sidecar slot (KOP-59). | `config_models.go:242` |
 | `role_eligibility.<name>.reason` | string | `unset` | n/a | Records why the eligibility was set, so a role restriction can be audited. | `config_models.go:244` |
 | `model_overrides.<name>.provider` | string | `unset` | n/a | Pins which provider serves this model, overriding normal provider resolution. | `config_models.go:449` |
-| `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:296` |
-| `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:298` |
+| `tiered_inference.enabled` | bool | `false` | n/a | Turns on tiered inference, which starts on a cheaper tier and escalates when needed. | `config_subsystems.go:299` |
+| `tiered_inference.confidence_floor` | float64 | `0.6` | n/a | Confidence below which the turn escalates to a stronger tier (with enabled). | `config_subsystems.go:301` |
 | `timeouts` | map[string]int | `[]` | n/a | Overrides the per-request timeout in seconds, keyed by model name. | `config_models.go:20` |
 | `tool_blocklist` | []string | `[]` | n/a | Globally blocked tools. | `config_models.go:22` |
 | `tool_allowlist` | []string | `[]` | n/a | Global tool allowlist. | `config_models.go:24` |
@@ -451,10 +451,10 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `untrusted_taint` | bool | `true` | n/a | Limits a turn after text that an outside author wrote enters it: mail, calendar, web pages, Slack reads and MCP results (KOP-311). A tainted turn cannot run a RiskDangerous tool, and an outward tool whose argument came from that text needs approval. Default true. false turns the gate off for this agent, and boot logs a warning. | `config_types.go:375` |
 | `trusted_sender_ids` | []string | `[]` | n/a | Lists sender/chat IDs that receive Operator authority via the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's channels.trusted_sender_ids configuration. | `config_types.go:379` |
 | `operator_sender_ids` | []string | `[]` | n/a | Lists the sender/chat IDs that ARE the operator (the agent's owner), captured at onboarding. A match grants the top human authority via the SecurityClaim resolver's operator-identity grant — distinct from the manual trusted_sender_ids escape hatch and from the allowlist (non-operator allowlisted peers stay Peer). This makes the operator's own channel operator-level without manual wiring. | `config_types.go:386` |
-| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:617` |
-| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:619` |
-| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:621` |
-| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:623` |
+| `filesystem.tool_allowed_paths` | []string | `[]` | n/a | Extra roots tools may read/write outside the workspace. | `config_subsystems.go:620` |
+| `filesystem.script_allowed_paths` | []string | `[]` | n/a | Extra roots scripts may access; entries must be absolute (validateSecurityPaths). | `config_subsystems.go:622` |
+| `filesystem.workspace_only` | bool | `true` | n/a | Confines filesystem access to the agent workspace. | `config_subsystems.go:624` |
+| `filesystem.deny_on_empty_allowlist` | bool | `true` | n/a | Makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup. | `config_subsystems.go:626` |
 
 ## `[skills]`: SkillsConfig (`config_subsystems.go:90`)
 
@@ -592,19 +592,19 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `servers[].oauth_client_id` | string | `unset` | n/a | Dynamically-registered client id used to refresh the OAuth token. Non-secret, so it persists in config while the token stays in the keystore (with oauth). | `config_types.go:99` |
 | `servers[].oauth_token_url` | string | `unset` | n/a | Token endpoint used to refresh the OAuth token (with oauth). | `config_types.go:101` |
 
-## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:590`)
+## `[matrix]`: MatrixChannelConfig (`config_subsystems.go:593`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:592` |
-| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:594` |
-| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:597` |
-| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:600` |
-| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:602` |
-| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:604` |
-| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:606` |
-| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:608` |
-| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:610` |
+| `enabled` | bool | `false` | n/a | Turns the Matrix channel adapter on. | `config_subsystems.go:595` |
+| `homeserver_url` | string | `unset` | n/a | Matrix homeserver the agent connects to. | `config_subsystems.go:597` |
+| `access_token_env` | string | `unset` | n/a | Names the environment variable holding the access token, for deployments that inject it rather than storing it in config. | `config_subsystems.go:600` |
+| `access_token` | string | `unset` | n/a | Matrix access token when supplied directly in config. Prefer access_token_env or the keystore over an in-config secret. | `config_subsystems.go:603` |
+| `device_id` | string | `unset` | n/a | Identifies this client session to the homeserver; it scopes the E2EE device keys. | `config_subsystems.go:605` |
+| `allowed_rooms` | []string | `[]` | n/a | Restricts which room ids may reach the agent. Empty allows none. | `config_subsystems.go:607` |
+| `auto_join` | bool | `false` | n/a | Accepts room invitations automatically (subject to allowed_rooms). | `config_subsystems.go:609` |
+| `sync_timeout_seconds` | int | `0` | n/a | Long-poll timeout for the Matrix sync loop. | `config_subsystems.go:611` |
+| `e2ee_enabled` | bool | `false` | n/a | Turns on end-to-end encryption; requires a persistent device store. | `config_subsystems.go:613` |
 
 ## `[sandbox]`: SandboxCfg (`config_sandbox.go:15`)
 
@@ -617,40 +617,40 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `confine_scripts` | bool | `true` | n/a | Confines every plugin script: it may write only its plugin directory, a private TMPDIR, skills.workspace_dir and allowed_paths; a script refuses to run when confinement is unavailable. Independent of `enabled`: a plugin script is third-party code. (default true) | `config_sandbox.go:31` |
 | `env_passthrough` | []string | `[]` | n/a | Names environment variables a bash, script or MCP child keeps beyond the allowlist (PATH, HOME, USER, LANG, TERM, SHELL, TMPDIR), for example GITHUB_TOKEN. A KOPOS_ name never passes. Each passed name is logged; the value is not. (default empty) | `config_sandbox.go:35` |
 
-## `[retention]`: RetentionConfig (`config_subsystems.go:373`)
+## `[retention]`: RetentionConfig (`config_subsystems.go:376`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `financial_days` | int | `2555` | n/a | Bounds transactions, x402_payments, inference_costs, and service_requests (the sole record of payments RECEIVED for a service the agent sold). Default DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns (accounting/tax records typically must survive years). | `config_subsystems.go:378` |
-| `audit_days` | int | `730` | n/a | Bounds the authority/accountability trails: rbac_audit_events, policy_decisions, agency_decisions, approval_requests, consent_requests, and the app autonomy history, outcome and shadow tables (app_action_*). Default DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own authority, so shortening it below the advisory floor warns. | `config_subsystems.go:384` |
-| `security_days` | int | `365` | n/a | Bounds abuse_events (security forensics). Default DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which an incident can still be investigated. | `config_subsystems.go:388` |
-| `scratchpad_archive_days` | int | `90` | n/a | Bounds how long expired task scratchpads are kept as forensic documents (scratchpad_archive). Default DefaultScratchpadArchiveRetentionDays. Shortening it shrinks the window in which a failed multi-stage run can still be root-caused from its own recorded state. | `config_subsystems.go:393` |
+| `financial_days` | int | `2555` | n/a | Bounds transactions, x402_payments, inference_costs, and service_requests (the sole record of payments RECEIVED for a service the agent sold). Default DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns (accounting/tax records typically must survive years). | `config_subsystems.go:381` |
+| `audit_days` | int | `730` | n/a | Bounds the authority/accountability trails: rbac_audit_events, policy_decisions, agency_decisions, approval_requests, consent_requests, and the app autonomy history, outcome and shadow tables (app_action_*). Default DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own authority, so shortening it below the advisory floor warns. | `config_subsystems.go:387` |
+| `security_days` | int | `365` | n/a | Bounds abuse_events (security forensics). Default DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which an incident can still be investigated. | `config_subsystems.go:391` |
+| `scratchpad_archive_days` | int | `90` | n/a | Bounds how long expired task scratchpads are kept as forensic documents (scratchpad_archive). Default DefaultScratchpadArchiveRetentionDays. Shortening it shrinks the window in which a failed multi-stage run can still be root-caused from its own recorded state. | `config_subsystems.go:396` |
 
-## `[sessions]`: SessionsConfig (`config_subsystems.go:402`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `retention_days` | int | `90` | n/a | How long a DORMANT conversation is kept before the reaper deletes it and its turns/messages/telemetry. It applies only after a session has already gone expired (7 dormant days), so an active conversation is never on this clock. 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so a misconfigured value cannot wipe conversation history. | `config_subsystems.go:408` |
-| `history_rehydration_messages` | int | `0` | n/a | Bounds how many recent persisted session messages are reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages). | `config_subsystems.go:411` |
-| `sibling_awareness_window_minutes` | int | `0` | n/a | Bounds how many minutes back a session looks for concurrent or recently completed sibling sessions of the same operator to surface in the dynamic grounding tail (0 = auto, DefaultSessionSiblingAwarenessWindowMinutes; negative disables). | `config_subsystems.go:415` |
-
-## `[classifier]`: ClassifierConfig (`config_subsystems.go:564`)
+## `[sessions]`: SessionsConfig (`config_subsystems.go:405`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:566` |
+| `retention_days` | int | `90` | n/a | How long a DORMANT conversation is kept before the reaper deletes it and its turns/messages/telemetry. It applies only after a session has already gone expired (7 dormant days), so an active conversation is never on this clock. 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so a misconfigured value cannot wipe conversation history. | `config_subsystems.go:411` |
+| `history_rehydration_messages` | int | `0` | n/a | Bounds how many recent persisted session messages are reloaded when rebuilding conversation context. 0 = auto (DefaultSessionHistoryRehydrationMessages). | `config_subsystems.go:414` |
+| `sibling_awareness_window_minutes` | int | `0` | n/a | Bounds how many minutes back a session looks for concurrent or recently completed sibling sessions of the same operator to surface in the dynamic grounding tail (0 = auto, DefaultSessionSiblingAwarenessWindowMinutes; negative disables). | `config_subsystems.go:418` |
 
-## `[planner]`: PlannerConfig (`config_subsystems.go:570`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:572` |
-
-## `[themes]`: ThemesConfig (`config_subsystems.go:576`)
+## `[classifier]`: ClassifierConfig (`config_subsystems.go:567`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `catalog_url` | string | `"https://kopos.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:578` |
+| `enabled` | bool | `false` | n/a | Turns on the intent classifier that routes a turn before the model runs. | `config_subsystems.go:569` |
+
+## `[planner]`: PlannerConfig (`config_subsystems.go:573`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `false` | n/a | Turns on the multi-step planner. | `config_subsystems.go:575` |
+
+## `[themes]`: ThemesConfig (`config_subsystems.go:579`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `catalog_url` | string | `"https://kopos.ai/registry/themes.json"` | n/a | Where the UI theme catalog is fetched from. | `config_subsystems.go:581` |
 
 ## `[dkim]`: DKIMConfig (`config_dkim.go:20`)
 
@@ -659,12 +659,12 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `enabled` | bool | `false` | n/a | Turns on local DKIM verification of each inbound email's DKIM-Signature headers, the second of the two sender checks. The first and primary check is the provider's Authentication-Results header, read only when channels.email.authserv_id is set. When this is off, local verification reports no result, so no sender is authenticated and inbound email stays capped at Peer authority. The check looks up public keys in DNS. | `config_dkim.go:26` |
 | `require_valid` | bool | `false` | n/a | Stored but INERT: nothing reads it. Mail that fails sender authentication is not rejected; it is delivered with its authority capped at Peer. | `config_dkim.go:29` |
 
-## `[cors]`: CORSConfig (`config_subsystems.go:582`)
+## `[cors]`: CORSConfig (`config_subsystems.go:585`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:584` |
-| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:586` |
+| `allowed_origins` | []string | `[]` | n/a | Lists the origins permitted to call the HTTP API from a browser. Empty allows none. | `config_subsystems.go:587` |
+| `max_age_seconds` | int | `3600` | n/a | How long a browser may cache the CORS preflight response. | `config_subsystems.go:589` |
 
 ## `[heartbeat]`: HeartbeatConfig (`config_subsystems.go:163`)
 
@@ -674,6 +674,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `treasury_interval_seconds` | int | `300` | n/a | Treasury loop cadence. | `config_subsystems.go:167` |
 | `memory_interval_seconds` | int | `60` | n/a | Memory loop cadence. | `config_subsystems.go:169` |
 | `maintenance_interval_seconds` | int | `60` | n/a | Maintenance loop cadence. | `config_subsystems.go:171` |
+| `mechanic_report_interval_minutes` | int | `60` | n/a | Cadence for heavy propose-only mechanic report sweeps inside the maintenance loop (0 = run on every maintenance tick; default 60 minutes). | `config_subsystems.go:174` |
 
 ## `[scheduler]`: SchedulerConfig (`config_types.go:111`)
 
@@ -699,57 +700,57 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `session_timeout_seconds` | int | `3600` | n/a | A2A session timeout. | `config_types.go:414` |
 | `nonce_ttl_seconds` | int | `7200` | n/a | Nonce TTL. | `config_types.go:416` |
 
-## `[context]`: ContextConfig (`config_subsystems.go:329`)
+## `[context]`: ContextConfig (`config_subsystems.go:332`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `max_tokens` | int | `128000` | n/a | Context-window token ceiling. | `config_subsystems.go:331` |
-| `checkpoint_enabled` | bool | `false` | n/a | Enables context checkpoints. (gates interval) | `config_subsystems.go:333` |
-| `checkpoint_interval_turns` | int | `10` | n/a | Turns between checkpoints. (with `enabled`) | `config_subsystems.go:335` |
+| `max_tokens` | int | `128000` | n/a | Context-window token ceiling. | `config_subsystems.go:334` |
+| `checkpoint_enabled` | bool | `false` | n/a | Enables context checkpoints. (gates interval) | `config_subsystems.go:336` |
+| `checkpoint_interval_turns` | int | `10` | n/a | Turns between checkpoints. (with `enabled`) | `config_subsystems.go:338` |
 
-## `[browser]`: BrowserConfig (`config_subsystems.go:210`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Opts the instance into the managed browser runtime: the native web-actuation tools (browser_navigate/read_page/screenshot/click/type/evaluate) and the /api/browser/* mutating routes light up only when this is true. Default false — the runtime attaches to an operator-launched Chrome over CDP, so it is opt-in rather than started on every daemon. | `config_subsystems.go:216` |
-| `mode` | string | `unset` | n/a | CODE-ENFORCED web-actuation posture: "shadow" (plan-only: read/observe run, all actuation is refused and staged — the DEFAULT), "assisted" (actuate, but the irreversible action is gated for approval), or "autonomous" (actuate freely, still subject to [approvals]). Empty or unknown FAIL-CLOSES to shadow — an unconfigured instance never auto-actuates. | `config_subsystems.go:221` |
-| `cdp_port` | int | `9222` | n/a | Chrome DevTools Protocol port. (with `enabled`) | `config_subsystems.go:223` |
-| `timeout_seconds` | int | `30` | n/a | Browser op timeout. (with `enabled`) | `config_subsystems.go:225` |
-| `profile_dir` | string | `unset` | n/a | Chrome profile dir. (with `enabled`) | `config_subsystems.go:227` |
-| `executable_path` | string | `unset` | n/a | Chrome executable. (with `enabled`) | `config_subsystems.go:229` |
-| `backend` | string | `"native_cdp"` | n/a | Browser backend. (with `enabled`) | `config_subsystems.go:231` |
-| `carbonyl_path` | string | `unset` | n/a | Carbonyl binary path. (with `backend=carbonyl`) | `config_subsystems.go:233` |
-| `carbonyl_args` | string | `unset` | n/a | Carbonyl args. (with `carbonyl`) | `config_subsystems.go:235` |
-| `headless` | bool | `true` | n/a | Headless mode. (with `enabled`) | `config_subsystems.go:237` |
-| `require_observed_navigation` | bool | `true` | n/a | Read-first navigation contract (default true): browser_navigate refuses a URL the agent has not observed on a page it read — permitting a site's first entry and any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first shaping cannot guess its way around the page. Set false to allow free-form navigation. | `config_subsystems.go:242` |
-| `receipt_retention_max_count` | int | `0` | n/a | Bounds how many actuation-receipt screenshots (<workspace>/receipts) are kept; the oldest beyond it are pruned. A receipt is the durable proof of an autonomous real-world action, so the retention window IS the audit-evidence window — do not leave it an undocumented ~4-day default an operator never chose. 0 uses DefaultReceiptRetentionMaxCount; a negative value disables pruning (keep everything — the operator owns their disk). | `config_subsystems.go:248` |
-
-## `[daemon]`: DaemonConfig (`config_subsystems.go:323`)
+## `[browser]`: BrowserConfig (`config_subsystems.go:213`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `pid_file` | string | `unset` | n/a | Where the daemon writes its process id (tilde-expanded). | `config_subsystems.go:325` |
+| `enabled` | bool | `false` | n/a | Opts the instance into the managed browser runtime: the native web-actuation tools (browser_navigate/read_page/screenshot/click/type/evaluate) and the /api/browser/* mutating routes light up only when this is true. Default false — the runtime attaches to an operator-launched Chrome over CDP, so it is opt-in rather than started on every daemon. | `config_subsystems.go:219` |
+| `mode` | string | `unset` | n/a | CODE-ENFORCED web-actuation posture: "shadow" (plan-only: read/observe run, all actuation is refused and staged — the DEFAULT), "assisted" (actuate, but the irreversible action is gated for approval), or "autonomous" (actuate freely, still subject to [approvals]). Empty or unknown FAIL-CLOSES to shadow — an unconfigured instance never auto-actuates. | `config_subsystems.go:224` |
+| `cdp_port` | int | `9222` | n/a | Chrome DevTools Protocol port. (with `enabled`) | `config_subsystems.go:226` |
+| `timeout_seconds` | int | `30` | n/a | Browser op timeout. (with `enabled`) | `config_subsystems.go:228` |
+| `profile_dir` | string | `unset` | n/a | Chrome profile dir. (with `enabled`) | `config_subsystems.go:230` |
+| `executable_path` | string | `unset` | n/a | Chrome executable. (with `enabled`) | `config_subsystems.go:232` |
+| `backend` | string | `"native_cdp"` | n/a | Browser backend. (with `enabled`) | `config_subsystems.go:234` |
+| `carbonyl_path` | string | `unset` | n/a | Carbonyl binary path. (with `backend=carbonyl`) | `config_subsystems.go:236` |
+| `carbonyl_args` | string | `unset` | n/a | Carbonyl args. (with `carbonyl`) | `config_subsystems.go:238` |
+| `headless` | bool | `true` | n/a | Headless mode. (with `enabled`) | `config_subsystems.go:240` |
+| `require_observed_navigation` | bool | `true` | n/a | Read-first navigation contract (default true): browser_navigate refuses a URL the agent has not observed on a page it read — permitting a site's first entry and any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first shaping cannot guess its way around the page. Set false to allow free-form navigation. | `config_subsystems.go:245` |
+| `receipt_retention_max_count` | int | `0` | n/a | Bounds how many actuation-receipt screenshots (<workspace>/receipts) are kept; the oldest beyond it are pruned. A receipt is the durable proof of an autonomous real-world action, so the retention window IS the audit-evidence window — do not leave it an undocumented ~4-day default an operator never chose. 0 uses DefaultReceiptRetentionMaxCount; a negative value disables pruning (keep everything — the operator owns their disk). | `config_subsystems.go:251` |
 
-## `[update]`: UpdateConfig (`config_subsystems.go:305`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Turns on automatic update checks. | `config_subsystems.go:307` |
-| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://kopos.ai/registry"] | `config_subsystems.go:308` |
-
-## `[tier_adapt]`: TierAdaptConfig (`config_subsystems.go:288`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Adaptive model tiering. | `config_subsystems.go:290` |
-
-## `[personality]`: PersonalityConfig (`config_subsystems.go:278`)
+## `[daemon]`: DaemonConfig (`config_subsystems.go:326`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `os_path` | string | `unset` | n/a | Agent's base personality file (tilde-expanded). | `config_subsystems.go:280` |
-| `firmware_path` | string | `unset` | n/a | Operator-authored behavioural rules file layered over the base personality (tilde-expanded). | `config_subsystems.go:282` |
-| `operator_path` | string | `unset` | n/a | Operator-profile file describing who the agent works for (tilde-expanded). | `config_subsystems.go:284` |
+| `pid_file` | string | `unset` | n/a | Where the daemon writes its process id (tilde-expanded). | `config_subsystems.go:328` |
+
+## `[update]`: UpdateConfig (`config_subsystems.go:308`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `true` | n/a | Turns on automatic update checks. | `config_subsystems.go:310` |
+| `registries` | []string | `[]` | n/a | catalog sources; default: ["https://kopos.ai/registry"] | `config_subsystems.go:311` |
+
+## `[tier_adapt]`: TierAdaptConfig (`config_subsystems.go:291`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `enabled` | bool | `false` | n/a | Adaptive model tiering. | `config_subsystems.go:293` |
+
+## `[personality]`: PersonalityConfig (`config_subsystems.go:281`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `os_path` | string | `unset` | n/a | Agent's base personality file (tilde-expanded). | `config_subsystems.go:283` |
+| `firmware_path` | string | `unset` | n/a | Operator-authored behavioural rules file layered over the base personality (tilde-expanded). | `config_subsystems.go:285` |
+| `operator_path` | string | `unset` | n/a | Operator-profile file describing who the agent works for (tilde-expanded). | `config_subsystems.go:287` |
 
 ## `[digest]`: DigestConfig (`config_subsystems.go:123`)
 
@@ -864,76 +865,76 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `watch_interval_seconds` | int | `0` | n/a | Sets the polling interval for consent-gated visual watches (0 = DefaultCameraWatchIntervalSeconds). | `config_subsystems.go:84` |
 | `watch_max_duration_minutes` | int | `0` | n/a | Caps how long a visual watch may run before auto-stopping (0 = DefaultCameraWatchMaxDurationMinutes). | `config_subsystems.go:86` |
 
-## `[knowledge]`: KnowledgeConfig (`config_subsystems.go:175`)
+## `[knowledge]`: KnowledgeConfig (`config_subsystems.go:178`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `sources_dir` | string | `unset` | n/a | Directory holding knowledge sources (tilde-expanded). | `config_subsystems.go:177` |
-| `enabled` | bool | `false` | n/a | Turns on the knowledge-source ingestion subsystem. | `config_subsystems.go:179` |
-| `sources[].name` | string | `unset` | n/a | Identifies this knowledge source. | `config_subsystems.go:186` |
-| `sources[].source_type` | string | `unset` | n/a | "file", "url", "directory" | `config_subsystems.go:187` |
-| `sources[].path` | string | `unset` | n/a | Local filesystem path to ingest. Mutually exclusive with url. | `config_subsystems.go:189` |
-| `sources[].url` | string | `unset` | n/a | Remote source to ingest. Mutually exclusive with path. | `config_subsystems.go:191` |
-| `sources[].max_chunks` | int | `0` | n/a | Caps how many chunks this source contributes to the index. | `config_subsystems.go:193` |
+| `sources_dir` | string | `unset` | n/a | Directory holding knowledge sources (tilde-expanded). | `config_subsystems.go:180` |
+| `enabled` | bool | `false` | n/a | Turns on the knowledge-source ingestion subsystem. | `config_subsystems.go:182` |
+| `sources[].name` | string | `unset` | n/a | Identifies this knowledge source. | `config_subsystems.go:189` |
+| `sources[].source_type` | string | `unset` | n/a | "file", "url", "directory" | `config_subsystems.go:190` |
+| `sources[].path` | string | `unset` | n/a | Local filesystem path to ingest. Mutually exclusive with url. | `config_subsystems.go:192` |
+| `sources[].url` | string | `unset` | n/a | Remote source to ingest. Mutually exclusive with path. | `config_subsystems.go:194` |
+| `sources[].max_chunks` | int | `0` | n/a | Caps how many chunks this source contributes to the index. | `config_subsystems.go:196` |
 
-## `[workspace]`: WorkspaceCfg (`config_subsystems.go:197`)
-
-| Key | Type | Default | Permitted | Purpose | Source |
-|---|---|---|---|---|---|
-
-## `[devices]`: DeviceConfig (`config_subsystems.go:339`)
+## `[workspace]`: WorkspaceCfg (`config_subsystems.go:200`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
 
-## `[discovery]`: DiscoveryConfig (`config_subsystems.go:342`)
+## `[devices]`: DeviceConfig (`config_subsystems.go:342`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
 
-## `[obsidian]`: ObsidianConfig (`config_subsystems.go:200`)
+## `[discovery]`: DiscoveryConfig (`config_subsystems.go:345`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `vault_path` | string | `unset` | n/a | Obsidian vault (tilde-expanded; auto-detected from workspace when enabled + empty). (auto-adds to `security.allowed_paths`) | `config_subsystems.go:202` |
-| `enabled` | bool | `false` | n/a | Enables Obsidian integration. (triggers auto-detect) | `config_subsystems.go:204` |
-| `auto_detect_paths` | []string | `[]` | n/a | Extra vault-detection candidates. (with `enabled`) | `config_subsystems.go:206` |
 
-## `[backups]`: BackupsConfig (`config_subsystems.go:345`)
+## `[obsidian]`: ObsidianConfig (`config_subsystems.go:203`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `true` | n/a | Enables backups. | `config_subsystems.go:347` |
-| `retention_days` | int | `30` | n/a | Backup retention. | `config_subsystems.go:349` |
-| `max_count` | int | `24` | n/a | Max backups kept. | `config_subsystems.go:351` |
-| `directory` | string | `unset` | n/a | Backup directory. | `config_subsystems.go:353` |
-| `database_snapshot_interval_minutes` | int | `360` | n/a | DB snapshot cadence. | `config_subsystems.go:355` |
-| `integrity_check_interval_minutes` | int | `60` | n/a | Integrity-check cadence. | `config_subsystems.go:357` |
+| `vault_path` | string | `unset` | n/a | Obsidian vault (tilde-expanded; auto-detected from workspace when enabled + empty). (auto-adds to `security.allowed_paths`) | `config_subsystems.go:205` |
+| `enabled` | bool | `false` | n/a | Enables Obsidian integration. (triggers auto-detect) | `config_subsystems.go:207` |
+| `auto_detect_paths` | []string | `[]` | n/a | Extra vault-detection candidates. (with `enabled`) | `config_subsystems.go:209` |
 
-## `[mechanic]`: MechanicConfig (`config_subsystems.go:419`)
+## `[backups]`: BackupsConfig (`config_subsystems.go:348`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `quarantine_retention_days` | int | `30` | n/a | Quarantine retention before reclaim. | `config_subsystems.go:421` |
-| `disk_db_snapshot_retention_count` | int | `0` | n/a | How many verified DB snapshots the disk domain keeps. 0 uses the code default. | `config_subsystems.go:430` |
-| `disk_corrupt_forensic_retention_count` | int | `0` | n/a | Corruption-forensic set keep count. | `config_subsystems.go:432` |
-| `disk_recovery_retention_count` | int | `0` | n/a | Recovery-snapshot dir keep count. | `config_subsystems.go:434` |
-| `disk_adhoc_backup_retention_count` | int | `0` | n/a | Ad-hoc/hand-named backup keep count. | `config_subsystems.go:436` |
-| `disk_reclaim_model_weights` | bool | `false` | n/a | Grants the disk domain authority to delete orphaned model weights (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and deciding to remove a model is the operator's call rather than routine hygiene. With this off the weights are still REPORTED as reclaimable and can still be removed by selecting them explicitly, so the space stays visible and the operator keeps the choice. | `config_subsystems.go:443` |
-| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:447` |
-| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:450` |
+| `enabled` | bool | `true` | n/a | Enables backups. | `config_subsystems.go:350` |
+| `retention_days` | int | `30` | n/a | Backup retention. | `config_subsystems.go:352` |
+| `max_count` | int | `24` | n/a | Max backups kept. | `config_subsystems.go:354` |
+| `directory` | string | `unset` | n/a | Backup directory. | `config_subsystems.go:356` |
+| `database_snapshot_interval_minutes` | int | `360` | n/a | DB snapshot cadence. | `config_subsystems.go:358` |
+| `integrity_check_interval_minutes` | int | `60` | n/a | Integrity-check cadence. | `config_subsystems.go:360` |
 
-## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:509`)
+## `[mechanic]`: MechanicConfig (`config_subsystems.go:422`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:511` |
-| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:513` |
-| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:515` |
-| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:517` |
-| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:519` |
-| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:521` |
-| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:529` |
+| `quarantine_retention_days` | int | `30` | n/a | Quarantine retention before reclaim. | `config_subsystems.go:424` |
+| `disk_db_snapshot_retention_count` | int | `0` | n/a | How many verified DB snapshots the disk domain keeps. 0 uses the code default. | `config_subsystems.go:433` |
+| `disk_corrupt_forensic_retention_count` | int | `0` | n/a | Corruption-forensic set keep count. | `config_subsystems.go:435` |
+| `disk_recovery_retention_count` | int | `0` | n/a | Recovery-snapshot dir keep count. | `config_subsystems.go:437` |
+| `disk_adhoc_backup_retention_count` | int | `0` | n/a | Ad-hoc/hand-named backup keep count. | `config_subsystems.go:439` |
+| `disk_reclaim_model_weights` | bool | `false` | n/a | Grants the disk domain authority to delete orphaned model weights (GGUF) during a WHOLESALE `mechanic repair`. Off by default, and deliberately so: a weight is multiple gigabytes, recovering one means re-downloading it rather than undoing anything, and deciding to remove a model is the operator's call rather than routine hygiene. With this off the weights are still REPORTED as reclaimable and can still be removed by selecting them explicitly, so the space stays visible and the operator keeps the choice. | `config_subsystems.go:446` |
+| `disk_capture_stray_max_age_hours` | int | `0` | n/a | How old a media-capture scratch directory in the system temp area must be before it is treated as stranded and reclaimable. 0 uses the code default. | `config_subsystems.go:450` |
+| `disk_orphan_profile_min_idle_hours` | int | `0` | n/a | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. 0 uses the code default. | `config_subsystems.go:453` |
+
+## `[context_budget]`: ContextBudgetConfig (`config_subsystems.go:512`)
+
+| Key | Type | Default | Permitted | Purpose | Source |
+|---|---|---|---|---|---|
+| `l0` | int | `8000` | n/a | L0 tier token budget. | `config_subsystems.go:514` |
+| `l1` | int | `8000` | n/a | L1 tier token budget. | `config_subsystems.go:516` |
+| `l2` | int | `16000` | n/a | L2 tier token budget. | `config_subsystems.go:518` |
+| `l3` | int | `32000` | n/a | L3 tier token budget. | `config_subsystems.go:520` |
+| `channel_minimum` | string | `"L1"` | L0 \| L1 \| L2 \| L3 | Minimum tier for channels. | `config_subsystems.go:522` |
+| `soul_max_context_pct` | float64 | `0.4` | n/a | Max fraction of context for soul/system prompt. | `config_subsystems.go:524` |
+| `slow_route_budget` | int | `0` | n/a | Caps the TOTAL context budget on a slow local route (the bundled chat host and other local providers), where uncached prefill dominates latency: a generous ceiling that only bites when history is long, trimming deep history on high-tier turns while leaving normal short conversations untouched. The system prompt (soul cap) and memory are protected; history — selected last — absorbs the cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less (more history) or lower to trim more (faster, less continuity). | `config_subsystems.go:532` |
 
 ## `[budget]`: BudgetConfig (`config_types.go:304`)
 
@@ -951,17 +952,17 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `always_include` | []string | `["request_tools", "recall_memory", "get_tool_list", "search_capabilities"]` | n/a | Names tools pinned into the selected set regardless of score. Rust pins a 12-item operational-tools list at runtime (see the Rust implementation). Go pins only names that exist in Go's registry — pinning a name that isn't registered is a silent no-op and hides the intent. Go's default list is the functional analogue: memory recall primitives plus operational introspection tools. Names beyond Rust's list that exist in Go (e.g. get_subagent_status) are included because they serve the same purpose Rust's pinned tools serve — keeping memory + subagent/skill reach reachable at every turn regardless of the query. Empty list disables pinning entirely; the default list is applied when this field is unset. | `config_types.go:35` |
 | `catalog_desc_max_runes` | int | `0` | n/a | Bounds each unselected tool's description in the prompt's Tool catalog section (0 = auto DefaultToolCatalogDescMaxRunes; negative disables truncation). Compact 1-line entries cut ~2.4K-3.2K tokens per cold prompt while keeping every tool discoverable via request_tools. | `config_types.go:41` |
 
-## `[web_tools]`: WebToolsConfig (`config_subsystems.go:260`)
+## `[web_tools]`: WebToolsConfig (`config_subsystems.go:263`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `web_search_enabled` | bool | `false` | n/a | Enables `web_search` tool. (requires `web_search_url`) | `config_subsystems.go:262` |
-| `web_search_url` | string | `unset` | n/a | Search gateway. (with enabled) | `config_subsystems.go:264` |
-| `web_search_api_key` | string | `unset` | n/a | Search API key. (with url) | `config_subsystems.go:266` |
-| `http_fetch_enabled` | bool | `false` | n/a | Enables `http_fetch` tool. | `config_subsystems.go:268` |
-| `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:270` |
-| `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:272` |
-| `max_fetch_download_bytes` | int | `0` | n/a | Bounds bytes downloaded by http_fetch. 0 = auto (DefaultWebMaxFetchDownloadBytes). | `config_subsystems.go:274` |
+| `web_search_enabled` | bool | `false` | n/a | Enables `web_search` tool. (requires `web_search_url`) | `config_subsystems.go:265` |
+| `web_search_url` | string | `unset` | n/a | Search gateway. (with enabled) | `config_subsystems.go:267` |
+| `web_search_api_key` | string | `unset` | n/a | Search API key. (with url) | `config_subsystems.go:269` |
+| `http_fetch_enabled` | bool | `false` | n/a | Enables `http_fetch` tool. | `config_subsystems.go:271` |
+| `ghola_enabled` | bool | `false` | n/a | Enables ghola tool. (with ghola_path) | `config_subsystems.go:273` |
+| `ghola_path` | string | `unset` | n/a | Ghola binary. (with `ghola_enabled`) | `config_subsystems.go:275` |
+| `max_fetch_download_bytes` | int | `0` | n/a | Bounds bytes downloaded by http_fetch. 0 = auto (DefaultWebMaxFetchDownloadBytes). | `config_subsystems.go:277` |
 
 ## `[subagents]`: SubagentsConfig (`config.go:111`)
 

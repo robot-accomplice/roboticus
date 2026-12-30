@@ -34,14 +34,24 @@ var specialUseAliases = map[string]string{
 }
 
 // specialUseForAlias returns the RFC 6154 special-use attribute for a common
-// folder alias, or ("", false) when folder is not a known alias.
+// folder alias, or ("", false) when folder is not a known alias. Common provider
+// prefixes such as "[Gmail]/", "[Google Mail]/", "INBOX.", and "INBOX/" are
+// stripped so guesses like "[Gmail]/Sent" resolve to \Sent.
 func specialUseForAlias(folder string) (string, bool) {
-	attr, ok := specialUseAliases[strings.ToLower(strings.TrimSpace(folder))]
+	key := strings.ToLower(strings.TrimSpace(folder))
+	for _, prefix := range []string{"[gmail]/", "[google mail]/", "inbox.", "inbox/"} {
+		if strings.HasPrefix(key, prefix) {
+			key = strings.TrimSpace(strings.TrimPrefix(key, prefix))
+			break
+		}
+	}
+	attr, ok := specialUseAliases[key]
 	return attr, ok
 }
 
 // resolveFolderBySpecialUse finds the canonical folder name in folders whose
-// RFC 6154 SpecialUse matches folder's alias.
+// RFC 6154 SpecialUse matches folder's alias. On providers like Gmail that do
+// not expose \Archive, an "Archive" alias falls back to \All ([Gmail]/All Mail).
 func resolveFolderBySpecialUse(folders []MailFolder, folder string) (string, bool) {
 	attr, ok := specialUseForAlias(folder)
 	if !ok {
@@ -50,6 +60,13 @@ func resolveFolderBySpecialUse(folders []MailFolder, folder string) (string, boo
 	for _, f := range folders {
 		if f.Name != "" && strings.EqualFold(f.SpecialUse, attr) {
 			return f.Name, true
+		}
+	}
+	if strings.EqualFold(attr, `\Archive`) {
+		for _, f := range folders {
+			if f.Name != "" && strings.EqualFold(f.SpecialUse, `\All`) {
+				return f.Name, true
+			}
 		}
 	}
 	return "", false
