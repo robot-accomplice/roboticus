@@ -137,6 +137,8 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 		status, summary := "warn", "memory bands yielded to keep the conversation floor"
 		if f.Frozen {
 			status, summary = "info", "memory bands stayed frozen to preserve the KV prefix"
+		} else if f.Residual > 0 && f.IndexYielded == 0 && f.MemoryYielded == 0 {
+			status, summary = "info", "no memory bands were present to cover the conversation floor"
 		} else if f.Residual > 0 {
 			status, summary = "error", "memory bands could not cover the conversation floor"
 		}

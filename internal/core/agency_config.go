@@ -58,6 +58,8 @@ func containsAgencyFold(values []string, needle string) bool {
 const (
 	DefaultAgencyCloudBudgetWindowHours = 24
 	DefaultAgencyMaxExecutionTurns      = 8
+	DefaultAgencyReadOnlyMaxTurns       = 4
+	DefaultAgencyMaxDiagnoseAttempts    = 1
 )
 
 // AgencyLevel constants.
@@ -130,6 +132,9 @@ type AgencyConfig struct {
 	DecisionCooldownMinutes int `json:"decision_cooldown_minutes" toml:"decision_cooldown_minutes" mapstructure:"decision_cooldown_minutes"`
 	// MaxCandidateAttempts is park a candidate after N failed investigations.
 	MaxCandidateAttempts int `json:"max_candidate_attempts" toml:"max_candidate_attempts" mapstructure:"max_candidate_attempts"`
+	// MaxDiagnoseAttempts caps executed attempts for read-only agency candidates (observe, summarize, diagnose)
+	// before parking, preventing unchanging working_memory rows from re-running 5 times.
+	MaxDiagnoseAttempts int `json:"max_diagnose_attempts" toml:"max_diagnose_attempts" mapstructure:"max_diagnose_attempts"`
 	// AttemptWindowHours is attempt-counting window.
 	AttemptWindowHours int `json:"attempt_window_hours" toml:"attempt_window_hours" mapstructure:"attempt_window_hours"`
 	// ParkRetryAfterHours is parking horizon before reconsidering.
@@ -152,6 +157,22 @@ type AgencyConfig struct {
 	// ReadOnlyNoReasoning sets NoReasoning on read-only agency turns (observe, summarize, diagnose)
 	// when routed to a local hybrid-reasoning model, avoiding 600-900 token thinking overhead per step.
 	ReadOnlyNoReasoning bool `json:"read_only_no_reasoning" toml:"read_only_no_reasoning" mapstructure:"read_only_no_reasoning"`
+	// ReadOnlyMaxTurns caps ReAct loop iterations for read-only agency turns (observe, summarize, diagnose).
+	// 0 defaults to DefaultAgencyReadOnlyMaxTurns; negative disables the read-only-specific cap.
+	ReadOnlyMaxTurns int `json:"read_only_max_turns" toml:"read_only_max_turns" mapstructure:"read_only_max_turns"`
+}
+
+// EffectiveReadOnlyMaxTurns resolves agency.read_only_max_turns: 0 defaults to
+// DefaultAgencyReadOnlyMaxTurns, positive uses the configured cap, negative disables
+// the read-only-specific cap (falling back to EffectiveMaxExecutionTurns).
+func (c AgencyConfig) EffectiveReadOnlyMaxTurns() int {
+	if c.ReadOnlyMaxTurns < 0 {
+		return 0
+	}
+	if c.ReadOnlyMaxTurns == 0 {
+		return DefaultAgencyReadOnlyMaxTurns
+	}
+	return c.ReadOnlyMaxTurns
 }
 
 // EffectiveMaxExecutionTurns resolves agency.max_execution_turns: 0 defaults to

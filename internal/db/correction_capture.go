@@ -52,7 +52,7 @@ func (r *CorrectionRepository) PendingCorrections(ctx context.Context, limit, ma
 		   JOIN sessions s ON s.id = m.session_id
 		   LEFT JOIN message_authority a ON a.message_id = m.id
 		   LEFT JOIN correction_log l ON l.message_id = m.id
-		  WHERE m.role = 'user' AND TRIM(m.content) <> ''`+nonBenchmarkScopeSQL("s")+`
+		  WHERE m.role = 'user' AND TRIM(m.content) <> ''`+nonBenchmarkScopeSQL("s")+nonAutonomousSessionSQL("s")+`
 		    AND (l.message_id IS NULL OR (l.status NOT IN (`+correctionFinalStatuses+`) AND l.attempts < ?))
 		  ORDER BY m.created_at, m.id
 		  LIMIT ?`, maxAttempts, limit)

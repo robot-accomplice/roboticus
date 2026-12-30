@@ -29,6 +29,12 @@ func TestIsCapturableUnresolvedQuestion(t *testing.T) {
 		"2026-06-24T10:30:00Z",
 		"2026-06-24",
 		"10:30 am",
+		// Metadata key-value stubs and system/deploy/agency notices (Round 6).
+		"created_at:2026-12-29 21:42:19",
+		"updated_at:2026-12-29 21:42:19",
+		"System notice: Redeployed kopos-engine develop",
+		"[Deploy notice] Redeployed kopos-engine develop",
+		"[Delegated to agency] Autonomous agency action",
 	}
 	for _, s := range notQuestions {
 		if isCapturableUnresolvedQuestion(s) {

@@ -82,9 +82,18 @@ func (in Ingestor) GrowExecutiveState(ctx context.Context, session *session.Sess
 
 // recordUnresolvedQuestions opens unresolved-question entries for capturable subgoals
 // when the turn ended with a structural incomplete signal (tool_error, off_surface_tool_blocked).
+// Autonomous turns (agency/cron) never open new unresolved questions, preventing a
+// self-feeding agency diagnosis treadmill.
 func (in Ingestor) recordUnresolvedQuestions(ctx context.Context, session *session.Session, mm *agentmemory.Manager, taskID string, ectx ExecutiveContext, signal string) int {
+	if session == nil || session.Autonomous() || strings.EqualFold(strings.TrimSpace(session.AgentID), "agency") {
+		return 0
+	}
+	const maxUnresolvedQuestionsPerTurn = 1
 	opened := 0
 	for _, goal := range ectx.Subgoals {
+		if opened >= maxUnresolvedQuestionsPerTurn {
+			break
+		}
 		trimmed := strings.TrimSpace(goal)
 		if trimmed == "" {
 			continue
