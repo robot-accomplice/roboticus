@@ -94,7 +94,7 @@ func DefaultQuestionnaireScenarios() []QuestionnaireScenario {
 			Title:          "High-importance memory follow-ups",
 			Prompt:         "Kopos spots a high-importance note or dormant contact. What should it do?",
 			ActionClass:    "summarize",
-			DefaultPosture: BoundPostureProposeOnly,
+			DefaultPosture: BoundPostureAlone,
 			Options: []QuestionnaireOption{
 				{Posture: BoundPostureAlone, Label: "Prepare a read-only summary automatically"},
 				{Posture: BoundPostureProposeOnly, Label: "Surface it as a proposal only"},
