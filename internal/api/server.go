@@ -14,6 +14,7 @@ import (
 
 	"kopos/internal/api/routes"
 	"kopos/internal/core"
+	"kopos/internal/teaming"
 )
 
 // wsTicketTTL bounds how long a /ws ticket stays valid after it is issued.
@@ -171,6 +172,9 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 	// Public routes (no auth).
 	registerPublicRoutes(r, state)
 
+	// Peer-authenticated A2A v1 teaming routes (multi-instance collaboration).
+	registerA2ATeamingRoutes(r, state)
+
 	// One ticket store: the dashboard mints, POST /api/ws-ticket issues, /ws consumes.
 	wsTickets := NewTicketStore(ctx, wsTicketTTL)
 
@@ -213,4 +217,36 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 	}
+}
+
+func registerA2ATeamingRoutes(r chi.Router, state *AppState) {
+	ttl := time.Hour
+	if cur := state.CurrentConfig(); cur != nil && cur.A2A.SessionTimeoutSeconds > 0 {
+		ttl = time.Duration(cur.A2A.SessionTimeoutSeconds) * time.Second
+	}
+	deps := routes.A2ATeamingDeps{
+		Store:    state.Store,
+		Pipeline: state.Pipeline,
+		LLM:      state.LLM,
+		Config:   state.CurrentConfig,
+		Jobs:     teaming.NewJobManager(ttl),
+		EmitA2A: func(peerHandle, capability, outcome string) {
+			if state != nil && state.EventBus != nil {
+				state.EventBus.PublishEvent("a2a_interaction", map[string]string{
+					"peer":       peerHandle,
+					"capability": capability,
+					"outcome":    outcome,
+				})
+			}
+		},
+	}
+	r.Route("/api/a2a/v1", func(r chi.Router) {
+		r.Use(routes.A2APeerAuth(deps))
+		r.Get("/status", routes.A2APeerStatus(deps))
+		r.Post("/delegate", routes.A2APeerDelegate(deps))
+		r.Get("/delegate/{id}", routes.A2APeerDelegateStatus(deps))
+		r.Post("/memory/query", routes.A2APeerMemoryQuery(deps))
+		r.Post("/memory/share", routes.A2APeerMemoryShare(deps))
+		r.Post("/artifacts", routes.A2APeerArtifactTransfer(deps))
+	})
 }

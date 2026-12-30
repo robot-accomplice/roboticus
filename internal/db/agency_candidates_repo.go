@@ -114,7 +114,7 @@ WITH candidate AS (
 ),
 attempts AS (
   SELECT candidate_id,
-         SUM(CASE WHEN outcome IN ('executed', 'execution_failed') THEN 1 ELSE 0 END) AS executed,
+         SUM(CASE WHEN outcome IN ('executed', 'execution_failed', 'delegated') THEN 1 ELSE 0 END) AS executed,
          SUM(CASE WHEN outcome = 'parked' THEN 1 ELSE 0 END) AS parked
   FROM agency_decisions
   GROUP BY candidate_id
@@ -200,7 +200,7 @@ WITH candidate AS (
 ),
 attempts AS (
   SELECT candidate_id,
-         SUM(CASE WHEN outcome IN ('executed', 'execution_failed') THEN 1 ELSE 0 END) AS executed,
+         SUM(CASE WHEN outcome IN ('executed', 'execution_failed', 'delegated') THEN 1 ELSE 0 END) AS executed,
          SUM(CASE WHEN outcome = 'parked' THEN 1 ELSE 0 END) AS parked
   FROM agency_decisions
   GROUP BY candidate_id
