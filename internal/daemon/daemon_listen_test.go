@@ -114,7 +114,7 @@ func TestRunListenSession_JoinsWaitGroupAndDispatchesThroughSeam(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 
-	runListenSession(ctx, cfg, &scriptedListenProvider{frames: frames}, stubTranscriber{text: "hey robot hello"}, rec.dispatch, nil, nil, listenBargeIn{}, &wg)
+	runListenSession(ctx, cfg, &scriptedListenProvider{frames: frames}, stubTranscriber{text: "hey robot hello"}, rec.dispatch, nil, nil, nil, listenBargeIn{}, &wg)
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && rec.count.Load() == 0 {

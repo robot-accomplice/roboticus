@@ -118,6 +118,9 @@ func (listenReloader) OwnedConfigFields() []string {
 		"listen.device_id",
 		"listen.wake_phrase",
 		"listen.stt_backend",
+		"listen.hangover_frames",
+		"listen.energy_floor",
+		"listen.min_zero_crossings",
 		"camera.enabled",
 		"voice.speech_style",
 	}

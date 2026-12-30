@@ -117,7 +117,7 @@ func (d *Daemon) reconcileListenSession(cfg *core.Config) {
 			d.startCameraGazeLoop(listenCtx, effectiveCfg)
 		})
 	}
-	runListenSession(listenCtx, effectiveCfg, provider, transcriber, d.dispatchListenTurn, onCaptureOpen, d.publishPresenceState, d.listenBargeInDeps(), &d.wg)
+	runListenSession(listenCtx, effectiveCfg, provider, transcriber, d.dispatchListenTurn, onCaptureOpen, d.publishPresenceState, d.isListenMuted, d.listenBargeInDeps(), &d.wg)
 }
 
 func resolveDefaultListenDeviceID(ctx context.Context, ffmpegPath string) string {
@@ -235,7 +235,7 @@ func listenCaptureProvider(goos, ffmpegPath string) (audiocapture.Provider, erro
 // the wiring is testable with a scripted capture provider and a fake transcriber,
 // no live microphone. onCaptureOpen is the session's readiness signal (nil is
 // allowed); it fires when a capture stream actually opens.
-func runListenSession(ctx context.Context, cfg core.Config, provider audiocapture.Provider, transcriber voice.Transcriber, dispatch listen.Dispatcher, onCaptureOpen func(), onStateChange func(string, string), bargeIn listenBargeIn, wg *sync.WaitGroup) {
+func runListenSession(ctx context.Context, cfg core.Config, provider audiocapture.Provider, transcriber voice.Transcriber, dispatch listen.Dispatcher, onCaptureOpen func(), onStateChange func(string, string), isMuted func() bool, bargeIn listenBargeIn, wg *sync.WaitGroup) {
 	deps := listen.Deps{
 		Provider:         provider,
 		Transcriber:      transcriber,
@@ -243,6 +243,7 @@ func runListenSession(ctx context.Context, cfg core.Config, provider audiocaptur
 		Dispatch:         dispatch,
 		OnCaptureOpen:    onCaptureOpen,
 		OnStateChange:    onStateChange,
+		IsMuted:          isMuted,
 		OnBargeInRefused: bargeIn.onRefused,
 	}
 	// Assign the canceller only when barge-in is actually wired. Deps.Canceller is an interface, so a
@@ -306,7 +307,12 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 		return
 	}
 	d.publishPresenceState("speaking", text)
-	defer d.publishPresenceState("listening", "")
+	d.listenMuteUntilNs.Store(time.Now().Add(60 * time.Second).UnixNano())
+	defer func() {
+		// Keep mic muted for 500ms after playback finishes to drain room echo.
+		d.listenMuteUntilNs.Store(time.Now().Add(500 * time.Millisecond).UnixNano())
+		d.publishPresenceState("listening", "")
+	}()
 	playChunk := func(res *voice.SynthesisResult) error {
 		if res == nil || len(res.Audio) == 0 {
 			return nil
@@ -349,4 +355,12 @@ func (d *Daemon) speakListenReply(ctx context.Context, text string) {
 	if err := playChunk(res); err != nil && ctx.Err() == nil {
 		log.Warn().Err(err).Msg("listen egress: audio playback failed")
 	}
+}
+
+func (d *Daemon) isListenMuted() bool {
+	if d == nil {
+		return false
+	}
+	until := d.listenMuteUntilNs.Load()
+	return until > 0 && time.Now().UnixNano() < until
 }

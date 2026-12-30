@@ -123,6 +123,14 @@ func (s *Segmenter) Flush() ([]int16, bool) {
 	return s.close(), true
 }
 
+// Reset clears any buffered partial audio without emitting a segment
+// (for example while speaker playback is active to avoid echo feedback).
+func (s *Segmenter) Reset() {
+	s.buffer = nil
+	s.active = false
+	s.silenceRun = 0
+}
+
 func (s *Segmenter) close() []int16 {
 	out := s.buffer
 	s.buffer = nil
