@@ -30,6 +30,29 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_NoTransform(t *testing
 	}
 }
 
+func TestOpenAICompatibleMessageContent_PreservesContentWhenPartsLackText(t *testing.T) {
+	msg := Message{
+		Role:    "user",
+		Content: "say hello to ashley\n[spoken via microphone; transcript above]",
+		ContentParts: []ContentPart{
+			{
+				Type:       ContentPartAudioRef,
+				Name:       "listen-utterance.wav",
+				Text:       "[spoken via microphone; transcript above]",
+				StorageRef: "media://voice/current-turn",
+			},
+		},
+	}
+	got, ok := openAICompatibleMessageContent(msg).([]map[string]any)
+	if !ok || len(got) != 1 {
+		t.Fatalf("expected 1 text part preserving msg.Content without duplicating projection, got %#v", openAICompatibleMessageContent(msg))
+	}
+	text, _ := got[0]["text"].(string)
+	if !strings.Contains(text, "say hello to ashley") {
+		t.Fatalf("user utterance was dropped from OpenAI content parts: got %q", text)
+	}
+}
+
 // A camera_capture result carries the frame as a camera_frame content part. The
 // Anthropic/Google provider path is text-only (client_formats.go serializes only
 // content.(string)), so it CANNOT deliver the image. It must not silently collapse
