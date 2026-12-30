@@ -357,6 +357,7 @@ func registerAgentAdminRoutes(r chi.Router, state *AppState) {
 	r.Post("/api/agents/{id}/start", routes.StartAgent(state.Store))
 	r.Post("/api/agents/{id}/stop", routes.StopAgent(state.Store))
 	r.Post("/api/a2a/hello", routes.A2AHello())
+	r.Get("/api/a2a/receipts", routes.A2AListReceipts(state.Store))
 
 	// Audit.
 	r.Get("/api/audit/policy/{turn_id}", routes.GetPolicyAudit(state.Store))

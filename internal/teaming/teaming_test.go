@@ -175,4 +175,23 @@ func TestTeaming_EndToEndDelegateMemoryAndArtifact(t *testing.T) {
 	if _, err := client.TransferArtifact(ctx, peer, "../escape.txt", payload, "", 5*time.Second); err == nil || !strings.Contains(err.Error(), "400") {
 		t.Fatalf("expected 400 for path traversal, got %v", err)
 	}
+
+	// 4. Transparency invariant: BOTH inbound (server) and outbound (client) receipts must
+	// persist full auditable request & response payloads with direction.
+	outReceipts, err := db.NewPeerReceiptRepository(clientStore).List(ctx, db.PeerReceiptFilter{Limit: 20})
+	if err != nil || len(outReceipts) == 0 {
+		t.Fatalf("expected outbound receipts, got %d (err=%v)", len(outReceipts), err)
+	}
+	foundDelegateOut := false
+	for _, r := range outReceipts {
+		if r.Direction != "outbound" {
+			t.Fatalf("expected outbound direction, got %q", r.Direction)
+		}
+		if r.Capability == "outbound:delegate" && strings.Contains(r.RequestPayload, "Summarize GPU load") && strings.Contains(r.ResponsePayload, "job_") {
+			foundDelegateOut = true
+		}
+	}
+	if !foundDelegateOut {
+		t.Fatalf("outbound delegate receipt missing transparent request/response payload: %+v", outReceipts)
+	}
 }

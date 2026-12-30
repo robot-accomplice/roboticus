@@ -88,12 +88,20 @@ The maintenance heartbeat runs the propose-only domains in propose mode (apply
 off). It detects available config repairs, workspace detritus, plugin/skill
 reconciliations, security findings, autonomic ctx_size reductions, and
 tool-bloat top_k reductions, logs a nudge with a count, and surfaces them in the
-maintenance task message. It never rewrites your config, moves your files,
-retires skills, or changes posture on its own - it never auto-applies a
-propose-only domain. The low-risk database heal is the only work the heartbeat
-applies automatically. When a maintenance tick exceeds its wall-clock budget the
-heartbeat emits an overrun alarm, so background maintenance contending for
-resources is surfaced rather than silent.
+maintenance task message. Propose-only report sweeps are completion-gated on
+`[heartbeat] mechanic_report_interval_minutes` (default `60` minutes) so fast
+maintenance ticks do not contend on SQLite every minute. It never rewrites your
+config, moves your files, retires skills, or changes posture on its own - it
+never auto-applies a propose-only domain. The low-risk database heal is the only
+work the heartbeat applies automatically. When a maintenance tick exceeds its
+wall-clock budget the heartbeat emits an overrun alarm, so background
+maintenance contending for resources is surfaced rather than silent.
+
+In the `model-fit` domain, `hostresources` records resident `llama-server` RSS
+(`local_model_rss_bytes`) alongside `ollama_rss_bytes` and credits already-loaded
+model memory when swap is below `ContendedSwapPercent`, preventing false
+oversized-model warnings on unified-memory hosts. The `wiring` domain also
+checks `a2a.peers` against `peer_interaction_receipts`.
 
 When the heartbeat reports something is available, run `kopos mechanic
 repair` to review each proposal and confirm the ones you want applied.
