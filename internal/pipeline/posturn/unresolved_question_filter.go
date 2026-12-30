@@ -58,7 +58,11 @@ func isCapturableUnresolvedQuestion(subgoal string) bool {
 	if s == "" {
 		return false
 	}
-	for _, prefix := range []string{"working_memory:", "session:", "task:", "entry_type:", "importance:"} {
+	for _, prefix := range []string{
+		"working_memory:", "session:", "task:", "entry_type:", "importance:",
+		"created_at:", "updated_at:", "id:", "turn_id:", "session_id:", "status:",
+		"system notice:", "[deploy notice]", "deploy notice:", "[delegated to agency]",
+	} {
 		if strings.HasPrefix(s, prefix) {
 			return false
 		}

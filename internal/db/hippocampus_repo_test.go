@@ -84,6 +84,24 @@ func TestHippocampus_CompactSummary(t *testing.T) {
 	}
 }
 
+func TestHippocampus_CompactSummary_OmitsWhenOnlySystemTablesExist(t *testing.T) {
+	store := testTempStore(t)
+	reg := NewHippocampusRegistry(store)
+	ctx := context.Background()
+
+	if err := reg.RegisterTableFull(ctx, "sessions", "User sessions", nil, "system", false, "read", 50); err != nil {
+		t.Fatalf("RegisterTableFull sessions: %v", err)
+	}
+
+	summary, err := reg.CompactSummary(ctx)
+	if err != nil {
+		t.Fatalf("CompactSummary: %v", err)
+	}
+	if summary != "" {
+		t.Fatalf("CompactSummary with zero agent/knowledge tables = %q, want empty string", summary)
+	}
+}
+
 func TestHippocampus_Bootstrap(t *testing.T) {
 	store := testTempStore(t)
 	reg := NewHippocampusRegistry(store)

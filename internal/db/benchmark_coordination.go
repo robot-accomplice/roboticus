@@ -22,6 +22,16 @@ func nonBenchmarkScopeSQL(alias string) string {
 	return " AND (" + alias + ".scope_key IS NULL OR (" + alias + ".scope_key <> 'benchmark' AND " + alias + ".scope_key NOT LIKE 'benchmark:%'))"
 }
 
+// nonAutonomousSessionSQL returns a SQL AND clause excluding non-interactive and
+// autonomous (agency/cron) sessions from user-memory consolidation jobs such as
+// fact extraction, episode summarization, and correction capture.
+func nonAutonomousSessionSQL(alias string) string {
+	return " AND COALESCE(" + alias + ".non_interactive, 0) = 0" +
+		" AND LOWER(COALESCE(" + alias + ".agent_id, '')) <> 'agency'" +
+		" AND LOWER(COALESCE(" + alias + ".scope_key, '')) NOT LIKE 'agency:%'" +
+		" AND LOWER(COALESCE(" + alias + ".scope_key, '')) NOT LIKE 'cron:%'"
+}
+
 // DefaultBenchmarkStaleAfter bounds how long a 'running' baseline_run is treated as
 // genuinely in-flight. There is no heartbeat yet, so a crashed process can leave a
 // 'running' row forever; a row older than this is assumed abandoned and ignored by
