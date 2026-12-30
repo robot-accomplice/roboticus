@@ -31,6 +31,13 @@ func TestFilterUnauthorizedToolDefs_DropsChannelSendBelowSelfGenerated(t *testin
 		}
 	}
 
+	extSess := session.New("s-ext", "a", "n")
+	extSess.Authority = core.AuthorityExternal
+	extSess.SecurityClaim = &core.SecurityClaim{Authority: core.AuthorityExternal}
+	if gotExt := filterUnauthorizedToolDefs(extSess, defs); len(gotExt) != 0 {
+		t.Fatalf("external session defs = %d, want 0 (tools omitted on external turns)", len(gotExt))
+	}
+
 	opSess := session.New("s-op", "a", "n")
 	opSess.Authority = core.AuthorityOperator
 	opSess.SecurityClaim = &core.SecurityClaim{Authority: core.AuthorityOperator}

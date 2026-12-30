@@ -73,10 +73,7 @@
       </div>
       <div class="eyes-widget" id="eyes-widget" data-state="idle" aria-label="Agent presence and voice controls">
         <div class="eyes-face" title="Agent expression state">
-          <svg class="eyes-svg" viewBox="0 0 108 42" aria-hidden="true">
-            <rect class="eye-shape" id="eye-left" x="14" y="9" width="28" height="24" rx="7"/>
-            <rect class="eye-shape" id="eye-right" x="66" y="9" width="28" height="24" rx="7"/>
-          </svg>
+          <iframe class="eyes-embed-frame" id="eyes-embed-frame" src="/eyes?embed=1" title="Agent expression state" loading="eager"></iframe>
         </div>
         <div class="eyes-widget-meta">
           <span class="eyes-state-label" id="eyes-state-label">Idle</span>
@@ -92,7 +89,13 @@
           <button type="button" class="eyes-toggle-btn" id="eyes-btn-style" title="Cycle voice speech style (Normal / Concise / Staccato)" aria-label="Cycle voice speech style">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h2.5l3.5-3v9l-3.5-3H2.5zM11 5.5a3.5 3.5 0 010 5M13 3.8a6 6 0 010 8.4"/></svg>
           </button>
-          <button type="button" class="eyes-toggle-btn" id="eyes-btn-popout" title="Open standalone Eyes window" aria-label="Open standalone Eyes window">
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-authority" title="Microphone tool access: External (chat only) / Operator (tools enabled)" aria-label="Toggle microphone tool access" aria-pressed="false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2L3 4v4c0 3.2 2.1 5.6 5 6.5 2.9-.9 5-3.3 5-6.5V4L8 2z"/><path d="M6.2 8.1l1.2 1.2 2.6-2.6"/></svg>
+          </button>
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-vision" title="Open live Vision feed with object recognition" aria-label="Open live Vision feed">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+          </button>
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-popout" title="Launch always-on-top Eyes window" aria-label="Launch always-on-top Eyes window">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5H13.5V6.5M13.5 2.5L7.5 8.5M12.5 9.5V12.5A1 1 0 0111.5 13.5H3.5A1 1 0 012.5 12.5V4.5A1 1 0 013.5 3.5H6.5"/></svg>
           </button>
         </div>
@@ -2359,6 +2362,9 @@
   function setAgentDisplayName(name) {
     var value = String(name || '').trim();
     if (value) AGENT_DISPLAY_NAME = value;
+  }
+  function getAgentDisplayName() {
+    return AGENT_DISPLAY_NAME;
   }
   // REFRESH_COALESCE_MS: snapshots often arrive in bursts (one per subscribed topic); one
   // repaint per burst is enough.
@@ -9691,8 +9697,9 @@
     var btnListen = document.getElementById('eyes-btn-listen');
     var btnCamera = document.getElementById('eyes-btn-camera');
     var btnStyle = document.getElementById('eyes-btn-style');
+    var btnAuthority = document.getElementById('eyes-btn-authority');
     var styles = ['', 'concise', 'staccato'];
-    var state = { listen: false, camera: false, speechStyle: '', expr: 'idle' };
+    var state = { listen: false, camera: false, speechStyle: '', authority: 'external', expr: 'idle' };
 
     function render() {
       root.setAttribute('data-state', state.expr || 'idle');
@@ -9711,6 +9718,12 @@
       }
       if (btnStyle) {
         btnStyle.classList.toggle('active', !!state.speechStyle);
+      }
+      if (btnAuthority) {
+        var isOp = state.authority === 'operator';
+        btnAuthority.classList.toggle('active', isOp);
+        btnAuthority.setAttribute('aria-pressed', isOp ? 'true' : 'false');
+        btnAuthority.title = isOp ? 'Microphone authority: Operator (tools enabled) — click for External (chat only)' : 'Microphone authority: External (chat only) — click for Operator (tools enabled)';
       }
     }
 
@@ -9734,6 +9747,7 @@
     function applyConfig(cfg) {
       if (!cfg) return;
       if (cfg.listen && typeof cfg.listen.enabled === 'boolean') state.listen = cfg.listen.enabled;
+      if (cfg.listen && typeof cfg.listen.authority === 'string') state.authority = cfg.listen.authority === 'operator' ? 'operator' : 'external';
       if (cfg.camera && typeof cfg.camera.enabled === 'boolean') state.camera = cfg.camera.enabled;
       if (cfg.voice && typeof cfg.voice.speech_style === 'string') state.speechStyle = cfg.voice.speech_style;
       resetRestState();
@@ -9767,10 +9781,49 @@
         patchConfig({ voice: { speech_style: state.speechStyle } }, 'Voice speech style: ' + (state.speechStyle || 'normal'));
       });
     }
+    if (btnAuthority) {
+      btnAuthority.addEventListener('click', function() {
+        state.authority = state.authority === 'operator' ? 'external' : 'operator';
+        render();
+        patchConfig({ listen: { authority: state.authority } }, state.authority === 'operator' ? 'Mic tools enabled (operator)' : 'Mic chat-only (external)');
+      });
+    }
+    var btnVision = document.getElementById('eyes-btn-vision');
+    if (btnVision) {
+      btnVision.addEventListener('click', function() {
+        window.open('/vision', 'kopos-vision', 'width=760,height=540,popup=yes');
+      });
+    }
     var btnPopout = document.getElementById('eyes-btn-popout');
     if (btnPopout) {
       btnPopout.addEventListener('click', function() {
-        window.open('/eyes', 'kopos-eyes', 'width=560,height=360,popup=yes');
+        var openBrowserFallback = function() {
+          if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+            window.documentPictureInPicture.requestWindow({ width: 300, height: 200 }).then(function(pipWin) {
+              pipWin.document.body.style.margin = '0';
+              pipWin.document.body.style.background = '#05070b';
+              pipWin.document.body.style.overflow = 'hidden';
+              var f = pipWin.document.createElement('iframe');
+              f.src = '/eyes';
+              f.style.width = '100vw';
+              f.style.height = '100vh';
+              f.style.border = '0';
+              f.style.display = 'block';
+              pipWin.document.body.appendChild(f);
+            }).catch(function() {
+              window.open('/eyes', 'kopos-eyes', 'width=300,height=200,popup=yes');
+            });
+            return;
+          }
+          window.open('/eyes', 'kopos-eyes', 'width=300,height=200,popup=yes');
+        };
+        if (typeof App !== 'undefined' && App._wsControlRequest) {
+          App._wsControlRequest('eyes.open', {}, 15000)
+            .then(function() { if (typeof toast === 'function') toast('Eyes window launched'); })
+            .catch(function() { openBrowserFallback(); });
+          return;
+        }
+        openBrowserFallback();
       });
     }
 
@@ -9780,6 +9833,7 @@
       applyConfig: applyConfig,
       applyEvent: function(data) {
         if (typeof data.listen_enabled === 'boolean') state.listen = data.listen_enabled;
+        if (typeof data.listen_authority === 'string') state.authority = data.listen_authority === 'operator' ? 'operator' : 'external';
         if (typeof data.camera_enabled === 'boolean') state.camera = data.camera_enabled;
         if (typeof data.speech_style === 'string') state.speechStyle = data.speech_style;
         if (data.state) state.expr = data.state;

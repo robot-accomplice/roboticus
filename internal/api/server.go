@@ -175,7 +175,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 	wsTickets := NewTicketStore(ctx, wsTicketTTL)
 
 	// Loopback-only dashboard, and /ws, which decides its own access (key or ticket).
-	registerDashboardRoutes(r, cfg, wsTickets)
+	registerDashboardRoutes(r, cfg, state, wsTickets)
 	registerWebSocketRoute(r, ctx, cfg, state, mcpToolSurface, wsTickets)
 
 	// Concurrency semaphore for heavy analysis routes.

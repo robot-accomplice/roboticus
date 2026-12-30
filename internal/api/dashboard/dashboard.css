@@ -1359,14 +1359,22 @@
     .sidebar.collapsed .eyes-widget { margin: 0.35rem; padding: 0.35rem; align-items: center; }
     .eyes-face {
       width: 100%;
-      height: 54px;
-      background: var(--bg);
+      height: 76px;
+      background: #05070b;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
+    }
+    .eyes-embed-frame {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      pointer-events: none;
+      background: #05070b;
     }
     .eyes-svg { width: 108px; height: 42px; display: block; }
     .eye-shape {

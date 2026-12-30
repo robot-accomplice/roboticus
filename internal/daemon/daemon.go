@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"kopos/internal/agent/skills"
 	"kopos/internal/api"
 	"kopos/internal/audiocapture"
+	"kopos/internal/camera"
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -132,6 +134,9 @@ type Daemon struct {
 	listenActiveCfg    core.ListenConfig
 	listenRunning      bool
 	eyesWindowLaunched bool
+	eyesWindowCmd      *exec.Cmd
+	cameraStream       *camera.LiveStream
+	cameraActive       bool
 	listenMuteUntilNs  atomic.Int64
 	standingBlockState *agency.StandingBlockTracker
 	fundingNotifier    *fundingNotificationLatch

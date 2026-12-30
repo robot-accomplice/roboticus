@@ -68,6 +68,8 @@ type ListenConfig struct {
 	AdaptiveTurnEnd bool `json:"adaptive_turn_end" toml:"adaptive_turn_end" mapstructure:"adaptive_turn_end"`
 	// MidClauseHangoverMultiplier scales HangoverFrames when AdaptiveTurnEnd sees an incomplete clause.
 	MidClauseHangoverMultiplier float64 `json:"mid_clause_hangover_multiplier,omitempty" toml:"mid_clause_hangover_multiplier" mapstructure:"mid_clause_hangover_multiplier"`
+	// Authority sets microphone turn authority ("external" chat-only default, or "operator" to allow tools).
+	Authority string `json:"authority,omitempty" toml:"authority" mapstructure:"authority"`
 }
 
 // EffectiveWakePhrase resolves the wake phrase: the operator's value when set,

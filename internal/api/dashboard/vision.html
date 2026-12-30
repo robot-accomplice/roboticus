@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kopos — Live Vision Feed</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #05070b; color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .vision-shell {
+      display: flex; flex-direction: column;
+      width: 100%; height: 100%;
+    }
+    .vision-bar {
+      height: 40px; padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #0c111d; border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      font-size: 12px;
+    }
+    .vision-title { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #f8fafc; }
+    .vision-dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; }
+    .vision-dot.offline { background: #f87171; }
+    .vision-controls { display: flex; align-items: center; gap: 6px; }
+    .v-btn {
+      height: 26px; padding: 0 9px; border-radius: 5px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(15, 23, 42, 0.85); color: #94a3b8;
+      font-size: 11px; font-weight: 500; cursor: pointer;
+    }
+    .v-btn:hover { color: #f8fafc; border-color: rgba(148, 163, 184, 0.55); }
+    .v-btn.active { background: #38bdf8; border-color: #7dd3fc; color: #05070b; }
+    .vision-stage {
+      position: relative; flex: 1; min-height: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: #05070b; overflow: hidden;
+    }
+    #cam-feed {
+      max-width: 100%; max-height: 100%;
+      width: auto; height: auto; display: block;
+      object-fit: contain;
+    }
+    #overlay {
+      position: absolute; pointer-events: none;
+    }
+    .vision-empty {
+      position: absolute; inset: 0;
+      display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      color: #94a3b8; font-size: 13px; text-align: center; padding: 24px;
+      background: rgba(5, 7, 11, 0.88);
+    }
+    .vision-empty.show { display: flex; }
+    .vision-footer {
+      min-height: 36px; padding: 6px 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      background: #0c111d; border-top: 1px solid rgba(148, 163, 184, 0.18);
+      font-size: 11px; color: #94a3b8;
+    }
+    .vision-pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .v-pill {
+      padding: 2px 7px; border-radius: 4px;
+      background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+    }
+    .v-scene { color: #e2e8f0; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="vision-shell">
+    <div class="vision-bar">
+      <div class="vision-title">
+        <span class="vision-dot" id="live-dot"></span>
+        <span>Live Vision Feed</span>
+        <span id="det-status" style="color:#94a3b8;font-weight:400">Loading object detector…</span>
+      </div>
+      <div class="vision-controls">
+        <button type="button" class="v-btn active" id="btn-objects" title="Toggle local object recognition boxes">Objects</button>
+        <button type="button" class="v-btn active" id="btn-gaze" title="Toggle live gaze crosshair">Gaze</button>
+      </div>
+    </div>
+    <div class="vision-stage" id="stage">
+      <img id="cam-feed" src="/camera/stream" alt="Live camera feed" crossorigin="anonymous">
+      <canvas id="overlay"></canvas>
+      <div class="vision-empty" id="empty-state">
+        <div style="color:#f8fafc;font-weight:600">Camera stream is not active</div>
+        <div>Enable Camera and Listen mode in the dashboard to start the live 6 FPS stream.</div>
+      </div>
+    </div>
+    <div class="vision-footer">
+      <div class="vision-pills" id="obj-pills"><span>No objects detected yet</span></div>
+      <div class="v-scene" id="scene-label"></div>
+    </div>
+  </div>
+  <script>
+    var BASE = '';
+    (function () {
+      var img = document.getElementById('cam-feed');
+      var canvas = document.getElementById('overlay');
+      var ctx = canvas.getContext('2d');
+      var emptyEl = document.getElementById('empty-state');
+      var dotEl = document.getElementById('live-dot');
+      var detStatusEl = document.getElementById('det-status');
+      var pillsEl = document.getElementById('obj-pills');
+      var sceneEl = document.getElementById('scene-label');
+      var btnObjects = document.getElementById('btn-objects');
+      var btnGaze = document.getElementById('btn-gaze');
+
+      var showObjects = true;
+      var showGaze = true;
+      var gaze = { x: 0, y: 0, active: false, subject: '', expression: '' };
+      var detections = [];
+      var detector = null;
+      var streamOnline = false;
+      var wsTicketSpent = false;
+
+      btnObjects.addEventListener('click', function () {
+        showObjects = !showObjects;
+        btnObjects.classList.toggle('active', showObjects);
+      });
+      btnGaze.addEventListener('click', function () {
+        showGaze = !showGaze;
+        btnGaze.classList.toggle('active', showGaze);
+      });
+
+      function syncCanvasBounds() {
+        var rect = img.getBoundingClientRect();
+        var stageRect = document.getElementById('stage').getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        canvas.style.left = (rect.left - stageRect.left) + 'px';
+        canvas.style.top = (rect.top - stageRect.top) + 'px';
+        canvas.style.width = rect.width + 'px';
+        canvas.style.height = rect.height + 'px';
+        var dpr = Math.max(1, window.devicePixelRatio || 1);
+        var cw = Math.round(rect.width * dpr);
+        var ch = Math.round(rect.height * dpr);
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw;
+          canvas.height = ch;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      img.addEventListener('load', function () {
+        streamOnline = true;
+        emptyEl.classList.remove('show');
+        dotEl.classList.remove('offline');
+        syncCanvasBounds();
+      });
+      img.addEventListener('error', function () {
+        streamOnline = false;
+        emptyEl.classList.add('show');
+        dotEl.classList.add('offline');
+        setTimeout(function () {
+          img.src = '/camera/stream?t=' + Date.now();
+        }, 2500);
+      });
+      window.addEventListener('resize', syncCanvasBounds);
+
+      function renderOverlay() {
+        syncCanvasBounds();
+        var rect = img.getBoundingClientRect();
+        var W = rect.width;
+        var H = rect.height;
+        ctx.clearRect(0, 0, W, H);
+        if (!streamOnline || W <= 0 || H <= 0) {
+          requestAnimationFrame(renderOverlay);
+          return;
+        }
+
+        if (showObjects && detections.length > 0 && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          var sx = W / img.naturalWidth;
+          var sy = H / img.naturalHeight;
+          ctx.lineWidth = 2;
+          ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+          for (var i = 0; i < detections.length; i++) {
+            var det = detections[i];
+            var bb = det.boundingBox;
+            var cat = det.categories && det.categories[0];
+            if (!bb || !cat) continue;
+            var x = bb.originX * sx;
+            var y = bb.originY * sy;
+            var w = bb.width * sx;
+            var h = bb.height * sy;
+            var label = cat.categoryName + ' ' + Math.round(cat.score * 100) + '%';
+            var color = cat.categoryName === 'person' ? '#34d399' : '#38bdf8';
+
+            ctx.strokeStyle = color;
+            ctx.strokeRect(x, y, w, h);
+            var tw = ctx.measureText(label).width + 10;
+            var ty = y > 20 ? y - 18 : y;
+            ctx.fillStyle = color;
+            ctx.fillRect(x, ty, tw, 18);
+            ctx.fillStyle = '#05070b';
+            ctx.fillText(label, x + 5, ty + 13);
+          }
+        }
+
+        if (showGaze && gaze.active) {
+          // Gaze X is mirrored in FaceMotionTracker, so invert back onto raw camera coordinates.
+          var gx = ((-gaze.x + 1) * 0.5) * W;
+          var gy = ((gaze.y + 1) * 0.5) * H;
+          ctx.save();
+          ctx.strokeStyle = '#f472b6';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(gx, gy, 12, 0, Math.PI * 2);
+          ctx.moveTo(gx - 18, gy); ctx.lineTo(gx - 6, gy);
+          ctx.moveTo(gx + 6, gy); ctx.lineTo(gx + 18, gy);
+          ctx.moveTo(gx, gy - 18); ctx.lineTo(gx, gy - 6);
+          ctx.moveTo(gx, gy + 6); ctx.lineTo(gx, gy + 18);
+          ctx.stroke();
+          ctx.restore();
+        }
+        requestAnimationFrame(renderOverlay);
+      }
+
+      function updatePills(list) {
+        if (!list || list.length === 0) {
+          pillsEl.innerHTML = '<span>No objects detected</span>';
+          return;
+        }
+        var html = '';
+        for (var i = 0; i < Math.min(8, list.length); i++) {
+          var cat = list[i].categories && list[i].categories[0];
+          if (!cat) continue;
+          html += '<span class="v-pill">' + cat.categoryName + ' ' + Math.round(cat.score * 100) + '%</span>';
+        }
+        pillsEl.innerHTML = html || '<span>No objects detected</span>';
+      }
+
+      async function initDetector() {
+        try {
+          var mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+          var fileset = await mod.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+          detector = await mod.ObjectDetector.createFromOptions(fileset, {
+            baseOptions: {
+              modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite',
+              delegate: 'GPU'
+            },
+            scoreThreshold: 0.40,
+            maxResults: 10,
+            runningMode: 'IMAGE'
+          });
+          detStatusEl.textContent = 'Local object detector ready (EfficientDet-Lite0 · $0)';
+          runDetectLoop();
+        } catch (err) {
+          detStatusEl.textContent = 'Live feed active (object detector offline)';
+        }
+      }
+
+      var workCanvas = document.createElement('canvas');
+      var workCtx = workCanvas.getContext('2d');
+      function runDetectLoop() {
+        if (detector && showObjects && streamOnline && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          try {
+            if (workCanvas.width !== img.naturalWidth || workCanvas.height !== img.naturalHeight) {
+              workCanvas.width = img.naturalWidth;
+              workCanvas.height = img.naturalHeight;
+            }
+            workCtx.drawImage(img, 0, 0);
+            var res = detector.detect(workCanvas);
+            detections = (res && res.detections) ? res.detections : [];
+            updatePills(detections);
+          } catch (e) {}
+        }
+        setTimeout(runDetectLoop, 160);
+      }
+
+      function connectWS() {
+        var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        var url = proto + '//' + window.location.host + '/ws';
+        if (!wsTicketSpent && typeof WS_TICKET === 'string' && WS_TICKET) {
+          url += '?ticket=' + encodeURIComponent(WS_TICKET);
+          wsTicketSpent = true;
+        }
+        try {
+          var ws = new WebSocket(url);
+          ws.onclose = function () { setTimeout(connectWS, 2500); };
+          ws.onmessage = function (ev) {
+            try {
+              var msg = JSON.parse(ev.data);
+              if (!msg || msg.type !== 'presence.gaze') return;
+              var d = msg.data || {};
+              if (typeof d.gaze_x === 'number') { gaze.x = d.gaze_x; gaze.active = true; }
+              if (typeof d.gaze_y === 'number') { gaze.y = d.gaze_y; gaze.active = true; }
+              if (typeof d.subject === 'string' && d.subject) gaze.subject = d.subject;
+              if (typeof d.expression === 'string' && d.expression) gaze.expression = d.expression;
+              var parts = [];
+              if (gaze.subject) parts.push('Seeing: ' + gaze.subject);
+              if (gaze.expression) parts.push('(' + gaze.expression + ')');
+              sceneEl.textContent = parts.join(' ');
+            } catch (e) {}
+          };
+        } catch (e) { setTimeout(connectWS, 3000); }
+      }
+
+      connectWS();
+      initDetector();
+      requestAnimationFrame(renderOverlay);
+    })();
+  </script>
+</body>
+</html>

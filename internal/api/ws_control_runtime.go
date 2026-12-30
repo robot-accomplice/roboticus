@@ -38,3 +38,20 @@ func handleRuntimeResumeControl(deps WSHandlerDeps, cmd ControlCommand) ServerMe
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
+
+// handleEyesOpenControl launches (or relaunches) the standalone always-on-top
+// /eyes window on demand from the dashboard.
+func handleEyesOpenControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	if deps.LaunchEyesWindow == nil {
+		return controlErrorWithRequest("eyes.open.error", "unavailable", "eyes window launcher is unavailable on this daemon", nil, requestID)
+	}
+	if err := deps.LaunchEyesWindow(); err != nil {
+		return controlErrorWithRequest("eyes.open.error", "launch_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{
+		Type:      "eyes.open.response",
+		Data:      map[string]any{wsFieldRequestID: requestID, "launched": true},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}

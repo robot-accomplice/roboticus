@@ -244,7 +244,7 @@ func (e *LLMFrameEvaluator) EvaluateFrame(ctx context.Context, condition string,
 			{
 				Role:         "user",
 				Content:      "Condition: " + condition,
-				ContentParts: []llm.ContentPart{result.ContentPart},
+				ContentParts: []llm.ContentPart{result.EmbeddedContentPart()},
 			},
 		},
 		MaxTokens:   80,
@@ -308,7 +308,7 @@ func (e *LLMFrameEvaluator) EvaluateGaze(ctx context.Context, result *CaptureRes
 			{
 				Role:         "user",
 				Content:      "Where should your eyes look and what expression fits this scene?",
-				ContentParts: []llm.ContentPart{result.ContentPart},
+				ContentParts: []llm.ContentPart{result.EmbeddedContentPart()},
 			},
 		},
 		MaxTokens:   80,
