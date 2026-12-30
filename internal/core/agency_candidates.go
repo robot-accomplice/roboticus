@@ -81,3 +81,38 @@ type AgencySchedulerRow struct {
 	ConsecutiveErrors int
 	LastError         string
 }
+
+// AgencyCommitmentRow is an explicit, lifecycle-tracked goal or obligation
+// that grounds proactive agency initiatives instead of raw memory scraping.
+type AgencyCommitmentRow struct {
+	ID               string  `json:"id"`
+	Title            string  `json:"title"`
+	Kind             string  `json:"kind"`   // user_goal | waiting_on | deadline | recurring_watch
+	Status           string  `json:"status"` // active | waiting_on | blocked | resolved | dismissed
+	Owner            string  `json:"owner"`
+	DueAt            string  `json:"due_at,omitempty"`
+	Priority         float64 `json:"priority"`
+	VerificationHint string  `json:"verification_hint,omitempty"`
+	SourceRef        string  `json:"source_ref,omitempty"`
+	LastCheckedAt    string  `json:"last_checked_at,omitempty"`
+	CreatedAt        string  `json:"created_at,omitempty"`
+	UpdatedAt        string  `json:"updated_at,omitempty"`
+}
+
+// AgencyInitiativeEvent records a structured RCA audit trail for every
+// proactive initiative decision (surfaced or suppressed).
+type AgencyInitiativeEvent struct {
+	ID                string  `json:"id"`
+	TriggerSource     string  `json:"trigger_source"`
+	CommitmentID      string  `json:"commitment_id,omitempty"`
+	ActionClass       string  `json:"action_class,omitempty"`
+	BriefJSON         string  `json:"brief_json,omitempty"`
+	ValueScore        float64 `json:"value_score"`
+	UrgencyScore      float64 `json:"urgency_score"`
+	InterruptionCost  float64 `json:"interruption_cost"`
+	NetScore          float64 `json:"net_score"`
+	Channel           string  `json:"channel,omitempty"`
+	Outcome           string  `json:"outcome,omitempty"`
+	SuppressionReason string  `json:"suppression_reason,omitempty"`
+	CreatedAt         string  `json:"created_at,omitempty"`
+}

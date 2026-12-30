@@ -37,6 +37,7 @@ func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.Embedd
 		relationshipProvider.SetSemanticContext(&proactiveOpenLoops{candidates: candidates}, emb)
 	}
 	providers := []agency.CandidateProvider{
+		agency.NewCommitmentProvider(db.NewAgencyCommitmentRepository(store)),
 		agency.NewSchedulerProvider(candidates),
 		agency.NewTaskProvider(candidates),
 		memoryProvider,
