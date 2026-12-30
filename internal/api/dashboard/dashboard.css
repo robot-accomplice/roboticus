@@ -1355,7 +1355,20 @@
       gap: 0.45rem;
     }
     .sidebar.collapsed .eyes-widget-controls,
-    .sidebar.collapsed .eyes-widget-meta { display: none; }
+    .sidebar.collapsed .eyes-widget-meta,
+    .sidebar.collapsed .eyes-vision-link { display: none; }
+    .eyes-vision-link {
+      width: 100%;
+      height: 26px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.7rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .eyes-vision-link:hover { border-color: var(--accent); color: var(--accent); }
     .sidebar.collapsed .eyes-widget { margin: 0.35rem; padding: 0.35rem; align-items: center; }
     .eyes-face {
       width: 100%;

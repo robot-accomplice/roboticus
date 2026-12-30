@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	defaultStreamFPS       = 6
+	defaultStreamFPS       = 8
 	defaultStreamWidth     = 640
 	streamMaxFrameBytes    = 2 << 20 // 2 MiB per low-res MJPEG frame
 	streamRetryBackoff     = 3 * time.Second
@@ -167,7 +167,7 @@ func buildLiveStreamArgs(goos, deviceID string, fps, width int) []string {
 		if dev == "" {
 			dev = ffmpegDefaultAVFDevice
 		}
-		base = append(base, "-f", ffmpegAVFoundationFormat, "-framerate", ffmpegDefaultFrameRate, "-pixel_format", ffmpegDefaultPixelFormat, "-i", dev)
+		base = append(base, "-f", ffmpegAVFoundationFormat, "-framerate", ffmpegDefaultFrameRate, "-video_size", "1280x720", "-pixel_format", ffmpegDefaultPixelFormat, "-i", dev)
 	case "linux":
 		if dev == "" {
 			dev = "/dev/video0"

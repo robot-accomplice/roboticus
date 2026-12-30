@@ -77,6 +77,7 @@
         <span id="det-status" style="color:#94a3b8;font-weight:400">Loading object detector…</span>
       </div>
       <div class="vision-controls">
+        <button type="button" class="v-btn" id="btn-remember-face" title="Enroll the person currently on camera so Duncan remembers them">Remember Face</button>
         <button type="button" class="v-btn active" id="btn-objects" title="Toggle local object recognition boxes">Objects</button>
         <button type="button" class="v-btn active" id="btn-gaze" title="Toggle live gaze crosshair">Gaze</button>
       </div>
@@ -107,14 +108,34 @@
       var sceneEl = document.getElementById('scene-label');
       var btnObjects = document.getElementById('btn-objects');
       var btnGaze = document.getElementById('btn-gaze');
+      var btnRemember = document.getElementById('btn-remember-face');
 
       var showObjects = true;
       var showGaze = true;
-      var gaze = { x: 0, y: 0, active: false, subject: '', expression: '' };
+      var gaze = { x: 0, y: 0, active: false, subject: '', expression: '', faces: [] };
       var detections = [];
       var detector = null;
       var streamOnline = false;
+      var ws = null;
       var wsTicketSpent = false;
+      var wsReqSeq = 0;
+
+      if (btnRemember) {
+        btnRemember.addEventListener('click', function () {
+          var name = window.prompt('Who is Duncan looking at?', 'Jon');
+          if (!name || !name.trim()) return;
+          if (!ws || ws.readyState !== WebSocket.OPEN) {
+            detStatusEl.textContent = 'WebSocket not connected yet';
+            return;
+          }
+          wsReqSeq++;
+          detStatusEl.textContent = 'Enrolling ' + name.trim() + '…';
+          ws.send(JSON.stringify({
+            type: 'control',
+            data: { command: 'vision.face.remember', request_id: 'vis-' + wsReqSeq, patch: { name: name.trim() } }
+          }));
+        });
+      }
 
       btnObjects.addEventListener('click', function () {
         showObjects = !showObjects;
@@ -198,6 +219,31 @@
           }
         }
 
+        if (gaze.faces && gaze.faces.length > 0) {
+          ctx.lineWidth = 2.5;
+          ctx.font = '700 12px -apple-system, BlinkMacSystemFont, sans-serif';
+          for (var j = 0; j < gaze.faces.length; j++) {
+            var fc = gaze.faces[j];
+            if (!fc || !fc.box || fc.box.length < 4) continue;
+            var fx = fc.box[0] * W;
+            var fy = fc.box[1] * H;
+            var fw = fc.box[2] * W;
+            var fh = fc.box[3] * H;
+            var fColor = fc.matched ? '#34d399' : '#fbbf24';
+            var fLabel = fc.matched
+              ? (fc.name + ' ' + Math.round(Math.max(0, fc.similarity) * 100) + '%')
+              : ('Unknown face ' + Math.round(fc.confidence * 100) + '%');
+            ctx.strokeStyle = fColor;
+            ctx.strokeRect(fx, fy, fw, fh);
+            var ftw = ctx.measureText(fLabel).width + 10;
+            var fty = fy > 22 ? fy - 20 : fy;
+            ctx.fillStyle = fColor;
+            ctx.fillRect(fx, fty, ftw, 20);
+            ctx.fillStyle = '#05070b';
+            ctx.fillText(fLabel, fx + 5, fty + 14);
+          }
+        }
+
         if (showGaze && gaze.active) {
           // Gaze X is mirrored in FaceMotionTracker, so invert back onto raw camera coordinates.
           var gx = ((-gaze.x + 1) * 0.5) * W;
@@ -277,16 +323,27 @@
           wsTicketSpent = true;
         }
         try {
-          var ws = new WebSocket(url);
+          ws = new WebSocket(url);
           ws.onclose = function () { setTimeout(connectWS, 2500); };
           ws.onmessage = function (ev) {
             try {
               var msg = JSON.parse(ev.data);
-              if (!msg || msg.type !== 'presence.gaze') return;
+              if (!msg) return;
+              if (msg.type === 'vision.face.remember.response') {
+                detStatusEl.textContent = (msg.data && msg.data.message) ? msg.data.message : 'Face remembered';
+                return;
+              }
+              if (msg.type === 'vision.face.remember.error') {
+                detStatusEl.textContent = 'Enroll failed: ' + ((msg.data && msg.data.message) ? msg.data.message : 'error');
+                return;
+              }
+              if (msg.type !== 'presence.gaze') return;
               var d = msg.data || {};
               if (typeof d.gaze_x === 'number') { gaze.x = d.gaze_x; gaze.active = true; }
               if (typeof d.gaze_y === 'number') { gaze.y = d.gaze_y; gaze.active = true; }
-              if (typeof d.subject === 'string' && d.subject) gaze.subject = d.subject;
+              if (Array.isArray(d.faces)) gaze.faces = d.faces;
+              if (typeof d.recognized_person === 'string' && d.recognized_person) gaze.subject = d.recognized_person;
+              else if (typeof d.subject === 'string' && d.subject) gaze.subject = d.subject;
               if (typeof d.expression === 'string' && d.expression) gaze.expression = d.expression;
               var parts = [];
               if (gaze.subject) parts.push('Seeing: ' + gaze.subject);

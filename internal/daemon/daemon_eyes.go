@@ -278,6 +278,8 @@ func (d *Daemon) startCameraGazeLoop(ctx context.Context, cfg core.Config) {
 	d.cameraStream = stream
 	d.listenMu.Unlock()
 
+	d.startFaceRecognitionLoop(ctx, cfg, stream)
+
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
@@ -294,6 +296,12 @@ func (d *Daemon) startCameraGazeLoop(ctx context.Context, cfg core.Config) {
 	}()
 
 	if d.llm == nil {
+		return
+	}
+	// When the local YuNet+SFace sidecar is provisioned, it already tracks face
+	// gaze and identity at 2 FPS with zero LLM calls; skip the periodic background
+	// multimodal LLM gaze poll so llama-server's KV cache stays hot for interactive turns.
+	if _, _, _, faceIDReady := (&camera.FaceIDSidecar{InstanceDir: core.InstanceDir(&cfg)}).Provisioned(); faceIDReady {
 		return
 	}
 	eval := &camera.LLMFrameEvaluator{
