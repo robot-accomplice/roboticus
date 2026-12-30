@@ -71,6 +71,29 @@
           <button type="button" class="ui-mode-btn" data-set-ui-mode="operator">Advanced</button>
         </div>
       </div>
+      <div class="eyes-widget" id="eyes-widget" data-state="idle" aria-label="Agent presence and voice controls">
+        <div class="eyes-face" title="Agent expression state">
+          <svg class="eyes-svg" viewBox="0 0 108 42" aria-hidden="true">
+            <rect class="eye-shape" id="eye-left" x="14" y="9" width="28" height="24" rx="7"/>
+            <rect class="eye-shape" id="eye-right" x="66" y="9" width="28" height="24" rx="7"/>
+          </svg>
+        </div>
+        <div class="eyes-widget-meta">
+          <span class="eyes-state-label" id="eyes-state-label">Idle</span>
+          <span class="eyes-style-tag" id="eyes-style-tag">normal</span>
+        </div>
+        <div class="eyes-widget-controls">
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-listen" title="Toggle ambient Listen mode" aria-label="Toggle ambient Listen mode" aria-pressed="false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0010 0M8 12.5v2M5.5 14.5h5"/></svg>
+          </button>
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-camera" title="Toggle Camera access" aria-label="Toggle Camera access" aria-pressed="false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
+          </button>
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-style" title="Cycle voice speech style (Normal / Concise / Staccato)" aria-label="Cycle voice speech style">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h2.5l3.5-3v9l-3.5-3H2.5zM11 5.5a3.5 3.5 0 010 5M13 3.8a6 6 0 010 8.4"/></svg>
+          </button>
+        </div>
+      </div>
       <div class="sidebar-footer">v<span id="version">&mdash;</span></div>
     </aside>
     <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
@@ -9289,7 +9312,14 @@
           App._wsTopicHandlers[event.type](event.data);
         }
         if (workspace && workspace.handleEvent) workspace.handleEvent(event);
+        if (event && event.type === 'presence.state' && window._eyesWidget) {
+          window._eyesWidget.applyEvent(event.data || {});
+        }
+        if (event && event.type === 'config.snapshot' && window._eyesWidget && event.data) {
+          window._eyesWidget.applyConfig(event.data.config || event.data);
+        }
         if (event && event.type === 'stream_start') {
+          if (window._eyesWidget) window._eyesWidget.setState('thinking');
           App._liveStreamTurn = {
             turn_id: event.turn_id || '',
             session_id: event.session_id || '',
@@ -9299,6 +9329,7 @@
             navigateContextExplorer();
           }
         } else if (event && event.type === 'stream_end') {
+          if (window._eyesWidget) window._eyesWidget.resetRestState();
           if (!event.turn_id || (App._liveStreamTurn && App._liveStreamTurn.turn_id === event.turn_id)) {
             App._liveStreamTurn = null;
             if (isContextExplorerActive()) {
@@ -9647,6 +9678,107 @@
       }
     });
     mo.observe(document.body, { childList: true, subtree: true });
+  })();
+
+  (function initEyesWidget() {
+    var root = document.getElementById('eyes-widget');
+    if (!root) return;
+    var labelEl = document.getElementById('eyes-state-label');
+    var styleEl = document.getElementById('eyes-style-tag');
+    var btnListen = document.getElementById('eyes-btn-listen');
+    var btnCamera = document.getElementById('eyes-btn-camera');
+    var btnStyle = document.getElementById('eyes-btn-style');
+    var styles = ['', 'concise', 'staccato'];
+    var state = { listen: false, camera: false, speechStyle: '', expr: 'idle' };
+
+    function render() {
+      root.setAttribute('data-state', state.expr || 'idle');
+      if (labelEl) {
+        var names = { idle: 'Idle', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', watching: 'Watching' };
+        labelEl.textContent = names[state.expr] || 'Idle';
+      }
+      if (styleEl) styleEl.textContent = state.speechStyle || 'normal';
+      if (btnListen) {
+        btnListen.classList.toggle('active', !!state.listen);
+        btnListen.setAttribute('aria-pressed', state.listen ? 'true' : 'false');
+      }
+      if (btnCamera) {
+        btnCamera.classList.toggle('active', !!state.camera);
+        btnCamera.setAttribute('aria-pressed', state.camera ? 'true' : 'false');
+      }
+      if (btnStyle) {
+        btnStyle.classList.toggle('active', !!state.speechStyle);
+      }
+    }
+
+    function resetRestState() {
+      if (state.listen) state.expr = 'listening';
+      else if (state.camera) state.expr = 'watching';
+      else state.expr = 'idle';
+      render();
+    }
+
+    function patchConfig(patch, okMsg) {
+      if (typeof App === 'undefined' || !App._wsControlRequest) {
+        if (typeof toast === 'function') toast('WebSocket control channel is not connected.', 'warning');
+        return;
+      }
+      App._wsControlRequest('config.patch', patch, 15000)
+        .then(function() { if (typeof toast === 'function' && okMsg) toast(okMsg); })
+        .catch(function(err) { if (typeof toast === 'function') toast('Config update failed: ' + (err && err.message ? err.message : 'error'), 'error'); });
+    }
+
+    function applyConfig(cfg) {
+      if (!cfg) return;
+      if (cfg.listen && typeof cfg.listen.enabled === 'boolean') state.listen = cfg.listen.enabled;
+      if (cfg.camera && typeof cfg.camera.enabled === 'boolean') state.camera = cfg.camera.enabled;
+      if (cfg.voice && typeof cfg.voice.speech_style === 'string') state.speechStyle = cfg.voice.speech_style;
+      resetRestState();
+    }
+
+    function hydrate() {
+      if (typeof App !== 'undefined' && App._wsSubscribe) {
+        App._wsSubscribe(['config']);
+      }
+    }
+
+    if (btnListen) {
+      btnListen.addEventListener('click', function() {
+        state.listen = !state.listen;
+        resetRestState();
+        patchConfig({ listen: { enabled: state.listen } }, state.listen ? 'Listen mode enabled' : 'Listen mode disabled');
+      });
+    }
+    if (btnCamera) {
+      btnCamera.addEventListener('click', function() {
+        state.camera = !state.camera;
+        resetRestState();
+        patchConfig({ camera: { enabled: state.camera } }, state.camera ? 'Camera enabled' : 'Camera disabled');
+      });
+    }
+    if (btnStyle) {
+      btnStyle.addEventListener('click', function() {
+        var idx = styles.indexOf(state.speechStyle);
+        state.speechStyle = styles[(idx + 1) % styles.length];
+        render();
+        patchConfig({ voice: { speech_style: state.speechStyle } }, 'Voice speech style: ' + (state.speechStyle || 'normal'));
+      });
+    }
+
+    window._eyesWidget = {
+      setState: function(expr) { state.expr = expr || 'idle'; render(); },
+      resetRestState: resetRestState,
+      applyConfig: applyConfig,
+      applyEvent: function(data) {
+        if (typeof data.listen_enabled === 'boolean') state.listen = data.listen_enabled;
+        if (typeof data.camera_enabled === 'boolean') state.camera = data.camera_enabled;
+        if (typeof data.speech_style === 'string') state.speechStyle = data.speech_style;
+        if (data.state) state.expr = data.state;
+        else resetRestState();
+        render();
+      }
+    };
+    setTimeout(hydrate, 600);
   })();
   </script>
 </body>

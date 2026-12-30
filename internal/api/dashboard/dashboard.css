@@ -1342,3 +1342,103 @@
       .ent-msg-row { padding: 0.75rem 0.85rem; }
       .ent-page-body { padding: 0.75rem; }
     }
+
+    /* ── Robot Eyes Expression Widget (theme-token driven) ───────────── */
+    .eyes-widget {
+      margin: 0.5rem 0.65rem 0.35rem;
+      padding: 0.6rem 0.65rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .sidebar.collapsed .eyes-widget-controls,
+    .sidebar.collapsed .eyes-widget-meta { display: none; }
+    .sidebar.collapsed .eyes-widget { margin: 0.35rem; padding: 0.35rem; align-items: center; }
+    .eyes-face {
+      width: 100%;
+      height: 54px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .eyes-svg { width: 108px; height: 42px; display: block; }
+    .eye-shape {
+      fill: var(--accent);
+      transition: transform 180ms ease, opacity 180ms ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .eye-lid { fill: var(--bg); transition: transform 160ms ease; transform-box: fill-box; transform-origin: top center; }
+    .eyes-widget[data-state="idle"] .eye-shape { animation: eye-blink 5.2s infinite; opacity: 0.82; }
+    .eyes-widget[data-state="listening"] .eye-shape { animation: eye-listen-pulse 1.8s ease-in-out infinite; opacity: 1; }
+    .eyes-widget[data-state="thinking"] .eye-shape { animation: eye-think-scan 1.1s ease-in-out infinite; opacity: 0.95; }
+    .eyes-widget[data-state="speaking"] .eye-shape { animation: eye-speak-pulse 0.42s ease-in-out infinite alternate; opacity: 1; }
+    .eyes-widget[data-state="watching"] .eye-shape { animation: eye-blink 3.6s infinite; opacity: 1; }
+    @keyframes eye-blink {
+      0%, 92%, 100% { transform: scaleY(1); }
+      96% { transform: scaleY(0.1); }
+    }
+    @keyframes eye-listen-pulse {
+      0%, 100% { transform: scale(1, 1.06); }
+      50% { transform: scale(1.06, 1.14); }
+    }
+    @keyframes eye-think-scan {
+      0%, 100% { transform: translateX(-4px) scaleY(0.76); }
+      50% { transform: translateX(4px) scaleY(0.76); }
+    }
+    @keyframes eye-speak-pulse {
+      0% { transform: scaleY(0.84); }
+      100% { transform: scaleY(1.12); }
+    }
+    .eyes-widget-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.6875rem;
+      color: var(--muted);
+      line-height: 1.2;
+    }
+    .eyes-state-label {
+      font-weight: 600;
+      color: var(--text);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .eyes-style-tag {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--muted);
+    }
+    .eyes-widget-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .eyes-toggle-btn {
+      flex: 1;
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .eyes-toggle-btn:hover { background: var(--surface-3); color: var(--text); }
+    .eyes-toggle-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--bg);
+    }
+    .eyes-toggle-btn svg { width: 14px; height: 14px; display: block; }
