@@ -10,7 +10,7 @@ import (
 
 const (
 	cameraStreamBoundary = "koposframe"
-	cameraStreamInterval = 160 * time.Millisecond // ~6 FPS matching LiveStream
+	cameraStreamInterval = 100 * time.Millisecond // ~10 FPS ceiling matching LiveStream
 )
 
 // CameraStreamHandler streams the daemon's active low-resolution camera frames

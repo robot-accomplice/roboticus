@@ -55,3 +55,22 @@ func handleEyesOpenControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
+
+// handleVisionFaceRememberControl enrolls the primary face currently visible on
+// the live camera stream under the requested person name.
+func handleVisionFaceRememberControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	if deps.RememberFace == nil {
+		return controlErrorWithRequest("vision.face.remember.error", "unavailable", "face recognition service is unavailable on this daemon", nil, requestID)
+	}
+	name, _ := cmd.Patch["name"].(string)
+	msg, err := deps.RememberFace(ctx, name)
+	if err != nil {
+		return controlErrorWithRequest("vision.face.remember.error", "enroll_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{
+		Type:      "vision.face.remember.response",
+		Data:      map[string]any{wsFieldRequestID: requestID, "message": msg},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}

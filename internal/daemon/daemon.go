@@ -137,6 +137,9 @@ type Daemon struct {
 	eyesWindowCmd      *exec.Cmd
 	cameraStream       *camera.LiveStream
 	cameraActive       bool
+	faceRecognizer     *camera.FaceRecognizer
+	lastSeenPerson     string
+	lastSeenAt         time.Time
 	listenMuteUntilNs  atomic.Int64
 	standingBlockState *agency.StandingBlockTracker
 	fundingNotifier    *fundingNotificationLatch

@@ -55,6 +55,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRuntimeResumeControl(deps, cmd)
 	case controlEyesOpen:
 		return handleEyesOpenControl(deps, cmd)
+	case controlVisionFaceRemember:
+		return handleVisionFaceRememberControl(ctx, deps, cmd)
 	case controlLocalChatHostSet:
 		return handleLocalChatHostSetControl(ctx, deps, cmd)
 	case controlLocalChatHostDisable:
