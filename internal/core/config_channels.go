@@ -71,6 +71,8 @@ type ListenConfig struct {
 	Speaker ListenSpeakerConfig `json:"speaker" toml:"speaker" mapstructure:"speaker"`
 	// Omni configures the optional full-duplex omni-modal sidecar (llama-omni-server / MiniCPM-o 5.5).
 	Omni ListenOmniConfig `json:"omni" toml:"omni" mapstructure:"omni"`
+	// NoReasoning disables hidden thinking on local hybrid-reasoning models for listen turns (default true).
+	NoReasoning *bool `json:"no_reasoning,omitempty" toml:"no_reasoning" mapstructure:"no_reasoning"`
 }
 
 // EffectiveWakePhrase resolves the wake phrase: the operator's value when set,
@@ -148,9 +150,7 @@ func (c ListenConfig) EffectiveHandleTimeout() time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// EffectiveSTTBackend resolves the listen loop's speech-to-text engine, defaulting
-// to the local on-device engine rather than the cloud [voice] default so ambient
-// audio stays on-device unless the operator explicitly opts into a cloud backend.
+// EffectiveSTTBackend resolves the listen loop's speech-to-text engine (default "local").
 func (c ListenConfig) EffectiveSTTBackend() string {
 	if c.STTBackend != "" {
 		return c.STTBackend

@@ -42,6 +42,106 @@ func SplitStreamSentences(text string, minChars int) []string {
 	return chunks
 }
 
+// SentenceAccumulator incrementally buffers streamed LLM text deltas and emits
+// speakable sentence chunks as soon as each sentence boundary completes, using
+// the same abbreviation-safe sentence splitter and minChars coalescing as
+// SplitStreamSentences.
+type SentenceAccumulator struct {
+	minChars int
+	buf      strings.Builder
+	pending  strings.Builder
+}
+
+// NewSentenceAccumulator creates an incremental sentence chunker for live LLM
+// token streams. Zero or negative minChars uses DefaultVoiceStreamMinChars.
+func NewSentenceAccumulator(minChars int) *SentenceAccumulator {
+	if minChars <= 0 {
+		minChars = core.DefaultVoiceStreamMinChars
+	}
+	return &SentenceAccumulator{minChars: minChars}
+}
+
+// Push appends a streamed text delta and returns zero or more complete sentence
+// chunks ready for immediate TTS synthesis.
+func (a *SentenceAccumulator) Push(delta string) []string {
+	if a == nil || delta == "" {
+		return nil
+	}
+	a.buf.WriteString(delta)
+	raw := a.buf.String()
+	sentences := textutil.Sentences(raw)
+	if len(sentences) == 0 {
+		return nil
+	}
+
+	// Only flush a sentence when a subsequent sentence has started (len >= 2)
+	// OR the buffer ends with whitespace right after terminal punctuation, so
+	// we never split mid-abbreviation ("Dr.") or mid-number ("3.14").
+	completeCount := len(sentences) - 1
+	if len(sentences) == 1 && endsWithTerminatedBoundary(raw) {
+		completeCount = 1
+	}
+	if completeCount <= 0 {
+		return nil
+	}
+
+	var ready []string
+	for i := 0; i < completeCount; i++ {
+		if a.pending.Len() > 0 {
+			a.pending.WriteByte(' ')
+		}
+		a.pending.WriteString(sentences[i])
+		if len([]rune(a.pending.String())) >= a.minChars {
+			ready = append(ready, a.pending.String())
+			a.pending.Reset()
+		}
+	}
+
+	a.buf.Reset()
+	if completeCount < len(sentences) {
+		a.buf.WriteString(sentences[len(sentences)-1])
+	}
+	return ready
+}
+
+// Flush drains any remaining buffered text at the end of a stream.
+func (a *SentenceAccumulator) Flush() string {
+	if a == nil {
+		return ""
+	}
+	tail := strings.TrimSpace(a.buf.String())
+	a.buf.Reset()
+	if tail != "" {
+		if a.pending.Len() > 0 {
+			a.pending.WriteByte(' ')
+		}
+		a.pending.WriteString(tail)
+	}
+	out := strings.TrimSpace(a.pending.String())
+	a.pending.Reset()
+	return out
+}
+
+func endsWithTerminatedBoundary(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	last := raw[len(raw)-1]
+	if last != ' ' && last != '\n' && last != '\t' && last != '\r' {
+		return false
+	}
+	trimmed := strings.TrimRight(raw, " \t\r\n")
+	if trimmed == "" {
+		return false
+	}
+	switch trimmed[len(trimmed)-1] {
+	case '.', '!', '?', '"', '\'', ')', ']':
+		return true
+	default:
+		return false
+	}
+}
+
 type prefetchedChunk struct {
 	sentence string
 	res      *SynthesisResult
