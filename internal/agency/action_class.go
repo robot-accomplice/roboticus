@@ -2,6 +2,13 @@ package agency
 
 import "strings"
 
+const (
+	ActionClassObserve      = "observe"
+	ActionClassSummarize    = "summarize"
+	ActionClassDiagnose     = "diagnose"
+	ActionClassPrepareBrief = "prepare_brief"
+)
+
 // IsReadOnlyActionClass reports whether an agency action class must be confined
 // to read-only tools at execution. observe/summarize/diagnose are the executing
 // classes (the configured AllowedActionClasses) and all three are read-only
