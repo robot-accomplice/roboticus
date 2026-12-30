@@ -71,3 +71,24 @@ func TestBenchmarkFaultPrompt_StatesTheFaultAndTheCost(t *testing.T) {
 		t.Error("the erasure warning appeared before the continue question; stage 2 must follow stage 1")
 	}
 }
+
+type blockingReader struct{ unblock chan struct{} }
+
+func (b blockingReader) Read(_ []byte) (int, error) {
+	<-b.unblock
+	return 0, context.Canceled
+}
+
+func TestBenchmarkFaultPrompt_UnblocksImmediatelyOnContextCancel(t *testing.T) {
+	var out bytes.Buffer
+	br := blockingReader{unblock: make(chan struct{})}
+	defer close(br.unblock)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	p := newBenchmarkFaultPrompt(br, &out)
+	if got := p.AuthorizeFaultedRun(ctx, "minicpm", "framework refused tool", []string{"minicpm"}); got {
+		t.Fatal("cancelled context must fail closed (false) without hanging on stdin")
+	}
+}
