@@ -5,6 +5,17 @@ import (
 	"strings"
 )
 
+// EffectiveNoReasoning reports whether listen turns suppress hidden thinking on
+// local hybrid-reasoning models (enable_thinking=false). Defaults to true so
+// spoken replies stay responsive; set listen.no_reasoning = false to allow full
+// reasoning on voice turns.
+func (c ListenConfig) EffectiveNoReasoning() bool {
+	if c.NoReasoning == nil {
+		return true
+	}
+	return *c.NoReasoning
+}
+
 // validateSecurityAuthorities checks the three claim-authority config strings
 // (security.allowlist_authority / trusted_authority / api_authority) each name a
 // known authority. Settable names come from the single source

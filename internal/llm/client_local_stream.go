@@ -74,6 +74,7 @@ func (c *Client) readOpenAISSEToResponse(ctx context.Context, cancel context.Can
 		guards         localStreamGuards
 		repetitionHit  bool
 		providerName   string
+		onDelta        = core.TextDeltaCallbackFromCtx(ctx)
 	)
 	if c.provider != nil {
 		providerName = c.provider.Name
@@ -127,6 +128,9 @@ func (c *Client) readOpenAISSEToResponse(ctx context.Context, cancel context.Can
 				repetitionHit = true
 				cancel()
 				break
+			}
+			if onDelta != nil && len(toolCalls) == 0 && !containsTextToolCallMarker(contentBuf.String()) {
+				onDelta(choice.Delta.Content)
 			}
 		}
 		if choice.Delta.ReasoningContent != "" {
