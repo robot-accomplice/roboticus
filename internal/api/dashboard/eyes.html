@@ -243,9 +243,10 @@
         }
         try { ws = new WebSocket(url); } catch (e) { setTimeout(connectWS, 3000); return; }
         ws.onopen = function () {
-          if (model.state === 'thinking') {
+          if (model.state === 'thinking' || model.emotion === 'thinking') {
             model.state = restState();
             model.thinkingSince = 0;
+            if (model.emotion === 'thinking') setEmotion('neutral');
             syncHUD();
           }
           ws.send(JSON.stringify({ type: 'subscribe', topics: ['config'] }));
@@ -274,8 +275,8 @@
                 model.thinkingSince = (d.state === 'thinking') ? performance.now() : 0;
                 if (d.state === 'thinking') setEmotion('thinking');
                 else if (d.state === 'speaking') setEmotion('happy');
-                else if (d.state === 'listening' && performance.now() > model.cameraGazeUntil) setEmotion('curious');
-                else if (d.state === 'idle' && performance.now() > model.cameraGazeUntil) setEmotion('neutral');
+                else if (d.state === 'listening' && (model.emotion === 'thinking' || performance.now() > model.cameraGazeUntil)) setEmotion('curious');
+                else if (d.state === 'idle' && (model.emotion === 'thinking' || performance.now() > model.cameraGazeUntil)) setEmotion('neutral');
               }
               syncHUD();
             } else if (msg.type === 'presence.gaze') {
@@ -295,7 +296,7 @@
             } else if (msg.type === 'stream_end' || msg.type === 'agent_idle') {
               model.state = restState();
               model.thinkingSince = 0;
-              if (performance.now() > model.cameraGazeUntil) setEmotion('neutral');
+              if (model.emotion === 'thinking' || performance.now() > model.cameraGazeUntil) setEmotion('neutral');
               syncHUD();
             }
           } catch (e) {}
