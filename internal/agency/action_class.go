@@ -22,7 +22,7 @@ const (
 // workflows. Execution under a read-only class must not reach mutating tools.
 func IsReadOnlyActionClass(class string) bool {
 	switch strings.ToLower(strings.TrimSpace(class)) {
-	case "observe", "summarize", "diagnose":
+	case ActionClassObserve, ActionClassSummarize, ActionClassDiagnose, ActionClassPrepareBrief:
 		return true
 	default:
 		return false
