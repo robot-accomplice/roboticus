@@ -276,7 +276,17 @@ func openAICompatibleMessageContent(m Message) any {
 	if len(m.ContentParts) == 0 {
 		return m.Content
 	}
-	parts := make([]map[string]any, 0, len(m.ContentParts))
+	hasTextPart := false
+	for _, part := range m.ContentParts {
+		if part.Type == ContentPartText && strings.TrimSpace(part.Text) != "" {
+			hasTextPart = true
+			break
+		}
+	}
+	parts := make([]map[string]any, 0, len(m.ContentParts)+1)
+	if !hasTextPart && strings.TrimSpace(m.Content) != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": m.Content})
+	}
 	for _, part := range m.ContentParts {
 		switch part.Type {
 		case ContentPartText:
@@ -305,12 +315,12 @@ func openAICompatibleMessageContent(m Message) any {
 				continue
 			}
 			projection := contentPartProjectionLine(part)
-			if strings.TrimSpace(projection) != "" {
+			if strings.TrimSpace(projection) != "" && !strings.Contains(m.Content, projection) {
 				parts = append(parts, map[string]any{"type": "text", "text": projection})
 			}
 		default:
 			projection := contentPartProjectionLine(part)
-			if strings.TrimSpace(projection) != "" {
+			if strings.TrimSpace(projection) != "" && !strings.Contains(m.Content, projection) {
 				parts = append(parts, map[string]any{"type": "text", "text": projection})
 			}
 		}
