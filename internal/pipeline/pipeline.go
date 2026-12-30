@@ -106,9 +106,10 @@ type Input struct {
 	TurnID        string // optional caller-supplied correlation identity
 	AgentID       string
 	AgentName     string
-	Platform      string // channel platform name
-	SenderID      string // channel sender identifier
-	ChatID        string // channel chat identifier
+	Platform        string // channel platform name
+	SenderID        string // channel sender identifier
+	ChatID          string // channel chat identifier
+	ListenAuthority string // resolved authority for listen turns ("external", "peer", "operator")
 	ModelOverride string // force a specific model, bypassing router
 	NoEscalate    bool   // disable routing escalation/fallback contamination for benchmark paths
 	// Workspace, when set, is the workspace this turn acts in: relative tool paths resolve

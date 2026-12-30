@@ -43,6 +43,10 @@ const (
 	// decision, not an accident of an identity-less channel lookup: an ambient
 	// wake-phrase command can never wield operator or peer capability.
 	AuthorityAmbient
+	// AuthorityPeerSurface pins a surface to Peer authority (read-only tools allowed,
+	// outbound channel sends and operator-only actions blocked). Used when [listen]
+	// authority or speaker verification resolves a microphone turn to "peer".
+	AuthorityPeerSurface
 )
 
 // Config declares which pipeline stages are active. Every boolean flag
@@ -195,6 +199,14 @@ func resolveSecurityClaimUncapped(mode AuthorityMode, claim *ChannelClaimContext
 			Authority: core.AuthorityExternal,
 			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
 			Ceiling:   core.AuthorityExternal,
+			Channel:   core.ChannelListen,
+		}
+	}
+	if mode == AuthorityPeerSurface {
+		return core.SecurityClaim{
+			Authority: core.AuthorityPeer,
+			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
+			Ceiling:   core.AuthorityPeer,
 			Channel:   core.ChannelListen,
 		}
 	}

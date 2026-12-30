@@ -119,6 +119,9 @@ type Deps struct {
 	// IsMuted, when set, reports whether captured audio should be discarded
 	// (for example while TTS playback is active, preventing speaker echo loops).
 	IsMuted func() bool
+	// SpeakerVerifier, when set, classifies wake-hit utterances against enrolled
+	// voiceprints to resolve known/unknown/default microphone authority.
+	SpeakerVerifier *SpeakerVerifier
 }
 
 // Session is the always-on listen loop: capture -> VAD -> wake -> dispatch. It
@@ -286,11 +289,23 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	} else {
 		s.wakeArmedUntil = time.Time{}
 	}
+	speakerMatch := SpeakerMatch{Authority: s.deps.Core.Listen.EffectiveAuthority()}
+	if s.deps.SpeakerVerifier != nil {
+		speakerMatch = s.deps.SpeakerVerifier.ResolveAuthority(ctx, req.Audio, s.deps.Core.Listen)
+		if speakerMatch.Drop {
+			log.Info().
+				Str("platform", s.cfg.Platform).
+				Float64("similarity", speakerMatch.Similarity).
+				Float64("min_similarity", s.deps.Core.Listen.Speaker.EffectiveMinSimilarity()).
+				Msg("listen utterance dropped: unknown speaker rejected")
+			return
+		}
+	}
 	if s.deps.OnStateChange != nil {
 		s.deps.OnStateChange("thinking", remainder)
 		defer s.deps.OnStateChange("listening", "")
 	}
-	if err := s.dispatch(parent, ctx, req, result, remainder); err != nil {
+	if err := s.dispatch(parent, ctx, req, result, remainder, speakerMatch); err != nil {
 		log.Error().Err(err).Str("platform", s.cfg.Platform).Msg("listen dispatch failed")
 	} else if strings.TrimSpace(remainder) != "" {
 		// Keep the conversation open for 20 seconds after a completed reply so
@@ -328,7 +343,7 @@ func (s *Session) handleTimeout() time.Duration {
 // logged and attached to the dispatched turn as an audio content part, so an
 // operator auditing the turn can tell which STT engine produced the ambient
 // transcript (whether it was transcribed on-device or sent to a cloud endpoint).
-func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionRequest, result *voice.TranscriptionResult, remainder string) error {
+func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionRequest, result *voice.TranscriptionResult, remainder string, speaker SpeakerMatch) error {
 	prepared, err := mediaingress.Prepare(ctx, s.deps.Core, remainder, nil)
 	if err != nil {
 		return fmt.Errorf("media ingress failed: %w", err)
@@ -337,13 +352,19 @@ func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionR
 		Str("platform", s.cfg.Platform).
 		Str("stt_backend", result.Backend).
 		Str("stt_model", result.Model).
+		Str("speaker", speaker.Speaker).
+		Str("authority", speaker.Authority).
 		Str("utterance", textutil.TruncateBytes(prepared.Content, transcriptLogLimit)).
 		Msg("listen wake hit; dispatching turn")
 	input := pipeline.Input{
-		Content:      prepared.Content,
-		ContentParts: append(prepared.Parts, provenancePart(req, result)),
-		Platform:     s.cfg.Platform,
-		AgentName:    s.cfg.AgentName,
+		Content:         prepared.Content,
+		ContentParts:    append(prepared.Parts, provenancePart(req, result)),
+		Platform:        s.cfg.Platform,
+		AgentName:       s.cfg.AgentName,
+		ListenAuthority: speaker.Authority,
+	}
+	if speaker.Speaker != "" {
+		input.SenderID = "speaker:" + speaker.Speaker
 	}
 	// Without a canceller the session keeps its historical shape: dispatch synchronously under the
 	// bounded per-segment context, one turn to completion before the loop reads the next segment.

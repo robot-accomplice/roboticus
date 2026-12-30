@@ -51,12 +51,9 @@ type ListenConfig struct {
 	// before the segment closes, so a brief pause does not split an utterance.
 	// 0 uses DefaultListenHangoverFrames.
 	HangoverFrames int `json:"hangover_frames,omitempty" toml:"hangover_frames" mapstructure:"hangover_frames"`
-	// RetryBackoffSeconds is the idle wait between capture retries after a capture
-	// failure. 0 uses DefaultListenRetryBackoffSeconds.
+	// RetryBackoffSeconds is the idle wait between capture retries (0 = default).
 	RetryBackoffSeconds int `json:"retry_backoff_seconds,omitempty" toml:"retry_backoff_seconds" mapstructure:"retry_backoff_seconds"`
-	// MaxSegmentSeconds caps how long one voiced run may grow before the segmenter
-	// force-closes it, bounding the segment buffer so a continuous or falsely-voiced
-	// source cannot grow it without bound. 0 uses DefaultListenMaxSegmentSeconds.
+	// MaxSegmentSeconds caps one voiced run length (0 = default).
 	MaxSegmentSeconds int `json:"max_segment_seconds,omitempty" toml:"max_segment_seconds" mapstructure:"max_segment_seconds"`
 	// HandleTimeoutSeconds bounds one segment's transcribe-plus-dispatch so a hung
 	// transcriber or a stalled pipeline run cannot block the capture loop forever.
@@ -68,8 +65,10 @@ type ListenConfig struct {
 	AdaptiveTurnEnd bool `json:"adaptive_turn_end" toml:"adaptive_turn_end" mapstructure:"adaptive_turn_end"`
 	// MidClauseHangoverMultiplier scales HangoverFrames when AdaptiveTurnEnd sees an incomplete clause.
 	MidClauseHangoverMultiplier float64 `json:"mid_clause_hangover_multiplier,omitempty" toml:"mid_clause_hangover_multiplier" mapstructure:"mid_clause_hangover_multiplier"`
-	// Authority sets microphone turn authority ("external" chat-only default, or "operator" to allow tools).
+	// Authority sets default microphone turn authority ("external", "peer", or "operator").
 	Authority string `json:"authority,omitempty" toml:"authority" mapstructure:"authority"`
+	// Speaker configures local voiceprint speaker verification and per-tier authorities.
+	Speaker ListenSpeakerConfig `json:"speaker" toml:"speaker" mapstructure:"speaker"`
 }
 
 // EffectiveWakePhrase resolves the wake phrase: the operator's value when set,
