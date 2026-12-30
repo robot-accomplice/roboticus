@@ -66,7 +66,7 @@ func buildEyesWindowCommand(goos, eyesURL string) *exec.Cmd {
 			if _, err := os.Stat(bin); err == nil {
 				return exec.Command(bin,
 					"--app="+eyesURL,
-					"--window-size=440,280",
+					"--window-size=560,360",
 					"--new-window",
 				)
 			}
@@ -80,14 +80,14 @@ func buildEyesWindowCommand(goos, eyesURL string) *exec.Cmd {
 		}
 		for _, bin := range edgeCandidates {
 			if _, err := os.Stat(bin); err == nil {
-				return exec.Command(bin, "--app="+eyesURL, "--window-size=440,280")
+				return exec.Command(bin, "--app="+eyesURL, "--window-size=560,360")
 			}
 		}
 		return exec.Command("cmd", "/c", "start", "", eyesURL)
 	default:
 		for _, bin := range []string{"google-chrome", "chromium", "chromium-browser"} {
 			if path, err := exec.LookPath(bin); err == nil {
-				return exec.Command(path, "--app="+eyesURL, "--window-size=440,280")
+				return exec.Command(path, "--app="+eyesURL, "--window-size=560,360")
 			}
 		}
 		return exec.Command("xdg-open", eyesURL)
