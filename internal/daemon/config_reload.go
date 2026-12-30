@@ -6,10 +6,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/events"
 	"kopos/internal/agent/policy"
 	"kopos/internal/api"
 	"kopos/internal/core"
+	"kopos/internal/events"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
@@ -54,13 +54,14 @@ import (
 // hot-reloaded configuration updates. Nil members are safely skipped (e.g. in
 // minimal unit tests).
 type configReloadTargets struct {
-	cfgHolder *core.ConfigHolder
-	exec      *executorAdapter
-	policy    *policy.Engine
-	llmSvc    *llm.Service
-	pipe      *pipeline.Pipeline
-	pruner    *prunerAdapter
-	access    *capabilitySummaryAdapter
+	cfgHolder      *core.ConfigHolder
+	exec           *executorAdapter
+	policy         *policy.Engine
+	llmSvc         *llm.Service
+	pipe           *pipeline.Pipeline
+	pruner         *prunerAdapter
+	access         *capabilitySummaryAdapter
+	onListenReload func(*core.Config)
 }
 
 // newDaemonConfigWatcher wires the core config hot-reload watcher to the
@@ -101,7 +102,32 @@ func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus, targets c
 	if targets.pruner != nil {
 		w.Register("tool_search", toolSearchReloader{pruner: targets.pruner})
 	}
+	if targets.onListenReload != nil {
+		w.Register("listen_and_presence", listenReloader{apply: targets.onListenReload})
+	}
 	return w
+}
+
+type listenReloader struct {
+	apply func(*core.Config)
+}
+
+func (listenReloader) OwnedConfigFields() []string {
+	return []string{
+		"listen.enabled",
+		"listen.device_id",
+		"listen.wake_phrase",
+		"listen.stt_backend",
+		"camera.enabled",
+		"voice.speech_style",
+	}
+}
+
+func (r listenReloader) ApplyConfig(_ context.Context, _, next *core.Config) error {
+	if r.apply != nil && next != nil {
+		r.apply(next)
+	}
+	return nil
 }
 
 // bridgeConfigEvent logs a config lifecycle event and forwards a slim payload

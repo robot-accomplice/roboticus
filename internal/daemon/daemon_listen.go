@@ -3,8 +3,11 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"os"
 	"runtime"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -12,6 +15,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/errbus"
 	"kopos/internal/listen"
+	"kopos/internal/mediadevices"
 	"kopos/internal/pipeline"
 	"kopos/internal/pipeline/inflight"
 	"kopos/internal/voice"
@@ -26,33 +30,146 @@ import (
 // (OnCaptureOpen), never the instant the goroutine is scheduled, when capture may
 // already be failing.
 func (d *Daemon) startListenSession(ctx context.Context) {
-	if d.cfg == nil || !d.cfg.Listen.Enabled {
+	if d == nil {
 		return
 	}
-	provider, err := d.buildListenProvider()
+	d.listenMu.Lock()
+	d.listenBaseCtx = ctx
+	d.listenMu.Unlock()
+	d.reconcileListenSession(d.currentConfig())
+}
+
+// reconcileListenSession starts, restarts, or stops the ambient listen loop to
+// match cfg.Listen without requiring a daemon restart. Called at boot and on
+// config hot-reload.
+func (d *Daemon) reconcileListenSession(cfg *core.Config) {
+	if d == nil || cfg == nil {
+		return
+	}
+	d.listenMu.Lock()
+	baseCtx := d.listenBaseCtx
+	if baseCtx == nil {
+		d.listenMu.Unlock()
+		return
+	}
+	if !cfg.Listen.Enabled {
+		if d.listenCancel != nil {
+			d.listenCancel()
+			d.listenCancel = nil
+		}
+		wasRunning := d.listenRunning
+		d.listenRunning = false
+		d.listenMu.Unlock()
+		if wasRunning {
+			log.Info().Msg("listen session stopped via config reload")
+		}
+		d.publishPresenceState("idle", "")
+		return
+	}
+	if d.listenRunning && listenConfigEquivalent(d.listenActiveCfg, cfg.Listen) {
+		d.listenMu.Unlock()
+		d.publishPresenceState("listening", "")
+		return
+	}
+	if d.listenCancel != nil {
+		d.listenCancel()
+		d.listenCancel = nil
+	}
+	listenCtx, cancel := context.WithCancel(baseCtx)
+	d.listenCancel = cancel
+	d.listenActiveCfg = cfg.Listen
+	d.listenRunning = true
+	d.listenMu.Unlock()
+
+	provider, err := d.buildListenProviderFor(cfg)
 	if err != nil {
 		log.Error().Err(err).Msg("listen session not started: capture provider unavailable")
 		if d.errBus != nil {
 			d.errBus.ReportIfErr(err, "listen", "capture_provider", errbus.SevWarning)
 		}
+		d.clearListenRunning(cancel)
 		return
 	}
-	transcriber, err := d.buildListenTranscriber()
+	transcriber, err := d.buildListenTranscriberFor(cfg)
 	if err != nil {
 		log.Error().Err(err).Msg("listen session not started: transcriber unavailable")
 		if d.errBus != nil {
 			d.errBus.ReportIfErr(err, "listen", "transcriber_build", errbus.SevWarning)
 		}
+		d.clearListenRunning(cancel)
 		return
 	}
-	wakePhrase := d.cfg.Listen.EffectiveWakePhrase()
+	effectiveCfg := *cfg
+	if strings.TrimSpace(effectiveCfg.Listen.DeviceID) == "" && d.listenProviderOverride == nil && runtime.GOOS == "darwin" {
+		if defID := resolveDefaultListenDeviceID(listenCtx, effectiveCfg.Voice.FFmpegPath); defID != "" {
+			effectiveCfg.Listen.DeviceID = defID
+			log.Info().Str("device_id", defID).Msg("listen session selected OS default audio input device")
+		}
+	}
+	wakePhrase := effectiveCfg.Listen.EffectiveWakePhrase()
 	var startedOnce sync.Once
 	onCaptureOpen := func() {
 		startedOnce.Do(func() {
 			log.Info().Str("wake_phrase", wakePhrase).Msg("listen session started")
+			d.publishPresenceState("listening", wakePhrase)
 		})
 	}
-	runListenSession(ctx, *d.cfg, provider, transcriber, d.dispatchListenTurn, onCaptureOpen, d.listenBargeInDeps(), &d.wg)
+	runListenSession(listenCtx, effectiveCfg, provider, transcriber, d.dispatchListenTurn, onCaptureOpen, d.publishPresenceState, d.listenBargeInDeps(), &d.wg)
+}
+
+func resolveDefaultListenDeviceID(ctx context.Context, ffmpegPath string) string {
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	opts := mediadevices.Options{FFmpegPath: ffmpegPath}
+	inv, err := mediadevices.DefaultService(opts).List(probeCtx, opts)
+	if err != nil {
+		return ""
+	}
+	for _, dev := range inv.Devices {
+		if dev.Kind == mediadevices.KindAudioInput && dev.Selected && dev.ID != "" {
+			return dev.ID
+		}
+	}
+	return ""
+}
+
+func (d *Daemon) clearListenRunning(cancel context.CancelFunc) {
+	cancel()
+	d.listenMu.Lock()
+	d.listenCancel = nil
+	d.listenRunning = false
+	d.listenMu.Unlock()
+}
+
+func listenConfigEquivalent(a, b core.ListenConfig) bool {
+	return a.Enabled == b.Enabled &&
+		strings.TrimSpace(a.DeviceID) == strings.TrimSpace(b.DeviceID) &&
+		strings.TrimSpace(a.WakePhrase) == strings.TrimSpace(b.WakePhrase) &&
+		strings.TrimSpace(a.STTBackend) == strings.TrimSpace(b.STTBackend) &&
+		a.SampleRate == b.SampleRate &&
+		a.Channels == b.Channels &&
+		a.EnergyFloor == b.EnergyFloor &&
+		a.HangoverFrames == b.HangoverFrames &&
+		a.AdaptiveTurnEnd == b.AdaptiveTurnEnd &&
+		a.MidClauseHangoverMultiplier == b.MidClauseHangoverMultiplier
+}
+
+func (d *Daemon) publishPresenceState(state, detail string) {
+	if d == nil || d.eventBus == nil {
+		return
+	}
+	cfg := d.currentConfig()
+	payload := map[string]any{
+		"state":  state,
+		"detail": detail,
+	}
+	if cfg != nil {
+		payload["listen_enabled"] = cfg.Listen.Enabled
+		payload["camera_enabled"] = cfg.Camera.Enabled
+		payload["speech_style"] = strings.ToLower(strings.TrimSpace(cfg.Voice.SpeechStyle))
+		payload["wake_phrase"] = cfg.Listen.EffectiveWakePhrase()
+	}
+	d.eventBus.PublishEvent("presence.state", payload)
 }
 
 // listenBargeIn bundles the barge-in collaborators the listen session needs: the run-cancellation
@@ -85,23 +202,18 @@ func (d *Daemon) listenBargeInDeps() listenBargeIn {
 	}
 }
 
-// buildListenProvider resolves the microphone capture provider, honoring a test
-// override and otherwise OS-gating the macOS-only avfoundation backend.
-func (d *Daemon) buildListenProvider() (audiocapture.Provider, error) {
+func (d *Daemon) buildListenProviderFor(cfg *core.Config) (audiocapture.Provider, error) {
 	if d.listenProviderOverride != nil {
 		return d.listenProviderOverride, nil
 	}
-	return listenCaptureProvider(runtime.GOOS, d.cfg.Voice.FFmpegPath)
+	return listenCaptureProvider(runtime.GOOS, cfg.Voice.FFmpegPath)
 }
 
-// buildListenTranscriber builds the STT transcriber the listen loop transcribes
-// through, honoring a test override so the wiring is exercisable without a real
-// speech backend.
-func (d *Daemon) buildListenTranscriber() (voice.Transcriber, error) {
+func (d *Daemon) buildListenTranscriberFor(cfg *core.Config) (voice.Transcriber, error) {
 	if d.listenTranscriberOverride != nil {
 		return d.listenTranscriberOverride, nil
 	}
-	return voice.NewTranscriptionService(listen.VoiceConfigForListen(*d.cfg))
+	return voice.NewTranscriptionService(listen.VoiceConfigForListen(*cfg))
 }
 
 // listenCaptureProvider selects the microphone capture provider for the given OS.
@@ -120,13 +232,14 @@ func listenCaptureProvider(goos, ffmpegPath string) (audiocapture.Provider, erro
 // the wiring is testable with a scripted capture provider and a fake transcriber,
 // no live microphone. onCaptureOpen is the session's readiness signal (nil is
 // allowed); it fires when a capture stream actually opens.
-func runListenSession(ctx context.Context, cfg core.Config, provider audiocapture.Provider, transcriber voice.Transcriber, dispatch listen.Dispatcher, onCaptureOpen func(), bargeIn listenBargeIn, wg *sync.WaitGroup) {
+func runListenSession(ctx context.Context, cfg core.Config, provider audiocapture.Provider, transcriber voice.Transcriber, dispatch listen.Dispatcher, onCaptureOpen func(), onStateChange func(string, string), bargeIn listenBargeIn, wg *sync.WaitGroup) {
 	deps := listen.Deps{
 		Provider:         provider,
 		Transcriber:      transcriber,
 		Core:             cfg,
 		Dispatch:         dispatch,
 		OnCaptureOpen:    onCaptureOpen,
+		OnStateChange:    onStateChange,
 		OnBargeInRefused: bargeIn.onRefused,
 	}
 	// Assign the canceller only when barge-in is actually wired. Deps.Canceller is an interface, so a
@@ -147,18 +260,84 @@ func runListenSession(ctx context.Context, cfg core.Config, provider audiocaptur
 }
 
 // dispatchListenTurn runs a wake-triggered utterance through the pipeline via the
-// same runner every other surface uses, under the ambient-microphone preset. Reply
-// egress (speaking the outcome back) is intentionally out of Part 4 scope, whose
-// boundary is ingestion INTO the pipeline through the one canonical seam; a spoken-
-// response surface is a separate part and has no listen-output channel yet, so the
-// outcome is logged, not silently dropped.
+// same runner every other surface uses, under the ambient-microphone preset, and
+// speaks the reply aloud via the configured local TTS backend when voice is enabled.
 func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) error {
+	if strings.TrimSpace(input.Content) == "" {
+		ack := "Listening."
+		if cfg := d.currentConfig(); cfg != nil && strings.EqualFold(strings.TrimSpace(cfg.Voice.SpeechStyle), "staccato") {
+			ack = "Online. Input?"
+		}
+		d.speakListenReply(ctx, ack)
+		return nil
+	}
 	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetListen(input.Platform), input)
 	if err != nil {
 		return err
 	}
-	if outcome != nil && outcome.Content != "" {
-		log.Info().Str("platform", input.Platform).Msg("listen turn produced a response (egress is a later part)")
+	if outcome != nil && strings.TrimSpace(outcome.Content) != "" {
+		d.speakListenReply(ctx, outcome.Content)
 	}
 	return nil
+}
+
+func (d *Daemon) speakListenReply(ctx context.Context, text string) {
+	cfg := d.currentConfig()
+	if cfg == nil || !cfg.Voice.Enabled || strings.TrimSpace(text) == "" {
+		return
+	}
+	svc, err := voice.NewService(voice.ConfigFromCore(*cfg))
+	if err != nil {
+		log.Warn().Err(err).Msg("listen egress: voice service unavailable")
+		return
+	}
+	player, err := voice.NewAudioPlayer(voice.PlaybackConfig{Backend: voice.PlaybackAutoBackend})
+	if err != nil {
+		log.Warn().Err(err).Msg("listen egress: audio player unavailable")
+		return
+	}
+	d.publishPresenceState("speaking", text)
+	defer d.publishPresenceState("listening", "")
+	playChunk := func(res *voice.SynthesisResult) error {
+		if res == nil || len(res.Audio) == 0 {
+			return nil
+		}
+		ext := strings.TrimPrefix(strings.TrimSpace(string(res.Format)), ".")
+		if ext == "" {
+			ext = "wav"
+		}
+		tmp, err := os.CreateTemp("", "kopos-tts-*."+ext)
+		if err != nil {
+			return err
+		}
+		tmpPath := tmp.Name()
+		defer func() { _ = os.Remove(tmpPath) }()
+		if _, err := tmp.Write(res.Audio); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+		if err := tmp.Close(); err != nil {
+			return err
+		}
+		_, err = player.Play(ctx, tmpPath)
+		return err
+	}
+	if cfg.Voice.StreamSentences {
+		if err := svc.SynthesizeStream(ctx, text, voice.SynthesisRequest{}, cfg.Voice.StreamMinChars, func(_ int, _ string, res *voice.SynthesisResult) error {
+			return playChunk(res)
+		}); err != nil && ctx.Err() == nil {
+			log.Warn().Err(err).Msg("listen egress: streaming TTS playback failed")
+		}
+		return
+	}
+	res, err := svc.Synthesize(ctx, voice.SynthesisRequest{Text: text})
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Warn().Err(err).Msg("listen egress: TTS synthesis failed")
+		}
+		return
+	}
+	if err := playChunk(res); err != nil && ctx.Err() == nil {
+		log.Warn().Err(err).Msg("listen egress: audio playback failed")
+	}
 }

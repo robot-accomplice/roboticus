@@ -414,10 +414,15 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 			pipe:      b.pipe,
 			pruner:    b.prunerAdapter,
 			access:    b.accessAdapter,
+			onListenReload: func(cfg *core.Config) {
+				if b.daemonRef != nil {
+					b.daemonRef.reconcileListenSession(cfg)
+				}
+			},
 		}),
-		startupStart:       b.startupStart,
-		errBusCancel:       b.errBusCancel,
-		pidFilePath:        PIDFilePath(b.cfg),
+		startupStart: b.startupStart,
+		errBusCancel: b.errBusCancel,
+		pidFilePath:  PIDFilePath(b.cfg),
 	}
 	if b.daemonRef.llm != nil {
 		b.daemonRef.llm.SetOnAgencyCloudBudgetExceeded(b.daemonRef.autoPauseAgencyForBudget)

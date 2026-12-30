@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -112,6 +113,9 @@ type Deps struct {
 	// because that turn did not quiesce within QuiesceTimeout. It is the surfacing seam for the
 	// incident (the daemon routes it to the error bus); the session also logs it.
 	OnBargeInRefused func(turnID string)
+	// OnStateChange, when set, reports presence transitions ("listening", "thinking", "idle")
+	// so UI surfaces (such as the robot eyes expression widget) can react in real time.
+	OnStateChange func(state, detail string)
 }
 
 // Session is the always-on listen loop: capture -> VAD -> wake -> dispatch. It
@@ -248,7 +252,18 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	}
 	remainder, matched := MatchWake(result.Text, s.cfg.WakePhrase)
 	if !matched {
+		if heard := strings.TrimSpace(result.Text); heard != "" {
+			log.Info().
+				Str("platform", s.cfg.Platform).
+				Str("wake_phrase", s.cfg.WakePhrase).
+				Str("heard", textutil.TruncateBytes(heard, transcriptLogLimit)).
+				Msg("listen segment heard without wake phrase")
+		}
 		return
+	}
+	if s.deps.OnStateChange != nil {
+		s.deps.OnStateChange("thinking", remainder)
+		defer s.deps.OnStateChange("listening", "")
 	}
 	if err := s.dispatch(parent, ctx, req, result, remainder); err != nil {
 		log.Error().Err(err).Str("platform", s.cfg.Platform).Msg("listen dispatch failed")
