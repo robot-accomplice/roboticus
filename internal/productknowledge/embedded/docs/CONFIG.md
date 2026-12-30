@@ -381,18 +381,18 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:240` |
 | `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:242` |
 | `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:244` |
-| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:462` |
-| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:465` |
-| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:468` |
-| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:471` |
-| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:473` |
-| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:475` |
-| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels.go:479` |
-| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels.go:483` |
-| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:486` |
-| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:489` |
-| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:492` |
-| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:494` |
+| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:464` |
+| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:467` |
+| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:470` |
+| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:473` |
+| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:475` |
+| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:477` |
+| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels.go:481` |
+| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels.go:485` |
+| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:488` |
+| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:491` |
+| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:494` |
+| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:496` |
 | `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:250` |
 | `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:252` |
 | `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:254` |
@@ -427,15 +427,15 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `email.accounts.<name>.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token. | `config_channels.go:341` |
 | `email.accounts.<name>.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token. | `config_channels.go:343` |
 | `email.accounts.<name>.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for. | `config_channels.go:345` |
-| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:437` |
-| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:439` |
-| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:441` |
-| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:443` |
-| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:445` |
-| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:447` |
-| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:449` |
-| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:451` |
-| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:453` |
+| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:439` |
+| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:441` |
+| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:443` |
+| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:445` |
+| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:447` |
+| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:449` |
+| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:451` |
+| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:453` |
+| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:455` |
 | `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:182` |
 
 ## `[security]`: SecurityConfig (`config_types.go:358`)
@@ -816,10 +816,11 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:418` |
 | `stream_sentences` | bool | `false` | n/a | Enables sentence-by-sentence streaming TTS with 1-ahead prefetch. | `config_channels.go:420` |
 | `stream_min_chars` | int | `0` | n/a | Sets the minimum rune length per streamed TTS sentence chunk (0 = DefaultVoiceStreamMinChars). | `config_channels.go:422` |
-| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:424` |
-| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:426` |
-| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:428` |
-| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:430` |
+| `speech_style` | string | `unset` | n/a | Sets optional spoken cadence on voice/listen turns ("" = normal, "concise", "staccato"). | `config_channels.go:424` |
+| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:426` |
+| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:428` |
+| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:430` |
+| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:432` |
 
 ## `[listen]`: ListenConfig (`config_channels.go:31`)
 

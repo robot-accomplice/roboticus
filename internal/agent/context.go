@@ -391,6 +391,21 @@ func (cb *ContextBuilder) SetLessons(block string) { cb.lessons = block }
 // prompt has no dynamic tail keeps the same message shape as before.
 func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroundingTail = tail }
 
+// AppendDynamicGroundingTail appends an optional turn-scoped note (such as spoken
+// cadence on voice/listen channels) to the per-turn grounding tail without touching
+// the byte-stable system prompt prefix.
+func (cb *ContextBuilder) AppendDynamicGroundingTail(note string) {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return
+	}
+	if strings.TrimSpace(cb.dynamicGroundingTail) == "" {
+		cb.dynamicGroundingTail = note
+		return
+	}
+	cb.dynamicGroundingTail = cb.dynamicGroundingTail + "\n\n" + note
+}
+
 // SetModelContextWindow sets the resolved model's input context window so the
 // budget tracks the model's real capacity instead of the fixed tier. A value of
 // 0 (unknown model) leaves the tier fallback in effect.

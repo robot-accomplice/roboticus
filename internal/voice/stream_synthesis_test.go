@@ -53,3 +53,23 @@ func TestSynthesizeStream_StreamsAndHonorsBargeInCancel(t *testing.T) {
 		t.Fatalf("expected playback to stop after first sentence on barge-in, got %d", len(played))
 	}
 }
+
+func TestSpeechStylePromptHint_ScopedToVoiceAndListenOnly(t *testing.T) {
+	if got := SpeechStylePromptHint("staccato", "listen"); !strings.Contains(got, "staccato") {
+		t.Fatalf("expected staccato hint on listen channel, got %q", got)
+	}
+	if got := SpeechStylePromptHint("concise", "voice"); !strings.Contains(got, "brief") {
+		t.Fatalf("expected concise hint on voice channel, got %q", got)
+	}
+	for _, ch := range []string{"telegram", "web", "api", "agency", "cron", ""} {
+		if got := SpeechStylePromptHint("staccato", ch); got != "" {
+			t.Fatalf("non-voice channel %q must not receive speech style hint, got %q", ch, got)
+		}
+	}
+	if got := SpeechStylePromptHint("", "listen"); got != "" {
+		t.Fatalf("empty style must disable hint, got %q", got)
+	}
+	if got := SpeechStylePromptHint("normal", "listen"); got != "" {
+		t.Fatalf("normal style must disable hint, got %q", got)
+	}
+}

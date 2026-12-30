@@ -113,3 +113,30 @@ func (s *Service) SynthesizeStream(
 	}
 	return streamCtx.Err()
 }
+
+// IsVoiceChannel reports whether channel is a spoken voice/listen surface.
+func IsVoiceChannel(channel string) bool {
+	switch strings.ToLower(strings.TrimSpace(channel)) {
+	case "listen", "voice":
+		return true
+	default:
+		return false
+	}
+}
+
+// SpeechStylePromptHint returns an optional one-line spoken-cadence instruction
+// scoped strictly to voice/listen channels. Returns "" on non-voice channels
+// (telegram, web, api, agency, cron) or when style is empty/"normal".
+func SpeechStylePromptHint(style, channel string) string {
+	if !IsVoiceChannel(channel) {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(style)) {
+	case "staccato":
+		return "Spoken reply style: use short, clipped, staccato sentences (3-8 words each) for fast speech playback."
+	case "concise":
+		return "Spoken reply style: keep answers brief and conversational (1-3 short sentences) for speech playback."
+	default:
+		return ""
+	}
+}

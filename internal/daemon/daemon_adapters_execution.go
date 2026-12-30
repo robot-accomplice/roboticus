@@ -18,6 +18,7 @@ import (
 	"kopos/internal/llm"
 	"kopos/internal/pipeline/turnpolicy"
 	"kopos/internal/session"
+	"kopos/internal/voice"
 )
 
 // executorAdapter wraps the full agent loop deps → pipeline.ToolExecutor.
@@ -59,6 +60,7 @@ type executorAdapter struct {
 	listDirectoryMaxEntries int
 	readFileMaxBytes        int
 	defaultAgentID          string
+	voiceSpeechStyle        string
 	// router backs the per-run UserInformer: the loop's channel back to the user for the
 	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
 	router *channel.Router
@@ -159,12 +161,16 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	listDirectoryMaxEntries := a.listDirectoryMaxEntries
 	readFileMaxBytes := a.readFileMaxBytes
 	defaultAgentID := a.defaultAgentID
+	voiceSpeechStyle := a.voiceSpeechStyle
 	bashExtraWritableRoots := append([]string(nil), a.bashExtraWritableRoots...)
 	protectedPaths := append([]string(nil), a.protectedPaths...)
 	untrustedTaintOff := a.untrustedTaintOff
 	a.cfgMu.RUnlock()
 	ctxBuilder.SetLightTurnNoReasoning(lightTurnNoReasoning)
 	ctxBuilder.SetForceNoReasoning(core.ForceNoReasoningFromCtx(ctx))
+	if hint := voice.SpeechStylePromptHint(voiceSpeechStyle, sess.Channel); hint != "" {
+		ctxBuilder.AppendDynamicGroundingTail(hint)
+	}
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(maxReactTurns, loopCfg.MaxTurns)
@@ -249,6 +255,7 @@ func (a *executorAdapter) ApplyHotConfig(next *core.Config) {
 	a.listDirectoryMaxEntries = next.Agent.ListDirectoryMaxEntries
 	a.readFileMaxBytes = next.Agent.ReadFileMaxBytes
 	a.defaultAgentID = next.Agent.ID
+	a.voiceSpeechStyle = next.Voice.SpeechStyle
 	a.bashExtraWritableRoots = append([]string(nil), next.Sandbox.AllowedPaths...)
 	a.protectedPaths = append([]string(nil), next.ProtectedPaths()...)
 	a.untrustedTaintOff = !next.Security.UntrustedTaint
