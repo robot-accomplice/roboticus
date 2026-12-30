@@ -264,6 +264,13 @@ func (r *FaceRecognizer) Recognize(ctx context.Context, jpegBytes []byte) ([]Rec
 
 // EnrollFromJPEG detects the largest face in jpegBytes and stores/merges its faceprint under name.
 func (r *FaceRecognizer) EnrollFromJPEG(ctx context.Context, name string, jpegBytes []byte) (Faceprint, error) {
+	return r.EnrollFaceAtBox(ctx, name, jpegBytes, nil)
+}
+
+// EnrollFaceAtBox detects faces in jpegBytes and enrolls the face closest to
+// targetBox (normalized [x, y, w, h]), supporting multi-person scenes. When
+// targetBox is nil, it selects the largest detected face.
+func (r *FaceRecognizer) EnrollFaceAtBox(ctx context.Context, name string, jpegBytes []byte, targetBox *[4]float64) (Faceprint, error) {
 	if r == nil || r.Embedder == nil || r.Store == nil {
 		return Faceprint{}, fmt.Errorf("face recognizer is not configured")
 	}
@@ -274,13 +281,27 @@ func (r *FaceRecognizer) EnrollFromJPEG(ctx context.Context, name string, jpegBy
 	if len(detected) == 0 {
 		return Faceprint{}, fmt.Errorf("no face detected in current camera frame")
 	}
-	// Pick the largest detected face (closest to camera).
 	best := detected[0]
-	bestArea := best.Box[2] * best.Box[3]
-	for _, f := range detected[1:] {
-		if area := f.Box[2] * f.Box[3]; area > bestArea {
-			best = f
-			bestArea = area
+	if targetBox != nil {
+		tx := targetBox[0] + targetBox[2]*0.5
+		ty := targetBox[1] + targetBox[3]*0.5
+		bestDist := math.MaxFloat64
+		for _, f := range detected {
+			fx := f.Box[0] + f.Box[2]*0.5
+			fy := f.Box[1] + f.Box[3]*0.5
+			d := (fx-tx)*(fx-tx) + (fy-ty)*(fy-ty)
+			if d < bestDist {
+				bestDist = d
+				best = f
+			}
+		}
+	} else {
+		bestArea := best.Box[2] * best.Box[3]
+		for _, f := range detected[1:] {
+			if area := f.Box[2] * f.Box[3]; area > bestArea {
+				best = f
+				bestArea = area
+			}
 		}
 	}
 	return r.Store.Upsert(name, best.Embedding)

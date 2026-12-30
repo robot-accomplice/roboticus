@@ -106,7 +106,7 @@ type WSHandlerDeps struct {
 	QuiesceRuntimeForUpgrade func(context.Context) []string
 	ResumeRuntimeForUpgrade  func()
 	LaunchEyesWindow         func() error
-	RememberFace             func(context.Context, string) (string, error)
+	RememberFace             func(context.Context, string, *[4]float64) (string, error)
 	MCP                      *mcp.ConnectionManager
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error

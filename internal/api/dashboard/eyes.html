@@ -136,6 +136,7 @@
       var styles = ['', 'concise', 'staccato'];
       var model = {
         state: 'idle',          // idle | listening | thinking | speaking | watching
+        thinkingSince: 0,
         emotion: 'neutral',     // one of EMOTIONS keys
         subject: '',
         listen: false,
@@ -241,7 +242,14 @@
           wsTicketSpent = true;
         }
         try { ws = new WebSocket(url); } catch (e) { setTimeout(connectWS, 3000); return; }
-        ws.onopen = function () { ws.send(JSON.stringify({ type: 'subscribe', topics: ['config'] })); };
+        ws.onopen = function () {
+          if (model.state === 'thinking') {
+            model.state = restState();
+            model.thinkingSince = 0;
+            syncHUD();
+          }
+          ws.send(JSON.stringify({ type: 'subscribe', topics: ['config'] }));
+        };
         ws.onclose = function () { setTimeout(connectWS, 2500); };
         ws.onmessage = function (ev) {
           try {
@@ -263,6 +271,7 @@
               if (typeof d.speech_style === 'string') model.speechStyle = d.speech_style;
               if (d.state) {
                 model.state = d.state;
+                model.thinkingSince = (d.state === 'thinking') ? performance.now() : 0;
                 if (d.state === 'thinking') setEmotion('thinking');
                 else if (d.state === 'speaking') setEmotion('happy');
                 else if (d.state === 'listening' && performance.now() > model.cameraGazeUntil) setEmotion('curious');
@@ -280,10 +289,12 @@
               syncHUD();
             } else if (msg.type === 'stream_start') {
               model.state = 'thinking';
+              model.thinkingSince = performance.now();
               setEmotion('thinking');
               syncHUD();
-            } else if (msg.type === 'stream_end') {
+            } else if (msg.type === 'stream_end' || msg.type === 'agent_idle') {
               model.state = restState();
+              model.thinkingSince = 0;
               if (performance.now() > model.cameraGazeUntil) setEmotion('neutral');
               syncHUD();
             }
@@ -490,6 +501,13 @@
         if (model.blink > 0) model.blink = Math.max(0, model.blink - 0.15);
         var blinkAmt = Math.sin(model.blink * Math.PI);
 
+        // Guard against missed stream_end events leaving Eyes stuck in thinking forever.
+        if (model.state === 'thinking' && model.thinkingSince > 0 && (now - model.thinkingSince) > 90000) {
+          model.state = restState();
+          model.thinkingSince = 0;
+          setEmotion('neutral');
+          syncHUD();
+        }
         // Passive saccades & pupil life when camera isn't steering gaze
         if (model.state === 'thinking') {
           model.targetGazeX = Math.sin(now / 360) * 0.65;

@@ -34,7 +34,7 @@ type AppState struct {
 	ResumeRuntimeForUpgrade  func()
 	LaunchEyesWindow         func() error
 	LatestCameraFrame        func() ([]byte, bool)
-	RememberFace             func(context.Context, string) (string, error)
+	RememberFace             func(context.Context, string, *[4]float64) (string, error)
 	Config                   *core.Config
 	ConfigHolder             *core.ConfigHolder
 	ConfigPath               string
