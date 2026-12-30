@@ -310,8 +310,10 @@ func defaultAgencyConfig() AgencyConfig {
 		// minute for days and accreted 23k audit rows).
 		DecisionCooldownMinutes: 30,
 		MaxCandidateAttempts:    DefaultAgencyMaxCandidateAttempts,
+		MaxDiagnoseAttempts:     DefaultAgencyMaxDiagnoseAttempts,
 		AttemptWindowHours:      24,
 		ParkRetryAfterHours:     168,
+		ReadOnlyMaxTurns:        DefaultAgencyReadOnlyMaxTurns,
 		// Route the low-complexity autonomous loop to a local model by default
 		// (free), cloud as fallback — stops paying a cloud provider for every
 		// observe/summarize/diagnose cadence tick. Scoped to autonomous turns only.

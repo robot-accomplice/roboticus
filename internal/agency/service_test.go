@@ -373,6 +373,22 @@ func TestServiceEvaluate_PerCycleCapBoundsAggregatedCandidates(t *testing.T) {
 	}
 }
 
+func TestServiceEvaluate_MaxDiagnoseAttemptsParksReadOnlyCandidateEarlier(t *testing.T) {
+	cfg := budgetCfg()
+	cfg.MaxCandidateAttempts = 5
+	cfg.MaxDiagnoseAttempts = 1
+	audit := &fakeHistoryAuditStore{executedCounts: map[string]int{"memory-diagnose-ro": 1}}
+	svc := NewService(cfg, audit, fakeCandidateProvider{candidates: []CandidateAction{diagCandidate("memory-diagnose-ro")}})
+
+	summary, err := svc.EvaluateDetailed(context.Background())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(summary.Results) != 1 || summary.Results[0].Outcome != OutcomeParked {
+		t.Fatalf("read-only diagnose candidate with 1 attempt should park under MaxDiagnoseAttempts=1, got %#v", summary.Results)
+	}
+}
+
 func itoaTest(i int) string {
 	if i == 0 {
 		return "0"

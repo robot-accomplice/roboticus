@@ -57,7 +57,7 @@ func ResolvePath(path, workspace string, snapshot *ToolSandboxSnapshot) (string,
 			return "", err
 		}
 		if !ok {
-			return "", fmt.Errorf("%w: absolute paths must be in allowed_paths list", ErrSandboxDenied)
+			return "", fmt.Errorf("%w: absolute paths must be in allowed_paths list; do not retry this path with other filesystem or MCP tools", ErrSandboxDenied)
 		}
 		return cleanPath, nil
 	}
