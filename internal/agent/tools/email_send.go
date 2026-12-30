@@ -38,8 +38,9 @@ const (
 // recipient. A repeated identical call in one session sends once, because
 // the ledger key is the session plus the content.
 type SendEmailTool struct {
-	Sender   MailSender
-	Accounts map[string]MailSender // other accounts by name
+	Sender         MailSender
+	Accounts       map[string]MailSender // other accounts by name
+	AccountAliases map[string]string     // lowercased email/username -> canonical account name
 	// OperatorEmails are the operator's own addresses (OPERATOR.toml [identity] emails). A send
 	// marked to_operator goes only to one of them.
 	OperatorEmails []core.OperatorEmail
@@ -96,7 +97,7 @@ func (t *SendEmailTool) Execute(ctx context.Context, params string, tctx *Contex
 		return nil, fmt.Errorf("subject and body are required")
 	}
 
-	sender, err := pickAccount(p.Account, t.Sender, t.Accounts)
+	sender, err := pickAccountWithAliases(p.Account, t.Sender, t.Accounts, t.AccountAliases)
 	if err != nil {
 		return nil, err
 	}
