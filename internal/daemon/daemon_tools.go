@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"kopos/internal/agent"
 	agenttools "kopos/internal/agent/tools"
 	"kopos/internal/camera"
+	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
@@ -295,6 +297,34 @@ func registerCameraTool(registry *agent.ToolRegistry, svc *camera.Service) {
 		return
 	}
 	registry.Register(agenttools.NewCameraCaptureTool(svc))
+}
+
+// registerCameraWatchTools advertises start_visual_watch and stop_visual_watch
+// only when the runtime camera service is enabled and available.
+func registerCameraWatchTools(registry *agent.ToolRegistry, camCfg core.CameraConfig, svc *camera.Service, llmSvc *llm.Service, router *channel.Router) {
+	if registry == nil || svc == nil || llmSvc == nil {
+		return
+	}
+	eval := &camera.LLMFrameEvaluator{
+		Completer: llmSvc,
+		Model:     llmSvc.MaintenanceModel(),
+	}
+	mgr := camera.NewVisualWatchManager(svc, eval)
+	mgr.SetDefaults(
+		time.Duration(max(camCfg.WatchIntervalSeconds, 0))*time.Second,
+		time.Duration(max(camCfg.WatchMaxDurationMinutes, 0))*time.Minute,
+	)
+	onNotify := func(sessionID, ch, recipient, watchID, note string) {
+		if router == nil || strings.TrimSpace(ch) == "" || strings.TrimSpace(recipient) == "" {
+			return
+		}
+		msg := fmt.Sprintf("Visual watch %s matched: %s", watchID, note)
+		if err := router.SendReply(context.Background(), ch, recipient, msg); err != nil {
+			log.Warn().Err(err).Str("watch_id", watchID).Str("channel", ch).Msg("visual watch notification failed")
+		}
+	}
+	registry.Register(agenttools.NewStartVisualWatchTool(mgr, onNotify))
+	registry.Register(agenttools.NewStopVisualWatchTool(mgr))
 }
 
 func registerAvailableTool(registry *agent.ToolRegistry, tool agenttools.Tool) bool {

@@ -85,6 +85,8 @@ type Config struct {
 	// turn behind it. Zero uses DefaultQuiesceTimeout. It applies only in barge-in mode (Deps.Canceller
 	// set); without a canceller the session dispatches synchronously and never interrupts a turn.
 	QuiesceTimeout time.Duration
+	// TurnEnd optionally overrides the default heuristic end-of-turn evaluator.
+	TurnEnd TurnEndEvaluator
 }
 
 // Deps are the collaborators a Session drives: the capture provider, the

@@ -23,7 +23,9 @@ func ConfigFromCore(cfg core.Config) Config {
 			HangoverFrames:   lc.EffectiveHangoverFrames(),
 			// The buffer holds interleaved samples across channels, so the sample cap
 			// is the duration ceiling times the per-second sample count (rate x channels).
-			MaxSegmentSamples: lc.EffectiveMaxSegmentSeconds() * lc.EffectiveSampleRate() * lc.EffectiveChannels(),
+			MaxSegmentSamples:           lc.EffectiveMaxSegmentSeconds() * lc.EffectiveSampleRate() * lc.EffectiveChannels(),
+			AdaptiveTurnEnd:             lc.AdaptiveTurnEnd,
+			MidClauseHangoverMultiplier: lc.MidClauseHangoverMultiplier,
 		},
 		WakePhrase:    lc.EffectiveWakePhrase(),
 		Platform:      ListenPlatform,
