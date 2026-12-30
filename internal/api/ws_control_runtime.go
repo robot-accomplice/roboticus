@@ -64,7 +64,23 @@ func handleVisionFaceRememberControl(ctx context.Context, deps WSHandlerDeps, cm
 		return controlErrorWithRequest("vision.face.remember.error", "unavailable", "face recognition service is unavailable on this daemon", nil, requestID)
 	}
 	name, _ := cmd.Patch["name"].(string)
-	msg, err := deps.RememberFace(ctx, name)
+	var targetBox *[4]float64
+	if rawBox, ok := cmd.Patch["box"].([]any); ok && len(rawBox) == 4 {
+		var b [4]float64
+		valid := true
+		for i := 0; i < 4; i++ {
+			v, ok := rawBox[i].(float64)
+			if !ok {
+				valid = false
+				break
+			}
+			b[i] = v
+		}
+		if valid {
+			targetBox = &b
+		}
+	}
+	msg, err := deps.RememberFace(ctx, name, targetBox)
 	if err != nil {
 		return controlErrorWithRequest("vision.face.remember.error", "enroll_failed", err.Error(), nil, requestID)
 	}
