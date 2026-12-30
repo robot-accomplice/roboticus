@@ -24,6 +24,26 @@ func isToolDiscoveryCall(toolName string) bool {
 	}
 }
 
+// requestToolsHydratesActionTool reports whether a request_tools call asks to
+// load at least one non-read-only tool. Exempting such hydration calls from
+// read_only_hard_cap lets the model load the action tool it needs (for example
+// bash or write_file) after read-only exploration, while keeping pure read-only
+// churn bounded by unchanged_result and MaxTurns.
+func requestToolsHydratesActionTool(toolName, rawArgs string) bool {
+	if !strings.EqualFold(strings.TrimSpace(toolName), agenttools.RequestToolsName) {
+		return false
+	}
+	for _, name := range agenttools.RequestedToolNames(rawArgs) {
+		if strings.TrimSpace(name) == "" {
+			continue
+		}
+		if !agenttools.IsReadOnlyExploration(name) {
+			return true
+		}
+	}
+	return false
+}
+
 // readOnlyStopMessage formats the tool result returned when a read-only churn
 // guard stops a call. It speaks to the MODEL, never to the user, and uses the
 // firing guard's own counter rather than always reporting the streak counter

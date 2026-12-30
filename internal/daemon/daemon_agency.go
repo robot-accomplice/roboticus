@@ -237,6 +237,13 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 // silently park otherwise-healthy candidates.
 const agencyRegateRefusedOutcome = "execution_refused_regate"
 
+// agencyYieldedToTurnOutcome marks an agency execution that yielded to an
+// interactive user turn on the local model (llm.ErrYieldedToTurn). Like
+// execution_deferred_capacity, it is not counted by ExecutedAttemptCount so
+// interactive cooldown deferral does not burn attempt budget or park the
+// candidate.
+const agencyYieldedToTurnOutcome = "execution_deferred_interactive"
+
 // agencyDecisionStillAdmitsExecution re-derives, against the CURRENT agency
 // config, whether a previously execute_allowed decision still admits execution.
 // It reuses Policy.Classify over the candidate reconstructed from the decision's
@@ -313,6 +320,16 @@ func (d *Daemon) runAgencyDecision(ctx context.Context, result agency.Evaluation
 				Msg("agency execution refused by paid-cloud spend guard")
 			d.updateAgencyDecisionOutcome(context.WithoutCancel(ctx), result.AuditID, agencyBudgetPausedOutcome)
 			d.publishAgencyOutcome(result, agencyBudgetPausedOutcome, err.Error())
+			return
+		}
+		if errors.Is(err, llm.ErrYieldedToTurn) {
+			log.Info().
+				Str("candidate_id", result.Decision.CandidateID).
+				Str("scope", result.Decision.Scope).
+				Str("action_class", result.Decision.ActionClass).
+				Msg("agency execution deferred while local model serves interactive turn")
+			d.updateAgencyDecisionOutcome(context.WithoutCancel(ctx), result.AuditID, agencyYieldedToTurnOutcome)
+			d.publishAgencyOutcome(result, agencyYieldedToTurnOutcome, err.Error())
 			return
 		}
 		log.Warn().

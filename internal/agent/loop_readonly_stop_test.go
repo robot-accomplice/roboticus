@@ -150,3 +150,41 @@ func TestLoop_ReadOnlyChurnAfterReflectEndsWithTheModelsText(t *testing.T) {
 		t.Fatal("expected loop_terminated event")
 	}
 }
+
+func TestReadOnlyHardCap_AllowsRequestToolsHydratingActionTool(t *testing.T) {
+	loop := &Loop{
+		config: LoopConfig{
+			MaxReadOnlyExploration: 3,
+			ReadOnlyHardCap:        6,
+		},
+		totalReadOnlyCalls: 6,
+	}
+	sess := NewSession("s-hardcap", "a", "n")
+	sess.AddUserMessage("run the diagnostics script")
+
+	// At hard cap (6), requesting a non-read-only action tool (bash) must pass through.
+	actionHydrate := llm.ToolCall{
+		ID:   "tc-bash",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "request_tools",
+			Arguments: `{"names":["bash"]}`,
+		},
+	}
+	if trig := loop.readOnlyExplorationTrigger(sess, actionHydrate); trig.fired {
+		t.Fatalf("request_tools hydrating bash was unexpectedly blocked by %s", trig.guard)
+	}
+
+	// At hard cap (6), requesting only another read-only tool must still be blocked.
+	readOnlyHydrate := llm.ToolCall{
+		ID:   "tc-read",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "request_tools",
+			Arguments: `{"names":["read_file"]}`,
+		},
+	}
+	if trig := loop.readOnlyExplorationTrigger(sess, readOnlyHydrate); !trig.fired || trig.guard != "read_only_hard_cap" {
+		t.Fatalf("request_tools hydrating read_file at hard cap: got fired=%v guard=%q, want read_only_hard_cap", trig.fired, trig.guard)
+	}
+}

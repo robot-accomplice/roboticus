@@ -183,3 +183,28 @@ func TestCompactSupersededToolResults_PathScopedListDirectory(t *testing.T) {
 		t.Fatalf("call-a2 (newest) must stay intact; got %q", got["call-a2"])
 	}
 }
+
+func TestShouldCompactSupersededRead_PreservesKVCacheBelowPressureThreshold(t *testing.T) {
+	session := NewSession("s-kv", "a", "n")
+	session.AddUserMessage("check files")
+	session.AddAssistantMessage("", []llm.ToolCall{
+		{ID: "c1", Type: "function", Function: llm.ToolCallFunc{Name: "list_directory", Arguments: `{"path":"."}`}},
+	})
+	session.AddToolResult("c1", "list_directory", "small listing", false)
+
+	// On a 32k context window, a tiny session is well below 60% pressure:
+	// non-browser tools must not mutate earlier tool results in place.
+	if shouldCompactSupersededRead(session, "list_directory", 32_768) {
+		t.Fatalf("list_directory should not compact below 60%% context pressure (preserves KV cache)")
+	}
+	// browser_read_page must always compact to strip stale element refs.
+	if !shouldCompactSupersededRead(session, readPageToolName, 32_768) {
+		t.Fatalf("browser_read_page must always compact even below pressure threshold")
+	}
+
+	// Once the session crosses 60% of a small window, non-browser compaction activates.
+	session.AddToolResult("c2", "list_directory", strings.Repeat("entry ", 400), false)
+	if !shouldCompactSupersededRead(session, "list_directory", 500) {
+		t.Fatalf("list_directory must compact once session exceeds 60%% of windowTokens")
+	}
+}
