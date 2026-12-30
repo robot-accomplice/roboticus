@@ -80,6 +80,10 @@ type CameraConfig struct {
 	DefaultRetention string `json:"default_retention" toml:"default_retention" mapstructure:"default_retention"`
 	// FFmpegPath is ffmpeg binary. (empty resolves from PATH)
 	FFmpegPath string `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
+	// WatchIntervalSeconds sets the polling interval for consent-gated visual watches (0 = DefaultCameraWatchIntervalSeconds).
+	WatchIntervalSeconds int `json:"watch_interval_seconds,omitempty" toml:"watch_interval_seconds" mapstructure:"watch_interval_seconds"`
+	// WatchMaxDurationMinutes caps how long a visual watch may run before auto-stopping (0 = DefaultCameraWatchMaxDurationMinutes).
+	WatchMaxDurationMinutes int `json:"watch_max_duration_minutes,omitempty" toml:"watch_max_duration_minutes" mapstructure:"watch_max_duration_minutes"`
 }
 
 // SkillsConfig holds skill discovery and sandbox settings.

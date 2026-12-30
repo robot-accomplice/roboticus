@@ -57,6 +57,17 @@ const (
 	// every subsequent ReAct iteration in the turn.
 	DefaultMemoryRecallMaxOutputBytes = 4096
 
+	// DefaultVoiceStreamMinChars is the minimum character length for a streamed TTS
+	// sentence chunk before coalescing short fragments (voice.stream_min_chars = 0).
+	DefaultVoiceStreamMinChars = 24
+	// DefaultListenMidClauseHangoverMultiplier scales HangoverFrames when adaptive
+	// end-of-turn detection sees an incomplete trailing clause.
+	DefaultListenMidClauseHangoverMultiplier = 2.0
+	// DefaultCameraWatchIntervalSeconds is the default polling interval for visual watches.
+	DefaultCameraWatchIntervalSeconds = 5
+	// DefaultCameraWatchMaxDurationMinutes caps how long a visual watch may run.
+	DefaultCameraWatchMaxDurationMinutes = 60
+
 	// Forget-memory tool blast-radius bounds: operator-only supersession of poisoned or mistaken
 	// recall entries requires at least MinForgetMemoryQueryRunes characters for substring queries
 	// and refuses to mutate more than max_matches (default DefaultForgetMemoryMaxMatches, ceiling

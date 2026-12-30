@@ -139,6 +139,7 @@ func (b *daemonBuilder) phasePipeline() error {
 	if b.skillMatcher != nil && b.embedClient != nil {
 		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
 	}
+	registerCameraWatchTools(b.tools, b.cfg.Camera, buildCameraService(b.cfg.Camera), b.llmSvc, b.router)
 
 	b.execAdapter = &executorAdapter{
 		llmSvc:                   b.llmSvc,
@@ -170,6 +171,7 @@ func (b *daemonBuilder) phasePipeline() error {
 		listDirectoryMaxEntries:  b.cfg.Agent.ListDirectoryMaxEntries,
 		readFileMaxBytes:         b.cfg.Agent.ReadFileMaxBytes,
 		defaultAgentID:           b.cfg.Agent.ID,
+		voiceSpeechStyle:         b.cfg.Voice.SpeechStyle,
 		browserActuation:         browserActuationLabel(b.cfg.Browser),
 		bashUnconfined:           bashUnconfined(b.cfg.Sandbox),
 		bashExtraWritableRoots:   b.cfg.Sandbox.AllowedPaths,

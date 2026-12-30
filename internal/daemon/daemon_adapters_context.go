@@ -159,7 +159,7 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 // tracked in docs/parity-forensics/systems/02-tool-exposure-pruning-and-execution-loop.md.
 func selectContextTools(ctx context.Context, sess *session.Session, tools *agent.ToolRegistry, embedClient *llm.EmbeddingClient, toolSearchCfg agenttools.ToolSearchConfig, ctxBuilder *agent.ContextBuilder) (selectedDefs []llm.ToolDef, searchStats agenttools.ToolSearchStats, searchSource string, selectedSet bool) {
 	if pruned := sess.SelectedToolDefs(); pruned != nil {
-		selectedDefs = pruned
+		selectedDefs = filterUnauthorizedToolDefs(sess, pruned)
 		searchSource = "pipeline"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
@@ -178,12 +178,32 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 		}
 		var catalog []agenttools.ToolCatalogEntry
 		selectedDefs, catalog, searchStats = agenttools.SelectToolDefsWithCatalog(ctx, tools, embedClient, query, cfg)
+		selectedDefs = filterUnauthorizedToolDefs(sess, selectedDefs)
 		searchSource = "fallback"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
 		ctxBuilder.SetToolCatalog(renderToolCatalogWithMaxRunes(catalog, toolSearchCfg.CatalogDescMaxRunes))
 	}
 	return selectedDefs, searchStats, searchSource, selectedSet
+}
+
+// filterUnauthorizedToolDefs drops tools from the advertised surface that are
+// guaranteed to fail policy authority checks on this turn. Specifically,
+// channel_send requires AuthoritySelfGenerated or higher; advertising it on
+// lower-authority turns causes models to attempt outbound sends that the policy
+// engine unconditionally denies.
+func filterUnauthorizedToolDefs(sess *session.Session, defs []llm.ToolDef) []llm.ToolDef {
+	if sess == nil || sess.SecurityClaim == nil || sess.Authority >= core.AuthoritySelfGenerated {
+		return defs
+	}
+	out := make([]llm.ToolDef, 0, len(defs))
+	for _, d := range defs {
+		if d.Function.Name == agenttools.ToolChannelSend {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
 }
 
 // buildContextSystemPrompt resolves the prompt profile for the session, aligns

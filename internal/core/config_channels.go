@@ -62,13 +62,12 @@ type ListenConfig struct {
 	// transcriber or a stalled pipeline run cannot block the capture loop forever.
 	// 0 uses DefaultListenHandleTimeoutSeconds.
 	HandleTimeoutSeconds int `json:"handle_timeout_seconds,omitempty" toml:"handle_timeout_seconds" mapstructure:"handle_timeout_seconds"`
-	// STTBackend selects the speech-to-text engine the always-on listen loop
-	// transcribes through. Empty resolves to DefaultListenSTTBackend ("local"), the
-	// platform-appropriate on-device engine, NOT the cloud [voice] default: an
-	// always-on ambient microphone transcribes locally by default so captured audio
-	// never leaves the machine without an explicit opt-in. An operator who
-	// deliberately wants cloud STT for the listen loop sets this to "openai"/"cloud".
+	// STTBackend selects the local/cloud speech-to-text engine (empty = "local").
 	STTBackend string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
+	// AdaptiveTurnEnd extends VAD hangover on incomplete mid-clause pauses.
+	AdaptiveTurnEnd bool `json:"adaptive_turn_end" toml:"adaptive_turn_end" mapstructure:"adaptive_turn_end"`
+	// MidClauseHangoverMultiplier scales HangoverFrames when AdaptiveTurnEnd sees an incomplete clause.
+	MidClauseHangoverMultiplier float64 `json:"mid_clause_hangover_multiplier,omitempty" toml:"mid_clause_hangover_multiplier" mapstructure:"mid_clause_hangover_multiplier"`
 }
 
 // EffectiveWakePhrase resolves the wake phrase: the operator's value when set,
@@ -417,6 +416,12 @@ type VoiceRuntimeConfig struct {
 	WhisperSidecarExtraArgs []string `json:"whisper_sidecar_extra_args,omitempty" toml:"whisper_sidecar_extra_args" mapstructure:"whisper_sidecar_extra_args"`
 	// FFmpegPath is ffmpeg binary.
 	FFmpegPath string `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
+	// StreamSentences enables sentence-by-sentence streaming TTS with 1-ahead prefetch.
+	StreamSentences bool `json:"stream_sentences" toml:"stream_sentences" mapstructure:"stream_sentences"`
+	// StreamMinChars sets the minimum rune length per streamed TTS sentence chunk (0 = DefaultVoiceStreamMinChars).
+	StreamMinChars int `json:"stream_min_chars,omitempty" toml:"stream_min_chars" mapstructure:"stream_min_chars"`
+	// SpeechStyle sets optional spoken cadence on voice/listen turns ("" = normal, "concise", "staccato").
+	SpeechStyle string `json:"speech_style,omitempty" toml:"speech_style" mapstructure:"speech_style"`
 	// InputDeviceID is input device.
 	InputDeviceID string `json:"input_device_id,omitempty" toml:"input_device_id" mapstructure:"input_device_id"`
 	// OutputDeviceID is output device.

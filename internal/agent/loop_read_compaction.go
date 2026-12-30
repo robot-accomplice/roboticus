@@ -18,6 +18,15 @@ const readPageToolName = "browser_read_page"
 // comparisons. This is a policy of the compaction mechanism, not of individual tools (KOP-178).
 const largeContextWindowKeepsSupersededText = 100_000
 
+// supersededReadCompactionPressureRatio is the minimum estimated session token
+// occupancy (as a fraction of modelContextWindow) required before non-browser
+// supersession compaction mutates earlier tool results in place. Below this
+// threshold, keeping earlier tool outputs append-only preserves the local
+// llama.cpp KV prefix cache across ReAct iterations instead of invalidating it
+// mid-turn. browser_read_page is exempt because stale element refs must always
+// be stripped.
+const supersededReadCompactionPressureRatio = 0.60
+
 // reclaimSupersededReads is the ONE place a stored tool result triggers supersession compaction,
 // called from every path that stores one. Tools opt in by implementing
 // agenttools.SupersessionCompactor (KOP-178) so supersession policy is declared on each tool
@@ -31,6 +40,9 @@ func (l *Loop) reclaimSupersededReads(ctx context.Context, session *Session, too
 		return
 	}
 	windowTokens := l.modelContextWindow()
+	if !shouldCompactSupersededRead(session, toolName, windowTokens) {
+		return
+	}
 	keepText := windowTokens >= largeContextWindowKeepsSupersededText
 	n, beforeTok, afterTok := compactSupersededToolResultsWithTokens(session, toolName, compactor, keepText)
 	if n == 0 {
@@ -82,6 +94,30 @@ func (l *Loop) supersessionCompactorFor(toolName string) agenttools.Supersession
 		return &agenttools.BrowserReadPageTool{}
 	}
 	return nil
+}
+
+// shouldCompactSupersededRead gates in-place mutation of earlier tool results.
+// browser_read_page always compacts so dead element refs cannot be clicked.
+// Other tools only mutate earlier results when the session is approaching the
+// model context window, keeping normal multi-step turns strictly append-only
+// for local KV-cache reuse.
+func shouldCompactSupersededRead(session *Session, toolName string, windowTokens int) bool {
+	if toolName == readPageToolName || windowTokens <= 0 || session == nil {
+		return true
+	}
+	threshold := int(float64(windowTokens) * supersededReadCompactionPressureRatio)
+	return estimateSessionMessageTokens(session) >= threshold
+}
+
+func estimateSessionMessageTokens(session *Session) int {
+	total := 0
+	for _, msg := range session.Messages() {
+		total += llm.EstimateTokens(msg.Content)
+		for _, tc := range msg.ToolCalls {
+			total += llm.EstimateTokens(tc.Function.Name) + llm.EstimateTokens(tc.Function.Arguments)
+		}
+	}
+	return total
 }
 
 // compactSupersededToolResults finds the newest tool result for toolName, derives its supersession

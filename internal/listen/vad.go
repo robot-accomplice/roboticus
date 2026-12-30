@@ -27,6 +27,11 @@ type VADConfig struct {
 	// thresholds for longer than the hangover) cannot grow it without bound until
 	// the process runs out of memory. A non-positive value disables the cap.
 	MaxSegmentSamples int
+	// AdaptiveTurnEnd extends HangoverFrames when an utterance appears mid-clause.
+	AdaptiveTurnEnd bool
+	// MidClauseHangoverMultiplier scales HangoverFrames for incomplete utterances
+	// (0 or <=1 uses DefaultListenMidClauseHangoverMultiplier).
+	MidClauseHangoverMultiplier float64
 }
 
 // DetectSpeech reports whether one PCM frame is voiced. It is a pure function of
@@ -74,6 +79,12 @@ func NewSegmenter(cfg VADConfig) *Segmenter {
 // run has just ended (silence exceeded the hangover); otherwise it returns nil
 // and false while the run continues or the stream stays silent.
 func (s *Segmenter) Push(frame []int16) ([]int16, bool) {
+	return s.PushWithTurnEnd(frame, false)
+}
+
+// PushWithTurnEnd feeds one frame and closes the segment using the adaptive
+// hangover threshold when incomplete is true (mid-clause pause).
+func (s *Segmenter) PushWithTurnEnd(frame []int16, incomplete bool) ([]int16, bool) {
 	if DetectSpeech(frame, s.cfg) {
 		s.active = true
 		s.silenceRun = 0
@@ -90,7 +101,7 @@ func (s *Segmenter) Push(frame []int16) ([]int16, bool) {
 	// brief pause) until the hangover is exceeded, then close the segment.
 	s.buffer = append(s.buffer, frame...)
 	s.silenceRun++
-	if s.silenceRun > s.cfg.HangoverFrames || s.overCap() {
+	if s.silenceRun > s.cfg.EffectiveHangoverFrames(incomplete) || s.overCap() {
 		return s.close(), true
 	}
 	return nil, false

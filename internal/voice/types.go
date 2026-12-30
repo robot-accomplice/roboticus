@@ -98,10 +98,13 @@ type Config struct {
 	OutputDeviceID string
 	RuntimeDir     string
 
-	SampleRate    int
-	MinConfidence float64
-	APIKey        string
-	APIBaseURL    string
+	SampleRate      int
+	MinConfidence   float64
+	StreamSentences bool
+	StreamMinChars  int
+	SpeechStyle     string
+	APIKey          string
+	APIBaseURL      string
 }
 
 func ConfigFromCore(cfg core.Config) Config {
@@ -130,6 +133,9 @@ func ConfigFromCore(cfg core.Config) Config {
 		RuntimeDir:            core.InstanceDir(&cfg),
 		SampleRate:            cfg.Voice.SampleRate,
 		MinConfidence:         cfg.Voice.MinConfidence,
+		StreamSentences:       cfg.Voice.StreamSentences,
+		StreamMinChars:        cfg.Voice.StreamMinChars,
+		SpeechStyle:           cfg.Voice.SpeechStyle,
 		APIBaseURL:            cfg.Voice.APIBaseURL,
 	}
 	// The key comes from the keystore through the lookup names the LLM providers use. It was

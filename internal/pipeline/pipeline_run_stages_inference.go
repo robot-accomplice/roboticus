@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -217,9 +218,23 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		if dl, ok := ctx.Deadline(); ok {
 			pc.tr.Annotate("deadline_at", dl.UTC().Format(time.RFC3339))
 		}
-		pc.tr.EndSpanWithOutput("error", stageDetail)
 		pc.dr.SetSummaryField("session_id", pc.session.ID)
 		pc.dr.SetSummaryField("turn_id", pc.turnID)
+		if errors.Is(err, llm.ErrYieldedToTurn) {
+			pc.tr.EndSpanWithOutput("deferred", stageDetail)
+			pc.dr.SetSummaryField("status", turndiag.StatusOK)
+			pc.dr.RecordEvent("turn_deferred_interactive", "info",
+				"background turn deferred to interactive local turn",
+				"Local model priority yielded this background turn to an active or cooling-down interactive user turn.",
+				map[string]any{"error": err.Error()},
+			)
+			summary, events := pc.dr.Finish(turndiag.StatusOK)
+			p.storeTurnTrace(ctx, pc, nil)
+			p.storeTurnDiagnostics(ctx, pc.dr)
+			terminal := NewTerminalFailure(err, summary, events)
+			return nil, terminal
+		}
+		pc.tr.EndSpanWithOutput("error", stageDetail)
 		pc.dr.SetSummaryField("status", turndiag.StatusDegraded)
 		pc.dr.RecordEvent("turn_failed", turndiag.StatusError,
 			"inference stage failed",
