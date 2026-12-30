@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kopos Eyes</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #05070b; color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      user-select: none;
+    }
+    #eyes-canvas { display: block; width: 100%; height: 100%; }
+    .hud-top {
+      position: fixed; top: 10px; right: 12px;
+      display: flex; align-items: center; gap: 6px;
+      opacity: 0; transition: opacity 180ms ease;
+    }
+    body:hover .hud-top, body:hover .hud-bottom { opacity: 1; }
+    .hud-btn {
+      width: 30px; height: 30px; border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(15, 23, 42, 0.82);
+      color: #94a3b8; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .hud-btn:hover { color: #f8fafc; border-color: rgba(148, 163, 184, 0.55); }
+    .hud-btn.active { background: #38bdf8; border-color: #7dd3fc; color: #05070b; }
+    .hud-btn svg { width: 15px; height: 15px; }
+    .hud-bottom {
+      position: fixed; left: 12px; right: 12px; bottom: 10px;
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; letter-spacing: 0.04em; color: rgba(148, 163, 184, 0.85);
+      opacity: 0.35; transition: opacity 180ms ease;
+      pointer-events: none;
+    }
+    .hud-state { text-transform: uppercase; font-weight: 600; color: #38bdf8; }
+    .hud-subject { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <canvas id="eyes-canvas"></canvas>
+  <div class="hud-top">
+    <button type="button" class="hud-btn" id="btn-listen" title="Toggle Listen mode" aria-label="Toggle Listen mode">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0010 0M8 12.5v2M5.5 14.5h5"/></svg>
+    </button>
+    <button type="button" class="hud-btn" id="btn-camera" title="Toggle Camera gaze" aria-label="Toggle Camera gaze">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
+    </button>
+    <button type="button" class="hud-btn" id="btn-style" title="Cycle speech style (Normal / Concise / Staccato)" aria-label="Cycle speech style">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h2.5l3.5-3v9l-3.5-3H2.5zM11 5.5a3.5 3.5 0 010 5M13 3.8a6 6 0 010 8.4"/></svg>
+    </button>
+    <button type="button" class="hud-btn" id="btn-pip" title="Pin always on top (Picture-in-Picture)" aria-label="Pin always on top" style="display:none">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><rect x="7.5" y="7" width="5" height="4" rx="0.8" fill="currentColor"/></svg>
+    </button>
+  </div>
+  <div class="hud-bottom">
+    <span class="hud-state" id="hud-state">Idle</span>
+    <span class="hud-subject" id="hud-subject"></span>
+  </div>
+  <script>
+    var BASE = '';
+    (function () {
+      var canvas = document.getElementById('eyes-canvas');
+      var ctx = canvas.getContext('2d');
+      var stateEl = document.getElementById('hud-state');
+      var subjectEl = document.getElementById('hud-subject');
+      var isEmbed = /[?&]embed=1\b/.test(window.location.search);
+      var hudTop = document.querySelector('.hud-top');
+      var hudBottom = document.querySelector('.hud-bottom');
+      var btnPip = document.getElementById('btn-pip');
+      if (isEmbed) {
+        if (hudTop) hudTop.style.display = 'none';
+        if (hudBottom) hudBottom.style.display = 'none';
+      } else if (btnPip && window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+        btnPip.style.display = '';
+        btnPip.addEventListener('click', function () {
+          window.documentPictureInPicture.requestWindow({ width: 300, height: 200 }).then(function (pipWin) {
+            pipWin.document.body.style.margin = '0';
+            pipWin.document.body.style.background = '#05070b';
+            pipWin.document.body.style.overflow = 'hidden';
+            var f = pipWin.document.createElement('iframe');
+            f.src = '/eyes';
+            f.style.width = '100vw';
+            f.style.height = '100vh';
+            f.style.border = '0';
+            f.style.display = 'block';
+            pipWin.document.body.appendChild(f);
+          }).catch(function () {});
+        });
+      }
+      var btnListen = document.getElementById('btn-listen');
+      var btnCamera = document.getElementById('btn-camera');
+      var btnStyle = document.getElementById('btn-style');
+
+      // 12 expressive emotion presets modeled on cgro00/desk-robot Rocky pack
+      // EyeShape fields (in 128x64 reference space): w, h, rt, rb, st, sb, lid, cheek, dx, dy
+      function eye(w, h, rt, rb, st, sb, lid, cheek, dx, dy) {
+        return { w: w || 34, h: h || 34, rt: rt || 12, rb: rb || 12, st: st || 0, sb: sb || 0, lid: lid || 0, cheek: cheek || 0, dx: dx || 0, dy: dy || 0 };
+      }
+      function both(e, fx, pop, gx, gy) {
+        return { l: Object.assign({}, e), r: Object.assign({}, e), fx: fx || {}, pop: pop || 0.14, gx: gx || 0, gy: gy || 0 };
+      }
+
+      var EMOTIONS = {
+        neutral:   both(eye(34, 34, 12, 12, 0, 0, 0, 0, 0, 0), {}, 0.10, 0, 0),
+        happy:     both(eye(36, 34, 14, 10, 0, 0, 0, 15, 0, 0), { blush: true, bounce: true }, 0.20, 0, -2),
+        sad:       both(eye(32, 30, 10, 12, -9, 0, 4, 0, 0, 3), { tear: true }, 0.08, 0, 4),
+        angry:     both(eye(34, 28, 8, 10, 12, 0, 4, 0, 0, 0), { steam: true, shake: true }, 0.18, 0, 0),
+        surprised: both(eye(38, 42, 16, 16, 0, 0, 0, 0, 0, -2), { pop: true }, 0.30, 0, -2),
+        sleepy:    both(eye(34, 26, 10, 10, 0, 0, 13, 0, 0, 4), { zzz: true }, 0.04, 0, 2),
+        thinking:  both(eye(32, 28, 10, 10, 5, 0, 6, 0, 0, -2), { dots: true }, 0.12, 6, -5),
+        curious:   (function () { var o = both(eye(36, 38, 14, 14, 0, 0, 0, 0, 0, -2), { question: true }, 0.18, 4, -2); o.r = eye(30, 28, 11, 11, 3, 0, 2, 0, 0, 2); return o; })(),
+        skeptical: (function () { var o = both(eye(34, 22, 8, 10, 4, 0, 10, 0, 0, 2), {}, 0.12, 4, 0); o.r = eye(34, 34, 12, 12, -4, 0, 0, 0, 0, -3); return o; })(),
+        excited:   both(eye(38, 40, 15, 14, 0, 0, 0, 11, 0, -2), { sparkle: true, bounce: true, pop: true }, 0.28, 0, -2),
+        love:      both(eye(36, 34, 14, 12, 0, 0, 0, 14, 0, 0), { hearts: true, blush: true }, 0.22, 0, 0),
+        confused:  (function () { var o = both(eye(32, 36, 13, 12, -5, 0, 0, 0, 0, 0), { question: true, wobble: true }, 0.14, -3, -2); o.r = eye(28, 24, 10, 10, 4, 0, 0, 0, 0, 4); return o; })()
+      };
+
+      var styles = ['', 'concise', 'staccato'];
+      var model = {
+        state: 'idle',          // idle | listening | thinking | speaking | watching
+        emotion: 'neutral',     // one of EMOTIONS keys
+        subject: '',
+        listen: false,
+        camera: false,
+        speechStyle: '',
+        curL: Object.assign({}, EMOTIONS.neutral.l),
+        curR: Object.assign({}, EMOTIONS.neutral.r),
+        pop: 0,
+        popFxUntil: 0,
+        targetGazeX: 0,
+        targetGazeY: 0,
+        gazeX: 0,
+        gazeY: 0,
+        pupilTargetX: 0,
+        pupilTargetY: 0,
+        pupilX: 0,
+        pupilY: 0,
+        cameraGazeUntil: 0,
+        blink: 0,
+        nextBlinkAt: performance.now() + 2200,
+        doubleBlinkQueued: false,
+        nextSaccadeAt: performance.now() + 1600,
+        nextPupilAt: performance.now() + 900,
+        mouthLevel: 0
+      };
+
+      var ws = null;
+      var wsTicketSpent = false;
+      var wsReqSeq = 0;
+
+      function resize() {
+        var dpr = Math.max(1, window.devicePixelRatio || 1);
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      function setEmotion(name) {
+        var key = (name || 'neutral').toLowerCase();
+        if (!EMOTIONS[key]) key = 'neutral';
+        if (model.emotion !== key) {
+          model.emotion = key;
+          model.pop = EMOTIONS[key].pop || 0.14;
+          if (EMOTIONS[key].fx.pop) {
+            model.popFxUntil = performance.now() + 900;
+          }
+        }
+      }
+
+      function restState() {
+        if (model.listen) return 'listening';
+        if (model.camera) return 'watching';
+        return 'idle';
+      }
+
+      function syncHUD() {
+        var labels = { idle: 'Idle', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', watching: 'Watching' };
+        var st = (labels[model.state] || 'Idle');
+        if (model.emotion && model.emotion !== 'neutral' && model.emotion !== model.state) st += ' · ' + model.emotion;
+        if (model.speechStyle) st += ' · ' + model.speechStyle;
+        stateEl.textContent = st;
+        subjectEl.textContent = model.subject ? ('Seeing: ' + model.subject) : '';
+        btnListen.classList.toggle('active', !!model.listen);
+        btnCamera.classList.toggle('active', !!model.camera);
+        btnStyle.classList.toggle('active', !!model.speechStyle);
+      }
+
+      function sendPatch(patch) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        wsReqSeq++;
+        ws.send(JSON.stringify({
+          type: 'control',
+          data: { command: 'config.patch', request_id: 'eyes-' + wsReqSeq, patch: patch }
+        }));
+      }
+
+      btnListen.addEventListener('click', function () {
+        model.listen = !model.listen;
+        model.state = restState();
+        syncHUD();
+        sendPatch({ listen: { enabled: model.listen } });
+      });
+      btnCamera.addEventListener('click', function () {
+        model.camera = !model.camera;
+        model.state = restState();
+        syncHUD();
+        sendPatch({ camera: { enabled: model.camera } });
+      });
+      btnStyle.addEventListener('click', function () {
+        var idx = styles.indexOf(model.speechStyle);
+        model.speechStyle = styles[(idx + 1) % styles.length];
+        syncHUD();
+        sendPatch({ voice: { speech_style: model.speechStyle } });
+      });
+
+      function connectWS() {
+        var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        var url = proto + '//' + window.location.host + '/ws';
+        if (!wsTicketSpent && typeof WS_TICKET === 'string' && WS_TICKET) {
+          url += '?ticket=' + encodeURIComponent(WS_TICKET);
+          wsTicketSpent = true;
+        }
+        try { ws = new WebSocket(url); } catch (e) { setTimeout(connectWS, 3000); return; }
+        ws.onopen = function () { ws.send(JSON.stringify({ type: 'subscribe', topics: ['config'] })); };
+        ws.onclose = function () { setTimeout(connectWS, 2500); };
+        ws.onmessage = function (ev) {
+          try {
+            var msg = JSON.parse(ev.data);
+            if (!msg || !msg.type) return;
+            var d = msg.data || {};
+            if (msg.type === 'config.snapshot') {
+              var cfg = d.config || d;
+              if (cfg.listen && typeof cfg.listen.enabled === 'boolean') model.listen = cfg.listen.enabled;
+              if (cfg.camera && typeof cfg.camera.enabled === 'boolean') model.camera = cfg.camera.enabled;
+              if (cfg.voice && typeof cfg.voice.speech_style === 'string') model.speechStyle = cfg.voice.speech_style;
+              if (model.state === 'idle' || model.state === 'listening' || model.state === 'watching') {
+                model.state = restState();
+              }
+              syncHUD();
+            } else if (msg.type === 'presence.state') {
+              if (typeof d.listen_enabled === 'boolean') model.listen = d.listen_enabled;
+              if (typeof d.camera_enabled === 'boolean') model.camera = d.camera_enabled;
+              if (typeof d.speech_style === 'string') model.speechStyle = d.speech_style;
+              if (d.state) {
+                model.state = d.state;
+                if (d.state === 'thinking') setEmotion('thinking');
+                else if (d.state === 'speaking') setEmotion('happy');
+                else if (d.state === 'listening' && performance.now() > model.cameraGazeUntil) setEmotion('curious');
+                else if (d.state === 'idle' && performance.now() > model.cameraGazeUntil) setEmotion('neutral');
+              }
+              syncHUD();
+            } else if (msg.type === 'presence.gaze') {
+              if (typeof d.gaze_x === 'number') model.targetGazeX = Math.max(-1, Math.min(1, d.gaze_x));
+              if (typeof d.gaze_y === 'number') model.targetGazeY = Math.max(-1, Math.min(1, d.gaze_y));
+              model.pupilTargetX = model.targetGazeX;
+              model.pupilTargetY = model.targetGazeY;
+              if (typeof d.expression === 'string' && d.expression) setEmotion(d.expression);
+              if (typeof d.subject === 'string') model.subject = d.subject;
+              model.cameraGazeUntil = performance.now() + 20000;
+              syncHUD();
+            } else if (msg.type === 'stream_start') {
+              model.state = 'thinking';
+              setEmotion('thinking');
+              syncHUD();
+            } else if (msg.type === 'stream_end') {
+              model.state = restState();
+              if (performance.now() > model.cameraGazeUntil) setEmotion('neutral');
+              syncHUD();
+            }
+          } catch (e) {}
+        };
+      }
+
+      function lerpEye(cur, tgt, k) {
+        for (var p in tgt) {
+          cur[p] += (tgt[p] - cur[p]) * k;
+        }
+      }
+
+      function drawEye(cx, cy, e, isLeft, scale, color, glow, blinkAmt, px, py) {
+        var w = e.w * scale;
+        var h = Math.max(3, e.h * scale * (1 - blinkAmt * 0.92));
+        var x = cx - w / 2;
+        var y = cy - h / 2;
+        var rt = Math.min(e.rt * scale, w * 0.48, h * 0.48);
+        var rb = Math.min(e.rb * scale, w * 0.48, h * 0.48);
+
+        // Build the eye path on an offscreen buffer so lid/slant/cheek cutouts
+        // remove both fill and glow cleanly (no dark band with glow bleeding above it).
+        var pad = Math.ceil(glow * 1.6) + 8;
+        var ow = Math.ceil(w + pad * 2);
+        var oh = Math.ceil(h + pad * 2);
+        if (!drawEye._buf) drawEye._buf = document.createElement('canvas');
+        var buf = drawEye._buf;
+        if (buf.width < ow || buf.height < oh) {
+          buf.width = Math.max(buf.width, ow);
+          buf.height = Math.max(buf.height, oh);
+        }
+        var bctx = buf.getContext('2d');
+        bctx.clearRect(0, 0, ow, oh);
+
+        var bx = pad;
+        var by = pad;
+        bctx.save();
+        bctx.fillStyle = color;
+        bctx.beginPath();
+        bctx.moveTo(bx + rt, by);
+        bctx.lineTo(bx + w - rt, by);
+        bctx.quadraticCurveTo(bx + w, by, bx + w, by + rt);
+        bctx.lineTo(bx + w, by + h - rb);
+        bctx.quadraticCurveTo(bx + w, by + h, bx + w - rb, by + h);
+        bctx.lineTo(bx + rb, by + h);
+        bctx.quadraticCurveTo(bx, by + h, bx, by + h - rb);
+        bctx.lineTo(bx, by + rt);
+        bctx.quadraticCurveTo(bx, by, bx + rt, by);
+        bctx.closePath();
+        bctx.fill();
+
+        // Dark pupil + specular glint (clipped inside eye shape)
+        if (blinkAmt < 0.55 && h > 16) {
+          bctx.save();
+          bctx.clip();
+          var pr = Math.min(w, h) * 0.21;
+          var pOffX = px * w * 0.18;
+          var pOffY = py * h * 0.16;
+          bctx.fillStyle = '#05070b';
+          bctx.beginPath();
+          bctx.arc(bx + w / 2 + pOffX, by + h / 2 + pOffY, pr, 0, Math.PI * 2);
+          bctx.fill();
+          bctx.fillStyle = '#f8fafc';
+          bctx.beginPath();
+          bctx.arc(bx + w / 2 + pOffX - pr * 0.34, by + h / 2 + pOffY - pr * 0.34, Math.max(1.8, pr * 0.32), 0, Math.PI * 2);
+          bctx.fill();
+          bctx.restore();
+        }
+
+        // Subtract eyelids, slanted brows, and happy cheeks using destination-out
+        // so the masked region is truly transparent before glow is applied.
+        bctx.globalCompositeOperation = 'destination-out';
+        if (e.lid > 0.3 && blinkAmt < 0.85) {
+          bctx.fillRect(0, 0, ow, by + e.lid * scale);
+        }
+        if (Math.abs(e.st) > 0.3 && blinkAmt < 0.85) {
+          var st = e.st * scale;
+          var topY = by + (e.lid > 0.3 ? e.lid * scale : 0);
+          bctx.beginPath();
+          if (isLeft) {
+            if (st > 0) {
+              bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY + st); bctx.lineTo(0, topY);
+            } else {
+              bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY); bctx.lineTo(0, topY - st);
+            }
+          } else {
+            if (st > 0) {
+              bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY); bctx.lineTo(0, topY + st);
+            } else {
+              bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY - st); bctx.lineTo(0, topY);
+            }
+          }
+          bctx.closePath();
+          bctx.fill();
+        }
+        if (e.cheek > 0.5 && blinkAmt < 0.65) {
+          var ch = e.cheek * scale;
+          bctx.beginPath();
+          bctx.ellipse(bx + w / 2, by + h + ch * 0.25, w * 0.62, ch * 0.85, 0, Math.PI, 0, false);
+          bctx.fill();
+        }
+        bctx.restore();
+
+        ctx.save();
+        ctx.shadowColor = color;
+        ctx.shadowBlur = glow;
+        ctx.drawImage(buf, 0, 0, ow, oh, x - pad, y - pad, ow, oh);
+        ctx.restore();
+      }
+
+      function drawFlourishes(now, fx, cx, cy, scale, color) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = Math.max(1.5, scale * 0.9);
+        ctx.lineCap = 'round';
+        if (fx.blush) {
+          ctx.globalAlpha = 0.55;
+          for (var s = -1; s <= 1; s += 2) {
+            var bx = cx + s * 39 * scale;
+            var by = cy + 16 * scale;
+            for (var i = 0; i < 3; i++) {
+              ctx.beginPath();
+              ctx.moveTo(bx + i * 3.5 * scale, by - 3 * scale);
+              ctx.lineTo(bx + i * 3.5 * scale - 2.5 * scale, by + 3 * scale);
+              ctx.stroke();
+            }
+          }
+        }
+        if (fx.dots) {
+          var step = Math.floor(now / 320) % 4;
+          for (var d = 0; d < 3; d++) {
+            ctx.globalAlpha = d < step ? 0.95 : 0.2;
+            ctx.beginPath();
+            ctx.arc(cx + (34 + d * 7) * scale, cy - 22 * scale, 2.2 * scale, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (fx.question) {
+          var bob = Math.sin(now / 260) * 3 * scale;
+          ctx.globalAlpha = 0.9;
+          ctx.font = '700 ' + Math.round(14 * scale) + 'px -apple-system, sans-serif';
+          ctx.fillText('?', cx + 44 * scale, cy - 16 * scale + bob);
+        }
+        if (fx.pop && now < model.popFxUntil) {
+          ctx.globalAlpha = 0.95;
+          ctx.font = '800 ' + Math.round(16 * scale) + 'px -apple-system, sans-serif';
+          ctx.fillText('!', cx + 44 * scale, cy - 18 * scale);
+        }
+        if (fx.sparkle) {
+          var tw = 0.5 + 0.5 * Math.sin(now / 180);
+          ctx.globalAlpha = 0.4 + tw * 0.6;
+          var sx = cx + 46 * scale, sy = cy - 14 * scale, sr = 5 * scale * (0.7 + tw * 0.4);
+          ctx.beginPath();
+          ctx.moveTo(sx - sr, sy); ctx.lineTo(sx + sr, sy);
+          ctx.moveTo(sx, sy - sr); ctx.lineTo(sx, sy + sr);
+          ctx.stroke();
+        }
+        if (fx.tear) {
+          var ty = ((now / 16) % 24) * scale;
+          ctx.globalAlpha = Math.max(0, 1 - ty / (24 * scale));
+          ctx.beginPath();
+          ctx.arc(cx + 34 * scale, cy + 16 * scale + ty, 2.2 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (fx.hearts) {
+          var hy = ((now / 22) % 20) * scale;
+          ctx.globalAlpha = Math.max(0, 1 - hy / (20 * scale));
+          ctx.font = Math.round(11 * scale) + 'px sans-serif';
+          ctx.fillText('♥', cx + 42 * scale, cy - 10 * scale - hy);
+        }
+        if (fx.zzz) {
+          var zy = ((now / 35) % 22) * scale;
+          ctx.globalAlpha = Math.max(0, 1 - zy / (22 * scale));
+          ctx.font = '700 ' + Math.round(10 * scale) + 'px monospace';
+          ctx.fillText('Z', cx + 42 * scale, cy - 10 * scale - zy);
+        }
+        ctx.restore();
+      }
+
+      function draw(now) {
+        var W = window.innerWidth;
+        var H = window.innerHeight;
+        ctx.fillStyle = '#05070b';
+        ctx.fillRect(0, 0, W, H);
+
+        var look = EMOTIONS[model.emotion] || EMOTIONS.neutral;
+        lerpEye(model.curL, look.l, 0.14);
+        lerpEye(model.curR, look.r, 0.14);
+        model.pop *= 0.86;
+
+        // Passive blinking (organic intervals + occasional double blink)
+        if (now >= model.nextBlinkAt) {
+          model.blink = 1.0;
+          if (!model.doubleBlinkQueued && Math.random() < 0.24) {
+            model.doubleBlinkQueued = true;
+            model.nextBlinkAt = now + 240;
+          } else {
+            model.doubleBlinkQueued = false;
+            model.nextBlinkAt = now + 2200 + Math.random() * 3800;
+          }
+        }
+        if (model.blink > 0) model.blink = Math.max(0, model.blink - 0.15);
+        var blinkAmt = Math.sin(model.blink * Math.PI);
+
+        // Passive saccades & pupil life when camera isn't steering gaze
+        if (model.state === 'thinking') {
+          model.targetGazeX = Math.sin(now / 360) * 0.65;
+          model.targetGazeY = -0.35;
+          model.pupilTargetX = model.targetGazeX;
+          model.pupilTargetY = -0.45;
+        } else if (now > model.cameraGazeUntil) {
+          if (now >= model.nextSaccadeAt) {
+            model.targetGazeX = (Math.random() - 0.5) * 0.95;
+            model.targetGazeY = (Math.random() - 0.5) * 0.55;
+            model.nextSaccadeAt = now + 1800 + Math.random() * 3200;
+          }
+          if (now >= model.nextPupilAt) {
+            model.pupilTargetX = model.targetGazeX + (Math.random() - 0.5) * 0.5;
+            model.pupilTargetY = model.targetGazeY + (Math.random() - 0.5) * 0.35;
+            model.nextPupilAt = now + 700 + Math.random() * 1400;
+          }
+        }
+
+        model.gazeX += (model.targetGazeX - model.gazeX) * 0.09;
+        model.gazeY += (model.targetGazeY - model.gazeY) * 0.09;
+        model.pupilX += (model.pupilTargetX - model.pupilX) * 0.18;
+        model.pupilY += (model.pupilTargetY - model.pupilY) * 0.18;
+
+        // Scale 128x64 reference space cleanly to viewport
+        var scale = Math.min(W / 136, H / 78);
+        var popScale = 1 + model.pop * 0.35 + Math.sin(now / 1600) * 0.015;
+        var bounceY = look.fx.bounce ? Math.abs(Math.sin(now / 260)) * -4 * scale : 0;
+        var wobbleX = look.fx.wobble ? Math.sin(now / 290) * 3 * scale : 0;
+        var shakeX = look.fx.shake ? Math.sin(now / 35) * 2.5 * scale : 0;
+
+        var color = '#38bdf8';
+        var glow = 22;
+        if (model.state === 'listening') { color = '#38bdf8'; glow = 32; }
+        else if (model.state === 'thinking') { color = '#818cf8'; glow = 28; }
+        else if (model.state === 'speaking') { color = '#34d399'; glow = 36; }
+        else if (model.emotion === 'angry') { color = '#f87171'; glow = 30; }
+        else if (model.emotion === 'love') { color = '#f472b6'; glow = 30; }
+
+        var cx = W / 2 + (model.gazeX * 10 + look.gx * 0.6) * scale + wobbleX + shakeX;
+        var cy = H / 2 + (model.gazeY * 6 + look.gy * 0.6) * scale + bounceY;
+        var halfGap = 25 * scale;
+
+        drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY);
+        drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY);
+
+        // Animated talking mouth (like Rocky's speaker-driven mouth)
+        if (model.state === 'speaking') {
+          var rate = model.speechStyle === 'staccato' ? 95 : 155;
+          var open = 0.25 + Math.abs(Math.sin(now / rate)) * 0.75;
+          var mw = 18 * scale;
+          var mh = Math.max(2.5, 9 * scale * open);
+          ctx.save();
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 16;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy + 25 * scale, mw / 2, mh / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        drawFlourishes(now, look.fx, cx, cy, scale, color);
+        requestAnimationFrame(draw);
+      }
+
+      if (!isEmbed) {
+        try {
+          if (window.outerWidth > 360 || window.outerHeight > 260) {
+            window.resizeTo(300, 200);
+          }
+        } catch (e) {}
+      }
+      syncHUD();
+      connectWS();
+      requestAnimationFrame(draw);
+    })();
+  </script>
+</body>
+</html>

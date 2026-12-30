@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -13,8 +14,9 @@ import (
 )
 
 const (
-	macOSSayBinary         = "say"
-	macOSSayOutputFilename = "speech.aiff"
+	macOSSayBinary             = "say"
+	macOSSayOutputFilename     = "speech.aiff"
+	macOSSayHeaderOnlyMaxBytes = 4096
 )
 
 type MacOSSayConfig struct {
@@ -78,6 +80,9 @@ func (s *MacOSSaySynthesizer) Synthesize(ctx context.Context, req SynthesisReque
 	}
 	if len(audio) == 0 {
 		return nil, classify(FailureBackendFailed, fmt.Errorf("macOS say produced empty audio"))
+	}
+	if bytes.HasPrefix(audio, []byte("FORM")) && len(audio) <= macOSSayHeaderOnlyMaxBytes {
+		return nil, classify(FailureBackendFailed, fmt.Errorf("macOS say produced header-only AIFF (%d bytes); SpeechSynthesis audio service may be unavailable", len(audio)))
 	}
 	return &SynthesisResult{
 		Audio:         audio,

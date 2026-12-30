@@ -18,6 +18,9 @@ import (
 //go:embed dashboard
 var dashboardFS embed.FS
 
+var eyesHTML = mustReadDashboardFile(dashboardFS, "dashboard/eyes.html")
+var visionHTML = mustReadDashboardFile(dashboardFS, "dashboard/vision.html")
+
 // dashboardParts lists each marker line in dashboard/index.html and the file that replaces it.
 // The browser still gets one page, so the CSP nonce scheme and the routes do not change.
 type dashboardPart struct{ marker, file string }
@@ -134,6 +137,55 @@ func DashboardHandler(mintWSTicket func() string) http.HandlerFunc {
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		if _, err := w.Write([]byte(html)); err != nil {
 			log.Trace().Err(err).Msg("dashboard: response write failed")
+		}
+	}
+}
+
+// EyesHandler serves the standalone procedural Robot Eyes Expression window (/eyes)
+// with the same CSP nonce and single-use /ws ticket bootstrap as DashboardHandler.
+func EyesHandler(mintWSTicket func() string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		nonce := generateNonce()
+		html := strings.Replace(eyesHTML, dashboardBootstrapAnchor,
+			dashboardBootstrapAnchor+" var API_KEY = null; var WS_TICKET = "+dashboardTicketLiteral(mintWSTicket)+";", 1)
+		html = strings.ReplaceAll(html, "<script>", `<script nonce="`+nonce+`">`)
+		csp := "default-src 'self'; " +
+			"script-src 'self' 'nonce-" + nonce + "'; " +
+			"style-src 'self' 'unsafe-inline'; " +
+			"connect-src 'self' ws: wss:; " +
+			"frame-ancestors 'self'"
+		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Cache-Control", "no-store, max-age=0")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if _, err := w.Write([]byte(html)); err != nil {
+			log.Trace().Err(err).Msg("eyes: response write failed")
+		}
+	}
+}
+
+// VisionHandler serves the live camera feed with real-time client-side object
+// recognition bounding boxes and gaze overlay (/vision).
+func VisionHandler(mintWSTicket func() string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		nonce := generateNonce()
+		html := strings.Replace(visionHTML, dashboardBootstrapAnchor,
+			dashboardBootstrapAnchor+" var API_KEY = null; var WS_TICKET = "+dashboardTicketLiteral(mintWSTicket)+";", 1)
+		html = strings.ReplaceAll(html, "<script>", `<script nonce="`+nonce+`">`)
+		csp := "default-src 'self'; " +
+			"script-src 'self' 'nonce-" + nonce + "' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; " +
+			"style-src 'self' 'unsafe-inline'; " +
+			"img-src 'self' data: blob:; " +
+			"connect-src 'self' ws: wss: https://cdn.jsdelivr.net https://storage.googleapis.com; " +
+			"frame-ancestors 'self'"
+		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Cache-Control", "no-store, max-age=0")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if _, err := w.Write([]byte(html)); err != nil {
+			log.Trace().Err(err).Msg("vision: response write failed")
 		}
 	}
 }

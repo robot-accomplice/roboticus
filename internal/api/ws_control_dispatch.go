@@ -53,6 +53,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRuntimeQuiesceControl(ctx, deps, cmd)
 	case controlRuntimeResume:
 		return handleRuntimeResumeControl(deps, cmd)
+	case controlEyesOpen:
+		return handleEyesOpenControl(deps, cmd)
 	case controlLocalChatHostSet:
 		return handleLocalChatHostSetControl(ctx, deps, cmd)
 	case controlLocalChatHostDisable:

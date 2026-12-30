@@ -2,7 +2,9 @@ package audiocapture
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strconv"
 
@@ -69,7 +71,10 @@ func (p *FFmpegAVFoundationProvider) Stream(ctx context.Context, opts StreamOpti
 		defer func() { _ = cmd.Wait() }()
 		buf := make([]byte, ffmpegFrameBytes)
 		for {
-			n, readErr := stdout.Read(buf)
+			// Read full fixed-size frames (4096 bytes = 128ms at 16kHz mono) so
+			// small OS pipe chunks do not trigger premature VAD hangover cutoffs
+			// or fail MinZeroCrossings on tiny partial reads.
+			n, readErr := io.ReadFull(stdout, buf)
 			if n > 0 {
 				chunk := make([]byte, n)
 				copy(chunk, buf[:n])
@@ -80,6 +85,9 @@ func (p *FFmpegAVFoundationProvider) Stream(ctx context.Context, opts StreamOpti
 				}
 			}
 			if readErr != nil {
+				if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+					return
+				}
 				return
 			}
 		}

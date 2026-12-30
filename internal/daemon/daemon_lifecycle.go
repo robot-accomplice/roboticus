@@ -101,6 +101,8 @@ func (d *Daemon) Start(s service.Service) error {
 			return d.QuiesceForUpgrade(ctx).names()
 		}
 		d.appState.ResumeRuntimeForUpgrade = d.ResumeForUpgrade
+		d.appState.LaunchEyesWindow = d.RelaunchEyesWindow
+		d.appState.LatestCameraFrame = d.LatestCameraFrameJPEG
 	}
 
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("kopos starting")

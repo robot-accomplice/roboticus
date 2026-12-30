@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"kopos/internal/agent/skills"
 	"kopos/internal/api"
 	"kopos/internal/audiocapture"
+	"kopos/internal/camera"
 	"kopos/internal/channel"
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -55,7 +57,7 @@ type Daemon struct {
 	// agency-config-apply reuses the boot scan instead of re-walking the filesystem — which on a
 	// wedged vault path would otherwise abandon another goroutine on the un-cancelable open per
 	// reconfig. Bounds the documented residual to one in-flight scan per process/path.
-	vaultScan       *vaultScanCache
+	vaultScan         *vaultScanCache
 	embedderSidecar   atomic.Pointer[proc.Supervisor]
 	chatSidecar       atomic.Pointer[proc.Supervisor]
 	controllerSidecar atomic.Pointer[proc.Supervisor]
@@ -79,8 +81,8 @@ type Daemon struct {
 	// AFTER GGUF provisioning completed, so the async GPU provisioner can hot-restart onto
 	// the newly provisioned GPU binary instead of waiting indefinitely on a dead CPU start.
 	chatSidecarStartFailed atomic.Bool
-	chatSidecarStop      context.CancelFunc
-	chatSidecarDone      chan struct{}
+	chatSidecarStop        context.CancelFunc
+	chatSidecarDone        chan struct{}
 	// Embedder-sidecar runtime lifecycle, mirroring the chat fields: stop+done track
 	// the current embedder sidecar so it can be stopped-and-waited independently of
 	// full daemon shutdown. This is what lets QuiesceBundledSidecars free the mapped
@@ -126,6 +128,16 @@ type Daemon struct {
 	agencyLoopCancel   context.CancelFunc
 	agencyTriggerCh    chan struct{}
 	agencyLoopID       int64
+	listenMu           sync.Mutex
+	listenCancel       context.CancelFunc
+	listenBaseCtx      context.Context
+	listenActiveCfg    core.ListenConfig
+	listenRunning      bool
+	eyesWindowLaunched bool
+	eyesWindowCmd      *exec.Cmd
+	cameraStream       *camera.LiveStream
+	cameraActive       bool
+	listenMuteUntilNs  atomic.Int64
 	standingBlockState *agency.StandingBlockTracker
 	fundingNotifier    *fundingNotificationLatch
 	// tools is the fully registered tool surface. Retained so maintenance can check the operator's

@@ -2,6 +2,7 @@ package camera
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 
 	"kopos/internal/core"
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 // FrameEvaluator decides whether a captured camera frame satisfies a natural-language
@@ -242,7 +244,7 @@ func (e *LLMFrameEvaluator) EvaluateFrame(ctx context.Context, condition string,
 			{
 				Role:         "user",
 				Content:      "Condition: " + condition,
-				ContentParts: []llm.ContentPart{result.ContentPart},
+				ContentParts: []llm.ContentPart{result.EmbeddedContentPart()},
 			},
 		},
 		MaxTokens:   80,
@@ -266,4 +268,84 @@ func ParseWatchMatch(reply string) (bool, string, error) {
 		return false, trimmed, nil
 	}
 	return false, trimmed, nil
+}
+
+// GazeObservation describes where the agent's eyes should look and what expression
+// to display based on a local camera frame.
+type GazeObservation struct {
+	GazeX      float64 `json:"gaze_x"`
+	GazeY      float64 `json:"gaze_y"`
+	Expression string  `json:"expression"`
+	Subject    string  `json:"subject"`
+}
+
+// EvaluateGaze asks the local multimodal model to summarize the primary subject
+// in the camera frame as normalized gaze coordinates ([-1,1]) and an expression.
+func (e *LLMFrameEvaluator) EvaluateGaze(ctx context.Context, result *CaptureResult) (GazeObservation, error) {
+	if e == nil || e.Completer == nil {
+		return GazeObservation{}, fmt.Errorf("frame evaluator LLM is unavailable")
+	}
+	if result == nil {
+		return GazeObservation{}, fmt.Errorf("capture result is nil")
+	}
+	// APPROVED OFF-PIPELINE LLM CALLER: camera gaze observation runs locally with
+	// NoReasoning=true and NoEscalate=true under CostSourceBackground so it yields
+	// to interactive turns and incurs zero cloud spend.
+	callCtx := llm.WithCostSource(core.WithLLMCaller(ctx, "camera_gaze"), llm.CostSourceBackground, "camera_gaze")
+	resp, err := e.Completer.Complete(callCtx, &llm.Request{
+		Model:     e.Model,
+		AgentRole: "subagent",
+		Messages: []llm.Message{
+			{
+				Role: "system",
+				Content: `Inspect the camera frame and reply with ONLY one JSON object:
+{"gaze_x":0.0,"gaze_y":0.0,"expression":"neutral","subject":"2-5 word description"}
+- gaze_x: horizontal position of the main person/object (-1.0 left edge, 0.0 center, 1.0 right edge)
+- gaze_y: vertical position (-1.0 top, 0.0 center, 1.0 bottom)
+- expression: one of neutral, happy, sad, angry, surprised, sleepy, thinking, curious, skeptical, excited, love, confused
+- subject: brief 2-5 word description of what you see`,
+			},
+			{
+				Role:         "user",
+				Content:      "Where should your eyes look and what expression fits this scene?",
+				ContentParts: []llm.ContentPart{result.EmbeddedContentPart()},
+			},
+		},
+		MaxTokens:   80,
+		NoReasoning: true,
+		NoEscalate:  true,
+	})
+	if err != nil {
+		return GazeObservation{}, err
+	}
+	return parseGazeObservation(resp.Content), nil
+}
+
+func parseGazeObservation(raw string) GazeObservation {
+	s := strings.TrimSpace(raw)
+	if start := strings.IndexByte(s, '{'); start >= 0 {
+		if end := strings.LastIndexByte(s, '}'); end > start {
+			s = s[start : end+1]
+		}
+	}
+	var obs GazeObservation
+	_ = json.Unmarshal([]byte(s), &obs)
+	if obs.GazeX < -1 {
+		obs.GazeX = -1
+	} else if obs.GazeX > 1 {
+		obs.GazeX = 1
+	}
+	if obs.GazeY < -1 {
+		obs.GazeY = -1
+	} else if obs.GazeY > 1 {
+		obs.GazeY = 1
+	}
+	switch strings.ToLower(strings.TrimSpace(obs.Expression)) {
+	case "neutral", "happy", "sad", "angry", "surprised", "sleepy", "thinking", "curious", "skeptical", "excited", "love", "confused":
+		obs.Expression = strings.ToLower(strings.TrimSpace(obs.Expression))
+	default:
+		obs.Expression = "neutral"
+	}
+	obs.Subject = textutil.TruncateBytes(strings.TrimSpace(obs.Subject), 64)
+	return obs
 }

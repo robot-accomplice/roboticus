@@ -158,6 +158,11 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 // Closing that regression here; the ownership move to the pipeline stage is
 // tracked in docs/parity-forensics/systems/02-tool-exposure-pruning-and-execution-loop.md.
 func selectContextTools(ctx context.Context, sess *session.Session, tools *agent.ToolRegistry, embedClient *llm.EmbeddingClient, toolSearchCfg agenttools.ToolSearchConfig, ctxBuilder *agent.ContextBuilder) (selectedDefs []llm.ToolDef, searchStats agenttools.ToolSearchStats, searchSource string, selectedSet bool) {
+	if sess != nil && sess.SecurityClaim != nil && sess.Authority <= core.AuthorityExternal {
+		ctxBuilder.SetTools(nil)
+		ctxBuilder.SetToolCatalog("")
+		return nil, searchStats, "external_omitted", true
+	}
 	if pruned := sess.SelectedToolDefs(); pruned != nil {
 		selectedDefs = filterUnauthorizedToolDefs(sess, pruned)
 		searchSource = "pipeline"
@@ -193,7 +198,16 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 // lower-authority turns causes models to attempt outbound sends that the policy
 // engine unconditionally denies.
 func filterUnauthorizedToolDefs(sess *session.Session, defs []llm.ToolDef) []llm.ToolDef {
-	if sess == nil || sess.SecurityClaim == nil || sess.Authority >= core.AuthoritySelfGenerated {
+	if sess == nil || sess.SecurityClaim == nil {
+		return defs
+	}
+	// On external/ambient turns (for example an ambient microphone turn with
+	// listen.authority="external"), the policy engine blocks tool execution;
+	// omitting tools avoids futile tool calls and policy-refusal loops.
+	if sess.Authority <= core.AuthorityExternal {
+		return nil
+	}
+	if sess.Authority >= core.AuthoritySelfGenerated {
 		return defs
 	}
 	out := make([]llm.ToolDef, 0, len(defs))

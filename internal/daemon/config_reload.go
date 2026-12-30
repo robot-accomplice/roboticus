@@ -6,10 +6,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/events"
 	"kopos/internal/agent/policy"
 	"kopos/internal/api"
 	"kopos/internal/core"
+	"kopos/internal/events"
 	"kopos/internal/llm"
 	"kopos/internal/pipeline"
 )
@@ -54,13 +54,14 @@ import (
 // hot-reloaded configuration updates. Nil members are safely skipped (e.g. in
 // minimal unit tests).
 type configReloadTargets struct {
-	cfgHolder *core.ConfigHolder
-	exec      *executorAdapter
-	policy    *policy.Engine
-	llmSvc    *llm.Service
-	pipe      *pipeline.Pipeline
-	pruner    *prunerAdapter
-	access    *capabilitySummaryAdapter
+	cfgHolder      *core.ConfigHolder
+	exec           *executorAdapter
+	policy         *policy.Engine
+	llmSvc         *llm.Service
+	pipe           *pipeline.Pipeline
+	pruner         *prunerAdapter
+	access         *capabilitySummaryAdapter
+	onListenReload func(*core.Config)
 }
 
 // newDaemonConfigWatcher wires the core config hot-reload watcher to the
@@ -101,7 +102,44 @@ func newDaemonConfigWatcher(configPath string, eventBus *api.EventBus, targets c
 	if targets.pruner != nil {
 		w.Register("tool_search", toolSearchReloader{pruner: targets.pruner})
 	}
+	if targets.onListenReload != nil {
+		w.Register("listen_and_presence", listenReloader{apply: targets.onListenReload})
+	}
 	return w
+}
+
+type listenReloader struct {
+	apply func(*core.Config)
+}
+
+func (listenReloader) OwnedConfigFields() []string {
+	return []string{
+		"listen.enabled",
+		"listen.device_id",
+		"listen.wake_phrase",
+		"listen.stt_backend",
+		"listen.hangover_frames",
+		"listen.energy_floor",
+		"listen.min_zero_crossings",
+		"listen.authority",
+		"listen.speaker.enabled",
+		"listen.speaker.unknown_authority",
+		"listen.speaker.known_authority",
+		"listen.speaker.min_similarity",
+		"listen.speaker.embedder_bin",
+		"listen.speaker.embedder_model",
+		"camera.enabled",
+		"voice.speech_style",
+		"voice.tts_voice",
+		"voice.tts_backend",
+	}
+}
+
+func (r listenReloader) ApplyConfig(_ context.Context, _, next *core.Config) error {
+	if r.apply != nil && next != nil {
+		r.apply(next)
+	}
+	return nil
 }
 
 // bridgeConfigEvent logs a config lifecycle event and forwards a slim payload

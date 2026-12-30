@@ -273,7 +273,7 @@ func DefaultConfig(cfg Config) Config {
 	if cfg.STTModel == "" {
 		cfg.STTModel = DefaultSTTModel
 	}
-	if cfg.TTSBackend == BackendPiper {
+	if cfg.TTSBackend == BackendPiper || cfg.TTSBackend == BackendMacOSSay {
 		if cfg.TTSModel == DefaultTTSModel {
 			cfg.TTSModel = ""
 		}
@@ -283,7 +283,7 @@ func DefaultConfig(cfg Config) Config {
 	} else if cfg.TTSModel == "" {
 		cfg.TTSModel = DefaultTTSModel
 	}
-	if cfg.TTSVoice == "" && cfg.TTSBackend != BackendPiper {
+	if cfg.TTSVoice == "" && cfg.TTSBackend != BackendPiper && cfg.TTSBackend != BackendMacOSSay {
 		cfg.TTSVoice = DefaultTTSVoice
 	}
 	if cfg.SampleRate == 0 {

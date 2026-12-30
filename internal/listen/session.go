@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -112,6 +113,15 @@ type Deps struct {
 	// because that turn did not quiesce within QuiesceTimeout. It is the surfacing seam for the
 	// incident (the daemon routes it to the error bus); the session also logs it.
 	OnBargeInRefused func(turnID string)
+	// OnStateChange, when set, reports presence transitions ("listening", "thinking", "idle")
+	// so UI surfaces (such as the robot eyes expression widget) can react in real time.
+	OnStateChange func(state, detail string)
+	// IsMuted, when set, reports whether captured audio should be discarded
+	// (for example while TTS playback is active, preventing speaker echo loops).
+	IsMuted func() bool
+	// SpeakerVerifier, when set, classifies wake-hit utterances against enrolled
+	// voiceprints to resolve known/unknown/default microphone authority.
+	SpeakerVerifier *SpeakerVerifier
 }
 
 // Session is the always-on listen loop: capture -> VAD -> wake -> dispatch. It
@@ -126,6 +136,7 @@ type Session struct {
 	deps           Deps
 	inFlight       *inFlightTurn
 	bargeInRefused bool
+	wakeArmedUntil time.Time
 	// dispatchWG tracks the barge-in dispatch goroutines so Run drains them before it returns.
 	// The capture-loop goroutine (which is the Run goroutine) is the only one that Adds, and Run
 	// Waits on the same goroutine after the loop exits; the dispatch goroutine only Dones. Without
@@ -203,6 +214,10 @@ func (s *Session) stream(ctx context.Context) error {
 				}
 				return fmt.Errorf("capture stream closed while still active")
 			}
+			if s.deps.IsMuted != nil && s.deps.IsMuted() {
+				seg.Reset()
+				continue
+			}
 			if segment, done := seg.Push(bytesToSamples(frame.PCM)); done {
 				s.handleSegment(ctx, segment)
 			}
@@ -247,12 +262,69 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 		return
 	}
 	remainder, matched := MatchWake(result.Text, s.cfg.WakePhrase)
+	now := time.Now()
 	if !matched {
-		return
+		heard := strings.TrimSpace(result.Text)
+		if isNonSpeechTranscript(heard) {
+			return
+		}
+		if heard != "" && now.Before(s.wakeArmedUntil) {
+			matched = true
+			remainder = heard
+			s.wakeArmedUntil = time.Time{}
+		} else {
+			if heard != "" {
+				log.Info().
+					Str("platform", s.cfg.Platform).
+					Str("wake_phrase", s.cfg.WakePhrase).
+					Str("heard", textutil.TruncateBytes(heard, transcriptLogLimit)).
+					Msg("listen segment heard without wake phrase")
+			}
+			return
+		}
+	} else if strings.TrimSpace(remainder) == "" {
+		// Bare wake phrase ("Duncan"): arm a follow-up window so the operator's
+		// next spoken phrase is accepted without repeating the wake word.
+		s.wakeArmedUntil = now.Add(20 * time.Second)
+	} else {
+		s.wakeArmedUntil = time.Time{}
 	}
-	if err := s.dispatch(parent, ctx, req, result, remainder); err != nil {
+	speakerMatch := SpeakerMatch{Authority: s.deps.Core.Listen.EffectiveAuthority()}
+	if s.deps.SpeakerVerifier != nil {
+		speakerMatch = s.deps.SpeakerVerifier.ResolveAuthority(ctx, req.Audio, s.deps.Core.Listen)
+		if speakerMatch.Drop {
+			log.Info().
+				Str("platform", s.cfg.Platform).
+				Float64("similarity", speakerMatch.Similarity).
+				Float64("min_similarity", s.deps.Core.Listen.Speaker.EffectiveMinSimilarity()).
+				Msg("listen utterance dropped: unknown speaker rejected")
+			return
+		}
+	}
+	if s.deps.OnStateChange != nil {
+		s.deps.OnStateChange("thinking", remainder)
+		defer s.deps.OnStateChange("listening", "")
+	}
+	if err := s.dispatch(parent, ctx, req, result, remainder, speakerMatch); err != nil {
 		log.Error().Err(err).Str("platform", s.cfg.Platform).Msg("listen dispatch failed")
+	} else if strings.TrimSpace(remainder) != "" {
+		// Keep the conversation open for 20 seconds after a completed reply so
+		// natural follow-up questions work without repeating the wake phrase.
+		s.wakeArmedUntil = time.Now().Add(20 * time.Second)
 	}
+}
+
+// isNonSpeechTranscript reports whether Whisper emitted a bracketed or
+// parenthesized non-speech marker such as "[BLANK_AUDIO]" or "(paper rustling)".
+func isNonSpeechTranscript(s string) bool {
+	if s == "" {
+		return true
+	}
+	if (strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]")) ||
+		(strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")")) {
+		return true
+	}
+	return false
 }
 
 // handleTimeout resolves the per-segment transcribe-plus-dispatch deadline: the
@@ -271,7 +343,7 @@ func (s *Session) handleTimeout() time.Duration {
 // logged and attached to the dispatched turn as an audio content part, so an
 // operator auditing the turn can tell which STT engine produced the ambient
 // transcript (whether it was transcribed on-device or sent to a cloud endpoint).
-func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionRequest, result *voice.TranscriptionResult, remainder string) error {
+func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionRequest, result *voice.TranscriptionResult, remainder string, speaker SpeakerMatch) error {
 	prepared, err := mediaingress.Prepare(ctx, s.deps.Core, remainder, nil)
 	if err != nil {
 		return fmt.Errorf("media ingress failed: %w", err)
@@ -280,13 +352,19 @@ func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionR
 		Str("platform", s.cfg.Platform).
 		Str("stt_backend", result.Backend).
 		Str("stt_model", result.Model).
+		Str("speaker", speaker.Speaker).
+		Str("authority", speaker.Authority).
 		Str("utterance", textutil.TruncateBytes(prepared.Content, transcriptLogLimit)).
 		Msg("listen wake hit; dispatching turn")
 	input := pipeline.Input{
-		Content:      prepared.Content,
-		ContentParts: append(prepared.Parts, provenancePart(req, result)),
-		Platform:     s.cfg.Platform,
-		AgentName:    s.cfg.AgentName,
+		Content:         prepared.Content,
+		ContentParts:    append(prepared.Parts, provenancePart(req, result)),
+		Platform:        s.cfg.Platform,
+		AgentName:       s.cfg.AgentName,
+		ListenAuthority: speaker.Authority,
+	}
+	if speaker.Speaker != "" {
+		input.SenderID = "speaker:" + speaker.Speaker
 	}
 	// Without a canceller the session keeps its historical shape: dispatch synchronously under the
 	// bounded per-segment context, one turn to completion before the loop reads the next segment.
@@ -306,7 +384,7 @@ func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionR
 // wake phrase) into the model prompt.
 func provenancePart(req voice.TranscriptionRequest, result *voice.TranscriptionResult) llm.ContentPart {
 	part := voice.AudioContentPart(req, result)
-	part.Text = ""
+	part.Text = "[spoken via microphone; transcript above]"
 	part.Name = ListenPlatform + "-utterance." + string(voice.AudioWav)
 	return part
 }

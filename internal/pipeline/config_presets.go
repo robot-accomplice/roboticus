@@ -1,7 +1,11 @@
 // Code organization: part of package pipeline, split from config.go (~500-line cap).
 package pipeline
 
-import "kopos/internal/pipeline/guards"
+import (
+	"strings"
+
+	"kopos/internal/pipeline/guards"
+)
 
 // PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
 //
@@ -187,6 +191,21 @@ func PresetChannel(platform string) Config {
 func PresetListen(platform string) Config {
 	cfg := PresetChannel(platform)
 	cfg.AuthorityMode = AuthorityAmbient
+	return cfg
+}
+
+// PresetListenWithAuthority returns the listen preset with an explicit operator-configured
+// authority override. Default ("external" or empty) stays pinned to AuthorityAmbient;
+// "operator" opts in to AuthorityControlSurface on a private single-user desktop so
+// spoken requests may invoke tools.
+func PresetListenWithAuthority(platform, authority string) Config {
+	cfg := PresetListen(platform)
+	switch strings.ToLower(strings.TrimSpace(authority)) {
+	case "operator":
+		cfg.AuthorityMode = AuthorityControlSurface
+	case "peer":
+		cfg.AuthorityMode = AuthorityPeerSurface
+	}
 	return cfg
 }
 

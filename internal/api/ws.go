@@ -105,6 +105,7 @@ type WSHandlerDeps struct {
 	// Windows) around an in-place runtime extract, with no manual daemon stop.
 	QuiesceRuntimeForUpgrade func(context.Context) []string
 	ResumeRuntimeForUpgrade  func()
+	LaunchEyesWindow         func() error
 	MCP                      *mcp.ConnectionManager
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
@@ -294,6 +295,7 @@ const (
 	controlProvisionEmbedder     = "models.provision-embedder"
 	controlRuntimeQuiesce        = "runtime.sidecars.quiesce"
 	controlRuntimeResume         = "runtime.sidecars.resume"
+	controlEyesOpen              = "eyes.open"
 	controlLocalChatHostSet      = "local_runtime.set_model"
 	controlLocalChatHostDisable  = "local_runtime.disable_model"
 	controlModelSetOrder         = "models.routing.set_order"
