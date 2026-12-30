@@ -83,6 +83,24 @@ func (s *Store) repairAgencyChurnArtifacts(ctx context.Context, retentionDays in
 	}
 	questionsRemoved, _ = res.RowsAffected()
 
+	// Prune junk unresolved_question entries captured from metadata timestamps or system/deploy notices.
+	res, err = s.ExecContext(ctx, `
+		DELETE FROM working_memory
+		 WHERE entry_type = 'unresolved_question'
+		   AND (
+		     LOWER(content) LIKE 'unresolved: created_at:%'
+		     OR LOWER(content) LIKE 'unresolved: updated_at:%'
+		     OR LOWER(content) LIKE 'unresolved: system notice:%'
+		     OR LOWER(content) LIKE 'unresolved: [deploy notice]%'
+		     OR LOWER(content) LIKE 'unresolved: deploy notice:%'
+		     OR LOWER(content) LIKE 'unresolved: [delegated to agency]%'
+		   )`)
+	if err != nil {
+		return accretionPruned, questionsRemoved, 0, err
+	}
+	junkQuestions, _ := res.RowsAffected()
+	questionsRemoved += junkQuestions
+
 	// Prune stale working_memory open loops (unresolved_question, goal, assumption) older than
 	// the proactive-memory recency window so past reminders and dead threads stop accumulating.
 	openLoopCutoff := now.AddDate(0, 0, -core.AgencyProactiveMemoryRecencyDays).UTC().Format("2006-01-02 15:04:05")

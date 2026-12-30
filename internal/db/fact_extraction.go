@@ -55,7 +55,7 @@ func (r *FactRepository) PendingFactUnits(ctx context.Context, limit, maxAttempt
 		   JOIN sessions s ON s.id = m.session_id
 		   LEFT JOIN fact_extraction_log l ON l.message_id = m.id
 		   LEFT JOIN image_description_log d ON d.message_id = m.id AND d.status = '`+ExtractionStatusOK+`'
-		  WHERE m.role = 'user' AND TRIM(m.content) <> ''`+nonBenchmarkScopeSQL("s")+`
+		  WHERE m.role = 'user' AND TRIM(m.content) <> ''`+nonBenchmarkScopeSQL("s")+nonAutonomousSessionSQL("s")+`
 		    AND (l.message_id IS NULL OR (l.status <> '`+ExtractionStatusOK+`' AND l.attempts < ?))
 		    AND NOT (? AND `+imagePartsSQL+` AND NOT EXISTS (
 		          SELECT 1 FROM image_description_log w

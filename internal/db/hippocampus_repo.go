@@ -92,6 +92,10 @@ func (h *HippocampusRegistry) CompactSummary(ctx context.Context) (string, error
 		}
 	}
 
+	if len(agentLines) == 0 && len(knowledgeLines) == 0 {
+		return "", nil
+	}
+
 	var sb strings.Builder
 	sb.WriteString("[Database]\n")
 
