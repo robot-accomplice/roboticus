@@ -24,6 +24,7 @@ type Faceprint struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Embedding   []float32 `json:"embedding"`
+	Thumbnail   string    `json:"thumbnail,omitempty"`
 	SampleCount int       `json:"sample_count"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -103,6 +104,12 @@ func (s *FaceprintStore) List() []Faceprint {
 // Upsert adds a new faceprint or merges a new sample into an existing person's
 // centroid (weighted average) so enrolling multiple angles improves accuracy.
 func (s *FaceprintStore) Upsert(name string, embedding []float32) (Faceprint, error) {
+	return s.UpsertWithThumbnail(name, embedding, "")
+}
+
+// UpsertWithThumbnail adds or merges a faceprint and stores a cropped face
+// thumbnail data URI when provided (preserving any existing thumbnail if empty).
+func (s *FaceprintStore) UpsertWithThumbnail(name string, embedding []float32, thumbnail string) (Faceprint, error) {
 	if s == nil {
 		return Faceprint{}, fmt.Errorf("faceprint store is nil")
 	}
@@ -130,6 +137,9 @@ func (s *FaceprintStore) Upsert(name string, embedding []float32) (Faceprint, er
 				merged[j] = (s.list[i].Embedding[j]*n + norm[j]) / (n + 1)
 			}
 			s.list[i].Embedding = l2Norm32(merged)
+			if thumbnail != "" {
+				s.list[i].Thumbnail = thumbnail
+			}
 			s.list[i].SampleCount = int(n) + 1
 			s.list[i].UpdatedAt = now
 			result = s.list[i]
@@ -142,6 +152,7 @@ func (s *FaceprintStore) Upsert(name string, embedding []float32) (Faceprint, er
 			ID:          strings.ToLower(strings.ReplaceAll(name, " ", "-")),
 			Name:        name,
 			Embedding:   norm,
+			Thumbnail:   thumbnail,
 			SampleCount: 1,
 			CreatedAt:   now,
 			UpdatedAt:   now,
@@ -304,7 +315,8 @@ func (r *FaceRecognizer) EnrollFaceAtBox(ctx context.Context, name string, jpegB
 			}
 		}
 	}
-	return r.Store.Upsert(name, best.Embedding)
+	thumb := cropFaceThumbnailDataURI(jpegBytes, best.Box)
+	return r.Store.UpsertWithThumbnail(name, best.Embedding, thumb)
 }
 
 // HTTPFaceEmbedder calls the local loopback YuNet + SFace HTTP sidecar.

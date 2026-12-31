@@ -3,6 +3,8 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -56,6 +58,15 @@ func handleEyesOpenControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage
 	}
 }
 
+// KnownFaceSummary is the UI-safe summary of an enrolled face identity
+// (omits raw 128-D embeddings and internal IDs).
+type KnownFaceSummary struct {
+	Name        string `json:"name"`
+	SampleCount int    `json:"sample_count"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
+	Thumbnail   string `json:"thumbnail,omitempty"`
+}
+
 // handleVisionFaceRememberControl enrolls the primary face currently visible on
 // the live camera stream under the requested person name.
 func handleVisionFaceRememberControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
@@ -84,9 +95,70 @@ func handleVisionFaceRememberControl(ctx context.Context, deps WSHandlerDeps, cm
 	if err != nil {
 		return controlErrorWithRequest("vision.face.remember.error", "enroll_failed", err.Error(), nil, requestID)
 	}
+	data := map[string]any{wsFieldRequestID: requestID, "message": msg}
+	if deps.ListFaces != nil {
+		data["faces"] = deps.ListFaces()
+	}
 	return ServerMessage{
 		Type:      "vision.face.remember.response",
-		Data:      map[string]any{wsFieldRequestID: requestID, "message": msg},
+		Data:      data,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleVisionFaceListControl returns all enrolled face identities so the
+// Vision UI can render a management list even when no face is in frame.
+func handleVisionFaceListControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	if deps.ListFaces == nil {
+		return controlErrorWithRequest("vision.face.list.error", "unavailable", "face recognition service is unavailable on this daemon", nil, requestID)
+	}
+	faces := deps.ListFaces()
+	if faces == nil {
+		faces = []KnownFaceSummary{}
+	}
+	return ServerMessage{
+		Type:      "vision.face.list.response",
+		Data:      map[string]any{wsFieldRequestID: requestID, "faces": faces},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleVisionFaceForgetControl removes an enrolled face identity by name.
+func handleVisionFaceForgetControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch[wsFieldRequestID].(string)
+	if deps.ForgetFace == nil {
+		return controlErrorWithRequest("vision.face.forget.error", "unavailable", "face recognition service is unavailable on this daemon", nil, requestID)
+	}
+	rawName, _ := cmd.Patch["name"].(string)
+	name := strings.TrimSpace(rawName)
+	if name == "" {
+		return controlErrorWithRequest("vision.face.forget.error", "invalid_name", "person name is required", nil, requestID)
+	}
+	removed, err := deps.ForgetFace(name)
+	if err != nil {
+		return controlErrorWithRequest("vision.face.forget.error", "forget_failed", err.Error(), nil, requestID)
+	}
+	msg := fmt.Sprintf("No enrolled face found for %s", name)
+	if removed {
+		msg = fmt.Sprintf("Forgot face identity for %s", name)
+	}
+	data := map[string]any{
+		wsFieldRequestID: requestID,
+		"name":           name,
+		"removed":        removed,
+		"message":        msg,
+	}
+	if deps.ListFaces != nil {
+		faces := deps.ListFaces()
+		if faces == nil {
+			faces = []KnownFaceSummary{}
+		}
+		data["faces"] = faces
+	}
+	return ServerMessage{
+		Type:      "vision.face.forget.response",
+		Data:      data,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

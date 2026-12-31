@@ -65,6 +65,48 @@
       border: 1px solid rgba(148, 163, 184, 0.3); background: #05070b; color: #f8fafc; font-size: 12px;
     }
     .face-popover-actions { display: flex; justify-content: flex-end; gap: 6px; }
+    .v-btn.danger {
+      border-color: rgba(248, 113, 113, 0.45);
+      background: rgba(127, 29, 29, 0.35);
+      color: #fca5a5;
+    }
+    .v-btn.danger:hover { background: #dc2626; border-color: #ef4444; color: #fff; }
+    .faces-panel {
+      position: absolute; top: 10px; right: 10px; z-index: 18; width: 296px; max-height: calc(100% - 20px);
+      background: #0c111d; border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 6px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+      display: none; flex-direction: column; overflow: hidden; font-size: 12px;
+    }
+    .faces-panel.open { display: flex; }
+    .faces-panel-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      font-size: 11px; font-weight: 600; color: #f8fafc; text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .faces-panel-list { overflow-y: auto; max-height: 340px; }
+    .faces-panel-empty { padding: 18px 12px; color: #94a3b8; font-size: 11px; text-align: center; }
+    .face-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .face-row:hover { background: rgba(148, 163, 184, 0.06); }
+    .face-row:last-child { border-bottom: none; }
+    .face-thumb {
+      width: 38px; height: 38px; border-radius: 6px; flex-shrink: 0;
+      object-fit: cover; border: 1px solid rgba(148, 163, 184, 0.28);
+      background: #05070b; display: block;
+    }
+    .face-thumb-fallback {
+      width: 38px; height: 38px; border-radius: 6px; flex-shrink: 0;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.14); color: #7dd3fc;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 700; text-transform: uppercase;
+    }
+    .face-row-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .face-row-name { color: #f8fafc; font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .face-row-sub { color: #94a3b8; font-size: 10px; }
+    .face-row-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .vision-empty {
       position: absolute; inset: 0;
       display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -96,6 +138,7 @@
         <span id="det-status" style="color:#94a3b8;font-weight:400">Loading object detector…</span>
       </div>
       <div class="vision-controls">
+        <button type="button" class="v-btn" id="btn-faces" title="Manage enrolled face identities">Faces</button>
         <button type="button" class="v-btn active" id="btn-objects" title="Toggle local object recognition boxes">Objects</button>
         <button type="button" class="v-btn active" id="btn-gaze" title="Toggle live gaze crosshair">Gaze</button>
       </div>
@@ -108,8 +151,18 @@
         <div class="face-popover-chips" id="fp-chips"></div>
         <input type="text" id="fp-input" placeholder="Enter name (e.g. Jon)" autocomplete="off">
         <div class="face-popover-actions">
+          <button type="button" class="v-btn danger" id="fp-forget" style="display:none;margin-right:auto" title="Forget this enrolled face identity">Forget</button>
           <button type="button" class="v-btn" id="fp-cancel">Cancel</button>
           <button type="button" class="v-btn active" id="fp-save">Save</button>
+        </div>
+      </div>
+      <div class="faces-panel" id="faces-panel" role="region" aria-label="Known face identities">
+        <div class="faces-panel-head">
+          <span>Known Faces</span>
+          <button type="button" class="v-btn" id="faces-close" style="height:22px;padding:0 6px" title="Close panel" aria-label="Close known faces panel">×</button>
+        </div>
+        <div class="faces-panel-list" id="faces-list">
+          <div class="faces-panel-empty">No enrolled face identities yet.</div>
         </div>
       </div>
       <div class="vision-empty" id="empty-state">
@@ -133,19 +186,28 @@
       var detStatusEl = document.getElementById('det-status');
       var pillsEl = document.getElementById('obj-pills');
       var sceneEl = document.getElementById('scene-label');
+      var btnFaces = document.getElementById('btn-faces');
       var btnObjects = document.getElementById('btn-objects');
       var btnGaze = document.getElementById('btn-gaze');
+      var facesPanelEl = document.getElementById('faces-panel');
+      var facesListEl = document.getElementById('faces-list');
+      var facesCloseEl = document.getElementById('faces-close');
       var popoverEl = document.getElementById('face-popover');
       var fpTitleEl = document.getElementById('fp-title');
       var fpChipsEl = document.getElementById('fp-chips');
       var fpInputEl = document.getElementById('fp-input');
+      var fpForgetEl = document.getElementById('fp-forget');
       var fpCancelEl = document.getElementById('fp-cancel');
       var fpSaveEl = document.getElementById('fp-save');
 
       var showObjects = true;
       var showGaze = true;
+      var showFacesPanel = false;
       var gaze = { x: 0, y: 0, active: false, subject: '', expression: '', faces: [], knownFaces: [] };
+      var enrolledFaces = [];
+      var confirmingForget = '';
       var selectedFaceBox = null;
+      var selectedMatchedName = '';
       var hoveredFaceIdx = -1;
       var detections = [];
       var detector = null;
@@ -156,8 +218,144 @@
 
       function closePopover() {
         selectedFaceBox = null;
+        selectedMatchedName = '';
         if (popoverEl) popoverEl.classList.remove('open');
       }
+
+      function requestFaceList() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        wsReqSeq++;
+        ws.send(JSON.stringify({
+          type: 'control',
+          data: {
+            command: 'vision.face.list',
+            request_id: 'vis-' + wsReqSeq
+          }
+        }));
+      }
+
+      function forgetFaceIdentity(name) {
+        var clean = String(name || '').trim();
+        if (!clean) return;
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          detStatusEl.textContent = 'WebSocket not connected yet';
+          return;
+        }
+        wsReqSeq++;
+        confirmingForget = '';
+        detStatusEl.textContent = 'Forgetting ' + clean + '…';
+        ws.send(JSON.stringify({
+          type: 'control',
+          data: {
+            command: 'vision.face.forget',
+            request_id: 'vis-' + wsReqSeq,
+            patch: { name: clean }
+          }
+        }));
+        closePopover();
+      }
+
+      function renderKnownFaces() {
+        var count = enrolledFaces.length;
+        btnFaces.textContent = count > 0 ? ('Faces (' + count + ')') : 'Faces';
+        if (!facesListEl) return;
+        facesListEl.innerHTML = '';
+        if (count === 0) {
+          var empty = document.createElement('div');
+          empty.className = 'faces-panel-empty';
+          empty.textContent = 'No enrolled face identities yet.';
+          facesListEl.appendChild(empty);
+          return;
+        }
+        for (var i = 0; i < enrolledFaces.length; i++) {
+          (function (item) {
+            var row = document.createElement('div');
+            row.className = 'face-row';
+
+            if (item.thumbnail && item.thumbnail.indexOf('data:image/') === 0) {
+              var thumb = document.createElement('img');
+              thumb.className = 'face-thumb';
+              thumb.src = item.thumbnail;
+              thumb.alt = item.name;
+              row.appendChild(thumb);
+            } else {
+              var fallback = document.createElement('div');
+              fallback.className = 'face-thumb-fallback';
+              fallback.textContent = (item.name || '?').charAt(0);
+              fallback.title = 'Re-enroll an angle to capture thumbnail';
+              row.appendChild(fallback);
+            }
+
+            var meta = document.createElement('div');
+            meta.className = 'face-row-meta';
+            var nameEl = document.createElement('div');
+            nameEl.className = 'face-row-name';
+            nameEl.textContent = item.name;
+            var subEl = document.createElement('div');
+            subEl.className = 'face-row-sub';
+            var sc = item.sample_count || 1;
+            subEl.textContent = sc + (sc === 1 ? ' sample' : ' samples');
+            meta.appendChild(nameEl);
+            meta.appendChild(subEl);
+
+            var actions = document.createElement('div');
+            actions.className = 'face-row-actions';
+            if (confirmingForget === item.name) {
+              var yesBtn = document.createElement('button');
+              yesBtn.type = 'button';
+              yesBtn.className = 'v-btn danger';
+              yesBtn.textContent = 'Confirm';
+              yesBtn.title = 'Confirm deleting ' + item.name;
+              yesBtn.addEventListener('click', function () { forgetFaceIdentity(item.name); });
+
+              var noBtn = document.createElement('button');
+              noBtn.type = 'button';
+              noBtn.className = 'v-btn';
+              noBtn.textContent = 'No';
+              noBtn.addEventListener('click', function () {
+                confirmingForget = '';
+                renderKnownFaces();
+              });
+              actions.appendChild(yesBtn);
+              actions.appendChild(noBtn);
+            } else {
+              var forgetBtn = document.createElement('button');
+              forgetBtn.type = 'button';
+              forgetBtn.className = 'v-btn danger';
+              forgetBtn.textContent = 'Forget';
+              forgetBtn.title = 'Forget ' + item.name + ' face identity';
+              forgetBtn.addEventListener('click', function () {
+                confirmingForget = item.name;
+                renderKnownFaces();
+              });
+              actions.appendChild(forgetBtn);
+            }
+
+            row.appendChild(meta);
+            row.appendChild(actions);
+            facesListEl.appendChild(row);
+          })(enrolledFaces[i]);
+        }
+      }
+
+      function applyEnrolledFaces(list) {
+        if (!Array.isArray(list)) return;
+        enrolledFaces = list;
+        gaze.knownFaces = list.map(function (f) { return f.name; }).filter(Boolean);
+        renderKnownFaces();
+      }
+
+      btnFaces.addEventListener('click', function () {
+        showFacesPanel = !showFacesPanel;
+        btnFaces.classList.toggle('active', showFacesPanel);
+        facesPanelEl.classList.toggle('open', showFacesPanel);
+        if (showFacesPanel) requestFaceList();
+      });
+      facesCloseEl.addEventListener('click', function () {
+        showFacesPanel = false;
+        btnFaces.classList.remove('active');
+        facesPanelEl.classList.remove('open');
+      });
 
       function submitFaceIdentity(name) {
         var clean = String(name || '').trim();
@@ -181,8 +379,11 @@
 
       function openPopoverForFace(fc, clickX, clickY) {
         selectedFaceBox = fc.box.slice();
+        selectedMatchedName = fc.matched ? fc.name : '';
         fpTitleEl.textContent = fc.matched ? ('Add angle for ' + fc.name) : 'Identify this face';
         fpInputEl.value = fc.matched ? fc.name : '';
+        fpForgetEl.style.display = fc.matched ? '' : 'none';
+        fpForgetEl.title = fc.matched ? ('Forget ' + fc.name + ' face identity') : '';
         fpChipsEl.innerHTML = '';
         var names = gaze.knownFaces || [];
         for (var i = 0; i < names.length; i++) {
@@ -204,6 +405,9 @@
         setTimeout(function () { fpInputEl.focus(); }, 20);
       }
 
+      fpForgetEl.addEventListener('click', function () {
+        if (selectedMatchedName) forgetFaceIdentity(selectedMatchedName);
+      });
       fpCancelEl.addEventListener('click', closePopover);
       fpSaveEl.addEventListener('click', function () { submitFaceIdentity(fpInputEl.value); });
       fpInputEl.addEventListener('keydown', function (ev) {
@@ -426,17 +630,34 @@
         }
         try {
           ws = new WebSocket(url);
+          ws.onopen = function () { requestFaceList(); };
           ws.onclose = function () { setTimeout(connectWS, 2500); };
           ws.onmessage = function (ev) {
             try {
               var msg = JSON.parse(ev.data);
               if (!msg) return;
+              if (msg.type === 'vision.face.list.response') {
+                if (msg.data && Array.isArray(msg.data.faces)) applyEnrolledFaces(msg.data.faces);
+                return;
+              }
               if (msg.type === 'vision.face.remember.response') {
                 detStatusEl.textContent = (msg.data && msg.data.message) ? msg.data.message : 'Face remembered';
+                if (msg.data && Array.isArray(msg.data.faces)) applyEnrolledFaces(msg.data.faces);
+                else requestFaceList();
                 return;
               }
               if (msg.type === 'vision.face.remember.error') {
                 detStatusEl.textContent = 'Enroll failed: ' + ((msg.data && msg.data.message) ? msg.data.message : 'error');
+                return;
+              }
+              if (msg.type === 'vision.face.forget.response') {
+                detStatusEl.textContent = (msg.data && msg.data.message) ? msg.data.message : 'Face identity forgotten';
+                if (msg.data && Array.isArray(msg.data.faces)) applyEnrolledFaces(msg.data.faces);
+                else requestFaceList();
+                return;
+              }
+              if (msg.type === 'vision.face.forget.error') {
+                detStatusEl.textContent = 'Forget failed: ' + ((msg.data && msg.data.message) ? msg.data.message : 'error');
                 return;
               }
               if (msg.type !== 'presence.gaze') return;

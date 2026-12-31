@@ -188,13 +188,27 @@ func (d *Daemon) ForgetKnownFace(name string) (bool, error) {
 	if d == nil {
 		return false, nil
 	}
+	name = strings.TrimSpace(name)
 	d.listenMu.Lock()
 	rec := d.faceRecognizer
 	d.listenMu.Unlock()
 	if rec == nil || rec.Store == nil {
 		return false, fmt.Errorf("faceprint store is unavailable")
 	}
-	return rec.Store.Delete(name)
+	removed, err := rec.Store.Delete(name)
+	if err != nil {
+		return false, err
+	}
+	if removed {
+		d.listenMu.Lock()
+		if strings.EqualFold(d.lastSeenPerson, name) {
+			d.lastSeenPerson = ""
+			d.lastSeenAt = time.Time{}
+		}
+		d.listenMu.Unlock()
+		log.Info().Str("name", name).Msg("face-ID: forgot known person faceprint")
+	}
+	return removed, nil
 }
 
 // CurrentRecognizedPerson returns the name of a known person seen on camera
