@@ -157,3 +157,20 @@ func TestMedianAvailableBytes_CreditsResidentLocalModelWhenNotSwapping(t *testin
 		t.Fatalf("under heavy swap, medianAvailableBytes = %d, want %d", got, uint64(2*gib))
 	}
 }
+
+func TestModelFitDomain_SkipsDormantBundledGGUFWhenExternalPrimaryActive(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Models.Primary = "llama-cpp/MiniCPM-o-5_5-DERISKED-Q4_K_M.gguf"
+	cfg.Models.LocalChatHost.GGUF = core.GGUFSpecConfig{
+		File: "qwen2.5-7b-instruct-q4_k_m.gguf",
+		Size: 4 * gib,
+	}
+	dom := modelFitDomain{store: nil, cfg: &cfg}
+	rep, err := dom.Repair(t.Context(), false)
+	if err != nil {
+		t.Fatalf("Repair error: %v", err)
+	}
+	if len(rep.Proposed) != 0 {
+		t.Fatalf("dormant bundled GGUF must not emit advisories when external primary is active; got %+v", rep.Proposed)
+	}
+}
