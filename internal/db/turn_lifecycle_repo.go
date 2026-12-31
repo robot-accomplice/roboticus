@@ -291,3 +291,20 @@ func (s *Store) HasRecentHumanTurn(ctx context.Context, window time.Duration) bo
 		  AND created_at >= ?`, cutoff).Scan(&cnt)
 	return err == nil && cnt > 0
 }
+
+// RecordHeartbeatTaskResult persists one heartbeat task execution outcome to
+// heartbeat_task_results (RCA trail + mechanic wiring evidence).
+func (s *Store) RecordHeartbeatTaskResult(ctx context.Context, taskName string, success bool, message, metricsJSON string) error {
+	if s == nil || strings.TrimSpace(taskName) == "" {
+		return nil
+	}
+	okInt := 0
+	if success {
+		okInt = 1
+	}
+	_, err := s.ExecContext(ctx,
+		`INSERT INTO heartbeat_task_results (id, task_name, success, message, metrics_json)
+		 VALUES (?, ?, ?, ?, ?)`,
+		NewID(), strings.TrimSpace(taskName), okInt, message, metricsJSON)
+	return err
+}

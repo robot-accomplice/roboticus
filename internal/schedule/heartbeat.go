@@ -48,6 +48,12 @@ type HeartbeatDaemon struct {
 	interval         time.Duration
 	originalInterval time.Duration
 	tasks            []HeartbeatTask
+	onResult         func(ctx context.Context, kind HeartbeatTaskKind, res TaskResult, dur time.Duration)
+}
+
+// SetResultRecorder registers an optional callback invoked after every heartbeat task run.
+func (d *HeartbeatDaemon) SetResultRecorder(fn func(ctx context.Context, kind HeartbeatTaskKind, res TaskResult, dur time.Duration)) {
+	d.onResult = fn
 }
 
 // NewHeartbeatDaemon creates a heartbeat daemon with the given base interval.
@@ -158,7 +164,11 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 				case <-ticker.C:
 					tctx := tickCtxFn()
 					for _, task := range tasks {
+						start := time.Now()
 						result := task.Run(ctx, tctx)
+						if d.onResult != nil {
+							d.onResult(ctx, task.Kind(), result, time.Since(start))
+						}
 						if !result.Success {
 							log.Warn().
 								Str("domain", domain).
