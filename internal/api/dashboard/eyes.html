@@ -165,7 +165,7 @@
         confused:  (function () { var o = both(eye(32, 36, 13, 12, -5, 0, 0, 0, 0, 0), { question: true, wobble: true }, 0.14, -3, -2); o.r = eye(28, 24, 10, 10, 4, 0, 0, 0, 0, 4); return o; })(),
         proud:     both(eye(36, 30, 13, 10, -2, 0, 4, 13, 0, -1), { sparkle: true, blush: true }, 0.22, 0, -2),
         focused:   both(eye(35, 25, 9, 10, 6, 0, 7, 0, 0, 0), {}, 0.12, 0, 0),
-        amused:    (function () { var o = both(eye(36, 32, 14, 11, 0, 0, 3, 14, 0, 0), { blush: true }, 0.18, 3, -1); o.r = eye(34, 24, 12, 10, 3, 0, 8, 12, 0, 1); return o; })(),
+        amused:    both(eye(36, 26, 14, 10, 0, 0, 2, 18, 0, -1), { blush: true, sparkle: true, bounce: true }, 0.22, 0, -2),
         worried:   both(eye(34, 34, 12, 12, -8, 0, 2, 0, 0, 2), { tear: true, wobble: true }, 0.12, -2, 3),
         wink:      (function () { var o = both(eye(36, 34, 14, 12, 0, 0, 0, 12, 0, 0), { blush: true, sparkle: true }, 0.24, 0, -1); o.r = eye(34, 8, 6, 6, 0, 0, 16, 14, 0, 2); return o; })(),
         shy:       both(eye(31, 29, 12, 11, -3, 0, 5, 10, 0, 2), { blush: true }, 0.10, -4, 3)
@@ -378,7 +378,7 @@
         if (emotion === 'surprised') baseLift -= 4.8 * scale;
         else if (emotion === 'curious') baseLift -= (isLeft ? 2.6 : 1.0) * scale;
         else if (emotion === 'skeptical') baseLift += (isLeft ? 2.2 : -4.2) * scale;
-        else if (emotion === 'amused') baseLift += (isLeft ? -1.4 : 1.0) * scale;
+        else if (emotion === 'amused') baseLift -= 2.2 * scale;
         else if (emotion === 'focused' || emotion === 'angry') baseLift += 2.2 * scale;
         else if (emotion === 'sleepy') baseLift += 1.8 * scale;
 
