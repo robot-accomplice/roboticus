@@ -24,10 +24,7 @@ const (
 	DefaultListenSTTBackend = "local"
 )
 
-// ListenConfig holds always-on local listening settings: the daemon starts a
-// capture -> VAD -> wake -> pipeline loop (internal/listen) when Enabled. Every
-// tuning field is config-driven with a zero-means-default resolver (the Effective
-// accessors below), so a bare enabled = true is turnkey.
+// ListenConfig holds always-on local listening settings (zero-means-default).
 type ListenConfig struct {
 	// Enabled starts the listen session when the daemon boots.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
@@ -73,10 +70,11 @@ type ListenConfig struct {
 	Omni ListenOmniConfig `json:"omni" toml:"omni" mapstructure:"omni"`
 	// NoReasoning disables hidden thinking on local hybrid-reasoning models for listen turns (default true).
 	NoReasoning *bool `json:"no_reasoning,omitempty" toml:"no_reasoning" mapstructure:"no_reasoning"`
+	// EyeTheme selects the Eyes visual theme ("auto", "serious", "robotic", or "friendly").
+	EyeTheme string `json:"eye_theme,omitempty" toml:"eye_theme" mapstructure:"eye_theme"`
 }
 
-// EffectiveWakePhrase resolves the wake phrase: the operator's value when set,
-// else the shipped default.
+// EffectiveWakePhrase resolves the wake phrase.
 func (c ListenConfig) EffectiveWakePhrase() string {
 	if c.WakePhrase != "" {
 		return c.WakePhrase
@@ -141,7 +139,7 @@ func (c ListenConfig) EffectiveMaxSegmentSeconds() int {
 	return DefaultListenMaxSegmentSeconds
 }
 
-// EffectiveHandleTimeout resolves the per-segment transcribe-plus-dispatch timeout.
+// EffectiveHandleTimeout resolves the per-segment timeout.
 func (c ListenConfig) EffectiveHandleTimeout() time.Duration {
 	seconds := c.HandleTimeoutSeconds
 	if seconds <= 0 {

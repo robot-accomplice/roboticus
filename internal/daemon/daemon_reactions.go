@@ -58,9 +58,9 @@ func (d *Daemon) effectiveEyeTheme() string {
 	}
 	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
 	if err != nil {
-		return EyeThemeSerious
+		return ResolveEyeTheme(cfg.Listen.EyeTheme, nil)
 	}
-	return ResolveEyeTheme("", &osCfg)
+	return ResolveEyeTheme(cfg.Listen.EyeTheme, &osCfg)
 }
 
 const (

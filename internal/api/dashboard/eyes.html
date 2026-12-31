@@ -45,6 +45,13 @@
       font-size: 10px; font-weight: 500; cursor: pointer; white-space: nowrap;
     }
     .hud-vision-btn:hover { border-color: #38bdf8; color: #7dd3fc; }
+    .hud-select {
+      height: 26px; padding: 0 6px; border-radius: 5px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.88); color: #e2e8f0;
+      font-size: 11px; font-weight: 500; cursor: pointer; outline: none;
+    }
+    .hud-select:hover, .hud-select:focus { border-color: #38bdf8; color: #7dd3fc; }
   </style>
 </head>
 <body>
@@ -56,9 +63,12 @@
     <button type="button" class="hud-btn" id="btn-camera" title="Toggle Camera gaze" aria-label="Toggle Camera gaze">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
     </button>
-    <button type="button" class="hud-btn" id="btn-theme" title="Cycle eye theme (Serious / Robotic / Friendly)" aria-label="Cycle eye theme">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.5-4.2 6.5-4.2S14.5 8 14.5 8s-2.5 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
-    </button>
+    <select class="hud-select" id="sel-theme" title="Eye theme (saved to config)" aria-label="Eye theme">
+      <option value="auto">Eyes: Auto</option>
+      <option value="serious">Serious</option>
+      <option value="robotic">Robotic</option>
+      <option value="friendly">Friendly</option>
+    </select>
     <button type="button" class="hud-btn" id="btn-style" title="Cycle speech style (Normal / Concise / Staccato)" aria-label="Cycle speech style">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h2.5l3.5-3v9l-3.5-3H2.5zM11 5.5a3.5 3.5 0 010 5M13 3.8a6 6 0 010 8.4"/></svg>
     </button>
@@ -110,7 +120,7 @@
         });
       }
       var btnCamera = document.getElementById('btn-camera');
-      var btnTheme = document.getElementById('btn-theme');
+      var selTheme = document.getElementById('sel-theme');
       var btnStyle = document.getElementById('btn-style');
 
       // Three visual eye themes implementing the exact same 18-emotion vocabulary:
@@ -137,9 +147,11 @@
           colors: { base: '#7dd3fc', listening: '#7dd3fc', thinking: '#94a3b8', speaking: '#34d399', angry: '#ef4444', love: '#cbd5e1', proud: '#eab308', worried: '#f59e0b', focused: '#38bdf8' }
         }
       };
-      var themeOrder = ['serious', 'robotic', 'friendly'];
-      var urlThemeMatch = window.location.search.match(/[?&]theme=(friendly|robotic|serious)\b/i);
-      var manualThemeOverride = urlThemeMatch ? urlThemeMatch[1].toLowerCase() : '';
+      var urlThemeMatch = window.location.search.match(/[?&]theme=(friendly|robotic|serious|auto)\b/i);
+      var savedTheme = '';
+      try { savedTheme = localStorage.getItem('kopos.eye_theme') || ''; } catch (e) {}
+      var configuredTheme = (urlThemeMatch ? urlThemeMatch[1].toLowerCase() : '') || savedTheme || 'auto';
+      var initialEyeTheme = EYE_THEMES[configuredTheme] ? configuredTheme : 'serious';
 
       // 12 expressive emotion presets modeled on cgro00/desk-robot Rocky pack
       // EyeShape fields (in 128x64 reference space): w, h, rt, rb, st, sb, lid, cheek, dx, dy
@@ -176,7 +188,8 @@
         state: 'idle',          // idle | listening | thinking | speaking | watching
         thinkingSince: 0,
         emotion: 'neutral',     // one of EMOTIONS keys
-        eyeTheme: manualThemeOverride || 'serious',
+        eyeTheme: initialEyeTheme,
+        configuredEyeTheme: configuredTheme,
         subject: '',
         listen: false,
         camera: false,
@@ -266,15 +279,18 @@
         syncHUD();
         sendPatch({ camera: { enabled: model.camera } });
       });
-      if (btnTheme) {
-        btnTheme.addEventListener('click', function () {
-          var curIdx = themeOrder.indexOf(model.eyeTheme);
-          var next = themeOrder[(curIdx + 1) % themeOrder.length];
-          manualThemeOverride = next;
-          model.eyeTheme = next;
+      if (selTheme) {
+        selTheme.value = EYE_THEMES[configuredTheme] ? configuredTheme : 'auto';
+        selTheme.addEventListener('change', function () {
+          var val = selTheme.value || 'auto';
+          model.configuredEyeTheme = val;
+          try { localStorage.setItem('kopos.eye_theme', val); } catch (e) {}
+          if (EYE_THEMES[val]) {
+            model.eyeTheme = val;
+          }
           model.pop = 0.16;
-          btnTheme.title = 'Eye theme: ' + EYE_THEMES[next].label + ' (click to cycle)';
           syncHUD();
+          sendPatch({ listen: { eye_theme: val === 'auto' ? '' : val } });
         });
       }
       btnStyle.addEventListener('click', function () {
@@ -310,6 +326,13 @@
             if (msg.type === 'config.snapshot') {
               var cfg = d.config || d;
               if (cfg.listen && typeof cfg.listen.enabled === 'boolean') model.listen = cfg.listen.enabled;
+              if (cfg.listen && typeof cfg.listen.eye_theme === 'string') {
+                var ct = cfg.listen.eye_theme.toLowerCase().trim() || 'auto';
+                model.configuredEyeTheme = ct;
+                if (selTheme) selTheme.value = EYE_THEMES[ct] ? ct : 'auto';
+                if (EYE_THEMES[ct]) model.eyeTheme = ct;
+                try { localStorage.setItem('kopos.eye_theme', ct); } catch (e) {}
+              }
               if (cfg.camera && typeof cfg.camera.enabled === 'boolean') model.camera = cfg.camera.enabled;
               if (cfg.voice && typeof cfg.voice.speech_style === 'string') model.speechStyle = cfg.voice.speech_style;
               if (model.state === 'idle' || model.state === 'listening' || model.state === 'watching') {
@@ -320,9 +343,8 @@
               if (typeof d.listen_enabled === 'boolean') model.listen = d.listen_enabled;
               if (typeof d.camera_enabled === 'boolean') model.camera = d.camera_enabled;
               if (typeof d.speech_style === 'string') model.speechStyle = d.speech_style;
-              if (!manualThemeOverride && typeof d.eye_theme === 'string' && EYE_THEMES[d.eye_theme]) {
+              if (typeof d.eye_theme === 'string' && EYE_THEMES[d.eye_theme] && (!urlThemeMatch || urlThemeMatch[1].toLowerCase() === 'auto')) {
                 model.eyeTheme = d.eye_theme;
-                if (btnTheme) btnTheme.title = 'Eye theme: ' + EYE_THEMES[model.eyeTheme].label + ' (click to cycle)';
               }
               if (typeof d.emotion === 'string' && d.emotion && EMOTIONS[d.emotion]) {
                 setEmotion(d.emotion);
