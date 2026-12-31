@@ -48,6 +48,9 @@ func TestPresetListen_PinsAmbientExternalAuthority(t *testing.T) {
 	if listen.Ceiling != core.AuthorityExternal {
 		t.Fatalf("ambient surface ceiling must not permit escalation; got %v", listen.Ceiling)
 	}
+	if PresetListen("listen").SkillFirstEnabled {
+		t.Fatalf("PresetListen must disable SkillFirstEnabled to keep voice prompts lean")
+	}
 
 	channel := ResolveSecurityClaim(PresetChannel("listen").AuthorityMode, operatorClaim, sec)
 	if channel.Authority != core.AuthorityOperator {

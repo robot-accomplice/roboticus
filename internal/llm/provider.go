@@ -281,6 +281,13 @@ type Request struct {
 	// heuristic reconstruction from assembled request shape. Not sent to the
 	// provider.
 	TaskComplexity string `json:"-"`
+	// Channel carries the originating channel ("listen", "telegram", "api", etc.)
+	// for local KV-cache slot pinning. Not sent to the provider.
+	Channel string `json:"-"`
+	// CacheSlot pins the request to a specific llama.cpp KV cache slot (id_slot)
+	// on local OpenAI-compatible servers so background calls do not evict warm
+	// interactive slots. Nil omits id_slot.
+	CacheSlot *int `json:"-"`
 	// ModelCallTimeout bounds one provider/model HTTP inference call. It resets
 	// for each Complete call, including post-tool and reflection calls, and is
 	// distinct from whole-turn or CLI wait budgets. Not sent to the provider.

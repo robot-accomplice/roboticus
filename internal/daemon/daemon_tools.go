@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -228,7 +229,11 @@ func (a *obsidianVaultSearch) SearchVault(query string, limit int) []agency.Vaul
 	notes := v.SearchNotes(query, limit)
 	out := make([]agency.VaultNote, 0, len(notes))
 	for _, n := range notes {
-		out = append(out, agency.VaultNote{Title: n.Title, Path: n.Path})
+		notePath := strings.TrimSpace(n.Path)
+		if path != "" && notePath != "" && !filepath.IsAbs(notePath) {
+			notePath = filepath.Join(path, notePath)
+		}
+		out = append(out, agency.VaultNote{Title: n.Title, Path: notePath})
 	}
 	return out
 }

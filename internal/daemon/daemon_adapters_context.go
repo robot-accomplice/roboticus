@@ -184,6 +184,9 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 		var catalog []agenttools.ToolCatalogEntry
 		selectedDefs, catalog, searchStats = agenttools.SelectToolDefsWithCatalog(ctx, tools, embedClient, query, cfg)
 		selectedDefs = filterUnauthorizedToolDefs(sess, selectedDefs)
+		if sess != nil && sess.ReadOnlyToolSurface() {
+			catalog = filterReadOnlyCatalog(catalog)
+		}
 		searchSource = "fallback"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)

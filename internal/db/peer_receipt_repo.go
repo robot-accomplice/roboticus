@@ -284,3 +284,76 @@ func VerifyPeerReceiptBinding(rec PeerInteractionReceipt, cardBytes, messageByte
 	}
 	return nil
 }
+
+// PeerMemoryRow is a semantic_memory row returned to or stored from an A2A peer.
+type PeerMemoryRow struct {
+	ID         string
+	Category   string
+	Key        string
+	Content    string
+	Confidence float64
+	Source     string
+	UpdatedAt  string
+}
+
+// QueryPeerSemanticMemory searches active semantic_memory rows matching query and optional category.
+func (s *Store) QueryPeerSemanticMemory(ctx context.Context, query, category string, limit int) ([]PeerMemoryRow, error) {
+	if s == nil {
+		return nil, errors.New("store not configured")
+	}
+	pattern := "%" + query + "%"
+	var (
+		sqlStmt string
+		args    []any
+	)
+	if category != "" {
+		sqlStmt = `SELECT id, category, key, value, confidence, provenance, updated_at
+			FROM semantic_memory
+			WHERE memory_state = 'active' AND category = ?
+			  AND (key LIKE ? OR value LIKE ?)
+			ORDER BY confidence DESC, updated_at DESC LIMIT ?`
+		args = []any{category, pattern, pattern, limit}
+	} else {
+		sqlStmt = `SELECT id, category, key, value, confidence, provenance, updated_at
+			FROM semantic_memory
+			WHERE memory_state = 'active'
+			  AND (key LIKE ? OR value LIKE ? OR category LIKE ?)
+			ORDER BY confidence DESC, updated_at DESC LIMIT ?`
+		args = []any{pattern, pattern, pattern, limit}
+	}
+	rows, err := s.QueryContext(ctx, sqlStmt, args...)
+	if err != nil {
+		return nil, fmt.Errorf("memory query failed: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]PeerMemoryRow, 0)
+	for rows.Next() {
+		var it PeerMemoryRow
+		if scanErr := rows.Scan(&it.ID, &it.Category, &it.Key, &it.Content, &it.Confidence, &it.Source, &it.UpdatedAt); scanErr == nil {
+			items = append(items, it)
+		}
+	}
+	return items, rows.Err()
+}
+
+// UpsertPeerSemanticMemory inserts or updates a peer-shared fact in semantic_memory.
+func (s *Store) UpsertPeerSemanticMemory(ctx context.Context, id, category, key, content string, confidence float64, reason, provenance string) error {
+	if s == nil {
+		return errors.New("store not configured")
+	}
+	_, err := s.ExecContext(ctx, `
+		INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state, state_reason, provenance, updated_at)
+		VALUES (?, ?, ?, ?, ?, 'active', ?, ?, datetime('now'))
+		ON CONFLICT(category, key) DO UPDATE SET
+			value = excluded.value,
+			confidence = excluded.confidence,
+			memory_state = 'active',
+			state_reason = excluded.state_reason,
+			provenance = excluded.provenance,
+			updated_at = datetime('now')`,
+		id, category, key, content, confidence, reason, provenance)
+	if err != nil {
+		return fmt.Errorf("store shared memory: %w", err)
+	}
+	return nil
+}

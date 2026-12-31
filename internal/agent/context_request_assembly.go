@@ -460,10 +460,15 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	result, contractViolations := enforceContextContract(result, cb.toolDefs)
 	logContextContract(contractViolations)
 
+	sessionChannel := ""
+	if session != nil {
+		sessionChannel = session.Channel
+	}
 	return &llm.Request{
 		Messages:        result,
 		Tools:           cb.toolDefs,
 		ToolChoice:      requiredToolChoice(session, cb.toolDefs),
+		Channel:         sessionChannel,
 		MaxTokens:       0, // no-limit: length is shaped in-prompt, not capped
 		ContextBudget:   st.budget,
 		ContextWindow:   cb.config.ModelContextWindow,

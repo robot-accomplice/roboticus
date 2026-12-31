@@ -16,6 +16,7 @@ import (
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/llm"
+	"kopos/internal/textutil"
 )
 
 const (
@@ -249,7 +250,7 @@ func firstSpokenSentence(text string) string {
 		}
 	}
 	if len(text) > 160 {
-		return strings.TrimSpace(text[:160])
+		return strings.TrimSpace(textutil.TruncateBytes(text, 160))
 	}
 	return text
 }

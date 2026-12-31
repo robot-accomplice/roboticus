@@ -3,11 +3,13 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"kopos/internal/core"
 	"kopos/internal/errbus"
+	"kopos/internal/llm"
 	"kopos/internal/pipeline/guards"
 	"kopos/internal/pipeline/trace"
 	"kopos/internal/pipeline/turndiag"
@@ -57,7 +59,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		// prompt it died on. A context-overflow rejection is exactly when an operator needs to
 		// know what filled the window, and it was the one failure that wrote no assembled-prompt
 		// capture at all: diagnosis then rests on argument instead of evidence.
-		if guardErr != nil {
+		if guardErr != nil && !errors.Is(guardErr, llm.ErrYieldedToTurn) {
 			dr.SetSummaryField("status", "failed")
 			dr.RecordEvent("inference_failed", "error",
 				"the turn produced no answer",

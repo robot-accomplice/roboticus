@@ -290,7 +290,7 @@ func hasSuccessfulToolMessageNamed(session *Session, name string) bool {
 // (its absence is what makes the model reproduce the call format as text), and returns a
 // generation-time directive to invoke it. No prose-rejection pass.
 func constrainRequestToolsForDelegationPhase(session *Session, req *llm.Request, reg *ToolRegistry) (string, bool, string) {
-	if session == nil || req == nil {
+	if session == nil || req == nil || session.ReadOnlyToolSurface() {
 		return "", false, ""
 	}
 	// Already delegated this session — the action is satisfied, nothing to shape.

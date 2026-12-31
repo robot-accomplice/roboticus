@@ -267,3 +267,27 @@ func (s *Store) ResolveInterruptedTurn(ctx context.Context, turnID, resolution s
 		`UPDATE turn_interruptions SET resolution = ? WHERE turn_id = ?`, resolution, turnID)
 	return err
 }
+
+// CountRunningTurns returns the number of turns currently in status='running'.
+func (s *Store) CountRunningTurns(ctx context.Context) (int, error) {
+	if s == nil {
+		return 0, nil
+	}
+	var cnt int
+	err := s.QueryRowContext(ctx, `SELECT COUNT(*) FROM turns WHERE status = 'running'`).Scan(&cnt)
+	return cnt, err
+}
+
+// HasRecentHumanTurn reports whether any non-autonomous turn was created within window.
+func (s *Store) HasRecentHumanTurn(ctx context.Context, window time.Duration) bool {
+	if s == nil {
+		return false
+	}
+	cutoff := time.Now().UTC().Add(-window).Format("2006-01-02 15:04:05")
+	var cnt int
+	err := s.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM turns
+		WHERE channel NOT IN ('agency', 'cron', 'heartbeat', 'system')
+		  AND created_at >= ?`, cutoff).Scan(&cnt)
+	return err == nil && cnt > 0
+}

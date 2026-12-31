@@ -359,7 +359,9 @@ func (r *InspirationRepository) CountPendingIdeas(ctx context.Context) (int, err
 }
 
 // LastReflectionRequest returns the rendered request text from the most recent completed
-// ("ok" or "empty") inspiration_log entry, or "" if none exists.
+// ("ok", "empty", or "unparsed") inspiration_log entry, or "" if none exists.
+// Including "unparsed" prevents an unchanged prompt that produced unparseable output from
+// re-running on every hourly consolidation tick until the underlying inputs change.
 func (r *InspirationRepository) LastReflectionRequest(ctx context.Context) (string, error) {
 	if r.store == nil {
 		return "", nil
@@ -367,7 +369,7 @@ func (r *InspirationRepository) LastReflectionRequest(ctx context.Context) (stri
 	var req string
 	err := r.store.QueryRowContext(ctx, `
 		SELECT request FROM inspiration_log
-		 WHERE status IN ('ok', 'empty')
+		 WHERE status IN ('ok', 'empty', 'unparsed')
 		 ORDER BY updated_at DESC, rowid DESC LIMIT 1`).Scan(&req)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
