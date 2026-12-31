@@ -49,6 +49,9 @@ func (d *Daemon) triggerAgencyOnEvent(source, detail string) bool {
 			Str("source", source).
 			Str("detail", detail).
 			Msg("agency: queued initiative evaluation from world-state event")
+		if source == "a2a_peer" {
+			d.publishPresenceEmotion("surprised", detail, 3500)
+		}
 		if d.store != nil {
 			repo := db.NewAgencyCommitmentRepository(d.store)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

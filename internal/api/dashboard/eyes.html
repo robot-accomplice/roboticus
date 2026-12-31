@@ -270,11 +270,16 @@
               if (typeof d.listen_enabled === 'boolean') model.listen = d.listen_enabled;
               if (typeof d.camera_enabled === 'boolean') model.camera = d.camera_enabled;
               if (typeof d.speech_style === 'string') model.speechStyle = d.speech_style;
+              if (typeof d.emotion === 'string' && d.emotion && EMOTIONS[d.emotion]) {
+                setEmotion(d.emotion);
+                var holdMs = (typeof d.hold_ms === 'number' && d.hold_ms > 0) ? d.hold_ms : 4000;
+                model.cameraGazeUntil = Math.max(model.cameraGazeUntil || 0, performance.now() + holdMs);
+              }
               if (d.state) {
                 model.state = d.state;
                 model.thinkingSince = (d.state === 'thinking') ? performance.now() : 0;
                 if (d.state === 'thinking') setEmotion('thinking');
-                else if (d.state === 'speaking') setEmotion('happy');
+                else if (d.state === 'speaking' && !(typeof d.emotion === 'string' && EMOTIONS[d.emotion])) setEmotion('happy');
                 else if (d.state === 'listening' && (model.emotion === 'thinking' || performance.now() > model.cameraGazeUntil)) setEmotion('curious');
                 else if (d.state === 'idle' && (model.emotion === 'thinking' || performance.now() > model.cameraGazeUntil)) setEmotion('neutral');
               }

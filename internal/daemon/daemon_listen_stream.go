@@ -39,12 +39,16 @@ func (d *Daemon) dispatchListenPipeline(ctx context.Context, cfg *core.Config, a
 		if speaker != nil {
 			speaker.Abort()
 		}
+		d.microReact(ctx, "listen_error", "sad", "Hit a snag.", microReactionCooldown)
 		return err
 	}
 
 	reply := ""
 	if outcome != nil {
 		reply = strings.TrimSpace(outcome.Content)
+	}
+	if reply != "" {
+		d.publishPresenceEmotion(InferReplyEmotion(reply, nil), "", microReactionDefaultHoldMs)
 	}
 	if speaker != nil {
 		if speaker.Finish() {
