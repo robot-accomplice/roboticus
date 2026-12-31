@@ -98,6 +98,7 @@ func (d *Daemon) startFaceRecognitionLoop(ctx context.Context, cfg core.Config, 
 				}
 				d.listenMu.Unlock()
 				if arrivalPerson != "" {
+					d.microReact(context.Background(), "presence_arrival:"+arrivalPerson, "happy", arrivalMicroGreeting(arrivalPerson, time.Now()), arrivalGreetingMinCooldown)
 					d.triggerAgencyOnEvent("presence_arrival", arrivalPerson)
 				}
 
