@@ -130,7 +130,13 @@
         skeptical: (function () { var o = both(eye(34, 22, 8, 10, 4, 0, 10, 0, 0, 2), {}, 0.12, 4, 0); o.r = eye(34, 34, 12, 12, -4, 0, 0, 0, 0, -3); return o; })(),
         excited:   both(eye(38, 40, 15, 14, 0, 0, 0, 11, 0, -2), { sparkle: true, bounce: true, pop: true }, 0.28, 0, -2),
         love:      both(eye(36, 34, 14, 12, 0, 0, 0, 14, 0, 0), { hearts: true, blush: true }, 0.22, 0, 0),
-        confused:  (function () { var o = both(eye(32, 36, 13, 12, -5, 0, 0, 0, 0, 0), { question: true, wobble: true }, 0.14, -3, -2); o.r = eye(28, 24, 10, 10, 4, 0, 0, 0, 0, 4); return o; })()
+        confused:  (function () { var o = both(eye(32, 36, 13, 12, -5, 0, 0, 0, 0, 0), { question: true, wobble: true }, 0.14, -3, -2); o.r = eye(28, 24, 10, 10, 4, 0, 0, 0, 0, 4); return o; })(),
+        proud:     both(eye(36, 30, 13, 10, -2, 0, 4, 13, 0, -1), { sparkle: true, blush: true }, 0.22, 0, -2),
+        focused:   both(eye(35, 25, 9, 10, 6, 0, 7, 0, 0, 0), {}, 0.12, 0, 0),
+        amused:    (function () { var o = both(eye(36, 32, 14, 11, 0, 0, 3, 14, 0, 0), { blush: true }, 0.18, 3, -1); o.r = eye(34, 24, 12, 10, 3, 0, 8, 12, 0, 1); return o; })(),
+        worried:   both(eye(34, 34, 12, 12, -8, 0, 2, 0, 0, 2), { tear: true, wobble: true }, 0.12, -2, 3),
+        wink:      (function () { var o = both(eye(36, 34, 14, 12, 0, 0, 0, 12, 0, 0), { blush: true, sparkle: true }, 0.24, 0, -1); o.r = eye(34, 8, 6, 6, 0, 0, 16, 14, 0, 2); return o; })(),
+        shy:       both(eye(31, 29, 12, 11, -3, 0, 5, 10, 0, 2), { blush: true }, 0.10, -4, 3)
       };
 
       var styles = ['', 'concise', 'staccato'];
@@ -551,7 +557,10 @@
         else if (model.state === 'thinking') { color = '#818cf8'; glow = 28; }
         else if (model.state === 'speaking') { color = '#34d399'; glow = 36; }
         else if (model.emotion === 'angry') { color = '#f87171'; glow = 30; }
-        else if (model.emotion === 'love') { color = '#f472b6'; glow = 30; }
+        else if (model.emotion === 'love' || model.emotion === 'shy') { color = '#f472b6'; glow = 30; }
+        else if (model.emotion === 'proud' || model.emotion === 'excited') { color = '#fbbf24'; glow = 32; }
+        else if (model.emotion === 'worried') { color = '#f59e0b'; glow = 24; }
+        else if (model.emotion === 'focused') { color = '#60a5fa'; glow = 26; }
 
         var cx = W / 2 + (model.gazeX * 10 + look.gx * 0.6) * scale + wobbleX + shakeX;
         var cy = H / 2 + (model.gazeY * 6 + look.gy * 0.6) * scale + bounceY;
