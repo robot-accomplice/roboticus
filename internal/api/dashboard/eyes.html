@@ -368,6 +368,241 @@
         }
       }
 
+      function drawTaperedEyebrow(cx, cy, halfW, isLeft, scale, e, emotion) {
+        var dir = isLeft ? -1 : 1;
+        var innerX = cx - dir * (halfW * 0.96);
+        var outerX = cx + dir * (halfW * 1.16);
+        var archX  = cx + dir * (halfW * 0.38);
+
+        var baseLift = -14.8 * scale;
+        if (emotion === 'surprised') baseLift -= 4.8 * scale;
+        else if (emotion === 'curious') baseLift -= (isLeft ? 2.6 : 1.0) * scale;
+        else if (emotion === 'skeptical') baseLift += (isLeft ? 2.2 : -4.2) * scale;
+        else if (emotion === 'amused') baseLift += (isLeft ? -1.4 : 1.0) * scale;
+        else if (emotion === 'focused' || emotion === 'angry') baseLift += 2.2 * scale;
+        else if (emotion === 'sleepy') baseLift += 1.8 * scale;
+
+        var lidDrop = e.lid * 0.14 * scale;
+        var slant = e.st * 0.42 * scale;
+        var innerY = cy + baseLift + lidDrop + slant;
+        var archY  = cy + baseLift + lidDrop - 2.6 * scale - slant * 0.15;
+        var outerY = cy + baseLift + lidDrop + 1.2 * scale - slant * 0.38;
+
+        var headT = 2.9 * scale, bodyT = 2.5 * scale, tailT = 0.65 * scale;
+        ctx.save();
+        var grad = ctx.createLinearGradient(innerX, innerY, outerX, outerY);
+        grad.addColorStop(0, 'rgba(148, 163, 184, 0.78)');
+        grad.addColorStop(0.28, 'rgba(203, 213, 225, 0.92)');
+        grad.addColorStop(0.75, 'rgba(148, 163, 184, 0.85)');
+        grad.addColorStop(1, 'rgba(100, 116, 139, 0.45)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(innerX, innerY - headT * 0.65);
+        ctx.quadraticCurveTo(archX, archY - bodyT * 0.72, outerX, outerY - tailT * 0.5);
+        ctx.quadraticCurveTo(outerX + dir * 1.2 * scale, outerY + 0.4 * scale, outerX, outerY + tailT * 0.5);
+        ctx.quadraticCurveTo(archX - dir * 1.5 * scale, archY + bodyT * 0.45, innerX + dir * 0.6 * scale, innerY + headT * 0.55);
+        ctx.quadraticCurveTo(innerX - dir * 1.1 * scale, innerY, innerX, innerY - headT * 0.65);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawSeriousHumanEye(cx, cy, e, isLeft, scale, blinkAmt, px, py, emotion) {
+        var halfW = (e.w * 0.66) * scale;
+        var openFactor = Math.max(0.06, (e.h / 34) * (1 - blinkAmt * 0.94));
+        var lidDrop = Math.min(0.75, (e.lid / 20));
+        var cheekLift = Math.min(0.55, (e.cheek / 24));
+        var upperArch = (11.5 * openFactor * (1 - lidDrop * 0.72)) * scale;
+        var lowerArch = (9.5 * openFactor * (1 - cheekLift * 0.85)) * scale;
+
+        var innerX = isLeft ? (cx + halfW) : (cx - halfW);
+        var outerX = isLeft ? (cx - halfW) : (cx + halfW);
+        var innerY = cy + 1.4 * scale;
+        var outerY = cy - 0.8 * scale - (e.st * 0.14 * scale);
+
+        ctx.save();
+        function almondPath() {
+          ctx.beginPath();
+          ctx.moveTo(outerX, outerY);
+          ctx.bezierCurveTo(outerX + (cx - outerX) * 0.45, cy - upperArch * 1.25, innerX + (cx - innerX) * 0.40, cy - upperArch * 1.15, innerX, innerY);
+          ctx.bezierCurveTo(innerX + (cx - innerX) * 0.42, cy + lowerArch * 1.10, outerX + (cx - outerX) * 0.45, cy + lowerArch * 1.15, outerX, outerY);
+          ctx.closePath();
+        }
+
+        if (blinkAmt < 0.88 && e.h > 10) {
+          almondPath();
+          ctx.save();
+          ctx.clip();
+          var sGrad = ctx.createRadialGradient(cx, cy - 1 * scale, 2 * scale, cx, cy, halfW * 1.05);
+          sGrad.addColorStop(0, '#e2e8f0');
+          sGrad.addColorStop(0.7, '#cbd5e1');
+          sGrad.addColorStop(1, '#64748b');
+          ctx.fillStyle = sGrad;
+          ctx.fillRect(cx - halfW - 4, cy - upperArch - 12, halfW * 2 + 8, (upperArch + lowerArch) + 24);
+
+          var ix = cx + px * halfW * 0.34;
+          var iy = cy + py * Math.max(upperArch, 6 * scale) * 0.28;
+          var irisR = Math.min(halfW * 0.46, 10.2 * scale);
+
+          var irisInner = '#38bdf8', irisMid = '#0369a1', irisOuter = '#0f172a';
+          if (emotion === 'angry') { irisInner = '#f97316'; irisMid = '#991b1b'; irisOuter = '#1f0a0a'; }
+          else if (emotion === 'proud' || emotion === 'excited') { irisInner = '#7dd3fc'; irisMid = '#0284c7'; irisOuter = '#0c1929'; }
+          else if (emotion === 'worried' || emotion === 'sad') { irisInner = '#94a3b8'; irisMid = '#334155'; irisOuter = '#0f172a'; }
+
+          var iGrad = ctx.createRadialGradient(ix, iy, irisR * 0.22, ix, iy, irisR);
+          iGrad.addColorStop(0, irisInner);
+          iGrad.addColorStop(0.68, irisMid);
+          iGrad.addColorStop(1, irisOuter);
+          ctx.fillStyle = iGrad;
+          ctx.beginPath(); ctx.arc(ix, iy, irisR, 0, Math.PI * 2); ctx.fill();
+
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.16)';
+          ctx.lineWidth = Math.max(0.6, scale * 0.35);
+          for (var a = 0; a < 12; a++) {
+            var ang = (a / 12) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(ix + Math.cos(ang) * irisR * 0.38, iy + Math.sin(ang) * irisR * 0.38);
+            ctx.lineTo(ix + Math.cos(ang) * irisR * 0.88, iy + Math.sin(ang) * irisR * 0.88);
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = '#090d16';
+          ctx.lineWidth = Math.max(1.1, scale * 0.65);
+          ctx.beginPath(); ctx.arc(ix, iy, irisR, 0, Math.PI * 2); ctx.stroke();
+
+          var dilation = 0.44;
+          if (emotion === 'surprised' || emotion === 'excited' || emotion === 'love') dilation = 0.56;
+          else if (emotion === 'focused' || emotion === 'angry' || emotion === 'skeptical') dilation = 0.36;
+          ctx.fillStyle = '#030508';
+          ctx.beginPath(); ctx.arc(ix, iy, irisR * dilation, 0, Math.PI * 2); ctx.fill();
+
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+          ctx.beginPath(); ctx.arc(ix - irisR * 0.28, iy - irisR * 0.28, Math.max(1.2, irisR * 0.16), 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.45)';
+          ctx.beginPath(); ctx.arc(ix + irisR * 0.24, iy + irisR * 0.22, Math.max(0.7, irisR * 0.08), 0, Math.PI * 2); ctx.fill();
+
+          var lidShadow = ctx.createLinearGradient(cx, cy - upperArch, cx, cy - upperArch + 6 * scale);
+          lidShadow.addColorStop(0, 'rgba(3, 7, 18, 0.65)');
+          lidShadow.addColorStop(1, 'rgba(3, 7, 18, 0)');
+          ctx.fillStyle = lidShadow;
+          ctx.fillRect(cx - halfW - 2, cy - upperArch - 2, halfW * 2 + 4, 7 * scale);
+          ctx.restore();
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+          ctx.lineWidth = Math.max(0.8, scale * 0.45);
+          ctx.beginPath();
+          ctx.moveTo(outerX + (isLeft ? 2 * scale : -2 * scale), outerY - 3.5 * scale);
+          ctx.quadraticCurveTo(cx, cy - upperArch * 1.38 - 2.5 * scale, innerX + (isLeft ? -2 * scale : 2 * scale), innerY - 3.2 * scale);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = Math.max(1.5, scale * 0.95);
+          ctx.beginPath();
+          ctx.moveTo(outerX, outerY);
+          ctx.bezierCurveTo(outerX + (cx - outerX) * 0.45, cy - upperArch * 1.25, innerX + (cx - innerX) * 0.40, cy - upperArch * 1.15, innerX, innerY);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+          ctx.lineWidth = Math.max(0.8, scale * 0.45);
+          ctx.beginPath();
+          ctx.moveTo(innerX, innerY);
+          ctx.bezierCurveTo(innerX + (cx - innerX) * 0.42, cy + lowerArch * 1.10, outerX + (cx - outerX) * 0.45, cy + lowerArch * 1.15, outerX, outerY);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = Math.max(1.6, scale * 0.95);
+          ctx.beginPath();
+          ctx.moveTo(outerX, outerY + 1 * scale);
+          ctx.quadraticCurveTo(cx, cy + (e.cheek > 5 ? -2 : 3) * scale, innerX, innerY);
+          ctx.stroke();
+        }
+
+        drawTaperedEyebrow(cx, cy, halfW, isLeft, scale, e, emotion);
+        ctx.restore();
+      }
+
+      function drawRoboOledEye(cx, cy, e, isLeft, scale, blinkAmt, emotion) {
+        var w = (e.w * 0.78) * scale;
+        var h = Math.max(3.5, (e.h * 1.18) * scale * (1 - blinkAmt * 0.93));
+        var r = Math.min(w * 0.40, h * 0.46);
+        var color = '#4FF7FF';
+        if (model.state === 'speaking') color = '#4AF6C8';
+        else if (emotion === 'angry') color = '#FF5C5C';
+        else if (emotion === 'worried') color = '#FFB84D';
+        else if (emotion === 'proud' || emotion === 'excited') color = '#66FFFF';
+        else if (emotion === 'thinking') color = '#7CC6FF';
+
+        var glow = Math.max(14, w * 0.62);
+        var pad = Math.ceil(glow * 1.5) + 8;
+        var ow = Math.ceil(w + pad * 2);
+        var oh = Math.ceil(h + pad * 2);
+        if (!drawEye._buf) drawEye._buf = document.createElement('canvas');
+        var buf = drawEye._buf;
+        if (buf.width < ow || buf.height < oh) {
+          buf.width = Math.max(buf.width, ow);
+          buf.height = Math.max(buf.height, oh);
+        }
+        var bctx = buf.getContext('2d');
+        bctx.clearRect(0, 0, ow, oh);
+        var bx = pad, by = pad;
+
+        bctx.save();
+        bctx.fillStyle = color;
+        bctx.beginPath();
+        bctx.moveTo(bx + r, by);
+        bctx.lineTo(bx + w - r, by);
+        bctx.quadraticCurveTo(bx + w, by, bx + w, by + r);
+        bctx.lineTo(bx + w, by + h - r);
+        bctx.quadraticCurveTo(bx + w, by + h, bx + w - r, by + h);
+        bctx.lineTo(bx + r, by + h);
+        bctx.quadraticCurveTo(bx, by + h, bx, by + h - r);
+        bctx.lineTo(bx, by + r);
+        bctx.quadraticCurveTo(bx, by, bx + r, by);
+        bctx.closePath();
+        bctx.fill();
+
+        bctx.save();
+        bctx.clip();
+        bctx.fillStyle = 'rgba(10, 15, 20, 0.30)';
+        var step = Math.max(3, Math.round(scale * 2.1));
+        for (var sy = by; sy < by + h; sy += step) {
+          bctx.fillRect(bx, sy, w, Math.max(1, step * 0.36));
+        }
+        bctx.restore();
+
+        bctx.globalCompositeOperation = 'destination-out';
+        if (e.lid > 0.3 && blinkAmt < 0.85) bctx.fillRect(0, 0, ow, by + e.lid * 1.15 * scale);
+        if (Math.abs(e.st) > 0.3 && blinkAmt < 0.85) {
+          var st = e.st * 1.35 * scale;
+          var topY = by + (e.lid > 0.3 ? e.lid * 1.15 * scale : 0);
+          bctx.beginPath();
+          if (isLeft) {
+            if (st > 0) { bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY + st); bctx.lineTo(0, topY); }
+            else { bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY); bctx.lineTo(0, topY - st); }
+          } else {
+            if (st > 0) { bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY); bctx.lineTo(0, topY + st); }
+            else { bctx.moveTo(0, 0); bctx.lineTo(ow, 0); bctx.lineTo(ow, topY - st); bctx.lineTo(0, topY); }
+          }
+          bctx.closePath();
+          bctx.fill();
+        }
+        if (e.cheek > 0.5 && blinkAmt < 0.65) {
+          var ch = e.cheek * 1.25 * scale;
+          bctx.beginPath();
+          bctx.ellipse(bx + w / 2, by + h + ch * 0.15, w * 0.58, ch * 0.95, 0, Math.PI, 0, false);
+          bctx.fill();
+        }
+        bctx.restore();
+
+        ctx.save();
+        ctx.shadowColor = color;
+        ctx.shadowBlur = glow;
+        ctx.drawImage(buf, 0, 0, ow, oh, cx - w / 2 - pad, cy - h / 2 - pad, ow, oh);
+        ctx.shadowBlur = glow * 0.35;
+        ctx.drawImage(buf, 0, 0, ow, oh, cx - w / 2 - pad, cy - h / 2 - pad, ow, oh);
+        ctx.restore();
+      }
+
       function drawEye(cx, cy, e, isLeft, scale, color, glow, blinkAmt, px, py, theme) {
         theme = theme || EYE_THEMES.serious;
         var w = e.w * scale * theme.scaleW;
@@ -647,10 +882,20 @@
 
         var cx = W / 2 + (model.gazeX * 10 + look.gx * 0.6) * scale + wobbleX + shakeX;
         var cy = H / 2 + (model.gazeY * 6 + look.gy * 0.6) * scale + bounceY;
-        var halfGap = (theme.scaleW > 1.05 ? 27 : 25) * scale;
 
-        drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
-        drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
+        if (model.eyeTheme === 'serious') {
+          var halfGapS = 28 * scale;
+          drawSeriousHumanEye(W / 2 - halfGapS, H / 2 + 3 * scale, model.curL, true, scale, blinkAmt, model.pupilX + look.gx * 0.05, model.pupilY + look.gy * 0.05, model.emotion);
+          drawSeriousHumanEye(W / 2 + halfGapS, H / 2 + 3 * scale, model.curR, false, scale, blinkAmt, model.pupilX + look.gx * 0.05, model.pupilY + look.gy * 0.05, model.emotion);
+        } else if (model.eyeTheme === 'robotic') {
+          var halfGapR = 23 * scale;
+          drawRoboOledEye(cx - halfGapR + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale, blinkAmt, model.emotion);
+          drawRoboOledEye(cx + halfGapR + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale, blinkAmt, model.emotion);
+        } else {
+          var halfGap = 25 * scale;
+          drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
+          drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
+        }
 
         // Theme-matched speaking indicator
         if (model.state === 'speaking') {
