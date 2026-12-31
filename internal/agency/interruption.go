@@ -48,6 +48,8 @@ func (b InitiativeBrief) FormatForOperator() string {
 // initiative brief is ready for delivery.
 type InterruptionContext struct {
 	OperatorAtDesk     bool
+	KnownUserNearby    bool // true only when an enrolled known person was recently recognized
+	UserAwake          bool // true only when live activity (HID idle / recent turn) confirms wakefulness
 	JustArrived        bool
 	InActiveTurn       bool
 	InQuietHours       bool
@@ -92,16 +94,22 @@ func ScoreInterruption(value, urgency float64, ctx InterruptionContext, th Inter
 		med = defaultMediumInterruptThreshold
 	}
 
+	knownAwake := (ctx.KnownUserNearby || ctx.OperatorAtDesk) && ctx.UserAwake
+	// Wall-clock quiet hours assume the operator is asleep; if we have live
+	// evidence that a known user is physically nearby AND actively awake, do
+	// not falsely treat them as asleep.
+	effectiveQuiet := ctx.InQuietHours && !knownAwake
+
 	cost := costNormalWork
 	costReason := "normal_work"
 	switch {
-	case ctx.InQuietHours:
+	case effectiveQuiet:
 		cost = costBusyOrQuiet
 		costReason = "quiet_hours"
 	case ctx.InActiveTurn:
 		cost = costBusyOrQuiet
 		costReason = "active_turn"
-	case ctx.JustArrived && ctx.OperatorAtDesk:
+	case ctx.JustArrived && knownAwake:
 		cost = costJustArrived
 		costReason = "presence_arrival"
 	}
@@ -115,9 +123,9 @@ func ScoreInterruption(value, urgency float64, ctx InterruptionContext, th Inter
 	}
 
 	switch {
-	case net >= high && ctx.OperatorAtDesk && ctx.VoiceEnabled && !ctx.InQuietHours && !ctx.InActiveTurn:
+	case net >= high && ctx.VoiceEnabled && knownAwake && !ctx.InActiveTurn:
 		res.Channel = ChannelVoice
-		res.Reason = "high_net_score_at_desk"
+		res.Reason = "high_net_score_known_user_awake"
 	case net >= med:
 		res.Channel = ChannelTelegram
 		res.Reason = "above_medium_threshold"

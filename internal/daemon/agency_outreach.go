@@ -40,13 +40,14 @@ func (d *Daemon) newOutreachSender(cur *core.Config) outreachSender {
 		interruptCtx: func(now time.Time) agency.InterruptionContext {
 			quiet, err := core.ParseQuietHours(cur.Agency.QuietHoursStart, cur.Agency.QuietHoursEnd)
 			inQuiet := err == nil && quiet.Contains(now)
-			atDesk := d.CurrentRecognizedPerson(5*time.Minute) != ""
-			justArrived := d.CurrentRecognizedPerson(2*time.Minute) != ""
+			_, nearby, awake, _ := d.knownUserNearbyAndAwake(context.Background())
 			return agency.InterruptionContext{
-				OperatorAtDesk: atDesk,
-				JustArrived:    justArrived,
-				InQuietHours:   inQuiet,
-				VoiceEnabled:   cur.Voice.Enabled,
+				OperatorAtDesk:  nearby,
+				KnownUserNearby: nearby,
+				UserAwake:       awake,
+				JustArrived:     nearby && awake,
+				InQuietHours:    inQuiet,
+				VoiceEnabled:    cur.Voice.Enabled,
 			}
 		},
 		speakCue: func(ctx context.Context, text string) {
