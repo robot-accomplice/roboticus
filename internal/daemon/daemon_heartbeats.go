@@ -45,7 +45,7 @@ func (d *Daemon) runHeartbeatLoop(
 	if d.store != nil {
 		daemon.SetResultRecorder(func(rctx context.Context, kind schedule.HeartbeatTaskKind, res schedule.TaskResult, dur time.Duration) {
 			metrics := fmt.Sprintf(`{"duration_ms":%d}`, dur.Milliseconds())
-			if err := d.store.RecordHeartbeatTaskResult(core.WithDBWriter(rctx, "heartbeat"), string(kind), res.Success, res.Message, metrics); err != nil {
+			if err := d.store.RecordHeartbeatTaskResult(core.WithDBWriter(rctx, core.DBWriterHeartbeat), string(kind), res.Success, res.Message, metrics); err != nil {
 				log.Debug().Err(err).Str("task", string(kind)).Msg("heartbeat result persistence failed")
 			}
 		})

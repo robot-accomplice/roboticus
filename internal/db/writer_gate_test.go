@@ -54,6 +54,7 @@ func TestWriterGate_Classification(t *testing.T) {
 	background := []string{
 		core.DBWriterDiagnostics, core.DBWriterHygiene, core.DBWriterAppAutonomy,
 		core.DBWriterMemoryConsolidation, core.DBWriterAgency, core.DBWriterTreasury,
+		core.DBWriterApprovalReconciler, core.DBWriterInferenceCost, core.DBWriterHeartbeat,
 	}
 	for _, w := range background {
 		if writerIsCritical(core.WithDBWriter(context.Background(), w)) {

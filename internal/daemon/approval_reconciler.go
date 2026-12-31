@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"kopos/internal/agent/policy"
+	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/listen"
 	"kopos/internal/pipeline"
@@ -43,6 +44,7 @@ func (d *Daemon) runApprovalReconciler(ctx context.Context) {
 // sweepForResume drives both resume paths: approved suspended turns (run the approved call and
 // deliver) and denied/timed_out suspended turns (deliver the denial reply without executing the tool).
 func (d *Daemon) sweepForResume(ctx context.Context) {
+	ctx = core.WithDBWriter(ctx, core.DBWriterApprovalReconciler)
 	d.expireOverdueApprovals(ctx)
 	d.sweepApprovedForResume(ctx)
 	d.sweepDeniedForResume(ctx)

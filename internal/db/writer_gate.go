@@ -33,6 +33,9 @@ var backgroundWriters = map[string]struct{}{
 	core.DBWriterMemoryConsolidation: {},
 	core.DBWriterAgency:              {},
 	core.DBWriterTreasury:            {},
+	core.DBWriterApprovalReconciler:  {},
+	core.DBWriterInferenceCost:       {},
+	core.DBWriterHeartbeat:           {},
 }
 
 // writerIsCritical reports whether a write must NOT yield (inference path, startup,
