@@ -7,8 +7,61 @@ import (
 	"sync"
 	"time"
 
+	"kopos/internal/core"
+
 	"github.com/rs/zerolog/log"
 )
+
+const (
+	EyeThemeFriendly = "friendly"
+	EyeThemeRobotic  = "robotic"
+	EyeThemeSerious  = "serious"
+)
+
+// ResolveEyeTheme deterministically selects an eye theme ("serious", "robotic",
+// or "friendly") from an explicit setting or the agent's OS.toml personality.
+func ResolveEyeTheme(configured string, osCfg *core.OsConfig) string {
+	switch strings.ToLower(strings.TrimSpace(configured)) {
+	case EyeThemeFriendly, EyeThemeRobotic, EyeThemeSerious:
+		return strings.ToLower(strings.TrimSpace(configured))
+	}
+	if osCfg == nil {
+		return EyeThemeSerious
+	}
+	blob := strings.ToLower(strings.Join([]string{
+		osCfg.Voice.Humor,
+		osCfg.Voice.Formality,
+		osCfg.Voice.Verbosity,
+		osCfg.Voice.Warmth,
+		osCfg.Voice.PromptText,
+	}, " "))
+	for _, kw := range []string{"robot", "droid", "mechanical", "telemetry", "staccato", "cybernetic"} {
+		if strings.Contains(blob, kw) {
+			return EyeThemeRobotic
+		}
+	}
+	for _, kw := range []string{"playful", "cheerful", "bubbly", "cartoon", "whimsical", "rocky", "amaze!"} {
+		if strings.Contains(blob, kw) {
+			return EyeThemeFriendly
+		}
+	}
+	return EyeThemeSerious
+}
+
+func (d *Daemon) effectiveEyeTheme() string {
+	if d == nil {
+		return EyeThemeSerious
+	}
+	cfg := d.currentConfig()
+	if cfg == nil {
+		return EyeThemeSerious
+	}
+	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
+	if err != nil {
+		return EyeThemeSerious
+	}
+	return ResolveEyeTheme("", &osCfg)
+}
 
 const (
 	microReactionDefaultHoldMs  = 4000
