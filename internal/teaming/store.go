@@ -38,39 +38,23 @@ func QueryPeerMemory(ctx context.Context, store *db.Store, req MemoryQueryReques
 	if limit > 50 {
 		limit = 50
 	}
-	pattern := "%" + q + "%"
-	var (
-		sqlStmt string
-		args    []any
-	)
-	if cat := strings.TrimSpace(req.Category); cat != "" {
-		sqlStmt = `SELECT id, category, key, value, confidence, provenance, updated_at
-			FROM semantic_memory
-			WHERE memory_state = 'active' AND category = ?
-			  AND (key LIKE ? OR value LIKE ?)
-			ORDER BY confidence DESC, updated_at DESC LIMIT ?`
-		args = []any{cat, pattern, pattern, limit}
-	} else {
-		sqlStmt = `SELECT id, category, key, value, confidence, provenance, updated_at
-			FROM semantic_memory
-			WHERE memory_state = 'active'
-			  AND (key LIKE ? OR value LIKE ? OR category LIKE ?)
-			ORDER BY confidence DESC, updated_at DESC LIMIT ?`
-		args = []any{pattern, pattern, pattern, limit}
-	}
-	rows, err := store.QueryContext(ctx, sqlStmt, args...)
+	rows, err := store.QueryPeerSemanticMemory(ctx, q, strings.TrimSpace(req.Category), limit)
 	if err != nil {
-		return nil, fmt.Errorf("memory query failed: %w", err)
+		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	items := make([]MemoryItem, 0)
-	for rows.Next() {
-		var it MemoryItem
-		if scanErr := rows.Scan(&it.ID, &it.Category, &it.Key, &it.Content, &it.Confidence, &it.Source, &it.UpdatedAt); scanErr == nil {
-			items = append(items, it)
-		}
+	items := make([]MemoryItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, MemoryItem{
+			ID:         r.ID,
+			Category:   r.Category,
+			Key:        r.Key,
+			Content:    r.Content,
+			Confidence: r.Confidence,
+			Source:     r.Source,
+			UpdatedAt:  r.UpdatedAt,
+		})
 	}
-	return items, rows.Err()
+	return items, nil
 }
 
 // StorePeerMemory upserts a peer-shared fact/knowledge item into semantic_memory with peer provenance.
@@ -95,19 +79,8 @@ func StorePeerMemory(ctx context.Context, store *db.Store, peerName string, req 
 	_, _ = rand.Read(b[:])
 	id := "pmem_" + hex.EncodeToString(b[:])
 	source := "peer:" + peerName
-	_, err := store.ExecContext(ctx, `
-		INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state, state_reason, provenance, updated_at)
-		VALUES (?, ?, ?, ?, ?, 'active', ?, ?, datetime('now'))
-		ON CONFLICT(category, key) DO UPDATE SET
-			value = excluded.value,
-			confidence = excluded.confidence,
-			memory_state = 'active',
-			state_reason = excluded.state_reason,
-			provenance = excluded.provenance,
-			updated_at = datetime('now')`,
-		id, category, key, content, conf, "shared by peer "+peerName, source)
-	if err != nil {
-		return MemoryShareResponse{}, fmt.Errorf("store shared memory: %w", err)
+	if err := store.UpsertPeerSemanticMemory(ctx, id, category, key, content, conf, "shared by peer "+peerName, source); err != nil {
+		return MemoryShareResponse{}, err
 	}
 	return MemoryShareResponse{ID: id, Category: category, Key: key, Source: source}, nil
 }

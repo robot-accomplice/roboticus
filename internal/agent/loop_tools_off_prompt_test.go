@@ -63,3 +63,55 @@ func TestBuildToolsOffRequest_StripsToolInstructionsAndRecallStubs(t *testing.T)
 		}
 	}
 }
+
+// TestBuildToolsOffRequest_SlowLocalRoutePreservesPrefixAndSetsToolChoiceNone verifies
+// that local routes keep req.Tools, msg[0], and prior tool messages intact on tools-off
+// calls so the local llama.cpp KV cache is not wiped by a mid-turn prefix rewrite.
+func TestBuildToolsOffRequest_SlowLocalRoutePreservesPrefixAndSetsToolChoiceNone(t *testing.T) {
+	ctxBuilder := NewContextBuilder(DefaultContextConfig())
+	sysPrompt := "You are Kopos.\n" + buildToolUseBlock(PromptConfig{
+		ToolNames: []string{"read_file"},
+	})
+	ctxBuilder.SetSystemPrompt(sysPrompt)
+	defs := []llm.ToolDef{{
+		Type: "function",
+		Function: llm.ToolFuncDef{
+			Name:        "read_file",
+			Description: "Read a file",
+			Parameters:  []byte(`{"type":"object"}`),
+		},
+	}}
+	ctxBuilder.SetTools(defs)
+
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{Context: ctxBuilder})
+	sess := NewSession("sess-tools-off-local-kv", "agent-1", "TestBot")
+	sess.SetSlowLocalRoute(true)
+	sess.AddUserMessage("Read README.md")
+	sess.AddAssistantMessage("", []llm.ToolCall{
+		{ID: "call-1", Type: "function", Function: llm.ToolCallFunc{Name: "read_file", Arguments: `{"path":"README.md"}`}},
+	})
+	sess.AddToolResult("call-1", "read_file", "hello world", false)
+
+	thinkReq := ctxBuilder.BuildRequest(sess)
+	offReq := loop.buildToolsOffRequest(context.Background(), sess, finalReplyInstruction, sess.BuildTOTOF(finalReplyInstruction))
+
+	if offReq.ToolChoice != llm.ToolChoiceNone {
+		t.Fatalf("ToolChoice = %q, want %q", offReq.ToolChoice, llm.ToolChoiceNone)
+	}
+	if len(offReq.Tools) != len(thinkReq.Tools) {
+		t.Fatalf("req.Tools len = %d, want %d (must stay intact for KV cache)", len(offReq.Tools), len(thinkReq.Tools))
+	}
+	if offReq.Messages[0].Content != thinkReq.Messages[0].Content {
+		t.Fatalf("msg[0] mutated on slow local tools-off request; this wipes the KV cache")
+	}
+	hasToolMsg := false
+	for _, m := range offReq.Messages {
+		if m.Role == "tool" && m.ToolCallID == "call-1" {
+			hasToolMsg = true
+			break
+		}
+	}
+	if !hasToolMsg {
+		t.Fatalf("prior tool message collapsed on slow local tools-off request; this breaks append-only KV prefix")
+	}
+}

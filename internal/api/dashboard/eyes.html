@@ -478,7 +478,9 @@
           ctx.fillRect(cx - halfW - 4, cy - upperArch - 12, halfW * 2 + 8, (upperArch + lowerArch) + 24);
 
           var ix = cx + px * halfW * 0.34;
-          var iy = cy + py * Math.max(upperArch, 6 * scale) * 0.42;
+          var iy = (emotion === 'thinking')
+            ? (cy - Math.max(upperArch, 6 * scale) * 0.85)
+            : (cy + py * Math.max(upperArch, 6 * scale) * 0.42);
           var irisR = Math.min(halfW * 0.46, 10.2 * scale);
 
           var irisInner = '#38bdf8', irisMid = '#0369a1', irisOuter = '#0f172a';
@@ -684,12 +686,15 @@
         if (blinkAmt < 0.55 && h > 10) {
           bctx.save();
           bctx.clip();
+          var pupilR = Math.min(w, h) * (theme.pupilStyle === 'aperture' ? 0.28 : (theme.pupilStyle === 'ring' ? 0.24 : 0.21));
           var pOffX = px * w * 0.18;
-          var pOffY = py * h * 0.16;
+          var pOffY = (model.emotion === 'thinking')
+            ? -Math.max(0, h / 2 - pupilR * 0.85)
+            : (py * h * 0.16);
           var pcx = bx + w / 2 + pOffX;
           var pcy = by + h / 2 + pOffY;
           if (theme.pupilStyle === 'aperture') {
-            var ar = Math.min(w, h) * 0.28;
+            var ar = pupilR;
             bctx.fillStyle = '#05070b';
             bctx.beginPath();
             bctx.arc(pcx, pcy, ar, 0, Math.PI * 2);
@@ -700,7 +705,7 @@
             bctx.arc(pcx, pcy, ar * 0.55, 0, Math.PI * 2);
             bctx.stroke();
           } else if (theme.pupilStyle === 'ring') {
-            var rr = Math.min(w, h) * 0.24;
+            var rr = pupilR;
             bctx.fillStyle = '#05070b';
             bctx.beginPath();
             bctx.arc(pcx, pcy, rr, 0, Math.PI * 2);
@@ -710,7 +715,7 @@
             bctx.arc(pcx - rr * 0.28, pcy - rr * 0.28, Math.max(1.2, rr * 0.20), 0, Math.PI * 2);
             bctx.fill();
           } else {
-            var pr = Math.min(w, h) * 0.21;
+            var pr = pupilR;
             bctx.fillStyle = '#05070b';
             bctx.beginPath();
             bctx.arc(pcx, pcy, pr, 0, Math.PI * 2);
@@ -792,10 +797,11 @@
         }
         if (fx.dots) {
           var step = Math.floor(now / 320) % 4;
+          var dotY = Math.max(6 * scale, cy - 22 * scale);
           for (var d = 0; d < 3; d++) {
             ctx.globalAlpha = d < step ? 0.95 : 0.2;
             ctx.beginPath();
-            ctx.arc(cx + (34 + d * 7) * scale, cy - 22 * scale, 2.2 * scale, 0, Math.PI * 2);
+            ctx.arc(cx + (34 + d * 7) * scale, dotY, 2.2 * scale, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -898,7 +904,7 @@
         model.pupilY += (model.pupilTargetY - model.pupilY) * 0.18;
 
         var theme = EYE_THEMES[model.eyeTheme] || EYE_THEMES.serious;
-        var scale = Math.min(W / 136, H / 78);
+        var scale = Math.min(W / 140, H / 92);
         var mScale = theme.motionScale;
         var popScale = 1 + model.pop * 0.35 * mScale + Math.sin(now / 1600) * 0.015 * mScale;
         var bounceY = (look.fx.bounce && theme.cartoonFx) ? Math.abs(Math.sin(now / 260)) * -4 * scale : 0;
@@ -918,27 +924,44 @@
         else if (model.emotion === 'focused') { color = pal.focused; glow = 22; }
 
         var cx = W / 2 + (model.gazeX * 10 + look.gx * 0.6) * scale + wobbleX + shakeX;
-        var cy = H / 2 + (model.gazeY * 6 + look.gy * 0.6) * scale + bounceY;
+        var cy = H * 0.54 + (model.gazeY * 6 + look.gy * 0.6) * scale + bounceY;
+
+        function clampEyeY(y, halfTop, halfBottom) {
+          var minY = halfTop + Math.max(8, 7 * scale);
+          var maxY = H - halfBottom - Math.max(6, 5 * scale);
+          if (minY > maxY) return H * 0.54;
+          return Math.max(minY, Math.min(maxY, y));
+        }
 
         var thinkScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 0.65 : 0;
-        var thinkPy = (model.emotion === 'thinking') ? -0.85 : 0;
+        var thinkPy = (model.emotion === 'thinking') ? -1 : 0;
         if (model.eyeTheme === 'serious') {
           var halfGapS = 28 * scale;
           var sPx = (model.emotion === 'thinking') ? thinkScanX : (model.pupilX + look.gx * 0.05);
           var sPy = (model.emotion === 'thinking') ? thinkPy : (model.pupilY + look.gy * 0.05);
-          drawSeriousHumanEye(W / 2 - halfGapS, H / 2 + 3 * scale, model.curL, true, scale, blinkAmt, sPx, sPy, model.emotion);
-          drawSeriousHumanEye(W / 2 + halfGapS, H / 2 + 3 * scale, model.curR, false, scale, blinkAmt, sPx, sPy, model.emotion);
+          var sCy = clampEyeY(H * 0.56, 22 * scale, 14 * scale);
+          drawSeriousHumanEye(W / 2 - halfGapS, sCy, model.curL, true, scale, blinkAmt, sPx, sPy, model.emotion);
+          drawSeriousHumanEye(W / 2 + halfGapS, sCy, model.curR, false, scale, blinkAmt, sPx, sPy, model.emotion);
         } else if (model.eyeTheme === 'robotic') {
           var halfGapR = 23 * scale;
           var rScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 7 * scale : 0;
-          drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale, blinkAmt, model.emotion);
-          drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale, blinkAmt, model.emotion);
+          var rHalfL = (model.curL.h * 1.18 * scale) / 2;
+          var rHalfR = (model.curR.h * 1.18 * scale) / 2;
+          var rCyL = clampEyeY(cy + model.curL.dy * scale, rHalfL, rHalfL);
+          var rCyR = clampEyeY(cy + model.curR.dy * scale, rHalfR, rHalfR);
+          drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, rCyL, model.curL, true, scale, blinkAmt, model.emotion);
+          drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, rCyR, model.curR, false, scale, blinkAmt, model.emotion);
         } else {
           var halfGap = 25 * scale;
           var fPx = (model.emotion === 'thinking') ? thinkScanX : model.pupilX;
           var fPy = (model.emotion === 'thinking') ? thinkPy : model.pupilY;
-          drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, fPx, fPy, theme);
-          drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, fPx, fPy, theme);
+          var fScale = scale * popScale;
+          var fHalfL = (model.curL.h * fScale * theme.scaleH) / 2;
+          var fHalfR = (model.curR.h * fScale * theme.scaleH) / 2;
+          var fCyL = clampEyeY(cy + model.curL.dy * scale, fHalfL, fHalfL);
+          var fCyR = clampEyeY(cy + model.curR.dy * scale, fHalfR, fHalfR);
+          drawEye(cx - halfGap + model.curL.dx * scale, fCyL, model.curL, true, fScale, color, glow, blinkAmt, fPx, fPy, theme);
+          drawEye(cx + halfGap + model.curR.dx * scale, fCyR, model.curR, false, fScale, color, glow, blinkAmt, fPx, fPy, theme);
         }
 
         // Theme-matched speaking indicator

@@ -91,6 +91,9 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	// byte-for-byte from the front, so it pairs with a stable-prefix message ordering.
 	if c.provider != nil && c.provider.IsLocal {
 		payload["cache_prompt"] = true
+		if req.CacheSlot != nil && *req.CacheSlot >= 0 {
+			payload["id_slot"] = *req.CacheSlot
+		}
 		if req.Stream {
 			payload["stream_options"] = map[string]any{"include_usage": true}
 		}

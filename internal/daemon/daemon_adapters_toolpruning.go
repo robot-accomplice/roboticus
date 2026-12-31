@@ -87,9 +87,25 @@ func (a *prunerAdapter) PruneTools(ctx context.Context, sess *session.Session) (
 	// up to cfg.TopK (the catalog is the ranked tail beyond it). Policy
 	// filtering and MaxTools enforcement operate on the native set.
 	defs, catalog, stats := agenttools.SelectToolDefsWithCatalog(ctx, a.tools, a.embedClient, query, cfg)
+	if sess != nil && sess.ReadOnlyToolSurface() {
+		catalog = filterReadOnlyCatalog(catalog)
+	}
 	sess.SetToolCatalog(renderToolCatalogWithMaxRunes(catalog, cfg.CatalogDescMaxRunes))
 	sess.SetCatalogToolNames(catalogToolNames(catalog))
 	return defs, stats, nil
+}
+
+func filterReadOnlyCatalog(entries []agenttools.ToolCatalogEntry) []agenttools.ToolCatalogEntry {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]agenttools.ToolCatalogEntry, 0, len(entries))
+	for _, e := range entries {
+		if agenttools.IsReadOnlyExploration(e.Name) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // ToolCapabilityLexicon exposes the live runtime tool vocabulary to pipeline

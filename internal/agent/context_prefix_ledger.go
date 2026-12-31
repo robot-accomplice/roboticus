@@ -106,7 +106,7 @@ func (cb *ContextBuilder) ledgerCanExtend(session *Session, history []llm.Messag
 	toolsDigest := digestOf(cb.toolDefs)
 	sameTools := head == prev.head && toolsDigest == prev.tools
 	reusableSuperset := coreHead == prev.coreHead && len(cb.toolDefs) > 0 && surfaceWidenAllowed(session) &&
-		(toolsSubsetOf(cb.toolDefs, prev.toolMap) || canReusePriorToolsOnLightFollowUp(session, prev))
+		(toolsSubsetOf(cb.toolDefs, prev.toolMap) || canReusePriorToolsOnLightFollowUp(session, prev, history))
 	if !sameTools && !reusableSuperset {
 		return false
 	}
@@ -177,7 +177,7 @@ func (cb *ContextBuilder) extendPrevious(session *Session, prev *promptLedgerEnt
 		// keep the previous turn's tool superset and catalog so the local KV cache stays warm.
 		// Never widen a tools-off request or a frozen/non-widenable surface.
 		if coreHead == prev.coreHead && len(fresh.Tools) > 0 && surfaceWidenAllowed(session) &&
-			(toolsSubsetOf(fresh.Tools, prev.toolMap) || canReusePriorToolsOnLightFollowUp(session, prev)) {
+			(toolsSubsetOf(fresh.Tools, prev.toolMap) || canReusePriorToolsOnLightFollowUp(session, prev, history)) {
 			effectiveHead = prev.head
 			effectiveToolsDigest = prev.tools
 			effectiveToolDefs = slices.Clone(prev.toolDefs)
@@ -278,15 +278,28 @@ func toolsSubsetOf(sub []llm.ToolDef, sup map[string][32]byte) bool {
 }
 
 // canReusePriorToolsOnLightFollowUp keeps Turn 1's tool surface on light or
-// conversational follow-ups so speculative tool expansion does not invalidate
-// the local KV cache (request_tools remains resident-native for on-demand hydration).
-func canReusePriorToolsOnLightFollowUp(session *Session, prev *promptLedgerEntry) bool {
+// conversational follow-ups — and on initial slow-local listen follow-ups when
+// request_tools is already present — so speculative tool expansion does not
+// invalidate the local KV cache (request_tools remains resident-native for
+// on-demand mid-turn hydration).
+func canReusePriorToolsOnLightFollowUp(session *Session, prev *promptLedgerEntry, history []llm.Message) bool {
 	if session == nil || prev == nil || len(prev.toolDefs) == 0 {
 		return false
 	}
 	weight := session.TurnWeight()
 	intent := session.TaskIntent()
-	return weight == "light" || intent == "conversational"
+	if weight == "light" || intent == "conversational" {
+		return true
+	}
+	// On slow local voice/listen turns, speculative tool widening (e.g. 7 -> 10 tools)
+	// wipes the 8-10k token KV cache (+25-30s) before the model even asks for a tool.
+	// Only apply at turn start (last history message is user); once a mid-turn tool
+	// runs (such as request_tools), allow the hydrated surface to take effect.
+	if session.SlowLocalRoute() && session.Channel == "listen" && len(history) > 0 && history[len(history)-1].Role == "user" {
+		_, hasHydrate := prev.toolMap["request_tools"]
+		return hasHydrate
+	}
+	return false
 }
 
 // coveredHistory returns how many leading messages of the current history the previous request

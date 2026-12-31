@@ -190,6 +190,15 @@ func (l *Loop) buildToolsOffRequest(ctx context.Context, sess *Session, instruct
 	}
 	req := l.context.BuildRequestWithTrailingSystemOverlay(sess, overlay)
 	applyRequestControlsFromContext(ctx, req)
+	if sess != nil && sess.SlowLocalRoute() && len(req.Tools) > 0 {
+		// On a slow local route, stripping req.Tools, rewriting msg[0] (## Tool Use),
+		// or collapsing prior tool messages invalidates 100% of the local KV cache
+		// (25-48s cold prefill on this call and again on the next turn). Keep the
+		// append-only prefix byte-identical and enforce tools-off via tool_choice="none"
+		// plus the trailing overlay instruction.
+		req.ToolChoice = llm.ToolChoiceNone
+		return req
+	}
 	req.Tools = nil
 	req.Messages = sanitizeToolsOffMessages(collapseToolsOffEvidence(req.Messages))
 	return req

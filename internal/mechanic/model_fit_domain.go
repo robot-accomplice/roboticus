@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"kopos/internal/core"
 	"kopos/internal/db"
@@ -32,6 +33,18 @@ func (d modelFitDomain) Tier() RiskTier { return TierProposeOnly }
 
 func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error) {
 	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
+
+	// Only size the bundled LocalChatHost GGUF when the bundled chat host is active.
+	// When LocalChatHost.Enable is false and models.primary points to an external
+	// provider (e.g. llama-cpp/... or a cloud route), LocalChatHost.GGUF is a dormant
+	// leftover and must not emit misleading downsize advisories against live RAM.
+	primary := strings.TrimSpace(d.cfg.Models.Primary)
+	if !d.cfg.Models.LocalChatHost.Enable && primary != "" &&
+		primary != core.DefaultPrimaryModel() &&
+		primary != "bundled-local" &&
+		!strings.HasPrefix(primary, "bundled-llama.cpp/") {
+		return report, nil
+	}
 
 	// The pinned local model's footprint. No pinned GGUF with a known size (cloud-only, or
 	// an un-sized manual pin) => nothing to size against.

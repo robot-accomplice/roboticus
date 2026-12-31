@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"kopos/internal/agent"
+	agenttools "kopos/internal/agent/tools"
 )
 
 func TestObsidianVaultSearch_RescansOnIntervalAndSurfacesNewNotes(t *testing.T) {
@@ -36,10 +37,28 @@ func TestObsidianVaultSearch_RescansOnIntervalAndSurfacesNewNotes(t *testing.T) 
 		t.Fatalf("expected no rescan before interval, got %+v", got)
 	}
 
-	// Once interval elapses, rescan runs and surfaces the newly added note.
+	// Once interval elapses, rescan runs and surfaces the newly added note with an
+	// absolute path so read_file resolves it inside the vault instead of the workspace.
 	curTime = curTime.Add(2 * time.Second)
 	got := search.SearchVault("zephyr", 5)
 	if len(got) == 0 {
 		t.Fatal("expected rescan after interval to surface newly added note")
+	}
+	wantPath := filepath.Join(dir, "quarterly-plan.md")
+	if got[0].Path != wantPath {
+		t.Fatalf("VaultNote.Path = %q, want %q", got[0].Path, wantPath)
+	}
+}
+
+func TestFilterReadOnlyCatalog_DropsMutatingTools(t *testing.T) {
+	in := []agenttools.ToolCatalogEntry{
+		{Name: "read_file", Description: "Read a file"},
+		{Name: "orchestrate-subagents", Description: "Delegate to subagents"},
+		{Name: "write_file", Description: "Write a file"},
+		{Name: "recall_memory", Description: "Recall memory"},
+	}
+	got := filterReadOnlyCatalog(in)
+	if len(got) != 2 || got[0].Name != "read_file" || got[1].Name != "recall_memory" {
+		t.Fatalf("filterReadOnlyCatalog = %+v, want [read_file, recall_memory]", got)
 	}
 }

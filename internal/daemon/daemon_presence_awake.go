@@ -82,11 +82,5 @@ func (d *Daemon) hasRecentHumanTurn(ctx context.Context, window time.Duration) b
 	if d == nil || d.store == nil {
 		return false
 	}
-	cutoff := time.Now().UTC().Add(-window).Format("2006-01-02 15:04:05")
-	var cnt int
-	err := d.store.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM turns
-WHERE channel NOT IN ('agency', 'cron', 'heartbeat', 'system')
-  AND created_at >= ?`, cutoff).Scan(&cnt)
-	return err == nil && cnt > 0
+	return d.store.HasRecentHumanTurn(ctx, window)
 }

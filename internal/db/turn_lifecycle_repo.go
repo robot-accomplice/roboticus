@@ -267,3 +267,44 @@ func (s *Store) ResolveInterruptedTurn(ctx context.Context, turnID, resolution s
 		`UPDATE turn_interruptions SET resolution = ? WHERE turn_id = ?`, resolution, turnID)
 	return err
 }
+
+// CountRunningTurns returns the number of turns currently in status='running'.
+func (s *Store) CountRunningTurns(ctx context.Context) (int, error) {
+	if s == nil {
+		return 0, nil
+	}
+	var cnt int
+	err := s.QueryRowContext(ctx, `SELECT COUNT(*) FROM turns WHERE status = 'running'`).Scan(&cnt)
+	return cnt, err
+}
+
+// HasRecentHumanTurn reports whether any non-autonomous turn was created within window.
+func (s *Store) HasRecentHumanTurn(ctx context.Context, window time.Duration) bool {
+	if s == nil {
+		return false
+	}
+	cutoff := time.Now().UTC().Add(-window).Format("2006-01-02 15:04:05")
+	var cnt int
+	err := s.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM turns
+		WHERE channel NOT IN ('agency', 'cron', 'heartbeat', 'system')
+		  AND created_at >= ?`, cutoff).Scan(&cnt)
+	return err == nil && cnt > 0
+}
+
+// RecordHeartbeatTaskResult persists one heartbeat task execution outcome to
+// heartbeat_task_results (RCA trail + mechanic wiring evidence).
+func (s *Store) RecordHeartbeatTaskResult(ctx context.Context, taskName string, success bool, message, metricsJSON string) error {
+	if s == nil || strings.TrimSpace(taskName) == "" {
+		return nil
+	}
+	okInt := 0
+	if success {
+		okInt = 1
+	}
+	_, err := s.ExecContext(ctx,
+		`INSERT INTO heartbeat_task_results (id, task_name, success, message, metrics_json)
+		 VALUES (?, ?, ?, ?, ?)`,
+		NewID(), strings.TrimSpace(taskName), okInt, message, metricsJSON)
+	return err
+}
