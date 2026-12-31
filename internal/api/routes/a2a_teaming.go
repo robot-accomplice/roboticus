@@ -135,7 +135,7 @@ func A2APeerStatus(deps A2ATeamingDeps) http.HandlerFunc {
 		}
 		runningTurns := 0
 		if deps.Store != nil {
-			_ = deps.Store.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM turns WHERE status = 'running'`).Scan(&runningTurns)
+			runningTurns, _ = deps.Store.CountRunningTurns(r.Context())
 		}
 		snap := sampler.Sample(r.Context())
 		status := teaming.PeerStatus{
