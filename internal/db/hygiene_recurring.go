@@ -83,16 +83,41 @@ func (s *Store) repairOrphanedSessionRows(ctx context.Context) (int64, error) {
 	// turn_diagnostic_events is keyed by turn_id (no session_id column). A row is
 	// orphaned when its turn no longer exists — the state the session cascade
 	// leaves if it deleted the turns but not their event trail.
-	res, err := s.ExecContext(ctx,
-		`DELETE FROM turn_diagnostic_events
-		  WHERE turn_id IS NOT NULL
-		    AND turn_id != ''
-		    AND turn_id NOT IN (SELECT id FROM turns)`)
+	// Find orphaned turn_ids on the read path first so healthy cycles hold the
+	// serialized writer for 0ms instead of scanning all 100k+ event rows under
+	// the write lock (observed 1.31s write-lock hold on Mac).
+	orphanRows, err := s.QueryContext(ctx,
+		`SELECT DISTINCT e.turn_id
+		   FROM turn_diagnostic_events e
+		   LEFT JOIN turns t ON t.id = e.turn_id
+		  WHERE e.turn_id IS NOT NULL
+		    AND e.turn_id != ''
+		    AND t.id IS NULL
+		  LIMIT 200`)
 	if err != nil {
 		return removed, err
 	}
-	if n, cErr := res.RowsAffected(); cErr == nil {
-		removed += n
+	var orphanTurnIDs []string
+	for orphanRows.Next() {
+		var tid string
+		if scanErr := orphanRows.Scan(&tid); scanErr == nil && tid != "" {
+			orphanTurnIDs = append(orphanTurnIDs, tid)
+		}
+	}
+	if err := orphanRows.Err(); err != nil {
+		_ = orphanRows.Close()
+		return removed, err
+	}
+	_ = orphanRows.Close()
+
+	for _, tid := range orphanTurnIDs {
+		res, execErr := s.ExecContext(ctx, `DELETE FROM turn_diagnostic_events WHERE turn_id = ?`, tid)
+		if execErr != nil {
+			return removed, execErr
+		}
+		if n, cErr := res.RowsAffected(); cErr == nil {
+			removed += n
+		}
 	}
 	return removed, nil
 }
