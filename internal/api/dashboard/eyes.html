@@ -151,7 +151,7 @@
       var savedTheme = '';
       try { savedTheme = localStorage.getItem('kopos.eye_theme') || ''; } catch (e) {}
       var configuredTheme = (urlThemeMatch ? urlThemeMatch[1].toLowerCase() : '') || savedTheme || 'auto';
-      var initialEyeTheme = EYE_THEMES[configuredTheme] ? configuredTheme : 'serious';
+      var initialEyeTheme = EYE_THEMES[configuredTheme] ? configuredTheme : 'robotic';
 
       // 12 expressive emotion presets modeled on cgro00/desk-robot Rocky pack
       // EyeShape fields (in 128x64 reference space): w, h, rt, rb, st, sb, lid, cheek, dx, dy
