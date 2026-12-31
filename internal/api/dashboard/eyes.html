@@ -56,6 +56,9 @@
     <button type="button" class="hud-btn" id="btn-camera" title="Toggle Camera gaze" aria-label="Toggle Camera gaze">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
     </button>
+    <button type="button" class="hud-btn" id="btn-theme" title="Cycle eye theme (Serious / Robotic / Friendly)" aria-label="Cycle eye theme">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.5-4.2 6.5-4.2S14.5 8 14.5 8s-2.5 4.2-6.5 4.2S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+    </button>
     <button type="button" class="hud-btn" id="btn-style" title="Cycle speech style (Normal / Concise / Staccato)" aria-label="Cycle speech style">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h2.5l3.5-3v9l-3.5-3H2.5zM11 5.5a3.5 3.5 0 010 5M13 3.8a6 6 0 010 8.4"/></svg>
     </button>
@@ -107,7 +110,36 @@
         });
       }
       var btnCamera = document.getElementById('btn-camera');
+      var btnTheme = document.getElementById('btn-theme');
       var btnStyle = document.getElementById('btn-style');
+
+      // Three visual eye themes implementing the exact same 18-emotion vocabulary:
+      // - serious:  composed, understated tactical/architectural eyes for a Duncan-like agent
+      // - robotic:  geometric LED/visor optics with scanlines & aperture iris (middle ground)
+      // - friendly: big expressive rounded eyes with full cartoon flourishes
+      var EYE_THEMES = {
+        friendly: {
+          label: 'Friendly',
+          scaleW: 1.00, scaleH: 1.00, radiusScale: 1.00, motionScale: 1.00,
+          pupilStyle: 'round', scanlines: false, cartoonFx: true, mouthStyle: 'oval',
+          colors: { base: '#38bdf8', listening: '#38bdf8', thinking: '#818cf8', speaking: '#34d399', angry: '#f87171', love: '#f472b6', proud: '#fbbf24', worried: '#f59e0b', focused: '#60a5fa' }
+        },
+        robotic: {
+          label: 'Robotic',
+          scaleW: 1.08, scaleH: 0.78, radiusScale: 0.36, motionScale: 0.55,
+          pupilStyle: 'aperture', scanlines: true, cartoonFx: false, mouthStyle: 'bars',
+          colors: { base: '#22d3ee', listening: '#06b6d4', thinking: '#6366f1', speaking: '#10b981', angry: '#ef4444', love: '#ec4899', proud: '#f59e0b', worried: '#eab308', focused: '#38bdf8' }
+        },
+        serious: {
+          label: 'Serious',
+          scaleW: 1.14, scaleH: 0.62, radiusScale: 0.24, motionScale: 0.28,
+          pupilStyle: 'ring', scanlines: false, cartoonFx: false, mouthStyle: 'line',
+          colors: { base: '#7dd3fc', listening: '#7dd3fc', thinking: '#94a3b8', speaking: '#34d399', angry: '#ef4444', love: '#cbd5e1', proud: '#eab308', worried: '#f59e0b', focused: '#38bdf8' }
+        }
+      };
+      var themeOrder = ['serious', 'robotic', 'friendly'];
+      var urlThemeMatch = window.location.search.match(/[?&]theme=(friendly|robotic|serious)\b/i);
+      var manualThemeOverride = urlThemeMatch ? urlThemeMatch[1].toLowerCase() : '';
 
       // 12 expressive emotion presets modeled on cgro00/desk-robot Rocky pack
       // EyeShape fields (in 128x64 reference space): w, h, rt, rb, st, sb, lid, cheek, dx, dy
@@ -144,6 +176,7 @@
         state: 'idle',          // idle | listening | thinking | speaking | watching
         thinkingSince: 0,
         emotion: 'neutral',     // one of EMOTIONS keys
+        eyeTheme: manualThemeOverride || 'serious',
         subject: '',
         listen: false,
         camera: false,
@@ -233,6 +266,17 @@
         syncHUD();
         sendPatch({ camera: { enabled: model.camera } });
       });
+      if (btnTheme) {
+        btnTheme.addEventListener('click', function () {
+          var curIdx = themeOrder.indexOf(model.eyeTheme);
+          var next = themeOrder[(curIdx + 1) % themeOrder.length];
+          manualThemeOverride = next;
+          model.eyeTheme = next;
+          model.pop = 0.16;
+          btnTheme.title = 'Eye theme: ' + EYE_THEMES[next].label + ' (click to cycle)';
+          syncHUD();
+        });
+      }
       btnStyle.addEventListener('click', function () {
         var idx = styles.indexOf(model.speechStyle);
         model.speechStyle = styles[(idx + 1) % styles.length];
@@ -276,6 +320,10 @@
               if (typeof d.listen_enabled === 'boolean') model.listen = d.listen_enabled;
               if (typeof d.camera_enabled === 'boolean') model.camera = d.camera_enabled;
               if (typeof d.speech_style === 'string') model.speechStyle = d.speech_style;
+              if (!manualThemeOverride && typeof d.eye_theme === 'string' && EYE_THEMES[d.eye_theme]) {
+                model.eyeTheme = d.eye_theme;
+                if (btnTheme) btnTheme.title = 'Eye theme: ' + EYE_THEMES[model.eyeTheme].label + ' (click to cycle)';
+              }
               if (typeof d.emotion === 'string' && d.emotion && EMOTIONS[d.emotion]) {
                 setEmotion(d.emotion);
                 var holdMs = (typeof d.hold_ms === 'number' && d.hold_ms > 0) ? d.hold_ms : 4000;
@@ -320,13 +368,14 @@
         }
       }
 
-      function drawEye(cx, cy, e, isLeft, scale, color, glow, blinkAmt, px, py) {
-        var w = e.w * scale;
-        var h = Math.max(3, e.h * scale * (1 - blinkAmt * 0.92));
+      function drawEye(cx, cy, e, isLeft, scale, color, glow, blinkAmt, px, py, theme) {
+        theme = theme || EYE_THEMES.serious;
+        var w = e.w * scale * theme.scaleW;
+        var h = Math.max(3, e.h * scale * theme.scaleH * (1 - blinkAmt * 0.92));
         var x = cx - w / 2;
         var y = cy - h / 2;
-        var rt = Math.min(e.rt * scale, w * 0.48, h * 0.48);
-        var rb = Math.min(e.rb * scale, w * 0.48, h * 0.48);
+        var rt = Math.min(e.rt * scale * theme.radiusScale, w * 0.48, h * 0.48);
+        var rb = Math.min(e.rb * scale * theme.radiusScale, w * 0.48, h * 0.48);
 
         // Build the eye path on an offscreen buffer so lid/slant/cheek cutouts
         // remove both fill and glow cleanly (no dark band with glow bleeding above it).
@@ -359,21 +408,53 @@
         bctx.closePath();
         bctx.fill();
 
-        // Dark pupil + specular glint (clipped inside eye shape)
-        if (blinkAmt < 0.55 && h > 16) {
+        // Pupil / iris rendering adapted to active eye theme (clipped inside eye shape)
+        if (blinkAmt < 0.55 && h > 10) {
           bctx.save();
           bctx.clip();
-          var pr = Math.min(w, h) * 0.21;
           var pOffX = px * w * 0.18;
           var pOffY = py * h * 0.16;
-          bctx.fillStyle = '#05070b';
-          bctx.beginPath();
-          bctx.arc(bx + w / 2 + pOffX, by + h / 2 + pOffY, pr, 0, Math.PI * 2);
-          bctx.fill();
-          bctx.fillStyle = '#f8fafc';
-          bctx.beginPath();
-          bctx.arc(bx + w / 2 + pOffX - pr * 0.34, by + h / 2 + pOffY - pr * 0.34, Math.max(1.8, pr * 0.32), 0, Math.PI * 2);
-          bctx.fill();
+          var pcx = bx + w / 2 + pOffX;
+          var pcy = by + h / 2 + pOffY;
+          if (theme.pupilStyle === 'aperture') {
+            var ar = Math.min(w, h) * 0.28;
+            bctx.fillStyle = '#05070b';
+            bctx.beginPath();
+            bctx.arc(pcx, pcy, ar, 0, Math.PI * 2);
+            bctx.fill();
+            bctx.strokeStyle = color;
+            bctx.lineWidth = Math.max(1.2, ar * 0.16);
+            bctx.beginPath();
+            bctx.arc(pcx, pcy, ar * 0.55, 0, Math.PI * 2);
+            bctx.stroke();
+          } else if (theme.pupilStyle === 'ring') {
+            var rr = Math.min(w, h) * 0.24;
+            bctx.fillStyle = '#05070b';
+            bctx.beginPath();
+            bctx.arc(pcx, pcy, rr, 0, Math.PI * 2);
+            bctx.fill();
+            bctx.fillStyle = '#e2e8f0';
+            bctx.beginPath();
+            bctx.arc(pcx - rr * 0.28, pcy - rr * 0.28, Math.max(1.2, rr * 0.20), 0, Math.PI * 2);
+            bctx.fill();
+          } else {
+            var pr = Math.min(w, h) * 0.21;
+            bctx.fillStyle = '#05070b';
+            bctx.beginPath();
+            bctx.arc(pcx, pcy, pr, 0, Math.PI * 2);
+            bctx.fill();
+            bctx.fillStyle = '#f8fafc';
+            bctx.beginPath();
+            bctx.arc(pcx - pr * 0.34, pcy - pr * 0.34, Math.max(1.8, pr * 0.32), 0, Math.PI * 2);
+            bctx.fill();
+          }
+          if (theme.scanlines) {
+            bctx.fillStyle = 'rgba(5, 7, 11, 0.26)';
+            var step = Math.max(3, Math.round(scale * 2.2));
+            for (var sy = by; sy < by + h; sy += step) {
+              bctx.fillRect(bx, sy, w, Math.max(1, step * 0.35));
+            }
+          }
           bctx.restore();
         }
 
@@ -544,48 +625,64 @@
         model.pupilX += (model.pupilTargetX - model.pupilX) * 0.18;
         model.pupilY += (model.pupilTargetY - model.pupilY) * 0.18;
 
-        // Scale 128x64 reference space cleanly to viewport
+        var theme = EYE_THEMES[model.eyeTheme] || EYE_THEMES.serious;
         var scale = Math.min(W / 136, H / 78);
-        var popScale = 1 + model.pop * 0.35 + Math.sin(now / 1600) * 0.015;
-        var bounceY = look.fx.bounce ? Math.abs(Math.sin(now / 260)) * -4 * scale : 0;
-        var wobbleX = look.fx.wobble ? Math.sin(now / 290) * 3 * scale : 0;
-        var shakeX = look.fx.shake ? Math.sin(now / 35) * 2.5 * scale : 0;
+        var mScale = theme.motionScale;
+        var popScale = 1 + model.pop * 0.35 * mScale + Math.sin(now / 1600) * 0.015 * mScale;
+        var bounceY = (look.fx.bounce && theme.cartoonFx) ? Math.abs(Math.sin(now / 260)) * -4 * scale : 0;
+        var wobbleX = look.fx.wobble ? Math.sin(now / 290) * 3 * scale * mScale : 0;
+        var shakeX = look.fx.shake ? Math.sin(now / 35) * 2.5 * scale * mScale : 0;
 
-        var color = '#38bdf8';
-        var glow = 22;
-        if (model.state === 'listening') { color = '#38bdf8'; glow = 32; }
-        else if (model.state === 'thinking') { color = '#818cf8'; glow = 28; }
-        else if (model.state === 'speaking') { color = '#34d399'; glow = 36; }
-        else if (model.emotion === 'angry') { color = '#f87171'; glow = 30; }
-        else if (model.emotion === 'love' || model.emotion === 'shy') { color = '#f472b6'; glow = 30; }
-        else if (model.emotion === 'proud' || model.emotion === 'excited') { color = '#fbbf24'; glow = 32; }
-        else if (model.emotion === 'worried') { color = '#f59e0b'; glow = 24; }
-        else if (model.emotion === 'focused') { color = '#60a5fa'; glow = 26; }
+        var pal = theme.colors;
+        var color = pal.base;
+        var glow = theme.cartoonFx ? 22 : 16;
+        if (model.state === 'listening') { color = pal.listening; glow = theme.cartoonFx ? 32 : 22; }
+        else if (model.state === 'thinking') { color = pal.thinking; glow = theme.cartoonFx ? 28 : 18; }
+        else if (model.state === 'speaking') { color = pal.speaking; glow = theme.cartoonFx ? 36 : 24; }
+        else if (model.emotion === 'angry') { color = pal.angry; glow = 28; }
+        else if (model.emotion === 'love' || model.emotion === 'shy') { color = pal.love; glow = 24; }
+        else if (model.emotion === 'proud' || model.emotion === 'excited') { color = pal.proud; glow = 28; }
+        else if (model.emotion === 'worried') { color = pal.worried; glow = 22; }
+        else if (model.emotion === 'focused') { color = pal.focused; glow = 22; }
 
         var cx = W / 2 + (model.gazeX * 10 + look.gx * 0.6) * scale + wobbleX + shakeX;
         var cy = H / 2 + (model.gazeY * 6 + look.gy * 0.6) * scale + bounceY;
-        var halfGap = 25 * scale;
+        var halfGap = (theme.scaleW > 1.05 ? 27 : 25) * scale;
 
-        drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY);
-        drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY);
+        drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
+        drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
 
-        // Animated talking mouth (like Rocky's speaker-driven mouth)
+        // Theme-matched speaking indicator
         if (model.state === 'speaking') {
           var rate = model.speechStyle === 'staccato' ? 95 : 155;
           var open = 0.25 + Math.abs(Math.sin(now / rate)) * 0.75;
-          var mw = 18 * scale;
-          var mh = Math.max(2.5, 9 * scale * open);
           ctx.save();
           ctx.shadowColor = color;
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = 14;
           ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.ellipse(cx, cy + 25 * scale, mw / 2, mh / 2, 0, 0, Math.PI * 2);
-          ctx.fill();
+          if (theme.mouthStyle === 'line') {
+            var lw = (14 + 14 * open) * scale;
+            var lh = Math.max(2, 2.6 * scale);
+            ctx.fillRect(cx - lw / 2, cy + 23 * scale, lw, lh);
+          } else if (theme.mouthStyle === 'bars') {
+            var bw = 3.2 * scale;
+            var gap = 4.6 * scale;
+            for (var bi = -2; bi <= 2; bi++) {
+              var bh = Math.max(2.5, (4 + 7 * Math.abs(Math.sin(now / rate + bi * 0.8))) * scale);
+              ctx.fillRect(cx + bi * gap - bw / 2, cy + 23 * scale - bh / 2, bw, bh);
+            }
+          } else {
+            var mw = 18 * scale;
+            var mh = Math.max(2.5, 9 * scale * open);
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + 25 * scale, mw / 2, mh / 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
           ctx.restore();
         }
 
-        drawFlourishes(now, look.fx, cx, cy, scale, color);
+        var fxToDraw = theme.cartoonFx ? look.fx : { dots: look.fx.dots, question: look.fx.question };
+        drawFlourishes(now, fxToDraw, cx, cy, scale, color);
         requestAnimationFrame(draw);
       }
 
