@@ -90,3 +90,20 @@ func TestPromptLedger_ListenSlowLocalReusesToolsUntilHydrated(t *testing.T) {
 		t.Fatalf("post-hydration listen step must install hydrated tool, got %d tools", len(req3.Tools))
 	}
 }
+
+func TestConstrainRequestToolsForDelegationPhase_SkipsReadOnlySurface(t *testing.T) {
+	sess := NewSession("ro-delegation-skip", "agency", "Duncan")
+	sess.SetReadOnlyToolSurface(true)
+	sess.SetRequiredActionEvidence([]string{"delegation"})
+
+	req := &llm.Request{
+		Tools: []llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "read_file"}}},
+	}
+	directive, pinned, missing := constrainRequestToolsForDelegationPhase(sess, req, nil)
+	if directive != "" || pinned || missing != "" {
+		t.Fatalf("read-only surface must not force delegation; got directive=%q pinned=%v missing=%q", directive, pinned, missing)
+	}
+	if len(req.Tools) != 1 || req.Tools[0].Function.Name != "read_file" {
+		t.Fatalf("read-only surface must not mutate req.Tools; got %+v", req.Tools)
+	}
+}

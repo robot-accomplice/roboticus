@@ -84,7 +84,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	// the default execute-directly plan — the agent must not silently do the work itself when
 	// told to hand it off. The embedding classifier (not a keyword) separates a delegation
 	// command from a query ABOUT subagents, so "what can your subagents do" is unaffected.
-	if p.classifiers.Intent != nil && pc.synthesis.PlannedAction == "execute_directly" {
+	if p.classifiers.Intent != nil && pc.synthesis.PlannedAction == "execute_directly" && !pc.session.ReadOnlyToolSurface() {
 		if intent, conf := p.classifiers.Intent.Classify(ctx, pc.content); intent == classify.IntentDelegation && conf > 0 {
 			pc.synthesis.PlannedAction = "delegate_to_specialist"
 		}
