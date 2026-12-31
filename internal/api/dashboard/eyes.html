@@ -157,7 +157,7 @@
         angry:     both(eye(34, 28, 8, 10, 12, 0, 4, 0, 0, 0), { steam: true, shake: true }, 0.18, 0, 0),
         surprised: both(eye(38, 42, 16, 16, 0, 0, 0, 0, 0, -2), { pop: true }, 0.30, 0, -2),
         sleepy:    both(eye(34, 26, 10, 10, 0, 0, 13, 0, 0, 4), { zzz: true }, 0.04, 0, 2),
-        thinking:  both(eye(32, 28, 10, 10, 5, 0, 6, 0, 0, -2), { dots: true }, 0.12, 6, -5),
+        thinking:  both(eye(34, 32, 12, 12, 0, 0, 1, 0, 0, -3), { dots: true }, 0.12, 7, -11),
         curious:   (function () { var o = both(eye(36, 38, 14, 14, 0, 0, 0, 0, 0, -2), { question: true }, 0.18, 4, -2); o.r = eye(30, 28, 11, 11, 3, 0, 2, 0, 0, 2); return o; })(),
         skeptical: (function () { var o = both(eye(34, 22, 8, 10, 4, 0, 10, 0, 0, 2), {}, 0.12, 4, 0); o.r = eye(34, 34, 12, 12, -4, 0, 0, 0, 0, -3); return o; })(),
         excited:   both(eye(38, 40, 15, 14, 0, 0, 0, 11, 0, -2), { sparkle: true, bounce: true, pop: true }, 0.28, 0, -2),
@@ -441,7 +441,7 @@
           ctx.fillRect(cx - halfW - 4, cy - upperArch - 12, halfW * 2 + 8, (upperArch + lowerArch) + 24);
 
           var ix = cx + px * halfW * 0.34;
-          var iy = cy + py * Math.max(upperArch, 6 * scale) * 0.28;
+          var iy = cy + py * Math.max(upperArch, 6 * scale) * 0.42;
           var irisR = Math.min(halfW * 0.46, 10.2 * scale);
 
           var irisInner = '#38bdf8', irisMid = '#0369a1', irisOuter = '#0f172a';
@@ -883,18 +883,25 @@
         var cx = W / 2 + (model.gazeX * 10 + look.gx * 0.6) * scale + wobbleX + shakeX;
         var cy = H / 2 + (model.gazeY * 6 + look.gy * 0.6) * scale + bounceY;
 
+        var thinkScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 0.65 : 0;
+        var thinkPy = (model.emotion === 'thinking') ? -0.85 : 0;
         if (model.eyeTheme === 'serious') {
           var halfGapS = 28 * scale;
-          drawSeriousHumanEye(W / 2 - halfGapS, H / 2 + 3 * scale, model.curL, true, scale, blinkAmt, model.pupilX + look.gx * 0.05, model.pupilY + look.gy * 0.05, model.emotion);
-          drawSeriousHumanEye(W / 2 + halfGapS, H / 2 + 3 * scale, model.curR, false, scale, blinkAmt, model.pupilX + look.gx * 0.05, model.pupilY + look.gy * 0.05, model.emotion);
+          var sPx = (model.emotion === 'thinking') ? thinkScanX : (model.pupilX + look.gx * 0.05);
+          var sPy = (model.emotion === 'thinking') ? thinkPy : (model.pupilY + look.gy * 0.05);
+          drawSeriousHumanEye(W / 2 - halfGapS, H / 2 + 3 * scale, model.curL, true, scale, blinkAmt, sPx, sPy, model.emotion);
+          drawSeriousHumanEye(W / 2 + halfGapS, H / 2 + 3 * scale, model.curR, false, scale, blinkAmt, sPx, sPy, model.emotion);
         } else if (model.eyeTheme === 'robotic') {
           var halfGapR = 23 * scale;
-          drawRoboOledEye(cx - halfGapR + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale, blinkAmt, model.emotion);
-          drawRoboOledEye(cx + halfGapR + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale, blinkAmt, model.emotion);
+          var rScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 7 * scale : 0;
+          drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale, blinkAmt, model.emotion);
+          drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale, blinkAmt, model.emotion);
         } else {
           var halfGap = 25 * scale;
-          drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
-          drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, model.pupilX, model.pupilY, theme);
+          var fPx = (model.emotion === 'thinking') ? thinkScanX : model.pupilX;
+          var fPy = (model.emotion === 'thinking') ? thinkPy : model.pupilY;
+          drawEye(cx - halfGap + model.curL.dx * scale, cy + model.curL.dy * scale, model.curL, true, scale * popScale, color, glow, blinkAmt, fPx, fPy, theme);
+          drawEye(cx + halfGap + model.curR.dx * scale, cy + model.curR.dy * scale, model.curR, false, scale * popScale, color, glow, blinkAmt, fPx, fPy, theme);
         }
 
         // Theme-matched speaking indicator
