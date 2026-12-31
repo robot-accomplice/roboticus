@@ -248,3 +248,23 @@ func TestRunDistributed_SurvivalTierBackoffIsPerDomainAndRaceFree(t *testing.T) 
 		t.Fatalf("memory task ticks under Dead backoff = %d, want 1", got)
 	}
 }
+
+func TestRunDistributed_InvokesResultRecorder(t *testing.T) {
+	task := &mockTask{kind: TaskSurvivalCheck, result: TaskResult{Success: true, Message: "ok"}}
+	d := NewHeartbeatDaemon(15*time.Millisecond, []HeartbeatTask{task})
+	var recorded atomic.Int32
+	d.SetResultRecorder(func(_ context.Context, kind HeartbeatTaskKind, res TaskResult, _ time.Duration) {
+		if kind == TaskSurvivalCheck && res.Success && res.Message == "ok" {
+			recorded.Add(1)
+		}
+	})
+	intervals := DomainIntervals{Financial: 15 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	d.RunDistributed(ctx, intervals, func() *TickContext {
+		return &TickContext{SurvivalTier: core.SurvivalTierStable, Timestamp: time.Now()}
+	})
+	if recorded.Load() < 1 {
+		t.Fatalf("expected result recorder to be invoked at least once, got %d", recorded.Load())
+	}
+}
