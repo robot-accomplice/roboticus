@@ -18,15 +18,16 @@ const (
 	EyeThemeSerious  = "serious"
 )
 
-// ResolveEyeTheme deterministically selects an eye theme ("serious", "robotic",
+// ResolveEyeTheme deterministically selects an eye theme ("robotic", "serious",
 // or "friendly") from an explicit setting or the agent's OS.toml personality.
+// Defaults to "robotic" when unspecified.
 func ResolveEyeTheme(configured string, osCfg *core.OsConfig) string {
 	switch strings.ToLower(strings.TrimSpace(configured)) {
 	case EyeThemeFriendly, EyeThemeRobotic, EyeThemeSerious:
 		return strings.ToLower(strings.TrimSpace(configured))
 	}
 	if osCfg == nil {
-		return EyeThemeSerious
+		return EyeThemeRobotic
 	}
 	blob := strings.ToLower(strings.Join([]string{
 		osCfg.Voice.Humor,
@@ -35,26 +36,26 @@ func ResolveEyeTheme(configured string, osCfg *core.OsConfig) string {
 		osCfg.Voice.Warmth,
 		osCfg.Voice.PromptText,
 	}, " "))
-	for _, kw := range []string{"robot", "droid", "mechanical", "telemetry", "staccato", "cybernetic"} {
-		if strings.Contains(blob, kw) {
-			return EyeThemeRobotic
-		}
-	}
 	for _, kw := range []string{"playful", "cheerful", "bubbly", "cartoon", "whimsical", "rocky", "amaze!"} {
 		if strings.Contains(blob, kw) {
 			return EyeThemeFriendly
 		}
 	}
-	return EyeThemeSerious
+	for _, kw := range []string{"human", "serious", "formal", "executive", "stoic"} {
+		if strings.Contains(blob, kw) {
+			return EyeThemeSerious
+		}
+	}
+	return EyeThemeRobotic
 }
 
 func (d *Daemon) effectiveEyeTheme() string {
 	if d == nil {
-		return EyeThemeSerious
+		return EyeThemeRobotic
 	}
 	cfg := d.currentConfig()
 	if cfg == nil {
-		return EyeThemeSerious
+		return EyeThemeRobotic
 	}
 	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
 	if err != nil {

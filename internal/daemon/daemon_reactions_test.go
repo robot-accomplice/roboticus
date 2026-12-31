@@ -69,19 +69,22 @@ func TestArrivalMicroGreeting_UsesTimeOfDay(t *testing.T) {
 }
 
 func TestResolveEyeTheme_AutoMatchesPersonality(t *testing.T) {
-	if got := ResolveEyeTheme("robotic", nil); got != EyeThemeRobotic {
-		t.Fatalf("explicit override = %q, want robotic", got)
+	if got := ResolveEyeTheme("serious", nil); got != EyeThemeSerious {
+		t.Fatalf("explicit override = %q, want serious", got)
+	}
+	if got := ResolveEyeTheme("", nil); got != EyeThemeRobotic {
+		t.Fatalf("default theme = %q, want robotic", got)
 	}
 	duncan := &core.OsConfig{}
 	duncan.Voice.Humor = "dry"
 	duncan.Voice.Verbosity = "concise"
-	if got := ResolveEyeTheme("", duncan); got != EyeThemeSerious {
-		t.Fatalf("Duncan dry/concise persona = %q, want serious", got)
+	if got := ResolveEyeTheme("", duncan); got != EyeThemeRobotic {
+		t.Fatalf("default persona = %q, want robotic", got)
 	}
-	droid := &core.OsConfig{}
-	droid.Voice.PromptText = "Speak like a crisp telemetry droid."
-	if got := ResolveEyeTheme("", droid); got != EyeThemeRobotic {
-		t.Fatalf("droid persona = %q, want robotic", got)
+	formal := &core.OsConfig{}
+	formal.Voice.Formality = "formal"
+	if got := ResolveEyeTheme("", formal); got != EyeThemeSerious {
+		t.Fatalf("formal persona = %q, want serious", got)
 	}
 	friendly := &core.OsConfig{}
 	friendly.Voice.PromptText = "Be playful and cheerful like Rocky."
