@@ -54,3 +54,39 @@ func TestPromptLedger_LightFollowUpReusesTurn1Tools(t *testing.T) {
 		t.Fatalf("light follow-up must reuse Turn 1 tool surface to preserve KV cache, got %d tools", len(req2.Tools))
 	}
 }
+
+func TestPromptLedger_ListenSlowLocalReusesToolsUntilHydrated(t *testing.T) {
+	sess := freshLedgerSession(t, "ledger-listen-slow-local")
+	sess.Channel = "listen"
+	sess.SetSlowLocalRoute(true)
+	sess.SetTurnEnvelopePolicy("standard", "core", "question")
+
+	toolA := llm.ToolDef{Type: "function", Function: llm.ToolFuncDef{Name: "request_tools", Parameters: json.RawMessage(`{}`)}}
+	toolB := llm.ToolDef{Type: "function", Function: llm.ToolFuncDef{Name: "web_search", Parameters: json.RawMessage(`{}`)}}
+
+	cb1 := ledgerBuilder("[Active Memory] A", "g1")
+	cb1.SetTools([]llm.ToolDef{toolA})
+	turn1 := []llm.Message{{Role: "user", Content: "Hello"}}
+	req1 := cb1.buildRequestFromMessages(sess, turn1, nil)
+
+	// Turn 2 speculative widening on listen must preserve Turn 1's tools to keep KV warm.
+	cb2 := ledgerBuilder("[Active Memory] A", "g2")
+	cb2.SetTools([]llm.ToolDef{toolA, toolB})
+	turn2 := append(append([]llm.Message{}, turn1...),
+		llm.Message{Role: "assistant", Content: "Hi"},
+		llm.Message{Role: "user", Content: "What time is it in Geneva?"})
+	req2 := cb2.buildRequestFromMessages(sess, turn2, nil)
+	assertExtends(t, req1, req2)
+	if len(req2.Tools) != 1 {
+		t.Fatalf("listen follow-up should keep 1 tool to preserve KV cache, got %d", len(req2.Tools))
+	}
+
+	// After mid-turn request_tools runs, the hydrated tool must be installed.
+	turn2Hydrated := append(append([]llm.Message{}, turn2...),
+		llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Type: "function", Function: llm.ToolCallFunc{Name: "request_tools", Arguments: `{"tools":["web_search"]}`}}}},
+		llm.Message{Role: "tool", ToolCallID: "c1", Name: "request_tools", Content: "hydrated web_search"})
+	req3 := cb2.buildRequestFromMessages(sess, turn2Hydrated, nil)
+	if len(req3.Tools) != 2 {
+		t.Fatalf("post-hydration listen step must install hydrated tool, got %d tools", len(req3.Tools))
+	}
+}

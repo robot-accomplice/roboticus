@@ -441,6 +441,7 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 		}
 		return nil, inferReq, err, true
 	}
+	assignLocalCacheSlot(ctx, client, &inferReq)
 	prepared, err := client.prepareRequest(&inferReq, client.shouldStreamComplete())
 	if err != nil {
 		if req.NoEscalate {

@@ -46,6 +46,7 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 		}
 		defer cancel()
 
+		assignLocalCacheSlot(ctx, c, req)
 		prepared, err := c.prepareRequest(req, true)
 		if err != nil {
 			errs <- err

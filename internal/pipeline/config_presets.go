@@ -207,6 +207,9 @@ func PresetChannel(platform string) Config {
 func PresetListen(platform string) Config {
 	cfg := PresetChannel(platform)
 	cfg.AuthorityMode = AuthorityAmbient
+	// Spoken voice turns do not use slash-command skill-first dispatch; disabling it
+	// also omits the ## Active Skills inventory block (~1.2 KB) from listen prompts.
+	cfg.SkillFirstEnabled = false
 	return cfg
 }
 

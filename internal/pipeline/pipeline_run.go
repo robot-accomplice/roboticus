@@ -172,8 +172,16 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		defer p.inflight.Dedup.Release(pc.dedupFP)
 	}
 
+	lockStart := time.Now()
 	heldSessionID, releaseSessionLock := p.acquireSessionSerializationLock(ctx, pc.cfg, pc.input)
 	defer releaseSessionLock()
+	if waitedMs := time.Since(lockStart).Milliseconds(); waitedMs >= 50 && pc.dr != nil {
+		pc.dr.RecordEvent("session_lock_acquired", "info",
+			"waited for prior turn on this session to finish",
+			"Another turn in this session was already running; this turn waited in queue before starting.",
+			map[string]any{"waited_ms": waitedMs},
+		)
+	}
 
 	// Stage 4: session resolution, consent, bot command, short-followup.
 	if out, err := p.stageSessionResolution(ctx, pc); out != nil || err != nil {
