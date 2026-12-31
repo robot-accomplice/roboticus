@@ -14,11 +14,23 @@ func TestInferReplyEmotion_ClassifiesOutcomesDeterministically(t *testing.T) {
 	if got := InferReplyEmotion("The build failed with exit code 1.", nil); got != "sad" {
 		t.Fatalf("failure reply = %q, want sad", got)
 	}
+	if got := InferReplyEmotion("Warning: disk is almost full.", nil); got != "worried" {
+		t.Fatalf("warning reply = %q, want worried", got)
+	}
 	if got := InferReplyEmotion("Could you clarify which calendar you meant?", nil); got != "confused" {
 		t.Fatalf("clarification reply = %q, want confused", got)
 	}
-	if got := InferReplyEmotion("All tests pass and the release is deployed!", nil); got != "excited" {
+	if got := InferReplyEmotion("All tests pass and zero errors.", nil); got != "proud" {
+		t.Fatalf("proud reply = %q, want proud", got)
+	}
+	if got := InferReplyEmotion("Done! Everything succeeded.", nil); got != "excited" {
 		t.Fatalf("celebratory reply = %q, want excited", got)
+	}
+	if got := InferReplyEmotion("Haha, nice catch.", nil); got != "amused" {
+		t.Fatalf("amused reply = %q, want amused", got)
+	}
+	if got := InferReplyEmotion("Want me to check the logs?", nil); got != "curious" {
+		t.Fatalf("question reply = %q, want curious", got)
 	}
 	if got := InferReplyEmotion("The weather in Abu Dhabi is 26 degrees.", nil); got != "happy" {
 		t.Fatalf("normal reply = %q, want happy", got)

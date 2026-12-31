@@ -54,9 +54,24 @@ func InferReplyEmotion(reply string, err error) string {
 	if lower == "" {
 		return "neutral"
 	}
+	for _, proud := range []string{"all tests pass", "verified live", "cleanly deployed", "zero errors", "no errors"} {
+		if strings.Contains(lower, proud) {
+			return "proud"
+		}
+	}
 	for _, neg := range []string{"failed", "error", "unable to", "cannot ", "couldn't", "blocked", "refused", "timeout", "snag"} {
 		if strings.Contains(lower, neg) {
 			return "sad"
+		}
+	}
+	for _, warn := range []string{"warning", "risk", "careful", "caution", "degraded", "low memory", "almost full"} {
+		if strings.Contains(lower, warn) {
+			return "worried"
+		}
+	}
+	for _, skep := range []string{"unlikely", "suspicious", "not convinced", "doubt", "actually, no"} {
+		if strings.Contains(lower, skep) {
+			return "skeptical"
 		}
 	}
 	for _, q := range []string{"could you clarify", "which one", "not sure", "did you mean", "unclear"} {
@@ -64,13 +79,18 @@ func InferReplyEmotion(reply string, err error) string {
 			return "confused"
 		}
 	}
-	for _, exc := range []string{"done!", "fixed!", "deployed!", "all tests pass", "succeeded", "great news", "welcome back"} {
+	for _, exc := range []string{"done!", "fixed!", "deployed!", "succeeded", "great news", "welcome back"} {
 		if strings.Contains(lower, exc) {
 			return "excited"
 		}
 	}
+	for _, amused := range []string{"haha", "funny", "clever", "nice catch"} {
+		if strings.Contains(lower, amused) {
+			return "amused"
+		}
+	}
 	if strings.HasSuffix(lower, "?") && len(lower) < 120 {
-		return "confused"
+		return "curious"
 	}
 	return "happy"
 }
