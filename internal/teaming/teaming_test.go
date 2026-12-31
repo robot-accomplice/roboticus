@@ -195,3 +195,16 @@ func TestTeaming_EndToEndDelegateMemoryAndArtifact(t *testing.T) {
 		t.Fatalf("outbound delegate receipt missing transparent request/response payload: %+v", outReceipts)
 	}
 }
+
+func TestAuthenticatePeer_MatchesTokenWhenAgentNameDiffersFromPeerAlias(t *testing.T) {
+	peers := []core.A2APeerConfig{
+		{Name: "mac", URL: "https://gammu.tailc1ac3e.ts.net", Token: "secret-256bit-token"},
+	}
+	if _, ok := teaming.AuthenticatePeer(peers, "wrong-token", "mac"); ok {
+		t.Fatal("wrong token must never authenticate")
+	}
+	got, ok := teaming.AuthenticatePeer(peers, "secret-256bit-token", "Duncan")
+	if !ok || got.Name != "mac" {
+		t.Fatalf("valid bearer token with agent display name handle must authenticate, got (%+v, %v)", got, ok)
+	}
+}

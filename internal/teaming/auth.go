@@ -21,23 +21,35 @@ func ResolvePeerToken(raw string) string {
 
 // AuthenticatePeer matches a bearer token (constant-time) and optional X-Kopos-Peer handle
 // against configured A2A peers. A peer with an empty resolved token never authenticates.
+// If X-Kopos-Peer carries the sender's agent name (e.g. "Duncan") while the receiver's
+// [[a2a.peers]] alias is a host name (e.g. "mac"), an exact handle+token match is preferred
+// first, and a unique constant-time bearer token match still authenticates cleanly.
 func AuthenticatePeer(peers []core.A2APeerConfig, bearerToken, peerHandleHeader string) (core.A2APeerConfig, bool) {
 	token := strings.TrimSpace(bearerToken)
 	if token == "" {
 		return core.A2APeerConfig{}, false
 	}
 	wantHandle := strings.ToLower(strings.TrimSpace(peerHandleHeader))
-	for _, p := range peers {
-		if wantHandle != "" && strings.ToLower(strings.TrimSpace(p.Name)) != wantHandle {
-			continue
-		}
+	var tokenMatch *core.A2APeerConfig
+	for i := range peers {
+		p := peers[i]
 		expected := ResolvePeerToken(p.Token)
 		if expected == "" {
 			continue
 		}
-		if subtle.ConstantTimeCompare([]byte(token), []byte(expected)) == 1 {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
+			continue
+		}
+		if wantHandle == "" || strings.ToLower(strings.TrimSpace(p.Name)) == wantHandle {
 			return p, true
 		}
+		if tokenMatch == nil {
+			matched := p
+			tokenMatch = &matched
+		}
+	}
+	if tokenMatch != nil {
+		return *tokenMatch, true
 	}
 	return core.A2APeerConfig{}, false
 }
