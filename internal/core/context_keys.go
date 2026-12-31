@@ -65,6 +65,15 @@ const (
 	DBWriterAgency = "agency"
 	// DBWriterTreasury tags the treasury-refresh state writer (background loop).
 	DBWriterTreasury = "treasury"
+	// DBWriterApprovalReconciler tags the periodic yield-resume approval reconciler
+	// (overdue-approval expiry and resume-claim writes). Resumed turns re-tag as
+	// DBWriterPipelinePersist when they enter the pipeline.
+	DBWriterApprovalReconciler = "approval_reconciler"
+	// DBWriterInferenceCost tags the async post-attempt inference_costs writer
+	// running off the response path on llm.Service's background worker.
+	DBWriterInferenceCost = "inference_cost"
+	// DBWriterHeartbeat tags the periodic distributed heartbeat result recorder.
+	DBWriterHeartbeat = "heartbeat"
 )
 
 // LLMCallerPipeline tags the turn's own inference. It is the only caller inside

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kopos/internal/core"
 	"kopos/internal/errbus"
 )
 
@@ -66,7 +67,7 @@ func (s *Service) recordCostWithMeta(ctx context.Context, providerName string, r
 	s.noteBackgroundSpend(source, cost)
 	s.noteAgencyCloudSpend(source, client.provider.IsLocal, int64(resp.Usage.InputTokens+resp.Usage.OutputTokens), cost)
 
-	_, err := s.store.ExecContext(ctx,
+	_, err := s.store.ExecContext(core.WithDBWriter(ctx, core.DBWriterInferenceCost),
 		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost,
 		 tier, latency_ms, quality_score, escalation, turn_id, cached, source, job_id,
 		 cache_creation_tokens, cache_read_tokens, created_at)
