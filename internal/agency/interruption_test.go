@@ -38,24 +38,49 @@ func TestPrepareBrief_IsReadOnlyAndHasExecutor(t *testing.T) {
 func TestScoreInterruption_PresenceArrivalVoiceVsQuietHoursAndFeedbackDecay(t *testing.T) {
 	th := InterruptionThresholds{}
 
-	// Arrival at desk with voice enabled routes high-value brief to spoken cue.
+	// Arrival at desk with known user awake + voice enabled routes high-value brief to spoken cue.
 	arrival := ScoreInterruption(0.85, 0.80, InterruptionContext{
-		OperatorAtDesk: true,
-		JustArrived:    true,
-		VoiceEnabled:   true,
+		OperatorAtDesk:  true,
+		KnownUserNearby: true,
+		UserAwake:       true,
+		JustArrived:     true,
+		VoiceEnabled:    true,
 	}, th)
 	if arrival.Channel != ChannelVoice {
-		t.Fatalf("expected voice cue on presence arrival, got %+v", arrival)
+		t.Fatalf("expected voice cue on presence arrival of awake known user, got %+v", arrival)
 	}
 
-	// Same routine item during quiet hours is suppressed rather than waking the user.
-	quiet := ScoreInterruption(0.85, 0.80, InterruptionContext{
-		OperatorAtDesk: true,
-		InQuietHours:   true,
-		VoiceEnabled:   true,
+	// Known user nearby & actively awake even during wall-clock quiet hours can still get voice cue.
+	lateAwake := ScoreInterruption(0.85, 0.80, InterruptionContext{
+		KnownUserNearby: true,
+		UserAwake:       true,
+		JustArrived:     true,
+		InQuietHours:    true,
+		VoiceEnabled:    true,
 	}, th)
-	if quiet.Channel != ChannelSuppress {
-		t.Fatalf("expected quiet-hours suppression for routine item, got %+v", quiet)
+	if lateAwake.Channel != ChannelVoice {
+		t.Fatalf("expected voice cue when known user is proven nearby and awake, got %+v", lateAwake)
+	}
+
+	// Known user nearby but NOT awake (idle/asleep) during quiet hours must be suppressed.
+	quietAsleep := ScoreInterruption(0.85, 0.80, InterruptionContext{
+		KnownUserNearby: true,
+		UserAwake:       false,
+		InQuietHours:    true,
+		VoiceEnabled:    true,
+	}, th)
+	if quietAsleep.Channel != ChannelSuppress {
+		t.Fatalf("expected quiet-hours suppression when user is not awake, got %+v", quietAsleep)
+	}
+
+	// Unknown user (KnownUserNearby=false, OperatorAtDesk=false) must NEVER trigger spoken voice.
+	unknown := ScoreInterruption(0.95, 0.95, InterruptionContext{
+		KnownUserNearby: false,
+		UserAwake:       true,
+		VoiceEnabled:    true,
+	}, th)
+	if unknown.Channel == ChannelVoice {
+		t.Fatalf("unknown user must never trigger spoken voice outreach, got %+v", unknown)
 	}
 
 	// Repeated dismissals decay multiplier and demote a borderline alert out of Telegram.
