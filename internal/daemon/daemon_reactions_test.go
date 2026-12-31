@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"kopos/internal/core"
 )
 
 func TestInferReplyEmotion_ClassifiesOutcomesDeterministically(t *testing.T) {
@@ -63,5 +65,27 @@ func TestArrivalMicroGreeting_UsesTimeOfDay(t *testing.T) {
 	eve := time.Date(2026, 12, 31, 20, 0, 0, 0, time.UTC)
 	if got := arrivalMicroGreeting("Jon", eve); got != "Good evening, Jon." {
 		t.Fatalf("evening greeting = %q", got)
+	}
+}
+
+func TestResolveEyeTheme_AutoMatchesPersonality(t *testing.T) {
+	if got := ResolveEyeTheme("robotic", nil); got != EyeThemeRobotic {
+		t.Fatalf("explicit override = %q, want robotic", got)
+	}
+	duncan := &core.OsConfig{}
+	duncan.Voice.Humor = "dry"
+	duncan.Voice.Verbosity = "concise"
+	if got := ResolveEyeTheme("", duncan); got != EyeThemeSerious {
+		t.Fatalf("Duncan dry/concise persona = %q, want serious", got)
+	}
+	droid := &core.OsConfig{}
+	droid.Voice.PromptText = "Speak like a crisp telemetry droid."
+	if got := ResolveEyeTheme("", droid); got != EyeThemeRobotic {
+		t.Fatalf("droid persona = %q, want robotic", got)
+	}
+	friendly := &core.OsConfig{}
+	friendly.Voice.PromptText = "Be playful and cheerful like Rocky."
+	if got := ResolveEyeTheme("", friendly); got != EyeThemeFriendly {
+		t.Fatalf("playful persona = %q, want friendly", got)
 	}
 }

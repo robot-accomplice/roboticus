@@ -178,6 +178,7 @@ func (d *Daemon) publishPresenceState(state, detail string) {
 		payload["speech_style"] = strings.ToLower(strings.TrimSpace(cfg.Voice.SpeechStyle))
 		payload["wake_phrase"] = cfg.Listen.EffectiveWakePhrase()
 		payload["listen_authority"] = cfg.Listen.EffectiveAuthority()
+		payload["eye_theme"] = d.effectiveEyeTheme()
 	}
 	d.eventBus.PublishEvent("presence.state", payload)
 }
