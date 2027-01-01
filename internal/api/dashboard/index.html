@@ -83,6 +83,9 @@
           <button type="button" class="eyes-toggle-btn" id="eyes-btn-listen" title="Toggle ambient Listen mode" aria-label="Toggle ambient Listen mode" aria-pressed="false">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0010 0M8 12.5v2M5.5 14.5h5"/></svg>
           </button>
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-always-respond" title="Response mode: Wake word required — click for Always Respond" aria-label="Toggle Always Respond mode" aria-pressed="false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 011 1v6a1 1 0 01-1 1H6.5l-3 2.5v-2.5h-1a1 1 0 01-1-1v-6a1 1 0 011-1z"/><path d="M5.5 6.5h5M5.5 8.8h3.2"/></svg>
+          </button>
           <button type="button" class="eyes-toggle-btn" id="eyes-btn-camera" title="Toggle Camera access" aria-label="Toggle Camera access" aria-pressed="false">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
           </button>
@@ -9696,11 +9699,12 @@
     var labelEl = document.getElementById('eyes-state-label');
     var styleEl = document.getElementById('eyes-style-tag');
     var btnListen = document.getElementById('eyes-btn-listen');
+    var btnAlwaysRespond = document.getElementById('eyes-btn-always-respond');
     var btnCamera = document.getElementById('eyes-btn-camera');
     var btnStyle = document.getElementById('eyes-btn-style');
     var btnAuthority = document.getElementById('eyes-btn-authority');
     var styles = ['', 'concise', 'staccato'];
-    var state = { listen: false, camera: false, speechStyle: '', authority: 'external', expr: 'idle' };
+    var state = { listen: false, alwaysRespond: false, camera: false, speechStyle: '', authority: 'external', expr: 'idle' };
 
     function render() {
       root.setAttribute('data-state', state.expr || 'idle');
@@ -9712,6 +9716,13 @@
       if (btnListen) {
         btnListen.classList.toggle('active', !!state.listen);
         btnListen.setAttribute('aria-pressed', state.listen ? 'true' : 'false');
+      }
+      if (btnAlwaysRespond) {
+        btnAlwaysRespond.classList.toggle('active', !!state.alwaysRespond);
+        btnAlwaysRespond.setAttribute('aria-pressed', state.alwaysRespond ? 'true' : 'false');
+        btnAlwaysRespond.title = state.alwaysRespond
+          ? 'Response mode: Always Respond (no wake word) — click for Wake word only'
+          : 'Response mode: Wake word required — click for Always Respond';
       }
       if (btnCamera) {
         btnCamera.classList.toggle('active', !!state.camera);
@@ -9748,6 +9759,7 @@
     function applyConfig(cfg) {
       if (!cfg) return;
       if (cfg.listen && typeof cfg.listen.enabled === 'boolean') state.listen = cfg.listen.enabled;
+      if (cfg.listen && typeof cfg.listen.always_respond === 'boolean') state.alwaysRespond = cfg.listen.always_respond;
       if (cfg.listen && typeof cfg.listen.authority === 'string') state.authority = cfg.listen.authority === 'operator' ? 'operator' : 'external';
       if (cfg.camera && typeof cfg.camera.enabled === 'boolean') state.camera = cfg.camera.enabled;
       if (cfg.voice && typeof cfg.voice.speech_style === 'string') state.speechStyle = cfg.voice.speech_style;
@@ -9765,6 +9777,13 @@
         state.listen = !state.listen;
         resetRestState();
         patchConfig({ listen: { enabled: state.listen } }, state.listen ? 'Listen mode enabled' : 'Listen mode disabled');
+      });
+    }
+    if (btnAlwaysRespond) {
+      btnAlwaysRespond.addEventListener('click', function() {
+        state.alwaysRespond = !state.alwaysRespond;
+        render();
+        patchConfig({ listen: { always_respond: state.alwaysRespond } }, state.alwaysRespond ? 'Always Respond enabled (no wake word)' : 'Wake-word mode enabled');
       });
     }
     if (btnCamera) {
@@ -9835,6 +9854,7 @@
       applyConfig: applyConfig,
       applyEvent: function(data) {
         if (typeof data.listen_enabled === 'boolean') state.listen = data.listen_enabled;
+        if (typeof data.always_respond === 'boolean') state.alwaysRespond = data.always_respond;
         if (typeof data.listen_authority === 'string') state.authority = data.listen_authority === 'operator' ? 'operator' : 'external';
         if (typeof data.camera_enabled === 'boolean') state.camera = data.camera_enabled;
         if (typeof data.speech_style === 'string') state.speechStyle = data.speech_style;

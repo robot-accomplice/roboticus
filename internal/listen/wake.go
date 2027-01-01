@@ -18,12 +18,54 @@ import (
 // near it, starts a turn. Semantic matching here would be a defect (it would
 // fire on paraphrases the operator did not choose). This exception is recorded
 // in code so a later semantic-matching sweep does not "fix" it into a bug.
+// optionalWakeGreetings are single leading greeting tokens tolerated before a
+// wake phrase in MatchWakeAny (e.g. "Hey Duncan" when WakePhrase is "Duncan").
+var optionalWakeGreetings = map[string]struct{}{
+	"hey":  {},
+	"hi":   {},
+	"ok":   {},
+	"okay": {},
+	"yo":   {},
+}
+
 func MatchWake(transcript, phrase string) (remainder string, matched bool) {
 	phraseTokens := tokenize(phrase)
 	if len(phraseTokens) == 0 {
 		return "", false
 	}
 	transcriptTokens := tokenize(transcript)
+	return matchPhraseAtStart(transcriptTokens, phraseTokens)
+}
+
+// MatchWakeAny matches transcript against primary or any alias in aliases,
+// tolerating one optional leading greeting token (hey/hi/ok/okay/yo) before
+// the phrase so "Hey Duncan, ..." triggers WakePhrase "Duncan".
+func MatchWakeAny(transcript, primary string, aliases []string) (remainder string, matched bool) {
+	transcriptTokens := tokenize(transcript)
+	if len(transcriptTokens) == 0 {
+		return "", false
+	}
+	candidates := make([]string, 0, 1+len(aliases))
+	candidates = append(candidates, primary)
+	candidates = append(candidates, aliases...)
+	for _, cand := range candidates {
+		phraseTokens := tokenize(cand)
+		if len(phraseTokens) == 0 {
+			continue
+		}
+		if rem, ok := matchPhraseAtStart(transcriptTokens, phraseTokens); ok {
+			return rem, true
+		}
+		if _, isGreeting := optionalWakeGreetings[transcriptTokens[0]]; isGreeting && len(transcriptTokens) > 1 {
+			if rem, ok := matchPhraseAtStart(transcriptTokens[1:], phraseTokens); ok {
+				return rem, true
+			}
+		}
+	}
+	return "", false
+}
+
+func matchPhraseAtStart(transcriptTokens, phraseTokens []string) (string, bool) {
 	if len(transcriptTokens) < len(phraseTokens) {
 		return "", false
 	}
