@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -152,6 +153,8 @@ func listenConfigEquivalent(a, b core.ListenConfig) bool {
 	return a.Enabled == b.Enabled &&
 		strings.TrimSpace(a.DeviceID) == strings.TrimSpace(b.DeviceID) &&
 		strings.TrimSpace(a.WakePhrase) == strings.TrimSpace(b.WakePhrase) &&
+		slices.Equal(a.WakeAliases, b.WakeAliases) &&
+		a.AlwaysRespond == b.AlwaysRespond &&
 		strings.TrimSpace(a.STTBackend) == strings.TrimSpace(b.STTBackend) &&
 		a.SampleRate == b.SampleRate &&
 		a.Channels == b.Channels &&
@@ -177,6 +180,7 @@ func (d *Daemon) publishPresenceState(state, detail string) {
 		payload["camera_enabled"] = cfg.Camera.Enabled
 		payload["speech_style"] = strings.ToLower(strings.TrimSpace(cfg.Voice.SpeechStyle))
 		payload["wake_phrase"] = cfg.Listen.EffectiveWakePhrase()
+		payload["always_respond"] = cfg.Listen.AlwaysRespond
 		payload["listen_authority"] = cfg.Listen.EffectiveAuthority()
 		payload["eye_theme"] = d.effectiveEyeTheme()
 	}

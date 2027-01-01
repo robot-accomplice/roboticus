@@ -28,6 +28,8 @@ func ConfigFromCore(cfg core.Config) Config {
 			MidClauseHangoverMultiplier: lc.MidClauseHangoverMultiplier,
 		},
 		WakePhrase:    lc.EffectiveWakePhrase(),
+		WakeAliases:   lc.WakeAliases,
+		AlwaysRespond: lc.AlwaysRespond,
 		Platform:      ListenPlatform,
 		RetryBackoff:  lc.EffectiveRetryBackoff(),
 		HandleTimeout: lc.EffectiveHandleTimeout(),

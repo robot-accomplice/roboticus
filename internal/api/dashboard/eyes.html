@@ -60,6 +60,9 @@
     <button type="button" class="hud-btn" id="btn-listen" title="Toggle Listen mode" aria-label="Toggle Listen mode">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0010 0M8 12.5v2M5.5 14.5h5"/></svg>
     </button>
+    <button type="button" class="hud-btn" id="btn-always-respond" title="Response mode: Wake word required (click for Always Respond)" aria-label="Toggle Always Respond mode">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 011 1v6a1 1 0 01-1 1H6.5l-3 2.5v-2.5h-1a1 1 0 01-1-1v-6a1 1 0 011-1z"/><path d="M5.5 6.5h5M5.5 8.8h3.2"/></svg>
+    </button>
     <button type="button" class="hud-btn" id="btn-camera" title="Toggle Camera gaze" aria-label="Toggle Camera gaze">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
     </button>
@@ -113,6 +116,7 @@
         });
       }
       var btnListen = document.getElementById('btn-listen');
+      var btnAlwaysRespond = document.getElementById('btn-always-respond');
       var btnSeeVision = document.getElementById('btn-see-vision');
       if (btnSeeVision) {
         btnSeeVision.addEventListener('click', function () {
@@ -192,6 +196,7 @@
         configuredEyeTheme: configuredTheme,
         subject: '',
         listen: false,
+        alwaysRespond: false,
         camera: false,
         speechStyle: '',
         curL: Object.assign({}, EMOTIONS.neutral.l),
@@ -251,9 +256,16 @@
         var st = (labels[model.state] || 'Idle');
         if (model.emotion && model.emotion !== 'neutral' && model.emotion !== model.state) st += ' · ' + model.emotion;
         if (model.speechStyle) st += ' · ' + model.speechStyle;
+        if (model.listen && model.alwaysRespond) st += ' · open mic';
         stateEl.textContent = st;
         subjectEl.textContent = model.subject ? ('Seeing: ' + model.subject) : '';
         btnListen.classList.toggle('active', !!model.listen);
+        if (btnAlwaysRespond) {
+          btnAlwaysRespond.classList.toggle('active', !!model.alwaysRespond);
+          btnAlwaysRespond.title = model.alwaysRespond
+            ? 'Response mode: Always Respond (no wake word) — click for Wake word only'
+            : 'Response mode: Wake word required — click for Always Respond';
+        }
         btnCamera.classList.toggle('active', !!model.camera);
         btnStyle.classList.toggle('active', !!model.speechStyle);
       }
@@ -273,6 +285,13 @@
         syncHUD();
         sendPatch({ listen: { enabled: model.listen } });
       });
+      if (btnAlwaysRespond) {
+        btnAlwaysRespond.addEventListener('click', function () {
+          model.alwaysRespond = !model.alwaysRespond;
+          syncHUD();
+          sendPatch({ listen: { always_respond: model.alwaysRespond } });
+        });
+      }
       btnCamera.addEventListener('click', function () {
         model.camera = !model.camera;
         model.state = restState();
@@ -326,6 +345,7 @@
             if (msg.type === 'config.snapshot') {
               var cfg = d.config || d;
               if (cfg.listen && typeof cfg.listen.enabled === 'boolean') model.listen = cfg.listen.enabled;
+              if (cfg.listen && typeof cfg.listen.always_respond === 'boolean') model.alwaysRespond = cfg.listen.always_respond;
               if (cfg.listen && typeof cfg.listen.eye_theme === 'string') {
                 var ct = cfg.listen.eye_theme.toLowerCase().trim() || 'auto';
                 model.configuredEyeTheme = ct;
@@ -341,6 +361,7 @@
               syncHUD();
             } else if (msg.type === 'presence.state') {
               if (typeof d.listen_enabled === 'boolean') model.listen = d.listen_enabled;
+              if (typeof d.always_respond === 'boolean') model.alwaysRespond = d.always_respond;
               if (typeof d.camera_enabled === 'boolean') model.camera = d.camera_enabled;
               if (typeof d.speech_style === 'string') model.speechStyle = d.speech_style;
               if (typeof d.eye_theme === 'string' && EYE_THEMES[d.eye_theme] && (!urlThemeMatch || urlThemeMatch[1].toLowerCase() === 'auto')) {

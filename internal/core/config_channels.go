@@ -34,6 +34,12 @@ type ListenConfig struct {
 	// WakePhrase is the literal phrase that triggers a turn. Empty uses the shipped
 	// default (DefaultListenWakePhrase).
 	WakePhrase string `json:"wake_phrase,omitempty" toml:"wake_phrase" mapstructure:"wake_phrase"`
+	// WakeAliases lists extra literal spellings/phrases that also trigger the wake
+	// word (for example, ["dunkin"] for Whisper transcription drift on "Duncan").
+	WakeAliases []string `json:"wake_aliases,omitempty" toml:"wake_aliases" mapstructure:"wake_aliases"`
+	// AlwaysRespond disables the wake-phrase gate so any spoken utterance dispatches
+	// directly without saying the wake phrase first (free-conversation mode).
+	AlwaysRespond bool `json:"always_respond" toml:"always_respond" mapstructure:"always_respond"`
 	// SampleRate is the capture sample rate in Hz. 0 uses DefaultListenSampleRate.
 	SampleRate int `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
 	// Channels is the capture channel count. 0 uses DefaultListenChannels (mono).

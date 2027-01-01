@@ -59,3 +59,21 @@ func TestMatchWake_PartialTokenIsNotAMatch(t *testing.T) {
 		t.Fatal("a longer word that merely starts with the phrase must not match")
 	}
 }
+
+func TestMatchWakeAny_LeadingGreetingAndAliases(t *testing.T) {
+	rem, ok := MatchWakeAny("Hey Duncan, what time is it?", "Duncan", nil)
+	if !ok || rem != "what time is it" {
+		t.Fatalf("leading greeting failed: ok=%v rem=%q", ok, rem)
+	}
+	rem, ok = MatchWakeAny("Okay Duncan", "Duncan", nil)
+	if !ok || rem != "" {
+		t.Fatalf("bare leading greeting failed: ok=%v rem=%q", ok, rem)
+	}
+	rem, ok = MatchWakeAny("Dunkin check the weather", "Duncan", []string{"dunkin"})
+	if !ok || rem != "check the weather" {
+		t.Fatalf("alias match failed: ok=%v rem=%q", ok, rem)
+	}
+	if _, ok := MatchWakeAny("please Duncan help", "Duncan", nil); ok {
+		t.Fatal("non-greeting prefix must not match")
+	}
+}
