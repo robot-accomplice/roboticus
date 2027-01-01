@@ -23,8 +23,8 @@ func TestEvaluateSidecarGenerationProbe_AcceptsANearMissAndStillRejectsGarbage(t
 		live    bool
 	}{
 		{"exact", "roboticus", true},
-		{"THE OBSERVED FAILURE: one substituted character", "kopoz", true},
-		{"a dropped character", "kops", true},
+		{"THE OBSERVED FAILURE: one substituted character", "roboticuz", true},
+		{"a dropped character", "robotics", true},
 		{"embedded in a sentence, as instructed-but-chatty models do", "Sure! roboticus", true},
 		{"case and punctuation are not the model's fault", "Roboticus.", true},
 

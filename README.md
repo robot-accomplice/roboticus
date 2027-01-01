@@ -214,7 +214,7 @@ conversations are not competing with memory lifecycle changes.
 
 4 grounded hard-safety output guards, shared across both `Full` and `Streaming` presets
 (reactive style, voice, and jargon guards were deliberately culled in favor of preemptive
-shaping — see `internal/pipeline/guards/guard_registry.go`):
+shaping - see `internal/pipeline/guards/guard_registry.go`):
 
 | Chain | Guards | When |
 | ------- | -------- | ------ |
@@ -223,10 +223,10 @@ shaping — see `internal/pipeline/guards/guard_registry.go`):
 
 ### Guards
 
-- **`action_verification`** — checks claimed side effects against recorded tool executions
-- **`system_prompt_leak`** — blocks system-prompt disclosure
-- **`financial_action_truth`** — grounds financial/payment claims against recorded wallet/x402 calls
-- **`tool_replay_leak`** — blocks raw internal tool-replay protocol noise in user-facing output
+- **`action_verification`** - checks claimed side effects against recorded tool executions
+- **`system_prompt_leak`** - blocks system-prompt disclosure
+- **`financial_action_truth`** - grounds financial/payment claims against recorded wallet/x402 calls
+- **`tool_replay_leak`** - blocks raw internal tool-replay protocol noise in user-facing output
 
 Each guard can **Pass**, **Rewrite** (deterministic fix), or **RetryRequested** (re-run inference with guard-specific directives and token budgets).
 
@@ -601,6 +601,6 @@ Licensed under the **Apache License, Version 2.0**. Copyright (c) 2025-2026 Robo
 
 ## Acknowledgments
 
-- **Casey ([cgro00/desk-robot](https://github.com/cgro00/desk-robot))** — inspiration for Roboticus's expressive eye emotion presets (modeled on the Rocky pack in `internal/api/dashboard/eyes.html`) and continuous camera gaze tracker (`internal/camera/tracker.go`).
+- **Casey ([cgro00/desk-robot](https://github.com/cgro00/desk-robot))** - inspiration for Roboticus's expressive eye emotion presets (modeled on the Rocky pack in `internal/api/dashboard/eyes.html`) and continuous camera gaze tracker (`internal/camera/tracker.go`).
 
 Built with Go, SQLite, and an unreasonable commitment to getting every detail right.

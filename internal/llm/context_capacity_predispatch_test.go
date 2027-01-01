@@ -25,7 +25,7 @@ import (
 func TestComplete_RefusesRequestLargerThanContextWindow(t *testing.T) {
 	var dispatched atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == servedModelsPath { // the served-window probe is not a dispatch
+		if r.Method == http.MethodGet { // served-window / slot probes are not inference dispatches
 			http.NotFound(w, r)
 			return
 		}
@@ -131,7 +131,7 @@ func TestRequestTokens_AgreesWithFootprint(t *testing.T) {
 // other category would reach the user as a generic inference failure, with no remedy named.
 func TestComplete_ContextCapacityRefusalCarriesTheCategory(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == servedModelsPath { // the served-window probe is not a dispatch
+		if r.Method == http.MethodGet { // served-window / slot probes are not inference dispatches
 			http.NotFound(w, r)
 			return
 		}
@@ -170,7 +170,7 @@ func TestComplete_SkipsSmallWindowCandidateAndUsesLargerFallback(t *testing.T) {
 	reply := `{"id":"x","model":"m","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`
 
 	small := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == servedModelsPath { // the served-window probe is not a dispatch
+		if r.Method == http.MethodGet { // served-window / slot probes are not inference dispatches
 			http.NotFound(w, r)
 			return
 		}
@@ -180,7 +180,7 @@ func TestComplete_SkipsSmallWindowCandidateAndUsesLargerFallback(t *testing.T) {
 	}))
 	defer small.Close()
 	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == servedModelsPath { // the served-window probe is not a dispatch
+		if r.Method == http.MethodGet { // served-window / slot probes are not inference dispatches
 			http.NotFound(w, r)
 			return
 		}
@@ -244,7 +244,7 @@ func TestComplete_SkipsSmallWindowCandidateAndUsesLargerFallback(t *testing.T) {
 func TestStream_RefusesRequestLargerThanContextWindow(t *testing.T) {
 	var dispatched atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == servedModelsPath { // the served-window probe is not a dispatch
+		if r.Method == http.MethodGet { // served-window / slot probes are not inference dispatches
 			http.NotFound(w, r)
 			return
 		}

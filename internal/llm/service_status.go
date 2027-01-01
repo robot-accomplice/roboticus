@@ -382,6 +382,8 @@ func hashRequest(req *Request) (string, error) {
 		ContextWindow:    req.ContextWindow,
 		PromptTokens:     req.PromptTokens,
 		AvoidRoutes:      req.AvoidRoutes,
+		Channel:          req.Channel,
+		CacheSlot:        req.CacheSlot,
 	})
 	if err != nil {
 		return "", fmt.Errorf("dedup key: %w", err)
@@ -407,6 +409,8 @@ type dedupKeyFields struct {
 	ContextWindow    int           `json:"context_window"`
 	PromptTokens     int           `json:"prompt_tokens"`
 	AvoidRoutes      []string      `json:"avoid_routes"`
+	Channel          string        `json:"channel"`
+	CacheSlot        *int          `json:"cache_slot"`
 }
 
 // ChatRouteConfigured reports whether the configured chat routes (the primary, then the
