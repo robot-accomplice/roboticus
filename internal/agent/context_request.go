@@ -311,14 +311,7 @@ func logPromptCacheFingerprints(msgs []llm.Message) {
 // dropped silently: upstream callers occasionally pass an empty instruction
 // string when the artifact has no finalization text.
 func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSystemOverlay []string, st *buildState) int {
-	const maxOverlayInitCap = 1024
-	initCap := len(trailingSystemOverlay)
-	if initCap < 0 {
-		initCap = 0
-	} else if initCap > maxOverlayInitCap {
-		initCap = maxOverlayInitCap
-	}
-	overlayInputs := make([]string, 0, initCap+1)
+	var overlayInputs []string
 	if note := session.TurnExecutionNote(); strings.TrimSpace(note) != "" {
 		overlayInputs = append(overlayInputs, note)
 	}

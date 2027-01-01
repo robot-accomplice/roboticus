@@ -180,6 +180,10 @@ func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
 	if !strings.HasPrefix(absResolved, absRoot+string(filepath.Separator)) {
 		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
 	}
+	relLink, err := filepath.Rel(filepath.Dir(absTarget), absResolved)
+	if err != nil || filepath.IsAbs(relLink) || strings.HasPrefix(relLink, "..") {
+		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
+	}
 	if err := e.ensureContainedParent(absRoot, absTarget); err != nil {
 		return err
 	}
@@ -189,7 +193,7 @@ func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
 	if err := os.Remove(absTarget); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return os.Symlink(linkname, absTarget)
+	return os.Symlink(relLink, absTarget)
 }
 
 // ensureContainedParent verifies that no existing path component between destRoot

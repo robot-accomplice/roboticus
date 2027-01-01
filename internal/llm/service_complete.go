@@ -312,14 +312,7 @@ func (s *Service) HasAlternateRoute(req *Request, route string) bool {
 	if err != nil {
 		return false
 	}
-	const maxAvoidMapHint = 1024
-	avoidCap := len(req.AvoidRoutes)
-	if avoidCap < 0 {
-		avoidCap = 0
-	} else if avoidCap > maxAvoidMapHint {
-		avoidCap = maxAvoidMapHint
-	}
-	avoid := make(map[string]bool, avoidCap+1)
+	avoid := make(map[string]bool)
 	avoid[route] = true
 	for _, r := range req.AvoidRoutes {
 		avoid[r] = true
