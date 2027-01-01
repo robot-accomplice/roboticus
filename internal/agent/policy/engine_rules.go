@@ -166,7 +166,14 @@ func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, reg *tools.Registry)
 	// absolute-path check below, where "bash /usr/bin/ls" would otherwise be denied.
 	payload := pathProtectionShellPayload(req)
 	if payload != "" {
-		scanned = make([]string, 0, len(candidates)+1)
+		const maxScannedInitCap = 4096
+		initCap := len(candidates)
+		if initCap < 0 {
+			initCap = 0
+		} else if initCap > maxScannedInitCap {
+			initCap = maxScannedInitCap
+		}
+		scanned = make([]string, 0, initCap+1)
 		scanned = append(scanned, candidates...)
 		scanned = append(scanned, payload)
 	}

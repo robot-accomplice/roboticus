@@ -14,13 +14,21 @@ import (
 )
 
 func loadManifestFile(path string) (*Manifest, error) {
-	data, err := os.ReadFile(path)
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve manifest path: %w", err)
+	}
+	absDir := filepath.Dir(absPath)
+	if absDir == absPath || !strings.HasPrefix(absPath, absDir+string(filepath.Separator)) {
+		return nil, fmt.Errorf("invalid manifest path %q", path)
+	}
+	data, err := os.ReadFile(absPath)
 	if err != nil {
 		return nil, err
 	}
 
 	var manifest Manifest
-	switch strings.ToLower(filepath.Ext(path)) {
+	switch strings.ToLower(filepath.Ext(absPath)) {
 	case ".yaml", ".yml":
 		if err := yaml.Unmarshal(data, &manifest); err != nil {
 			return nil, fmt.Errorf("yaml decode: %w", err)
@@ -39,8 +47,15 @@ func loadManifestFile(path string) (*Manifest, error) {
 
 // LoadManifestDir loads a manifest from a plugin directory, accepting toml/yaml/yml.
 func LoadManifestDir(dir string) (*Manifest, error) {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve plugin directory: %w", err)
+	}
 	for _, name := range []string{"manifest.toml", "manifest.yaml", "manifest.yml", "plugin.toml", "plugin.yaml", "plugin.yml"} {
-		path := filepath.Join(dir, name)
+		path, err := filepath.Abs(filepath.Join(absDir, name))
+		if err != nil || !strings.HasPrefix(path, absDir+string(filepath.Separator)) {
+			continue
+		}
 		if _, err := os.Stat(path); err == nil {
 			return loadManifestFile(path)
 		}

@@ -408,6 +408,15 @@ jobs:
           path: coverage.out
           retention-days: 14
 
+      - name: Upload coverage to Codecov
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.out
+          flags: ${{ matrix.shard }}
+          fail_ci_if_error: false
+
   # --------------------------------------------------------------------------
   # Stage 2b: Integration / Smoke Test
   # Boots a full API server against a temp DB and hits every endpoint.

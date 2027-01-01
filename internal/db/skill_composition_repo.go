@@ -98,10 +98,18 @@ func (r *SkillCompositionRepository) Upsert(ctx context.Context, spec SkillCompo
 	if err != nil {
 		return false, nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	absBase, err := filepath.Abs(r.skillsDir)
+	if err != nil {
+		return false, nil, fmt.Errorf("resolve skills directory: %w", err)
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil || !strings.HasPrefix(absPath, absBase+string(filepath.Separator)) {
+		return false, nil, fmt.Errorf("skill path escapes skills directory")
+	}
+	if err := os.MkdirAll(absBase, 0o755); err != nil {
 		return false, nil, fmt.Errorf("create skills directory: %w", err)
 	}
-	if err := os.WriteFile(path, rendered, 0o644); err != nil {
+	if err := os.WriteFile(absPath, rendered, 0o644); err != nil {
 		return false, nil, fmt.Errorf("write skill file: %w", err)
 	}
 

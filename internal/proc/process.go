@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -109,6 +110,29 @@ type Process struct {
 	closeOnce sync.Once
 }
 
+// resolveExecutable validates and resolves a child command path before exec.
+func resolveExecutable(command string) (string, error) {
+	if strings.TrimSpace(command) == "" {
+		return "", fmt.Errorf("proc: empty command")
+	}
+	if strings.ContainsAny(command, "\x00\r\n") {
+		return "", fmt.Errorf("proc: invalid control character in command")
+	}
+	resolved, err := exec.LookPath(command)
+	if err != nil {
+		return "", fmt.Errorf("proc: resolve %q: %w", command, err)
+	}
+	cleaned := filepath.Clean(resolved)
+	info, err := os.Stat(cleaned)
+	if err != nil {
+		return "", fmt.Errorf("proc: stat %q: %w", cleaned, err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("proc: command %q is a directory", cleaned)
+	}
+	return cleaned, nil
+}
+
 // Start spawns the child. The child is killed when ctx is cancelled, so the
 // caller's lifecycle owns the process — never pass context.Background() for a
 // long-lived child. Returns an error if the process cannot be started.
@@ -119,8 +143,17 @@ func Start(ctx context.Context, opts Options) (*Process, error) {
 	if opts.CombinedOutput != nil && (opts.Stdin || opts.Stdout || opts.StderrLimit != 0) {
 		return nil, fmt.Errorf("proc: CombinedOutput is mutually exclusive with Stdin/Stdout/StderrLimit")
 	}
+	resolvedCmd, err := resolveExecutable(opts.Command)
+	if err != nil {
+		return nil, err
+	}
+	for _, arg := range opts.Args {
+		if strings.ContainsRune(arg, '\x00') {
+			return nil, fmt.Errorf("proc: invalid NUL byte in argument")
+		}
+	}
 
-	cmd := exec.Command(opts.Command, opts.Args...)
+	cmd := exec.Command(resolvedCmd, opts.Args...)
 	cmd.Dir = opts.Dir
 	cmd.Env = os.Environ()
 	if opts.BaseEnv != nil {

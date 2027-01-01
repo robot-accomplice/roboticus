@@ -145,10 +145,30 @@ func attachmentBytes(item channel.MediaAttachment) ([]byte, error) {
 	if len(item.Data) > 0 {
 		return item.Data, nil
 	}
-	if strings.TrimSpace(item.LocalPath) == "" {
+	rawPath := strings.TrimSpace(item.LocalPath)
+	if rawPath == "" {
 		return nil, fmt.Errorf("audio attachment has no bytes or local path")
 	}
-	return os.ReadFile(item.LocalPath)
+	if strings.Contains(rawPath, "..") {
+		return nil, fmt.Errorf("audio attachment local path must not contain traversal")
+	}
+	absPath, err := filepath.Abs(rawPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve audio attachment path: %w", err)
+	}
+	for _, base := range []string{os.TempDir(), core.ConfigDir()} {
+		if strings.TrimSpace(base) == "" {
+			continue
+		}
+		absBase, err := filepath.Abs(base)
+		if err != nil {
+			continue
+		}
+		if strings.HasPrefix(absPath, absBase+string(filepath.Separator)) {
+			return os.ReadFile(absPath)
+		}
+	}
+	return nil, fmt.Errorf("audio attachment path %q is outside allowed directories", item.LocalPath)
 }
 
 func audioFormat(item channel.MediaAttachment) voice.AudioFormat {

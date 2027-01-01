@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -103,10 +104,22 @@ type TestMetric struct {
 
 // ReadManifest reads and parses an app manifest.toml.
 func ReadManifest(path string) (*Manifest, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
+	return parseManifest(data)
+}
+
+func readManifestFromRoot(root *os.Root, name string) (*Manifest, error) {
+	data, err := root.ReadFile(name)
+	if err != nil {
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	return parseManifest(data)
+}
+
+func parseManifest(data []byte) (*Manifest, error) {
 	// Strict decode: an unknown key (a removed key such as min_version, or a
 	// typo) refuses the manifest instead of being dropped without a signal.
 	var m Manifest

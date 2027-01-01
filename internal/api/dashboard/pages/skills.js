@@ -234,7 +234,7 @@
               // If kind is "url", the value is a raw URL — wrap in css url().
               // If kind is "css" or "file", the value is already a CSS expression (url() or gradient).
               if (textures.body.kind === 'url' && rawVal.indexOf('url(') !== 0) {
-                bodyTex = "url('" + rawVal.replace(/'/g, "\\'") + "')";
+                bodyTex = "url('" + rawVal.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "')";
               } else {
                 bodyTex = rawVal.replace(/"/g, "'");
               }

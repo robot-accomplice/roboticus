@@ -657,7 +657,7 @@
     html += '</div>';
     // Truncate very long rendered content with expand toggle
     if (s.length > 1500) {
-      var uid = 'mem-expand-' + Math.random().toString(36).substring(2, 8);
+      var uid = 'mem-expand-' + (++formatMemoryContent._seq || (formatMemoryContent._seq = 1));
       return '<div>'
         + '<div id="' + uid + '-short" style="max-height:200px;overflow:hidden">' + html + '</div>'
         + '<span role="button" tabindex="0" data-expand-uid="' + uid + '" style="font-size:0.72rem;color:var(--accent);cursor:pointer;display:inline-block;margin-top:4px">\u25B6 Show more</span>'
@@ -3437,8 +3437,9 @@
         if (!background) setHtml(content, '<div class="skeleton" style="height:200px"></div>');
       }
       var keep = background && content ? captureViewState(content) : null;
+      if (pages.indexOf(page) === -1) return;
       var renderName = 'render' + page.charAt(0).toUpperCase() + page.slice(1);
-      if (this[renderName]) {
+      if (Object.prototype.hasOwnProperty.call(this, renderName) && typeof this[renderName] === 'function') {
         // Returned so a caller can act once the page is drawn (focus return after a modal).
         return this[renderName]().then(function(html) {
           if (page === 'overview') {
@@ -4221,7 +4222,7 @@
       'Base': { chain_id: 8453, rpc_url: 'https://mainnet.base.org' },
       'Solana': { chain_id: 0, rpc_url: 'https://api.mainnet-beta.solana.com' }
     },
-    _setNestedValue: function(obj, path, value) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length - 1; i++) { if (!cur[parts[i]]) cur[parts[i]] = {}; cur = cur[parts[i]]; } cur[parts[parts.length - 1]] = value; },
+    _setNestedValue: function(obj, path, value) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length; i++) { var k = parts[i]; if (k === '__proto__' || k === 'constructor' || k === 'prototype') return; if (i < parts.length - 1) { if (!Object.prototype.hasOwnProperty.call(cur, k) || typeof cur[k] !== 'object' || cur[k] === null) cur[k] = {}; cur = cur[k]; } else { cur[k] = value; } } },
     _getNestedValue: function(obj, path) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length; i++) { if (cur == null) return undefined; cur = cur[parts[i]]; } return cur; },
 
     renderWorkspace: function() {
@@ -4530,15 +4531,30 @@
   // Pages with sub-tabs encode the active tab in the hash as #page/tab, so a refresh
   // (or a shared link) restores the tab instead of resetting to the page default.
   var pageTabKey = { sessions: '_sessionsTab', agents: '_agentsTab', skills: '_skillsTab', metrics: '_metricsTab', models: '_modelsTab', settings: '_settingsMode' };
+  var pageTabAllowed = {
+    sessions: ['list', 'context'],
+    agents: ['roster', 'list', 'workspace', 'agency', 'access'],
+    skills: ['installed', 'catalog'],
+    metrics: ['traces', 'overview', 'delegation', 'flight'],
+    models: ['local', 'routing', 'comparison', 'providers', 'catalog'],
+    settings: ['form', 'raw', 'access', 'models']
+  };
+  function resolveAllowedTab(page, val) {
+    var allowed = pageTabAllowed[page];
+    if (!allowed) return '';
+    var idx = allowed.indexOf(val);
+    return idx !== -1 ? allowed[idx] : allowed[0];
+  }
 
   // setActiveTab switches a page's sub-tab, records it granularly in the URL via
   // replaceState (which does NOT re-fire the router — we render directly here), then
   // navigates once. On a later refresh, onHash reads #page/tab back.
   function setActiveTab(page, val) {
     var key = pageTabKey[page];
-    if (key) App[key] = val;
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState(null, '', '#' + page + '/' + val);
+    var safeVal = resolveAllowedTab(page, val);
+    if (key && safeVal) App[key] = safeVal;
+    if (window.history && window.history.replaceState && safeVal) {
+      window.history.replaceState(null, '', '#' + page + '/' + safeVal);
     }
     App.navigate(page);
   }
@@ -4590,7 +4606,10 @@
     var page = slash === -1 ? hash : hash.slice(0, slash);
     var sub = slash === -1 ? '' : hash.slice(slash + 1);
     if (pages.indexOf(page) === -1) { page = defaultPage; sub = ''; }
-    if (sub && pageTabKey[page]) App[pageTabKey[page]] = sub;
+    if (sub && pageTabKey[page]) {
+      var safeSub = resolveAllowedTab(page, sub);
+      if (safeSub) App[pageTabKey[page]] = safeSub;
+    }
     // A Sessions tab in the URL (#context, #sessions/context) closes the open session: the
     // session view has no tabs, so #context used to show the chat instead of Context.
     if (page === 'sessions' && sub) App._activeSession = null;

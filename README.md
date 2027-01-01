@@ -19,7 +19,10 @@
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/robot-accomplice/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/robot-accomplice/roboticus/actions)
+[![Release](https://img.shields.io/github/v/release/robot-accomplice/roboticus?logo=github)](https://github.com/robot-accomplice/roboticus/releases)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/robot-accomplice/roboticus/ci.yml?branch=main&logo=github&label=CI)](https://github.com/robot-accomplice/roboticus/actions)
+[![CodeQL](https://github.com/robot-accomplice/roboticus/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/robot-accomplice/roboticus/security/code-scanning)
+[![codecov](https://codecov.io/gh/robot-accomplice/roboticus/graph/badge.svg)](https://codecov.io/gh/robot-accomplice/roboticus)
 [![Tests](https://img.shields.io/badge/tests-2200%2B_files-brightgreen)](.)
 [![Fuzz](https://img.shields.io/badge/fuzz-10_targets-blue)](.)
 [![Channels](https://img.shields.io/badge/channels-8-purple)](.)

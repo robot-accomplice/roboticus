@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -109,11 +110,19 @@ func SummarizeTopicBlock(block TopicBlock) string {
 	}
 	outcome := topicSnippet(block.OutcomeContent)
 	if outcome == "" {
-		return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=\"%s\"]",
-			block.Tag, len(block.Messages), request)
+		return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=%s]",
+			block.Tag, len(block.Messages), marshalQuotedTopicField(request))
 	}
-	return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=\"%s\" outcome=\"%s\"]",
-		block.Tag, len(block.Messages), request, outcome)
+	return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=%s outcome=%s]",
+		block.Tag, len(block.Messages), marshalQuotedTopicField(request), marshalQuotedTopicField(outcome))
+}
+
+func marshalQuotedTopicField(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return `""`
+	}
+	return string(b)
 }
 
 // topicSnippetCap is the rune cap for request/outcome snippets in a topic-block

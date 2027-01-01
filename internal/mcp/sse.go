@@ -76,12 +76,32 @@ func sseTransport(connect time.Duration) *http.Transport {
 	}
 }
 
+// validateSSEURL parses and validates an MCP SSE endpoint URL, requiring an
+// explicit http or https scheme and a non-empty host.
+func validateSSEURL(raw string) (*neturl.URL, error) {
+	u, err := neturl.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, fmt.Errorf("mcp sse: invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("mcp sse: unsupported URL scheme %q (expected http or https)", u.Scheme)
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return nil, fmt.Errorf("mcp sse: URL missing host")
+	}
+	return u, nil
+}
+
 // NewSSETransportWithConfig connects to an MCP SSE server using the runtime
 // configuration contract, including auth-bearing headers when configured.
 func NewSSETransportWithConfig(ctx context.Context, cfg McpServerConfig) (*SSETransport, error) {
+	parsedURL, err := validateSSEURL(cfg.URL)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 
-	baseURL := strings.TrimSuffix(cfg.URL, "/")
+	baseURL := strings.TrimSuffix(parsedURL.String(), "/")
 	transport := sseTransport(cfg.connectTimeout())
 	t := &SSETransport{
 		baseURL:         baseURL,
@@ -105,7 +125,11 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 	defer close(t.done)
 	defer close(t.messages)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.baseURL, nil)
+	parsedURL, err := validateSSEURL(t.baseURL)
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
 	if err != nil {
 		return
 	}
@@ -268,7 +292,11 @@ func (t *SSETransport) Send(ctx context.Context, msg json.RawMessage) error {
 	messageURL := t.messageURL
 	t.mu.RUnlock()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, messageURL, bytes.NewReader(msg))
+	parsedURL, err := validateSSEURL(messageURL)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, parsedURL.String(), bytes.NewReader(msg))
 	if err != nil {
 		return fmt.Errorf("mcp sse: create request: %w", err)
 	}
