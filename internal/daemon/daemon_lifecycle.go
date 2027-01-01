@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	agenttools "kopos/internal/agent/tools"
+	"kopos/internal/api"
 	"kopos/internal/core"
 	"kopos/internal/db"
 	"kopos/internal/listen"
@@ -114,6 +115,24 @@ func (d *Daemon) Start(s service.Service) error {
 			}
 			return fmt.Sprintf("Remembered %s (%d sample(s))", fp.Name, fp.SampleCount), nil
 		}
+		d.appState.ListFaces = func() []api.KnownFaceSummary {
+			fps := d.ListKnownFaces()
+			out := make([]api.KnownFaceSummary, 0, len(fps))
+			for _, fp := range fps {
+				updated := ""
+				if !fp.UpdatedAt.IsZero() {
+					updated = fp.UpdatedAt.UTC().Format(time.RFC3339)
+				}
+				out = append(out, api.KnownFaceSummary{
+					Name:        fp.Name,
+					SampleCount: fp.SampleCount,
+					UpdatedAt:   updated,
+					Thumbnail:   fp.Thumbnail,
+				})
+			}
+			return out
+		}
+		d.appState.ForgetFace = d.ForgetKnownFace
 	}
 	if d.tools != nil {
 		d.tools.Register(agenttools.NewRememberFaceTool(d))

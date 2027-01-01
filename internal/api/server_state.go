@@ -35,6 +35,8 @@ type AppState struct {
 	LaunchEyesWindow         func() error
 	LatestCameraFrame        func() ([]byte, bool)
 	RememberFace             func(context.Context, string, *[4]float64) (string, error)
+	ListFaces                func() []KnownFaceSummary
+	ForgetFace               func(string) (bool, error)
 	Config                   *core.Config
 	ConfigHolder             *core.ConfigHolder
 	ConfigPath               string

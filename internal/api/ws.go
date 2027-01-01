@@ -107,6 +107,8 @@ type WSHandlerDeps struct {
 	ResumeRuntimeForUpgrade  func()
 	LaunchEyesWindow         func() error
 	RememberFace             func(context.Context, string, *[4]float64) (string, error)
+	ListFaces                func() []KnownFaceSummary
+	ForgetFace               func(string) (bool, error)
 	MCP                      *mcp.ConnectionManager
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
@@ -298,6 +300,8 @@ const (
 	controlRuntimeResume         = "runtime.sidecars.resume"
 	controlEyesOpen              = "eyes.open"
 	controlVisionFaceRemember    = "vision.face.remember"
+	controlVisionFaceList        = "vision.face.list"
+	controlVisionFaceForget      = "vision.face.forget"
 	controlLocalChatHostSet      = "local_runtime.set_model"
 	controlLocalChatHostDisable  = "local_runtime.disable_model"
 	controlModelSetOrder         = "models.routing.set_order"
