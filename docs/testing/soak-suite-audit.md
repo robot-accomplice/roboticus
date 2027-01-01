@@ -6,12 +6,12 @@
 
 ## v2.0.0 Refresh
 
-- Status: release gate **closed** for `v2.0.0` at `2131d7cc`.
+- Status: release gate **closed** for `v2.0.0` at `236fdc5a`.
 - Scope: `v2.0.0` is a structural `Kopos` -> `Roboticus` rebrand across Go module, CLI, config
   paths, env vars, installers, self-updater, UI, docs, and Architext, plus CRT robotic eye pupils
   and listen/vision/sandbox fixes. No model-routing or pipeline-scoring contracts changed relative
   to the closed `v1.7.0` 11-stage behavioral soak baseline.
-- Verified at `2131d7cc`: `archfitness` (including flipped `KOPOS_*`/`kopos.toml` rename ratchet),
+- Verified at `236fdc5a`: `archfitness` (including flipped `KOPOS_*`/`kopos.toml` rename ratchet),
   `scripts` (install/update repo parity + release workflow contracts + test-sleeps), root smoke and
   slop gates (`go test .`), `cmd/...`, `internal/core`, `internal/keystore`, `internal/security`,
   `internal/daemon`, `internal/voice`, `internal/api`, `internal/productknowledge`, `architext
