@@ -101,6 +101,34 @@ func TestBashTool_ConfinedCommandGetsPrivateTmp(t *testing.T) {
 	}
 }
 
+// Toolchain caches (Go, XDG, pip, uv, npm) default to $HOME/Library/Caches or $HOME/.cache,
+// which the sandbox blocks. Redirecting them under <workspace>/.tmp/cache lets `go test`
+// and package tools run inside the sandbox without widening writable roots.
+func TestBashTool_ConfinedCommandGetsPrivateCacheDirs(t *testing.T) {
+	stubConfiner(t, nil)
+	ws := t.TempDir()
+	r := &envRunner{}
+	if _, err := (&BashTool{}).Execute(context.Background(), `{"command":"true"}`, &Context{Workspace: ws, Runner: r}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	got := map[string]string{}
+	for _, kv := range r.env {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			got[k] = v
+		}
+	}
+	wantPrefix := filepath.Join(ws, bashTmpDirName, "cache")
+	for _, key := range []string{"GOCACHE", "XDG_CACHE_HOME", "PIP_CACHE_DIR", "UV_CACHE_DIR", "npm_config_cache"} {
+		val := got[key]
+		if val == "" || (val != wantPrefix && !strings.HasPrefix(val, wantPrefix+string(filepath.Separator))) {
+			t.Errorf("%s = %q, want under %s", key, val, wantPrefix)
+		}
+	}
+	if fi, err := os.Stat(wantPrefix); err != nil || !fi.IsDir() {
+		t.Fatalf("cache root %s does not exist: %v", wantPrefix, err)
+	}
+}
+
 // Fail closed: if the command cannot be confined it does not run. Running it anyway is the
 // silent downgrade this change exists to remove.
 func TestBashTool_RefusesWhenConfinementFails(t *testing.T) {
