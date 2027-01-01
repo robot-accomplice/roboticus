@@ -610,48 +610,61 @@
         var gapH = Math.max(1, Math.round(step * 0.34));
         var barH = Math.max(1, step - gapH);
         var qx = Math.max(2, Math.round(step * 0.5));
+        // Snap eye height to whole scanline rows so top and bottom bars are always full barH thick.
+        var totalRows = Math.max(1, Math.round(h / step));
+        var snappedH = totalRows * step;
+        var lidRows = (e.lid > 0.3 && blinkAmt < 0.85) ? Math.round((e.lid * 1.15 * scale) / step) : 0;
 
-        var hasPupil = blinkAmt < 0.55 && h > 12;
-        var prx = w * 0.20;
-        var pry = h * 0.19;
+        function roundedRectInset(yRel, rectH, rad) {
+          if (yRel < rad) {
+            var dTop = rad - yRel;
+            return rad - Math.sqrt(Math.max(0, rad * rad - dTop * dTop));
+          }
+          if (yRel > rectH - rad) {
+            var dBot = yRel - (rectH - rad);
+            return rad - Math.sqrt(Math.max(0, rad * rad - dBot * dBot));
+          }
+          return 0;
+        }
+
+        // Pupil matches the exact rounded-rectangle shape of the eyeball itself (scaled ~0.38x)
+        // and snaps to whole scanline rows.
+        var hasPupil = blinkAmt < 0.55 && totalRows >= 4;
+        var pupilScale = 0.38;
+        var pw = w * pupilScale;
+        var pupilRows = Math.max(2, Math.round(totalRows * pupilScale));
+        var ph = pupilRows * step;
+        var pr = Math.min(r * pupilScale, pw * 0.48, ph * 0.48);
         var pOffX = (px || 0) * w * 0.18;
         var pOffY = (emotion === 'thinking')
-          ? -Math.max(0, h / 2 - pry * 0.95)
-          : ((py || 0) * h * 0.16);
+          ? -Math.max(0, snappedH / 2 - ph * 0.65)
+          : ((py || 0) * snappedH * 0.16);
         var pcx = w / 2 + pOffX;
-        var pcy = Math.floor((h / 2 + pOffY) / step) * step + barH * 0.5;
+        var pStartRow = Math.round((snappedH / 2 + pOffY - ph / 2) / step);
+        pStartRow = Math.max(lidRows + 1, Math.min(totalRows - pupilRows - 1, pStartRow));
+        var pTop = pStartRow * step;
 
         // Render both the outer eye contour and the beam-off pupil cutout in one
-        // CRT horizontal scanline loop using the exact same vertical pitch (step)
-        // and horizontal quantization (qx). Both share identical rasterized rounding,
-        // there are no grid lines inside the pupil, and the phosphor bloom pass below
-        // bleeds naturally into both the raster gaps and the unlit pupil cutout.
+        // CRT horizontal scanline loop using the exact same vertical pitch (step),
+        // horizontal quantization (qx), and rounded-rectangle shape function.
         bctx.save();
         bctx.fillStyle = color;
-        for (var sy = 0; sy < h; sy += step) {
+        for (var row = lidRows; row < totalRows; row++) {
+          var sy = row * step;
           var yMid = sy + barH * 0.5;
-          var inset = 0;
-          if (yMid < r) {
-            var dyTop = r - yMid;
-            inset = r - Math.sqrt(Math.max(0, r * r - dyTop * dyTop));
-          } else if (yMid > h - r) {
-            var dyBot = yMid - (h - r);
-            inset = r - Math.sqrt(Math.max(0, r * r - dyBot * dyBot));
-          }
-          inset = Math.round(inset / qx) * qx;
+          var inset = Math.round(roundedRectInset(yMid, snappedH, r) / qx) * qx;
           var x0 = bx + inset;
           var x1 = bx + w - inset;
           if (x1 <= x0) continue;
 
           var drewSplit = false;
-          if (hasPupil) {
-            var pdy = yMid - pcy;
-            if (Math.abs(pdy) < pry) {
-              var pHalf = prx * Math.sqrt(Math.max(0, 1 - (pdy * pdy) / (pry * pry)));
-              pHalf = Math.round(pHalf / qx) * qx;
-              if (pHalf > 0) {
-                var px0 = bx + Math.round((pcx - pHalf) / qx) * qx;
-                var px1 = bx + Math.round((pcx + pHalf) / qx) * qx;
+          if (hasPupil && row >= pStartRow && row < pStartRow + pupilRows) {
+            var pInset = Math.round(roundedRectInset(yMid - pTop, ph, pr) / qx) * qx;
+            var pHalf = pw / 2 - pInset;
+            if (pHalf > 0) {
+              var px0 = bx + Math.round((pcx - pHalf) / qx) * qx;
+              var px1 = bx + Math.round((pcx + pHalf) / qx) * qx;
+              if (px1 > px0) {
                 if (px0 > x0) bctx.fillRect(x0, by + sy, Math.min(x1, px0) - x0, barH);
                 if (x1 > px1) bctx.fillRect(Math.max(x0, px1), by + sy, x1 - Math.max(x0, px1), barH);
                 drewSplit = true;
@@ -664,7 +677,6 @@
         }
 
         bctx.globalCompositeOperation = 'destination-out';
-        if (e.lid > 0.3 && blinkAmt < 0.85) bctx.fillRect(0, 0, ow, by + e.lid * 1.15 * scale);
         if (Math.abs(e.st) > 0.3 && blinkAmt < 0.85) {
           var st = e.st * 1.35 * scale;
           var topY = by + (e.lid > 0.3 ? e.lid * 1.15 * scale : 0);
