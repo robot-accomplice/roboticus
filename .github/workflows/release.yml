@@ -336,9 +336,9 @@ jobs:
             goarch: amd64
             suffix: ".exe"
             runner: ubuntu-latest
-            cc: x86_64-w64-mingw32-gcc
-            cxx: x86_64-w64-mingw32-g++
-            cross_pkgs: "gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64"
+            cc: x86_64-w64-mingw32-gcc-posix
+            cxx: x86_64-w64-mingw32-g++-posix
+            cross_pkgs: "gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix"
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -375,6 +375,9 @@ jobs:
           LDFLAGS="-s -w -X roboticus/internal/version.Version=${BUILD_VERSION} -X roboticus/cmd/internal/cmdutil.Version=${BUILD_VERSION} -X roboticus/internal/daemon.version=${BUILD_VERSION}"
           if [ -n "${RELEASE_SIGNING_PUBLIC_KEY_HEX}" ]; then
             LDFLAGS="${LDFLAGS} -X roboticus/internal/update.PinnedReleasePublicKeyHex=${RELEASE_SIGNING_PUBLIC_KEY_HEX}"
+          fi
+          if [ "${GOOS}" = "windows" ]; then
+            export CGO_LDFLAGS="-Wl,-Bstatic -lpthread -Wl,-Bdynamic"
           fi
           go build -trimpath \
             -ldflags="${LDFLAGS}" \
