@@ -606,64 +606,64 @@
         bctx.clearRect(0, 0, ow, oh);
         var bx = pad, by = pad;
 
+        var step = Math.max(3, Math.round(scale * 2.1));
+        var gapH = Math.max(1, Math.round(step * 0.34));
+        var barH = Math.max(1, step - gapH);
+        var qx = Math.max(2, Math.round(step * 0.5));
+
+        var hasPupil = blinkAmt < 0.55 && h > 12;
+        var prx = w * 0.20;
+        var pry = h * 0.19;
+        var pOffX = (px || 0) * w * 0.18;
+        var pOffY = (emotion === 'thinking')
+          ? -Math.max(0, h / 2 - pry * 0.95)
+          : ((py || 0) * h * 0.16);
+        var pcx = w / 2 + pOffX;
+        var pcy = Math.floor((h / 2 + pOffY) / step) * step + barH * 0.5;
+
+        // Render both the outer eye contour and the beam-off pupil cutout in one
+        // CRT horizontal scanline loop using the exact same vertical pitch (step)
+        // and horizontal quantization (qx). Both share identical rasterized rounding,
+        // there are no grid lines inside the pupil, and the phosphor bloom pass below
+        // bleeds naturally into both the raster gaps and the unlit pupil cutout.
         bctx.save();
         bctx.fillStyle = color;
-        bctx.beginPath();
-        bctx.moveTo(bx + r, by);
-        bctx.lineTo(bx + w - r, by);
-        bctx.quadraticCurveTo(bx + w, by, bx + w, by + r);
-        bctx.lineTo(bx + w, by + h - r);
-        bctx.quadraticCurveTo(bx + w, by + h, bx + w - r, by + h);
-        bctx.lineTo(bx + r, by + h);
-        bctx.quadraticCurveTo(bx, by + h, bx, by + h - r);
-        bctx.lineTo(bx, by + r);
-        bctx.quadraticCurveTo(bx, by, bx + r, by);
-        bctx.closePath();
-        bctx.fill();
+        for (var sy = 0; sy < h; sy += step) {
+          var yMid = sy + barH * 0.5;
+          var inset = 0;
+          if (yMid < r) {
+            var dyTop = r - yMid;
+            inset = r - Math.sqrt(Math.max(0, r * r - dyTop * dyTop));
+          } else if (yMid > h - r) {
+            var dyBot = yMid - (h - r);
+            inset = r - Math.sqrt(Math.max(0, r * r - dyBot * dyBot));
+          }
+          inset = Math.round(inset / qx) * qx;
+          var x0 = bx + inset;
+          var x1 = bx + w - inset;
+          if (x1 <= x0) continue;
 
-        bctx.save();
-        bctx.clip();
-        bctx.fillStyle = 'rgba(10, 15, 20, 0.30)';
-        var step = Math.max(3, Math.round(scale * 2.1));
-        for (var sy = by; sy < by + h; sy += step) {
-          bctx.fillRect(bx, sy, w, Math.max(1, step * 0.36));
-        }
-        bctx.restore();
-
-        bctx.globalCompositeOperation = 'destination-out';
-        // CRT beam-off pupil cutout: punched directly out of the lit phosphor buffer
-        // on exact scanline boundaries (by + row * step) so there are no grid lines
-        // inside the pupil, neighboring scanlines naturally bleed phosphor glow into
-        // the cutout edge during the bloom pass, and nothing is darker than the raster gaps.
-        if (blinkAmt < 0.55 && h > 12) {
-          var cell = step;
-          var radX = Math.max(1, Math.round((w * 0.19) / cell));
-          var radY = Math.max(1, Math.round((h * 0.18) / cell));
-          var pOffX = (px || 0) * w * 0.18;
-          var pOffY = (emotion === 'thinking')
-            ? -Math.max(0, h / 2 - radY * cell * 0.95)
-            : ((py || 0) * h * 0.16);
-          var colC = Math.round((w / 2 + pOffX) / cell);
-          var rowC = Math.floor((h / 2 + pOffY) / cell);
-          for (var dr = -radY; dr <= radY; dr++) {
-            var minDc = null, maxDc = null;
-            for (var dc = -radX; dc <= radX; dc++) {
-              if (Math.abs(dc) === radX && Math.abs(dr) === radY) continue;
-              if (radX >= 3 && radY >= 3) {
-                var nx = dc / (radX + 0.25);
-                var ny = dr / (radY + 0.25);
-                if (nx * nx + ny * ny > 1.05) continue;
+          var drewSplit = false;
+          if (hasPupil) {
+            var pdy = yMid - pcy;
+            if (Math.abs(pdy) < pry) {
+              var pHalf = prx * Math.sqrt(Math.max(0, 1 - (pdy * pdy) / (pry * pry)));
+              pHalf = Math.round(pHalf / qx) * qx;
+              if (pHalf > 0) {
+                var px0 = bx + Math.round((pcx - pHalf) / qx) * qx;
+                var px1 = bx + Math.round((pcx + pHalf) / qx) * qx;
+                if (px0 > x0) bctx.fillRect(x0, by + sy, Math.min(x1, px0) - x0, barH);
+                if (x1 > px1) bctx.fillRect(Math.max(x0, px1), by + sy, x1 - Math.max(x0, px1), barH);
+                drewSplit = true;
               }
-              if (minDc === null) minDc = dc;
-              maxDc = dc;
-            }
-            if (minDc !== null) {
-              var ry = by + (rowC + dr) * cell;
-              var rx = bx + (colC + minDc) * cell;
-              bctx.fillRect(rx, ry, (maxDc - minDc + 1) * cell, cell + 0.5);
             }
           }
+          if (!drewSplit) {
+            bctx.fillRect(x0, by + sy, x1 - x0, barH);
+          }
         }
+
+        bctx.globalCompositeOperation = 'destination-out';
         if (e.lid > 0.3 && blinkAmt < 0.85) bctx.fillRect(0, 0, ow, by + e.lid * 1.15 * scale);
         if (Math.abs(e.st) > 0.3 && blinkAmt < 0.85) {
           var st = e.st * 1.35 * scale;
