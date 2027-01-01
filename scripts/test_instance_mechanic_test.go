@@ -12,7 +12,7 @@ func TestTestInstanceMechanic_PinsArchiveHydrateContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cwd: %v", err)
 	}
-	path := filepath.Join(testDir, "manage-roboticus-test-instance.py")
+	path := filepath.Join(testDir, "manage-kopos-test-instance.py")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
@@ -68,10 +68,10 @@ func TestBehaviorSoakCloneModeRequiresHydratedSource(t *testing.T) {
 	text := string(data)
 
 	required := []string{
-		`SOAK_SOURCE_ROOT              Hydrated non-production roboticus home`,
+		`SOAK_SOURCE_ROOT              Hydrated non-production kopos home`,
 		`state.db is copied from this hydrated source`,
-		`scripts/manage-roboticus-test-instance.py archive`,
-		`scripts/manage-roboticus-test-instance.py hydrate`,
+		`scripts/manage-kopos-test-instance.py archive`,
+		`scripts/manage-kopos-test-instance.py hydrate`,
 		`source database required for clone mode`,
 		`def normalize_provider_sidecar_paths(content: str, isolated_root: Path) -> str:`,
 		`"machine-id"`,
@@ -165,7 +165,7 @@ func TestAgencyAutonomyDrillUsesIsolatedRuntimeEvidence(t *testing.T) {
 		`FROM agency_decisions`,
 		`websocket-events.jsonl`,
 		`daemon.log`,
-		`roboticus-v1.1.0-agency-autonomy-evidence.zip`,
+		`kopos-v1.1.0-agency-autonomy-evidence.zip`,
 		`production_paths_used`,
 		`assert_config_patch_target`,
 		`expected isolated target config`,
@@ -174,7 +174,7 @@ func TestAgencyAutonomyDrillUsesIsolatedRuntimeEvidence(t *testing.T) {
 		`--cloud-token-daily-limit`,
 		`agency_disabled_for_controlled_start`,
 		`wait_for_decision_outcomes`,
-		`manage-roboticus-test-instance.py`,
+		`manage-kopos-test-instance.py`,
 	}
 	for _, marker := range required {
 		if !strings.Contains(text, marker) {

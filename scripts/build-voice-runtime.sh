@@ -2,7 +2,7 @@
 # Build the bundled Piper voice runtime archive for one platform.
 #
 # Usage: GOOS=<os> GOARCH=<arch> BUILD_VERSION=<version> build-voice-runtime.sh
-# Writes artifacts/kopos-voice-piper-<version>-<os>-<arch>.{tar.gz,zip} under the current dir.
+# Writes artifacts/roboticus-voice-piper-<version>-<os>-<arch>.{tar.gz,zip} under the current dir.
 #
 # The release workflow runs this on ubuntu for every platform except darwin/arm64, and on a
 # macOS runner for darwin/arm64: that runtime is built from source, which needs macOS.
@@ -138,7 +138,7 @@ fi
 
 OS_NAME="${GOOS}"
 ARCH_NAME="${GOARCH}"
-ARCHIVE_BASE="kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}"
+ARCHIVE_BASE="roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}"
 if [ "${GOOS}" = "windows" ]; then
   (cd "${WORK_DIR}/runtime" && zip -qr "${ART_DIR}/${ARCHIVE_BASE}.zip" .)
 else

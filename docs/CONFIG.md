@@ -381,18 +381,18 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:247` |
 | `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:249` |
 | `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:251` |
-| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels.go:471` |
-| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels.go:474` |
-| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels.go:477` |
-| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels.go:480` |
-| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:482` |
-| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:484` |
-| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels.go:488` |
-| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels.go:492` |
-| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels.go:495` |
-| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels.go:498` |
-| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels.go:501` |
-| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels.go:503` |
+| `calendar.enabled` | bool | `false` | n/a | Turns the calendar adapter on. | `config_channels_slack.go:60` |
+| `calendar.caldav_url` | string | `unset` | n/a | Calendar collection URL the client reads and writes. It is one endpoint for both directions, unlike the separate IMAP and SMTP hosts of email. | `config_channels_slack.go:63` |
+| `calendar.username` | string | `unset` | n/a | Delegate account name used for CalDAV auth. The password is never stored here: it comes from the keystore. | `config_channels_slack.go:66` |
+| `calendar.credential_ref` | string | `unset` | n/a | Names the keystore entry holding the account password. Passwords are never read from the environment or stored in config. | `config_channels_slack.go:69` |
+| `calendar.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels_slack.go:71` |
+| `calendar.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels_slack.go:73` |
+| `calendar.oauth2_token_url` | string | `unset` | n/a | Provider token endpoint used to refresh the access token (with use_oauth2). The refresh token comes from the keystore (calendar_oauth2_refresh_token). Empty disables refresh: the token from oauth2_token_env is used until it expires. | `config_channels_slack.go:77` |
+| `calendar.oauth2_client_id` | string | `unset` | n/a | OAuth client id the refresh is made for (with oauth2_token_url). A client secret, when the provider needs one, comes from the keystore (calendar_oauth2_client_secret). | `config_channels_slack.go:81` |
+| `calendar.time_zone` | string | `unset` | n/a | IANA time zone the principal's hours are read in (e.g. Asia/Dubai). Empty leaves the runtime to fall back to the host zone. | `config_channels_slack.go:84` |
+| `calendar.working_hours` | string | `unset` | n/a | Free-time search window, for example "Mon-Fri 09:00-17:00". Empty means no working hours, so the search finds no free time. | `config_channels_slack.go:87` |
+| `calendar.proposed_slot_count` | int | `0` | n/a | Most free slots one search returns (EA-R14). 0 means the search returns no slots: the cap is a required setting with no shipped value. | `config_channels_slack.go:90` |
+| `calendar.poll_interval_seconds` | int | `0` | n/a | How often the calendar is polled. 0 = auto. | `config_channels_slack.go:92` |
 | `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:257` |
 | `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:259` |
 | `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:261` |

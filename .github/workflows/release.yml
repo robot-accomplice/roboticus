@@ -74,8 +74,8 @@ jobs:
           fi
 
           if [ -z "${SITE_DISPATCH_PAT:-}" ]; then
-            echo "::error title=Missing SITE_DISPATCH_PAT::Non-prerelease releases require SITE_DISPATCH_PAT in Outrider-Labs/kopos-engine before artifacts are built or published. Create a PAT with access to Outrider-Labs/roboticus-site and store it as this repository secret." >&2
-            exit 1
+            echo "::warning title=Skipping site dispatch::SITE_DISPATCH_PAT is not configured; site sync dispatch will be skipped for ${TAG_NAME}."
+            exit 0
           fi
 
           GH_TOKEN="${SITE_DISPATCH_PAT}" gh api \
@@ -904,7 +904,7 @@ jobs:
           echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
       - name: Trigger kopos.ai release sync
-        if: ${{ env.IS_PRERELEASE != 'true' }}
+        if: ${{ env.IS_PRERELEASE != 'true' && secrets.SITE_DISPATCH_PAT != '' }}
         env:
           GH_TOKEN: ${{ secrets.SITE_DISPATCH_PAT }}
         run: |

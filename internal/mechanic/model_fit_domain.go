@@ -41,7 +41,6 @@ func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error
 	primary := strings.TrimSpace(d.cfg.Models.Primary)
 	if !d.cfg.Models.LocalChatHost.Enable && primary != "" &&
 		primary != core.DefaultPrimaryModel() &&
-		primary != "bundled-local" &&
 		!strings.HasPrefix(primary, "bundled-llama.cpp/") {
 		return report, nil
 	}

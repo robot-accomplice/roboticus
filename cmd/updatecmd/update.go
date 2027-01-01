@@ -18,15 +18,15 @@ import (
 )
 
 var (
-	updateCheckURL            = "https://api.github.com/repos/Outrider-Labs/kopos-engine/releases/latest"
-	updateReleaseTagURLFormat = "https://api.github.com/repos/Outrider-Labs/kopos-engine/releases/tags/%s"
+	updateCheckURL            = "https://api.github.com/repos/robot-accomplice/roboticus/releases/latest"
+	updateReleaseTagURLFormat = "https://api.github.com/repos/robot-accomplice/roboticus/releases/tags/%s"
 	UpdateHTTPClient          = &http.Client{Timeout: 30 * time.Second}
 	// UpdateDownloadHTTPClient is for large asset/pack/binary downloads (tens of MB).
 	// The 30s total timeout above is right for small JSON metadata but would abort a
 	// legitimate in-progress download on a slow link mid-body (the v1.3.0 "context
 	// deadline exceeded while reading body" upgrade failures). Downloads also retry.
 	UpdateDownloadHTTPClient   = &http.Client{Timeout: 15 * time.Minute}
-	updateReleasesURL          = "https://github.com/Outrider-Labs/kopos-engine/releases"
+	updateReleasesURL          = "https://github.com/robot-accomplice/roboticus/releases"
 	UpdateRegistryURL          = "https://kopos.ai/registry/manifest.json"
 	updateBinaryFunc           = performUpdate
 	updateMaintenance          = runUpdateMaintenance

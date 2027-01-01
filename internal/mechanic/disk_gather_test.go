@@ -168,10 +168,10 @@ func TestGatherBackupsAdHoc_ExcludesDatabaseDirAndCanonicalConfigBackups(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Order follows the gatherer's own sort. The product rename moved this entry: "roboticus.toml..."
-	// sorted AFTER "pre-v0.11.3...", "roboticus.toml..." sorts before it. The expectation encodes the
-	// sort, so it moves with the name rather than the sort being loosened to hide the coupling.
-	want := []string{"roboticus.toml.pre-trim-20260701-192719", "pre-v0.11.3-20260331T184810"}
+	// Order follows the gatherer's own sort. The product rename moved this entry: "kopos.toml..."
+	// sorted before "pre-v0.11.3...", while "roboticus.toml..." sorts after it. The expectation
+	// encodes the sort, so it moves with the name rather than the sort being loosened.
+	want := []string{"pre-v0.11.3-20260331T184810", "roboticus.toml.pre-trim-20260701-192719"}
 	if g := names(got); !equalStrs(g, want) {
 		t.Fatalf("gatherBackupsAdHoc = %v; want %v", g, want)
 	}
