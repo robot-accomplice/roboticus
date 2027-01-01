@@ -7,7 +7,7 @@
 
 ## Question
 
-Which chat model must a Kopos instance use on a 32 GB Apple silicon Mac that is also a person's
+Which chat model must a Roboticus instance use on a 32 GB Apple silicon Mac that is also a person's
 working computer?
 
 ## Current state
@@ -36,7 +36,7 @@ working computer?
 | G | Llama-3.1-8B-Instruct Q4_K_M | llama.cpp | 4.6 GB |
 
 A is the accuracy reference for B. C needs its own server (OpenAI-compatible, port 8080), which
-Kopos already supports as a provider. The other 7 to 9 GB models on disk (Ministral-8B,
+Roboticus already supports as a provider. The other 7 to 9 GB models on disk (Ministral-8B,
 Qwen2.5-7B) are not candidates: G stands for that size class.
 
 ## Criteria and weights

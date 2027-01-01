@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/llm"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // KOP-396: the trust-boundary HMAC key is per DAEMON PROCESS (Jon, 2026-11-27). Every API

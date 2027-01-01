@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/hostresources"
+	"roboticus/internal/core"
+	"roboticus/internal/hostresources"
 )
 
 // exerciseActivityTick is how often the waiting line redraws. It matches the

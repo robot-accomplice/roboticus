@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func TestPipeline_DirectedAcknowledgementShortcut(t *testing.T) {
@@ -446,7 +446,7 @@ func TestPipeline_DownloadsFolderDirectReportsSandboxBlocker(t *testing.T) {
 func deniedArtifactRootForTest(allowedRoot string) string {
 	volume := filepath.VolumeName(allowedRoot)
 	if volume != "" {
-		return filepath.Join(volume+string(filepath.Separator), "kopos-soak-denied-vault")
+		return filepath.Join(volume+string(filepath.Separator), "roboticus-soak-denied-vault")
 	}
-	return filepath.Join(filepath.Dir(allowedRoot), "kopos-soak-denied-vault")
+	return filepath.Join(filepath.Dir(allowedRoot), "roboticus-soak-denied-vault")
 }

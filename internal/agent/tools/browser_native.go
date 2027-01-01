@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/browser"
-	"kopos/internal/textutil"
+	"roboticus/internal/browser"
+	"roboticus/internal/textutil"
 )
 
 // maxBrowserOutputChars caps the text a browser read/eval tool injects into the model's

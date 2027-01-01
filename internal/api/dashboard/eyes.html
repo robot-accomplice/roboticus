@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kopos Eyes</title>
+  <title>Roboticus Eyes</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -60,6 +60,9 @@
     <button type="button" class="hud-btn" id="btn-listen" title="Toggle Listen mode" aria-label="Toggle Listen mode">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0010 0M8 12.5v2M5.5 14.5h5"/></svg>
     </button>
+    <button type="button" class="hud-btn" id="btn-always-respond" title="Response mode: Wake word required (click for Always Respond)" aria-label="Toggle Always Respond mode">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 011 1v6a1 1 0 01-1 1H6.5l-3 2.5v-2.5h-1a1 1 0 01-1-1v-6a1 1 0 011-1z"/><path d="M5.5 6.5h5M5.5 8.8h3.2"/></svg>
+    </button>
     <button type="button" class="hud-btn" id="btn-camera" title="Toggle Camera gaze" aria-label="Toggle Camera gaze">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
     </button>
@@ -113,10 +116,11 @@
         });
       }
       var btnListen = document.getElementById('btn-listen');
+      var btnAlwaysRespond = document.getElementById('btn-always-respond');
       var btnSeeVision = document.getElementById('btn-see-vision');
       if (btnSeeVision) {
         btnSeeVision.addEventListener('click', function () {
-          window.open('/vision', 'kopos-vision', 'width=840,height=560,popup=yes');
+          window.open('/vision', 'roboticus-vision', 'width=840,height=560,popup=yes');
         });
       }
       var btnCamera = document.getElementById('btn-camera');
@@ -149,7 +153,7 @@
       };
       var urlThemeMatch = window.location.search.match(/[?&]theme=(friendly|robotic|serious|auto)\b/i);
       var savedTheme = '';
-      try { savedTheme = localStorage.getItem('kopos.eye_theme') || ''; } catch (e) {}
+      try { savedTheme = localStorage.getItem('roboticus.eye_theme') || ''; } catch (e) {}
       var configuredTheme = (urlThemeMatch ? urlThemeMatch[1].toLowerCase() : '') || savedTheme || 'auto';
       var initialEyeTheme = EYE_THEMES[configuredTheme] ? configuredTheme : 'robotic';
 
@@ -192,6 +196,7 @@
         configuredEyeTheme: configuredTheme,
         subject: '',
         listen: false,
+        alwaysRespond: false,
         camera: false,
         speechStyle: '',
         curL: Object.assign({}, EMOTIONS.neutral.l),
@@ -251,9 +256,16 @@
         var st = (labels[model.state] || 'Idle');
         if (model.emotion && model.emotion !== 'neutral' && model.emotion !== model.state) st += ' · ' + model.emotion;
         if (model.speechStyle) st += ' · ' + model.speechStyle;
+        if (model.listen && model.alwaysRespond) st += ' · open mic';
         stateEl.textContent = st;
         subjectEl.textContent = model.subject ? ('Seeing: ' + model.subject) : '';
         btnListen.classList.toggle('active', !!model.listen);
+        if (btnAlwaysRespond) {
+          btnAlwaysRespond.classList.toggle('active', !!model.alwaysRespond);
+          btnAlwaysRespond.title = model.alwaysRespond
+            ? 'Response mode: Always Respond (no wake word) — click for Wake word only'
+            : 'Response mode: Wake word required — click for Always Respond';
+        }
         btnCamera.classList.toggle('active', !!model.camera);
         btnStyle.classList.toggle('active', !!model.speechStyle);
       }
@@ -273,6 +285,13 @@
         syncHUD();
         sendPatch({ listen: { enabled: model.listen } });
       });
+      if (btnAlwaysRespond) {
+        btnAlwaysRespond.addEventListener('click', function () {
+          model.alwaysRespond = !model.alwaysRespond;
+          syncHUD();
+          sendPatch({ listen: { always_respond: model.alwaysRespond } });
+        });
+      }
       btnCamera.addEventListener('click', function () {
         model.camera = !model.camera;
         model.state = restState();
@@ -284,7 +303,7 @@
         selTheme.addEventListener('change', function () {
           var val = selTheme.value || 'auto';
           model.configuredEyeTheme = val;
-          try { localStorage.setItem('kopos.eye_theme', val); } catch (e) {}
+          try { localStorage.setItem('roboticus.eye_theme', val); } catch (e) {}
           if (EYE_THEMES[val]) {
             model.eyeTheme = val;
           }
@@ -326,12 +345,13 @@
             if (msg.type === 'config.snapshot') {
               var cfg = d.config || d;
               if (cfg.listen && typeof cfg.listen.enabled === 'boolean') model.listen = cfg.listen.enabled;
+              if (cfg.listen && typeof cfg.listen.always_respond === 'boolean') model.alwaysRespond = cfg.listen.always_respond;
               if (cfg.listen && typeof cfg.listen.eye_theme === 'string') {
                 var ct = cfg.listen.eye_theme.toLowerCase().trim() || 'auto';
                 model.configuredEyeTheme = ct;
                 if (selTheme) selTheme.value = EYE_THEMES[ct] ? ct : 'auto';
                 if (EYE_THEMES[ct]) model.eyeTheme = ct;
-                try { localStorage.setItem('kopos.eye_theme', ct); } catch (e) {}
+                try { localStorage.setItem('roboticus.eye_theme', ct); } catch (e) {}
               }
               if (cfg.camera && typeof cfg.camera.enabled === 'boolean') model.camera = cfg.camera.enabled;
               if (cfg.voice && typeof cfg.voice.speech_style === 'string') model.speechStyle = cfg.voice.speech_style;
@@ -341,6 +361,7 @@
               syncHUD();
             } else if (msg.type === 'presence.state') {
               if (typeof d.listen_enabled === 'boolean') model.listen = d.listen_enabled;
+              if (typeof d.always_respond === 'boolean') model.alwaysRespond = d.always_respond;
               if (typeof d.camera_enabled === 'boolean') model.camera = d.camera_enabled;
               if (typeof d.speech_style === 'string') model.speechStyle = d.speech_style;
               if (typeof d.eye_theme === 'string' && EYE_THEMES[d.eye_theme] && (!urlThemeMatch || urlThemeMatch[1].toLowerCase() === 'auto')) {
@@ -560,7 +581,7 @@
         ctx.restore();
       }
 
-      function drawRoboOledEye(cx, cy, e, isLeft, scale, blinkAmt, emotion) {
+      function drawRoboOledEye(cx, cy, e, isLeft, scale, blinkAmt, px, py, emotion) {
         var w = (e.w * 0.78) * scale;
         var h = Math.max(3.5, (e.h * 1.18) * scale * (1 - blinkAmt * 0.93));
         var r = Math.min(w * (emotion === 'amused' ? 0.50 : 0.40), h * 0.48);
@@ -585,32 +606,77 @@
         bctx.clearRect(0, 0, ow, oh);
         var bx = pad, by = pad;
 
+        var step = Math.max(3, Math.round(scale * 2.1));
+        var gapH = Math.max(1, Math.round(step * 0.34));
+        var barH = Math.max(1, step - gapH);
+        var qx = Math.max(2, Math.round(step * 0.5));
+        // Snap eye height to whole scanline rows so top and bottom bars are always full barH thick.
+        var totalRows = Math.max(1, Math.round(h / step));
+        var snappedH = totalRows * step;
+        var lidRows = (e.lid > 0.3 && blinkAmt < 0.85) ? Math.round((e.lid * 1.15 * scale) / step) : 0;
+
+        function roundedRectInset(yRel, rectH, rad) {
+          if (yRel < rad) {
+            var dTop = rad - yRel;
+            return rad - Math.sqrt(Math.max(0, rad * rad - dTop * dTop));
+          }
+          if (yRel > rectH - rad) {
+            var dBot = yRel - (rectH - rad);
+            return rad - Math.sqrt(Math.max(0, rad * rad - dBot * dBot));
+          }
+          return 0;
+        }
+
+        // Pupil matches the exact rounded-rectangle shape of the eyeball itself (scaled ~0.38x)
+        // and snaps to whole scanline rows.
+        var hasPupil = blinkAmt < 0.55 && totalRows >= 4;
+        var pupilScale = 0.38;
+        var pw = w * pupilScale;
+        var pupilRows = Math.max(2, Math.round(totalRows * pupilScale));
+        var ph = pupilRows * step;
+        var pr = Math.min(r * pupilScale, pw * 0.48, ph * 0.48);
+        var pOffX = (px || 0) * w * 0.18;
+        var pOffY = (emotion === 'thinking')
+          ? -Math.max(0, snappedH / 2 - ph * 0.65)
+          : ((py || 0) * snappedH * 0.16);
+        var pcxQ = Math.round((w / 2 + pOffX) / qx) * qx;
+        var pStartRow = Math.round((snappedH / 2 + pOffY - ph / 2) / step);
+        pStartRow = Math.max(lidRows + 1, Math.min(totalRows - pupilRows - 1, pStartRow));
+        var pTop = pStartRow * step;
+
+        // Render both the outer eye contour and the beam-off pupil cutout in one
+        // CRT horizontal scanline loop using the exact same vertical pitch (step),
+        // horizontal quantization (qx), and rounded-rectangle shape function.
         bctx.save();
         bctx.fillStyle = color;
-        bctx.beginPath();
-        bctx.moveTo(bx + r, by);
-        bctx.lineTo(bx + w - r, by);
-        bctx.quadraticCurveTo(bx + w, by, bx + w, by + r);
-        bctx.lineTo(bx + w, by + h - r);
-        bctx.quadraticCurveTo(bx + w, by + h, bx + w - r, by + h);
-        bctx.lineTo(bx + r, by + h);
-        bctx.quadraticCurveTo(bx, by + h, bx, by + h - r);
-        bctx.lineTo(bx, by + r);
-        bctx.quadraticCurveTo(bx, by, bx + r, by);
-        bctx.closePath();
-        bctx.fill();
+        for (var row = lidRows; row < totalRows; row++) {
+          var sy = row * step;
+          var yMid = sy + barH * 0.5;
+          var inset = Math.round(roundedRectInset(yMid, snappedH, r) / qx) * qx;
+          var x0 = bx + inset;
+          var x1 = bx + w - inset;
+          if (x1 <= x0) continue;
 
-        bctx.save();
-        bctx.clip();
-        bctx.fillStyle = 'rgba(10, 15, 20, 0.30)';
-        var step = Math.max(3, Math.round(scale * 2.1));
-        for (var sy = by; sy < by + h; sy += step) {
-          bctx.fillRect(bx, sy, w, Math.max(1, step * 0.36));
+          var drewSplit = false;
+          if (hasPupil && row >= pStartRow && row < pStartRow + pupilRows) {
+            var pInset = Math.round(roundedRectInset(yMid - pTop, ph, pr) / qx) * qx;
+            var pHalf = Math.round((pw / 2 - pInset) / qx) * qx;
+            if (pHalf > 0) {
+              var px0 = bx + pcxQ - pHalf;
+              var px1 = bx + pcxQ + pHalf;
+              if (px1 > px0) {
+                if (px0 > x0) bctx.fillRect(x0, by + sy, Math.min(x1, px0) - x0, barH);
+                if (x1 > px1) bctx.fillRect(Math.max(x0, px1), by + sy, x1 - Math.max(x0, px1), barH);
+                drewSplit = true;
+              }
+            }
+          }
+          if (!drewSplit) {
+            bctx.fillRect(x0, by + sy, x1 - x0, barH);
+          }
         }
-        bctx.restore();
 
         bctx.globalCompositeOperation = 'destination-out';
-        if (e.lid > 0.3 && blinkAmt < 0.85) bctx.fillRect(0, 0, ow, by + e.lid * 1.15 * scale);
         if (Math.abs(e.st) > 0.3 && blinkAmt < 0.85) {
           var st = e.st * 1.35 * scale;
           var topY = by + (e.lid > 0.3 ? e.lid * 1.15 * scale : 0);
@@ -637,7 +703,7 @@
         ctx.shadowColor = color;
         ctx.shadowBlur = glow;
         ctx.drawImage(buf, 0, 0, ow, oh, cx - w / 2 - pad, cy - h / 2 - pad, ow, oh);
-        ctx.shadowBlur = glow * 0.35;
+        ctx.shadowBlur = glow * 0.28;
         ctx.drawImage(buf, 0, 0, ow, oh, cx - w / 2 - pad, cy - h / 2 - pad, ow, oh);
         ctx.restore();
       }
@@ -776,7 +842,7 @@
         ctx.restore();
       }
 
-      function drawFlourishes(now, fx, cx, cy, scale, color) {
+      function drawFlourishes(now, fx, cx, cy, scale, color, eyeTopY) {
         ctx.save();
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
@@ -796,13 +862,36 @@
           }
         }
         if (fx.dots) {
-          var step = Math.floor(now / 320) % 4;
-          var dotY = Math.max(6 * scale, cy - 22 * scale);
-          for (var d = 0; d < 3; d++) {
-            ctx.globalAlpha = d < step ? 0.95 : 0.2;
-            ctx.beginPath();
-            ctx.arc(cx + (34 + d * 7) * scale, dotY, 2.2 * scale, 0, Math.PI * 2);
-            ctx.fill();
+          var dotStep = Math.floor(now / 320) % 4;
+          var clearTop = (typeof eyeTopY === 'number') ? eyeTopY : (cy - 22 * scale);
+          var dotY = Math.max(10, clearTop - 9 * scale);
+          if (model.eyeTheme === 'robotic') {
+            var scanStep = Math.max(3, Math.round(scale * 2.1));
+            var dotW = Math.max(scanStep * 1.6, 4.2 * scale);
+            var dotH = scanStep * 2;
+            var spacing = dotW + Math.max(scanStep * 1.4, 3.8 * scale);
+            var startX = cx - spacing;
+            var gapH = Math.max(1, scanStep * 0.36);
+            var barH = Math.max(1, scanStep - gapH);
+            ctx.save();
+            ctx.shadowColor = color;
+            ctx.shadowBlur = Math.max(8, 5 * scale);
+            for (var d = 0; d < 3; d++) {
+              ctx.globalAlpha = d < dotStep ? 0.95 : 0.22;
+              var dx = Math.round(startX + d * spacing - dotW / 2);
+              var dy = Math.round(dotY - dotH / 2);
+              // Render each thinking dot as two CRT phosphor scanline bars
+              ctx.fillRect(dx, dy, Math.round(dotW), barH);
+              ctx.fillRect(dx, dy + scanStep, Math.round(dotW), barH);
+            }
+            ctx.restore();
+          } else {
+            for (var d = 0; d < 3; d++) {
+              ctx.globalAlpha = d < dotStep ? 0.95 : 0.2;
+              ctx.beginPath();
+              ctx.arc(cx + (d - 1) * 7.5 * scale, dotY, 2.2 * scale, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
         if (fx.question) {
@@ -935,22 +1024,27 @@
 
         var thinkScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 0.65 : 0;
         var thinkPy = (model.emotion === 'thinking') ? -1 : 0;
+        var eyeTopY = cy - 22 * scale;
         if (model.eyeTheme === 'serious') {
           var halfGapS = 28 * scale;
           var sPx = (model.emotion === 'thinking') ? thinkScanX : (model.pupilX + look.gx * 0.05);
           var sPy = (model.emotion === 'thinking') ? thinkPy : (model.pupilY + look.gy * 0.05);
           var sCy = clampEyeY(H * 0.56, 22 * scale, 14 * scale);
+          eyeTopY = sCy - 20 * scale;
           drawSeriousHumanEye(W / 2 - halfGapS, sCy, model.curL, true, scale, blinkAmt, sPx, sPy, model.emotion);
           drawSeriousHumanEye(W / 2 + halfGapS, sCy, model.curR, false, scale, blinkAmt, sPx, sPy, model.emotion);
         } else if (model.eyeTheme === 'robotic') {
           var halfGapR = 23 * scale;
           var rScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 7 * scale : 0;
+          var rPx = (model.emotion === 'thinking') ? thinkScanX : model.pupilX;
+          var rPy = (model.emotion === 'thinking') ? thinkPy : model.pupilY;
           var rHalfL = (model.curL.h * 1.18 * scale) / 2;
           var rHalfR = (model.curR.h * 1.18 * scale) / 2;
           var rCyL = clampEyeY(cy + model.curL.dy * scale, rHalfL, rHalfL);
           var rCyR = clampEyeY(cy + model.curR.dy * scale, rHalfR, rHalfR);
-          drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, rCyL, model.curL, true, scale, blinkAmt, model.emotion);
-          drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, rCyR, model.curR, false, scale, blinkAmt, model.emotion);
+          eyeTopY = Math.min(rCyL - rHalfL, rCyR - rHalfR);
+          drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, rCyL, model.curL, true, scale, blinkAmt, rPx, rPy, model.emotion);
+          drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, rCyR, model.curR, false, scale, blinkAmt, rPx, rPy, model.emotion);
         } else {
           var halfGap = 25 * scale;
           var fPx = (model.emotion === 'thinking') ? thinkScanX : model.pupilX;
@@ -960,6 +1054,7 @@
           var fHalfR = (model.curR.h * fScale * theme.scaleH) / 2;
           var fCyL = clampEyeY(cy + model.curL.dy * scale, fHalfL, fHalfL);
           var fCyR = clampEyeY(cy + model.curR.dy * scale, fHalfR, fHalfR);
+          eyeTopY = Math.min(fCyL - fHalfL, fCyR - fHalfR);
           drawEye(cx - halfGap + model.curL.dx * scale, fCyL, model.curL, true, fScale, color, glow, blinkAmt, fPx, fPy, theme);
           drawEye(cx + halfGap + model.curR.dx * scale, fCyR, model.curR, false, fScale, color, glow, blinkAmt, fPx, fPy, theme);
         }
@@ -994,7 +1089,7 @@
         }
 
         var fxToDraw = theme.cartoonFx ? look.fx : { dots: look.fx.dots, question: look.fx.question };
-        drawFlourishes(now, fxToDraw, cx, cy, scale, color);
+        drawFlourishes(now, fxToDraw, cx, cy, scale, color, eyeTopY);
         requestAnimationFrame(draw);
       }
 

@@ -7,10 +7,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/evalpack"
+	"roboticus/internal/evalpack"
 )
 
-// Commands returns the top-level `eval` command tree (`kopos eval run`).
+// Commands returns the top-level `eval` command tree (`roboticus eval run`).
 func Commands() []*cobra.Command {
 	evalCmd := &cobra.Command{
 		Use:   "eval",

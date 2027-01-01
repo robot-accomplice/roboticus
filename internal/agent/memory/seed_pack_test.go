@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 const sampleOperatorPackYAML = `

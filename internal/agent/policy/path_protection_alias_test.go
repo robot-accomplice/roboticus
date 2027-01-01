@@ -66,14 +66,14 @@ func TestPathProtection_TraversalDeniedUnderAlias(t *testing.T) {
 }
 
 // The cost of scanning every value is that file CONTENT could be scanned too, and content
-// mentions .env, kopos.toml and /etc/ constantly. A shape test keeps content out: real content is
+// mentions .env, roboticus.toml and /etc/ constantly. A shape test keeps content out: real content is
 // long, or holds a line break, or both. Without this property the rule would deny routine writes,
 // which is worse than the defect it fixes.
 func TestPathProtection_ContentIsNotScanned(t *testing.T) {
 	rule := &pathProtectionRule{}
 	cases := map[string]string{
 		"multi-line content names a protected path": `{"path":"docs/setup.md","content":"Step 1.\nCopy .env.example to .env\n"}`,
-		"long single-line content":                  `{"path":"docs/setup.md","content":"` + strings.Repeat("a", 1100) + ` kopos.toml"}`,
+		"long single-line content":                  `{"path":"docs/setup.md","content":"` + strings.Repeat("a", 1100) + ` roboticus.toml"}`,
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestPathProtection_WorkspaceOnlyAllowsAbsoluteBinaryInCommand(t *testing.T)
 // turns (Rule 13: recorded state must be legible).
 func TestPathProtection_DenialReasonIsDeterministic(t *testing.T) {
 	rule := &pathProtectionRule{}
-	args := `{"path":"wallet.json","target_path":".env","file":"kopos.toml"}`
+	args := `{"path":"wallet.json","target_path":".env","file":"roboticus.toml"}`
 	first := rule.Evaluate(&ToolCallRequest{ToolName: "write_file", Arguments: args}, nil)
 	for i := 0; i < 50; i++ {
 		got := rule.Evaluate(&ToolCallRequest{ToolName: "write_file", Arguments: args}, nil)

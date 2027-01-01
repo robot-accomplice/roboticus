@@ -3,9 +3,9 @@ package pipeline
 
 import (
 	"context"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turnpolicy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turnpolicy"
 	"sort"
 	"strings"
 )
@@ -119,7 +119,7 @@ func applyToolPolicy(ctx context.Context, p turnpolicy.TurnEnvelopePolicy, sessi
 	// There is exactly one tool-surface resolution path: frozen when the operator
 	// declared a persona, ranked when they did not.
 	//
-	// MEASURED on loyd against llama-server, kopos out of the path. Two requests whose
+	// MEASURED on loyd against llama-server, roboticus out of the path. Two requests whose
 	// messages were byte-identical and whose `tools` arrays differed by one entry: the
 	// second reused cache_n=0 of 87 prompt tokens. Tool schemas render at the HEAD of the
 	// prompt, so ANY membership change re-prefills everything. Not partial reuse. Zero.

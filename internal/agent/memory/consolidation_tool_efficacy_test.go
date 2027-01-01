@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // A tool's declared surface says what it is FOR. Only running it says whether it works, and how

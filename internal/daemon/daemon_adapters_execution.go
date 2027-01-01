@@ -6,19 +6,19 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/littlelamb"
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/browser"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
-	"kopos/internal/voice"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/littlelamb"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/browser"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
+	"roboticus/internal/voice"
 )
 
 // executorAdapter wraps the full agent loop deps → pipeline.ToolExecutor.
@@ -293,7 +293,7 @@ func (a *executorAdapter) ensureSubagentRunner(baseLoopCfg agent.LoopConfig) *ag
 // ConstrainedCallerActive gates it), suppressed only by an explicit opt-out — it
 // routes through the bundled chat sidecar's /completion grammar endpoint, so it is
 // meaningless without that sidecar. The base URL is the same loopback host/port the
-// chat sidecar provider uses (honoring the KOPOS_CHAT_SIDECAR_PORT override).
+// chat sidecar provider uses (honoring the ROBOTICUS_CHAT_SIDECAR_PORT override).
 func buildConstrainedCaller(cfg *core.Config) *littlelamb.ConstrainedCaller {
 	if cfg == nil {
 		return nil

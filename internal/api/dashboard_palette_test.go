@@ -48,7 +48,7 @@ func TestDashboard_PaletteMarkSurvivesBackgroundRepaint(t *testing.T) {
 // is no action for a user without a terminal.
 func TestDashboard_AttentionOffersInAppActions(t *testing.T) {
 	content := dashboardSource(t)
-	if strings.Contains(content, "cmd: 'kopos ") {
+	if strings.Contains(content, "cmd: 'roboticus ") {
 		t.Error("an Overview attention item shows a CLI command as its action")
 	}
 	if !strings.Contains(content, "item.embedProvision") || strings.Count(content, `data-embed-provision="1"`) < 2 {

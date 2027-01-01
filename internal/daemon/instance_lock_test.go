@@ -18,7 +18,7 @@ import (
 // daemons starting together can both read "no live owner" before either writes, and the thing on the
 // other side of that window is a wallet that can pay twice. The kernel decides this now.
 func TestInstanceLock_SecondHolderIsRefused(t *testing.T) {
-	pidPath := filepath.Join(t.TempDir(), "kopos.pid")
+	pidPath := filepath.Join(t.TempDir(), "roboticus.pid")
 
 	if err := AcquireInstanceLock(pidPath); err != nil {
 		t.Fatalf("first acquisition must succeed: %v", err)
@@ -35,7 +35,7 @@ func TestInstanceLock_SecondHolderIsRefused(t *testing.T) {
 		t.Fatalf("a second PROCESS acquired the lock while this one holds it; the single-instance "+
 			"guarantee the wallet depends on is not enforced.\n%s", out)
 	}
-	if !strings.Contains(string(out), "another kopos instance is already running") {
+	if !strings.Contains(string(out), "another roboticus instance is already running") {
 		t.Errorf("the refusal must tell an operator what happened and what to do; got:\n%s", out)
 	}
 }
@@ -43,7 +43,7 @@ func TestInstanceLock_SecondHolderIsRefused(t *testing.T) {
 // The lock must be RE-acquirable once released, or a restart inside one process (and every test
 // after the first) deadlocks against a guarantee that has outlived its owner.
 func TestInstanceLock_ReleasedLockCanBeRetaken(t *testing.T) {
-	pidPath := filepath.Join(t.TempDir(), "kopos.pid")
+	pidPath := filepath.Join(t.TempDir(), "roboticus.pid")
 
 	if err := AcquireInstanceLock(pidPath); err != nil {
 		t.Fatalf("acquire: %v", err)
@@ -58,7 +58,7 @@ func TestInstanceLock_ReleasedLockCanBeRetaken(t *testing.T) {
 // Acquiring twice in ONE process is not a conflict: the guarantee is process-wide, and a daemon that
 // re-entered its own startup would otherwise refuse itself.
 func TestInstanceLock_SameProcessAcquisitionIsIdempotent(t *testing.T) {
-	pidPath := filepath.Join(t.TempDir(), "kopos.pid")
+	pidPath := filepath.Join(t.TempDir(), "roboticus.pid")
 	if err := AcquireInstanceLock(pidPath); err != nil {
 		t.Fatalf("first: %v", err)
 	}

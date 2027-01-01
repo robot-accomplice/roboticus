@@ -15,10 +15,10 @@ const ChecksumSignatureAssetName = "SHA256SUMS.txt.sig"
 
 // PinnedReleasePublicKeyHex is one or more comma-separated hex-encoded 32-byte
 // Ed25519 public keys pinned into release binaries via -ldflags
-// "-X kopos/internal/update.PinnedReleasePublicKeyHex=<64-hex>[,<old-64-hex>]".
+// "-X roboticus/internal/update.PinnedReleasePublicKeyHex=<64-hex>[,<old-64-hex>]".
 // Multiple comma-separated keys support zero-downtime key rotation: verification
 // succeeds if any pinned key validates SHA256SUMS.txt.sig.
-// When non-empty, kopos update refuses any release whose SHA256SUMS.txt does
+// When non-empty, roboticus update refuses any release whose SHA256SUMS.txt does
 // not carry a valid detached signature from a pinned key (KOP-427).
 var PinnedReleasePublicKeyHex = ""
 

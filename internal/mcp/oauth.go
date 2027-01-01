@@ -12,11 +12,11 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/httpx"
-	"kopos/internal/keystore"
-	"kopos/internal/oauth"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/httpx"
+	"roboticus/internal/keystore"
+	"roboticus/internal/oauth"
+	"roboticus/internal/textutil"
 )
 
 // MCP OAuth turnkey discovery + registration.
@@ -154,7 +154,7 @@ func fetchAuthServerMetadata(ctx context.Context, issuer string) (authServerMeta
 // (no-secret) PKCE client bound to redirectURI, and returns the minted client_id.
 func registerClient(ctx context.Context, registrationEndpoint, redirectURI string) (string, error) {
 	body, err := json.Marshal(map[string]any{
-		"client_name":                "Kopos",
+		"client_name":                "Roboticus",
 		"redirect_uris":              []string{redirectURI},
 		"grant_types":                []string{"authorization_code", "refresh_token"},
 		"response_types":             []string{"code"},

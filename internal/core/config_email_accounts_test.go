@@ -70,7 +70,7 @@ func TestConfig_Validate_EmailAccountSecurity(t *testing.T) {
 // The operator writes accounts as [channels.email.accounts.<name>] tables. This proves the
 // TOML tags decode into the map, so a tag typo cannot silently drop an account.
 func TestLoadConfig_DecodesEmailAccountTables(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	const doc = `
 [channels.email]
 enabled = true

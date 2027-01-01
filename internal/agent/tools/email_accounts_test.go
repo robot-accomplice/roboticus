@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 // The account argument decides which mailbox a tool touches. A wrong pick moves,

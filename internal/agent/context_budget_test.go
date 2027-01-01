@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // completionBudget returns the response-space headroom used to SHAPE generation length (not to

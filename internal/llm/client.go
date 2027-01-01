@@ -12,8 +12,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/httpx"
+	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 type preparedRequest struct {

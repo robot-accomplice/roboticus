@@ -2,11 +2,11 @@ package turndiag
 
 import (
 	"encoding/json"
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 	"sync"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 type TurnDiagnosticSummary struct {

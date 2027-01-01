@@ -6,12 +6,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/events"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/events"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
 )
 
 // Config reload classification (KOP-84):

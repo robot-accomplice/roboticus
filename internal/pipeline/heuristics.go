@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/session"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/session"
 )
 
 // isShortFollowupForPreviousReply detects brief messages that reference the

@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/textutil"
-	"kopos/internal/vecmath"
+	"roboticus/internal/core"
+	"roboticus/internal/textutil"
+	"roboticus/internal/vecmath"
 )
 
 // memorySource is the narrow, consumer-declared port the memory provider depends

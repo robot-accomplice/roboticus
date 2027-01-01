@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // A fact that source extraction took from a mail is that mail's text, in a sentence the framework

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// parallel_tool_calls is an operator opt-in per server: absent means sequential, because Kopos
+// parallel_tool_calls is an operator opt-in per server: absent means sequential, because Roboticus
 // cannot know whether a third-party server tolerates concurrent calls.
 func TestMcpServerConfig_ParallelToolCallsDefaultsOff(t *testing.T) {
 	var off, on McpServerConfig

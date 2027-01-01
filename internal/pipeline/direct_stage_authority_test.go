@@ -3,9 +3,9 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // Every direct short-circuit stage that MUTATES must be gated by the same authority rule the

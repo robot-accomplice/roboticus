@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func hasSidecarProvider(providers []llm.Provider) bool {

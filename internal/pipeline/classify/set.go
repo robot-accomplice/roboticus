@@ -1,6 +1,6 @@
 package classify
 
-import "kopos/internal/llm"
+import "roboticus/internal/llm"
 
 // Set is the embedding client and the three classifiers built over it. Pipeline holds one
 // Set instead of four fields (KOP-441). The zero Set is safe: every classifier method is

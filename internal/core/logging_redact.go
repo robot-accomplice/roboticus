@@ -28,7 +28,7 @@ package core
 import (
 	"io"
 
-	"kopos/internal/redact"
+	"roboticus/internal/redact"
 )
 
 // redactingWriter scrubs credentials from serialised log events before they reach any destination.

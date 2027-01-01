@@ -8,7 +8,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 // --- browser_tabs / browser_switch_tab (tab awareness) ---------------------------

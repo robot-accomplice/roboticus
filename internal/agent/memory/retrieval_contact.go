@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // markContacted enqueues last_contacted_at bumps for the episodic/semantic memories surfaced by

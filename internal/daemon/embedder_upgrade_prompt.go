@@ -5,23 +5,23 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // embedderUpgradePromptStateKey is the runtime_settings key holding the last
-// kopos version for which the built-in-embedder upgrade notice was shown.
+// roboticus version for which the built-in-embedder upgrade notice was shown.
 // Keying on version is what makes the notice "once per upgrade, not once per boot":
 // an operator who keeps their current setup is reminded again only when they next
-// update kopos.
+// update roboticus.
 const embedderUpgradePromptStateKey = "embedder_upgrade_prompt_version"
 
 // shouldPromptEmbedderUpgrade decides whether to surface the built-in-embedder
 // upgrade notice. New installs (and anyone who already adopted it) resolve to the
 // bundled engine and are never prompted; an operator still on the external engine is
-// prompted at most once per kopos version. Pure for testability.
+// prompted at most once per roboticus version. Pure for testability.
 func shouldPromptEmbedderUpgrade(engine llm.EngineKind, shownForVersion, currentVersion string) bool {
 	if engine == llm.EngineBundled {
 		return false
@@ -64,10 +64,10 @@ func (d *Daemon) maybePromptEmbedderUpgrade(ctx context.Context) {
 // jargon-free (no "embedder", "sidecar", "vector", "GGUF") in the explanation; the
 // only technical token is the literal config command the operator runs to switch.
 func embedderUpgradeOperatorText() string {
-	return "💡 Kopos now has a built-in way to understand and search your saved memories " +
+	return "💡 Roboticus now has a built-in way to understand and search your saved memories " +
 		"and past conversations. It runs privately on your own computer, with nothing to " +
 		"download and no outside service. You're currently using the older external setup. " +
-		"To switch to the built-in one, run:  kopos config set memory.embedding_engine " + core.BundledRuntimeName + "  " +
-		"and then restart kopos. To keep things exactly as they are, do nothing; this is a " +
+		"To switch to the built-in one, run:  roboticus config set memory.embedding_engine " + core.BundledRuntimeName + "  " +
+		"and then restart roboticus. To keep things exactly as they are, do nothing; this is a " +
 		"one-time note and won't appear again until your next update."
 }

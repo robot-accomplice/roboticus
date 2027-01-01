@@ -1,8 +1,8 @@
 package cmd
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,7 +55,7 @@ func TestInitConfig_NoFile(t *testing.T) {
 
 func TestInitConfig_WithFile(t *testing.T) {
 	dir := t.TempDir()
-	configPath := filepath.Join(dir, "kopos.toml")
+	configPath := filepath.Join(dir, "roboticus.toml")
 	content := `[server]
 port = 4444
 `
@@ -107,9 +107,9 @@ func TestRootCmd_ConfigFlagFeedsSharedConfigPath(t *testing.T) {
 func TestConfigSetWithRootConfigFlagDoesNotWriteHomeDefault(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	t.Setenv("KOPOS_CONFIG", "")
+	t.Setenv("ROBOTICUS_CONFIG", "")
 
-	homeConfig := filepath.Join(home, ".kopos", "kopos.toml")
+	homeConfig := filepath.Join(home, ".roboticus", "roboticus.toml")
 	if err := os.MkdirAll(filepath.Dir(homeConfig), 0o700); err != nil {
 		t.Fatalf("create home config dir: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestConfigSetWithRootConfigFlagDoesNotWriteHomeDefault(t *testing.T) {
 		t.Fatalf("write home config fixture: %v", err)
 	}
 
-	explicitConfig := filepath.Join(t.TempDir(), "kopos.toml")
+	explicitConfig := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(explicitConfig, []byte("[models]\nprimary = 'explicit'\n"), 0o600); err != nil {
 		t.Fatalf("write explicit config fixture: %v", err)
 	}
@@ -148,8 +148,8 @@ func TestConfigSetWithRootConfigFlagDoesNotWriteHomeDefault(t *testing.T) {
 }
 
 func TestRootCmd_Name(t *testing.T) {
-	if rootCmd.Name() != "kopos" {
-		t.Errorf("expected root command name 'kopos', got %q", rootCmd.Name())
+	if rootCmd.Name() != "roboticus" {
+		t.Errorf("expected root command name 'roboticus', got %q", rootCmd.Name())
 	}
 }
 
@@ -161,11 +161,11 @@ func TestIsDaemonInvocation(t *testing.T) {
 		args []string
 		want bool
 	}{
-		{[]string{"kopos", "serve"}, true},
-		{[]string{"kopos", "serve", "--config", "/x.toml"}, true},
-		{[]string{"kopos", "daemon", "status"}, false},
-		{[]string{"kopos", "models", "list"}, false},
-		{[]string{"kopos"}, false},
+		{[]string{"roboticus", "serve"}, true},
+		{[]string{"roboticus", "serve", "--config", "/x.toml"}, true},
+		{[]string{"roboticus", "daemon", "status"}, false},
+		{[]string{"roboticus", "models", "list"}, false},
+		{[]string{"roboticus"}, false},
 	}
 	for _, tc := range cases {
 		os.Args = tc.args
@@ -189,12 +189,12 @@ func TestOwnsTerminal(t *testing.T) {
 		args []string
 		want bool
 	}{
-		{[]string{"kopos", "serve"}, true},
-		{[]string{"kopos", "tui"}, true},
-		{[]string{"kopos", "tui", "--config", "/x.toml"}, true},
-		{[]string{"kopos", "models", "list"}, false},
-		{[]string{"kopos", "daemon", "status"}, false},
-		{[]string{"kopos"}, false},
+		{[]string{"roboticus", "serve"}, true},
+		{[]string{"roboticus", "tui"}, true},
+		{[]string{"roboticus", "tui", "--config", "/x.toml"}, true},
+		{[]string{"roboticus", "models", "list"}, false},
+		{[]string{"roboticus", "daemon", "status"}, false},
+		{[]string{"roboticus"}, false},
 	}
 	for _, tc := range cases {
 		os.Args = tc.args
@@ -220,7 +220,7 @@ func TestShouldRouteLogsToFile_RequiresLiveTerminal(t *testing.T) {
 		t.Skip("stderr is a live terminal in this environment; the non-TTY routing path cannot be exercised here")
 	}
 
-	os.Args = []string{"kopos", "serve"}
+	os.Args = []string{"roboticus", "serve"}
 	if ownsTerminal() != true {
 		t.Fatal("precondition: serve must own the terminal (drives log level)")
 	}

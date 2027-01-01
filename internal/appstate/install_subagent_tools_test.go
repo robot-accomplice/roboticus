@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // writeSubagentManifest writes one subagent TOML into a fresh subagents dir and returns the dir.

@@ -11,16 +11,16 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 func setupIsolatedSetupDir(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	testutil.SetHome(t, dir)
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	wsDir := filepath.Join(dir, "workspace")
 	cfg := core.DefaultConfig()
 	cfg.ProvidersFile = ""
@@ -39,7 +39,7 @@ func setupIsolatedSetupDir(t *testing.T) (string, string) {
 		core.SetConfigFilePathOverride("")
 		viper.Reset()
 	})
-	t.Setenv("KOPOS_CONFIG", cfgPath)
+	t.Setenv("ROBOTICUS_CONFIG", cfgPath)
 	return cfgPath, wsDir
 }
 
@@ -105,7 +105,7 @@ func TestRunPersonalityWizard_WritesAllFourFilesAndPassesStrictCheck(t *testing.
 }
 
 // TestRunGuidedChannelSetup_ConnectsTelegramAndEmailAndReportsStatus verifies KOP-392:
-// guided setup connects Telegram and Gmail with no hand-edits to kopos.toml and
+// guided setup connects Telegram and Gmail with no hand-edits to roboticus.toml and
 // prints final channel status.
 func TestRunGuidedChannelSetup_ConnectsTelegramAndEmailAndReportsStatus(t *testing.T) {
 	setupIsolatedSetupDir(t)

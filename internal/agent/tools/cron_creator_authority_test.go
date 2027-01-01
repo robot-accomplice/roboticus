@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // The cron tool persists work that runs later. It records the authority of the turn that wrote

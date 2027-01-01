@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/httpx"
+	"roboticus/internal/httpx"
 )
 
 // A texture over the size cap is refused and its partial file removed: a theme install must

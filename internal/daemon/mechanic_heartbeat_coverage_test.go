@@ -9,15 +9,15 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/mechanic"
-	"kopos/internal/schedule"
+	"roboticus/internal/mechanic"
+	"roboticus/internal/schedule"
 )
 
 // THE GATE. Every reportable mechanic domain must be reachable from the daemon's maintenance
 // heartbeat.
 //
 // The mechanic is meant to be all-seeing, and a domain that runs only when someone types
-// `kopos mechanic check` is not. For a long-lived daemon whose operator never touches the CLI it
+// `roboticus mechanic check` is not. For a long-lived daemon whose operator never touches the CLI it
 // does not run at all -- which is precisely what the scratchpad domain did (KOP-115 (#349)) for the whole of
 // its existence: implemented, CLI-wired, listed in ReportableDomains, invoked by nothing in the
 // daemon, with its own purpose-built maintenance distiller sitting at zero references.

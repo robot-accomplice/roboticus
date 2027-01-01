@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 func TestApplyAgencyRuntimeConfig_ConcurrentReadersHaveNoRace(t *testing.T) {

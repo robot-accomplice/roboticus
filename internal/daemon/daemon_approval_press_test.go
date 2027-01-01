@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/testutil"
 )
 
 // pressAnswerer is a connector that records what the daemon showed for each press.

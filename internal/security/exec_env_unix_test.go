@@ -36,7 +36,7 @@ func TestHideExecEnvHelper(t *testing.T) {
 // A confined child runs as the daemon's user. macOS gives such a process the daemon's exec-time
 // environment through sysctl kern.procargs2, and no Seatbelt rule blocks it without breaking
 // ordinary commands; os.Unsetenv does not change that block. A daemon started with
-// KOPOS_MASTER_KEY or a provider key in its environment must re-exec itself so that the kernel
+// ROBOTICUS_MASTER_KEY or a provider key in its environment must re-exec itself so that the kernel
 // block holds no secret, while the daemon itself still reads every variable (KOP-313).
 func TestHideExecEnv(t *testing.T) {
 	runHideExecEnvHelper(t, nil)

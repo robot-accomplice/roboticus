@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // RecalledMemoryOrigin identifies where a recalled memory row came from so

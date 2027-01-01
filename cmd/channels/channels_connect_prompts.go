@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 )
 
 func promptEmailConnect(in io.Reader, out io.Writer, scanner *bufio.Scanner) (map[string]any, map[string]string, []string, error) {

@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"kopos/internal/httpx"
+	"roboticus/internal/httpx"
 	"net"
 	"net/http"
 	"net/url"

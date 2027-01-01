@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // WHY THESE TESTS EXIST. Turn c10f45f6 (loyd, 2026-11-19) asked for an email. The send_email

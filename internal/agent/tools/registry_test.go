@@ -119,7 +119,7 @@ func TestRegistry_UnregisterRemovesFromStableOrder(t *testing.T) {
 
 func TestRegistry_Get_IntrospectionAlias(t *testing.T) {
 	reg := NewRegistry()
-	base := NewIntrospectionTool("kopos", "0.1.0", reg.Names)
+	base := NewIntrospectionTool("roboticus", "0.1.0", reg.Names)
 	reg.Register(base)
 	reg.Register(NewIntrospectionAliasTool("introspection", base))
 

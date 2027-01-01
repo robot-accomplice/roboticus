@@ -4,7 +4,7 @@ package api
 import (
 	"encoding/json"
 
-	"kopos/internal/walletstate"
+	"roboticus/internal/walletstate"
 )
 
 func stringSliceFromAny(value any) []string {

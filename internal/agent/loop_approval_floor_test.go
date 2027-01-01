@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // TestLoop_HardlineFloorBlockNamesTheFloor proves a floor block is reported as a floor block (KOP-375).

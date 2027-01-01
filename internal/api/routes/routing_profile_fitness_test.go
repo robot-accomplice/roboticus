@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------

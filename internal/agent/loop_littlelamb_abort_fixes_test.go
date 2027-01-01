@@ -9,8 +9,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"kopos/internal/agent/littlelamb"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/littlelamb"
+	"roboticus/internal/llm"
 )
 
 // TestLoop_LittleLambSkipsOverFireOnSubstantiveDraft is the condition-6 / v1.3.9 regression

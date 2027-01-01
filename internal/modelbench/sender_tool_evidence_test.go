@@ -6,7 +6,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // The tool ledger must be readable against the REAL migrated schema.

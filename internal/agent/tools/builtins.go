@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/pathargs"
+	"roboticus/internal/core"
+	"roboticus/internal/pathargs"
 )
 
 // --- Echo Tool ---

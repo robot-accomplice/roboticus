@@ -143,12 +143,12 @@ type Evidence struct {
 	Reason string
 }
 
-// Sidecar is one process kopos ships, provisions and manages.
+// Sidecar is one process roboticus ships, provisions and manages.
 type Sidecar struct {
 	// ID is the registry key, stable across renames of everything else.
 	ID string
 	// Name is the friendly process name. For a bundled ENGINE it is `bundled-<engine>.cpp`: the
-	// prefix asserts three things - I came with kopos, this is the engine I am running, and I am
+	// prefix asserts three things - I came with roboticus, this is the engine I am running, and I am
 	// NOT the operator's own installation of that engine. For an OS-helper (OSHelper true) it is the
 	// honest helper name instead, because there is no bundled engine to name; see OSHelper.
 	Name string

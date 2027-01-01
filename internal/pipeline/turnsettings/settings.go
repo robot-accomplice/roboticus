@@ -5,8 +5,8 @@ package turnsettings
 import (
 	"sync"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/tasksynth"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/tasksynth"
 )
 
 // CheckpointPolicy controls periodic context checkpoint behavior.

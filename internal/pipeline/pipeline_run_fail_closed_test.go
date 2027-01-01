@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/testutil"
 )
 
 // (removed) TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial was deleted with the guards and verifier in ad43dc6e:
@@ -24,7 +24,7 @@ func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T)
 	})
 
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Please review all of the subdirectories associated with the project at ~/code/kopos and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
+		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
 		AgentID: "test-agent",
 	})
 	// F25 + capability-denial de-fang: the turn is NO LONGER withheld behind a canned

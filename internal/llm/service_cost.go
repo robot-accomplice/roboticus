@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/errbus"
+	"roboticus/internal/core"
+	"roboticus/internal/errbus"
 )
 
 type CostMetadata struct {

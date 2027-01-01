@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func outreachCfg() core.AgencyConfig {

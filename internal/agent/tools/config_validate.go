@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ConfigValidateTool lets the agent validate the instance's live configuration
 // (schema validation, unsupported/typo TOML keys, and populated-but-disabled
-// sections), matching `kopos config validate` (KOP-73).
+// sections), matching `roboticus config validate` (KOP-73).
 type ConfigValidateTool struct {
 	fallbackCfg *core.Config
 	cfgHolder   *core.ConfigHolder

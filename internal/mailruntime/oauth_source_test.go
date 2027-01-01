@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
 )
 
 func openTestKeystore(t *testing.T) *keystore.Keystore {

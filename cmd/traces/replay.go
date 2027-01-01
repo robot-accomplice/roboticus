@@ -22,10 +22,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/agent"
-	"kopos/internal/browser"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/browser"
+	"roboticus/internal/core"
 )
 
 func newReplayCmd() *cobra.Command {

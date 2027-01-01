@@ -1,6 +1,6 @@
 // Package securityaudit is the SINGLE source of security-posture truth (#18).
 //
-// Before this, `kopos security audit` ran one set of posture checks inline in
+// Before this, `roboticus security audit` ran one set of posture checks inline in
 // cmd/admin while the mechanic security domain ran a separate, narrower set in
 // internal/mechanic. They disagreed: the authoritative audit warned "Sandbox
 // disabled, Rate limiting disabled" while `mechanic security` printed
@@ -23,10 +23,10 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/netguard"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/netguard"
 )
 
 // Level mirrors the audit row severity. Only Warn findings count as issues.
@@ -64,7 +64,7 @@ func CountIssues(findings []Finding) int {
 // check; pass "" to skip it (e.g. report-only callers without a path). ks is the
 // keystore the provider keys resolve from; pass nil when it cannot be opened, and
 // every non-local provider then reports its key as missing (fail loud, never a
-// believed-present key). Both `kopos security audit` and the mechanic share it.
+// believed-present key). Both `roboticus security audit` and the mechanic share it.
 func AuditPosture(cfg core.Config, configPath string, ks *keystore.Keystore) []Finding {
 	var findings []Finding
 	add := func(level Level, check, detail string) {

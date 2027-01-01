@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/agent/skills"
-	"kopos/internal/appstate"
-	"kopos/internal/core"
-	"kopos/internal/plugin"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/appstate"
+	"roboticus/internal/core"
+	"roboticus/internal/plugin"
 )
 
 // ValidationIssue is one unsound capability definition surfaced by the mechanic.
@@ -156,7 +156,7 @@ func firstExistingFile(paths ...string) string {
 // Apps are registry-managed and not file-quarantinable here.
 func RemediateUnsoundDefinition(cfg *core.Config, issue ValidationIssue, del bool) (action string, reversal string, err error) {
 	if issue.Kind == "app" {
-		return "", "", fmt.Errorf("app %q is registry-managed; use `kopos apps uninstall %s`", issue.Name, issue.Name)
+		return "", "", fmt.Errorf("app %q is registry-managed; use `roboticus apps uninstall %s`", issue.Name, issue.Name)
 	}
 	unit := issue.Path
 	if b := strings.ToLower(filepath.Base(unit)); b == "skill.md" || b == "manifest.toml" || b == "manifest.yaml" || b == "manifest.yml" || b == "plugin.toml" || b == "plugin.yaml" || b == "plugin.yml" {

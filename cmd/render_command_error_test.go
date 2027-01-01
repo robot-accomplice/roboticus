@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
+	"roboticus/cmd/internal/testhelp"
 
 	"github.com/spf13/cobra"
 )

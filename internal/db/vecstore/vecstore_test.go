@@ -12,8 +12,8 @@ import (
 	"slices"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 const testVersion = "v1"

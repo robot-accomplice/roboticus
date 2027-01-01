@@ -3,8 +3,8 @@ package mailruntime
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/oauth"
+	"roboticus/internal/core"
+	"roboticus/internal/oauth"
 )
 
 // Each account has its own credentials. If the work account fell back to the primary

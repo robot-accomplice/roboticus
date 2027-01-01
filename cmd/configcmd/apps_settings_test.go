@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/appstate"
+	"roboticus/internal/appstate"
 )
 
 // The listing exists so an operator can see what an app still needs without exposing a credential.

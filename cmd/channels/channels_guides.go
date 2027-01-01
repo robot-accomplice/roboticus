@@ -16,14 +16,14 @@ token_ref = "telegram_bot_token"
 allowed_chat_ids = []
 
 # Store your bot token in the local keystore (no echo):
-#   kopos keystore set telegram_bot_token
+#   roboticus keystore set telegram_bot_token
 #
 # Or run the guided flow:
-#   kopos channels connect telegram
+#   roboticus channels connect telegram
 #
 # Finding allowed_chat_ids:
-#   Send a message to your bot, then inspect the WARN line in the kopos serve log
-#   (or run ` + "`kopos operator claim`" + ` after allowing the chat).`,
+#   Send a message to your bot, then inspect the WARN line in the roboticus serve log
+#   (or run ` + "`roboticus operator claim`" + ` after allowing the chat).`,
 
 	"slack": `[channels.slack]
 enabled = true
@@ -41,9 +41,9 @@ allowed_user_ids = []
 # an app-level token (xapp- with connections:write) stored as slack_app_token.
 #
 # Store tokens in the local keystore (no echo):
-#   kopos keystore set slack_user_token   # user mode (xoxp-...)
-#   kopos keystore set slack_bot_token    # bot mode  (xoxb-...)
-#   kopos keystore set slack_app_token    # both modes (xapp-...)
+#   roboticus keystore set slack_user_token   # user mode (xoxp-...)
+#   roboticus keystore set slack_bot_token    # bot mode  (xoxb-...)
+#   roboticus keystore set slack_app_token    # both modes (xapp-...)
 #
 # Both allowlists empty admits nobody. Add your Slack user ID (U...) to allowed_user_ids.`,
 
@@ -69,11 +69,11 @@ enabled = true
 # Google Workspace / Gmail:
 #   - IMAP/SMTP reject normal account passwords. Use either:
 #     (a) an App Password (requires 2-Step Verification):
-#         kopos keystore set email_password
+#         roboticus keystore set email_password
 #     (b) XOAUTH2 (set use_oauth2 = true, oauth2_token_url = "https://oauth2.googleapis.com/token",
 #         oauth2_client_id = "<client-id>"):
-#         kopos keystore set email_oauth2_refresh_token
-#         kopos keystore set email_oauth2_client_secret
+#         roboticus keystore set email_oauth2_refresh_token
+#         roboticus keystore set email_oauth2_client_secret
 #   - Set authserv_id (e.g. "mx.google.com") AND [dkim] enabled = true so authenticated
 #     operator mail receives Operator authority instead of being capped at Peer authority.
 #
@@ -82,8 +82,8 @@ enabled = true
 #   smtp_host = "127.0.0.1", smtp_port = 1025, smtp_security = "starttls"
 #
 # Validate against a live mailbox:
-#   kopos channels mail-smoke --poll --protocol imap
-#   kopos channels mail-smoke --send-to operator@example.com`,
+#   roboticus channels mail-smoke --poll --protocol imap
+#   roboticus channels mail-smoke --send-to operator@example.com`,
 
 	"calendar": `[channels.calendar]
 enabled = true
@@ -98,14 +98,14 @@ working_hours = "Mon-Fri 09:00-17:00"
 proposed_slot_count = 3
 
 # Password / App Password auth (default):
-#   kopos keystore set calendar_password
+#   roboticus keystore set calendar_password
 #
 # OAuth2 auth (set use_oauth2 = true, oauth2_token_url, oauth2_client_id):
-#   kopos keystore set calendar_oauth2_refresh_token
-#   kopos keystore set calendar_oauth2_client_secret
+#   roboticus keystore set calendar_oauth2_refresh_token
+#   roboticus keystore set calendar_oauth2_client_secret
 #
 # Or run the guided flow:
-#   kopos channels connect calendar`,
+#   roboticus channels connect calendar`,
 
 	"discord": `[channels.discord]
 enabled = true
@@ -113,7 +113,7 @@ token_ref = "discord_bot_token"
 allowed_guild_ids = []
 
 # Store your bot token in the local keystore (no echo):
-#   kopos keystore set discord_bot_token`,
+#   roboticus keystore set discord_bot_token`,
 
 	"whatsapp": `[channels.whatsapp]
 enabled = true
@@ -123,7 +123,7 @@ verify_token = ""
 allowed_numbers = []
 
 # Store your Cloud API access token in the local keystore (no echo):
-#   kopos keystore set whatsapp_api_token`,
+#   roboticus keystore set whatsapp_api_token`,
 
 	"signal": `[channels.signal]
 enabled = true
@@ -141,7 +141,7 @@ homeserver_url = "https://matrix.example.com"
 allowed_rooms = []
 
 # Store your access token in the local keystore (no echo):
-#   kopos keystore set matrix_access_token`,
+#   roboticus keystore set matrix_access_token`,
 }
 
 // supportedGuidePlatforms returns the sorted list of platforms that have guides.
@@ -161,7 +161,7 @@ func formatChannelGuide(platform string) (string, error) {
 		return "", fmt.Errorf("no guide for platform %q (available: %s)", p, strings.Join(supportedGuidePlatforms(), ", "))
 	}
 	return fmt.Sprintf(
-		"Configuration guide for %s:\n\n%s\n\n# Operator identity (required so your own messages receive Operator authority, not Peer):\n#   Set security.operator_sender_ids = [\"%s:<your-sender-id>\"] in kopos.toml\n#   or run: kopos operator claim\n",
+		"Configuration guide for %s:\n\n%s\n\n# Operator identity (required so your own messages receive Operator authority, not Peer):\n#   Set security.operator_sender_ids = [\"%s:<your-sender-id>\"] in roboticus.toml\n#   or run: roboticus operator claim\n",
 		p, guide, p,
 	), nil
 }

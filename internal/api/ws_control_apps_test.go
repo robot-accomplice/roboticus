@@ -3,18 +3,18 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestWebSocketControl_AppInstall covers the dashboard app.catalog.install control:
 // it requires a name, installs by name from the configured apps.source, and reports
 // the materialized profile. HOME is overridden so core.ConfigDir() resolves to a temp
-// dir — the install never touches the real ~/.kopos.
+// dir — the install never touches the real ~/.roboticus.
 func TestWebSocketControl_AppInstall(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
@@ -47,7 +47,7 @@ func TestWebSocketControl_AppInstall(t *testing.T) {
 	if data["status"] != "installed" || data["profile"] != "test-app" {
 		t.Fatalf("unexpected data: %#v", msg.Data)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".kopos", "profiles", "test-app", "kopos.toml")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, ".roboticus", "profiles", "test-app", "roboticus.toml")); err != nil {
 		t.Errorf("profile not materialized under isolated home: %v", err)
 	}
 }

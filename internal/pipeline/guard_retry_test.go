@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/guards"
 )
 
 type countingExecutor struct {

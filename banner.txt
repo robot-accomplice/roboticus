@@ -2,7 +2,7 @@
         ║◉ ◉║
         ║ ▬ ║
         ╚═╤═╝
-      ╔═══╪═══╗       K O P O S
+      ╔═══╪═══╗       R O B O T I C U S
   ╔═══╣ ▓▓║▓▓ ╠═══╗   Autonomous Agent Runtime
   █   ║ ▓▓║▓▓ ║   █
       ╚══╤═╤══╝

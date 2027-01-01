@@ -11,8 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/db"
-	"kopos/internal/outboundstate"
+	"roboticus/internal/db"
+	"roboticus/internal/outboundstate"
 )
 
 // TopicOutbound is the WebSocket topic the queue pushes on. It is declared here, beside the routes

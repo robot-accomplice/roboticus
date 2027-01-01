@@ -4,15 +4,15 @@ package updatecmd
 import (
 	"context"
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 var keystoreVerifyProviderModel string
@@ -58,7 +58,7 @@ func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *keystore.Key
 		return providerVerificationResult{}, fmt.Errorf("provider %q is not configured", providerName)
 	}
 	if pc.IsLocal {
-		return providerVerificationResult{}, fmt.Errorf("provider %q is local; use `kopos models exercise` for local model health", providerName)
+		return providerVerificationResult{}, fmt.Errorf("provider %q is local; use `roboticus models exercise` for local model health", providerName)
 	}
 	lookups := core.ProviderKeyLookupNames(providerName, pc.APIKeyRef)
 	if !providerLookupConfigured(ks, lookups) {

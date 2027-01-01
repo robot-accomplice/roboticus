@@ -2,7 +2,7 @@
 // install / update surface references the SAME GitHub repository.
 //
 // Pre-v1.0.6 audit flagged: install.sh + install.ps1 targeted
-// "kopos/kopos" while the in-app updater in cmd/updatecmd
+// "roboticus/kopos" while the in-app updater in cmd/updatecmd
 // targeted "Outrider-Labs/kopos-engine". That drift is exactly how
 // installers, release assets, and self-update paths get out of sync —
 // a curl-piped install would write binaries from one repo while
@@ -29,7 +29,7 @@ import (
 	"testing"
 )
 
-var canonicalRepoSlug = "Outrider-Labs/kopos-engine"
+var canonicalRepoSlug = "robot-accomplice/roboticus"
 
 // repoRefRegex matches GitHub repo references that appear either:
 //
@@ -47,7 +47,7 @@ var canonicalRepoSlug = "Outrider-Labs/kopos-engine"
 // repo, so a stale slug keeps working and nothing surfaces until the redirect is removed or the
 // name is reused. Matching only the current name would make a stale reference INVISIBLE -- the
 // scan would find nothing and report the file clean -- which is the opposite of the guarantee.
-var repoRefRegex = regexp.MustCompile(`(?i)\b[a-z0-9][-a-z0-9]*/(kopos-engine|kopos)\b`)
+var repoRefRegex = regexp.MustCompile(`(?i)\b[a-z0-9][-a-z0-9]*/(kopos-engine|kopos|roboticus)\b`)
 
 // isRepoSlugContext returns true if the line containing the match is
 // clearly an install/update code path that resolves a GitHub repo — a
@@ -167,7 +167,7 @@ func TestInstallSurfacesRetryTransientDownloads(t *testing.T) {
 			"Download failed for $url; retrying",
 		},
 		"install.ps1": {
-			"function Invoke-KoposDownload",
+			"function Invoke-RoboticusDownload",
 			"Download failed for $Uri; retrying",
 		},
 	}
@@ -253,13 +253,13 @@ func TestInstallersInstallBundledVoiceRuntime(t *testing.T) {
 	checks := map[string][]string{
 		"install.sh": {
 			"VOICE_RUNTIME_ARTIFACT",
-			"kopos-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
+			"roboticus-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
 			"Installing bundled Piper voice runtime",
 			"Voice runtime installed",
 		},
 		"install.ps1": {
 			"$VoiceRuntimeArtifact",
-			"kopos-voice-piper-$VersionNoV-windows-$Arch.zip",
+			"roboticus-voice-piper-$VersionNoV-windows-$Arch.zip",
 			"Installing bundled Piper voice runtime",
 			"Voice runtime installed",
 		},
@@ -286,13 +286,13 @@ func TestInstallersInstallBundledEmbedderRuntime(t *testing.T) {
 	checks := map[string][]string{
 		"install.sh": {
 			"EMBEDDER_ARTIFACT",
-			"kopos-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
+			"roboticus-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
 			"Installing bundled embedder sidecar runtime",
 			"Embedder runtime installed",
 		},
 		"install.ps1": {
 			"$EmbedderArtifact",
-			"kopos-embedder-$VersionNoV-windows-$Arch.zip",
+			"roboticus-embedder-$VersionNoV-windows-$Arch.zip",
 			"Installing bundled embedder sidecar runtime",
 			"Embedder runtime installed",
 		},
@@ -331,8 +331,8 @@ func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
 	}
 	shText := string(sh)
 	for _, needle := range []string{
-		"--version",        // pinned-version flag
-		"command -v kopos", // detect an existing install
+		"--version",            // pinned-version flag
+		"command -v roboticus", // detect an existing install
 		`INSTALL_DIR="$(dirname "$existing_kopos")"`, // install over it in place
 	} {
 		if !strings.Contains(shText, needle) {
@@ -356,7 +356,7 @@ func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
 }
 
 // looksLikeOrgSlug returns true if s looks like <org>/<repo> pair with
-// a single slash. A path like "kopos/internal/foo" (which the regex
+// a single slash. A path like "roboticus/internal/foo" (which the regex
 // might match at the head) is multi-slash and should be skipped.
 func looksLikeOrgSlug(s string) bool {
 	return strings.Count(s, "/") == 1

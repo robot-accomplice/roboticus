@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestPipeline_ApplyHotConfig_UpdatesAndRollsBackLiveSettings(t *testing.T) {

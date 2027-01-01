@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // sittingSession stores a session whose last turn is a follow-up ("The ride") that means nothing

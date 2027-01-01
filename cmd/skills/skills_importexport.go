@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/skillstate"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/skillstate"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,7 +84,14 @@ var skillsImportCmd = &cobra.Command{
 				if hdr.Typeflag != tar.TypeReg {
 					continue
 				}
-				ext := strings.ToLower(filepath.Ext(hdr.Name))
+				if strings.Contains(hdr.Name, "..") {
+					return fmt.Errorf("unsafe archive path %q", hdr.Name)
+				}
+				baseName := filepath.Base(hdr.Name)
+				if baseName == "." || baseName == ".." || strings.Contains(baseName, "..") || strings.ContainsAny(baseName, `/\`) {
+					return fmt.Errorf("unsafe archive path %q", hdr.Name)
+				}
+				ext := strings.ToLower(filepath.Ext(baseName))
 				if ext != ".md" && ext != ".toml" && ext != ".yaml" && ext != ".yml" {
 					continue
 				}
@@ -96,7 +103,7 @@ var skillsImportCmd = &cobra.Command{
 				files = append(files, struct {
 					name    string
 					content []byte
-				}{filepath.Base(hdr.Name), raw})
+				}{baseName, raw})
 			}
 		} else {
 			// Single file import.
@@ -128,9 +135,22 @@ var skillsImportCmd = &cobra.Command{
 			return err
 		}
 		skillsDir := core.SkillsDir(&cfg)
-		installer := db.NewInstaller(store, skillsDir)
+		absSkillsDir, err := filepath.Abs(skillsDir)
+		if err != nil {
+			return err
+		}
+		installer := db.NewInstaller(store, absSkillsDir)
 		rows := [][]string{}
 		for _, sf := range files {
+			if strings.Contains(sf.name, "..") || strings.ContainsAny(sf.name, `/\`) {
+				fmt.Fprintf(os.Stderr, "  failed to import %q: unsafe skill filename\n", sf.name)
+				continue
+			}
+			absSkillPath, absErr := filepath.Abs(filepath.Join(absSkillsDir, sf.name))
+			if absErr != nil || !strings.HasPrefix(absSkillPath, absSkillsDir+string(filepath.Separator)) {
+				fmt.Fprintf(os.Stderr, "  failed to import %q: unsafe skill filename\n", sf.name)
+				continue
+			}
 			name := strings.TrimSuffix(sf.name, filepath.Ext(sf.name))
 			if _, installErr := installer.Install(commandContext(cmd), name, string(sf.content)); installErr != nil {
 				fmt.Fprintf(os.Stderr, "  failed to import %q: %v\n", sf.name, installErr)

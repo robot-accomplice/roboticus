@@ -12,8 +12,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/httpx"
-	"kopos/internal/textutil"
+	"roboticus/internal/httpx"
+	"roboticus/internal/textutil"
 )
 
 const (
@@ -277,4 +277,32 @@ func (d *DiscordAdapter) isGuildAllowed(guildID string) bool {
 // backed by the RBAC admitted-chats table, scoped by channel name.
 func (d *DiscordAdapter) SetChatAdmissionChecker(check func(scopeID string) bool) {
 	d.isChatAdmitted = check
+}
+
+// isFatalClose returns true for Discord close codes that mean "don't reconnect".
+func isFatalClose(code int) bool {
+	switch code {
+	case 4004: // Authentication failed
+		return true
+	case 4010: // Invalid shard
+		return true
+	case 4011: // Sharding required
+		return true
+	case 4013: // Invalid intents
+		return true
+	case 4014: // Disallowed intents
+		return true
+	default:
+		return false
+	}
+}
+
+// isResumableClose returns true for codes where we should resume rather than re-identify.
+func isResumableClose(code int) bool {
+	switch code {
+	case 4000, 4001, 4002, 4003, 4005, 4007, 4008, 4009:
+		return true
+	default:
+		return false
+	}
 }

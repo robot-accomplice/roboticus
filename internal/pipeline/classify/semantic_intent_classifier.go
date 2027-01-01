@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // SemanticIntentClassifier replaces the substring-keyword intent matching with

@@ -74,7 +74,7 @@ memory and time, lower is better.
    response (exact bytes), the parse result and the time.
 2. Run each dedicated candidate (C3 to C8) on its own `llama-server`, on a scratch port, next to the
    chat model. Measure its RSS.
-3. For each candidate, copy the live store, extract, and run `kopos memory recall-eval` for the five
+3. For each candidate, copy the live store, extract, and run `roboticus memory recall-eval` for the five
    case sets at both budgets, with the built `kh` at the branch head. Record each run on the curve
    with the candidate's name.
 4. Label 50 facts of each candidate, drawn at random, against the source messages.

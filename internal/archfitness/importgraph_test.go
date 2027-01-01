@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const module = "kopos"
+const module = "roboticus"
 
 // layerRule forbids a set of imports for every package under From.
 // Paths are module-relative ("internal/db"); a path also covers its
@@ -332,12 +332,12 @@ func TestImportGraph_RulesMatchRealPackages(t *testing.T) {
 // rule logic on a small graph with one new bad edge and one stale entry.
 func TestImportGraph_RatchetDetects(t *testing.T) {
 	g := importGraph{direct: map[string][]string{
-		"kopos/internal/db":                     {"kopos/internal/core", "kopos/internal/llm"},
-		"kopos/internal/core":                   {"kopos/internal/redact"},
-		"kopos/internal/redact":                 {"net/http", "github.com/shirou/gopsutil/v4/process"},
-		"kopos/internal/testutil":                        {"kopos/internal/pipeline"},
-		"kopos/internal/pipeline":               nil,
-		"kopos/internal/llm":                    nil,
+		"roboticus/internal/db":                     {"roboticus/internal/core", "roboticus/internal/llm"},
+		"roboticus/internal/core":                   {"roboticus/internal/redact"},
+		"roboticus/internal/redact":                 {"net/http", "github.com/shirou/gopsutil/v4/process"},
+		"roboticus/internal/testutil":                        {"roboticus/internal/pipeline"},
+		"roboticus/internal/pipeline":               nil,
+		"roboticus/internal/llm":                    nil,
 		"net/http":                              nil,
 		"github.com/shirou/gopsutil/v4/process": nil,
 	}}

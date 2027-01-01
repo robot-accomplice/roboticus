@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // agentProtectedConfigSections are top-level config sections the agent may NEVER mutate,
@@ -95,7 +95,7 @@ var agentRefusedConfigKeys = map[string]bool{
 }
 
 // ConfigSetTool lets the agent update a SAFE operational config value at the operator's
-// request — the agent-side analog of `kopos config set`, minus the danger surface.
+// request — the agent-side analog of `roboticus config set`, minus the danger surface.
 // It routes through the same validated core write path (load -> type-enforce -> validate
 // -> audit) with AllowAuthorityMutation and ConfirmUnsafe hardwired false, so authority/
 // agency changes and unsafe filesystem changes are refused, and it additionally refuses
@@ -123,7 +123,7 @@ func (t *ConfigSetTool) Name() string { return "set_config" }
 
 func (t *ConfigSetTool) Description() string {
 	return "Update a SAFE operational configuration value at the operator's request (the agent-side " +
-		"equivalent of `kopos config set`). Pass key (a dotted path, e.g. " +
+		"equivalent of `roboticus config set`). Pass key (a dotted path, e.g. " +
 		"\"context_budget.slow_route_budget\") and value. The change is validated before it is written and " +
 		"an audit record is kept; some keys take effect only after a restart (say so). Refused (operator must " +
 		"use the CLI): the fund-config sections wallet, treasury; the " +
@@ -204,11 +204,11 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, tctx *Contex
 		}
 		if tctx != nil && tctx.Authority >= core.AuthorityOperator {
 			return &Result{Output: fmt.Sprintf(
-				"Refused: changing %q requires explicit per-call operator approval through the channel approval gate (approvals.enabled = true), or `kopos config set %s %s`.",
+				"Refused: changing %q requires explicit per-call operator approval through the channel approval gate (approvals.enabled = true), or `roboticus config set %s %s`.",
 				section, key, args.Value), Source: "builtin"}, nil
 		}
 		return &Result{Output: fmt.Sprintf(
-			"Refused: the %q section stays operator-CLI-only (fund, secret, authority, or a containment/capability boundary). Ask the operator to run `kopos config set %s %s`.",
+			"Refused: the %q section stays operator-CLI-only (fund, secret, authority, or a containment/capability boundary). Ask the operator to run `roboticus config set %s %s`.",
 			section, key, args.Value), Source: "builtin"}, nil
 	}
 
@@ -245,7 +245,7 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, tctx *Contex
 			if tainted {
 				return &Result{Output: fmt.Sprintf("Refused: this turn read outside text (%s), so authority/agency configuration cannot be changed.", tctx.UntrustedSource), Source: "builtin"}, nil
 			}
-			return &Result{Output: "Refused: that changes the authority/agency model, which requires explicit operator approval (approvals.enabled = true) or `kopos config set ... --confirm-authority`.", Source: "builtin"}, nil
+			return &Result{Output: "Refused: that changes the authority/agency model, which requires explicit operator approval (approvals.enabled = true) or `roboticus config set ... --confirm-authority`.", Source: "builtin"}, nil
 		case errors.As(err, &unsafeErr):
 			return &Result{Output: "Refused: that is an unsafe filesystem change; it requires explicit operator approval or the CLI.", Source: "builtin"}, nil
 		case errors.As(err, &valErr):
@@ -268,7 +268,7 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, tctx *Contex
 	if liveApplied {
 		return &Result{Output: fmt.Sprintf("Set %s = %s (validated, audited, and applied live).", key, args.Value), Source: "builtin"}, nil
 	}
-	return &Result{Output: fmt.Sprintf("Set %s = %s (validated; audit recorded). Some keys take effect after kopos restarts.", key, args.Value), Source: "builtin"}, nil
+	return &Result{Output: fmt.Sprintf("Set %s = %s (validated; audit recorded). Some keys take effect after roboticus restarts.", key, args.Value), Source: "builtin"}, nil
 }
 
 // buildNested wraps value in nested maps for each remaining path segment, so a dotted

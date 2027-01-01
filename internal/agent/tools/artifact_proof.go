@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 const maxExactArtifactContentBytes = 2048

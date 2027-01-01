@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestTurnLifecycle_ForcedKillReconcilesAndRecordsToolEvidence verifies KOP-296:

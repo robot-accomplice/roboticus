@@ -11,8 +11,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"kopos/internal/db"
-	"kopos/internal/redact"
+	"roboticus/internal/db"
+	"roboticus/internal/redact"
 )
 
 // Seed pack trust levels (Dreaming Plan Phase 2 item 5 / Decision B).

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // TestToolSchemaCost_IsChargedExactlyOnce pins the single-charge invariant.

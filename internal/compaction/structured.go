@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // StructuredDigestPrefix marks the structured summary header message produced by

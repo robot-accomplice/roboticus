@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // Fact extraction turns the facts the principal states into typed memory (dreaming plan phase 1,

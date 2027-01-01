@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
+	"roboticus/cmd/internal/testhelp"
 )
 
 func TestPrintMechanicBannerRepairMode(t *testing.T) {

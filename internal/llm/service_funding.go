@@ -21,7 +21,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // fundingStateSettingKey is the runtime_settings key holding the JSON map of

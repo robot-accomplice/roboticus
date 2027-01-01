@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/llm"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/llm"
 )
 
 // benchmarkFaultPrompt is the attended implementation of llm.BenchmarkFaultAuthorizer: it stops

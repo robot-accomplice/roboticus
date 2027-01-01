@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/proc"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/proc"
+	"roboticus/internal/voice"
 )
 
 // whisperHelperEnv names the env var that turns this test binary into a stand-in for
@@ -321,7 +321,7 @@ func TestWhisperSidecar_DisabledIsANoop(t *testing.T) {
 // the daemon binds the transcriber-facing port itself.
 //
 // A foreign listener holds that port before the daemon starts - realistically a second
-// kopos instance, or a stock whisper-server someone runs by hand. The sidecar
+// roboticus instance, or a stock whisper-server someone runs by hand. The sidecar
 // records blocked and spawns nothing, which was never the dangerous half: the danger is
 // that the transcriber is pointed at that port regardless, and a stock whisper-server
 // answers /health with a bare status. If a missing attestation counted as trust, audio

@@ -26,7 +26,7 @@ const (
 const (
 	// imageProbeInterval bounds how long a server's answer (or a rejection) stands before the
 	// server is asked again. llama-server changes its answer when restarted with or without
-	// --mmproj, and that can happen while Kopos keeps running.
+	// --mmproj, and that can happen while Roboticus keeps running.
 	imageProbeInterval = 5 * time.Minute
 	imageProbeTimeout  = 2 * time.Second
 	llamaPropsPath     = "/props"

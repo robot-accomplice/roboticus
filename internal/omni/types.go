@@ -40,11 +40,3 @@ type DecodeEvent struct {
 	IsListen  bool   `json:"is_listen"`
 	EndOfTurn bool   `json:"end_of_turn"`
 }
-
-// TurnResult summarizes one completed omni prefill+decode round.
-type TurnResult struct {
-	Text       string
-	IsListen   bool
-	AudioFiles []string
-	DurationMs int64
-}

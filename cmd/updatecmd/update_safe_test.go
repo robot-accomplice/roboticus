@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,25 +16,25 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func setupSafeUpdateTestEnv(t *testing.T) (homeDir, execPath, configPath string) {
 	t.Helper()
 	homeDir = t.TempDir()
 	testutil.SetHome(t, homeDir)
-	t.Setenv("KOPOS_HOME", homeDir)
+	t.Setenv("ROBOTICUS_HOME", homeDir)
 
-	execPath = filepath.Join(homeDir, "bin", "kopos")
+	execPath = filepath.Join(homeDir, "bin", "roboticus")
 	if err := os.MkdirAll(filepath.Dir(execPath), 0o755); err != nil {
 		t.Fatalf("mkdir bin: %v", err)
 	}
 	if err := os.WriteFile(execPath, []byte("old-binary-v1.0.0"), 0o755); err != nil {
 		t.Fatalf("write fake binary: %v", err)
 	}
-	configPath = filepath.Join(homeDir, "kopos.toml")
-	if err := os.WriteFile(configPath, []byte("[database]\npath = \""+filepath.Join(homeDir, "kopos.db")+"\"\n"), 0o600); err != nil {
+	configPath = filepath.Join(homeDir, "roboticus.toml")
+	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("[database]\npath = %q\n", filepath.Join(homeDir, "roboticus.db"))), 0o600); err != nil {
 		t.Fatalf("write fake config: %v", err)
 	}
 
@@ -113,7 +114,7 @@ func TestSafeUpdate_FailedHealthGateRestoresPrevBinaryAndSnapshot(t *testing.T) 
 	homeDir, execPath, configPath := setupSafeUpdateTestEnv(t)
 
 	// Seed a real SQLite DB so the pre-update verified snapshot runs and records PreSchemaVer.
-	dbPath := filepath.Join(homeDir, "kopos.db")
+	dbPath := filepath.Join(homeDir, "roboticus.db")
 	store, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
@@ -181,7 +182,7 @@ func TestSafeUpdate_FailedHealthGateRestoresPrevBinaryAndSnapshot(t *testing.T) 
 		t.Fatalf("service should remain running after successful rollback verification")
 	}
 
-	// Verify kopos binary was restored to old-binary-v1.0.0.
+	// Verify roboticus binary was restored to old-binary-v1.0.0.
 	gotBin, err := os.ReadFile(execPath)
 	if err != nil {
 		t.Fatalf("read restored binary: %v", err)

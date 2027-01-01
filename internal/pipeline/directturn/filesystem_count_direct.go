@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/session"
 )
 
 var directMarkdownCountInRE = regexp.MustCompile(`(?i)\bcount\s+markdown\s+files\s+recursively\s+in\s+(.+?)\s+and\s+return\s+only\s+the\s+number\b`)

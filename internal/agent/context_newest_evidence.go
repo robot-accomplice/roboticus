@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // fitNewestEvidence bounds the newest current-turn evidence chunk to room tokens. The chunk is

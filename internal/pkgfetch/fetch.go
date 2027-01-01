@@ -11,11 +11,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"roboticus/internal/netguard"
 )
 
 const (
@@ -31,19 +35,24 @@ const (
 // manifestNames — resolving an optional subdir and GitHub's single-root wrapper.
 // The returned cleanup removes the temp directory; callers must call it.
 func FetchAndExtract(ctx context.Context, sourceURL, subdir string, manifestNames []string) (string, func(), error) {
-	tmpDir, err := os.MkdirTemp("", "kopos-pkg-source-*")
+	parsedURL, err := validateSourceURL(ctx, sourceURL)
+	if err != nil {
+		return "", func() {}, err
+	}
+
+	tmpDir, err := os.MkdirTemp("", "roboticus-pkg-source-*")
 	if err != nil {
 		return "", func() {}, err
 	}
 	cleanup := func() { _ = os.RemoveAll(tmpDir) }
 
 	archivePath := filepath.Join(tmpDir, "source")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
 	if err != nil {
 		cleanup()
 		return "", func() {}, err
 	}
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := newPackageHTTPClient(60 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		cleanup()
@@ -77,7 +86,7 @@ func FetchAndExtract(ctx context.Context, sourceURL, subdir string, manifestName
 	}
 
 	extractDir := filepath.Join(tmpDir, "extract")
-	if err := ExtractArchive(archivePath, extractDir, sourceURL); err != nil {
+	if err := ExtractArchive(archivePath, extractDir, parsedURL.Path); err != nil {
 		cleanup()
 		return "", func() {}, err
 	}
@@ -88,6 +97,75 @@ func FetchAndExtract(ctx context.Context, sourceURL, subdir string, manifestName
 		return "", func() {}, err
 	}
 	return sourceDir, cleanup, nil
+}
+
+// validateSourceURL validates that rawURL is a well-formed http(s) URL with a
+// non-empty host, no embedded credentials, and a host permitted by netguard
+// (blocking private, link-local, multicast, and cloud-metadata addresses while
+// allowing explicit loopback literals used by local development and tests).
+func validateSourceURL(ctx context.Context, rawURL string) (*url.URL, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return nil, fmt.Errorf("invalid source URL: %w", err)
+	}
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return nil, fmt.Errorf("unsupported source URL scheme %q", parsed.Scheme)
+	}
+	if parsed.User != nil {
+		return nil, fmt.Errorf("source URL must not contain credentials")
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return nil, fmt.Errorf("source URL has no host")
+	}
+	if !netguard.IsLoopbackHost(host) {
+		if _, err := netguard.PublicIPForHost(ctx, netguard.DefaultResolver, host); err != nil {
+			return nil, fmt.Errorf("source URL host blocked: %w", err)
+		}
+	}
+	return parsed, nil
+}
+
+// newPackageHTTPClient builds an HTTP client that re-validates every dial
+// destination and redirect hop against netguard (blocking private/metadata
+// addresses and DNS rebinding, while permitting explicit loopback literals).
+func newPackageHTTPClient(timeout time.Duration) *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil, err
+			}
+			if netguard.IsLoopbackHost(host) {
+				return dialer.DialContext(ctx, network, address)
+			}
+			ip, err := netguard.PublicIPForHost(ctx, netguard.DefaultResolver, host)
+			if err != nil {
+				return nil, fmt.Errorf("egress blocked: %w", err)
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		},
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			if _, err := validateSourceURL(req.Context(), req.URL.String()); err != nil {
+				return fmt.Errorf("redirect blocked: %w", err)
+			}
+			return nil
+		},
+	}
 }
 
 // ExtractArchive extracts archive into dest with the package-archive guards: no path traversal, no
@@ -101,16 +179,24 @@ func ExtractArchive(archive, dest, name string) error {
 }
 
 func resolveSourceDir(extractDir, subdir string, manifestNames []string) (string, error) {
+	absExtract, err := filepath.Abs(extractDir)
+	if err != nil {
+		return "", err
+	}
 	subdir = strings.TrimSpace(subdir)
-	candidates := []string{extractDir}
+	candidates := []string{absExtract}
 	if subdir != "" {
 		clean, err := cleanSubdir(subdir)
 		if err != nil {
 			return "", err
 		}
-		candidates = []string{filepath.Join(extractDir, clean)}
+		absCand, err := filepath.Abs(filepath.Join(absExtract, clean))
+		if err != nil || !strings.HasPrefix(absCand, absExtract+string(filepath.Separator)) {
+			return "", fmt.Errorf("invalid source subdir %q", subdir)
+		}
+		candidates = []string{absCand}
 	}
-	if singleRoot, ok := singleExtractedRoot(extractDir); ok {
+	if singleRoot, ok := singleExtractedRoot(absExtract); ok {
 		if subdir == "" {
 			candidates = append(candidates, singleRoot)
 		} else {
@@ -118,7 +204,11 @@ func resolveSourceDir(extractDir, subdir string, manifestNames []string) (string
 			if err != nil {
 				return "", err
 			}
-			candidates = append(candidates, filepath.Join(singleRoot, clean))
+			absCand, err := filepath.Abs(filepath.Join(singleRoot, clean))
+			if err != nil || !strings.HasPrefix(absCand, absExtract+string(filepath.Separator)) {
+				return "", fmt.Errorf("invalid source subdir %q", subdir)
+			}
+			candidates = append(candidates, absCand)
 		}
 	}
 	for _, candidate := range candidates {
@@ -130,8 +220,11 @@ func resolveSourceDir(extractDir, subdir string, manifestNames []string) (string
 }
 
 func cleanSubdir(subdir string) (string, error) {
+	if strings.Contains(subdir, "..") {
+		return "", fmt.Errorf("invalid source subdir %q", subdir)
+	}
 	clean := filepath.Clean(subdir)
-	if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
+	if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("invalid source subdir %q", subdir)
 	}
 	return clean, nil
@@ -146,8 +239,19 @@ func singleExtractedRoot(extractDir string) (string, bool) {
 }
 
 func hasManifest(dir string, manifestNames []string) bool {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
 	for _, name := range manifestNames {
-		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+		if strings.Contains(name, "..") {
+			continue
+		}
+		candidate, err := filepath.Abs(filepath.Join(absDir, name))
+		if err != nil || !strings.HasPrefix(candidate, absDir+string(filepath.Separator)) {
+			continue
+		}
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			return true
 		}
 	}
@@ -167,6 +271,9 @@ func CopyEntryWithinBudget(dst io.Writer, src io.Reader, budget *int64) error {
 }
 
 func extractTarGz(archive, dest string) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
 	f, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -187,9 +294,12 @@ func extractTarGz(archive, dest string) error {
 		if err != nil {
 			return err
 		}
-		target, err := safeArchiveTarget(dest, hdr.Name)
+		target, skip, err := safeArchiveTarget(dest, hdr.Name)
 		if err != nil {
 			return err
+		}
+		if skip {
+			continue
 		}
 		switch hdr.Typeflag {
 		case tar.TypeSymlink, tar.TypeLink:
@@ -219,6 +329,9 @@ func extractTarGz(archive, dest string) error {
 }
 
 func extractZip(archive, dest string) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
 	r, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
@@ -226,9 +339,15 @@ func extractZip(archive, dest string) error {
 	defer func() { _ = r.Close() }()
 	budget := int64(MaxExtractBytes)
 	for _, f := range r.File {
-		target, err := safeArchiveTarget(dest, f.Name)
+		target, skip, err := safeArchiveTarget(dest, f.Name)
 		if err != nil {
 			return err
+		}
+		if skip {
+			continue
+		}
+		if f.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("links not permitted in package archive: %s", f.Name)
 		}
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(target, 0o755); err != nil {
@@ -259,12 +378,27 @@ func extractZip(archive, dest string) error {
 	return nil
 }
 
-func safeArchiveTarget(dest, name string) (string, error) {
-	target := filepath.Join(dest, name)
-	cleanDest := filepath.Clean(dest)
-	cleanTarget := filepath.Clean(target)
-	if cleanTarget != cleanDest && !strings.HasPrefix(cleanTarget, cleanDest+string(os.PathSeparator)) {
-		return "", fmt.Errorf("invalid path in archive: %s", name)
+func safeArchiveTarget(dest, name string) (string, bool, error) {
+	if strings.Contains(name, "..") {
+		return "", false, fmt.Errorf("invalid path in archive: %s", name)
 	}
-	return target, nil
+	cleanName := filepath.Clean(name)
+	if cleanName == "." {
+		return "", true, nil
+	}
+	if filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(filepath.Separator)) || cleanName == ".." {
+		return "", false, fmt.Errorf("invalid path in archive: %s", name)
+	}
+	absDest, err := filepath.Abs(dest)
+	if err != nil {
+		return "", false, err
+	}
+	absTarget, err := filepath.Abs(filepath.Join(absDest, cleanName))
+	if err != nil {
+		return "", false, err
+	}
+	if !strings.HasPrefix(absTarget, absDest+string(filepath.Separator)) {
+		return "", false, fmt.Errorf("invalid path in archive: %s", name)
+	}
+	return absTarget, false, nil
 }

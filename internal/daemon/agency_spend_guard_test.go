@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/testutil"
+	"roboticus/internal/agency"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/testutil"
 )
 
 type budgetErrorRunner struct {

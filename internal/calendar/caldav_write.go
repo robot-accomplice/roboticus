@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"kopos/internal/ical"
+	"roboticus/internal/ical"
 	"net/http"
 	"net/url"
 	"strings"

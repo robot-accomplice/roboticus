@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 const (

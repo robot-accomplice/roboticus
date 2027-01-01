@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/vecmath"
+	"roboticus/internal/core"
+	"roboticus/internal/vecmath"
 )
 
 // relationshipSource is the narrow, consumer-declared port the relationship

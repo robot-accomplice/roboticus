@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 var (
@@ -110,20 +110,37 @@ func SavePeerArtifact(workspace, peerName string, req ArtifactTransferRequest, m
 	if ws == "" {
 		return ArtifactTransferResponse{}, ErrNoWorkspace
 	}
-	peerDir := SanitizePeerDirName(peerName)
-	root := filepath.Join(ws, "peer-artifacts", peerDir)
-	dest := filepath.Join(root, filepath.FromSlash(cleanRel))
-	if !strings.HasPrefix(filepath.Clean(dest), filepath.Clean(root)+string(filepath.Separator)) {
+	absBase, err := filepath.Abs(filepath.Join(ws, "peer-artifacts"))
+	if err != nil {
 		return ArtifactTransferResponse{}, ErrInvalidPath
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	peerDir := SanitizePeerDirName(peerName)
+	if peerDir == "" || peerDir == "." || peerDir == ".." || strings.Contains(peerDir, "..") || strings.ContainsAny(peerDir, `/\`) {
+		return ArtifactTransferResponse{}, ErrInvalidPath
+	}
+	absRoot, err := filepath.Abs(filepath.Join(absBase, peerDir))
+	if err != nil || !strings.HasPrefix(absRoot, absBase+string(filepath.Separator)) {
+		return ArtifactTransferResponse{}, ErrInvalidPath
+	}
+	absDest, err := filepath.Abs(filepath.Join(absRoot, filepath.FromSlash(cleanRel)))
+	if err != nil || !strings.HasPrefix(absDest, absRoot+string(filepath.Separator)) {
+		return ArtifactTransferResponse{}, ErrInvalidPath
+	}
+	destDir := filepath.Dir(absDest)
+	if destDir != absRoot && !strings.HasPrefix(destDir, absRoot+string(filepath.Separator)) {
+		return ArtifactTransferResponse{}, ErrInvalidPath
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return ArtifactTransferResponse{}, fmt.Errorf("create artifact dir: %w", err)
 	}
-	tmp := dest + ".tmp"
+	tmp := absDest + ".tmp"
+	if !strings.HasPrefix(tmp, absRoot+string(filepath.Separator)) {
+		return ArtifactTransferResponse{}, ErrInvalidPath
+	}
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return ArtifactTransferResponse{}, fmt.Errorf("write artifact: %w", err)
 	}
-	if err := os.Rename(tmp, dest); err != nil {
+	if err := os.Rename(tmp, absDest); err != nil {
 		_ = os.Remove(tmp)
 		return ArtifactTransferResponse{}, fmt.Errorf("finalize artifact: %w", err)
 	}

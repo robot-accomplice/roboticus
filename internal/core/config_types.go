@@ -219,7 +219,7 @@ type ServerConfig struct {
 	// APIKey is the HTTP API bearer key. When set, every /api request must present it in
 	// x-api-key or Authorization: Bearer; loopback alone is not enough. The dashboard page is
 	// served to loopback only and carries a single-use /ws ticket, so the operator keeps the
-	// dashboard without the key. CLI clients send it from --api-key or KOPOS_API_KEY. A local
+	// dashboard without the key. CLI clients send it from --api-key or ROBOTICUS_API_KEY. A local
 	// process can still load the dashboard and take its ticket: the key protects against
 	// non-loopback callers. Unset, the API admits loopback callers only.
 	APIKey string `json:"api_key" toml:"api_key" mapstructure:"api_key"`
@@ -402,7 +402,7 @@ type CircuitBreakerConfig struct {
 	WindowSeconds int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
 }
 
-// A2APeerConfig declares one trusted Kopos peer instance for multi-instance teaming.
+// A2APeerConfig declares one trusted Roboticus peer instance for multi-instance teaming.
 type A2APeerConfig struct {
 	// Name is the unique handle for this peer (e.g. "arrakis", "mac").
 	Name string `json:"name" toml:"name" mapstructure:"name"`
@@ -441,7 +441,7 @@ type A2AConfig struct {
 	DelegatePollIntervalMs int `json:"delegate_poll_interval_ms,omitempty" toml:"delegate_poll_interval_ms,omitempty" mapstructure:"delegate_poll_interval_ms"`
 	// DelegateMaxWaitSeconds caps how long delegate_to_peer waits when wait=true.
 	DelegateMaxWaitSeconds int `json:"delegate_max_wait_seconds,omitempty" toml:"delegate_max_wait_seconds,omitempty" mapstructure:"delegate_max_wait_seconds"`
-	// Peers lists trusted Kopos peer instances for multi-instance teaming.
+	// Peers lists trusted Roboticus peer instances for multi-instance teaming.
 	Peers []A2APeerConfig `json:"peers,omitempty" toml:"peers,omitempty" mapstructure:"peers"`
 }
 

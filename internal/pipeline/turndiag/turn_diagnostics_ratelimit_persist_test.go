@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // These tests exist because the first version of KOP-191 (#439) SHIPPED BROKEN and every test in

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
 )
 
 type daemonStubDeduper struct {

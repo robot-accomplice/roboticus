@@ -15,18 +15,18 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 const (
-	// updateDrainTimeout bounds how long kopos update waits for in-flight turns to finish
+	// updateDrainTimeout bounds how long roboticus update waits for in-flight turns to finish
 	// before aborting the binary swap (KOP-319).
 	updateDrainTimeout      = 60 * time.Second
 	updateDrainPollInterval = 1 * time.Second
 
-	// updateHealthGateTimeout bounds how long kopos update waits for the restarted daemon
+	// updateHealthGateTimeout bounds how long roboticus update waits for the restarted daemon
 	// to pass /health (which probes Store.Ready and reports the running version).
 	updateHealthGateTimeout  = 30 * time.Second
 	updateHealthPollInterval = 1 * time.Second
@@ -167,7 +167,7 @@ func resolveDatabasePathFromConfig(configPath string) string {
 	if err == nil && strings.TrimSpace(cfg.Database.Path) != "" {
 		return cfg.Database.Path
 	}
-	return filepath.Join(koposHome(), "kopos.db")
+	return filepath.Join(koposHome(), "roboticus.db")
 }
 
 // takePreUpdateDBSnapshot takes a verified SQLite backup of the configured database before
@@ -199,7 +199,7 @@ func takePreUpdateDBSnapshot(ctx context.Context, configPath string) (dbPath, sn
 	return dbPath, report.Path, schemaVer, nil
 }
 
-// backupCurrentBinary copies the running executable to <execPath>.prev (kopos.prev)
+// backupCurrentBinary copies the running executable to <execPath>.prev (roboticus.prev)
 // so failed updates or manual rollbacks can restore it.
 func backupCurrentBinary(execPath string) (string, error) {
 	prevPath := execPath + ".prev"

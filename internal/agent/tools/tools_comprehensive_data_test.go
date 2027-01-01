@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"strings"
 	"testing"
 )

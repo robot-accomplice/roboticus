@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // correctionModel answers by prompt: detect, confirm and repeat requests each get their own reply.

@@ -5,10 +5,10 @@ import (
 	"slices"
 	"testing"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/camera"
-	"kopos/internal/core"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/camera"
+	"roboticus/internal/core"
 )
 
 const cameraToolName = "camera_capture"

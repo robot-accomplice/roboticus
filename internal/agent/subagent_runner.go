@@ -9,11 +9,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // SubagentRunnerDeps bundles the shared runtime dependencies used to spawn isolated

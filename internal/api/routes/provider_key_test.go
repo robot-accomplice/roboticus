@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/keystore"
+	"roboticus/internal/keystore"
 )
 
 func TestSetProviderKey_AcceptsDashboardPayloadSpellings(t *testing.T) {

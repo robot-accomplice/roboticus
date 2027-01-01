@@ -6,9 +6,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // answer_fidelity_soak_test.go — the pipeline-side half of the answer-fidelity

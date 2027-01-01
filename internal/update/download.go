@@ -126,7 +126,7 @@ func (d *Downloader) once(ctx context.Context, source Source) (string, error) {
 		return "", HTTPError{URL: source.Display, StatusCode: resp.StatusCode, Status: resp.Status}
 	}
 
-	tmp, err := os.CreateTemp("", "kopos-update-*")
+	tmp, err := os.CreateTemp("", "roboticus-update-*")
 	if err != nil {
 		return "", err
 	}

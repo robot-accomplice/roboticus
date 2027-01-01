@@ -10,9 +10,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/pathargs"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/pathargs"
 )
 
 const (

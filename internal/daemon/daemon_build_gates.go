@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // effectiveGatedTools is the operator's gated_tools list plus the browser tools the swarm

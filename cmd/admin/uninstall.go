@@ -2,30 +2,30 @@ package admin
 
 import (
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 	"os"
 
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 
-	"kopos/internal/core"
-	"kopos/internal/daemon"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 )
 
 var uninstallCmd = &cobra.Command{
 	Use:   "uninstall",
-	Short: "Uninstall the kopos service and optionally remove data",
+	Short: "Uninstall the roboticus service and optionally remove data",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		purge, _ := cmd.Flags().GetBool("purge")
 		yes, _ := cmd.Flags().GetBool("yes")
 
 		if !yes {
-			impact := "Removes the Kopos service from the service manager."
+			impact := "Removes the Roboticus service from the service manager."
 			if purge {
-				impact = "Removes the Kopos service and permanently deletes the local instance directory."
+				impact = "Removes the Roboticus service and permanently deletes the local instance directory."
 			}
 			confirmed, confirmErr := cmdutil.ConfirmDangerousAction(os.Stdin, cmd.OutOrStdout(), cmdutil.CLITheme(), cmdutil.DangerousConfirmation{
-				Action:       "Uninstall Kopos",
+				Action:       "Uninstall Roboticus",
 				Target:       core.ConfigDir(),
 				Impact:       impact,
 				BypassFlag:   "--yes",
@@ -65,6 +65,6 @@ var uninstallCmd = &cobra.Command{
 }
 
 func init() {
-	uninstallCmd.Flags().Bool("purge", false, "also remove ~/.kopos/ directory")
+	uninstallCmd.Flags().Bool("purge", false, "also remove ~/.roboticus/ directory")
 	uninstallCmd.Flags().Bool("yes", false, "skip confirmation prompt")
 }

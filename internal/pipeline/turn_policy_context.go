@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/turntext"
 	"strings"
 )
 

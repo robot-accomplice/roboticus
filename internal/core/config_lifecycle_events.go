@@ -3,7 +3,7 @@ package core
 import (
 	"time"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 )
 
 // Event emission for the config lifecycle: the one place a mutation attempt becomes a

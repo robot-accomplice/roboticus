@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/appstate"
-	"kopos/internal/configstate"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
+	"roboticus/internal/appstate"
+	"roboticus/internal/configstate"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
 )
 
 // App setting keys through which an installed app's operator declares the model route (PM-R74).

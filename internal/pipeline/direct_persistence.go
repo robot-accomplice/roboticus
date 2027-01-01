@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/textutil"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/textutil"
 )
 
 // diagSnippet returns a bounded, single-line snippet of content for diagnostic

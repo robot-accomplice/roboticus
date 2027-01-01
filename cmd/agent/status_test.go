@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/statusview"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/statusview"
 )
 
 func TestStatusCmd_DoesNotUseStatusAPILoopback(t *testing.T) {

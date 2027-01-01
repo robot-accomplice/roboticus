@@ -14,9 +14,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/camera"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/camera"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 const macOSEyesHelperSwift = `import Cocoa
@@ -38,7 +38,7 @@ class EyesDelegate: NSObject, NSApplicationDelegate, WKUIDelegate {
         let rect = NSRect(x: 0, y: 0, width: width, height: height)
         let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .fullSizeContentView]
         window = NSWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
-        window.title = "Kopos Eyes"
+        window.title = "Roboticus Eyes"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
@@ -184,11 +184,11 @@ func ensureMacOSEyesHelper(instanceDir string) (string, error) {
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return "", err
 	}
-	binPath := filepath.Join(binDir, "kopos-eyes-"+tag)
+	binPath := filepath.Join(binDir, "roboticus-eyes-"+tag)
 	if st, err := os.Stat(binPath); err == nil && !st.IsDir() && st.Size() > 0 {
 		return binPath, nil
 	}
-	srcPath := filepath.Join(binDir, "kopos-eyes-"+tag+".swift")
+	srcPath := filepath.Join(binDir, "roboticus-eyes-"+tag+".swift")
 	if err := os.WriteFile(srcPath, []byte(macOSEyesHelperSwift), 0o600); err != nil {
 		return "", err
 	}
@@ -199,7 +199,7 @@ func ensureMacOSEyesHelper(instanceDir string) (string, error) {
 	out, err := exec.CommandContext(ctx, swiftc, "-O", "-o", tmpBin, srcPath).CombinedOutput()
 	if err != nil {
 		_ = os.Remove(tmpBin)
-		return "", fmt.Errorf("compile kopos-eyes helper: %w: %s", err, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("compile roboticus-eyes helper: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	if err := os.Chmod(tmpBin, 0o755); err != nil {
 		_ = os.Remove(tmpBin)

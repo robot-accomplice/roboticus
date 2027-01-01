@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/llm"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/llm"
 )
 
 var modelsGCCmd = &cobra.Command{

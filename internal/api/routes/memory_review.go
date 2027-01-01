@@ -9,8 +9,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 )
 
 const reviewDecidedByAPI = "operator_api"

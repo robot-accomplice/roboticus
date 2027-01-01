@@ -6,8 +6,8 @@ package approvaldb
 import (
 	"context"
 
-	"kopos/internal/approvalstate"
-	"kopos/internal/db"
+	"roboticus/internal/approvalstate"
+	"roboticus/internal/db"
 )
 
 // Approvals adapts db.ApprovalsRepository to approvalstate.PendingSource.

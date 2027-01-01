@@ -10,8 +10,8 @@ import (
 	"context"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // A frozen surface is the operator's choice, rendered byte-identical turn to turn so the KV cache

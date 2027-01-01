@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 var ErrNotFound = errors.New("trace not found")

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func isolateUpdateDaemonEndpoint(t *testing.T) {
@@ -28,14 +28,14 @@ func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
 	testutil.WriteTOML(t, configPath, map[string]any{
 		"skills": map[string]any{
 			"directory": skillsDir,
 		},
 	}, 0o600)
-	t.Setenv("KOPOS_CONFIG", configPath)
+	t.Setenv("ROBOTICUS_CONFIG", configPath)
 
 	binaryBytes := []byte("fake binary")
 	binaryHash := sha256.Sum256(binaryBytes)
@@ -146,7 +146,7 @@ func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {
 }
 
 func TestApplyRemovedLegacyConfigMigration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	before := "[security]\nallowed_models = [\"gpt-4\"]\nworkspace_only = true\n"
 	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestRunUpdateAll_DefaultModeDoesNotFailOnProviderPackMismatch(t *testing.T)
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestRunUpdateAll_RefreshConfigStillFailsOnProviderPackMismatch(t *testing.T
 	home := t.TempDir()
 	testutil.SetHome(t, home)
 
-	configPath := filepath.Join(home, "kopos.toml")
+	configPath := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}

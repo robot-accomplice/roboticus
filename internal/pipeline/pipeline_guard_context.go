@@ -5,12 +5,12 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/retrypolicy"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/retrypolicy"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog/log"
 )

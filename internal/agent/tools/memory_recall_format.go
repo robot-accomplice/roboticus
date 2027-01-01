@@ -11,9 +11,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // renderMemoryIndex formats the collected entries into the injected index block.
@@ -107,8 +107,8 @@ func normalizeQueries(queries []string, single string, maxLen int) []string {
 	if maxLen <= 0 {
 		maxLen = core.DefaultMemoryRecallBatchMax
 	}
-	seen := make(map[string]bool, len(queries)+1)
-	out := make([]string, 0, len(queries)+1)
+	seen := make(map[string]bool)
+	var out []string
 	add := func(q string) {
 		q = strings.TrimSpace(q)
 		key := strings.ToLower(q)

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The stored header must be the exact bytes the verdict rested on, so a later RCA can re-derive it.

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // TestProductionScenario_ExistingDataBackfill simulates what happens when

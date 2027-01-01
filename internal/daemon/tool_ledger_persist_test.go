@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/db"
+	"roboticus/internal/agent"
+	"roboticus/internal/db"
 )
 
 // A barge-in cancels the turn's context tree. The tool-ledger WRITE must survive that cancellation:

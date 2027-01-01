@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.8.0",
   "project": {
-    "id": "kopos",
+    "id": "roboticus",
     "name": "Roboticus",
     "summary": "Local-first autonomous agent runtime with CLI, TUI, browser dashboard, daemon, scheduler, channel adapters, memory, tool execution, model routing, and a centralized agent pipeline."
   },

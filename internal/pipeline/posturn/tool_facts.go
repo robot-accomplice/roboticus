@@ -26,7 +26,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/session"
+	"roboticus/internal/session"
 )
 
 // ToolFactSource categorises a harvested tool fact for per-source scoring

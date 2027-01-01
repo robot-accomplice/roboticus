@@ -23,7 +23,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // SelectToolDefsWithCatalog is SelectToolDefs plus the catalog band: native

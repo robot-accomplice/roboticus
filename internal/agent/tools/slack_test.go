@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/slackapi"
+	"roboticus/internal/core"
+	"roboticus/internal/slackapi"
 )
 
 type fakeSlackReader struct {

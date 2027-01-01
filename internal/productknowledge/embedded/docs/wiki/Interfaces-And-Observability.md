@@ -1,16 +1,16 @@
 # Interfaces And Observability
 
-Kopos has several first-party surfaces: CLI, TUI, Web UI, daemon/service
+Roboticus has several first-party surfaces: CLI, TUI, Web UI, daemon/service
 mode, Telegram, mail, voice, and browser-mediated channels. These surfaces
 should share runtime execution paths instead of owning parallel business logic.
 
 ## Interface Boundary
 
 First-party UI surfaces should use direct internal seams or runtime
-websocket/control channels as appropriate. They should not call Kopos
+websocket/control channels as appropriate. They should not call Roboticus
 same-origin REST APIs for internal product control.
 
-Kopos REST APIs are external integration surfaces. They are not the normal
+Roboticus REST APIs are external integration surfaces. They are not the normal
 implementation path for the Web UI, TUI, or CLI.
 
 Connectors transport input and output. They do not own model routing, memory
@@ -47,7 +47,7 @@ reconnect or unavailable state, and clear operator-visible errors.
 Observability should make failures actionable. Useful traces and logs include:
 
 - model route and provider
-- model latency, Kopos/framework latency, and total latency
+- model latency, Roboticus/framework latency, and total latency
 - retries and abandoned attempts
 - tool selection and tool-call evidence
 - guard failures
@@ -61,14 +61,14 @@ or blocked by auth should not be labeled healthy.
 
 ## Per-Turn Traces
 
-Kopos records bounded per-turn diagnostic captures. Every pipeline stage carries
+Roboticus records bounded per-turn diagnostic captures. Every pipeline stage carries
 a typed `trace.Stage` enum and decimal `stage_id` recorded in stage watchdog and
 span diagnostics so stage transitions are unambiguous in logs and traces. To read
 the assembled prompt a turn actually saw:
 
 ```bash
-kopos traces prompt <turn_id>
-kopos traces prompt --session <id> --limit 5
+roboticus traces prompt <turn_id>
+roboticus traces prompt --session <id> --limit 5
 ```
 
 `traces prompt` renders the captured assembled prompt for a turn (each message's
@@ -95,7 +95,7 @@ from recorded state instead of guessing.
 
 ## Channel Progress Narration And Replies
 
-During long turns on supported channels (such as Telegram), Kopos emits
+During long turns on supported channels (such as Telegram), Roboticus emits
 edit-in-place progress narration so the user sees active work without reply
 spam. Telegram connectors preserve quoted reply-to-message context so the agent
 sees both the referenced message and the new reply, and escape backslashes in
@@ -104,8 +104,8 @@ intact.
 
 ## Multi-Instance A2A Peer Teaming
 
-Kopos instances can pair over private HTTPS/Tailscale using `[[a2a.peers]]` in
-`kopos.toml` (hot-reloadable: `name`, `url`, `token`, `capabilities`,
+Roboticus instances can pair over private HTTPS/Tailscale using `[[a2a.peers]]` in
+`roboticus.toml` (hot-reloadable: `name`, `url`, `token`, `capabilities`,
 `authority_ceiling`, `timeout_seconds`):
 
 - **Authenticated A2A v1 routes (`/api/a2a/v1/*`):** constant-time bearer token
@@ -118,13 +118,13 @@ Kopos instances can pair over private HTTPS/Tailscale using `[[a2a.peers]]` in
   `peer_interaction_receipts` (recording `direction`, `request_payload`, and
   `response_payload`, inspectable via `GET /api/a2a/receipts`) and emits an
   `a2a_interaction` WebSocket event.
-- **Agent teaming tools:** when peers are configured, Kopos registers
+- **Agent teaming tools:** when peers are configured, Roboticus registers
   `list_peers`, `delegate_to_peer`, `query_peer_memory`, `share_with_peer`, and
   `transfer_peer_artifact` (workspace-confined to `peer-artifacts/<peer>/`).
 
 ## Wallet And Safety
 
-Wallet and finance-adjacent controls must be explicit about what Kopos can
+Wallet and finance-adjacent controls must be explicit about what Roboticus can
 observe, what it can propose, and what it can execute. Dangerous or
 not-recommended actions require confirmation and audit evidence. User-chosen
 footguns are allowed only after clear warning and explicit confirmation.

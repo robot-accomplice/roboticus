@@ -62,14 +62,6 @@ var toolCallDenialStatuses = map[string]struct{}{
 	ToolCallStatusBlockedSubagentToolScope:   {},
 }
 
-// toolCallSuppressionStatuses are the statuses where the framework dropped a call it judged
-// redundant -- a replayed identical call, a duplicate. Distinct from a denial: nothing refused
-// the model's authority, the work was simply already done.
-var toolCallSuppressionStatuses = map[string]struct{}{
-	ToolCallStatusSuppressed:       {},
-	ToolCallStatusSuppressedReplay: {},
-}
-
 // ToolCallStatusIsDenial reports whether the framework REFUSED this call.
 //
 // This is the predicate the guard chain needs. It replaces a marker list that matched tool output

@@ -1,10 +1,10 @@
-# install.ps1 — Install or update the Kopos autonomous agent runtime on Windows.
+# install.ps1 — Install or update the Roboticus autonomous agent runtime on Windows.
 #
 # Usage:
 #   irm https://kopos.ai/install.ps1 | iex
 #   .\install.ps1 -Version v2026.04.10
 #
-# Installs to %LOCALAPPDATA%\kopos\ and adds to user PATH.
+# Installs to %LOCALAPPDATA%\roboticus\ and adds to user PATH.
 
 [CmdletBinding()]
 param(
@@ -14,19 +14,19 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Repo = "Outrider-Labs/kopos-engine"
-$BinaryName = "kopos.exe"
+$Repo = "robot-accomplice/roboticus"
+$BinaryName = "roboticus.exe"
 
 # Track whether the operator pinned -InstallDir. Only when they did NOT do we
-# let an existing on-PATH kopos override the default location (F9), so an
+# let an existing on-PATH roboticus override the default location (F9), so an
 # explicit -InstallDir is always honored verbatim.
 $InstallDirExplicit = [bool]$InstallDir
 if (-not $InstallDir) {
-    $InstallDir = Join-Path $env:LOCALAPPDATA "kopos"
+    $InstallDir = Join-Path $env:LOCALAPPDATA "roboticus"
 }
 
 # ── CLI design language ──────────────────────────────────────────────────────
-# Mirrors the Kopos theme: ▌ section rule, ✓/⚠/→ status glyphs, cyan accent /
+# Mirrors the Roboticus theme: ▌ section rule, ✓/⚠/→ status glyphs, cyan accent /
 # green ok / yellow warn. Honors NO_COLOR.
 $UseColor = -not $env:NO_COLOR
 function Write-Section($t) { Write-Host ""; if ($UseColor) { Write-Host "  ▌ $t" -ForegroundColor Cyan } else { Write-Host "  ▌ $t" }; Write-Host "" }
@@ -74,7 +74,7 @@ function Test-Checksum {
     }
 }
 
-function Invoke-KoposDownload {
+function Invoke-RoboticusDownload {
     param(
         [string]$Uri,
         [string]$OutFile
@@ -103,8 +103,8 @@ function Add-ToPath {
     # Pre-v1.0.6 this function used substring matching
     # (`$userPath -notlike "*$Dir*"`) which is both false-positive and
     # false-negative prone. For example:
-    #   Dir = "C:\kopos"
-    #   existing PATH contains "C:\kopos-old"
+    #   Dir = "C:\roboticus"
+    #   existing PATH contains "C:\roboticus-old"
     #   substring match says "already present" — we skip the add, so
     #   the install dir silently never gets on PATH.
     # Or:
@@ -114,7 +114,7 @@ function Add-ToPath {
     #
     # v1.0.6: split PATH on `;` and compare entries exactly (case-
     # insensitive on Windows). Trailing backslashes are normalized so
-    # "C:\kopos" and "C:\kopos\" are treated as the same entry.
+    # "C:\roboticus" and "C:\roboticus\" are treated as the same entry.
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not $userPath) { $userPath = "" }
 
@@ -148,12 +148,12 @@ function Add-ToPath {
 }
 
 function Resolve-ExistingInstallDir {
-    # F9: if a kopos is already on PATH, return the directory of the real
+    # F9: if a roboticus is already on PATH, return the directory of the real
     # binary (following an absolute symlink) so we install IN PLACE — matching
-    # `kopos upgrade all`, which replaces os.Executable() wherever it lives.
+    # `roboticus upgrade all`, which replaces os.Executable() wherever it lives.
     # Installing to a second location instead would let the two shadow each
     # other on PATH (the installer would silently update the wrong copy).
-    $existing = Get-Command kopos -ErrorAction SilentlyContinue
+    $existing = Get-Command roboticus -ErrorAction SilentlyContinue
     if (-not $existing -or -not $existing.Source) { return $null }
     $target = $existing.Source
     try {
@@ -163,7 +163,7 @@ function Resolve-ExistingInstallDir {
             if ([System.IO.Path]::IsPathRooted($lt)) { $target = $lt }
         }
     } catch { }
-    # Only trust an on-PATH match that is actually kopos.exe — a .ps1/.cmd/.bat
+    # Only trust an on-PATH match that is actually roboticus.exe — a .ps1/.cmd/.bat
     # shim's directory is not a valid binary install target, and copying the exe
     # there would be the same silent wrong-directory write this guards against.
     if ([System.IO.Path]::GetFileName($target).ToLower() -ne $BinaryName.ToLower()) { return $null }
@@ -181,17 +181,17 @@ function Get-FreshUserMachinePath {
 
 function Test-PathShadowing {
     param([string]$InstalledExe)
-    # F9: verify `kopos` in a FRESH shell resolves to the binary we just
+    # F9: verify `roboticus` in a FRESH shell resolves to the binary we just
     # installed. If an earlier PATH entry shadows it, warn loudly with both
     # paths instead of printing a bare success the operator will misread.
     $target = $InstalledExe.TrimEnd("\").ToLower()
     foreach ($dir in (Get-FreshUserMachinePath).Split(";")) {
         $d = $dir.Trim(); if (-not $d) { continue }
-        $cand = Join-Path $d "kopos.exe"
+        $cand = Join-Path $d "roboticus.exe"
         if (Test-Path $cand) {
             if ($cand.TrimEnd("\").ToLower() -ne $target) {
                 Write-WarnLine "PATH shadow: a new shell will run '$cand', not the just-installed '$InstalledExe'."
-                Write-WarnLine "Remove or update the shadowing binary (e.g. an old 'go install' copy) so 'kopos' resolves to the managed install."
+                Write-WarnLine "Remove or update the shadowing binary (e.g. an old 'go install' copy) so 'roboticus' resolves to the managed install."
             }
             return
         }
@@ -204,16 +204,16 @@ function Stop-KoposIfRunning {
     # Quiesce it before we overwrite either. Returns $true if it stopped
     # something (so the caller can advise restarting). PowerShell can't reach
     # the Go sidecar-quiesce control channel, so this is a coarse full stop.
-    $svc = Get-Service kopos -ErrorAction SilentlyContinue
+    $svc = Get-Service roboticus -ErrorAction SilentlyContinue
     if ($svc -and $svc.Status -eq "Running") {
-        Write-Step "Stopping kopos service so files can be replaced"
-        try { Stop-Service kopos -Force -ErrorAction Stop; Start-Sleep -Seconds 2; return $true } catch { Write-WarnLine "Could not stop the kopos service: $($_.Exception.Message)" }
+        Write-Step "Stopping roboticus service so files can be replaced"
+        try { Stop-Service roboticus -Force -ErrorAction Stop; Start-Sleep -Seconds 2; return $true } catch { Write-WarnLine "Could not stop the roboticus service: $($_.Exception.Message)" }
     }
-    if (Get-Process kopos -ErrorAction SilentlyContinue) {
-        $cmd = Get-Command kopos -ErrorAction SilentlyContinue
+    if (Get-Process roboticus -ErrorAction SilentlyContinue) {
+        $cmd = Get-Command roboticus -ErrorAction SilentlyContinue
         if ($cmd -and $cmd.Source) {
-            Write-Step "Stopping kopos so files can be replaced"
-            try { & $cmd.Source daemon stop 2>$null | Out-Null } catch { Write-WarnLine "Could not stop the kopos daemon: $($_.Exception.Message)" }
+            Write-Step "Stopping roboticus so files can be replaced"
+            try { & $cmd.Source daemon stop 2>$null | Out-Null } catch { Write-WarnLine "Could not stop the roboticus daemon: $($_.Exception.Message)" }
             Start-Sleep -Seconds 2
             return $true
         }
@@ -235,7 +235,7 @@ function Expand-RuntimeArchive {
         catch {
             if ($attempt -ge 4) {
                 Write-WarnLine "$Label runtime extract failed (a file is in use): $($_.Exception.Message)"
-                Write-WarnLine "Stop kopos ('kopos daemon stop') and re-run the installer to finish the $Label runtime. The binary itself is installed."
+                Write-WarnLine "Stop roboticus ('roboticus daemon stop') and re-run the installer to finish the $Label runtime. The binary itself is installed."
                 return $false
             }
             Write-WarnLine "$Label runtime extract blocked (in use); retrying in ${delay}s..."
@@ -249,13 +249,13 @@ function Expand-RuntimeArchive {
 function Write-InstallMarker {
     param([string]$BinaryPath)
     # F10: record where the managed binary landed so the service registration and the
-    # self-updater resolve the SAME path via core.ManagedBinaryPath (~/.kopos/
+    # self-updater resolve the SAME path via core.ManagedBinaryPath (~/.roboticus/
     # install_path.json). Best-effort — like the bundled runtimes, a marker-write failure
     # must NOT abort an already-successful binary install (the reader falls back to
     # os.Executable() without it). Write UTF-8 WITHOUT a BOM: Go's json.Unmarshal does not
     # strip a BOM and would reject the file, silently disabling the marker.
     try {
-        $markerDir = Join-Path $env:USERPROFILE ".kopos"
+        $markerDir = Join-Path $env:USERPROFILE ".roboticus"
         if (-not (Test-Path $markerDir)) { New-Item -ItemType Directory -Path $markerDir -Force | Out-Null }
         $marker = Join-Path $markerDir "install_path.json"
         $json = (@{ path = $BinaryPath } | ConvertTo-Json -Compress)
@@ -277,12 +277,12 @@ function Install-VoiceRuntime {
     )
 
     $VersionNoV = $Version.TrimStart("v")
-    $VoiceRuntimeArtifact = "kopos-voice-piper-$VersionNoV-windows-$Arch.zip"
+    $VoiceRuntimeArtifact = "roboticus-voice-piper-$VersionNoV-windows-$Arch.zip"
     $voiceRuntimeArchive = Join-Path $TempDir $VoiceRuntimeArtifact
-    $voiceRuntimeRoot = Join-Path $env:USERPROFILE ".kopos"
+    $voiceRuntimeRoot = Join-Path $env:USERPROFILE ".roboticus"
 
     Write-Step "Installing bundled Piper voice runtime"
-    Invoke-KoposDownload -Uri "$BaseUrl/$VoiceRuntimeArtifact" -OutFile $voiceRuntimeArchive
+    Invoke-RoboticusDownload -Uri "$BaseUrl/$VoiceRuntimeArtifact" -OutFile $voiceRuntimeArchive
     $expectedHash = Get-ExpectedChecksum -ChecksumFile $ChecksumPath -ArtifactName $VoiceRuntimeArtifact
     Test-Checksum -FilePath $voiceRuntimeArchive -ExpectedHash $expectedHash
 
@@ -304,14 +304,14 @@ function Install-EmbedderRuntime {
     )
 
     $VersionNoV = $Version.TrimStart("v")
-    $EmbedderArtifact = "kopos-embedder-$VersionNoV-windows-$Arch.zip"
+    $EmbedderArtifact = "roboticus-embedder-$VersionNoV-windows-$Arch.zip"
     $embedderArchive = Join-Path $TempDir $EmbedderArtifact
-    # The archive's bin/ must land at ~\.kopos\embedder\bin (matches
+    # The archive's bin/ must land at ~\.roboticus\embedder\bin (matches
     # internal/llm.SidecarBinaryPath), so extract into the embedder subdir.
-    $embedderRoot = Join-Path $env:USERPROFILE ".kopos\embedder"
+    $embedderRoot = Join-Path $env:USERPROFILE ".roboticus\embedder"
 
     Write-Step "Installing bundled embedder sidecar runtime"
-    Invoke-KoposDownload -Uri "$BaseUrl/$EmbedderArtifact" -OutFile $embedderArchive
+    Invoke-RoboticusDownload -Uri "$BaseUrl/$EmbedderArtifact" -OutFile $embedderArchive
     $expectedHash = Get-ExpectedChecksum -ChecksumFile $ChecksumPath -ArtifactName $EmbedderArtifact
     Test-Checksum -FilePath $embedderArchive -ExpectedHash $expectedHash
 
@@ -325,7 +325,7 @@ function Install-EmbedderRuntime {
 
 # Main install flow.
 $Arch = Get-Platform
-$Artifact = "kopos-windows-${Arch}.exe"
+$Artifact = "roboticus-windows-${Arch}.exe"
 
 Write-Step "Detected platform: windows/$Arch"
 
@@ -339,22 +339,22 @@ if (-not $Version) {
     Write-Error "Failed to determine version."
     exit 1
 }
-Write-Section "Installing kopos $Version"
+Write-Section "Installing roboticus $Version"
 
 $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
-$TempDir = Join-Path ([System.IO.Path]::GetTempPath()) "kopos-install-$(Get-Random)"
+$TempDir = Join-Path ([System.IO.Path]::GetTempPath()) "roboticus-install-$(Get-Random)"
 New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
 
 try {
     # Download binary.
     Write-Step "Downloading $Artifact"
     $binaryPath = Join-Path $TempDir $Artifact
-    Invoke-KoposDownload -Uri "$BaseUrl/$Artifact" -OutFile $binaryPath
+    Invoke-RoboticusDownload -Uri "$BaseUrl/$Artifact" -OutFile $binaryPath
 
     # Download checksums.
     Write-Step "Downloading SHA256SUMS.txt"
     $checksumPath = Join-Path $TempDir "SHA256SUMS.txt"
-    Invoke-KoposDownload -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $checksumPath
+    Invoke-RoboticusDownload -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $checksumPath
 
     # Verify checksum.
     $expectedHash = Get-ExpectedChecksum -ChecksumFile $checksumPath -ArtifactName $Artifact
@@ -362,14 +362,14 @@ try {
     Test-Checksum -FilePath $binaryPath -ExpectedHash $expectedHash
     Write-Ok "Checksum verified"
 
-    # F9: unless the operator pinned -InstallDir, install over any kopos
-    # already on PATH so the installer and `kopos upgrade all` never target
+    # F9: unless the operator pinned -InstallDir, install over any roboticus
+    # already on PATH so the installer and `roboticus upgrade all` never target
     # two locations that shadow each other on PATH.
     if (-not $InstallDirExplicit) {
         $existingDir = Resolve-ExistingInstallDir
         if ($existingDir -and ($existingDir.TrimEnd("\").ToLower() -ne $InstallDir.TrimEnd("\").ToLower())) {
             $InstallDir = $existingDir
-            Write-Step "Found existing kopos on PATH; installing in place at $InstallDir (matches 'kopos upgrade all')"
+            Write-Step "Found existing roboticus on PATH; installing in place at $InstallDir (matches 'roboticus upgrade all')"
         }
     }
 
@@ -388,7 +388,7 @@ try {
     Add-ToPath -Dir $InstallDir
 
     Write-Host ""
-    Write-Ok "kopos installed to $destPath"
+    Write-Ok "roboticus installed to $destPath"
     & $destPath version
     Test-PathShadowing -InstalledExe $destPath
     Write-InstallMarker -BinaryPath $destPath
@@ -403,11 +403,11 @@ try {
     }
     catch {
         Write-WarnLine "Bundled runtime install did not complete: $($_.Exception.Message)"
-        Write-WarnLine "The kopos binary is installed. Re-run the installer (with kopos stopped) to finish the runtimes."
+        Write-WarnLine "The roboticus binary is installed. Re-run the installer (with roboticus stopped) to finish the runtimes."
     }
 
     if ($stoppedDaemon) {
-        Write-Step "kopos was stopped for the upgrade; restart it with 'kopos daemon start'"
+        Write-Step "roboticus was stopped for the upgrade; restart it with 'roboticus daemon start'"
     }
 }
 finally {

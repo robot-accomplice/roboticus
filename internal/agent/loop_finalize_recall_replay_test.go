@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // On 2026-12-05 (turn 4576f425) the turn hit its deadline with no answer, and the finalizer joined

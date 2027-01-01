@@ -6,12 +6,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 )
 
-// servicecontrol.go is the single home for the kopos service/daemon control
+// servicecontrol.go is the single home for the roboticus service/daemon control
 // commands. `service` and `daemon` are the same command tree under two names;
 // both parents build their subcommands from serviceControlSubcommands() so the
 // control logic AND the operator-facing output contract live in exactly one
@@ -73,7 +73,7 @@ func restartedDaemonStatus(cfg *core.Config, oldPID int, timeout time.Duration) 
 			// truthfully rather than dropping to a bare "running" with no PID.
 			raw, display := daemonStatus(cfg)
 			if raw == "running" && display == "running" {
-				return "running (new PID pending: run `kopos daemon status`)"
+				return "running (new PID pending: run `roboticus daemon status`)"
 			}
 			return display
 		}
@@ -100,7 +100,7 @@ func serviceControlSubcommands() []*cobra.Command {
 func newServiceInstallCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "install",
-		Short: "Register kopos as a user service",
+		Short: "Register roboticus as a user service",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := cmdutil.LoadConfig()
 			if err != nil {
@@ -109,7 +109,7 @@ func newServiceInstallCmd() *cobra.Command {
 			// Pin the service registration to the exact config the
 			// operator just loaded. We must absolutize at install time
 			// because the service manager's working directory when it
-			// later invokes kopos is /, /var, or some other
+			// later invokes roboticus is /, /var, or some other
 			// system-controlled location — a relative `--config
 			// configs/prod.toml` would resolve against that, not the
 			// operator's install-time shell CWD. See
@@ -134,7 +134,7 @@ func newServiceInstallCmd() *cobra.Command {
 func newServiceStartCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "start",
-		Short: "Start the kopos service",
+		Short: "Start the roboticus service",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := cmdutil.LoadConfig()
 			if err != nil {
@@ -160,7 +160,7 @@ func newServiceStartCmd() *cobra.Command {
 func newServiceStopCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "stop",
-		Short: "Stop the kopos service",
+		Short: "Stop the roboticus service",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := cmdutil.LoadConfig()
 			if err != nil {
@@ -186,7 +186,7 @@ func newServiceStopCmd() *cobra.Command {
 func newServiceRestartCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "restart",
-		Short: "Restart the kopos service",
+		Short: "Restart the roboticus service",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := cmdutil.LoadConfig()
 			if err != nil {
@@ -208,7 +208,7 @@ func newServiceRestartCmd() *cobra.Command {
 func newServiceStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Check the kopos service status",
+		Short: "Check the roboticus service status",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := cmdutil.LoadConfig()
 			if err != nil {
@@ -229,7 +229,7 @@ func newServiceStatusCmd() *cobra.Command {
 func newServiceUninstallCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "uninstall",
-		Short: "Remove kopos from the service manager",
+		Short: "Remove roboticus from the service manager",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := cmdutil.LoadConfig()
 			if err != nil {

@@ -10,7 +10,7 @@ import (
 )
 
 // KOP-391: the spend and risk gates moved from FIRMWARE.toml, where nothing enforced them, to
-// [approvals] in kopos.toml, where ClassifyCall does.
+// [approvals] in roboticus.toml, where ClassifyCall does.
 
 func TestValidateApprovalRules_RefusesBadThresholdSettings(t *testing.T) {
 	cases := []struct {
@@ -59,11 +59,11 @@ func TestGenerateFirmwareTOML_WritesNoApprovals(t *testing.T) {
 
 func TestFirmwareConfig_HasNoApprovals(t *testing.T) {
 	if _, ok := reflect.TypeOf(FirmwareConfig{}).FieldByName("Approvals"); ok {
-		t.Fatal("FirmwareConfig.Approvals is back; the enforced settings live in kopos.toml [approvals]")
+		t.Fatal("FirmwareConfig.Approvals is back; the enforced settings live in roboticus.toml [approvals]")
 	}
 }
 
-// An existing FIRMWARE.toml keeps its [approvals] table until kopos update runs. Boot must say
+// An existing FIRMWARE.toml keeps its [approvals] table until roboticus update runs. Boot must say
 // that the table does nothing and where the setting now lives, not ignore it in silence.
 func TestFirmwareApprovalsAdvisory(t *testing.T) {
 	dir := t.TempDir()
@@ -72,7 +72,7 @@ func TestFirmwareApprovalsAdvisory(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := FirmwareApprovalsAdvisory(dir, "FIRMWARE.toml")
-	for _, want := range []string{"FIRMWARE.toml", "kopos.toml", "spend_threshold", "require_confirmation"} {
+	for _, want := range []string{"FIRMWARE.toml", "roboticus.toml", "spend_threshold", "require_confirmation"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("advisory %q does not name %s", msg, want)
 		}

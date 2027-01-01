@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // The prompt ledger makes each request of a session extend the previous one.

@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 )
 
 // exerciseModelParams holds the validated inputs for a single-model exercise run.

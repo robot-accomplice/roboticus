@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 func TestChannelsSMTPCheckCmd_RegisteredAndFormatsReport(t *testing.T) {

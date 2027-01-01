@@ -3,8 +3,8 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // qwen14b mirrors the real Qwen2.5-14B GGUF shape (the arrakis RTX 3080 case that motivated this fix).

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // KOP-198: A memory written with operating_age_sec must age by lived operating

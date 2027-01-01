@@ -11,11 +11,11 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 )
 
-// approvalsFlags are the parsed flags of `kopos config approvals`. set names the value flags the
+// approvalsFlags are the parsed flags of `roboticus config approvals`. set names the value flags the
 // operator passed, so a flag left out never resets a value to its zero.
 type approvalsFlags struct {
 	enable, disable     bool
@@ -30,7 +30,7 @@ func (f approvalsFlags) changes() bool {
 	return f.enable || f.disable || len(f.gate) > 0 || len(f.block) > 0 || len(f.set) > 0
 }
 
-// applyApprovalsFlags writes the flags into the [approvals] table of a parsed kopos.toml. The
+// applyApprovalsFlags writes the flags into the [approvals] table of a parsed roboticus.toml. The
 // canonical writer validates the result, so a bad level or a negative threshold is refused there.
 func applyApprovalsFlags(tree map[string]any, f approvalsFlags) error {
 	if f.enable && f.disable {
@@ -115,7 +115,7 @@ func renderApprovals(out io.Writer, a core.ApprovalsConfig) error {
 	if gates := approvalGates(a); !a.Enabled && len(gates) > 0 {
 		lines = append(lines, "",
 			"WARNING: approvals.enabled is false, so "+strings.Join(gates, ", ")+" only warn and the call runs.",
-			"Turn approvals on with: kopos config approvals --enable")
+			"Turn approvals on with: roboticus config approvals --enable")
 	}
 	_, err := fmt.Fprintln(out, strings.Join(lines, "\n"))
 	return err
@@ -186,7 +186,7 @@ func promptApprovals(scanner *bufio.Scanner) (string, error) {
 var configApprovalsCmd = &cobra.Command{
 	Use:   "approvals",
 	Short: "Show or set the tool approval policy",
-	Long: `With no flags, shows the [approvals] policy in kopos.toml, and warns when gates are set
+	Long: `With no flags, shows the [approvals] policy in roboticus.toml, and warns when gates are set
 but approvals are off. With flags, changes the policy. --gate and --block add to their lists.
 
 The order of checks is: the hardline floor, blocked_tools, [[approvals.rules]], gated_tools,

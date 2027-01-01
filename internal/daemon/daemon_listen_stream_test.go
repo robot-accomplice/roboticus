@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestListenConfig_EffectiveNoReasoningDefaultsTrueAndRespectsOverride(t *testing.T) {

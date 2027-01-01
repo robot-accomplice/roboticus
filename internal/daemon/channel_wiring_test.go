@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // TestPhaseChannels_EnabledChannelsReachTheRouter pins H4.

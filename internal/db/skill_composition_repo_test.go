@@ -136,7 +136,7 @@ func TestSkillCompositionRepository_RefusesContentThatGrantsItselfBinaries(t *te
 	if err == nil {
 		t.Fatal("a skill that grants itself kubectl must not be written")
 	}
-	for _, want := range []string{"cli_allowlist", "kubectl", "kopos skills grant-cli shipper kubectl"} {
+	for _, want := range []string{"cli_allowlist", "kubectl", "roboticus skills grant-cli shipper kubectl"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error must name %q so the operator can act on it: %v", want, err)
 		}

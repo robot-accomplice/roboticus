@@ -2,7 +2,7 @@ package api
 
 import (
 	"fmt"
-	"kopos/internal/api/routes"
+	"roboticus/internal/api/routes"
 	"net"
 	"net/http"
 	"net/url"
@@ -11,7 +11,7 @@ import (
 
 	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // browserOriginLoopback reports whether an Origin header names one of the daemon's own loopback

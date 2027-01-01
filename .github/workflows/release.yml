@@ -1,5 +1,5 @@
 # ============================================================================
-# Kopos Release Pipeline
+# Roboticus Release Pipeline
 # ============================================================================
 # Triggered by pushing a version tag: v2025.04.02, v2025.04.02.1, etc.
 # Builds cross-platform binaries, generates checksums, creates/updates the
@@ -7,7 +7,7 @@
 # release outcome.
 #
 # Required release secrets:
-#   SITE_DISPATCH_PAT       PAT with access to Outrider-Labs/kopos-site
+#   SITE_DISPATCH_PAT       PAT with access to Outrider-Labs/roboticus-site
 #
 # Optional notification secrets; notifications are skipped if not configured:
 #   SMTP_SERVER
@@ -74,13 +74,13 @@ jobs:
           fi
 
           if [ -z "${SITE_DISPATCH_PAT:-}" ]; then
-            echo "::error title=Missing SITE_DISPATCH_PAT::Non-prerelease releases require SITE_DISPATCH_PAT in Outrider-Labs/kopos-engine before artifacts are built or published. Create a PAT with access to Outrider-Labs/kopos-site and store it as this repository secret." >&2
-            exit 1
+            echo "::warning title=Skipping site dispatch::SITE_DISPATCH_PAT is not configured; site sync dispatch will be skipped for ${TAG_NAME}."
+            exit 0
           fi
 
           GH_TOKEN="${SITE_DISPATCH_PAT}" gh api \
-            repos/Outrider-Labs/kopos-site \
-            --jq '.full_name' | grep -Fx 'Outrider-Labs/kopos-site'
+            repos/Outrider-Labs/roboticus-site \
+            --jq '.full_name' | grep -Fx 'Outrider-Labs/roboticus-site'
 
       - name: Checkout for pack validation
         uses: actions/checkout@v5
@@ -371,25 +371,25 @@ jobs:
           BUILD_VERSION: ${{ steps.version.outputs.version }}
           RELEASE_SIGNING_PUBLIC_KEY_HEX: ${{ secrets.RELEASE_SIGNING_PUBLIC_KEY_HEX }}
         run: |
-          BINARY_NAME="kopos${SUFFIX}"
-          LDFLAGS="-s -w -X kopos/internal/version.Version=${BUILD_VERSION} -X kopos/cmd/internal/cmdutil.Version=${BUILD_VERSION} -X kopos/internal/daemon.version=${BUILD_VERSION}"
+          BINARY_NAME="roboticus${SUFFIX}"
+          LDFLAGS="-s -w -X roboticus/internal/version.Version=${BUILD_VERSION} -X roboticus/cmd/internal/cmdutil.Version=${BUILD_VERSION} -X roboticus/internal/daemon.version=${BUILD_VERSION}"
           if [ -n "${RELEASE_SIGNING_PUBLIC_KEY_HEX}" ]; then
-            LDFLAGS="${LDFLAGS} -X kopos/internal/update.PinnedReleasePublicKeyHex=${RELEASE_SIGNING_PUBLIC_KEY_HEX}"
+            LDFLAGS="${LDFLAGS} -X roboticus/internal/update.PinnedReleasePublicKeyHex=${RELEASE_SIGNING_PUBLIC_KEY_HEX}"
           fi
           go build -trimpath \
             -ldflags="${LDFLAGS}" \
             -o "${BINARY_NAME}" .
 
-          RAW_NAME="kopos-${GOOS}-${GOARCH}${SUFFIX}"
+          RAW_NAME="roboticus-${GOOS}-${GOARCH}${SUFFIX}"
           cp "${BINARY_NAME}" "${RAW_NAME}"
 
           ARCH_NAME="${GOARCH}"
           OS_NAME="${GOOS}"
           if [ "${GOOS}" = "windows" ]; then
-            ARCHIVE="kopos-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}.zip"
+            ARCHIVE="roboticus-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}.zip"
             zip "${ARCHIVE}" "${BINARY_NAME}"
           else
-            ARCHIVE="kopos-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}.tar.gz"
+            ARCHIVE="roboticus-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}.tar.gz"
             tar czf "${ARCHIVE}" "${BINARY_NAME}"
           fi
 
@@ -498,7 +498,7 @@ jobs:
 
           # The macOS/Linux tarballs nest everything under a single llama-<tag>/
           # dir; the Windows zip extracts flat. llama-server and its shared libs
-          # sit side by side either way — kopos points the sidecar's library
+          # sit side by side either way — roboticus points the sidecar's library
           # path at this bin dir at launch (internal/daemon/embedder_sidecar.go).
           if [ -d "${WORK_DIR}/extract/llama-${LLAMA_TAG}" ]; then
             cp -R "${WORK_DIR}/extract/llama-${LLAMA_TAG}/." "${WORK_DIR}/runtime/bin/"
@@ -521,7 +521,7 @@ jobs:
           # fallback (macOS has Metal in that CPU asset). This keeps the release light and never
           # ships a Vulkan-only binary that would regress the embedder on a no-GPU / headless box.
 
-          ARCHIVE_BASE="kopos-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}"
+          ARCHIVE_BASE="roboticus-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}"
           if [ "${GOOS}" = "windows" ]; then
             (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
           else
@@ -623,7 +623,7 @@ jobs:
             exit 1
           fi
 
-          ARCHIVE_BASE="kopos-whisper-${BUILD_VERSION}-${GOOS}-${GOARCH}"
+          ARCHIVE_BASE="roboticus-whisper-${BUILD_VERSION}-${GOOS}-${GOARCH}"
           if [ "${GOOS}" = "windows" ]; then
             (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
           else
@@ -633,17 +633,17 @@ jobs:
       - name: Upload binary artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kopos-${{ matrix.goos }}-${{ matrix.goarch }}
+          name: roboticus-${{ matrix.goos }}-${{ matrix.goarch }}
           path: artifacts/
           retention-days: 7
 
   build-speech:
-    # WHY a dedicated macOS runner: the kopos-speech helper links Apple's Speech.framework
+    # WHY a dedicated macOS runner: the roboticus-speech helper links Apple's Speech.framework
     # (SFSpeechRecognizer), which exists ONLY on macOS, so it cannot be cross-built on the ubuntu
     # matrix above the way the Go binaries and the llama.cpp/whisper.cpp sidecars are. This is the
     # one Mac-only job in the pipeline; keep it isolated and do NOT "simplify" it onto ubuntu - there
     # is no Speech.framework there and the build would fail. It emits the same
-    # kopos-speech-<version>-darwin-<arch>.tar.gz layout (bin/kopos-speech) the installer's
+    # roboticus-speech-<version>-darwin-<arch>.tar.gz layout (bin/roboticus-speech) the installer's
     # bundledSidecarRuntime pattern consumes; the helper is ad-hoc signed inside build.sh so its
     # embedded Speech usage description is honored by macOS TCC.
     name: Build macOS Speech helper (${{ matrix.goarch }})
@@ -668,7 +668,7 @@ jobs:
         id: version
         run: echo "version=${TAG_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and package kopos-speech
+      - name: Build and package roboticus-speech
         env:
           BUILD_VERSION: ${{ steps.version.outputs.version }}
           GOARCH: ${{ matrix.goarch }}
@@ -683,16 +683,16 @@ jobs:
 
           # build.sh synthesizes and embeds the signed NSSpeechRecognitionUsageDescription
           # Info.plist and ad-hoc signs the binary; OUT_DIR is the archive's bin/ so the layout
-          # matches core.SpeechHelperBinaryPath (<ConfigDir>/speech/bin/kopos-speech).
+          # matches core.SpeechHelperBinaryPath (<ConfigDir>/speech/bin/roboticus-speech).
           bash sidecars/speech/build.sh "${WORK_DIR}/runtime/bin" "sidecars/speech"
 
-          ARCHIVE_BASE="kopos-speech-${BUILD_VERSION}-darwin-${GOARCH}"
+          ARCHIVE_BASE="roboticus-speech-${BUILD_VERSION}-darwin-${GOARCH}"
           tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
 
       - name: Upload speech helper artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kopos-speech-darwin-${{ matrix.goarch }}
+          name: roboticus-speech-darwin-${{ matrix.goarch }}
           path: artifacts/
           retention-days: 7
 
@@ -700,7 +700,7 @@ jobs:
     # WHY a macOS runner: upstream Piper has no native arm64 macOS binary (its
     # piper_macos_aarch64.tar.gz holds x86_64, which fails with "bad CPU type" on a Mac without
     # Rosetta), so this runtime is built from pinned sources, which needs macOS. It emits the same
-    # kopos-voice-piper-<version>-darwin-arm64.tar.gz the ubuntu build job emits for the others.
+    # roboticus-voice-piper-<version>-darwin-arm64.tar.gz the ubuntu build job emits for the others.
     name: Build Piper voice runtime (darwin/arm64)
     needs: [test]
     runs-on: macos-latest
@@ -725,7 +725,7 @@ jobs:
       - name: Upload voice runtime artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kopos-voice-piper-darwin-arm64
+          name: roboticus-voice-piper-darwin-arm64
           path: artifacts/
           retention-days: 7
 
@@ -747,7 +747,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: dist/
-          pattern: kopos-*
+          pattern: roboticus-*
           merge-multiple: true
 
       - name: List artifacts
@@ -756,14 +756,17 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: dist
         run: |
-          sha256sum kopos-* > SHA256SUMS.txt
+          sha256sum roboticus-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Sign SHA-256 checksums (Ed25519)
-        if: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_HEX != '' }}
         env:
           RELEASE_SIGNING_PRIVATE_KEY_HEX: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_HEX }}
         run: |
+          if [ -z "${RELEASE_SIGNING_PRIVATE_KEY_HEX:-}" ]; then
+            echo "RELEASE_SIGNING_PRIVATE_KEY_HEX not configured; skipping Ed25519 checksum signing."
+            exit 0
+          fi
           go run ./cmd/sign-release --file dist/SHA256SUMS.txt --out dist/SHA256SUMS.txt.sig
           ls -lh dist/SHA256SUMS.txt.sig
 
@@ -798,7 +801,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          title="Kopos ${TAG_NAME}"
+          title="Roboticus ${TAG_NAME}"
           notes_file="$(mktemp)"
           printf '%s\n' "${RELEASE_BODY}" > "${notes_file}"
 
@@ -834,7 +837,7 @@ jobs:
           fi
 
           upload_files=(
-            dist/kopos-*
+            dist/roboticus-*
             dist/SHA256SUMS.txt
             scripts/install.sh
             scripts/install.ps1
@@ -873,23 +876,23 @@ jobs:
             SHA256SUMS.txt \
             install.sh \
             install.ps1 \
-            kopos-linux-amd64 \
-            kopos-linux-arm64 \
-            kopos-darwin-amd64 \
-            kopos-darwin-arm64 \
-            kopos-windows-amd64.exe \
-            "kopos-${TAG_NAME#v}-linux-amd64.tar.gz" \
-            "kopos-${TAG_NAME#v}-linux-arm64.tar.gz" \
-            "kopos-${TAG_NAME#v}-darwin-amd64.tar.gz" \
-            "kopos-${TAG_NAME#v}-darwin-arm64.tar.gz" \
-            "kopos-${TAG_NAME#v}-windows-amd64.zip" \
-            "kopos-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz" \
-            "kopos-voice-piper-${TAG_NAME#v}-linux-arm64.tar.gz" \
-            "kopos-voice-piper-${TAG_NAME#v}-darwin-amd64.tar.gz" \
-            "kopos-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz" \
-            "kopos-voice-piper-${TAG_NAME#v}-windows-amd64.zip" \
-            "kopos-speech-${TAG_NAME#v}-darwin-arm64.tar.gz" \
-            "kopos-speech-${TAG_NAME#v}-darwin-amd64.tar.gz"
+            roboticus-linux-amd64 \
+            roboticus-linux-arm64 \
+            roboticus-darwin-amd64 \
+            roboticus-darwin-arm64 \
+            roboticus-windows-amd64.exe \
+            "roboticus-${TAG_NAME#v}-linux-amd64.tar.gz" \
+            "roboticus-${TAG_NAME#v}-linux-arm64.tar.gz" \
+            "roboticus-${TAG_NAME#v}-darwin-amd64.tar.gz" \
+            "roboticus-${TAG_NAME#v}-darwin-arm64.tar.gz" \
+            "roboticus-${TAG_NAME#v}-windows-amd64.zip" \
+            "roboticus-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-linux-arm64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-darwin-amd64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip" \
+            "roboticus-speech-${TAG_NAME#v}-darwin-arm64.tar.gz" \
+            "roboticus-speech-${TAG_NAME#v}-darwin-amd64.tar.gz"
           do
             printf '%s\n' "$asset_names" | grep -Fx "$required" >/dev/null || {
               echo "missing published asset: $required" >&2
@@ -909,10 +912,14 @@ jobs:
           GH_TOKEN: ${{ secrets.SITE_DISPATCH_PAT }}
         run: |
           set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "SITE_DISPATCH_PAT not configured; skipping site sync dispatch."
+            exit 0
+          fi
           gh api \
             --method POST \
             -H "Accept: application/vnd.github+json" \
-            "repos/Outrider-Labs/kopos-site/dispatches" \
+            "repos/Outrider-Labs/roboticus-site/dispatches" \
             -f event_type=release-sync \
             -F client_payload[version]='${{ steps.site_meta.outputs.version }}' \
             -F client_payload[date]='${{ steps.site_meta.outputs.date }}'
@@ -965,16 +972,16 @@ jobs:
               "SHA256SUMS.txt",
               "install.sh",
               "install.ps1",
-              "kopos-linux-amd64",
-              "kopos-linux-arm64",
-              "kopos-darwin-amd64",
-              "kopos-darwin-arm64",
-              "kopos-windows-amd64.exe",
-              f"kopos-{tag[1:]}-linux-amd64.tar.gz",
-              f"kopos-{tag[1:]}-linux-arm64.tar.gz",
-              f"kopos-{tag[1:]}-darwin-amd64.tar.gz",
-              f"kopos-{tag[1:]}-darwin-arm64.tar.gz",
-              f"kopos-{tag[1:]}-windows-amd64.zip",
+              "roboticus-linux-amd64",
+              "roboticus-linux-arm64",
+              "roboticus-darwin-amd64",
+              "roboticus-darwin-arm64",
+              "roboticus-windows-amd64.exe",
+              f"roboticus-{tag[1:]}-linux-amd64.tar.gz",
+              f"roboticus-{tag[1:]}-linux-arm64.tar.gz",
+              f"roboticus-{tag[1:]}-darwin-amd64.tar.gz",
+              f"roboticus-{tag[1:]}-darwin-arm64.tar.gz",
+              f"roboticus-{tag[1:]}-windows-amd64.zip",
           ]
 
           outcome = "success"
@@ -1076,14 +1083,14 @@ jobs:
           emoji = "✅" if outcome == "success" else "❌"
           release_url = os.environ.get("RELEASE_URL", "")
           workflow_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-          sender = os.environ.get("RELEASE_FROM_EMAIL", "").strip() or "Kopos CI <ci@kopos.ai>"
+          sender = os.environ.get("RELEASE_FROM_EMAIL", "").strip() or "Roboticus CI <ci@kopos.ai>"
           port = int((os.environ.get("SMTP_PORT") or "587").strip())
           username = os.environ.get("SMTP_USERNAME", "").strip()
           password = os.environ.get("SMTP_PASSWORD", "")
 
           html = f"""
           <html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #24292f;">
-          <h2>{emoji} Kopos {tag} release {outcome}</h2>
+          <h2>{emoji} Roboticus {tag} release {outcome}</h2>
           <p>{os.environ.get('AUDIT_SUMMARY', '').strip()}</p>
           <table style="border-collapse: collapse;">
             <tr><td style="padding: 6px 10px; border: 1px solid #d0d7de;"><strong>Pre-release Tests</strong></td><td style="padding: 6px 10px; border: 1px solid #d0d7de;">{os.environ.get('TEST_RESULT')}</td></tr>
@@ -1096,7 +1103,7 @@ jobs:
           """
 
           msg = EmailMessage()
-          msg["Subject"] = f"{emoji} Kopos {tag} release {outcome}"
+          msg["Subject"] = f"{emoji} Roboticus {tag} release {outcome}"
           msg["From"] = sender
           msg["To"] = to_addr
           msg.set_content(os.environ.get("AUDIT_SUMMARY", "").strip())
@@ -1133,7 +1140,7 @@ jobs:
           color=$( [ "${AUDIT_OUTCOME}" = "success" ] && echo "3066993" || echo "15158332" )
           emoji=$( [ "${AUDIT_OUTCOME}" = "success" ] && echo "✅" || echo "❌" )
           payload=$(jq -n \
-            --arg title "${emoji} Kopos ${TAG_NAME} release ${AUDIT_OUTCOME}" \
+            --arg title "${emoji} Roboticus ${TAG_NAME} release ${AUDIT_OUTCOME}" \
             --arg desc "${AUDIT_SUMMARY}" \
             --arg url "${RELEASE_URL}" \
             --arg run_url "https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \

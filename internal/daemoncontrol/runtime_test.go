@@ -10,7 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"kopos/internal/api"
+	"roboticus/internal/api"
 )
 
 // QuiesceRuntime sends the quiesce control command and returns the set of

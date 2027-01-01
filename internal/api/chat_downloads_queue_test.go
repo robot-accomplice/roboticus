@@ -3,8 +3,8 @@ package api
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func TestChatDownloadRegistry_Queue(t *testing.T) {

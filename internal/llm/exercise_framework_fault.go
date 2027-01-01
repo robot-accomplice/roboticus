@@ -4,7 +4,7 @@ package llm
 
 import (
 	"fmt"
-	"kopos/internal/ledgervocab"
+	"roboticus/internal/ledgervocab"
 	"sort"
 	"strings"
 )

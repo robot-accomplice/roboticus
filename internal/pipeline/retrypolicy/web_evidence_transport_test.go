@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // gholaCloudflareOutput is the verbatim tool output from the 2026-06-10

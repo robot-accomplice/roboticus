@@ -3,7 +3,7 @@ package llm
 import (
 	"context"
 	"errors"
-	"kopos/internal/ledgervocab"
+	"roboticus/internal/ledgervocab"
 	"testing"
 	"time"
 )

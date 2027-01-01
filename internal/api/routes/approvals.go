@@ -8,9 +8,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/approvalstate"
-	"kopos/internal/approvalstate/approvaldb"
-	"kopos/internal/db"
+	"roboticus/internal/approvalstate"
+	"roboticus/internal/approvalstate/approvaldb"
+	"roboticus/internal/db"
 )
 
 // decodeOptionalBody decodes an optional JSON request body. An absent body (io.EOF)

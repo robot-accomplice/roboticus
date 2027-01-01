@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // RoutingProfileSettingKey is the runtime_settings key that holds the operator's routing

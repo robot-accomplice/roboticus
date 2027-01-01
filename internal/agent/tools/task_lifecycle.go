@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // TaskStatusTool returns the canonical delegated task lifecycle artifact for a

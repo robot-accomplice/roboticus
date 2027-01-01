@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/session"
 )
 
 func execWrite(t *testing.T, ws, backupRoot, sessID, reqID, relPath, content string) {

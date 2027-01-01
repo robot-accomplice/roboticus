@@ -11,9 +11,9 @@ import (
 	"math"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/wallet"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/wallet"
 )
 
 // ErrTransitionRefused marks a service request transition that the guard

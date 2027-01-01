@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/textutil"
 )
 
 // SplitStreamSentences splits text into speakable sentence chunks, coalescing

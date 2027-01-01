@@ -5,10 +5,10 @@
 package directturn
 
 import (
-	"kopos/internal/db"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/session"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/session"
 )
 
 // Runtime holds the pipeline state the direct stages read. The pipeline builds it on each call.

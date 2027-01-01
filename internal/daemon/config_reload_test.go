@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 )
 
 func TestNewDaemonConfigWatcher_NilWithoutConfigPath(t *testing.T) {
@@ -23,7 +23,7 @@ func TestNewDaemonConfigWatcher_NilWithoutConfigPath(t *testing.T) {
 }
 
 func TestNewDaemonConfigWatcher_BuildsWatcher(t *testing.T) {
-	w := newDaemonConfigWatcher("/tmp/kopos-test.toml", api.NewEventBus(4), configReloadTargets{})
+	w := newDaemonConfigWatcher("/tmp/roboticus-test.toml", api.NewEventBus(4), configReloadTargets{})
 	if w == nil {
 		t.Fatal("expected a watcher when config path is set")
 	}

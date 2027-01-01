@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestCronRepository_FindEquivalentJob verifies the idempotency lookup: a job is

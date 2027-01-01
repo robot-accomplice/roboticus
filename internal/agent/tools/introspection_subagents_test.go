@@ -8,7 +8,7 @@ import (
 
 func TestIntrospectionTool_SubagentsStructuredSummary_KOP40(t *testing.T) {
 	t.Run("groups registered subagent tools across all three aspects", func(t *testing.T) {
-		tool := NewIntrospectionTool("Kopos", "1.8.0", func() []string {
+		tool := NewIntrospectionTool("Roboticus", "1.8.0", func() []string {
 			return []string{
 				"read_file",
 				"orchestrate-subagents",
@@ -38,7 +38,7 @@ func TestIntrospectionTool_SubagentsStructuredSummary_KOP40(t *testing.T) {
 	})
 
 	t.Run("reports absence truthfully when no subagent tools are registered", func(t *testing.T) {
-		tool := NewIntrospectionTool("Kopos", "1.8.0", func() []string {
+		tool := NewIntrospectionTool("Roboticus", "1.8.0", func() []string {
 			return []string{"read_file", "write_file"}
 		})
 		res, err := tool.Execute(context.Background(), `{"aspect":"subagents"}`, &Context{})

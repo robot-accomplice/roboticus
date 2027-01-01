@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 // unconfirmedStubBrowser returns an Unconfirmed click result carrying a click audit, as trustedClick

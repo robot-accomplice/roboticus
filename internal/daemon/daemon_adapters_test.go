@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // ---------------------------------------------------------------------------

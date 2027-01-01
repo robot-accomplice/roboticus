@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
-	"kopos/internal/testutil"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/testutil"
 )
 
 // Run-now bypasses the cron tick, so it must enforce the feature gate itself: a job whose feature has

@@ -3,8 +3,8 @@ package mailruntime
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/mail"
+	"roboticus/internal/core"
+	"roboticus/internal/mail"
 )
 
 // ConfigFromCore is the single seam between operator config and the running mail

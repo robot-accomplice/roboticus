@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog"
 )

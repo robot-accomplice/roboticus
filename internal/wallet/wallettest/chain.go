@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/wallet"
+	"roboticus/internal/core"
+	"roboticus/internal/wallet"
 )
 
 // Package-level addresses for a fake chain. They are valid in form and own nothing.

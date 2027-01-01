@@ -1,9 +1,9 @@
 package listen
 
 import (
-	"kopos/internal/audiocapture"
-	"kopos/internal/core"
-	"kopos/internal/voice"
+	"roboticus/internal/audiocapture"
+	"roboticus/internal/core"
+	"roboticus/internal/voice"
 )
 
 // ConfigFromCore resolves a core.Config into the listen Session Config, applying
@@ -28,6 +28,8 @@ func ConfigFromCore(cfg core.Config) Config {
 			MidClauseHangoverMultiplier: lc.MidClauseHangoverMultiplier,
 		},
 		WakePhrase:    lc.EffectiveWakePhrase(),
+		WakeAliases:   lc.WakeAliases,
+		AlwaysRespond: lc.AlwaysRespond,
 		Platform:      ListenPlatform,
 		RetryBackoff:  lc.EffectiveRetryBackoff(),
 		HandleTimeout: lc.EffectiveHandleTimeout(),

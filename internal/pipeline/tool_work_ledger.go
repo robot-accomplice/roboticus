@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/pipeline/workledger"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/workledger"
 )
 
 // restoreToolWorkLedger reconstructs, from the durable tool_calls record, what the agent has already

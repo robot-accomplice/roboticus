@@ -307,7 +307,7 @@ func TestDashboard_InternalAPILoopbackIsRuntimeBlocked(t *testing.T) {
 	required := []string{
 		"INTERNAL_API_BLOCKED_MESSAGE",
 		"window.fetch = function(input, init)",
-		"isKoposInternalAPIURL(input)",
+		"isRoboticusInternalAPIURL(input)",
 		"return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE))",
 		"App._connectWs = function()",
 		"var wsUrl = proto + '//' + window.location.host + '/ws'",

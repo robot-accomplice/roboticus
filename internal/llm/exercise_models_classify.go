@@ -6,9 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/modelstate"
+	"roboticus/internal/core"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/modelstate"
 	"strings"
 	"time"
 )
@@ -151,7 +151,7 @@ func classifyInfraOrTransportFailure(msg string, startState, endState *modelstat
 }
 
 // ProviderContractErrorSignature reports provider-boundary request-shape
-// failures. These are Kopos/provider-profile contract defects, not
+// failures. These are Roboticus/provider-profile contract defects, not
 // availability or model-quality evidence.
 func ProviderContractErrorSignature(errorText string) bool {
 	msg := strings.ToLower(strings.TrimSpace(errorText))

@@ -3,7 +3,7 @@ package channel
 import (
 	"context"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 type EmailConfig struct {

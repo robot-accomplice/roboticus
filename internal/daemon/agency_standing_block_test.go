@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agency"
+	"roboticus/internal/agency"
 )
 
 // TestStandingBlock_OperatorTextDescribesBlockAndReason proves the operator

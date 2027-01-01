@@ -3,7 +3,7 @@ package pipeline
 import (
 	"context"
 
-	"kopos/internal/pipeline/directturn"
+	"roboticus/internal/pipeline/directturn"
 )
 
 // directRuntime builds the value seam the direct stages read. It is built per call, so a stage

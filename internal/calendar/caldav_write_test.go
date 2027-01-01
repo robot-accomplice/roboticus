@@ -583,7 +583,7 @@ func TestOnlyTheGatedToolsCallTheWriteMethods(t *testing.T) {
 			return err
 		}
 		text := string(raw)
-		if !strings.Contains(text, "kopos/internal/calendar") {
+		if !strings.Contains(text, "roboticus/internal/calendar") {
 			return nil
 		}
 		for _, m := range methods {

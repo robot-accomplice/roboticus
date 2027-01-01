@@ -1,6 +1,6 @@
 # Mail And Proton Bridge
 
-Kopos mail support is built around ordinary mail protocols:
+Roboticus mail support is built around ordinary mail protocols:
 
 - IMAP for receiving mail.
 - POP3 for receiving mail from simpler inboxes.
@@ -9,14 +9,14 @@ Kopos mail support is built around ordinary mail protocols:
   without consuming or marking them, so it can summarize the mailbox (see
   "Reading And Summarizing The Inbox").
 
-Kopos treats mail as a runtime service. Dashboard routes, scheduler jobs,
+Roboticus treats mail as a runtime service. Dashboard routes, scheduler jobs,
 agency actions, and channel connectors should not implement their own mail
 logic.
 
 ## Proton Bridge
 
-Proton Bridge exposes Proton Mail as local IMAP and SMTP services. Kopos
-does not need a special Proton provider for this. Configure Kopos with the
+Proton Bridge exposes Proton Mail as local IMAP and SMTP services. Roboticus
+does not need a special Proton provider for this. Configure Roboticus with the
 host, ports, username, and bridge password shown by Proton Bridge.
 
 Example:
@@ -32,10 +32,10 @@ username = "your-proton-address@example.com"
 from_address = "your-proton-address@example.com"
 ```
 
-Store the bridge password in the Kopos keystore:
+Store the bridge password in the Roboticus keystore:
 
 ```sh
-kopos keystore set email_password
+roboticus keystore set email_password
 ```
 
 Use the actual values shown by your Proton Bridge app. The ports above are
@@ -43,15 +43,15 @@ examples, not universal defaults.
 
 ## Live Smoke Test
 
-Use an isolated Kopos home when validating mail during development or
+Use an isolated Roboticus home when validating mail during development or
 release drills. The smoke command uses the same runtime mail service as the
 daemon:
 
 ```sh
-kopos channels mail-smoke --poll --protocol imap
-kopos channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Kopos Test"
-kopos channels mail-smoke --poll --protocol pop3
-kopos channels mail-smoke --send-to test-recipient@example.com --subject "Kopos mail smoke"
+roboticus channels mail-smoke --poll --protocol imap
+roboticus channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Roboticus Test"
+roboticus channels mail-smoke --poll --protocol pop3
+roboticus channels mail-smoke --send-to test-recipient@example.com --subject "Roboticus mail smoke"
 ```
 
 `--protocol imap` and `--protocol pop3` force the receive endpoint being tested.
@@ -64,7 +64,7 @@ For release drills or mailbox clients that may mark messages read, use
 `--imap-search all --subject-filter "<unique subject>"` so the proof command can
 find the specific test message without depending on unread state.
 
-`allowed_senders` is optional for mail. When it is empty, Kopos accepts mail
+`allowed_senders` is optional for mail. When it is empty, Roboticus accepts mail
 delivered to the configured mailbox. When populated, matching is performed
 against the normalized email address from the `From:` header, so
 `"Jon <jon@example.com>"` matches `jon@example.com`.
@@ -89,13 +89,13 @@ result.
 
 Configured mail is not the same as authenticated mail.
 
-- Configured means Kopos knows where the mail endpoint is.
+- Configured means Roboticus knows where the mail endpoint is.
 - Enabled means the channel or mail service is turned on.
-- Authenticated means Kopos has current credential proof.
+- Authenticated means Roboticus has current credential proof.
 - Send-capable means SMTP is configured and authenticated.
 - Read-capable means IMAP or POP3 is configured and authenticated.
 
-If Kopos cannot prove authentication, it should say so. It should not infer
+If Roboticus cannot prove authentication, it should say so. It should not infer
 access from installed skills, memories, or vague tool availability.
 
 ## Common Failure Modes
@@ -107,5 +107,5 @@ access from installed skills, memories, or vague tool availability.
 - A provider blocks remote plain-text mail, while a local bridge expects a
   plain local socket.
 
-Kopos should surface these as explicit capability or authentication
+Roboticus should surface these as explicit capability or authentication
 failures instead of pretending mail access exists.

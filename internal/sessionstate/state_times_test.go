@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // The session payloads are what the dashboard and the API clients read. Every time field in them

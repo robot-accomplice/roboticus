@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // PRE-RESPONSE shaping for a memory-action turn: the obligation is known before the call, so the

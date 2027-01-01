@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 func TerminalFailureRecommendations(err error, summary turndiag.TurnDiagnosticSummary) []turndiag.TurnRecommendation {
@@ -23,7 +23,7 @@ func TerminalFailureRecommendations(err error, summary turndiag.TurnDiagnosticSu
 			subject,
 			"no_model_configured",
 			0.94,
-			"Configure a primary model in Kopos Settings, or run `kopos config set models.primary <provider/model>`.",
+			"Configure a primary model in Roboticus Settings, or run `roboticus config set models.primary <provider/model>`.",
 			map[string]any{"action": "open_settings", "section": "models"},
 		)}
 	case errors.Is(err, core.ErrCreditExhausted):

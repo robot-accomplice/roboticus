@@ -4,7 +4,7 @@
       "id": "operator",
       "type": "actor",
       "name": "Operator",
-      "summary": "Human user who interacts with Kopos through local and channel surfaces.",
+      "summary": "Human user who interacts with Roboticus through local and channel surfaces.",
       "responsibilities": [
         "Provide prompts, credentials, confirmations, media consent, and release decisions."
       ],
@@ -66,7 +66,7 @@
       "responsibilities": [
         "Invoke shared local services directly.",
         "Provide command taxonomy, validation, and operator prompts.",
-        "Avoid Kopos REST loopback for product behavior."
+        "Avoid Roboticus REST loopback for product behavior."
       ],
       "owner": "cmd/",
       "sourcePaths": [
@@ -98,7 +98,7 @@
       ],
       "security": [
         "Authority-bearing changes require explicit confirmation and central policy enforcement.",
-        "The CLI presents server.api_key to a running daemon from --api-key or KOPOS_API_KEY (cmdutil.DaemonAPIKey). A 401/403 from the daemon is ErrRefused: the daemon is up, so reset, mechanic --repair and sessions abort and never write the local database."
+        "The CLI presents server.api_key to a running daemon from --api-key or ROBOTICUS_API_KEY (cmdutil.DaemonAPIKey). A 401/403 from the daemon is ErrRefused: the daemon is up, so reset, mechanic --repair and sessions abort and never write the local database."
       ],
       "observability": [
         "CLI output, release gates, benchmark and soak scorecards."
@@ -189,7 +189,7 @@
       "responsibilities": [
         "Render runtime state from topic snapshots/events.",
         "Mutate state through confirmed websocket controls.",
-        "Avoid same-origin Kopos REST as an internal bus."
+        "Avoid same-origin Roboticus REST as an internal bus."
       ],
       "owner": "internal/api/dashboard/index.html",
       "sourcePaths": [
@@ -252,7 +252,7 @@
       "id": "external-api-client",
       "type": "actor",
       "name": "External API client",
-      "summary": "Explicit integration or automation client using externally addressable Kopos API routes.",
+      "summary": "Explicit integration or automation client using externally addressable Roboticus API routes.",
       "responsibilities": [
         "Call public management, diagnostic, bootstrap, or integration endpoints intentionally."
       ],
@@ -297,16 +297,16 @@
       ]
     },
     {
-      "id": "kopos-system",
+      "id": "roboticus-system",
       "type": "software-system",
-      "name": "Kopos",
+      "name": "Roboticus",
       "summary": "Local-first autonomous agent runtime spanning first-party user surfaces, daemon runtime, unified pipeline, local state, media services, scheduler, and model provider integration.",
       "responsibilities": [
         "Provide a coherent local-first agent system boundary.",
         "Expose first-party CLI, TUI, dashboard, and channel integrations through centralized runtime behavior.",
         "Preserve one canonical pipeline for agent turns and authority-sensitive behavior."
       ],
-      "owner": "Kopos project",
+      "owner": "Roboticus project",
       "sourcePaths": [
         "ARCHITECTURE.md",
         "architecture_rules.md",
@@ -387,7 +387,7 @@
         "No business logic in adapters; channel allowlists and secrets must be enforced centrally or through shared services.",
         "Email sender authentication (KOP-324, internal/channel/email_sender_auth.go): a sender is authenticated only when the topmost Authentication-Results header with the configured channels.email.authserv_id reports DMARC pass aligned with From AND a local DKIM signature passes and aligns. Any other result, including no authserv_id, keeps the email claim at the Peer ceiling (core.CapUnauthenticatedSenderChannel). The daemon writes one inbound_sender_auth row per message with the SPF, DKIM and DMARC words, the local DKIM results, the reason and the exact header bytes.",
         "Remote media downloads (channel MediaService, also the agent fetch_asset tool) pre-validate the host with netguard.PublicIPForHost and dial through httpx.GuardedHTTPClient, which re-checks every dialled address and every redirect hop. Blocked: loopback, RFC 1918, IPv6 ULA fc00::/7, link-local, IPv4-mapped forms of these, cloud metadata, and mDNS .local names. When an HTTP(S)_PROXY env var is set, the proxy dials the target and the dial-time check does not apply.",
-        "Slack (internal/channel/slack.go, slack_socket.go) uses Socket Mode, an outbound WebSocket; Kopos binds no port for it. channels.slack.mode (user or bot) is required and selects slack_user_token or slack_bot_token; that token and slack_app_token come only from the keystore, with no fallback. Admission passes a listed conversation, a listed user, or an /admit conversation, and denies all when both lists are empty. Slack text is untrusted (KOP-311), and SlackFormatter escapes &, < and > in replies."
+        "Slack (internal/channel/slack.go, slack_socket.go) uses Socket Mode, an outbound WebSocket; Roboticus binds no port for it. channels.slack.mode (user or bot) is required and selects slack_user_token or slack_bot_token; that token and slack_app_token come only from the keystore, with no fallback. Admission passes a listed conversation, a listed user, or an /admit conversation, and denies all when both lists are empty. Slack text is untrusted (KOP-311), and SlackFormatter escapes &, < and > in replies."
       ],
       "observability": [
         "Channel delivery logs, dead letters, channel status snapshots.",
@@ -475,7 +475,7 @@
         "memory-records"
       ],
       "security": [
-        "Service install captures explicit config path, PATH, HOME, and KOPOS_* env to avoid wrong-home startup.",
+        "Service install captures explicit config path, PATH, HOME, and ROBOTICUS_* env to avoid wrong-home startup.",
         "Supervised children (MCP stdio, embedder sidecar, browser) are confined by the Landlock applier on Linux; confinement is fail-open with a logged warning."
       ],
       "observability": [
@@ -904,7 +904,7 @@
       "name": "whichllm model-selection CLI (uvx bridge)",
       "summary": "Operator-invoked, advisory-only bridge to the external whichllm CLI (a hardware-aware, benchmark-ranked HuggingFace model selector) run via uvx and budgeted to this host's MEASURED available RAM.",
       "responsibilities": [
-        "On operator request (kopos models whichllm), rank the broader benchmark-ranked model universe for the current host by feeding whichllm the measured available-RAM budget (availableRAMGiB), not whichllm's own idle/total-RAM default.",
+        "On operator request (roboticus models whichllm), rank the broader benchmark-ranked model universe for the current host by feeding whichllm the measured available-RAM budget (availableRAMGiB), not whichllm's own idle/total-RAM default.",
         "Return advisory suggestions only \u2014 never pins, downloads, or switches a model; the operator acts on the output."
       ],
       "owner": "External tool (whichllm on PyPI) invoked via uv/uvx",
@@ -1052,11 +1052,11 @@
         "memory manager",
         "retrieval",
         "memory topic snapshots",
-        "knowledge-graph clustering (AssignClusters, ClusterMemories) \u2014 threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, kopos memory cluster CLI",
+        "knowledge-graph clustering (AssignClusters, ClusterMemories) \u2014 threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, roboticus memory cluster CLI",
         "entity linking (canonicalEntityKey) for graph node identity",
-        "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, kopos memory vault CLI) \u2014 writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
-        "associative retrieval (PersonalizedPageRank, kopos memory associate CLI) \u2014 HippoRAG-style spreading activation prototype",
-        "kopos memory recall-eval (recall, band tokens and precision on recall case sets; --show-band)",
+        "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, roboticus memory vault CLI) \u2014 writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
+        "associative retrieval (PersonalizedPageRank, roboticus memory associate CLI) \u2014 HippoRAG-style spreading activation prototype",
+        "roboticus memory recall-eval (recall, band tokens and precision on recall case sets; --show-band)",
         "lesson block on operator turns (trace annotation LessonRecallKey)"
       ],
       "dependencies": [
@@ -1240,7 +1240,7 @@
       ],
       "runtime": "Go services and local files",
       "interfaces": [
-        "kopos.toml",
+        "roboticus.toml",
         "providers.toml",
         "keystore commands",
         "websocket config controls"
@@ -1385,7 +1385,7 @@
       ],
       "security": [
         "MCP subprocesses and remote servers require strict configuration and diagnostic boundaries.",
-        "MCP stdio children are confined on Linux via proc.Options.Sandbox (workspace = kopos data dir, operator allow-list); confinement degrades to a logged warn-UNCONFINED on Apply failure or non-Linux platforms."
+        "MCP stdio children are confined on Linux via proc.Options.Sandbox (workspace = roboticus data dir, operator allow-list); confinement degrades to a logged warn-UNCONFINED on Apply failure or non-Linux platforms."
       ],
       "observability": [
         "MCP server test results, tool refresh state, gateway diagnostics."
@@ -1730,12 +1730,12 @@
     {
       "id": "product-knowledge-service",
       "type": "service",
-      "name": "Kopos product knowledge service",
-      "summary": "Source-backed retrieval service that makes the agent expert on Kopos setup, configuration, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory. The pack (manifest + every referenced doc) is go:embed-ed into the binary, so a fresh AIR-GAPPED install answers config questions with no network; a fetched pack still wins for freshness.",
+      "name": "Roboticus product knowledge service",
+      "summary": "Source-backed retrieval service that makes the agent expert on Roboticus setup, configuration, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory. The pack (manifest + every referenced doc) is go:embed-ed into the binary, so a fresh AIR-GAPPED install answers config questions with no network; a fetched pack still wins for freshness.",
       "responsibilities": [
         "Read canonical product docs and source-derived inventories.",
         "Build rebuildable indexes with source provenance.",
-        "Answer Kopos product questions through the pipeline with citations.",
+        "Answer Roboticus product questions through the pipeline with citations.",
         "Surface missing or stale documentation instead of hallucinating behavior.",
         "Serve product knowledge with NO remote dependency: fall back to the embedded pack when no fetched pack is present, and surface (never swallow) a fetched pack that exists but fails to load.",
         "Validate the manifest differently by phase: build-time integrity checks derivation source_scan code paths; answer-time checks only that the doc sources are readable, so the pack loads from the embedded FS or a docs-only install.",
@@ -1793,7 +1793,7 @@
       "verification": [
         "Product-knowledge manifest validation",
         "Wiki completeness gate",
-        "Kopos product Q&A drills",
+        "Roboticus product Q&A drills",
         "Embedded-pack drift gate (TestEmbeddedPackMatchesManifest)",
         "Release-pinned source currency test",
         "Fresh-offline resolution test"
@@ -2900,7 +2900,7 @@
       "id": "llm-request-sanitizer",
       "type": "module",
       "name": "LLM request sanitizer",
-      "summary": "Normalizes provider-bound messages and downgrades malformed historical tool-call spans before requests leave the Kopos boundary.",
+      "summary": "Normalizes provider-bound messages and downgrades malformed historical tool-call spans before requests leave the Roboticus boundary.",
       "responsibilities": [
         "Strip or downgrade orphaned tool calls.",
         "Normalize provider-specific message requirements.",
@@ -3057,7 +3057,7 @@
       "id": "hydrated-test-clone",
       "type": "data-store",
       "name": "Hydrated test clone",
-      "summary": "Reusable non-production clone of the operator's Kopos environment used for realistic tests without poisoning production state.",
+      "summary": "Reusable non-production clone of the operator's Roboticus environment used for realistic tests without poisoning production state.",
       "responsibilities": [
         "Provide production-like configuration/content for tests.",
         "Be reset from a known-good archive when dirty.",
@@ -3070,8 +3070,8 @@
       ],
       "runtime": "Filesystem and SQLite clone",
       "interfaces": [
-        "isolated KOPOS_HOME",
-        "KOPOS_PROFILE"
+        "isolated ROBOTICUS_HOME",
+        "ROBOTICUS_PROFILE"
       ],
       "dependencies": [
         "sqlite-store",
@@ -3107,7 +3107,7 @@
       "id": "os-service-manager",
       "type": "external-service",
       "name": "OS service managers",
-      "summary": "launchd, systemd, Windows SCM, and process managers used to install, start, stop, and repair the Kopos daemon.",
+      "summary": "launchd, systemd, Windows SCM, and process managers used to install, start, stop, and repair the Roboticus daemon.",
       "responsibilities": [
         "Run the daemon as a service.",
         "Hold or release updater sidecars.",
@@ -3539,7 +3539,7 @@
       "security": [
         "Sensitive domains (config and future workspace/plugins/skills/security) are never auto-applied; they propose and write only after explicit operator confirmation.",
         "Runs with SYSTEM authority by construction; it is framework code and is decoupled from the peer-trust authority gate.",
-        "The DISK domain is destructive to disk, including the mechanic's OWN recovery artifacts (DB snapshots, corruption forensics, recovery snapshots) that the database-corruption risk mitigation and Rule-14 RCA rely on; config-driven retention counts (defaults 3/1/3/7) bound how much recovery/RCA history survives, and it is propose-only \u2014 never auto-applied until the operator confirms via `kopos mechanic --repair`."
+        "The DISK domain is destructive to disk, including the mechanic's OWN recovery artifacts (DB snapshots, corruption forensics, recovery snapshots) that the database-corruption risk mitigation and Rule-14 RCA rely on; config-driven retention counts (defaults 3/1/3/7) bound how much recovery/RCA history survives, and it is propose-only \u2014 never auto-applied until the operator confirms via `roboticus mechanic --repair`."
       ],
       "observability": [
         "Unified report distinguishes auto-applied vs proposed actions; each action records what was done/proposed and how to reverse it (Rule 14).",
@@ -3655,7 +3655,7 @@
       "id": "supervised-process-seam",
       "type": "service",
       "name": "Supervised process seam",
-      "summary": "Single lifecycle owner for kopos-spawned child processes (MCP stdio servers, Carbonyl browser, embedder sidecar): merged-env spawn, bounded stderr capture, context-bound kill/reap, deterministic Close, restart/health Supervisor, and the Sandbox confinement hook.",
+      "summary": "Single lifecycle owner for roboticus-spawned child processes (MCP stdio servers, Carbonyl browser, embedder sidecar): merged-env spawn, bounded stderr capture, context-bound kill/reap, deterministic Close, restart/health Supervisor, and the Sandbox confinement hook.",
       "responsibilities": [
         "Spawn and reap supervised child processes with bounded stderr diagnostics.",
         "Bind child lifetime to the caller's context and kill the process group on cancel.",
@@ -3709,7 +3709,7 @@
       "summary": "OS-level process confinement, on two paths. (1) Supervised children: Linux Landlock through a re-exec shim, fail-open (warn-UNCONFINED) on unsupported kernels and a no-op on non-Linux platforms. (2) Model-written commands (the agent bash tool): security.ConfineCommand, fail-closed, macOS Seatbelt through /usr/bin/sandbox-exec or Linux Landlock with no /tmp grant; it refuses on other platforms and on kernels without Landlock.",
       "responsibilities": [
         "Apply Landlock path-access restrictions on Linux through a re-exec shim that confines itself then execs the real target.",
-        "Map operator sandbox config onto the writable workspace (kopos data dir) and allow-list.",
+        "Map operator sandbox config onto the writable workspace (roboticus data dir) and allow-list.",
         "Adapt confinement to the proc.Options.Sandbox hook and degrade loudly to UNCONFINED on failure.",
         "Confine agent bash commands, whose text the model writes: write only beneath the resolved writable roots, never grant the shared /tmp, and return an error instead of degrading so the caller does not run the command."
       ],
@@ -3737,10 +3737,10 @@
         "runtime-config"
       ],
       "security": [
-        "Supervised children: Landlock makes the whole filesystem read+execute and grants write only to /tmp, the kopos data dir, and the operator allow-list.",
+        "Supervised children: Landlock makes the whole filesystem read+execute and grants write only to /tmp, the roboticus data dir, and the operator allow-list.",
         "Supervised children: confinement is fail-open. An Apply error or an unsupported kernel logs a warning and the child runs UNCONFINED rather than being dropped.",
-        "The re-exec shim must run as the first statement of cmd.Execute so a confined child execs its target instead of re-running kopos.",
-        "bash (ConfineCommand): fail-closed. Writable roots are the agent workspace, the file-tool AllowedPaths and sandbox.allowed_paths; TMPDIR is <workspace>/.tmp; the shared /tmp is not writable. Seatbelt also denies unlinking each root itself (it checks the removed path, not its parent). KOPOS_SANDBOX_NO_SHARED_TMP makes the Linux shim exit 126/127 instead of falling back to an unconfined exec.",
+        "The re-exec shim must run as the first statement of cmd.Execute so a confined child execs its target instead of re-running roboticus.",
+        "bash (ConfineCommand): fail-closed. Writable roots are the agent workspace, the file-tool AllowedPaths and sandbox.allowed_paths; TMPDIR is <workspace>/.tmp; the shared /tmp is not writable. Seatbelt also denies unlinking each root itself (it checks the removed path, not its parent). ROBOTICUS_SANDBOX_NO_SHARED_TMP makes the Linux shim exit 126/127 instead of falling back to an unconfined exec.",
         "bash confinement covers file writes only. Reads, exec and network are not confined, and the command inherits os.Environ()."
       ],
       "observability": [
@@ -4107,16 +4107,16 @@
       "id": "macos-speech-backend",
       "type": "service",
       "name": "macOS on-device Speech backend",
-      "summary": "A first-party helper (kopos-speech) over Apple's on-device SFSpeechRecognizer, selected as the local STT backend on macOS. The Go transcriber shells out to the helper the way the say synthesizer shells out to /usr/bin/say, names Apple's recognizer and locale truthfully in the transcript, and refuses any result not confirmed on-device.",
+      "summary": "A first-party helper (roboticus-speech) over Apple's on-device SFSpeechRecognizer, selected as the local STT backend on macOS. The Go transcriber shells out to the helper the way the say synthesizer shells out to /usr/bin/say, names Apple's recognizer and locale truthfully in the transcript, and refuses any result not confirmed on-device.",
       "responsibilities": [
         "Normalize channel audio through the shared whisper rule before the helper reads the file, so ogg/opus voice notes become 16 kHz mono wav and unsupported containers are refused up front.",
-        "Spawn kopos-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded, signed NSSpeechRecognitionUsageDescription rather than to whatever launched the daemon.",
+        "Spawn roboticus-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded, signed NSSpeechRecognitionUsageDescription rather than to whatever launched the daemon.",
         "Bound each transcription with a deadline the helper itself does not carry, terminating a stalled recognition instead of hanging the caller.",
         "Enforce on-device recognition: a helper result that does not confirm on_device is refused as a classified error, never accepted as a transcript.",
-        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Kopos model id.",
+        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Roboticus model id.",
         "Probe real capability through the helper's no-prompt status mode: readiness reports a problem, and the mechanic proposes an actionable Speech Recognition grant, when the recognizer is unauthorized or no on-device locale model is present - not merely whether the binary exists.",
         "Warn the operator once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt on first use, when macos_speech is selected and the recognizer is not_determined.",
-        "Provision the helper turnkey: a dedicated macos-latest CI job builds kopos-speech for arm64 and x86_64 (Speech.framework is macOS-only, so it cannot be cross-built on the ubuntu matrix) and ships kopos-speech-<version>-darwin-<arch>.tar.gz; the installer fetches, SHA256-verifies, ad-hoc signs, and lands bin/kopos-speech under <ConfigDir>/speech/bin, where the backend resolver looks first before PATH.",
+        "Provision the helper turnkey: a dedicated macos-latest CI job builds roboticus-speech for arm64 and x86_64 (Speech.framework is macOS-only, so it cannot be cross-built on the ubuntu matrix) and ships roboticus-speech-<version>-darwin-<arch>.tar.gz; the installer fetches, SHA256-verifies, ad-hoc signs, and lands bin/roboticus-speech under <ConfigDir>/speech/bin, where the backend resolver looks first before PATH.",
         "Answer to the bundled-sidecar contract as an OS-helper entry (internal/bundledsidecar), with evidence adapted honestly: one honest name (not bundled-<engine>.cpp), a justified pinned-artifact exemption because the engine and model are the OS's with no downloaded model to pin, provisioning wired to the installer, coherence validated, the status-mode readiness probe, the enforced on-device refusal as loud-fallback, capability_speech as mechanic coverage, and truthful engine-and-model attribution."
       ],
       "owner": "internal/voice",
@@ -4134,11 +4134,11 @@
         ".github/workflows/release.yml",
         "sidecars/speech/"
       ],
-      "runtime": "Go module plus the kopos-speech Swift helper (macOS only)",
+      "runtime": "Go module plus the roboticus-speech Swift helper (macOS only)",
       "interfaces": [
         "STT backend interface",
-        "kopos-speech transcribe CLI",
-        "kopos-speech status CLI (no-prompt authorization + on-device availability probe)"
+        "roboticus-speech transcribe CLI",
+        "roboticus-speech status CLI (no-prompt authorization + on-device availability probe)"
       ],
       "dependencies": [
         "stt-service",
@@ -4240,7 +4240,7 @@
         "Normalize ogg/opus and other channel audio to 16 kHz mono wav before the helper reads it, refusing unsupported containers up front.",
         "Bound each transcription with a deadline the helper does not carry, terminating a stalled recognition rather than hanging the caller.",
         "Refuse a helper result that does not confirm on_device as a classified error, never accepting it as a transcript.",
-        "Attribute the transcript to the macos_speech backend and to Apple's recognizer and locale, never a fabricated Kopos model id."
+        "Attribute the transcript to the macos_speech backend and to Apple's recognizer and locale, never a fabricated Roboticus model id."
       ],
       "owner": "internal/voice",
       "sourcePaths": [
@@ -4249,11 +4249,11 @@
       "runtime": "Go",
       "interfaces": [
         "STT backend interface",
-        "kopos-speech transcribe CLI"
+        "roboticus-speech transcribe CLI"
       ],
       "dependencies": [
         "macos-speech-helper-spawn",
-        "kopos-speech-swift-helper"
+        "roboticus-speech-swift-helper"
       ],
       "dataHandled": [
         "media-capture",
@@ -4283,7 +4283,7 @@
       "id": "macos-speech-helper-spawn",
       "type": "module",
       "name": "Speech helper TCC-disclaiming spawn",
-      "summary": "Spawns kopos-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded signed usage description rather than to whatever launched the daemon. Darwin implementation plus a non-Darwin stub.",
+      "summary": "Spawns roboticus-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded signed usage description rather than to whatever launched the daemon. Darwin implementation plus a non-Darwin stub.",
       "responsibilities": [
         "Disclaim responsibility for the child process so the helper, not the launching daemon, is the TCC principal for the Speech Recognition prompt.",
         "Provide a non-Darwin build stub so the package compiles on every platform while the capability stays macOS-only."
@@ -4298,7 +4298,7 @@
         "internal spawn helper"
       ],
       "dependencies": [
-        "kopos-speech-swift-helper"
+        "roboticus-speech-swift-helper"
       ],
       "dataHandled": [
         "media-capture"
@@ -4339,10 +4339,10 @@
       ],
       "runtime": "Go",
       "interfaces": [
-        "kopos-speech status CLI (no-prompt authorization + on-device availability probe)"
+        "roboticus-speech status CLI (no-prompt authorization + on-device availability probe)"
       ],
       "dependencies": [
-        "kopos-speech-swift-helper",
+        "roboticus-speech-swift-helper",
         "speech-helper-packaging"
       ],
       "dataHandled": [
@@ -4368,9 +4368,9 @@
       ]
     },
     {
-      "id": "kopos-speech-swift-helper",
+      "id": "roboticus-speech-swift-helper",
       "type": "module",
-      "name": "kopos-speech Swift helper",
+      "name": "roboticus-speech Swift helper",
       "summary": "The first-party Swift CLI over Apple's SFSpeechRecognizer, built for arm64 and x86_64 by a dedicated macos-latest CI job because Speech.framework is macOS-only and cannot be cross-built. Carries the embedded, signed Speech usage description that the TCC prompt attributes to.",
       "responsibilities": [
         "Run on-device recognition through SFSpeechRecognizer and report whether the result was produced on-device.",
@@ -4384,8 +4384,8 @@
       ],
       "runtime": "Swift, macOS only",
       "interfaces": [
-        "kopos-speech transcribe CLI",
-        "kopos-speech status CLI (no-prompt authorization + on-device availability probe)"
+        "roboticus-speech transcribe CLI",
+        "roboticus-speech status CLI (no-prompt authorization + on-device availability probe)"
       ],
       "dependencies": [],
       "dataHandled": [
@@ -4414,11 +4414,11 @@
       "id": "speech-helper-packaging",
       "type": "module",
       "name": "Speech helper packaging and provisioning",
-      "summary": "Declares the helper's on-disk layout in the lowest package so the installer and the resolver agree, and provisions it turnkey: CI ships a per-arch tarball, the updater fetches, SHA256-verifies, ad-hoc signs, and lands bin/kopos-speech under the config dir, where the resolver looks before PATH.",
+      "summary": "Declares the helper's on-disk layout in the lowest package so the installer and the resolver agree, and provisions it turnkey: CI ships a per-arch tarball, the updater fetches, SHA256-verifies, ad-hoc signs, and lands bin/roboticus-speech under the config dir, where the resolver looks before PATH.",
       "responsibilities": [
         "Declare the helper's on-disk layout in internal/core so cmd/updatecmd and internal/voice cannot disagree about where it lives.",
         "Fetch, SHA256-verify, ad-hoc sign and install the per-arch helper tarball.",
-        "Build and publish kopos-speech for arm64 and x86_64 from a dedicated macos-latest CI job."
+        "Build and publish roboticus-speech for arm64 and x86_64 from a dedicated macos-latest CI job."
       ],
       "owner": "internal/core",
       "sourcePaths": [
@@ -4431,7 +4431,7 @@
         "bundled-sidecar contract (OS-helper entry)"
       ],
       "dependencies": [
-        "kopos-speech-swift-helper"
+        "roboticus-speech-swift-helper"
       ],
       "dataHandled": [
         "telemetry"
@@ -4527,7 +4527,7 @@
       ],
       "runtime": "Slack cloud",
       "interfaces": [
-        "Socket Mode WebSocket (outbound from Kopos)",
+        "Socket Mode WebSocket (outbound from Roboticus)",
         "Web API: apps.connections.open, auth.test, chat.postMessage, reactions.add, conversations.join, conversations.open, conversations.list, users.list, conversations.history, conversations.replies, search.messages"
       ],
       "dependencies": [],
@@ -4538,7 +4538,7 @@
       ],
       "security": [
         "Trust boundary: all Slack message text is untrusted input (KOP-311). Authority comes only from core.ChannelAllowlist, never from message content.",
-        "Kopos opens the connection. It binds no port and exposes no HTTP endpoint for Slack.",
+        "Roboticus opens the connection. It binds no port and exposes no HTTP endpoint for Slack.",
         "The mode token (slack_user_token or slack_bot_token, set by channels.slack.mode) and the app-level token (slack_app_token) are read only from the keystore. User mode is the EA own Slack account, not the operator account."
       ],
       "observability": [
@@ -4566,7 +4566,7 @@
       "id": "multi-instance-teaming",
       "type": "service",
       "name": "Multi-Instance A2A Teaming",
-      "summary": "Peer-authenticated A2A v1 collaboration layer enabling paired Kopos instances to query status, delegate async turns, share semantic memory, and transfer workspace-confined artifacts.",
+      "summary": "Peer-authenticated A2A v1 collaboration layer enabling paired Roboticus instances to query status, delegate async turns, share semantic memory, and transfer workspace-confined artifacts.",
       "responsibilities": [
         "Authenticate peer HTTP requests with constant-time bearer token comparison against hot-reloadable [[a2a.peers]].",
         "Enforce per-peer capability allowlists and authority ceilings (peer default, opt-in operator).",
@@ -4575,7 +4575,7 @@
         "Confine transferred artifacts atomically under <workspace>/peer-artifacts/<peer>/.",
         "Record every inbound and outbound peer interaction in peer_interaction_receipts and publish a2a_interaction events."
       ],
-      "owner": "Kopos Core",
+      "owner": "Roboticus Core",
       "sourcePaths": [
         "internal/teaming/",
         "internal/api/routes/a2a_teaming.go",

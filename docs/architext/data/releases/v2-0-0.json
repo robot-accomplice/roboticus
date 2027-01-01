@@ -1,0 +1,73 @@
+{
+  "id": "v2-0-0",
+  "version": "2.0.0",
+  "name": "v2.0.0 full Roboticus rebrand, unified install/update, and CRT robotic eyes",
+  "status": "ready",
+  "posture": "Ready to tag v2.0.0 at anchor e6f7d03c. All blockers closed; install, update, and release-workflow contracts aligned to robot-accomplice/roboticus; Mac and arrakis live hosts migrated and healthy.",
+  "targetDate": "2027-01-01",
+  "summary": "Major release completing the full Kopos -> Roboticus rebrand across Go module, CLI, config paths, env vars, keystore migration, release artifacts, installers, self-updater, dashboard UI, docs, and Architext, plus unified CRT scanline robotic eye pupils.",
+  "targetWindow": "Major release (v2.0.0).",
+  "lastUpdated": "2027-01-01T05:25:00.000Z",
+  "updateSource": "2027-01-01: v2.0.0 release preparation at e6f7d03c.",
+  "workstreams": [
+    {
+      "id": "roboticus-rebrand",
+      "title": "Full Kopos -> Roboticus rebrand"
+    },
+    {
+      "id": "install-update-release",
+      "title": "Unified robot-accomplice/roboticus install, update, and release pipeline"
+    },
+    {
+      "id": "crt-robotic-eyes",
+      "title": "Unified CRT scanline robotic eye pupils and thinking indicator"
+    }
+  ],
+  "scope": {
+    "required": [
+      {
+        "id": "rebrand-go-cli-ui-docs",
+        "title": "Rename Go module, CLI, config paths, env vars, keystore, UI, docs, and Architext to Roboticus",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "roboticus-rebrand",
+        "dependsOn": [],
+        "summary": "Completed in four verified phases with flipped rename ratchet and live migration of Mac and arrakis."
+      },
+      {
+        "id": "install-update-parity",
+        "title": "Align install.sh, install.ps1, cmd/updatecmd, and release.yml to robot-accomplice/roboticus",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "install-update-release",
+        "dependsOn": [],
+        "summary": "Install scripts, in-app self-updater, and release workflow all target robot-accomplice/roboticus and roboticus-* artifacts."
+      },
+      {
+        "id": "crt-eyes-pupil",
+        "title": "Unified CRT scanline rasterizer for robotic eye silhouette and matched-shape pupil",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "crt-robotic-eyes",
+        "dependsOn": [],
+        "summary": "Verified live in browser on /eyes?theme=robotic with 0 console errors."
+      }
+    ],
+    "stretch": []
+  },
+  "blockers": [],
+  "evidence": [
+    {
+      "id": "v2-0-0-gates",
+      "title": "Local tests, contract gates, architext validate, and live host/browser checks at e6f7d03c",
+      "status": "passed",
+      "summary": "go build ./..., archfitness, scripts, root smoke/slop gates, cmd/updatecmd, internal/api, internal/productknowledge, architext validate, and live Mac + arrakis health checks all passed."
+    }
+  ]
+}

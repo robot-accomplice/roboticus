@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // Both worker loaders (the scheduled tick and run-now) must hand executors the job's stored

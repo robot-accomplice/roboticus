@@ -11,7 +11,7 @@
 //
 //   - hnsw:  the same query served by an HNSW index of the vss extension (approximate).
 //
-//     go run . -baseline ~/.kopos/eval/searchproto/baseline-100x.json -db ~/.kopos/eval/searchproto/c10-100x.duckdb
+//     go run . -baseline ~/.roboticus/eval/searchproto/baseline-100x.json -db ~/.roboticus/eval/searchproto/c10-100x.duckdb
 package main
 
 import (

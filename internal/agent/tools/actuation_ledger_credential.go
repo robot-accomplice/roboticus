@@ -5,8 +5,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/browser"
-	"kopos/internal/db"
+	"roboticus/internal/browser"
+	"roboticus/internal/db"
 )
 
 // recordCredentialFill writes the ledger row for an attempt to type an operator credential

@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/compaction"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/compaction"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // TestRunCompactionDigest_BuildsFromPersistedBase is the Finding-1 regression: the

@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"kopos/internal/core"
+	"roboticus/internal/core"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -312,7 +312,7 @@ func (s *Service) HasAlternateRoute(req *Request, route string) bool {
 	if err != nil {
 		return false
 	}
-	avoid := make(map[string]bool, len(req.AvoidRoutes)+1)
+	avoid := make(map[string]bool)
 	avoid[route] = true
 	for _, r := range req.AvoidRoutes {
 		avoid[r] = true

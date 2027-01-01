@@ -32,7 +32,7 @@ import (
 func TestConfigLifecycle_RejectedChangeRestoresTheRunningConfigOnDisk(t *testing.T) {
 	dir := t.TempDir()
 	setHome(t, dir)
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 
 	good := DefaultConfig()
 	good.NormalizePaths()
@@ -88,7 +88,7 @@ func TestConfigLifecycle_RejectedChangeRestoresTheRunningConfigOnDisk(t *testing
 // operator's file would be worse than leaving it alone.
 func TestConfigLifecycle_FirstApplyRejectionLeavesTheFileAlone(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 
 	cfg := DefaultConfig()
 	cfg.NormalizePaths()
@@ -124,7 +124,7 @@ func TestConfigLifecycle_FirstApplyRejectionLeavesTheFileAlone(t *testing.T) {
 // A rejected change must never copy an env-only secret into the config file.
 //
 // THE DEFECT THIS PINS. The revert serialized the IN-MEMORY last-good config. That config is
-// the effective one: it carries process overrides (KOPOS_API_KEY and flags), which exist only in
+// the effective one: it carries process overrides (ROBOTICUS_API_KEY and flags), which exist only in
 // the environment. Marshalling it wrote the env-only API key to disk in clear text, in a file
 // the operator never asked to hold that key. Restoring the previous FILE bytes cannot leak,
 // because those bytes never held the secret.
@@ -133,7 +133,7 @@ func TestConfigLifecycle_RejectedChangeNeverWritesAnEnvOnlySecretToTheFile(t *te
 	const envSecret = "env-only-secret-must-not-reach-disk"
 	SetProcessConfigOverrides(map[string]string{"server.api_key": envSecret})
 
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	writeOverrideTestConfig(t, path, "[agent]\nlog_level = \"info\"\n")
 
 	lc := NewConfigLifecycle(nil, nil)

@@ -1,7 +1,7 @@
 package policy
 
 import (
-	"kopos/internal/agent/tools"
+	"roboticus/internal/agent/tools"
 )
 
 // operatorOnlyRule denies every tool call on a turn whose sender may not instruct the EA

@@ -1,7 +1,7 @@
 package guards
 
 import (
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 	"strings"
 )
 

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/mediadevices"
+	"roboticus/internal/core"
+	"roboticus/internal/mediadevices"
 )
 
 const (

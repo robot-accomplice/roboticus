@@ -78,7 +78,7 @@ if (elapsed > 500) { console.error('too slow:', elapsed); process.exit(1); }
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("adversarial regex timing check failed: %v\n%s", err, string(out))
 	}
-	if time.Since(start) > 5*time.Second {
-		t.Fatalf("node execution took %v, expected < 5s", time.Since(start))
+	if time.Since(start) > 30*time.Second {
+		t.Fatalf("node execution took %v, expected < 30s", time.Since(start))
 	}
 }

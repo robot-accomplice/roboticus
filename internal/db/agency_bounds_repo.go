@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // AgencyBoundsRepository persists operator-defined agency bounds and computes proposal acceptance stats.

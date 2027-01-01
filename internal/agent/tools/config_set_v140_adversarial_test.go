@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // v1.4.0 ADVERSARIAL suite against the set_config section-gate. The gate does

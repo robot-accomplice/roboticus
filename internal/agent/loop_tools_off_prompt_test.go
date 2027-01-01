@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestBuildToolsOffRequest_StripsToolInstructionsAndRecallStubs(t *testing.T) {
 	ctxBuilder := NewContextBuilder(DefaultContextConfig())
-	sysPrompt := "You are Kopos.\n" + buildToolUseBlock(PromptConfig{
+	sysPrompt := "You are Roboticus.\n" + buildToolUseBlock(PromptConfig{
 		ToolNames: []string{"read_file", "search_capabilities", "request_tools"},
 	}) + "\nThe answer to this turn depends on current or external state. Check that state with a tool before you answer. If no available tool can check it, say so instead of answering from memory."
 
@@ -69,7 +69,7 @@ func TestBuildToolsOffRequest_StripsToolInstructionsAndRecallStubs(t *testing.T)
 // calls so the local llama.cpp KV cache is not wiped by a mid-turn prefix rewrite.
 func TestBuildToolsOffRequest_SlowLocalRoutePreservesPrefixAndSetsToolChoiceNone(t *testing.T) {
 	ctxBuilder := NewContextBuilder(DefaultContextConfig())
-	sysPrompt := "You are Kopos.\n" + buildToolUseBlock(PromptConfig{
+	sysPrompt := "You are Roboticus.\n" + buildToolUseBlock(PromptConfig{
 		ToolNames: []string{"read_file"},
 	})
 	ctxBuilder.SetSystemPrompt(sysPrompt)

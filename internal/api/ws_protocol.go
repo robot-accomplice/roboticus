@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"sync"
 
-	"kopos/internal/api/routes"
+	"roboticus/internal/api/routes"
 )
 
 // WebSocket message types — client → server.

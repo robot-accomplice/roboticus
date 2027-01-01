@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"kopos/internal/ical"
+	"roboticus/internal/ical"
 	"net/http"
 	"net/url"
 	"path"

@@ -6,7 +6,7 @@ func TestClassifySourceArtifactRefs_AllowsInPlaceEditTargets(t *testing.T) {
 	// Real failure case: "Go ahead and update your own OS.toml now. Read /path/OS.toml first, then update it..."
 	// must NOT lock OS.toml as a read-only SourceInput.
 	prompts := []string{
-		"Go ahead and update your own OS.toml now. Read /Users/example/.kopos/workspace/OS.toml first, then update it.",
+		"Go ahead and update your own OS.toml now. Read /Users/example/.roboticus/workspace/OS.toml first, then update it.",
 		"Read config.yaml first, then edit it to add logging.",
 		"Inspect README.md and update README.md with the new flags.",
 	}

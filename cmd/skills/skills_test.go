@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/cmd/updatecmd"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/cmd/updatecmd"
+	"roboticus/internal/db"
 )
 
 func TestSkillsReadCmds_DoNotUseSkillsAPILoopback(t *testing.T) {
@@ -120,7 +120,7 @@ func TestSkillsCatalogInstallCmd_LocalRegistry(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	t.Setenv("KOPOS_REGISTRY_URL", server.URL+"/manifest.json")
+	t.Setenv("ROBOTICUS_REGISTRY_URL", server.URL+"/manifest.json")
 
 	result, err := installLocalCatalogSkills(t.Context(), []string{"web-research"})
 	if err != nil {

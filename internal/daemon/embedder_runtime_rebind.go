@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // runtimeRebindPollInterval is how often the watcher samples the embedding

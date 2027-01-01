@@ -3,7 +3,7 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The RBAC pre-resolved authority path must label its claim source as RBAC, not the

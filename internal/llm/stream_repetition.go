@@ -137,7 +137,7 @@ func hasDegenerateNgramLoop(text string) (maxRepeats int, totalWords int, hit bo
 	if totalGrams <= 0 {
 		return 0, totalWords, false
 	}
-	counts := make(map[string]int, totalGrams/2)
+	counts := make(map[string]int)
 	var keyBuf strings.Builder
 	for i := 0; i < totalGrams; i++ {
 		keyBuf.Reset()

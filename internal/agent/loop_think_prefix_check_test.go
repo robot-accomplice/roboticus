@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // KOP-398: the local llama.cpp server re-reads the whole prompt when a model call in a turn does

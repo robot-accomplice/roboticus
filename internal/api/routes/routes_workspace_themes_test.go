@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/themestate"
-	"kopos/internal/testutil"
+	"roboticus/internal/themestate"
+	"roboticus/internal/testutil"
 )
 
 func TestGetWorkspaceState(t *testing.T) {
@@ -186,11 +186,11 @@ func TestInstallCatalogTheme_MaterializesBundledTexture(t *testing.T) {
 		t.Fatalf("install status = %d", installRec.Code)
 	}
 
-	manifestPath := filepath.Join(home, ".kopos", "themes", "psychedelic-freakout-marble", "manifest.json")
+	manifestPath := filepath.Join(home, ".roboticus", "themes", "psychedelic-freakout-marble", "manifest.json")
 	if _, err := os.Stat(manifestPath); err != nil {
 		t.Fatalf("manifest not written: %v", err)
 	}
-	texturePath := filepath.Join(home, ".kopos", "themes", "psychedelic-freakout-marble", "textures", "body.jpg")
+	texturePath := filepath.Join(home, ".roboticus", "themes", "psychedelic-freakout-marble", "textures", "body.jpg")
 	info, err := os.Stat(texturePath)
 	if err != nil {
 		t.Fatalf("bundled texture not materialized: %v", err)

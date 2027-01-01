@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // KOP-311: an unclassified tool taints the turn (fail closed), and a tainted turn denies bash.

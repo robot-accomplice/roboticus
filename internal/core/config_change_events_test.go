@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -256,7 +256,7 @@ func TestConfigChangeStore_PersistsToDB(t *testing.T) {
 		Fields:          []string{"memory", "agent"},
 		Applied:         []string{"agent.log_level"},
 		RestartRequired: []string{"memory.working_budget"},
-		SourceFile:      "/home/.kopos/kopos.toml",
+		SourceFile:      "/home/.roboticus/roboticus.toml",
 	})
 
 	db.mu.Lock()

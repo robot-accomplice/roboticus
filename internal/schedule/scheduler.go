@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ScheduleKind describes how a job is triggered.

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/httpx"
+	"roboticus/internal/httpx"
 )
 
 const (

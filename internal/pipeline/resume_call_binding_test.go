@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/db"
+	"roboticus/internal/agent"
+	"roboticus/internal/db"
 )
 
 // TestSeedResumeCall_CarriesTheApprovedInputByteForByte pins the binding between what the operator

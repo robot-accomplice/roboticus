@@ -5,9 +5,9 @@ import (
 	"context"
 	"strings"
 
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/session"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/session"
 
 	"github.com/rs/zerolog/log"
 )

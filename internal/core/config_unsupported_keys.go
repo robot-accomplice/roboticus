@@ -16,7 +16,7 @@ import (
 //
 // THE DEFECT THIS CLOSES (KOP-91 (#324)): toml.Unmarshal silently drops any key that matches no struct
 // field. A typo, a key removed in an earlier version, or one renamed under a new name therefore sits
-// in the operator's kopos.toml looking configured while doing nothing, and nothing anywhere says
+// in the operator's roboticus.toml looking configured while doing nothing, and nothing anywhere says
 // so. That is the "configured-looking but functionally inert" class that produced KOP-148 (#385), where a
 // fully populated [browser] section missing its `enabled` key registered zero browser tools.
 //

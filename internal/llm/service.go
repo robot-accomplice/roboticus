@@ -10,9 +10,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
 )
 
 // Service is the top-level LLM orchestrator. It composes caching, routing,

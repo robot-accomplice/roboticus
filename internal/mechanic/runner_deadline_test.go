@@ -10,7 +10,7 @@ import (
 )
 
 // stuckDomain stands in for the workspace domain on 2026-12-08: its vault sat on an iCloud-synced
-// Desktop, open() on the vault root never returned, and `kopos mechanic check` printed three lines
+// Desktop, open() on the vault root never returned, and `roboticus mechanic check` printed three lines
 // and then hung for hours. The daemon's maintenance heartbeat runs the same domain synchronously, so
 // the same hang can stop that loop too. A blocked syscall ignores ctx, so the domain here ignores it.
 type stuckDomain struct {

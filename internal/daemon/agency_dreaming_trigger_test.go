@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/agency"
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/core"
+	"roboticus/internal/agency"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/core"
 )
 
 func TestTriggerAgencyAfterDreaming_QueuesOnNonEmptyReport(t *testing.T) {

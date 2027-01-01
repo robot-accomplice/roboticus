@@ -32,13 +32,13 @@ func TestConfineCommand_DarwinDeniesWritesOutsideRoots(t *testing.T) {
 	if err := os.Mkdir(workspace, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	config := filepath.Join(home, "kopos.toml")
+	config := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(config, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	out, err := runConfined(t, []string{workspace},
-		"cd "+workspace+" && rm -rf ../kopos.toml ../*; echo ok > inside.txt")
+		"cd "+workspace+" && rm -rf ../roboticus.toml ../*; echo ok > inside.txt")
 	if err != nil {
 		t.Fatalf("confined shell failed to run: %v\n%s", err, out)
 	}
@@ -62,7 +62,7 @@ func TestConfineCommand_DarwinDeniesSharedTmp(t *testing.T) {
 	workspace := t.TempDir()
 	// /tmp is a symlink to /private/tmp; the profile must match the resolved path or this passes
 	// for the wrong reason.
-	probe := filepath.Join("/tmp", "kopos-confine-probe-"+filepath.Base(workspace))
+	probe := filepath.Join("/tmp", "roboticus-confine-probe-"+filepath.Base(workspace))
 	t.Cleanup(func() { _ = os.Remove(probe) })
 
 	out, _ := runConfined(t, []string{workspace}, "echo x > "+probe)

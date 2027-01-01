@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/httpx"
-	"kopos/internal/netguard"
-	"kopos/internal/textutil"
+	"roboticus/internal/httpx"
+	"roboticus/internal/netguard"
+	"roboticus/internal/textutil"
 )
 
 const (

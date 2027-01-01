@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 // TestHelperProcess is not a real test: re-exec'd as the supervised child via

@@ -21,8 +21,8 @@ var AllCapabilities = []string{
 	CapArtifactTransfer,
 }
 
-// HeaderPeerHandle identifies the calling Kopos peer on A2A v1 requests.
-const HeaderPeerHandle = "X-Kopos-Peer"
+// HeaderPeerHandle identifies the calling Roboticus peer on A2A v1 requests.
+const HeaderPeerHandle = "X-Roboticus-Peer"
 
 // PeerStatus is returned by GET /api/a2a/v1/status.
 type PeerStatus struct {

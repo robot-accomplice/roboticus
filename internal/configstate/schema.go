@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // SchemaField describes a single config field for the settings UI.

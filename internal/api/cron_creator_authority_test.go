@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // The HTTP API cannot authenticate its caller, so it ships at Peer (security.api_authority).
@@ -75,7 +75,7 @@ func TestWebSocketControl_CronCreateRecordsControlSurfaceAuthority(t *testing.T)
 func TestWebSocketControl_CronCreateRejectsUndeclaredFeature(t *testing.T) {
 	store := testutil.TempStore(t)
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "kopos.db")
+	cfg.Database.Path = filepath.Join(t.TempDir(), "roboticus.db")
 	payload, err := json.Marshal(ControlCommand{
 		Command: controlCronCreate,
 		Patch: map[string]any{

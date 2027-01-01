@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func TestControllerLlamaServerArgs_DefaultsAndOverrides(t *testing.T) {

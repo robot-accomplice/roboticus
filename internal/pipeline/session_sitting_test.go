@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // History is split by topic only for an earlier sitting (see currentSittingStart in the agent

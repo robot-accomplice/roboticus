@@ -24,9 +24,9 @@ func TestReleaseWorkflowPreflightsSiteDispatchSecret(t *testing.T) {
 		"release_preflight:",
 		"name: Release Preflight",
 		"SITE_DISPATCH_PAT: ${{ secrets.SITE_DISPATCH_PAT }}",
-		"Missing SITE_DISPATCH_PAT",
-		"repos/Outrider-Labs/kopos-site",
-		"--jq '.full_name' | grep -Fx 'Outrider-Labs/kopos-site'",
+		"Skipping site dispatch",
+		"repos/Outrider-Labs/roboticus-site",
+		"--jq '.full_name' | grep -Fx 'Outrider-Labs/roboticus-site'",
 		"needs: [release_preflight]",
 	}
 	for _, marker := range required {
@@ -120,10 +120,10 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 		"build-piper-darwin-arm64.sh", // darwin/arm64 is built from source: the upstream asset is x86_64
 		"piper_windows_amd64.zip",
 		"en_US-lessac-low.onnx",
-		"kopos-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
-		"kopos-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
-		"kopos-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
-		"kopos-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
+		"roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
+		"roboticus-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
+		"roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
+		"roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
@@ -134,7 +134,7 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 
 // TestReleaseWorkflowBundlesEmbedderRuntime pins the bundled embedder sidecar
 // artifact: the release must repackage llama.cpp's CPU llama-server per platform
-// into kopos-embedder-<ver>-<os>-<arch> so the updater/installer can fetch
+// into roboticus-embedder-<ver>-<os>-<arch> so the updater/installer can fetch
 // it. The llama.cpp build tag is pinned (a bump is a deliberate, tested change
 // because it can shift the bundled embedder's vector output).
 func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
@@ -155,7 +155,7 @@ func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
 		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
 		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
-		"kopos-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}",
+		"roboticus-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}",
 		"llama-server", // the embedding server binary the artifact must contain
 	}
 	for _, marker := range required {

@@ -58,7 +58,7 @@ func TestKeystore_MasterKeyFromEnv(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "keystore.enc")
 
-	t.Setenv("KOPOS_MASTER_KEY", "env-master-key")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "env-master-key")
 
 	ks, err := OpenKeystore(KeystoreConfig{Path: path})
 	if err != nil {

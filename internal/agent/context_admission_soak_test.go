@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 type recordingInferenceObserver struct {
@@ -164,12 +164,12 @@ func TestContextAdmissionInverseSoak_LoadBearingFactsSurvive(t *testing.T) {
 			cfg := DefaultContextConfig()
 			cfg.ModelContextWindow = sc.windowTokens
 			cb := NewContextBuilder(cfg)
-			cb.SetSystemPrompt("You are Kopos, a precise engineering assistant.")
+			cb.SetSystemPrompt("You are Roboticus, a precise engineering assistant.")
 			if sc.memoryContext != "" {
 				cb.SetMemory(sc.memoryContext)
 			}
 
-			sess := NewSession("soak-"+sc.name, "default", "Kopos")
+			sess := NewSession("soak-"+sc.name, "default", "Roboticus")
 			sc.setup(sess)
 
 			var req *llm.Request

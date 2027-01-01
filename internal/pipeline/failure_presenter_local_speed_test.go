@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // The local-speed timeout message must describe the machine it is shown on (KOP-190 (#438)).

@@ -184,7 +184,7 @@
             + '    <div><div class="card-title">plugins</div><div style="font-size:0.75rem;color:var(--muted)">0 plugins installed</div></div>'
             + '  </div>'
             + pluginCatalogNotice
-            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No plugins installed. Install with <code style="background:var(--surface);padding:0.15rem 0.35rem;border-radius:3px;font-size:0.78rem">kopos plugins install &lt;name&gt;</code></div>'
+            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No plugins installed. Install with <code style="background:var(--surface);padding:0.15rem 0.35rem;border-radius:3px;font-size:0.78rem">roboticus plugins install &lt;name&gt;</code></div>'
             + '</div>';
         }
 
@@ -234,7 +234,7 @@
               // If kind is "url", the value is a raw URL — wrap in css url().
               // If kind is "css" or "file", the value is already a CSS expression (url() or gradient).
               if (textures.body.kind === 'url' && rawVal.indexOf('url(') !== 0) {
-                bodyTex = "url('" + rawVal.replace(/'/g, "\\'") + "')";
+                bodyTex = "url('" + rawVal.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "')";
               } else {
                 bodyTex = rawVal.replace(/"/g, "'");
               }

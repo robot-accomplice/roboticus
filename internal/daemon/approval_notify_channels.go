@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // anyRouteCanDecide reports whether at least one route reaches a channel where the operator can

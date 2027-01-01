@@ -13,8 +13,8 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/core"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 )
 
 // loaderFor returns a RoleToolPolicyLoader that serves exactly one role's policy,

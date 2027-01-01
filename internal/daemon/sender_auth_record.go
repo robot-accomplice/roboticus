@@ -5,9 +5,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/channel"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
+	"roboticus/internal/channel"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
 )
 
 // recordSenderAuth stores the sender-authentication result of one inbound message (the Rule 13

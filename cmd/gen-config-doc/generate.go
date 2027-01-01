@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"strings"
 
-	"kopos/internal/selfknowledge"
-	"kopos/internal/textutil"
+	"roboticus/internal/selfknowledge"
+	"roboticus/internal/textutil"
 )
 
 // generate renders docs/CONFIG.md from the single config walk (records.go). Reflection over
@@ -144,7 +144,7 @@ func formatDefault(v reflect.Value) string {
 // into. Config's own nested structs flatten; a struct from outside internal/core (time.Time, etc.)
 // is opaque.
 func isLeafStruct(t reflect.Type) bool {
-	return t.PkgPath() != "kopos/internal/core"
+	return t.PkgPath() != "roboticus/internal/core"
 }
 
 func anchorSuffix(fc fieldComment) string {
@@ -220,7 +220,7 @@ func cellOr(s, fallback string) string {
 	return s
 }
 
-const docHeader = "# Kopos Configuration Reference\n\n" +
+const docHeader = "# Roboticus Configuration Reference\n\n" +
 	"GENERATED from the Go config structs in `internal/core` by `cmd/gen-config-doc` " +
 	"(`just gen-config-doc`). Do not edit by hand (edit the field doc-comments and regenerate). " +
 	"Enumeration is structural: every `core.Config` field appears here, including the element types " +

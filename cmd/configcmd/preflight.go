@@ -1,4 +1,4 @@
-// preflight.go — `kopos config preflight`: is the configured primary route actually usable
+// preflight.go — `roboticus config preflight`: is the configured primary route actually usable
 // RIGHT NOW?
 //
 // The daemon already runs this check at boot and prints it advisorily: a real user with fallbacks
@@ -17,8 +17,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/llm"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/llm"
 )
 
 var preflightStrict bool

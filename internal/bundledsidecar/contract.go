@@ -1,4 +1,4 @@
-// contract.go enumerates every sidecar kopos SHIPS, PROVISIONS and MANAGES, and records how
+// contract.go enumerates every sidecar roboticus SHIPS, PROVISIONS and MANAGES, and records how
 // each one satisfies the nine requirements a bundled sidecar owes.
 //
 // WHY THIS EXISTS, stated plainly because the reason is the whole design:
@@ -32,8 +32,8 @@
 package bundledsidecar
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/voice"
 )
 
 // Bundled is the enumeration. A process supervised as a bundled sidecar and absent here is caught by
@@ -176,7 +176,7 @@ var Bundled = []Sidecar{
 			MechanicCoverage: {
 				// The capability domain's checkEmbedderTier probes the embedder's LIVE tier through
 				// llm.BuildEmbedder (the mechanic-side buildEmbedder seam) and proposes
-				// `kopos models provision-embedder` when a configured semantic embedder has
+				// `roboticus models provision-embedder` when a configured semantic embedder has
 				// silently dropped to the n-gram floor. The witness is that resolver, referenced from
 				// internal/mechanic, matching how the chat and whisper cells name the subsystem symbol
 				// the mechanic reaches for; the named tests pin the check's behaviour.
@@ -265,7 +265,7 @@ var Bundled = []Sidecar{
 		},
 	},
 	{
-		// The macOS on-device Speech helper. It is bundled - kopos builds, ships, provisions and
+		// The macOS on-device Speech helper. It is bundled - roboticus builds, ships, provisions and
 		// resolves it - but it is materially different from the three engine sidecars above: it ships
 		// a thin HELPER over Apple's SFSpeechRecognizer, and the engine and model are the OS's. The
 		// evidence below is adapted to that truth rather than dogmatically templated: the name is the
@@ -284,8 +284,8 @@ var Bundled = []Sidecar{
 			PinnedArtifact: {
 				Kind: Exemption,
 				Reason: "there is no downloaded engine model to pin by bytes: the recognizer and the locale model are the " +
-					"operating system's (Apple's on-device SFSpeechRecognizer), not an artifact kopos fetches, so a Repo/File/SHA256 " +
-					"spin like whisper's WhisperSpec has nothing to describe. The one artifact kopos does ship, the kopos-speech " +
+					"operating system's (Apple's on-device SFSpeechRecognizer), not an artifact roboticus fetches, so a Repo/File/SHA256 " +
+					"spin like whisper's WhisperSpec has nothing to describe. The one artifact roboticus does ship, the roboticus-speech " +
 					"helper binary, is provisioned through the installer with a release SHA256SUMS check and ad-hoc code signing rather than a " +
 					"compile-time byte pin in source. WHAT CAN DRIFT: the helper binary carries no source-level byte pin, so a change to how the " +
 					"CI job builds or names the asset is caught only by the install-time SHA256SUMS verification and the asset-name test, not by a " +
@@ -296,7 +296,7 @@ var Bundled = []Sidecar{
 			ProvisioningWired: {
 				// The installer chain: applySpeechRuntimeUpdate calls the shared fetch/verify/sign/install
 				// applyBundledSidecarRuntimeUpdate, and is itself called by runUpdateAll (the live
-				// `kopos upgrade` path). Unwiring it leaves the helper unprovisioned with nothing
+				// `roboticus upgrade` path). Unwiring it leaves the helper unprovisioned with nothing
 				// fetching the bytes, the exec-per-call analogue of KOP-56 (#289). The entry is applySpeechRuntimeUpdate
 				// because its caller runUpdateAll is a top-level function; runUpdateAll's own caller is the
 				// cobra RunE closure in a var initializer, which the chain scanner does not descend into.
@@ -349,7 +349,7 @@ var Bundled = []Sidecar{
 			},
 			OutputNamesEngineAndModel: {
 				// Every transcript names Apple's on-device recognizer and the locale truthfully, never a
-				// fabricated Kopos model id, pinned by the pure attribution test.
+				// fabricated Roboticus model id, pinned by the pure attribution test.
 				Kind:  NamedTest,
 				Tests: []TestRef{{Pkg: "internal/voice", Name: "TestMacOSSpeechAttribution_NamesRecognizerAndLocale"}},
 			},

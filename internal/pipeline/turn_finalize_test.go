@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/inflight"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/proc"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/inflight"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/proc"
+	"roboticus/internal/testutil"
 )
 
 // errFinalizeFixture stands for a failure the turn produced itself, as opposed to a cancellation

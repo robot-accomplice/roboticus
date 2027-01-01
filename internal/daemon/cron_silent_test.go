@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/schedule"
+	"roboticus/internal/schedule"
 )
 
 // EA-R22: an inbox check that found nothing must not message the principal every 15 minutes. The

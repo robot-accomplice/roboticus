@@ -4,9 +4,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 )
 
 const (

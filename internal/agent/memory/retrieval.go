@@ -9,10 +9,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/db/vecstore"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/db/vecstore"
+	"roboticus/internal/llm"
 )
 
 // RetrievalConfig controls hybrid RAG behavior.

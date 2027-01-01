@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	agencycore "kopos/internal/agency"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	agencycore "roboticus/internal/agency"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func TestAgencyStatusCmd_DoesNotUseAPILoopback(t *testing.T) {

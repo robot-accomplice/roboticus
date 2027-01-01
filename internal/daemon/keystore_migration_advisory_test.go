@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/keystore"
+	"roboticus/internal/keystore"
 )
 
 // The operator must SEE that the boot rewrote every secret, and where the original is. The
@@ -17,8 +17,8 @@ func TestAdviseKeystoreMigration_TellsTheOperatorWhereTheOriginalIs(t *testing.T
 	report := keystore.KeystoreMigrationReport{
 		Attempted:  true,
 		Migrated:   true,
-		BackupPath: "/home/op/.kopos/keystore.enc.pre-rename",
-		Detail:     "keystore migrated to the current machine key; the pre-rename original is kept at /home/op/.kopos/keystore.enc.pre-rename",
+		BackupPath: "/home/op/.roboticus/keystore.enc.pre-rename",
+		Detail:     "keystore migrated to the current machine key; the pre-rename original is kept at /home/op/.roboticus/keystore.enc.pre-rename",
 	}
 	got := captureBootAdvisoriesForTest(t, func() { adviseKeystoreMigration(report) })
 	if !strings.Contains(got, "keystore.enc.pre-rename") {

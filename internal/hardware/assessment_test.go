@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // classifyGPU is a PLATFORM-CAPABILITY map, kept honest: macOS is always Metal; a

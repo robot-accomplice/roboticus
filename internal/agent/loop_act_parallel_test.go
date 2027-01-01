@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
 )
 
 // KOP-316: one model response often asks for several independent reads. Run serially, the turn

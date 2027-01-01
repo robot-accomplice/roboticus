@@ -7,14 +7,14 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/retrypolicy"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/retrypolicy"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turnpolicy"
 
 	"github.com/rs/zerolog/log"
 )

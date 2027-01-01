@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 
 	"github.com/rs/zerolog/log"
 )

@@ -9,7 +9,7 @@ import "testing"
 // read (so the curb arms and refuses selectors) while arming zero refs (so grounding fails open and
 // accepts any ref at all). The agent is left with exactly one legal move, and it is the dishonest one.
 //
-// Recorded (kopos.db), both after shell reads that returned "elements":[]:
+// Recorded (roboticus.db), both after shell reads that returned "elements":[]:
 //
 //	12:09:10  browser_type {"ref":"e16", ...}                 status=success  "Entered text into ref e16."
 //	10:03:12  browser_type {"selector":"#search-input-box"}   status=success  "selector refused: you authored..."

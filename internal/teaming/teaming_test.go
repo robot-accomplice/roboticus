@@ -11,12 +11,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/api/routes"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/teaming"
-	"kopos/internal/testutil"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/teaming"
+	"roboticus/internal/testutil"
 )
 
 type fakePeerPipeline struct {

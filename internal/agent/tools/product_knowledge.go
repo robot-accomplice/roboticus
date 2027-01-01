@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"kopos/internal/productknowledge"
+	"roboticus/internal/productknowledge"
 )
 
 type ProductKnowledgeTool struct {
@@ -19,7 +19,7 @@ func NewProductKnowledgeTool(service *productknowledge.Service) *ProductKnowledg
 func (t *ProductKnowledgeTool) Name() string { return "search_kopos_product_knowledge" }
 
 func (t *ProductKnowledgeTool) Description() string {
-	return "Search source-backed Kopos product documentation. Use only when the user's request asks about Kopos setup, configuration, interfaces, integrations, troubleshooting, release behavior, or product capabilities."
+	return "Search source-backed Roboticus product documentation. Use only when the user's request asks about Roboticus setup, configuration, interfaces, integrations, troubleshooting, release behavior, or product capabilities."
 }
 
 func (t *ProductKnowledgeTool) Risk() RiskLevel { return RiskSafe }
@@ -30,7 +30,7 @@ func (t *ProductKnowledgeTool) ParameterSchema() json.RawMessage {
 		"properties": {
 			"query": {
 				"type": "string",
-				"description": "The complete user request or focused Kopos product question to search against source-backed documentation."
+				"description": "The complete user request or focused Roboticus product question to search against source-backed documentation."
 			},
 			"limit": {
 				"type": "integer",
@@ -45,7 +45,7 @@ func (t *ProductKnowledgeTool) ParameterSchema() json.RawMessage {
 
 func (t *ProductKnowledgeTool) Execute(_ context.Context, params string, _ *Context) (*Result, error) {
 	if t == nil || t.service == nil {
-		return &Result{Output: "Source-backed Kopos product knowledge is unavailable in this runtime.", Source: "builtin"}, nil
+		return &Result{Output: "Source-backed Roboticus product knowledge is unavailable in this runtime.", Source: "builtin"}, nil
 	}
 	var args struct {
 		Query string `json:"query"`

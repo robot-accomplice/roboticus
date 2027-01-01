@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/voice"
+	"roboticus/internal/core"
+	"roboticus/internal/voice"
 )
 
 // stubMacOSSpeechStatus replaces the buildMacOSSpeechStatus seam with a fixed status/error for one
@@ -172,7 +172,7 @@ func TestCheckMacOSSpeechAuthorization_DeclinesWhenWhisperSidecarOwnsSTT(t *test
 // WHY: a helper that cannot be probed at all (missing binary, spawn failure) must still surface as
 // a finding, never a silent pass -- the operator configured macos_speech and it is not working.
 func TestCheckMacOSSpeechAuthorization_ProbeErrorReported(t *testing.T) {
-	stubMacOSSpeechStatus(t, voice.MacOSSpeechStatus{}, errors.New("kopos-speech not found on PATH"))
+	stubMacOSSpeechStatus(t, voice.MacOSSpeechStatus{}, errors.New("roboticus-speech not found on PATH"))
 
 	cfg := macOSSpeechConfig()
 	d := capabilityDomain{cfg: &cfg}

@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 
-	"kopos/internal/db"
-	"kopos/internal/mail"
+	"roboticus/internal/db"
+	"roboticus/internal/mail"
 )
 
 var (

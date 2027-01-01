@@ -5,16 +5,16 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/perception"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/perception"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
 )
 
 func TestTurnPolicy_LocalIntegrationHealthIsNotFocusedWebRead(t *testing.T) {

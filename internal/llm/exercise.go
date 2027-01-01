@@ -96,7 +96,7 @@ type ExerciseScoringContract struct {
 // graded as if it never used a tool. Declared here, beside the prompts, so a prompt and its file
 // change together.
 var ExerciseWorkspaceFixtures = map[string]string{
-	"README.md": "# Kopos benchmark workspace\n\nThis workspace holds the files the Kopos model exercise reads.\nFixture marker: amber-heron-42\n",
+	"README.md": "# Roboticus benchmark workspace\n\nThis workspace holds the files the Roboticus model exercise reads.\nFixture marker: amber-heron-42\n",
 	"config_parser.go": `package config
 
 import (

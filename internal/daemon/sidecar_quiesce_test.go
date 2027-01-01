@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Quiescing stops every RUNNING bundled llama-server sidecar (embedder + chat)

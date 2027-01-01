@@ -5,9 +5,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/llm"
-	"kopos/internal/plugin"
-	"kopos/internal/pluginstate"
+	"roboticus/internal/llm"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
 
 // ListPlugins returns all registered plugins.

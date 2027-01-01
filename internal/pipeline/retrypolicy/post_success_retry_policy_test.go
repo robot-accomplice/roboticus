@@ -3,7 +3,7 @@ package retrypolicy
 import (
 	"testing"
 
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/pipeline/guards"
 )
 
 func TestDecideGuardRetryAfterProgress_SuppressesNarrativeOnlyGuard(t *testing.T) {

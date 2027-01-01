@@ -97,7 +97,7 @@ point each from precision, robustness, fit and scale; effort went from 5 to 2.
    answers the same cases, so recall is measured for every candidate, not estimated.
 2. Extend the live recall cases with the paraphrase set and the time set. Add time cases to the CI
    fixture: the same fact stated twice with different values on different days.
-3. Run `kopos memory recall-eval` for each candidate against the same copy of the live store, with
+3. Run `roboticus memory recall-eval` for each candidate against the same copy of the live store, with
    the embedder running. Record each run in the curve file with the candidate's name.
 4. Measure latency and model server load in the same runs.
 5. Fill the matrix, decide, and add the summary entry to `docs/architext/data/decisions.json`.

@@ -6,7 +6,7 @@ import (
 )
 
 // handleDBResetControl truncates all runtime data through the daemon's OWN Store
-// connection (schema preserved). Routing `kopos reset` through the daemon — when
+// connection (schema preserved). Routing `roboticus reset` through the daemon — when
 // one is running — avoids opening the live database from a second CLI process, the
 // cross-process writer contention/corruption vector this whole change closes; it is
 // the same pattern as daemon-routed `mechanic --repair`.

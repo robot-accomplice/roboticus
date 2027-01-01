@@ -16,7 +16,7 @@ func TestVerifyFileSignature_ValidTamperedAndWrongKey(t *testing.T) {
 		t.Fatalf("generate key: %v", err)
 	}
 	pubHex := hex.EncodeToString(pub)
-	payload := []byte("abcdef1234567890  kopos-linux-amd64\n")
+	payload := []byte("abcdef1234567890  roboticus-linux-amd64\n")
 	sig := ed25519.Sign(priv, payload)
 
 	dir := t.TempDir()
@@ -45,7 +45,7 @@ func TestVerifyFileSignature_ValidTamperedAndWrongKey(t *testing.T) {
 
 	// Tampered payload fails.
 	tamperedPath := filepath.Join(dir, "SHA256SUMS.tampered.txt")
-	if err := os.WriteFile(tamperedPath, []byte("0000000000000000  kopos-linux-amd64\n"), 0o644); err != nil {
+	if err := os.WriteFile(tamperedPath, []byte("0000000000000000  roboticus-linux-amd64\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifyFileSignature(tamperedPath, hexSigPath, pubHex); err == nil {
@@ -81,7 +81,7 @@ func TestSignFile_RoundTripAndKeyRotation(t *testing.T) {
 	dir := t.TempDir()
 	sumsPath := filepath.Join(dir, "SHA256SUMS.txt")
 	sigPath := filepath.Join(dir, "SHA256SUMS.txt.sig")
-	if err := os.WriteFile(sumsPath, []byte("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  kopos-linux-amd64\n"), 0o600); err != nil {
+	if err := os.WriteFile(sumsPath, []byte("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  roboticus-linux-amd64\n"), 0o600); err != nil {
 		t.Fatalf("write sums: %v", err)
 	}
 

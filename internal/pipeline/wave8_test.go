@@ -3,9 +3,9 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/posturn"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/posturn"
+	"roboticus/internal/pipeline/trace"
 )
 
 // --- #72 Guard Verdict Tests ---

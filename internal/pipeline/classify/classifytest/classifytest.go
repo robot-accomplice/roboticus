@@ -8,7 +8,7 @@
 // and its sub-packages share one copy of each fixture (KOP-441).
 package classifytest
 
-import "kopos/internal/pipeline/classify"
+import "roboticus/internal/pipeline/classify"
 
 var (
 	// SocialLeaning is a turn that the social intent head decides.

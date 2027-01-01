@@ -10,7 +10,7 @@
 // which must NOT displace) from topic shifts (which must displace), and logs the
 // affirmation/related margins so PendingActionAffirmationFloor and
 // PendingActionDivergenceMargin can be recalibrated. Skips if Ollama is
-// unreachable (provision with `kopos models provision-embedder`).
+// unreachable (provision with `roboticus models provision-embedder`).
 package classify
 
 import (
@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 func TestPendingActionTopicDivergenceSoak(t *testing.T) {

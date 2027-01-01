@@ -9,11 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/catalog"
-	"kopos/internal/core"
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/catalog"
+	"roboticus/internal/core"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // catalogSearchLimit caps HuggingFace search hits, matching the dashboard Catalog
@@ -192,7 +192,7 @@ var modelsCatalogInstallCmd = &cobra.Command{
 			return fmt.Errorf("pin local chat host: %w", err)
 		}
 		_ = printBenchmarkField(os.Stdout, "Status", "downloaded, verified, and pinned as the local chat host")
-		fmt.Println("Restart kopos to bring up the newly pinned model.")
+		fmt.Println("Restart roboticus to bring up the newly pinned model.")
 		return nil
 	},
 }

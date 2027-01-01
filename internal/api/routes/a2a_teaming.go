@@ -13,13 +13,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/hostresources/sampler"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline"
-	"kopos/internal/teaming"
-	"kopos/internal/version"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources/sampler"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/teaming"
+	"roboticus/internal/version"
 )
 
 // A2ATeamingDeps bundles the runtime dependencies for /api/a2a/v1/* routes.
@@ -125,7 +125,7 @@ func A2APeerStatus(deps A2ATeamingDeps) http.HandlerFunc {
 			return
 		}
 		cfg := deps.currentConfig()
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		primaryModel := ""
 		if cfg != nil {
 			if strings.TrimSpace(cfg.Agent.Name) != "" {
@@ -190,7 +190,7 @@ func A2APeerDelegate(deps A2ATeamingDeps) http.HandlerFunc {
 		}
 
 		cfg := deps.currentConfig()
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		agentID := "default"
 		if cfg != nil {
 			if strings.TrimSpace(cfg.Agent.Name) != "" {
@@ -294,7 +294,7 @@ func A2APeerMemoryQuery(deps A2ATeamingDeps) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		if cfg := deps.currentConfig(); cfg != nil && strings.TrimSpace(cfg.Agent.Name) != "" {
 			agentName = cfg.Agent.Name
 		}

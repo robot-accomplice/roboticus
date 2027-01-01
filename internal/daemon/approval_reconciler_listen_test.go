@@ -3,9 +3,9 @@ package daemon
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/listen"
-	"kopos/internal/pipeline"
+	"roboticus/internal/core"
+	"roboticus/internal/listen"
+	"roboticus/internal/pipeline"
 )
 
 // A parked approval that originated on the always-on listen surface must RESUME under the ambient

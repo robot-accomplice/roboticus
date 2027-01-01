@@ -3,11 +3,11 @@ package pipeline
 import (
 	"context"
 
-	agentmemory "kopos/internal/agent/memory"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	agentmemory "roboticus/internal/agent/memory"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // ConsolidationOpts configures optional memory curation dependencies.

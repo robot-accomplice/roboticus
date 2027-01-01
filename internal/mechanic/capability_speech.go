@@ -5,7 +5,7 @@
 // The generic local-speech check (checkLocalSpeechBackends) reports "install the backend", which is
 // the wrong instruction for a recognizer that IS installed but not authorized: the fix is granting
 // Speech Recognition in System Settings, or installing an on-device locale model, neither of which
-// is an install of kopos's own helper. So the mac Speech finding lives here with a grant-first
+// is an install of roboticus's own helper. So the mac Speech finding lives here with a grant-first
 // remediation, and checkLocalSpeechBackends skips this backend.
 //
 // The verdict comes from the helper's no-prompt STATUS mode (voice.ProbeMacOSSpeechReadiness), the
@@ -19,7 +19,7 @@ import (
 	"context"
 	"fmt"
 
-	"kopos/internal/voice"
+	"roboticus/internal/voice"
 )
 
 // buildMacOSSpeechStatus is the seam over the real helper status probe. The real probe needs macOS,
@@ -31,7 +31,7 @@ var buildMacOSSpeechStatus = voice.ProbeMacOSSpeechReadiness
 // macOSSpeechGrantRemediation is the operator instruction for an ungranted recognizer. Speech
 // Recognition is a system permission only a logged-in user can give -- CI, automation, and the
 // daemon itself cannot -- so the fix is always a manual grant in System Settings.
-const macOSSpeechGrantRemediation = "grant Speech Recognition to kopos in System Settings > Privacy & Security > Speech Recognition; " +
+const macOSSpeechGrantRemediation = "grant Speech Recognition to roboticus in System Settings > Privacy & Security > Speech Recognition; " +
 	"it is a system permission only a logged-in user can give, so the daemon cannot grant it for you. The first transcription " +
 	"also prompts for it. Until it is granted, local voice transcription is unavailable."
 
@@ -57,7 +57,7 @@ func (d capabilityDomain) checkMacOSSpeechAuthorization(ctx context.Context, rep
 	if err != nil {
 		report.Proposed = append(report.Proposed, Action{
 			Summary:     fmt.Sprintf("voice is configured for the macOS on-device Speech helper, but its status could not be probed: %s", err),
-			Remediation: "install the helper with `kopos upgrade` (it ships as kopos-speech), then " + macOSSpeechGrantRemediation,
+			Remediation: "install the helper with `roboticus upgrade` (it ships as roboticus-speech), then " + macOSSpeechGrantRemediation,
 		})
 		return
 	}

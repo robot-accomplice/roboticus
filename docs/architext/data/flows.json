@@ -610,7 +610,7 @@
         }
       ],
       "guarantees": [
-        "Dashboard normal product behavior does not use same-origin Kopos REST.",
+        "Dashboard normal product behavior does not use same-origin Roboticus REST.",
         "Authority-bearing mutations require explicit confirmation.",
         "Topic snapshots use shared producers."
       ],
@@ -661,7 +661,7 @@
           "from": "cli",
           "to": "sqlite-store",
           "action": "call shared service or repository",
-          "summary": "The command uses the same service/repository seam as the daemon instead of calling Kopos /api routes.",
+          "summary": "The command uses the same service/repository seam as the daemon instead of calling Roboticus /api routes.",
           "data": [
             "runtime-config",
             "telemetry",
@@ -742,7 +742,7 @@
       "id": "external-api-request",
       "name": "External API request",
       "status": "implemented",
-      "summary": "External integration clients may intentionally call /api routes, which must delegate to shared producers/services rather than become internal Kopos buses.",
+      "summary": "External integration clients may intentionally call /api routes, which must delegate to shared producers/services rather than become internal Roboticus buses.",
       "trigger": "An external client sends an HTTP request to /api/**.",
       "actors": [
         "external-api-client"
@@ -815,7 +815,7 @@
         "Architecture rules audit"
       ],
       "knownGaps": [
-        "Kopos still needs a real auth/TLS story before reconsidering internal REST mutation policy."
+        "Roboticus still needs a real auth/TLS story before reconsidering internal REST mutation policy."
       ]
     },
     {
@@ -1190,7 +1190,7 @@
       "name": "Agency and autonomy execution",
       "status": "partial",
       "summary": "The runtime discovers useful work, classifies policy, requests confirmation according to agency/autonomy levels, executes through canonical seams, and audits outcomes.",
-      "trigger": "Scheduler, operator, or agency cadence asks Kopos to look for proactive work.",
+      "trigger": "Scheduler, operator, or agency cadence asks Roboticus to look for proactive work.",
       "actors": [
         "operator"
       ],
@@ -1901,7 +1901,7 @@
       ],
       "verification": [
         "Mail tests",
-        "kopos channels mail-smoke",
+        "roboticus channels mail-smoke",
         "Live IMAP/POP3/SMTP smoke"
       ],
       "knownGaps": [
@@ -2129,10 +2129,10 @@
     },
     {
       "id": "product-knowledge-retrieval",
-      "name": "Kopos product knowledge retrieval",
+      "name": "Roboticus product knowledge retrieval",
       "status": "partial",
-      "summary": "Kopos answers product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts, by two paths: the agent can call the read-only product-knowledge tool, and on every turn a high-threshold semantic gate grants one source-backed passage to the prompt when it is about the turn (cosine >= 0.82 on the bundled nomic embedder).",
-      "trigger": "A user asks how Kopos works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
+      "summary": "Roboticus answers product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts, by two paths: the agent can call the read-only product-knowledge tool, and on every turn a high-threshold semantic gate grants one source-backed passage to the prompt when it is about the turn (cosine >= 0.82 on the bundled nomic embedder).",
+      "trigger": "A user asks how Roboticus works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
       "actors": [
         "operator"
       ],
@@ -2142,7 +2142,7 @@
           "from": "unified-pipeline",
           "to": "product-knowledge-service",
           "action": "invoke source-backed product tool",
-          "summary": "The pipeline exposes a read-only tool; the agent invokes it only when the whole request asks for Kopos product facts. Greetings and ordinary conversation continue through normal inference.",
+          "summary": "The pipeline exposes a read-only tool; the agent invokes it only when the whole request asks for Roboticus product facts. Greetings and ordinary conversation continue through normal inference.",
           "data": [
             "operator-input",
             "telemetry"
@@ -2187,7 +2187,7 @@
           "from": "product-knowledge-service",
           "to": "config-keystore",
           "action": "resolve installed source snapshot",
-          "summary": "Installed runtimes load the registry-managed product-knowledge source snapshot from the Kopos home; development runtimes may fall back to the source checkout.",
+          "summary": "Installed runtimes load the registry-managed product-knowledge source snapshot from the Roboticus home; development runtimes may fall back to the source checkout.",
           "data": [
             "runtime-config",
             "public-metadata"
@@ -2231,7 +2231,7 @@
           "from": "product-knowledge-service",
           "to": "cli",
           "action": "derive command inventory",
-          "summary": "CLI command knowledge is generated from kopos --help and subcommand help; weak help output is fixed at the CLI source instead of copied into knowledge data.",
+          "summary": "CLI command knowledge is generated from roboticus --help and subcommand help; weak help output is fixed at the CLI source instead of copied into knowledge data.",
           "data": [
             "public-metadata"
           ]
@@ -2276,7 +2276,7 @@
       "verification": [
         "Product-knowledge manifest tests",
         "Wiki completeness audit",
-        "Kopos product Q&A drills"
+        "Roboticus product Q&A drills"
       ],
       "knownGaps": [
         "Manifest validation, query-time source search, and tool wiring exist; installed-runtime documentation distribution remains under validation."
@@ -2458,7 +2458,7 @@
         }
       ],
       "guarantees": [
-        "Testing never mutates production ~/.kopos.",
+        "Testing never mutates production ~/.roboticus.",
         "Release ceremony cannot start until strict release gates are green.",
         "Full local and DeepSeek behavior soaks are separate evidence."
       ],
@@ -2581,7 +2581,7 @@
       "name": "Seamless embedder runtime re-provision",
       "status": "implemented",
       "summary": "`upgrade all` replaces the bundled embedder runtime in place by asking a running daemon to quiesce its bundled llama-server sidecars (freeing the mapped files, e.g. the locked libomp DLL on Windows), extracting, then resuming them — no manual daemon stop.",
-      "trigger": "Operator runs `kopos upgrade all` while the daemon is running (Windows; other platforms extract directly).",
+      "trigger": "Operator runs `roboticus upgrade all` while the daemon is running (Windows; other platforms extract directly).",
       "actors": [
         "operator",
         "cli",
@@ -3168,7 +3168,7 @@
         "Audio reaching whisper-server is normalized by the SAME rule the exec-per-call path uses (voice.normalizeWhisperAudio): channel voice notes in ogg/opus/mp3/webm are transcoded to 16 kHz mono PCM16 through the single shared ffmpeg resolver, and a container with no transcode rule is refused as unsupported before any audio is sent.",
         "The model is SHA256-verified before whisper-server is allowed to load it, and the destination filename is flattened so a remote catalog path cannot escape the instance directory.",
         "The attestation is asserted by the daemon that chose, verified and launched that model file, and only while the supervised child is serving. Its digest is MEASURED off the provisioned file rather than echoed from configuration, so it is capable of disagreeing with the caller's pin.",
-        "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or any listener not serving the pinned artifact) receives nothing. This holds in processes with no daemon at all, such as `kopos media transcribe`, where the refusal names the endpoint that failed to attest.",
+        "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or any listener not serving the pinned artifact) receives nothing. This holds in processes with no daemon at all, such as `roboticus media transcribe`, where the refusal names the endpoint that failed to attest.",
         "Readiness PROBES the endpoint rather than reading config and stat-ing files: the mechanic's speech-backend verdict runs the same attestation check the transcriber runs, so a box it calls healthy is one the runtime would actually transcribe on."
       ],
       "failureBehavior": [
@@ -3186,7 +3186,7 @@
       ],
       "knownGaps": [
         "whisper-server exposes no loaded-model field anywhere in its HTTP surface, so the chain of custody is the measured, SHA256-verified file plus the launch argv: the daemon attests liveness and artifact identity, not what the third-party binary internally loaded.",
-        "whisper.cpp publishes prebuilt whisper-server binaries for linux/amd64, linux/arm64 and windows/amd64 only, so the release packages the kopos-whisper-* asset for exactly those platforms (installed by `kopos upgrade`, like the embedder runtime). On macOS no whisper-server can be provisioned - upstream ships only an xcframework library bundle - so config validation refuses whisper_sidecar_enable there unless a hand-built binary is already installed, and packaging macOS would require macOS build runners plus a from-source build."
+        "whisper.cpp publishes prebuilt whisper-server binaries for linux/amd64, linux/arm64 and windows/amd64 only, so the release packages the roboticus-whisper-* asset for exactly those platforms (installed by `roboticus upgrade`, like the embedder runtime). On macOS no whisper-server can be provisioned - upstream ships only an xcframework library bundle - so config validation refuses whisper_sidecar_enable there unless a hand-built binary is already installed, and packaging macOS would require macOS build runners plus a from-source build."
       ],
       "verification": [
         "internal/daemon whisper sidecar lifecycle tests: end-to-end transcription through the attested endpoint against a real supervised child, plus the unprovisioned, disabled and blocked paths",
@@ -3204,7 +3204,7 @@
     {
       "id": "macos-speech-transcription",
       "name": "macOS on-device Speech transcription",
-      "summary": "On macOS the local STT backend is a first-party helper over Apple's SFSpeechRecognizer. The transcriber normalizes channel audio with the shared whisper rule, spawns kopos-speech as its own TCC principal under a bounded deadline, and accepts the transcript only when the helper confirms on-device recognition, attributing it to Apple's recognizer and locale. A result not confirmed on-device, an unauthorized recognizer, or a stalled run each fail loud with a classified error rather than degrading to Apple's cloud or a fabricated transcript.",
+      "summary": "On macOS the local STT backend is a first-party helper over Apple's SFSpeechRecognizer. The transcriber normalizes channel audio with the shared whisper rule, spawns roboticus-speech as its own TCC principal under a bounded deadline, and accepts the transcript only when the helper confirms on-device recognition, attributing it to Apple's recognizer and locale. A result not confirmed on-device, an unauthorized recognizer, or a stalled run each fail loud with a classified error rather than degrading to Apple's cloud or a fabricated transcript.",
       "trigger": "voice.Service.Transcribe with the macos_speech STT backend selected (the macOS local default).",
       "actors": [
         "stt-service",
@@ -3227,7 +3227,7 @@
           "id": "disclaim-spawn-helper",
           "from": "macos-speech-backend",
           "to": "macos-speech-backend",
-          "action": "spawn kopos-speech disclaiming parent TCC responsibility, under a bounded deadline",
+          "action": "spawn roboticus-speech disclaiming parent TCC responsibility, under a bounded deadline",
           "kind": "process",
           "summary": "posix_spawn with responsibility_spawnattrs_setdisclaim makes the helper its own TCC principal, so its embedded signed NSSpeechRecognitionUsageDescription applies regardless of how the daemon was launched. The helper carries no self-timeout, so the spawn is bounded by a deadline that terminates a stalled recognition.",
           "data": [
@@ -3254,7 +3254,7 @@
           "kind": "return",
           "returnOf": "check-on-device",
           "outcome": "on-device confirmed",
-          "summary": "The transcript is labeled with the macos_speech backend and the recognizer plus locale actually used, never a fabricated Kopos model id.",
+          "summary": "The transcript is labeled with the macos_speech backend and the recognizer plus locale actually used, never a fabricated Roboticus model id.",
           "data": [
             "operator-input",
             "telemetry"

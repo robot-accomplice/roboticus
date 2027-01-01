@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Scope tags one memory row with a (kind, id) pair such as principal:a or project:p1. The engine

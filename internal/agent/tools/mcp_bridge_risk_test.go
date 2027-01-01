@@ -3,7 +3,7 @@ package tools
 import (
 	"testing"
 
-	"kopos/internal/mcp"
+	"roboticus/internal/mcp"
 )
 
 func TestMCPToolRisk_HonorsAnnotationsOnlyForTrustedServers(t *testing.T) {

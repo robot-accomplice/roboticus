@@ -8,11 +8,11 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
-	"kopos/internal/redact"
-	"kopos/internal/textutil"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
+	"roboticus/internal/redact"
+	"roboticus/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )

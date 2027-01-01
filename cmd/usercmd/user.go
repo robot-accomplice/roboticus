@@ -1,4 +1,4 @@
-// Package usercmd provides the `kopos user` command group: manage RBAC users,
+// Package usercmd provides the `roboticus user` command group: manage RBAC users,
 // their channel identity bindings, and roles. A turn's authority is resolved from a
 // bound user's role (internal/db RBAC + the daemon claim path), so these commands
 // are how an operator grants or changes who the agent treats as operator/peer/
@@ -13,9 +13,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // Commands returns the `user` command group for registration in root.
@@ -127,7 +127,7 @@ func newCreateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Printf("Created user %q (id %s).\nBind a channel identity: kopos user bind %s <channel> <sender_id>\n", args[0], id, id)
+				fmt.Printf("Created user %q (id %s).\nBind a channel identity: roboticus user bind %s <channel> <sender_id>\n", args[0], id, id)
 				return nil
 			})
 		},
@@ -146,7 +146,7 @@ func newListCmd() *cobra.Command {
 					return err
 				}
 				if len(users) == 0 {
-					fmt.Println("No RBAC users. Create one: kopos user create <name>")
+					fmt.Println("No RBAC users. Create one: roboticus user create <name>")
 					return nil
 				}
 				w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -265,13 +265,13 @@ func newGrantPresetCmd() *cobra.Command {
 		Long: "Atomically binds the (channel, sender_id) identity to a user, assigns the preset\n" +
 			"as its role (with the preset's code-defined authority), and installs the preset's\n" +
 			"starting tool policy for that role, unless the role's policy was already customized\n" +
-			"(then it is left as-is). See available presets: kopos user presets.",
+			"(then it is left as-is). See available presets: roboticus user presets.",
 		Args: cobra.ExactArgs(3),
 		RunE: func(_ *cobra.Command, args []string) error {
 			channel, senderID, presetName := args[0], args[1], args[2]
 			preset, ok := core.RolePresetByName(presetName)
 			if !ok {
-				return fmt.Errorf("unknown preset %q; see: kopos user presets", presetName)
+				return fmt.Errorf("unknown preset %q; see: roboticus user presets", presetName)
 			}
 			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
 				if err := r.GrantRoleAtomic(ctx, channel, senderID, preset.Name, cliActor()); err != nil {

@@ -15,8 +15,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
-	"kopos/internal/mediadevices"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediadevices"
 )
 
 const (

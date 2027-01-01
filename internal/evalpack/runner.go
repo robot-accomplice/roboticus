@@ -16,14 +16,14 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"kopos/internal/agency"
-	"kopos/internal/agent"
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/agency"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
 )
 
 //go:embed packs/*.yaml
@@ -107,7 +107,7 @@ func RunPackWithOptions(ctx context.Context, pack Pack, opts RunOptions) PackRep
 		Total:    len(pack.Scenarios),
 		Results:  make([]ScenarioResult, 0, len(pack.Scenarios)),
 	}
-	tmpDir, err := os.MkdirTemp("", "kopos-evalpack-*")
+	tmpDir, err := os.MkdirTemp("", "roboticus-evalpack-*")
 	if err != nil {
 		for _, sc := range pack.Scenarios {
 			report.Failed++

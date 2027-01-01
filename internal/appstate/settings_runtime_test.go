@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/configstate"
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 const settingsManifest = `[package]
@@ -32,7 +32,7 @@ func installSettingsApp(t *testing.T) (*core.Config, string) {
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	cfg, err := core.LoadConfigFromFile(filepath.Join(res.ProfileDir, "kopos.toml"))
+	cfg, err := core.LoadConfigFromFile(filepath.Join(res.ProfileDir, "roboticus.toml"))
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestInstallFromDir_KeepsManifestForRuntime(t *testing.T) {
 // A profile with no kept manifest (installed before this feature, or not app-based) declares nothing.
 func TestLoadInstalledSettings_MissingManifestMeansNoSettings(t *testing.T) {
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "kopos.db")
+	cfg.Database.Path = filepath.Join(t.TempDir(), "roboticus.db")
 	decls, err := LoadInstalledSettings(&cfg)
 	if err != nil || len(decls) != 0 {
 		t.Fatalf("want no decls and no error, got %v, %v", decls, err)

@@ -11,10 +11,10 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 // TestChannelGuides_AllSnippetsLoadWithZeroUnknownKeysAndValidate pins KOP-386:
@@ -60,7 +60,7 @@ func setupIsolatedChannelConfig(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	testutil.SetHome(t, dir)
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	cfg := core.DefaultConfig()
 	cfg.ProvidersFile = ""
 	cfg.Agent.Workspace = filepath.Join(dir, "workspace")
@@ -79,7 +79,7 @@ func setupIsolatedChannelConfig(t *testing.T) string {
 		core.SetConfigFilePathOverride(prev)
 		viper.Reset()
 	})
-	t.Setenv("KOPOS_CONFIG", cfgPath)
+	t.Setenv("ROBOTICUS_CONFIG", cfgPath)
 	return cfgPath
 }
 

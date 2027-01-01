@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // These tests pin the four defects behind the 2026-11-25 EA overflow on loyd (turn 9881d39b,

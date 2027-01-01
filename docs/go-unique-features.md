@@ -154,7 +154,7 @@ answers over terse cached responses.
 ## Infrastructure
 
 **Env var fallback in keystore Get()**
-The keystore's `Get()` method checks `KOPOS_KEY_{name}` environment
+The keystore's `Get()` method checks `ROBOTICUS_KEY_{name}` environment
 variables as a fallback when a key is not found in the encrypted store. Useful
 for CI/CD and container deployments where secrets come from the environment.
 

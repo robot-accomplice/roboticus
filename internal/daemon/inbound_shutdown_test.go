@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
 )
 
 // countingAdapter hands out a message on every Recv and counts the calls. A real adapter's Recv

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 const defaultCarbonylBinary = "carbonyl"

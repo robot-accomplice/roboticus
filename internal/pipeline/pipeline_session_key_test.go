@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // The Telegram handler (daemon_handlers.go) builds the channel Input with no AgentID, and session
@@ -69,7 +69,7 @@ func TestChannelAndAPITurnsOnSameSessionSerialize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	const sessID = "sess-shared-tg-api"
 	if _, err := store.ExecContext(

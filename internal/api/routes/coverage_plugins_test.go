@@ -9,9 +9,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	agent "kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/plugin"
+	agent "roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/plugin"
 )
 
 // =============================================================================

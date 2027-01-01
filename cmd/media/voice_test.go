@@ -3,7 +3,7 @@ package media
 import (
 	"testing"
 
-	"kopos/internal/voice"
+	"roboticus/internal/voice"
 )
 
 func TestClearInheritedPiperDefaultVoiceClearsCloudDefault(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 // --force deletes a whole directory tree, chosen only by the manifest's package name.
 // core.InstanceDirExplicit states the rule: "I could not tell which instance this is" and
 // "delete the contents of this instance" must never combine into a guess. A directory
-// with no kopos.toml was not written by this installer, so --force must refuse it rather
+// with no roboticus.toml was not written by this installer, so --force must refuse it rather
 // than remove whatever the operator keeps there.
 func TestInstallFromDir_ForceRefusesADirectoryThatIsNotAProfile(t *testing.T) {
 	src := t.TempDir()

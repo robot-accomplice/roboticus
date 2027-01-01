@@ -1,7 +1,7 @@
 package pipeline
 
 import (
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/pipeline/turnpolicy"
 	"strings"
 	"testing"
 )
@@ -10,7 +10,7 @@ import (
 func longMixedSession() *Session {
 	s := NewSession("s", "a", "n")
 	for _, turn := range [][2]string{
-		{"I want to think broadly about technical debt in Kopos. Give me three candidate focus areas in one short paragraph.", "Code refactoring, documentation, performance."},
+		{"I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.", "Code refactoring, documentation, performance."},
 		{"Narrow that to agent behavior and continuity. What is the most important risk?", "Losing state across sessions."},
 		{"Narrow it again to what happens after a user interrupts a topic with a tool request.", "The agent must keep the topic available."},
 		{"For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.", "Understood."},
@@ -50,7 +50,7 @@ func TestSessionNamesNote_OnlyOnTurnsThatReferBack(t *testing.T) {
 	s := longMixedSession()
 	names := extractSessionNames(s.Messages())
 	for prompt, want := range map[string]bool{
-		"Return to the original topic. What did we narrow the Kopos technical-debt discussion down to?": true,
+		"Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to?": true,
 		"What would a good outcome look like for continuity-under-interruption?":                        true,
 		// Refers back, but its reply is a literal: nothing may follow the instruction.
 		"Before the final question, answer with only READY if you still know the original narrowed topic.": false,

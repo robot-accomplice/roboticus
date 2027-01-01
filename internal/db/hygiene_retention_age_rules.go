@@ -166,7 +166,7 @@ var userDecidedClasses = []userDecidedClass{
 			"setting_audit", "mechanic_audit", "subagent_retirements",
 			tableApprovalRequests, "consent_requests",
 			"app_action_autonomy_history", "app_action_outcomes", "app_action_shadow_log",
-			"outbound_write_attempts",
+			"outbound_write_attempts", "agency_initiative_events",
 		},
 		days: func(p RetentionPolicy) int { return p.AuditDays },
 	},

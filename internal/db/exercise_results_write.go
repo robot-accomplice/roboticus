@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/hostresources"
-	"kopos/internal/modelstate"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/modelstate"
 )
 
 const exerciseResultInsertSQL = `INSERT INTO exercise_results (id, run_id, turn_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, artifact_evidence_json, passed, result_class, error_msg, resource_start_json, resource_end_json, model_state_start_json, model_state_end_json, grading_reasons_json, ledger_fault)

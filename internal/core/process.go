@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"time"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 // ProcessRunner abstracts subprocess execution. Enables mock injection

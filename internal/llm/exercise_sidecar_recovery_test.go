@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/modelstate"
+	"roboticus/internal/modelstate"
 )
 
 func TestWaitForLocalSidecarRecovery_WaitsUntilProbeLeavesUnreachable(t *testing.T) {

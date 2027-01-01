@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // Each inbound message with a verdict produces one stored row holding the exact header bytes.

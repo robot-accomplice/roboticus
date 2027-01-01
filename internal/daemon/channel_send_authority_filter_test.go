@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/session"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 func TestFilterUnauthorizedToolDefs_DropsChannelSendBelowSelfGenerated(t *testing.T) {

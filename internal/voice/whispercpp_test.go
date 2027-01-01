@@ -117,13 +117,13 @@ func writeExecutable(t *testing.T, path, body string) string {
 }
 
 func TestWhisperCPPSmoke_Env(t *testing.T) {
-	if os.Getenv("KOPOS_WHISPERCPP_SMOKE") != "1" {
-		t.Skip("set KOPOS_WHISPERCPP_SMOKE=1 with KOPOS_WHISPERCPP_MODEL and KOPOS_WHISPERCPP_AUDIO to run")
+	if os.Getenv("ROBOTICUS_WHISPERCPP_SMOKE") != "1" {
+		t.Skip("set ROBOTICUS_WHISPERCPP_SMOKE=1 with ROBOTICUS_WHISPERCPP_MODEL and ROBOTICUS_WHISPERCPP_AUDIO to run")
 	}
-	modelPath := os.Getenv("KOPOS_WHISPERCPP_MODEL")
-	audioPath := os.Getenv("KOPOS_WHISPERCPP_AUDIO")
+	modelPath := os.Getenv("ROBOTICUS_WHISPERCPP_MODEL")
+	audioPath := os.Getenv("ROBOTICUS_WHISPERCPP_AUDIO")
 	if modelPath == "" || audioPath == "" {
-		t.Fatal("KOPOS_WHISPERCPP_MODEL and KOPOS_WHISPERCPP_AUDIO are required for smoke test")
+		t.Fatal("ROBOTICUS_WHISPERCPP_MODEL and ROBOTICUS_WHISPERCPP_AUDIO are required for smoke test")
 	}
 	audio, err := os.ReadFile(audioPath)
 	if err != nil {
@@ -133,7 +133,7 @@ func TestWhisperCPPSmoke_Env(t *testing.T) {
 		Enabled:          true,
 		STTBackend:       BackendWhisperCPP,
 		TTSBackend:       BackendWhisperCPP,
-		WhisperPath:      os.Getenv("KOPOS_WHISPERCPP_BIN"),
+		WhisperPath:      os.Getenv("ROBOTICUS_WHISPERCPP_BIN"),
 		WhisperModelPath: modelPath,
 		MinConfidence:    0,
 	})

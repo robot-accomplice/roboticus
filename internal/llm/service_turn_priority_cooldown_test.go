@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 func TestTurnPriority_LocalCooldownDefersBackgroundAfterInteractiveTurn(t *testing.T) {

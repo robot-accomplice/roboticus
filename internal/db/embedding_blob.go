@@ -7,9 +7,12 @@ import (
 
 // EmbeddingToBlob serializes a []float32 embedding vector to little-endian bytes.
 func EmbeddingToBlob(embedding []float32) []byte {
-	buf := make([]byte, len(embedding)*4)
-	for i, v := range embedding {
-		binary.LittleEndian.PutUint32(buf[i*4:], math.Float32bits(v))
+	if len(embedding) == 0 {
+		return []byte{}
+	}
+	var buf []byte
+	for _, v := range embedding {
+		buf = binary.LittleEndian.AppendUint32(buf, math.Float32bits(v))
 	}
 	return buf
 }

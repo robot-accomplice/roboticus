@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agency"
-	"kopos/internal/api"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agency"
+	"roboticus/internal/api"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func TestExecuteAgencyDecision_YieldedToTurnRecordsCleanDeferral(t *testing.T) {

@@ -6,7 +6,7 @@ This document is intentionally strict. MCP is not "ready" because the generic pl
 
 v1.0.7 note:
 
-- The authoritative runtime harness is now `kopos mcp validate-sse <NAME>`
+- The authoritative runtime harness is now `roboticus mcp validate-sse <NAME>`
   against a configured named target. It uses the same runtime config
   conversion and SSE transport path as daemon startup and route tests.
 - The fixture evidence in this checklist remains useful as a transport
@@ -80,7 +80,7 @@ MCP docs now state that they no longer support SSE MCP servers, so counting
 Zapier toward cross-vendor SSE proof would be inaccurate.
 
 These are prospects, not proof. They only count once the evidence record above
-is completed from `kopos mcp validate-sse <NAME>`.
+is completed from `roboticus mcp validate-sse <NAME>`.
 
 ## Validation Targets
 
@@ -94,7 +94,7 @@ Define these before running the checklist:
   - Expected tool count: 21 (browser_close, browser_resize, browser_console_messages, browser_handle_dialog, browser_evaluate, plus 16 more)
 - Blessed SSE MCP target(s)
   - For v1.0.7 this must be a named external target exercised through
-    `kopos mcp validate-sse <NAME>`.
+    `roboticus mcp validate-sse <NAME>`.
   - The in-tree SSE fixture remains a transport regression only.
   - The checklist must explicitly name each target that counted toward release
     proof and include its evidence record.
@@ -114,13 +114,13 @@ Evidence:
 
 ```
 $ go test ./internal/mcp/...
-ok      kopos/internal/mcp  2.483s
+ok      roboticus/internal/mcp  2.483s
 
 $ go test -tags=integration ./internal/mcp/... -v
 ... (29 PASS lines covering generic transport, SSE handshake,
      resource registry, type roundtrips, config marshalling)
 PASS
-ok      kopos/internal/mcp  2.483s
+ok      roboticus/internal/mcp  2.483s
 
 No tests skipped. Real-server tests previously skipped because
 "blessed MCP targets are not configured" are now exercised by the
@@ -242,7 +242,7 @@ R-MCP-DIAG-1..3 in docs/regression-test-matrix.md lock the contract.
 Evidence:
 
 ```
-Pre-v1.0.6 config (~/.kopos/kopos.toml [mcp] section):
+Pre-v1.0.6 config (~/.roboticus/roboticus.toml [mcp] section):
 
   [[mcp.servers]]
   name = 'playwright'

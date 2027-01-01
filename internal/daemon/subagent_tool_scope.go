@@ -5,10 +5,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 // scopeToolSurfaceForSubagent trims the tool surface offered to the model to the running

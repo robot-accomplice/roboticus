@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
 
 	"github.com/rs/zerolog/log"
 )

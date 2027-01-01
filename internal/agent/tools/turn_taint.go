@@ -5,7 +5,7 @@ package tools
 import (
 	"strings"
 
-	"kopos/internal/agent/memory"
+	"roboticus/internal/agent/memory"
 )
 
 // slackReadTools return messages, names and profiles that Slack users wrote.

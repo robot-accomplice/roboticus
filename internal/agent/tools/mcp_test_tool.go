@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/mcp"
+	"roboticus/internal/core"
+	"roboticus/internal/mcp"
 )
 
 type mcpTester interface {

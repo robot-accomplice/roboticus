@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // Source extraction (dreaming plan F6, decision B; docs/design/dreaming-f6-sources.md). Fact

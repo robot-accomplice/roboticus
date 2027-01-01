@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestEmbeddingResolution_BundledEngineNeverSelectsOllama locks the fix for the local-chat-host
@@ -22,7 +22,7 @@ func TestEmbeddingResolution_BundledEngineNeverSelectsOllama(t *testing.T) {
 	load := func(t *testing.T, body string) core.Config {
 		t.Helper()
 		dir := t.TempDir()
-		p := filepath.Join(dir, "kopos.toml")
+		p := filepath.Join(dir, "roboticus.toml")
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

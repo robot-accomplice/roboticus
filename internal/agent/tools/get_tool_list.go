@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/security"
+	"roboticus/internal/security"
 )
 
 // GetToolListTool lets the model actively query the full tool catalog on demand. The

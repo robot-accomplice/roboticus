@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // On 2026-12-05 (turn bb9dd355) the agent sent an intro email, then searched and read mail. To fit

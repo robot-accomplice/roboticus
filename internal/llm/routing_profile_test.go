@@ -8,7 +8,7 @@ import (
 )
 
 // KOP-437: the routing profile had two homes. The dashboard wrote models.routing.profile to
-// kopos.toml, which no router ever read, while the router loaded runtime_settings at boot.
+// roboticus.toml, which no router ever read, while the router loaded runtime_settings at boot.
 // An operator's applied profile therefore never changed routing. SaveRoutingProfile is the
 // one write path: it normalizes, persists to the DB, and applies to the live router, and a
 // restarted service loads the same weights.

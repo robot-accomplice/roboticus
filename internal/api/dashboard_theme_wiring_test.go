@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/themestate"
+	"roboticus/internal/themestate"
 )
 
 // A theme setting that the page never reads does nothing, with no error anywhere. Three did

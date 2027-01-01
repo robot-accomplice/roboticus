@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/trace"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/trace"
 )
 
 func isDirectRandomToolUseRequest(prompt string) bool {

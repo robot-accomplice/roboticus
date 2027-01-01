@@ -1,6 +1,6 @@
 package memory
 
-import "kopos/internal/vecmath"
+import "roboticus/internal/vecmath"
 
 // CosineSimilarity computes the cosine similarity between two vectors.
 // Returns 0.0 if either vector is zero-length or all-zeros.

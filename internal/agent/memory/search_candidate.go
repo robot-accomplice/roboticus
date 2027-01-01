@@ -10,7 +10,7 @@ import (
 // search candidate through the same retrieval a turn uses, on the same store copy and the same
 // cases. A candidate is selected by name in RetrievalConfig.Search, so every candidate runs behind
 // one setting and shares the fuser, the reranker and the age handling. The setting is experimental:
-// it is set only by `kopos memory recall-eval --leg`, never by the daemon configuration, until the
+// it is set only by `roboticus memory recall-eval --leg`, never by the daemon configuration, until the
 // bake-off decides.
 
 // SearchCandidate names the search mechanism retrieval uses to find candidate rows.

@@ -9,9 +9,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/catalog"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/catalog"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // resolveCatalogSource selects the catalog Source from the control's optional

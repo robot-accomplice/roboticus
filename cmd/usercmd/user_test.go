@@ -3,7 +3,7 @@ package usercmd
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // validRole guards `user role` input: an unknown role must be REJECTED rather than

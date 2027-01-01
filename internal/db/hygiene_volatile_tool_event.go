@@ -3,7 +3,7 @@ package db
 import (
 	"context"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // Volatile tool-event hygiene constants — moved from cmd/admin so the maintenance

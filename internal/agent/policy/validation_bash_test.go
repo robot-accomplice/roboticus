@@ -3,7 +3,7 @@ package policy
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // On 2026-12-05 (turn 88e3aa87) the validation rule denied this bash command for "$(" and "; curl".

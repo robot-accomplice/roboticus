@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 // WHY. On a live instance 79 of 94 curation runs promoted nothing, and the log could not say why.

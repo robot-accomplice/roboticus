@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/pipeline/classify"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/pipeline/classify"
 )
 
 // GuardContext provides rich context for guards that need more than just the

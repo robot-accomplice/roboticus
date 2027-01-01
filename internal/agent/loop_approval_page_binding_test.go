@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/browser"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/browser"
+	"roboticus/internal/llm"
 )
 
 type stubPageBrowser struct {

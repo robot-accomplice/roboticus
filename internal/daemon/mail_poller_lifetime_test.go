@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
 )
 
 // blockingMailAdapter is an email adapter whose mail poller runs until its context is cancelled,

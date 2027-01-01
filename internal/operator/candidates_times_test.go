@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestDetectCandidates_LastActiveIsATimestamp(t *testing.T) {

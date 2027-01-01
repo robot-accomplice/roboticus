@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The speech helper's name exists in three places that had nothing connecting them:
@@ -15,10 +15,10 @@ import (
 //	.github/workflows/release.yml   packages and names the asset (a YAML string)
 //	core.SpeechHelperBinaryName     is what the runtime opens    (a Go constant)
 //
-// On 2026-08-20 the product rename (10d79a7c) moved the Go constant to "kopos-speech" and
+// On 2026-08-20 the product rename (10d79a7c) moved the Go constant to "roboticus-speech" and
 // left build.sh emitting "roboticus-speech". Every Go test stayed green, because they all
 // read the constant and were therefore self-consistent; the builder was the one participant
-// nothing checked. CI would have produced an archive named kopos-speech-<ver>-darwin-<arch>
+// nothing checked. CI would have produced an archive named roboticus-speech-<ver>-darwin-<arch>
 // containing bin/roboticus-speech, the installer would have unpacked it, and macOS voice
 // transcription would have been silently dead in the release: the runtime opens a path that
 // nothing ever wrote.

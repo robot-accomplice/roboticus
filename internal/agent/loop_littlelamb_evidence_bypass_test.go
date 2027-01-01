@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/agent/littlelamb"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/littlelamb"
+	"roboticus/internal/llm"
 )
 
 // recordedChurnDraft is the draft turn 8a121094 emitted and re-emitted until the loop

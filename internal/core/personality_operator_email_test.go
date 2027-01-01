@@ -69,7 +69,8 @@ func TestLoadOperatorConfig_WarnsOnMisplacedContextKey(t *testing.T) {
 		t.Fatalf("misplaced context should not populate top-level Context; got %q", op.Context)
 	}
 	logged := buf.String()
-	for _, want := range []string{`"level":"warn"`, opPath, `"table":"preferences"`, `"key":"context"`} {
+	jsonEscapedOpPath := strings.ReplaceAll(opPath, `\`, `\\`)
+	for _, want := range []string{`"level":"warn"`, jsonEscapedOpPath, `"table":"preferences"`, `"key":"context"`} {
 		if !strings.Contains(logged, want) {
 			t.Errorf("expected WARN log containing %q, got: %s", want, logged)
 		}

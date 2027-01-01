@@ -3,7 +3,7 @@ package daemon
 import (
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agency"
+	"roboticus/internal/agency"
 )
 
 // agencyBudgetPausedOutcome marks a decision or loop pause triggered by the

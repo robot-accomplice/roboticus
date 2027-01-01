@@ -7,10 +7,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/schedule"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/schedule"
 )
 
 // heartbeatStartupDelay lets the system settle after startup before the first
@@ -139,33 +139,33 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		HygieneInterval: 24 * time.Hour,
 		// Report-only: surface that the persisted config has invalid values the
 		// mechanic could heal, WITHOUT auto-rewriting (prompt-first). The operator
-		// runs `kopos mechanic repair` to apply the proposal.
+		// runs `roboticus mechanic repair` to apply the proposal.
 		ConfigRepairsReport: d.reportConfigRepairsAvailable,
 		// Report-only: surface that the agent workspace holds unambiguous
 		// detritus the mechanic could quarantine, WITHOUT moving anything
-		// (prompt-first). The operator runs `kopos mechanic repair`.
+		// (prompt-first). The operator runs `roboticus mechanic repair`.
 		WorkspaceDetritusReport: d.reportWorkspaceDetritusAvailable,
 		// Report-only: surface dead plugins / stale skills the mechanic could
 		// reconcile, WITHOUT acting (prompt-first). The operator runs
-		// `kopos mechanic repair`.
+		// `roboticus mechanic repair`.
 		PluginsSkillsReport: d.reportPluginsSkillsAvailable,
 		// Report-only: surface security posture findings, WITHOUT changing any
 		// security config (the security domain never mutates). The operator runs
-		// `kopos mechanic check`.
+		// `roboticus mechanic check`.
 		SecurityFindingsReport: d.reportSecurityFindingsAvailable,
 		// Report-only: surface a self-heal the mechanic CONCLUDED from recorded
 		// diagnostics (e.g. a memory-pressure ctx_size reduction), WITHOUT applying it
 		// (the autonomic domain rewrites config; prompt-first). The operator applies via
-		// `kopos mechanic --repair`.
+		// `roboticus mechanic --repair`.
 		AutonomicReport: d.reportAutonomicAvailable,
 		// Report-only: surface how much disk the mechanic could reclaim from stale
 		// safety/undo artifacts, WITHOUT deleting anything (the disk domain deletes
-		// files; prompt-first). The operator applies via `kopos mechanic --repair`.
+		// files; prompt-first). The operator applies via `roboticus mechanic --repair`.
 		DiskReclaimReport: d.reportDiskReclaimAvailable,
 		// Report-only: surface stuck scratchpad lifecycle state (orphaned, stranded,
 		// undistilled backlog, reclaimable husks, unqueryable tags), WITHOUT moving or
 		// deleting rows (prompt-first). The operator applies via
-		// `kopos mechanic repair`.
+		// `roboticus mechanic repair`.
 		ScratchpadReport:       d.reportScratchpadAvailable,
 		MechanicReportInterval: time.Duration(d.cfg.Heartbeat.MechanicReportIntervalMinutes) * time.Minute,
 		// Rule 14: alarm when a maintenance tick outlasts its own interval — a pass that

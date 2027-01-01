@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
+	"roboticus/internal/agent/policy"
 )
 
 // EMAIL NEVER APPROVES (KOP-310). An operator who asked by email is asked on the channels that can

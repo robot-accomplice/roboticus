@@ -11,7 +11,7 @@
 // corpus (testdata/guard_embedder_soak_corpus.json) is held out from the
 // exemplars in semantic_classifier.go so the comparison measures generalization,
 // not memorization. If Ollama is unreachable the test skips (provision with
-// `kopos models provision-embedder`).
+// `roboticus models provision-embedder`).
 package classify
 
 import (
@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 type guardSoakCase struct {

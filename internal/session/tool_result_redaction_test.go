@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/redact"
+	"roboticus/internal/redact"
 )
 
 const probeAPIKey = "sk-livetestkey0123456789abcdefghij"

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/mechanic"
-	"kopos/internal/testutil"
+	"roboticus/internal/mechanic"
+	"roboticus/internal/testutil"
 )
 
 // TestMechanicRepairTool_RunsSharedRepairRoutine proves the agent self-repair

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/proc"
-	"kopos/internal/textutil"
+	"roboticus/internal/proc"
+	"roboticus/internal/textutil"
 )
 
 const gholaMaxStdoutBytes = 512 * 1024

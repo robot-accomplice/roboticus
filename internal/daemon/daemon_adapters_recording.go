@@ -12,12 +12,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/session"
-	"kopos/internal/textutil"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 )
 
 // toolLedgerPersistTimeout bounds the detached ledger write. It mirrors the pipeline's

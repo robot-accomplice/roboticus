@@ -4,9 +4,9 @@ package memory
 import (
 	"context"
 	"database/sql"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 
 	"github.com/rs/zerolog/log"
 )

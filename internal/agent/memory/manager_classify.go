@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // classifyTurnPrototypes are prototype texts for each turn type.
@@ -146,7 +146,7 @@ func shouldSkipVolatileToolEventMemory(content string) bool {
 	if isToolFailure(lower) || isToolFailure(body) {
 		return true
 	}
-	// Kopos framework control messages (suppressed replays, denials, loop guards)
+	// Roboticus framework control messages (suppressed replays, denials, loop guards)
 	// are runtime plumbing, never durable facts (#325).
 	for _, marker := range []string{
 		"rejected]",

@@ -8,11 +8,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/cmd/internal/cmdutil"
-	agencycore "kopos/internal/agency"
-	"kopos/internal/agencystate"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/cmdutil"
+	agencycore "roboticus/internal/agency"
+	"roboticus/internal/agencystate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 var agencyCmd = &cobra.Command{

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/agency"
-	"kopos/internal/core"
+	"roboticus/internal/agency"
+	"roboticus/internal/core"
 )
 
 func TestAgencyRepository_RecordAndListDecision(t *testing.T) {

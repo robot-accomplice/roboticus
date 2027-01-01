@@ -7,22 +7,22 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
-	"kopos/internal/mail"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mail"
 )
 
 // TestLiveInboxRead is a MANUAL, gated verification against the real configured
-// mailbox (e.g. a Proton Bridge). It is skipped unless KOPOS_LIVE_IMAP_VERIFY=1.
+// mailbox (e.g. a Proton Bridge). It is skipped unless ROBOTICUS_LIVE_IMAP_VERIFY=1.
 // Read-only: ListRecent fetches with BODY.PEEK and never touches state.db.
 func TestLiveInboxRead(t *testing.T) {
-	if os.Getenv("KOPOS_LIVE_IMAP_VERIFY") != "1" {
-		t.Skip("set KOPOS_LIVE_IMAP_VERIFY=1 to run against the live bridge")
+	if os.Getenv("ROBOTICUS_LIVE_IMAP_VERIFY") != "1" {
+		t.Skip("set ROBOTICUS_LIVE_IMAP_VERIFY=1 to run against the live bridge")
 	}
-	cfgPath := os.Getenv("KOPOS_CONFIG")
+	cfgPath := os.Getenv("ROBOTICUS_CONFIG")
 	if cfgPath == "" {
 		home, _ := os.UserHomeDir()
-		cfgPath = filepath.Join(home, ".kopos", "kopos.toml")
+		cfgPath = filepath.Join(home, ".roboticus", "roboticus.toml")
 	}
 	cfg, err := core.LoadConfigFromFile(cfgPath)
 	if err != nil {

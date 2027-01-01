@@ -11,7 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 var skillNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{1,127}$`)
@@ -98,10 +98,18 @@ func (r *SkillCompositionRepository) Upsert(ctx context.Context, spec SkillCompo
 	if err != nil {
 		return false, nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	absBase, err := filepath.Abs(r.skillsDir)
+	if err != nil {
+		return false, nil, fmt.Errorf("resolve skills directory: %w", err)
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil || !strings.HasPrefix(absPath, absBase+string(filepath.Separator)) {
+		return false, nil, fmt.Errorf("skill path escapes skills directory")
+	}
+	if err := os.MkdirAll(absBase, 0o755); err != nil {
 		return false, nil, fmt.Errorf("create skills directory: %w", err)
 	}
-	if err := os.WriteFile(path, rendered, 0o644); err != nil {
+	if err := os.WriteFile(absPath, rendered, 0o644); err != nil {
 		return false, nil, fmt.Errorf("write skill file: %w", err)
 	}
 
@@ -333,7 +341,7 @@ func mergeInstructionFrontmatter(front *yaml.Node, spec SkillCompositionSpec) ([
 // runs any binary an enabled row names. No operator decision happens anywhere on that path. The
 // installer used to drop the key by accident, because it discarded the package's whole frontmatter
 // block. Keeping that block whole (KOP-332) would turn the accident into a silent grant, so the
-// write fails closed instead. The operator, not the skill, decides: `kopos skills grant-cli`
+// write fails closed instead. The operator, not the skill, decides: `roboticus skills grant-cli`
 // records the grant, and this check reads it, so an ungranted declaration is still refused and
 // the refusal is kept with the binaries it asked for.
 //
@@ -358,7 +366,7 @@ func (r *SkillCompositionRepository) verifyRenderedInstruction(ctx context.Conte
 		}
 	}
 	if len(seen.CLIAllowlist) > 0 {
-		// A skill never grants itself a binary. The operator does, with `kopos skills grant`, and the
+		// A skill never grants itself a binary. The operator does, with `roboticus skills grant`, and the
 		// grant is read here rather than at the call site so every caller of Upsert is covered by the
 		// one check. An ungranted declaration fails closed, and the refusal goes in the trail with the
 		// binaries it asked for, so the operator deciding on the grant can see what wanted it.
@@ -373,7 +381,7 @@ func (r *SkillCompositionRepository) verifyRenderedInstruction(ctx context.Conte
 			}
 			return fmt.Errorf(
 				"skill %q declares cli_allowlist %v: a skill cannot grant itself command-line binaries. "+
-					"No operator grant covers %v. Run `kopos skills grant-cli %s %s` to allow them",
+					"No operator grant covers %v. Run `roboticus skills grant-cli %s %s` to allow them",
 				name, seen.CLIAllowlist, missing, name, strings.Join(missing, " "))
 		}
 	}

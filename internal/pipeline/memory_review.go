@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // ErrMemoryReviewNotPending is returned when an approve or reject decision targets a candidate

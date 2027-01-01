@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // cfgWithInstanceDir returns a config whose InstanceDir resolves to dir (via an

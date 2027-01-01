@@ -3,7 +3,7 @@ package media
 import (
 	"fmt"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 )
 
 const mediaFieldLabelWidth = 11

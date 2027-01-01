@@ -9,8 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
-	"kopos/internal/keystore"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
 )
 
 func deviceKeystoreOrNil(ks *keystore.Keystore) db.DeviceKeystore {
@@ -20,7 +20,7 @@ func deviceKeystoreOrNil(ks *keystore.Keystore) db.DeviceKeystore {
 	return ks
 }
 
-// GetRuntimeInFlight returns active in-flight turns so operators and `kopos daemon inflight`
+// GetRuntimeInFlight returns active in-flight turns so operators and `roboticus daemon inflight`
 // can inspect running work before triggering a restart (KOP-397).
 func GetRuntimeInFlight(listFn func() []map[string]any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

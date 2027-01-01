@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/db"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/db"
 )
 
 // The manager records a refused decision only through this optional interface. If the method

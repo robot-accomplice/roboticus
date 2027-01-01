@@ -6,10 +6,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/agentstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/version"
+	"roboticus/internal/agentstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/version"
 )
 
 // ListAgents returns the shared operator agent registry projection.
@@ -66,7 +66,7 @@ func StopAgent(store *db.Store) http.HandlerFunc {
 func A2AHello() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		card := map[string]any{
-			"name":        "kopos",
+			"name":        "roboticus",
 			"description": "Autonomous AI agent runtime",
 			"version":     version.Version,
 			"protocol":    "a2a/1.0",

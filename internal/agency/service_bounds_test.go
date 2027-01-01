@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 type fakeBoundsStore struct {

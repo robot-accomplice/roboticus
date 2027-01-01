@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"fmt"
 	"math/big"
 	"os"
 	"sync"
@@ -10,10 +9,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/wallet"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/wallet"
 )
 
 // walletConfigured reports whether the opt-in wallet has actually been set up: a
@@ -84,20 +83,15 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 				log.Info().Msg("wallet passphrase stored in keystore")
 			}
 		}
-		fmt.Println()
-		fmt.Println("╔══════════════════════════════════════════════════════════════════════╗")
-		fmt.Println("║  WALLET ENCRYPTED, SAVE THIS PASSPHRASE (shown once only):           ║")
-		fmt.Printf("║  %s    ║\n", passphrase)
-		fmt.Printf("║  Address: %-56s   ║\n", result.Address)
-		fmt.Println("║                                                                      ║")
-		if storedInKeystore {
-			fmt.Println("║  The passphrase is stored in the encrypted keystore.                ║")
-		} else {
-			fmt.Println("║  WARNING: it could NOT be saved, record it now or the wallet is      ║")
-			fmt.Println("║  unrecoverable on the next start.                                    ║")
+		log.Info().
+			Str("address", result.Address).
+			Bool("stored_in_keystore", storedInKeystore).
+			Msg("wallet encrypted during plaintext migration")
+		if !storedInKeystore {
+			log.Warn().
+				Str("address", result.Address).
+				Msg("wallet passphrase could not be persisted to keystore; unlock keystore and re-run wallet migration or set wallet_passphrase")
 		}
-		fmt.Println("╚══════════════════════════════════════════════════════════════════════╝")
-		fmt.Println()
 	}
 
 	// Step 2: If no migration, read from keystore.
@@ -107,8 +101,8 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 
 	// Step 3: Auto-migrate env var into keystore (one-time), then clear it.
 	if passphrase == "" {
-		if envPass := os.Getenv("KOPOS_WALLET_PASSPHRASE"); envPass != "" {
-			log.Warn().Msg("KOPOS_WALLET_PASSPHRASE env var is deprecated, migrating to keystore")
+		if envPass := os.Getenv("ROBOTICUS_WALLET_PASSPHRASE"); envPass != "" {
+			log.Warn().Msg("ROBOTICUS_WALLET_PASSPHRASE env var is deprecated, migrating to keystore")
 			passphrase = envPass
 			migrated := false
 			if ks != nil && ks.IsUnlocked() {
@@ -124,9 +118,9 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 			// Only clear the env source once the keystore copy is durably saved,
 			// or we'd destroy the sole copy of the passphrase.
 			if migrated {
-				_ = os.Unsetenv("KOPOS_WALLET_PASSPHRASE")
+				_ = os.Unsetenv("ROBOTICUS_WALLET_PASSPHRASE")
 			} else {
-				log.Warn().Msg("keeping KOPOS_WALLET_PASSPHRASE env var; keystore migration did not persist")
+				log.Warn().Msg("keeping ROBOTICUS_WALLET_PASSPHRASE env var; keystore migration did not persist")
 			}
 		}
 	}

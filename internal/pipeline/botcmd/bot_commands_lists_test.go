@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // /tools must name the tools the agent has, not point at /help.

@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/channel"
-	"kopos/internal/core"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
 )
 
 func cfgWithTelegram(enabled bool) *core.Config {

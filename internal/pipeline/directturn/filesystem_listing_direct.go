@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turntext"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turntext"
 )
 
 type directFilesystemListingIntent struct {

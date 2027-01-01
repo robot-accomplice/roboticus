@@ -20,7 +20,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/internal/calendar"
+	"roboticus/internal/calendar"
 )
 
 var (

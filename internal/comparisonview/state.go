@@ -10,8 +10,8 @@ import (
 	"context"
 	"sort"
 
-	"kopos/internal/db"
-	"kopos/internal/modelbench"
+	"roboticus/internal/db"
+	"roboticus/internal/modelbench"
 )
 
 // ReadComparison assembles the measured comparison from the exercise scorecard.

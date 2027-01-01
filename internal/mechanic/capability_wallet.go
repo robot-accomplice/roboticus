@@ -57,7 +57,7 @@ func (d capabilityDomain) checkWalletReadiness(report *DomainReport, a *Capabili
 	if d.keystore != nil && d.keystore.IsUnlocked() && strings.TrimSpace(d.keystore.GetOrEmpty(walletPassphraseSecret)) == "" {
 		report.Proposed = append(report.Proposed, Action{
 			Summary: fmt.Sprintf("a wallet file exists at %q but %q is not in the keystore: the wallet cannot be opened", path, walletPassphraseSecret),
-			Remediation: "restore the passphrase with `kopos keys set " + walletPassphraseSecret + "`. " +
+			Remediation: "restore the passphrase with `roboticus keys set " + walletPassphraseSecret + "`. " +
 				"Without it the wallet file is inert -- balances stop updating and no payment can be signed -- and " +
 				"if the passphrase is lost entirely the funds it controls are unreachable.",
 		})

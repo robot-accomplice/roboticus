@@ -184,10 +184,10 @@ type LocalChatHostConfig struct {
 	// the FlashAttn convention above.
 	EnableConstrainedCaller *bool `json:"enable_constrained_caller,omitempty" toml:"enable_constrained_caller" mapstructure:"enable_constrained_caller"`
 	// ExtraArgs appends additional raw CLI arguments to the bundled llama-server invocation
-	// after Kopos's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or
+	// after Roboticus's derived flags (for example ["-ot", ".ffn_.*_exps.=CPU"] or
 	// ["--n-cpu-moe", "12"] for MoE expert CPU offload on a VRAM-limited discrete GPU, or
 	// ["--cache-type-k", "q8_0"]). Because llama-server parses flags left-to-right, later
-	// flags can also override any auto-derived default without rebuilding Kopos.
+	// flags can also override any auto-derived default without rebuilding Roboticus.
 	ExtraArgs []string `json:"extra_args,omitempty" toml:"extra_args" mapstructure:"extra_args"`
 }
 
@@ -370,7 +370,7 @@ type ProviderConfig struct {
 	//
 	// Per-token RATES THEMSELVES ARE NOT IN THIS STRUCT. They live in the pricing catalog (see
 	// core.LoadPricing and pricing.toml), because a rate on the provider block could not survive:
-	// a serialized kopos.toml writes cost_per_input_token = 0.0 for every provider, which
+	// a serialized roboticus.toml writes cost_per_input_token = 0.0 for every provider, which
 	// shadowed the shipped rates so completely that live instances priced ALL inference at zero
 	// and the daily spend ceiling could never fire. Keeping those keys here as a
 	// settable-but-unread surface would be worse than removing them: an operator would set a

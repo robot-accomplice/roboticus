@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ReflectionSnippet is one memory row (episode, fact, or open loop) fed to the Dreaming Phase 3

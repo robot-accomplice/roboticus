@@ -3,8 +3,8 @@ package agent
 import (
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // The catalog band lists the whole registry so the model can name a tool to request_tools. On a

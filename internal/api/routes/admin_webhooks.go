@@ -3,14 +3,15 @@ package routes
 import (
 	"context"
 	"crypto/subtle"
+	"html"
 	"io"
 	"net/http"
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/pipeline"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 )
 
 type webhookBatchParser interface {
@@ -190,8 +191,10 @@ func WebhookWhatsAppVerify(verifier whatsappWebhookVerifier) http.HandlerFunc {
 			return
 		}
 
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write([]byte(expected)); err != nil {
+		if _, err := w.Write([]byte(html.EscapeString(expected))); err != nil {
 			log.Trace().Err(err).Msg("webhook: challenge response write failed")
 		}
 	}

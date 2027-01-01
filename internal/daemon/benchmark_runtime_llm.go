@@ -3,10 +3,10 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
 )
 
 // newBenchmarkLLMService constructs the LLM service for the benchmark runtime

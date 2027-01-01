@@ -18,7 +18,7 @@ func TestConfigWrite_IsOwnerOnly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX permission bits are not meaningful on Windows (ACL-based); an owner-only config is a Unix multi-user-host concern")
 	}
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("agent.name = \"x\"\nagent.id = \"y\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

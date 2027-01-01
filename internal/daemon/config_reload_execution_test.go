@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
 )
 
 func TestExecutionReloader_LiveApplyAndRollback(t *testing.T) {

@@ -6,14 +6,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/posturn"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/pipeline/turntext"
-	"kopos/internal/session"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/posturn"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/pipeline/turntext"
+	"roboticus/internal/session"
 )
 
 // Shared pipeline stage diagnostic keys, event names, and error messages.

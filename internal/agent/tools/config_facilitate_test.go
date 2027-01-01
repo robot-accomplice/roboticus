@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 func TestConfigGetTool_ReadsLiveSnapshotAndRedactsSecrets(t *testing.T) {
@@ -41,7 +41,7 @@ func TestConfigGetTool_ReadsLiveSnapshotAndRedactsSecrets(t *testing.T) {
 func TestConfigSetTool_OperatorConfirmedProtectedChangeAndTaintRefusal(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	cfgPath := filepath.Join(home, ".kopos", "kopos.toml")
+	cfgPath := filepath.Join(home, ".roboticus", "roboticus.toml")
 	cfg := seedProtectedSentinels(t, cfgPath)
 	holder := core.NewConfigHolder(&cfg)
 	store := testutil.TempStore(t)
@@ -104,7 +104,7 @@ func TestConfigSetTool_OperatorConfirmedProtectedChangeAndTaintRefusal(t *testin
 func TestConfigSetTool_OperatorConfirmedMapSectionMergesSafely(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	cfgPath := filepath.Join(t.TempDir(), "kopos.toml")
+	cfgPath := filepath.Join(t.TempDir(), "roboticus.toml")
 	core.SetConfigFilePathOverride(cfgPath)
 	defer core.SetConfigFilePathOverride("")
 

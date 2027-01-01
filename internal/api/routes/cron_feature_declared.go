@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"kopos/internal/configstate"
-	"kopos/internal/cronstate"
-	"kopos/internal/schedule"
+	"roboticus/internal/configstate"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/schedule"
 )
 
 // CheckCronFeatureDeclared refuses a requires_feature that no installed app manifest declares, so

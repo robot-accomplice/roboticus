@@ -1,12 +1,12 @@
 # Memory, Ingestion, And Repair
 
-Kopos memory is runtime state. It affects continuity, recall, scheduled
+Roboticus memory is runtime state. It affects continuity, recall, scheduled
 work, and behavioral evidence. Treat it as production data unless you are using
 an explicitly isolated test instance.
 
 ## Memory Tiers
 
-Kopos may use several memory shapes, including working context, episodic
+Roboticus may use several memory shapes, including working context, episodic
 memory, semantic memory, relationship memory, and derived indexes. Derived
 indexes such as full-text search tables are rebuildable; authoritative user
 history and configuration are not.
@@ -23,7 +23,7 @@ compaction splice scans backward for the digest boundary anchor across sliding
 windows, drops single-line assistant filler chaff, and deduplicates repeated
 assistant echoes.
 
-Every compaction parameter is configurable under `[compaction]` in `kopos.toml`:
+Every compaction parameter is configurable under `[compaction]` in `roboticus.toml`:
 
 - `keep_recent_messages` (default `4`): verbatim tail preserved outside the digest.
 - `budget_tokens` (default `1024`): token ceiling for the compacted digest.
@@ -50,19 +50,19 @@ ceiling (default `10`, max `25`).
 ## Built-in Text-Understanding (Embedding) Engine
 
 Recall and semantic search depend on turning text into comparison vectors. Since
-v1.2.0 kopos ships its **own built-in engine** for this - a local process it
+v1.2.0 roboticus ships its **own built-in engine** for this - a local process it
 manages itself, running privately on your machine with nothing extra to install
 and no external service. This is the default for new installs.
 
 If you upgraded from an older install that still uses an external embedder (for
-example Ollama), kopos shows a one-time, plain-language notice on start
+example Ollama), roboticus shows a one-time, plain-language notice on start
 inviting you to switch. To switch, run:
 
 ```sh
-kopos config set memory.embedding_engine bundled-llama.cpp
+roboticus config set memory.embedding_engine bundled-llama.cpp
 ```
 
-then restart kopos. To keep your current external setup, do nothing. The
+then restart roboticus. To keep your current external setup, do nothing. The
 configuration field is `memory.embedding_engine` (`bundled-llama.cpp`, or an external
 provider such as `ollama` / `custom`); see
 [configuration.md](../configuration.md). Keep one engine consistently so recall
@@ -83,7 +83,7 @@ second authoritative copy. Improve the source or derivation path instead.
 
 ## Knowledge Graph
 
-Kopos derives a knowledge graph from memory so recall can span topics and
+Roboticus derives a knowledge graph from memory so recall can span topics and
 associate related entities, not just match nearest neighbors.
 
 **Clustering.** A threshold-incremental cosine clustering pass groups memories by
@@ -94,7 +94,7 @@ rebuilt atomically during the consolidation pass, so cluster-aware recall and th
 dashboard Memory cluster view always see current groupings. Cluster-aware recall
 caps how many results come from any one cluster so a query spans topics rather
 than saturating on one; it degrades to identical output when nothing is clustered
-yet. Run it directly with `kopos memory cluster`.
+yet. Run it directly with `roboticus memory cluster`.
 
 **Entity linking.** A conservative canonical key gives one graph node per entity
 across surface-form variants. It folds case, collapses internal whitespace, trims
@@ -109,14 +109,14 @@ answer "what is directly connected to X", associative retrieval surfaces entitie
 ASSOCIATED with a seed set even without a direct edge:
 
 ```bash
-kopos memory associate <entity> [entity...]
+roboticus memory associate <entity> [entity...]
 ```
 
 It runs Personalized PageRank (spreading activation) over the `knowledge_facts`
 graph, treating relations as bidirectional. It is read-only and reuses the
 existing graph - a v1.4.0 investigation prototype, not a new store.
 
-**Obsidian vault projection.** `kopos memory vault` projects `knowledge_facts`
+**Obsidian vault projection.** `roboticus memory vault` projects `knowledge_facts`
 into a rebuildable Markdown vault under `<agent workspace>/knowledge-graph`: one
 note per entity, YAML frontmatter, and relations as `[[wikilinks]]`. The vault is
 agent-owned and rebuilt wholesale, so a deleted entity does not linger. Entities
@@ -126,17 +126,17 @@ authoritative - the vault is a projection, never the source of truth.
 ## Database Integrity
 
 Database corruption can break recall, cron pickup, and release evidence.
-Kopos therefore treats integrity checks, verified backups, and rebuildable
+Roboticus therefore treats integrity checks, verified backups, and rebuildable
 derived repair as maintenance responsibilities.
 
 Development and release tests must not run against the operator's normal
-`~/.kopos` state. Use a hydrated isolated test instance created from a
+`~/.roboticus` state. Use a hydrated isolated test instance created from a
 verified snapshot or a fresh isolated instance.
 
 ## Backups
 
 A useful backup is a verified database snapshot, not a raw copy of a live WAL
-database. Kopos maintenance should use SQLite-safe snapshot mechanics and
+database. Roboticus maintenance should use SQLite-safe snapshot mechanics and
 record whether the backup passed verification.
 
 If a test environment becomes dirty or corrupted, delete the test environment

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func TestRecordDomainAudit_PersistsAppliedAndFailedSkipsProposed(t *testing.T) {

@@ -56,9 +56,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/pipeline/pathroots"
-	"kopos/internal/testutil"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/pipeline/pathroots"
+	"roboticus/internal/testutil"
 )
 
 // TestSandboxPropagation_LessRestrictive verifies that adding paths

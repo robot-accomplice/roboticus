@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/calendar"
+	"roboticus/internal/calendar"
 )
 
 const collection = "/calendars/zack/default/"

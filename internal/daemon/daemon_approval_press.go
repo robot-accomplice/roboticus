@@ -11,12 +11,12 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/approvalstate"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/approvalstate"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 )
 
 // inboundClaim builds the claim context of an inbound event from claimFacts, the one answer to

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // concludeToolBloat fires only on a sustained tool surface above the lean base, and never
@@ -49,7 +49,7 @@ func TestToolBloatDomain(t *testing.T) {
 
 	cfg := core.DefaultConfig()
 	cfg.ToolSearch.TopK = 15
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("[tool_search]\ntop_k = 15\n"), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

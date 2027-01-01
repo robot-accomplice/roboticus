@@ -39,10 +39,10 @@ Harness: `internal/agent/memory/p3_inspiration_eval_test.go` (build tag `p3eval`
 
 ```bash
 # S3 seed pack eval (no model needed)
-KOPOS_S3_STORE=/tmp/store-copy.db KOPOS_S3_PLAIN_CASES=~/.kopos/eval/recall-cases.json \
+ROBOTICUS_S3_STORE=/tmp/store-copy.db ROBOTICUS_S3_PLAIN_CASES=~/.roboticus/eval/recall-cases.json \
   go test -v -tags s3eval -run TestS3SeedPackEval -count=1 ./internal/agent/memory/
 
 # Phase 3 inspiration eval (against local chat model)
-KOPOS_P3_STORE=/tmp/store-copy.db KOPOS_P3_ENDPOINT=http://127.0.0.1:8091/v1/chat/completions \
+ROBOTICUS_P3_STORE=/tmp/store-copy.db ROBOTICUS_P3_ENDPOINT=http://127.0.0.1:8091/v1/chat/completions \
   go test -v -tags p3eval -run TestP3InspirationEval -count=1 ./internal/agent/memory/
 ```

@@ -2,7 +2,7 @@ package pipeline
 
 import (
 	"context"
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/pipeline/turnpolicy"
 	"strings"
 	"testing"
 )

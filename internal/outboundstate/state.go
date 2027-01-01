@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // DefaultPruneAge is how old a succeeded write must be before a prune that names no age removes it.

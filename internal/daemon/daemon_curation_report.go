@@ -6,9 +6,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 )
 
 // consolidationChangedMemory reports whether a memory dreaming pass produced

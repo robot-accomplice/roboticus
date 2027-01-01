@@ -13,19 +13,19 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"kopos/cmd/internal/cmdutil"
+	"roboticus/cmd/internal/cmdutil"
 )
 
 // koposHome is the directory of the EFFECTIVE config (--config,
-// KOPOS_CONFIG and --profile honored), never a hardcoded ~/.kopos:
+// ROBOTICUS_CONFIG and --profile honored), never a hardcoded ~/.roboticus:
 // update artifacts (update_state.json, providers.toml, skills/,
 // product-knowledge/) must land beside the config that selected the instance
-// being updated, or `kopos update --config ~/.kopos-dev` reads and
+// being updated, or `roboticus update --config ~/.roboticus-dev` reads and
 // writes another instance's state — the exact hazard core.ConfigDir's doc
 // comment records as having once written dev secrets into prod.
 //
 // The Abs variant, deliberately: EffectiveConfigPath returns the path AS TYPED,
-// so `--config kopos.toml` would otherwise resolve home to "." and scatter
+// so `--config roboticus.toml` would otherwise resolve home to "." and scatter
 // artifacts into whatever the process CWD happens to be.
 func koposHome() string {
 	abs, err := cmdutil.EffectiveConfigPathAbs()

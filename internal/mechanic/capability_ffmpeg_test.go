@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ffmpeg underlies BOTH the voice and camera capture paths, and it is an external prerequisite

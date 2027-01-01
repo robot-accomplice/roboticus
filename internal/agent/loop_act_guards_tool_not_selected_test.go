@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // TestBlockToolNotOnSurface_SignalsWidenForRealRegisteredTool is the RED-first

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 const (
@@ -15,7 +15,7 @@ const (
 
 	// EnvControllerSidecarPort overrides DefaultControllerSidecarPort for
 	// co-located test/soak instances.
-	EnvControllerSidecarPort = "KOPOS_CONTROLLER_SIDECAR_PORT"
+	EnvControllerSidecarPort = "ROBOTICUS_CONTROLLER_SIDECAR_PORT"
 
 	// DefaultControllerCtxSize is the compact context window used for small
 	// auxiliary controller models (0.3B-3B class).

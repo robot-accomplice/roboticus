@@ -6,7 +6,7 @@ Last updated: 2026-05-05
 
 ## Context
 
-The May 5, 2026 hotfix investigation found live `~/.kopos/state.db`
+The May 5, 2026 hotfix investigation found live `~/.roboticus/state.db`
 corruption while attempting clone-mode behavioral soaks. The live database
 reported invalid pages, broken indexes, and a malformed `memory_fts` FTS5
 table. A SQLite `.recover` pass preserved all cron jobs and session messages,
@@ -20,7 +20,7 @@ This creates three release-critical facts:
 - clone-mode release soaks are not trustworthy unless the source database is
   healthy before the clone is taken
 - development/release tests must not exercise the same `state.db` that backs
-  the operator's normal local Kopos installation
+  the operator's normal local Roboticus installation
 
 ## Current Failure Mode
 
@@ -67,12 +67,12 @@ Release and soak tooling may require a healthy source database, but must not be
 the only place that discovers corruption.
 
 Development and release behavior soaks must use isolated disposable state.
-`~/.kopos` is production/local-install state even on a developer machine.
+`~/.roboticus` is production/local-install state even on a developer machine.
 Tests may read production state only through the
 [isolated test instance contract](isolated-test-instance.md): validate
 production read-only, create a SQLite-safe archive outside production, and run
 tests from a hydrated or fresh non-production home. Tests must not use,
-seed, cache-clear, restore, or otherwise mutate `~/.kopos/state.db`.
+seed, cache-clear, restore, or otherwise mutate `~/.roboticus/state.db`.
 
 The same boundary applies to daemon/service control-plane state. Tests must not
 write real LaunchAgent, systemd, Windows Service, pid-file, or operator log
@@ -87,7 +87,7 @@ Built-in maintenance must provide:
 | Obligation | Mechanism | Failure handling |
 |------------|-----------|------------------|
 | Integrity probe | Periodic `PRAGMA quick_check`; optional full `integrity_check` for diagnostics | Emit error telemetry; do not hide corruption behind successful maintenance |
-| Verified backup | SQLite-native `VACUUM INTO` or backup API snapshot into `~/.kopos/backups/database/` | Delete or quarantine failed snapshots; never mark unverified backup healthy |
+| Verified backup | SQLite-native `VACUUM INTO` or backup API snapshot into `~/.roboticus/backups/database/` | Delete or quarantine failed snapshots; never mark unverified backup healthy |
 | WAL safety | Snapshot through SQLite connection instead of raw file copy | Avoid inconsistent `state.db`/`-wal`/`-shm` triples |
 | Derived repair | Rebuild only known derived structures after quick-check evidence maps damage to repairable objects; the maintenance heartbeat must use this same DB-owned seam after a failed quick-check | Stop at `needs_manual_action` for authoritative table/index corruption; do not keep failing heartbeat tasks when repairable derived damage can be rebuilt centrally |
 | Retention | Prune by age and count | Keep newest verified backups even when age pruning applies |
@@ -107,7 +107,7 @@ recurs:
 - whether the failing reader used SQLite backup semantics or raw file copy
 
 The current case cannot prove a single initiating event after the fact. The
-defensible conclusion is that Kopos lacked proactive database survivability
+defensible conclusion is that Roboticus lacked proactive database survivability
 controls, so the system discovered corruption only when release soaks tried to
 clone live state.
 

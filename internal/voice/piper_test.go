@@ -2,7 +2,7 @@ package voice
 
 import (
 	"errors"
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +18,7 @@ func TestNormalizeBackend_PiperAliases(t *testing.T) {
 }
 
 func TestPiperCommandEnv_DarwinPointsLoaderAtBundledDylibs(t *testing.T) {
-	exe := filepath.Join("/opt", "kopos", "voice", "piper", "bin", "piper")
+	exe := filepath.Join("/opt", "roboticus", "voice", "piper", "bin", "piper")
 	wantLib := "DYLD_LIBRARY_PATH=" + filepath.Dir(exe)
 
 	// The bundled macOS piper binary links its runtime dylibs via @rpath but
@@ -40,7 +40,7 @@ func TestPiperCommandEnv_DarwinPointsLoaderAtBundledDylibs(t *testing.T) {
 }
 
 func TestPiperCommandEnv_DarwinMergesExistingLibraryPath(t *testing.T) {
-	exe := filepath.Join("/opt", "kopos", "voice", "piper", "bin", "piper")
+	exe := filepath.Join("/opt", "roboticus", "voice", "piper", "bin", "piper")
 	got := piperCommandEnv("darwin", exe, []string{"DYLD_LIBRARY_PATH=/custom/lib"})
 	want := "DYLD_LIBRARY_PATH=" + filepath.Dir(exe) + string(os.PathListSeparator) + "/custom/lib"
 	count := 0
@@ -79,8 +79,8 @@ func TestPiperSynthesizerRequiresModelPath(t *testing.T) {
 func TestPiperSynthesizerDiscoversPackagedExecutableAndModel(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	binDir := filepath.Join(home, ".kopos", "bin")
-	modelDir := filepath.Join(home, ".kopos", "models", "piper")
+	binDir := filepath.Join(home, ".roboticus", "bin")
+	modelDir := filepath.Join(home, ".roboticus", "models", "piper")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestBuildPiperSynthesisArgsIgnoresEmptyDefaultVoice(t *testing.T) {
 func TestResolvePiperSynthesisModelUsesInstalledVoiceID(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	modelDir := filepath.Join(home, ".kopos", "models", "piper")
+	modelDir := filepath.Join(home, ".roboticus", "models", "piper")
 	if err := os.MkdirAll(modelDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

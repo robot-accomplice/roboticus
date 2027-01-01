@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/wallet"
+	"roboticus/internal/wallet"
 )
 
 // chainRefuses is a PaymentVerifier for a tx the chain does not confirm.

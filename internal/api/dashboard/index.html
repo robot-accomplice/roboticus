@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kopos Dashboard</title>
-  <!-- Self-hosted favicon: the kopos-site mascot mark, recolored from site
+  <title>Roboticus Dashboard</title>
+  <!-- Self-hosted favicon: the roboticus-site mascot mark, recolored from site
        green to a fixed violet (#c180ff, the Geek accent) so a self-hosted instance is
        visually distinct from the public website. -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23060e20'/%3E%3Cg fill='%23c180ff' stroke='%23c180ff'%3E%3Ccircle cx='256' cy='80' r='30' stroke='none'/%3E%3Crect x='250' y='96' width='12' height='40' rx='6' stroke='none'/%3E%3Crect x='120' y='120' width='272' height='224' rx='46' fill='none' stroke-width='30'/%3E%3Crect x='178' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='282' y='196' width='52' height='52' rx='11' stroke='none'/%3E%3Crect x='196' y='286' width='120' height='20' rx='10' stroke='none'/%3E%3Crect x='150' y='372' width='212' height='40' rx='18' stroke='none'/%3E%3C/g%3E%3C/svg%3E">
@@ -17,7 +17,7 @@
   <div class="layout">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
-        <!-- Kopos mascot mark (matches the favicon / kopos-site logo), themed
+        <!-- Roboticus mascot mark (matches the favicon / roboticus-site logo), themed
              via --robot-color so it tracks the active accent. -->
         <svg class="robot-icon" viewBox="0 0 512 512" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect width="512" height="512" rx="112" fill="var(--surface-4, #142449)"/>
@@ -32,7 +32,7 @@
           </g>
         </svg>
         <div class="sidebar-brand">
-          <div class="sidebar-title glow-text">KOPOS</div>
+          <div class="sidebar-title glow-text">ROBOTICUS</div>
           <div class="sidebar-subtitle">AI MANAGEMENT</div>
         </div>
       </div>
@@ -82,6 +82,9 @@
         <div class="eyes-widget-controls">
           <button type="button" class="eyes-toggle-btn" id="eyes-btn-listen" title="Toggle ambient Listen mode" aria-label="Toggle ambient Listen mode" aria-pressed="false">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0010 0M8 12.5v2M5.5 14.5h5"/></svg>
+          </button>
+          <button type="button" class="eyes-toggle-btn" id="eyes-btn-always-respond" title="Response mode: Wake word required — click for Always Respond" aria-label="Toggle Always Respond mode" aria-pressed="false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 011 1v6a1 1 0 01-1 1H6.5l-3 2.5v-2.5h-1a1 1 0 01-1-1v-6a1 1 0 011-1z"/><path d="M5.5 6.5h5M5.5 8.8h3.2"/></svg>
           </button>
           <button type="button" class="eyes-toggle-btn" id="eyes-btn-camera" title="Toggle Camera access" aria-label="Toggle Camera access" aria-pressed="false">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A1.5 1.5 0 013.5 4h1.4l1-1.5h4.2l1 1.5h1.4A1.5 1.5 0 0114 5.5v6A1.5 1.5 0 0112.5 13h-9A1.5 1.5 0 012 11.5v-6z"/><circle cx="8" cy="8.5" r="2.2"/></svg>
@@ -140,7 +143,7 @@
       <h2 id="sidebar-help-title" class="hint-pref-title">Help &amp; hints</h2>
       <div class="hint-help-wiki-block">
         <p class="hint-help-wiki-desc">Guides and reference material are maintained in the project wiki.</p>
-        <a id="sidebar-help-wiki-link" href="https://github.com/Outrider-Labs/kopos-engine/wiki" target="_blank" rel="noopener noreferrer">Open Kopos wiki →</a>
+        <a id="sidebar-help-wiki-link" href="https://github.com/Outrider-Labs/kopos-engine/wiki" target="_blank" rel="noopener noreferrer">Open Roboticus wiki →</a>
       </div>
       <div class="hint-help-toggle-row">
         <span class="hint-help-toggle-label" id="modal-hints-label">Show contextual hints</span>
@@ -323,21 +326,21 @@
   // Plain-language error summaries. Raw runtime errors ("dial tcp [::1]:11434: connect:
   // connection refused") mean little to most users, so each display site shows a summary
   // and keeps the raw text under "Technical details". The patterns match the text Go's
-  // net, net/http and crypto/x509 packages put in an error, and Kopos's own router text.
+  // net, net/http and crypto/x509 packages put in an error, and Roboticus's own router text.
   // Order matters: the first match wins. Unknown text is shown as it is, with no summary.
   var PLAIN_ERRORS = [
     [/no providers available/i, 'No AI model is available. Set up a model or provider, then try again.'],
     [/no such host|server misbehaving/i, 'The service address could not be found. Check the address and the network connection.'],
-    [/connection refused|dial tcp|dial udp/i, 'Kopos could not connect to the service. It may not be running, or the network may block it.'],
+    [/connection refused|dial tcp|dial udp/i, 'Roboticus could not connect to the service. It may not be running, or the network may block it.'],
     [/connection reset|broken pipe|unexpected EOF/i, 'The connection to the service closed before the answer was complete.'],
     [/deadline exceeded|timed out|i\/o timeout|Client\.Timeout/i, 'The service took too long to answer, so the request stopped.'],
     [/x509:/i, 'The secure connection failed because the service certificate was not accepted.'],
     [/tls: /i, 'The secure connection to the service failed.'],
     [/(status|code|HTTP)\D{0,8}401\b|\b401 Unauthorized|invalid[_ ]api[_ ]key|incorrect api key/i, 'The service did not accept the credentials. Check the API key or the sign-in.'],
     [/(status|code|HTTP)\D{0,8}403\b|\b403 Forbidden/i, 'The service refused the request. The account may not have access to it.'],
-    [/(status|code|HTTP)\D{0,8}429\b|\b429 Too Many Requests|rate.?limit/i, 'The service received too many requests and asked Kopos to slow down.'],
+    [/(status|code|HTTP)\D{0,8}429\b|\b429 Too Many Requests|rate.?limit/i, 'The service received too many requests and asked Roboticus to slow down.'],
     [/(status|code|HTTP)\D{0,8}5\d\d\b|\b50[0-4] (Internal|Not Implemented|Bad Gateway|Service Unavailable|Gateway Timeout)/i, 'The service had an internal problem. Try again later.'],
-    [/permission denied|operation not permitted/i, 'This computer did not give Kopos permission for this action.'],
+    [/permission denied|operation not permitted/i, 'This computer did not give Roboticus permission for this action.'],
     [/n-gram fallback|provision-embedder|embedder failed to initialize/i, 'Memory uses basic keyword matching. Download the local embedding model to find memories by meaning.']
   ];
   function plainError(raw) {
@@ -447,7 +450,7 @@
       + resultBadge
       + '</div>';
   }
-  // On-design subagent avatar (replaces the robot emoji): the Kopos robot mark
+  // On-design subagent avatar (replaces the robot emoji): the Roboticus robot mark
   // in the accent palette, sized in px. Status/identity is never an emoji (§08/§12).
   function robotAvatar(px) {
     var s = px || 20;
@@ -654,7 +657,7 @@
     html += '</div>';
     // Truncate very long rendered content with expand toggle
     if (s.length > 1500) {
-      var uid = 'mem-expand-' + Math.random().toString(36).substring(2, 8);
+      var uid = 'mem-expand-' + (++formatMemoryContent._seq || (formatMemoryContent._seq = 1));
       return '<div>'
         + '<div id="' + uid + '-short" style="max-height:200px;overflow:hidden">' + html + '</div>'
         + '<span role="button" tabindex="0" data-expand-uid="' + uid + '" style="font-size:0.72rem;color:var(--accent);cursor:pointer;display:inline-block;margin-top:4px">\u25B6 Show more</span>'
@@ -1544,7 +1547,7 @@
       ['Mem used', formatResourceBytes(snapshot.memory_used_bytes) + ' (' + formatResourcePercent(snapshot.memory_used_percent) + ')'],
       ['Swap used', formatResourceBytes(snapshot.swap_used_bytes) + ' (' + formatResourcePercent(snapshot.swap_used_percent) + ')'],
       ['Ollama RSS', formatResourceBytes(snapshot.ollama_rss_bytes)],
-      ['Kopos RSS', formatResourceBytes(snapshot.kopos_rss_bytes)]
+      ['Roboticus RSS', formatResourceBytes(snapshot.kopos_rss_bytes)]
     ];
   }
   function renderHostResourceMiniGrid(snapshot) {
@@ -1592,7 +1595,7 @@
       + '<span class="badge muted" style="font-size:0.6rem">diagnostic trust</span>'
       + '</div>';
     if (!usable.length) {
-      return html + '<div style="color:var(--muted);font-size:0.8125rem">No baseline resource snapshots are available yet. Run <code style="background:var(--surface);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.6875rem">kopos models exercise</code> to capture resource evidence.</div></div>';
+      return html + '<div style="color:var(--muted);font-size:0.8125rem">No baseline resource snapshots are available yet. Run <code style="background:var(--surface);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.6875rem">roboticus models exercise</code> to capture resource evidence.</div></div>';
     }
     usable.forEach(function(run) {
       var models = Array.isArray(run.models) ? run.models : [];
@@ -2267,7 +2270,7 @@
   }
   // Label cell for a config field on any page (Settings, Wallet, Integrations): the plain
   // name, then the (?) help trigger and badges. The raw config key is in the tooltip, for the
-  // operator who edits kopos.toml or reads logs; it is not printed under every label.
+  // operator who edits roboticus.toml or reads logs; it is not printed under every label.
   function settingsLabelCell(label, configPath, tooltipHtml, badges) {
     return '<div class="settings-label" title="' + esc('Config key: ' + configPath) + '">' + esc(label) + (tooltipHtml || '') + (badges || '') + '</div>';
   }
@@ -2672,10 +2675,10 @@
     setTimeout(function() { el.remove(); }, duration);
   }
 
-  var INTERNAL_API_BLOCKED_MESSAGE = 'Kopos dashboard API loopback is disabled. Use websocket topic/control seams instead.';
+  var INTERNAL_API_BLOCKED_MESSAGE = 'Roboticus dashboard API loopback is disabled. Use websocket topic/control seams instead.';
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
 
-  function isKoposInternalAPIURL(input) {
+  function isRoboticusInternalAPIURL(input) {
     var raw = (typeof input === 'string') ? input : (input && input.url) || '';
     if (!raw) return false;
     try {
@@ -2688,7 +2691,7 @@
 
   if (nativeFetch) {
     window.fetch = function(input, init) {
-      if (isKoposInternalAPIURL(input)) {
+      if (isRoboticusInternalAPIURL(input)) {
         return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE));
       }
       return nativeFetch(input, init);
@@ -3159,7 +3162,7 @@
     var latest = s.last_activity_at || s.updated_at || s.created_at || '';
     var when = latest ? formatTimestampLabel(latest) : '';
     var agentLabel = s.agent_id || '';
-    if ((!agentLabel || agentLabel === 'default' || agentLabel === 'kopos-default') && typeof App !== 'undefined' && App._agentStatus && App._agentStatus.agent_name) {
+    if ((!agentLabel || agentLabel === 'default' || agentLabel === 'roboticus-default') && typeof App !== 'undefined' && App._agentStatus && App._agentStatus.agent_name) {
       agentLabel = App._agentStatus.agent_name;
     }
     var subject = s.nickname || s.topic || s.title || agentLabel || s.channel || '';
@@ -3434,8 +3437,9 @@
         if (!background) setHtml(content, '<div class="skeleton" style="height:200px"></div>');
       }
       var keep = background && content ? captureViewState(content) : null;
+      if (pages.indexOf(page) === -1) return;
       var renderName = 'render' + page.charAt(0).toUpperCase() + page.slice(1);
-      if (this[renderName]) {
+      if (Object.prototype.hasOwnProperty.call(this, renderName) && typeof this[renderName] === 'function') {
         // Returned so a caller can act once the page is drawn (focus return after a modal).
         return this[renderName]().then(function(html) {
           if (page === 'overview') {
@@ -4190,7 +4194,7 @@
       var proxy = this._availableModelsProxyRuntime || {};
       var alerts = [];
       if (proxy.mode === 'in_process') {
-        alerts.push('<div class="card" style="border-color:var(--border);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--muted);font-weight:600">Provider routing mode: in-process</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">Dashboard discovery is server-mediated. Providers are contacted only by Kopos backend APIs.</div></div>');
+        alerts.push('<div class="card" style="border-color:var(--border);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--muted);font-weight:600">Provider routing mode: in-process</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">Dashboard discovery is server-mediated. Providers are contacted only by Roboticus backend APIs.</div></div>');
       }
       if (proxy.legacy_loopback_support === 'removed_v0_8') {
         alerts.push('<div class="card" style="border-color:var(--warning);margin-bottom:0.6rem"><div style="font-size:0.72rem;color:var(--warning);font-weight:600">Legacy loopback provider URLs are unsupported</div><div style="font-size:0.72rem;color:var(--muted);margin-top:0.2rem">localhost:8788 provider URLs are not supported in v1.0.7+. Update providers.*.url to direct upstream provider base URLs.</div></div>');
@@ -4218,7 +4222,7 @@
       'Base': { chain_id: 8453, rpc_url: 'https://mainnet.base.org' },
       'Solana': { chain_id: 0, rpc_url: 'https://api.mainnet-beta.solana.com' }
     },
-    _setNestedValue: function(obj, path, value) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length - 1; i++) { if (!cur[parts[i]]) cur[parts[i]] = {}; cur = cur[parts[i]]; } cur[parts[parts.length - 1]] = value; },
+    _setNestedValue: function(obj, path, value) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length; i++) { var k = parts[i]; if (k === '__proto__' || k === 'constructor' || k === 'prototype') return; if (i < parts.length - 1) { if (!Object.prototype.hasOwnProperty.call(cur, k) || typeof cur[k] !== 'object' || cur[k] === null) cur[k] = {}; cur = cur[k]; } else { cur[k] = value; } } },
     _getNestedValue: function(obj, path) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length; i++) { if (cur == null) return undefined; cur = cur[parts[i]]; } return cur; },
 
     renderWorkspace: function() {
@@ -4527,22 +4531,37 @@
   // Pages with sub-tabs encode the active tab in the hash as #page/tab, so a refresh
   // (or a shared link) restores the tab instead of resetting to the page default.
   var pageTabKey = { sessions: '_sessionsTab', agents: '_agentsTab', skills: '_skillsTab', metrics: '_metricsTab', models: '_modelsTab', settings: '_settingsMode' };
+  var pageTabAllowed = {
+    sessions: ['list', 'context'],
+    agents: ['roster', 'list', 'workspace', 'agency', 'access'],
+    skills: ['installed', 'catalog'],
+    metrics: ['traces', 'overview', 'delegation', 'flight'],
+    models: ['local', 'routing', 'comparison', 'providers', 'catalog'],
+    settings: ['form', 'raw', 'access', 'models']
+  };
+  function resolveAllowedTab(page, val) {
+    var allowed = pageTabAllowed[page];
+    if (!allowed) return '';
+    var idx = allowed.indexOf(val);
+    return idx !== -1 ? allowed[idx] : allowed[0];
+  }
 
   // setActiveTab switches a page's sub-tab, records it granularly in the URL via
   // replaceState (which does NOT re-fire the router — we render directly here), then
   // navigates once. On a later refresh, onHash reads #page/tab back.
   function setActiveTab(page, val) {
     var key = pageTabKey[page];
-    if (key) App[key] = val;
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState(null, '', '#' + page + '/' + val);
+    var safeVal = resolveAllowedTab(page, val);
+    if (key && safeVal) App[key] = safeVal;
+    if (window.history && window.history.replaceState && safeVal) {
+      window.history.replaceState(null, '', '#' + page + '/' + safeVal);
     }
     App.navigate(page);
   }
 
   function getUiMode() {
     try {
-      var saved = window.localStorage.getItem('kopos.uiMode');
+      var saved = window.localStorage.getItem('roboticus.uiMode');
       if (saved === 'operator' || saved === 'agent') return saved;
     } catch (_) {}
     return 'agent';
@@ -4550,7 +4569,7 @@
   function applyUiMode(mode, navigateDefault) {
     mode = (mode === 'operator') ? 'operator' : 'agent';
     App._uiMode = mode;
-    try { window.localStorage.setItem('kopos.uiMode', mode); } catch (_) {}
+    try { window.localStorage.setItem('roboticus.uiMode', mode); } catch (_) {}
     document.body.classList.toggle('ui-mode-agent', mode === 'agent');
     document.body.classList.toggle('ui-mode-operator', mode === 'operator');
     document.querySelectorAll('[data-set-ui-mode]').forEach(function(btn) {
@@ -4587,7 +4606,10 @@
     var page = slash === -1 ? hash : hash.slice(0, slash);
     var sub = slash === -1 ? '' : hash.slice(slash + 1);
     if (pages.indexOf(page) === -1) { page = defaultPage; sub = ''; }
-    if (sub && pageTabKey[page]) App[pageTabKey[page]] = sub;
+    if (sub && pageTabKey[page]) {
+      var safeSub = resolveAllowedTab(page, sub);
+      if (safeSub) App[pageTabKey[page]] = safeSub;
+    }
     // A Sessions tab in the URL (#context, #sessions/context) closes the open session: the
     // session view has no tabs, so #context used to show the chat instead of Context.
     if (page === 'sessions' && sub) App._activeSession = null;
@@ -4923,11 +4945,11 @@
       }
     });
     // Re-apply active theme so updated textures take effect immediately.
-    var saved = localStorage.getItem('kopos-theme');
+    var saved = localStorage.getItem('roboticus-theme');
     applyTheme(saved && loadedThemes[saved] ? saved : DEFAULT_THEME);
   }
 
-  var savedTheme = localStorage.getItem('kopos-theme');
+  var savedTheme = localStorage.getItem('roboticus-theme');
   applyTheme(savedTheme && themeNames[savedTheme] ? savedTheme : DEFAULT_THEME);
 
   // External themes are loaded via the WebSocket themes topic; the dashboard
@@ -4942,7 +4964,7 @@
       var opt = e.target.closest('[data-theme-set]'); if (!opt) return;
       var theme = opt.getAttribute('data-theme-set');
       applyTheme(theme);
-      localStorage.setItem('kopos-theme', theme);
+      localStorage.setItem('roboticus-theme', theme);
       themeDropdown.classList.remove('open');
       if (App.page === 'overview') App.navigate('overview');
     });
@@ -5449,7 +5471,7 @@
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
           ensureAssistantPendingBubble();
-          var errorHtml = '<div class="message-role">kopos <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
+          var errorHtml = '<div class="message-role">roboticus <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
             + '<div><em style="color:var(--error)">' + esc(errMsg2) + '</em></div>';
           if (asstBubble) setHtml(asstBubble, errorHtml);
           toast(errMsg2);
@@ -7328,7 +7350,7 @@
       var sched = App._readSchedFromUI(); var cron = App._schedToCron(sched);
       var descEl = document.getElementById('cal-job-description'); var intent = (descEl && descEl.value || '').trim();
       var payloadObj = intent ? { action: 'agent_task', task: intent } : { action: 'log', message: ('scheduled job: ' + name) };
-      var jobData = { name: name, description: intent || null, schedule_kind: cron.kind, schedule_expr: cron.expr, payload_json: JSON.stringify(payloadObj), agent_id: App._activeAgentId || 'kopos' };
+      var jobData = { name: name, description: intent || null, schedule_kind: cron.kind, schedule_expr: cron.expr, payload_json: JSON.stringify(payloadObj), agent_id: App._activeAgentId || 'roboticus' };
       if (App._calModalMode === 'add') {
         App._wsControlRequest('cron.create', jobData).then(function() { toast('Added "' + name + '"'); App._calModalMode = null; App._calEditJob = null; App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Add failed'); });
       } else {
@@ -9696,11 +9718,12 @@
     var labelEl = document.getElementById('eyes-state-label');
     var styleEl = document.getElementById('eyes-style-tag');
     var btnListen = document.getElementById('eyes-btn-listen');
+    var btnAlwaysRespond = document.getElementById('eyes-btn-always-respond');
     var btnCamera = document.getElementById('eyes-btn-camera');
     var btnStyle = document.getElementById('eyes-btn-style');
     var btnAuthority = document.getElementById('eyes-btn-authority');
     var styles = ['', 'concise', 'staccato'];
-    var state = { listen: false, camera: false, speechStyle: '', authority: 'external', expr: 'idle' };
+    var state = { listen: false, alwaysRespond: false, camera: false, speechStyle: '', authority: 'external', expr: 'idle' };
 
     function render() {
       root.setAttribute('data-state', state.expr || 'idle');
@@ -9712,6 +9735,13 @@
       if (btnListen) {
         btnListen.classList.toggle('active', !!state.listen);
         btnListen.setAttribute('aria-pressed', state.listen ? 'true' : 'false');
+      }
+      if (btnAlwaysRespond) {
+        btnAlwaysRespond.classList.toggle('active', !!state.alwaysRespond);
+        btnAlwaysRespond.setAttribute('aria-pressed', state.alwaysRespond ? 'true' : 'false');
+        btnAlwaysRespond.title = state.alwaysRespond
+          ? 'Response mode: Always Respond (no wake word) — click for Wake word only'
+          : 'Response mode: Wake word required — click for Always Respond';
       }
       if (btnCamera) {
         btnCamera.classList.toggle('active', !!state.camera);
@@ -9748,6 +9778,7 @@
     function applyConfig(cfg) {
       if (!cfg) return;
       if (cfg.listen && typeof cfg.listen.enabled === 'boolean') state.listen = cfg.listen.enabled;
+      if (cfg.listen && typeof cfg.listen.always_respond === 'boolean') state.alwaysRespond = cfg.listen.always_respond;
       if (cfg.listen && typeof cfg.listen.authority === 'string') state.authority = cfg.listen.authority === 'operator' ? 'operator' : 'external';
       if (cfg.camera && typeof cfg.camera.enabled === 'boolean') state.camera = cfg.camera.enabled;
       if (cfg.voice && typeof cfg.voice.speech_style === 'string') state.speechStyle = cfg.voice.speech_style;
@@ -9765,6 +9796,13 @@
         state.listen = !state.listen;
         resetRestState();
         patchConfig({ listen: { enabled: state.listen } }, state.listen ? 'Listen mode enabled' : 'Listen mode disabled');
+      });
+    }
+    if (btnAlwaysRespond) {
+      btnAlwaysRespond.addEventListener('click', function() {
+        state.alwaysRespond = !state.alwaysRespond;
+        render();
+        patchConfig({ listen: { always_respond: state.alwaysRespond } }, state.alwaysRespond ? 'Always Respond enabled (no wake word)' : 'Wake-word mode enabled');
       });
     }
     if (btnCamera) {
@@ -9790,7 +9828,7 @@
       });
     }
     var openVisionPage = function() {
-      window.open('/vision', 'kopos-vision', 'width=840,height=560,popup=yes');
+      window.open('/vision', 'roboticus-vision', 'width=840,height=560,popup=yes');
     };
     var btnVision = document.getElementById('eyes-btn-vision');
     if (btnVision) btnVision.addEventListener('click', openVisionPage);
@@ -9813,11 +9851,11 @@
               f.style.display = 'block';
               pipWin.document.body.appendChild(f);
             }).catch(function() {
-              window.open('/eyes', 'kopos-eyes', 'width=300,height=200,popup=yes');
+              window.open('/eyes', 'roboticus-eyes', 'width=300,height=200,popup=yes');
             });
             return;
           }
-          window.open('/eyes', 'kopos-eyes', 'width=300,height=200,popup=yes');
+          window.open('/eyes', 'roboticus-eyes', 'width=300,height=200,popup=yes');
         };
         if (typeof App !== 'undefined' && App._wsControlRequest) {
           App._wsControlRequest('eyes.open', {}, 15000)
@@ -9835,6 +9873,7 @@
       applyConfig: applyConfig,
       applyEvent: function(data) {
         if (typeof data.listen_enabled === 'boolean') state.listen = data.listen_enabled;
+        if (typeof data.always_respond === 'boolean') state.alwaysRespond = data.always_respond;
         if (typeof data.listen_authority === 'string') state.authority = data.listen_authority === 'operator' ? 'operator' : 'external';
         if (typeof data.camera_enabled === 'boolean') state.camera = data.camera_enabled;
         if (typeof data.speech_style === 'string') state.speechStyle = data.speech_style;

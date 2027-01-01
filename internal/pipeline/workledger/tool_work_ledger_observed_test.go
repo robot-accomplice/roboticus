@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // RECORDED (suite at c914f0db, long_mixed_topic_continuity, session e9e6bcb9). The final question

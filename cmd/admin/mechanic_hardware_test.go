@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/hardware"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // The mechanic GPU line must be HONEST: Metal is confirmed; Vulkan is conditional on a

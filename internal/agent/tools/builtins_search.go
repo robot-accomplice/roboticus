@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/security"
+	"roboticus/internal/security"
 )
 
 // --- List Directory Tool ---

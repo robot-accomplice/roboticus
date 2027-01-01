@@ -1,18 +1,18 @@
 # Health Checks
 
-Kopos has **no external health-monitor script** — health is a first-party surface of
+Roboticus has **no external health-monitor script** — health is a first-party surface of
 the binary and daemon. (An earlier version of this doc described an `hourly_health_monitor.py`
 with JSON result files; no such script or files exist in the repo.)
 
 ## Commands
 
-- **`kopos health [platform]`** — one-shot host + runtime health report (hardware
+- **`roboticus health [platform]`** — one-shot host + runtime health report (hardware
   assessment, bundled chat/embedder sidecars, provider reachability, disk/RAM). The
   optional `platform` argument scopes platform-specific checks.
-- **`kopos mechanic check`** — the mechanic's read-only diagnostic pass across its
+- **`roboticus mechanic check`** — the mechanic's read-only diagnostic pass across its
   domains (database integrity, config, workspace, skills/plugins, security, plus GPU-binary
   and llama.cpp host-tuning assessment). Reports findings without changing anything.
-- **`kopos mechanic repair`** — applies the deterministic repairs the check surfaces
+- **`roboticus mechanic repair`** — applies the deterministic repairs the check surfaces
   (VACUUM + integrity check, config-repair, stale updater-sidecar cleanup, on-demand
   GPU-binary provisioning, …), with `.bak` reversal on the risky ones.
 
@@ -20,7 +20,7 @@ with JSON result files; no such script or files exist in the repo.)
 
 The daemon runs periodic self-checks on its heartbeat
 (`internal/daemon/daemon_heartbeats.go`); findings are recorded to the runtime
-diagnostics (queryable via `kopos traces` / the dashboard Metrics page), not to
+diagnostics (queryable via `roboticus traces` / the dashboard Metrics page), not to
 external JSON files.
 
 ## See also

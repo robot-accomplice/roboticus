@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"kopos/internal/update"
+	"roboticus/internal/update"
 )
 
 func main() {

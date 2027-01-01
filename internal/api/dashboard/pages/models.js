@@ -82,7 +82,7 @@
       }
       // The weights are tuning, not setup: they sit in a closed Advanced drawer (P3 disclosure).
       var metaCard = '<details class="settings-advanced card" style="margin-top:1.25rem;padding-bottom:0.75rem"><summary title="Metascore weights (6-axis routing profile)">Custom routing weights (Advanced)</summary>'
-        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">When Kopos chooses among models, it scores each one on six factors. Each slider sets how much one factor counts. Saving scales the weights so they add up to 1.0.</div>'
+        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">When Roboticus chooses among models, it scores each one on six factors. Each slider sets how much one factor counts. Saving scales the weights so they add up to 1.0.</div>'
         + '<div class="routing-profile-grid"><div id="routing-profile-spider-host">' + renderRoutingSpiderSvg(rpd) + '</div><div>'
         + rpSlider('efficacy', 'Efficacy') + rpSlider('cost', 'Cost') + rpSlider('availability', 'Availability') + rpSlider('locality', 'Locality') + rpSlider('confidence', 'Confidence') + rpSlider('speed', 'Speed')
         + '<div style="font-size:0.72rem;color:var(--muted);margin-top:0.35rem">Sum: <span id="routing-slider-total">' + routingProfileTotal(rpd).toFixed(2) + '</span> (saving scales it to 1.00)</div>'
@@ -476,20 +476,20 @@
 
         // restrained hero banner
         // The hero states what runs now, from the runtime snapshot. It used to say "Runs on the
-        // bundled sidecar" and "Uninstall Ollama and Kopos still serves locally" whatever the
+        // bundled sidecar" and "Uninstall Ollama and Roboticus still serves locally" whatever the
         // chat host and embedder were doing.
         var embBundled = engine === 'bundled-llama.cpp' || engine === 'bundled';
         var heroTitle, heroText;
         // Plain words for the operator; the engine names are in the title tooltip.
         if (host.serving && embBundled) {
           heroTitle = 'On-device AI is on';
-          heroText = 'Chat and memory search can run on this computer, so Kopos can answer without an internet connection. Cloud models are optional.';
+          heroText = 'Chat and memory search can run on this computer, so Roboticus can answer without an internet connection. Cloud models are optional.';
         } else if (host.serving) {
           heroTitle = 'On-device chat is on';
           heroText = 'Chat can run on this computer. Memory search uses ' + engine + '.';
         } else {
           heroTitle = host.enabled ? 'On-device chat is not running' : 'On-device chat is off';
-          heroText = 'Kopos can run a chat model on this computer, with no other software to install. '
+          heroText = 'Roboticus can run a chat model on this computer, with no other software to install. '
             + (host.enabled ? 'It is turned on, but the model is not running.' : 'Pick a model below and click Enable to turn it on.');
         }
         var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'

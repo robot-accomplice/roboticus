@@ -9,15 +9,15 @@ import "path/filepath"
 // upgrade and an unusable backend - the exact drift TestSpeechHelperInstallRootMatchesResolver pins.
 const (
 	// SpeechHelperDirName is the ConfigDir-relative directory holding the bundled helper:
-	// bin/kopos-speech. It is a helper over the OS recognizer, so no model lives beside it -
+	// bin/roboticus-speech. It is a helper over the OS recognizer, so no model lives beside it -
 	// unlike whisper, whose dir also holds a ggml model.
 	SpeechHelperDirName = "speech"
-	// SpeechHelperBinaryName is the kopos-speech executable the CI job builds and the installer
+	// SpeechHelperBinaryName is the roboticus-speech executable the CI job builds and the installer
 	// lands. It is macOS-only (it wraps SFSpeechRecognizer), so there is no .exe variant.
-	SpeechHelperBinaryName = "kopos-speech"
+	SpeechHelperBinaryName = "roboticus-speech"
 )
 
-// SpeechHelperBinaryPath is where the bundled kopos-speech helper lives under root (ConfigDir).
+// SpeechHelperBinaryPath is where the bundled roboticus-speech helper lives under root (ConfigDir).
 func SpeechHelperBinaryPath(root string) string {
 	return filepath.Join(root, SpeechHelperDirName, "bin", SpeechHelperBinaryName)
 }

@@ -1,4 +1,4 @@
-// explain_check.go — `kopos config explain-check`: does the agent actually understand its own
+// explain_check.go — `roboticus config explain-check`: does the agent actually understand its own
 // configuration?
 //
 // KOP-92 (#325)'s bar is that there is nothing about its own configuration the agent cannot explain. Three
@@ -21,12 +21,12 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/daemon"
-	"kopos/internal/keystore"
-	"kopos/internal/productknowledge"
-	"kopos/internal/selfknowledge"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/keystore"
+	"roboticus/internal/productknowledge"
+	"roboticus/internal/selfknowledge"
 )
 
 var (

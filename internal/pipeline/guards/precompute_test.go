@@ -3,7 +3,7 @@ package guards
 import (
 	"testing"
 
-	"kopos/internal/pipeline/classify"
+	"roboticus/internal/pipeline/classify"
 )
 
 // TestPrecomputeGuardScores_UsesSemanticForTheGuardFacingIntent pins the site that mattered

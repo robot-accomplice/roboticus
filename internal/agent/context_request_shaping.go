@@ -4,7 +4,7 @@ package agent
 import (
 	"fmt"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // defaultCompressionTargetRatio is the ratio used when an operator turns

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 
-	"kopos/internal/core"
-	"kopos/internal/keystore"
+	"roboticus/internal/core"
+	"roboticus/internal/keystore"
 )
 
 func ReadCapabilities() map[string]any {
@@ -37,9 +37,9 @@ func ReadKeystoreStatus(ks *keystore.Keystore) map[string]any {
 }
 
 // ErrKeystoreLocked means an unlock request found the keystore locked. The keystore is opened once
-// at boot, and a failed open (wrong KOPOS_MASTER_KEY, unreadable machine-id) cannot be repaired in
+// at boot, and a failed open (wrong ROBOTICUS_MASTER_KEY, unreadable machine-id) cannot be repaired in
 // place, so the request fails instead of claiming success.
-var ErrKeystoreLocked = errors.New("keystore is locked: it failed to open at startup; unlock the login Keychain or set KOPOS_MASTER_KEY, then restart the daemon")
+var ErrKeystoreLocked = errors.New("keystore is locked: it failed to open at startup; unlock the login Keychain or set ROBOTICUS_MASTER_KEY, then restart the daemon")
 
 // KeystoreUnlockResult answers an unlock request with the REAL lock state, for both the REST and
 // websocket adapters. Rust's keystore_unlock checks is_unlocked() first and returns an error when

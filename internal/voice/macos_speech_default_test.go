@@ -7,12 +7,12 @@ import (
 	"runtime"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 // TestResolveMacOSSpeechExecutable_PrefersBundledInstallPath proves discovery finds the helper
-// where `kopos upgrade` installs it (<ConfigDir>/speech/bin/kopos-speech) without the
+// where `roboticus upgrade` installs it (<ConfigDir>/speech/bin/roboticus-speech) without the
 // operator putting it on PATH. If the resolver and the installer disagreed on this path, an
 // installed helper would resolve as missing and the backend would fail at the moment someone speaks.
 func TestResolveMacOSSpeechExecutable_PrefersBundledInstallPath(t *testing.T) {

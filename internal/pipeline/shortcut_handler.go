@@ -11,7 +11,7 @@ package pipeline
 import (
 	"strings"
 
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/pipeline/turntext"
 )
 
 // ShortcutContext carries pipeline state that shortcuts need for decisions.

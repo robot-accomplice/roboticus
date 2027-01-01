@@ -106,7 +106,7 @@ func TestDispatchShortcut_PicksHighestConfidence(t *testing.T) {
 
 func TestDispatchShortcut_DoesNotShortcutProductKnowledge(t *testing.T) {
 	handlers := DefaultShortcutHandlers()
-	result := DispatchShortcut(handlers, "How do I configure Kopos mail?", &ShortcutContext{})
+	result := DispatchShortcut(handlers, "How do I configure Roboticus mail?", &ShortcutContext{})
 	if result != nil {
 		t.Fatalf("product knowledge must be tool-mediated, not shortcut-mediated: %+v", result)
 	}

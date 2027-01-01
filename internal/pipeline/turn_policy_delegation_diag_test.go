@@ -3,9 +3,9 @@ package pipeline
 import (
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/turnpolicy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/turnpolicy"
 )
 
 // A turn the PLANNER marked as delegation must require delegation evidence — the signal the

@@ -3,7 +3,7 @@ package agency
 import (
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // TestProposeIdeaActionClass_NotDeadlockedByConfigValidation guards against the

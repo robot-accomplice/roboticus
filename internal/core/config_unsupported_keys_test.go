@@ -12,7 +12,7 @@ import (
 //
 // THE DEFECT THIS CLOSES (KOP-91 (#324)): toml.Unmarshal drops keys that match no struct field without a
 // word. So a typo, a key removed in an earlier version, or one renamed under a new name sits in the
-// operator's kopos.toml looking configured and does nothing. That is the same class as KOP-148 (#385) -- a
+// operator's roboticus.toml looking configured and does nothing. That is the same class as KOP-148 (#385) -- a
 // fully populated [browser] section with no `enabled` key registered ZERO browser tools and nothing
 // said so -- and it is worse here, because with KOP-148 (#385) the section at least existed.
 //
@@ -123,7 +123,7 @@ func TestUnsupportedConfigKeys_ReportsRetiredVectorIndexThreshold(t *testing.T) 
 		t.Errorf("reported the SUPPORTED key memory.hybrid_weight_override; got %v", got)
 	}
 
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

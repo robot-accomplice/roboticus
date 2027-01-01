@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/pipeline/turndiag"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/turndiag"
 )
 
 // loadTurnDiagnosticEvents reads the diagnostic event trail for a turn,

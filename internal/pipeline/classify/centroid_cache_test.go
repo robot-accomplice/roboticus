@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // sidecarTestDim is the nomic-embed vector width the bundled sidecar returns.

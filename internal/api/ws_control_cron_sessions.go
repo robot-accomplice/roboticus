@@ -7,21 +7,21 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"kopos/internal/agentstate"
-	"kopos/internal/api/routes"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
-	"kopos/internal/db"
-	"kopos/internal/mediaegress"
-	"kopos/internal/mediaingress"
-	"kopos/internal/pipeline"
-	"kopos/internal/schedule"
-	"kopos/internal/sessionstate"
-	"kopos/internal/statsview"
-	"kopos/internal/turnanalysis"
-	"kopos/internal/turnstate"
-	"kopos/internal/walletstate"
+	"roboticus/internal/agentstate"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
+	"roboticus/internal/mediaegress"
+	"roboticus/internal/mediaingress"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/schedule"
+	"roboticus/internal/sessionstate"
+	"roboticus/internal/statsview"
+	"roboticus/internal/turnanalysis"
+	"roboticus/internal/turnstate"
+	"roboticus/internal/walletstate"
 	"strings"
 	"time"
 
@@ -84,7 +84,7 @@ func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCo
 	id := stringFromPatch(cmd.Patch, "id")
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Kopos"
+		agentName = "Roboticus"
 	}
 	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, cronFeatureGate(deps.Store, deps.CurrentConfig()), id, agentName, "dashboard-control")
 	if err != nil {
@@ -154,7 +154,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	agentName := strings.TrimSpace(deps.AgentName)
 	if agentName == "" {
-		agentName = "Kopos"
+		agentName = "Roboticus"
 	}
 	cfg := core.DefaultConfig()
 	if curCfg := deps.CurrentConfig(); curCfg != nil {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/llm"
 )
 
 // TestLoop_AsyncApproval_SuspendThenResumeExecutesOnce is the yield-resume correctness core.

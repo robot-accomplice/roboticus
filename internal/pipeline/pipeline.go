@@ -6,23 +6,23 @@ import (
 	"os"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/botcmd"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/pipeline/grounding"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/inflight"
-	"kopos/internal/pipeline/pathroots"
-	"kopos/internal/pipeline/sessionlock"
-	"kopos/internal/pipeline/slowpath"
-	"kopos/internal/pipeline/tasksynth"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnsettings"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/botcmd"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/pipeline/grounding"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/inflight"
+	"roboticus/internal/pipeline/pathroots"
+	"roboticus/internal/pipeline/sessionlock"
+	"roboticus/internal/pipeline/slowpath"
+	"roboticus/internal/pipeline/tasksynth"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turnsettings"
 )
 
 const persistenceFlushTimeout = 5 * time.Second
@@ -426,7 +426,7 @@ func (p *Pipeline) SetAgencyChat(c botcmd.AgencyChat) {
 
 // InFlightTurns returns snapshots of every currently active (pending or running)
 // turn tracked by the pipeline, used by shutdown drain logging and the CLI
-// `kopos daemon inflight` command (KOP-397).
+// `roboticus daemon inflight` command (KOP-397).
 func (p *Pipeline) InFlightTurns() []*inflight.Task {
 	if p == nil || p.inflight.Tasks == nil {
 		return nil

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"kopos/internal/pkgfetch"
+	"roboticus/internal/pkgfetch"
 )
 
 // InstallByNameOptions installs an app by name, resolving it against a source.
@@ -30,6 +30,9 @@ func InstallByName(ctx context.Context, opts InstallByNameOptions) (*InstallResu
 	if name == "" {
 		return nil, fmt.Errorf("app name is required")
 	}
+	if err := validatePackageName(name); err != nil {
+		return nil, err
+	}
 	if src == "" {
 		return nil, fmt.Errorf("no apps source configured (set apps.source)")
 	}
@@ -43,8 +46,21 @@ func InstallByName(ctx context.Context, opts InstallByNameOptions) (*InstallResu
 		return InstallFromDir(ctx, InstallOptions{SourceDir: dir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force, ValidateToolName: opts.ValidateToolName})
 	}
 
-	appDir := filepath.Join(src, name)
-	if _, err := os.Stat(filepath.Join(appDir, "manifest.toml")); err != nil {
+	absSrc, err := filepath.Abs(src)
+	if err != nil {
+		return nil, fmt.Errorf("resolve source %s: %w", src, err)
+	}
+	cleanSrc := filepath.Clean(absSrc)
+	appDir := filepath.Clean(filepath.Join(cleanSrc, name))
+	if !strings.HasPrefix(appDir, cleanSrc+string(filepath.Separator)) {
+		return nil, fmt.Errorf("app %q escapes source %s", name, src)
+	}
+	srcRoot, err := os.OpenRoot(cleanSrc)
+	if err != nil {
+		return nil, fmt.Errorf("app %q not found under source %s", name, src)
+	}
+	defer func() { _ = srcRoot.Close() }()
+	if _, err := srcRoot.Stat(filepath.Join(name, "manifest.toml")); err != nil {
 		return nil, fmt.Errorf("app %q not found under source %s", name, src)
 	}
 	return InstallFromDir(ctx, InstallOptions{SourceDir: appDir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force, ValidateToolName: opts.ValidateToolName})

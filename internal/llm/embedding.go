@@ -3,7 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
-	"kopos/internal/vecmath"
+	"roboticus/internal/vecmath"
 	"math"
 	"net/http"
 	"strings"

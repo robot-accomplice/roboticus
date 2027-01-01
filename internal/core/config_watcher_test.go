@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/events"
+	"roboticus/internal/events"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -85,7 +85,7 @@ agent.id = "test-id"
 }
 
 func TestAgentEmptyTableFailsValidation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	require.NoError(t, os.WriteFile(path, []byte("agent.id = \"\"\nagent.name = \"\"\n"), 0o644))
 
 	// Loading now REJECTS an invalid config rather than handing back something the
@@ -99,7 +99,7 @@ func TestAgentEmptyTableFailsValidation(t *testing.T) {
 
 func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
@@ -132,7 +132,7 @@ func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
 
 func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
@@ -168,7 +168,7 @@ func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
 
 func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
@@ -200,7 +200,7 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 	// Verify that Validate is called before reloaders, so invalid changes
 	// never reach components even if they match the file mtime.
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()
@@ -242,7 +242,7 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 
 func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "v1")
 
 	hub := events.NewHub()
@@ -278,7 +278,7 @@ func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 // deterministically on any OS by forcing v2 to reuse v1's exact mtime.
 func TestConfigWatcher_DetectsContentChangeWithUnchangedMtime(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "v1")
 
 	// Pin v1's mtime so we can force v2 to reuse it exactly.
@@ -315,7 +315,7 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 	// subsystem from it, so Watch must NOT re-read the file or re-apply
 	// reloaders, only seed Current() and start polling for changes.
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "boot-agent")
 
 	hub := events.NewHub()
@@ -382,7 +382,7 @@ func TestConfigWatcher_DoubleRegister(t *testing.T) {
 
 func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "kopos.toml")
+	cfgPath := filepath.Join(dir, "roboticus.toml")
 	writeTestConfig(t, cfgPath, "test-agent")
 
 	hub := events.NewHub()

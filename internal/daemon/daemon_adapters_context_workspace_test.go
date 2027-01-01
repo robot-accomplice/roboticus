@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/agent"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	"roboticus/internal/session"
 )
 
 // The model must be told the workspace its tools act in. A turn can narrow it

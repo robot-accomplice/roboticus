@@ -44,7 +44,7 @@ func TestManagedBinaryPath_ExecErrorYieldsEmpty(t *testing.T) {
 // path to a real regular file is returned symlink-resolved.
 func TestReadInstallMarker_ValidAbsoluteFile(t *testing.T) {
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "kopos")
+	bin := filepath.Join(dir, "roboticus")
 	writeTestFile(t, bin, "x")
 	marker := filepath.Join(dir, "install_path.json")
 	writeTestFile(t, marker, `{"path":`+strconv.Quote(bin)+`}`)
@@ -65,9 +65,9 @@ func TestReadInstallMarker_RejectsBadMarkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]string{
-		"relative":  `{"path":"relative/kopos"}`,
+		"relative":  `{"path":"relative/roboticus"}`,
 		"directory": `{"path":` + strconv.Quote(sub) + `}`,
-		"stale":     `{"path":"/does/not/exist/kopos"}`,
+		"stale":     `{"path":"/does/not/exist/roboticus"}`,
 		"malformed": `{not valid json`,
 		"empty":     `{"path":""}`,
 	}

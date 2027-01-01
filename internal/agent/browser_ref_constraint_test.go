@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // TestConstrainBrowserRefsToLiveSet encodes the shaping intent: with a live ref set, a browser

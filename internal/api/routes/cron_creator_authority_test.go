@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/testutil"
 )
 
 func routeStoredCreatorAuthority(t *testing.T, store *db.Store, id string) core.AuthorityLevel {

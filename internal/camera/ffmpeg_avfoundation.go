@@ -13,10 +13,10 @@ import (
 
 	_ "image/jpeg"
 
-	"kopos/internal/llm"
-	"kopos/internal/mediadevices"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediadevices"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 const (

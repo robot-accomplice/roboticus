@@ -7,7 +7,7 @@ import (
 
 // A ref-targeted actuation must be REFUSED once an actuation has happened without a re-read.
 //
-// Recorded verbatim (kopos.db, 2026-07-16 14:30:49-14:32:02, every row status=success):
+// Recorded verbatim (roboticus.db, 2026-07-16 14:30:49-14:32:02, every row status=success):
 //
 //	14:30:49 browser_read_page                 -> armed e0..eN on the example-target.test listing page (16.5KB)
 //	14:31:03 browser_click {"ref":"e33"}       -> e33 = button "Apply"

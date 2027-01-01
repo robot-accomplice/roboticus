@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/turntext"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/turntext"
 )
 
 // sessionName is a name the user gave something in this session, kept in the user's own words.

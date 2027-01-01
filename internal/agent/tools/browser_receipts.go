@@ -13,7 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 // captureActuationReceipt saves a screenshot of the page AFTER a successful stage-changing browser

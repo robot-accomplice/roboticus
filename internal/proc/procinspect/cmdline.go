@@ -13,19 +13,20 @@ package procinspect
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
 	"github.com/shirou/gopsutil/v4/process"
 
-	"kopos/internal/proc"
+	"roboticus/internal/proc"
 )
 
 // CommandLine returns the full command line of a live process. ok=false means the command line
 // could not be read — the process exited between calls, or it belongs to another user — and is
 // never to be read as "the command line is empty".
 func CommandLine(pid int) (string, bool) {
-	if pid <= 0 {
+	if pid <= 0 || pid > math.MaxInt32 {
 		return "", false
 	}
 	p, err := process.NewProcess(int32(pid))

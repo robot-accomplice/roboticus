@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 type browserLinkGraphQuerier interface {

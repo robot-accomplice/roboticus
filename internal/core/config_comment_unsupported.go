@@ -11,7 +11,7 @@ import (
 // indistinguishable from one the operator disabled themselves.
 // Every marker starts with commentedMarkerPrefix, so one grep finds every line this repair commented.
 const (
-	commentedMarkerPrefix = "# [kopos] commented out: "
+	commentedMarkerPrefix = "# [roboticus] commented out: "
 	unsupportedKeyMarker  = commentedMarkerPrefix + "this version has no such setting"
 )
 

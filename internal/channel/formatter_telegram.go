@@ -295,23 +295,6 @@ func findClosingLiteral(chars []rune, start int, delim rune) (int, bool) {
 	return 0, false
 }
 
-// findClosing finds the next occurrence of delim starting at start,
-// skipping backslash-escaped characters.
-func findClosing(chars []rune, start int, delim rune) (int, bool) {
-	i := start
-	for i < len(chars) {
-		if chars[i] == '\\' {
-			i += 2
-			continue
-		}
-		if chars[i] == delim {
-			return i, true
-		}
-		i++
-	}
-	return 0, false
-}
-
 // findDoubleClosing finds the next occurrence of two consecutive delim
 // characters starting at start.
 func findDoubleClosing(chars []rune, start int, delim rune) (int, bool) {

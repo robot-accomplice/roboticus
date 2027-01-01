@@ -4,13 +4,13 @@ package admin
 import (
 	"context"
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/cmd/updatecmd"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/cmd/updatecmd"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/mechanic"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
 )
 
 // runMechanicDiagnostics records the schema version, table row counts, and the

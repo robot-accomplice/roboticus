@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestNewService_NoProviders(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 // BrowserReadTextTool answers "what does this page SAY".

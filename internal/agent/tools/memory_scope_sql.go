@@ -3,8 +3,8 @@ package tools
 import (
 	"context"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/db"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/db"
 )
 
 // The scope filter is a hard boundary (see memory/scope_context.go), and recall_memory plus the

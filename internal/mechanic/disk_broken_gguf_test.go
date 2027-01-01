@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // buildBrokenLinkInstance lays out an embedder dir holding, side by side, the two
@@ -21,7 +21,7 @@ func buildBrokenLinkInstance(t *testing.T) (*core.Config, string) {
 	inst := t.TempDir()
 	dbPath := filepath.Join(inst, "state.db")
 	writeAged(t, dbPath, "LIVE-DB", time.Now())
-	configPath := filepath.Join(inst, "kopos.toml")
+	configPath := filepath.Join(inst, "roboticus.toml")
 	writeAged(t, configPath, "LIVE-CONFIG", time.Now())
 
 	emb := filepath.Join(inst, "embedder")

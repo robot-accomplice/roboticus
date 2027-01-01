@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 // /clear must be REAL, not a no-op: it archives the current active session so the next

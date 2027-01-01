@@ -6,8 +6,8 @@
 package turndiag
 
 import (
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/retrypolicy"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/retrypolicy"
 )
 
 // defaultPerTurnRetryTokenCeiling is the maximum input+output tokens a single

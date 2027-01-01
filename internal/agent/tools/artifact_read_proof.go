@@ -2,7 +2,7 @@ package tools
 
 import (
 	"encoding/json"
-	"kopos/internal/textutil"
+	"roboticus/internal/textutil"
 )
 
 // ArtifactReadProof is the typed proof emitted by successful artifact-reading

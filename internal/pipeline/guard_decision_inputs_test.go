@@ -3,8 +3,8 @@ package pipeline
 import (
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/pipeline/guards"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline/guards"
 )
 
 // A guard that replaces the user-visible answer must record what it saw.

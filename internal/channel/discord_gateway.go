@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	neturl "net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -114,13 +116,39 @@ func (a *DiscordAdapter) RunGateway(ctx context.Context) error {
 	}
 }
 
+// validateDiscordGatewayURL ensures a gateway WebSocket URL uses wss:// and
+// points to an official Discord gateway host (*.discord.gg).
+func validateDiscordGatewayURL(raw string) (string, error) {
+	u, err := neturl.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", fmt.Errorf("discord: invalid gateway URL: %w", err)
+	}
+	if u.Scheme != "wss" {
+		return "", fmt.Errorf("discord: invalid gateway URL scheme %q (expected wss)", u.Scheme)
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "gateway.discord.gg" && !strings.HasSuffix(host, ".discord.gg") {
+		return "", fmt.Errorf("discord: untrusted gateway host %q", host)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("discord: gateway URL must not contain userinfo")
+	}
+	clean := &neturl.URL{
+		Scheme:   "wss",
+		Host:     u.Host,
+		Path:     "/",
+		RawQuery: fmt.Sprintf("v=%s&encoding=%s", gatewayVersion, gatewayEncoding),
+	}
+	return clean.String(), nil
+}
+
 func (a *DiscordAdapter) gatewayURL(ctx context.Context, state *gatewayState) (string, error) {
 	state.mu.Lock()
 	resumeURL := state.resumeGatewayURL
 	state.mu.Unlock()
 
 	if resumeURL != "" {
-		return fmt.Sprintf("%s/?v=%s&encoding=%s", resumeURL, gatewayVersion, gatewayEncoding), nil
+		return validateDiscordGatewayURL(resumeURL)
 	}
 
 	// GET /gateway/bot to discover the WebSocket URL.
@@ -143,14 +171,18 @@ func (a *DiscordAdapter) gatewayURL(ctx context.Context, state *gatewayState) (s
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s/?v=%s&encoding=%s", body.URL, gatewayVersion, gatewayEncoding), nil
+	return validateDiscordGatewayURL(body.URL)
 }
 
 // runSession connects, handshakes, and reads events until disconnect.
 // Rust parity: run_gateway_session().
 func (a *DiscordAdapter) runSession(ctx context.Context, url string, state *gatewayState) (gatewayAction, error) {
-	log.Debug().Str("url", url).Msg("discord: connecting to gateway")
-	conn, _, err := websocket.Dial(ctx, url, nil)
+	safeURL, err := validateDiscordGatewayURL(url)
+	if err != nil {
+		return gatewayReconnect, fmt.Errorf("ws connect: %w", err)
+	}
+	log.Debug().Str("url", safeURL).Msg("discord: connecting to gateway")
+	conn, _, err := websocket.Dial(ctx, safeURL, nil)
 	if err != nil {
 		return gatewayReconnect, fmt.Errorf("ws connect: %w", err)
 	}
@@ -388,8 +420,8 @@ func buildIdentify(token string, intents int) json.RawMessage {
 			"intents": intents,
 			"properties": map[string]string{
 				"os":      "linux",
-				"browser": "kopos",
-				"device":  "kopos",
+				"browser": "roboticus",
+				"device":  "roboticus",
 			},
 		},
 	}
@@ -445,33 +477,5 @@ func heartbeatLoop(ctx context.Context, conn *websocket.Conn, state *gatewayStat
 			log.Warn().Err(err).Msg("discord: heartbeat write failed")
 			return
 		}
-	}
-}
-
-// isFatalClose returns true for Discord close codes that mean "don't reconnect".
-func isFatalClose(code int) bool {
-	switch code {
-	case 4004: // Authentication failed
-		return true
-	case 4010: // Invalid shard
-		return true
-	case 4011: // Sharding required
-		return true
-	case 4013: // Invalid intents
-		return true
-	case 4014: // Disallowed intents
-		return true
-	default:
-		return false
-	}
-}
-
-// isResumableClose returns true for codes where we should resume rather than re-identify.
-func isResumableClose(code int) bool {
-	switch code {
-	case 4000, 4001, 4002, 4003, 4005, 4007, 4008, 4009:
-		return true
-	default:
-		return false
 	}
 }

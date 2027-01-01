@@ -25,7 +25,7 @@ import (
 // the same drift.
 //
 // The gate compares only what CAN be compared, and the normalisation below is deliberately narrow.
-// It forgives NOTATION (the generator writes <dataDir> where the guide writes ~/.kopos, and
+// It forgives NOTATION (the generator writes <dataDir> where the guide writes ~/.roboticus, and
 // `unset` where the guide writes `-`) and skips values the generator summarises rather than states
 // (a list rendered as "3 entries" carries no default to check). It does not forgive a different
 // number, a different string, or a different boolean. A looser normaliser would pass this test while
@@ -143,7 +143,7 @@ func normalizeDefault(v string) string {
 	s = trailingNoteRe.ReplaceAllString(s, "")
 	s = strings.TrimSpace(strings.Trim(strings.TrimSpace(s), `"'`))
 	// The generator writes the data directory symbolically; the guide spells out the default location.
-	s = strings.ReplaceAll(s, "<datadir>", "~/.kopos")
+	s = strings.ReplaceAll(s, "<datadir>", "~/.roboticus")
 	// Every spelling of "no value set" is the same fact.
 	switch s {
 	case "", "-", "unset", "none", "empty", "[]", "{}", "n/a":

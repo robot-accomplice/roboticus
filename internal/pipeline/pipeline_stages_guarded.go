@@ -7,12 +7,12 @@ import (
 	"errors"
 	"time"
 
-	"kopos/internal/agent"
-	"kopos/internal/pipeline/guards"
-	"kopos/internal/pipeline/retrypolicy"
-	"kopos/internal/pipeline/trace"
-	"kopos/internal/pipeline/turndiag"
-	"kopos/internal/pipeline/turnpolicy"
+	"roboticus/internal/agent"
+	"roboticus/internal/pipeline/guards"
+	"roboticus/internal/pipeline/retrypolicy"
+	"roboticus/internal/pipeline/trace"
+	"roboticus/internal/pipeline/turndiag"
+	"roboticus/internal/pipeline/turnpolicy"
 )
 
 // guardedInference is what one guarded inference attempt produced: the model's

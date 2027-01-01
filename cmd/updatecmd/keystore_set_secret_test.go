@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 // runKeystoreSet runs keystore set with in as stdin and returns what it wrote to stdout and stderr.
@@ -30,7 +30,7 @@ func runKeystoreSet(t *testing.T, in string, args ...string) (string, string) {
 
 func storedSecret(t *testing.T, home, name string) string {
 	t.Helper()
-	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(home, ".kopos", "keystore.enc"), Passphrase: "test-pass"})
+	ks, err := keystore.OpenKeystore(keystore.KeystoreConfig{Path: filepath.Join(home, ".roboticus", "keystore.enc"), Passphrase: "test-pass"})
 	if err != nil {
 		t.Fatalf("open keystore: %v", err)
 	}
@@ -46,7 +46,7 @@ func storedSecret(t *testing.T, home, name string) string {
 func TestKeystoreSetCmd_ReadsSecretFromStdinWithoutPrintingIt(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	out, errOut := runKeystoreSet(t, "sk-piped-secret\n", "deepseek")
 
@@ -66,14 +66,14 @@ func TestKeystoreSetCmd_ReadsSecretFromStdinWithoutPrintingIt(t *testing.T) {
 func TestKeystoreSetCmd_WarnsWhenSecretIsAnArgument(t *testing.T) {
 	home := t.TempDir()
 	testutil.SetHome(t, home)
-	t.Setenv("KOPOS_MASTER_KEY", "test-pass")
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	_, errOut := runKeystoreSet(t, "", "deepseek", "sk-arg-secret")
 
 	if got := storedSecret(t, home, "deepseek_api_key"); got != "sk-arg-secret" {
 		t.Fatalf("deepseek_api_key = %q, want sk-arg-secret", got)
 	}
-	if !strings.Contains(errOut, "shell history") || !strings.Contains(errOut, "kopos keystore set deepseek") {
+	if !strings.Contains(errOut, "shell history") || !strings.Contains(errOut, "roboticus keystore set deepseek") {
 		t.Fatalf("no argument warning, stderr = %q", errOut)
 	}
 	if strings.Contains(errOut, "sk-arg-secret") {

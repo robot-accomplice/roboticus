@@ -4,12 +4,12 @@ package models
 
 import (
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/modelbench"
-	"kopos/internal/modelstate"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
+	"roboticus/internal/modelstate"
 	"os"
 )
 
@@ -139,7 +139,7 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard, previousScorecar
 				rows = append(rows, []string{model})
 			}
 			cmdutil.OutputTable([]string{"Model"}, rows)
-			_ = printBenchmarkField(os.Stdout, "Suggested command", "kopos models remove <model>")
+			_ = printBenchmarkField(os.Stdout, "Suggested command", "roboticus models remove <model>")
 			fmt.Println()
 		}
 	}

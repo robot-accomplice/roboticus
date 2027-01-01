@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/cmd/internal/testhelp"
-	"kopos/internal/db"
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
 )
 
 // withTracesStore seeds a temp turn_diagnostics store and points viper at it so

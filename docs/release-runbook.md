@@ -70,7 +70,7 @@ go test -race -coverprofile=coverage.out -covermode=atomic -timeout 45m ./intern
 *mirrors CI*
 
 ```
-go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m $(go list ./... | grep -v '^kopos/internal/db' | sort)
+go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m $(go list ./... | grep -v '^roboticus/internal/db' | sort)
 ```
 
 CI computes the package list into $packages (round-robin across two shards); locally one invocation covers the same set.
@@ -145,7 +145,7 @@ Uses the configured embedder if it answers. With the bundled engine and nothing 
 bash scripts/run-embedder-soak.sh
 ```
 
-Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass silently. A bare `go test -tags soak` would skip to green. Runs the soaks under `kopos models embedder-check --hold`: the live sidecar if there is one (a daemon's), else one it starts and stops, so it shares the instance embedder-reachability used.
+Treats a SKIP as a FAILURE, so a degraded or absent embedder cannot pass silently. A bare `go test -tags soak` would skip to green. Runs the soaks under `roboticus models embedder-check --hold`: the live sidecar if there is one (a daemon's), else one it starts and stops, so it shares the instance embedder-reachability used.
 
 ## Phase `pre-soak`
 

@@ -1,7 +1,7 @@
 package llm
 
 import (
-	"kopos/internal/ledgervocab"
+	"roboticus/internal/ledgervocab"
 	"strings"
 	"testing"
 )
@@ -10,7 +10,7 @@ import (
 // wrote code that does not compile" and "this machine has no compiler".
 //
 // THE DEFECT THIS CLOSES: every axis decided its verdict with `cmd.Run() == nil`, which cannot tell
-// exec.ErrNotFound from a non-zero exit. kopos ships as a binary and the Go SDK is not a stated
+// exec.ErrNotFound from a non-zero exit. roboticus ships as a binary and the Go SDK is not a stated
 // runtime dependency, so on any host without `go` the compile axis returned false, the score was
 // gated to 0.00, and the rationale positively asserted "artifact does NOT compile". That is a
 // fabricated accusation, and because the row was classed quality_gate_failure -- absent from

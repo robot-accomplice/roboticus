@@ -53,10 +53,10 @@ WantedBy=multi-user.target
 `
 
 // installingUserHome resolves the REAL installing user and home directory for a
-// system-service install. `kopos service install` writes to
+// system-service install. `roboticus service install` writes to
 // /etc/systemd/system, so it runs under sudo — where os.Getenv("HOME") is /root
 // and no User= is set, producing a root-owned, /root-homed service while --config
-// points at the invoking user's ~/.kopos (a split-brain / empty-data
+// points at the invoking user's ~/.roboticus (a split-brain / empty-data
 // instance). sudo exports SUDO_USER (the original user); we resolve their home so
 // the unit runs as them against their data dir. Falls back to the current HOME
 // (the non-sudo / direct-user case, and Windows where SUDO_USER is absent).

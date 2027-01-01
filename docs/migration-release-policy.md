@@ -1,6 +1,6 @@
-# Kopos Migration And Release Policy
+# Roboticus Migration And Release Policy
 
-This document defines the transition policy from Kopos (Rust) to Kopos
+This document defines the transition policy from Roboticus (Rust) to Roboticus
 (Go).
 
 It is normative for release planning, parity work, and release gating.
@@ -9,34 +9,34 @@ It is normative for release planning, parity work, and release gating.
 
 The transition plan is:
 
-1. **Kopos `v0.11.4` is the final Rust-based release.**
-2. That release becomes the frozen functional baseline for Kopos parity.
-3. Kopos must become a functionally exact replica of Kopos `v0.11.4`
-   before Kopos begins shipping the next net-new feature wave.
-4. Net-new post-`v0.11.4` product work ships only from Kopos.
+1. **Roboticus `v0.11.4` is the final Rust-based release.**
+2. That release becomes the frozen functional baseline for Roboticus parity.
+3. Roboticus must become a functionally exact replica of Roboticus `v0.11.4`
+   before Roboticus begins shipping the next net-new feature wave.
+4. Net-new post-`v0.11.4` product work ships only from Roboticus.
 
 ## 2. Frozen Baseline Rule
 
 For migration purposes, the parity target is:
 
-- the exact Kopos `v0.11.4` release tag/commit
+- the exact Roboticus `v0.11.4` release tag/commit
 - plus its release docs and shipped integration/regression expectations
 
 After that baseline is frozen:
 
-- parity work flows one way only: **Kopos `v0.11.4` -> Kopos**
-- Kopos is no longer treated as an evolving implementation peer
-- Kopos may not declare migration complete based only on audit confidence
+- parity work flows one way only: **Roboticus `v0.11.4` -> Roboticus**
+- Roboticus is no longer treated as an evolving implementation peer
+- Roboticus may not declare migration complete based only on audit confidence
 
 ## 3. Definition Of "Perfect Replica"
 
 For this transition, "perfect replica" means:
 
-1. Kopos implements every required `v0.11.4` user-visible and
+1. Roboticus implements every required `v0.11.4` user-visible and
    operator-visible capability.
-2. Kopos preserves the same functional behavior for those capabilities,
+2. Roboticus preserves the same functional behavior for those capabilities,
    subject to normalization of genuinely nondeterministic values.
-3. No advertised Kopos feature behaves differently from `v0.11.4` unless
+3. No advertised Roboticus feature behaves differently from `v0.11.4` unless
    the difference is:
    - explicitly documented,
    - intentionally accepted,
@@ -67,10 +67,10 @@ Parity must be supported by evidence from:
 
 ## 5. Blocking Release Gates
 
-Kopos may not release the next post-`v0.11.4` feature wave until all of the
+Roboticus may not release the next post-`v0.11.4` feature wave until all of the
 following are true:
 
-1. The baseline is frozen to Kopos `v0.11.4`.
+1. The baseline is frozen to Roboticus `v0.11.4`.
 2. `docs/feature-complete-checklist.md` is fully satisfied for all required
    items.
 3. `docs/regression-test-matrix.md` has required coverage in place.
@@ -81,7 +81,7 @@ following are true:
    - integration and route suites
    - live smoke tests
    - any defined soak/regression batteries
-6. No advertised Kopos feature is still relying on:
+6. No advertised Roboticus feature is still relying on:
    - placeholder output
    - fake-complete API responses
    - dashboard controls with dead behavior
@@ -90,16 +90,16 @@ following are true:
    - `roboticus.ai`
    - public installer scripts
    - release checksums and artifacts
-   - `kopos update all`
-   - `kopos upgrade all`
+   - `roboticus update all`
+   - `roboticus upgrade all`
 
 ## 6. Implementation Freeze Rule
 
-Until Kopos is accepted as the `v0.11.4` replica:
+Until Roboticus is accepted as the `v0.11.4` replica:
 
-- Kopos must prioritize parity completion and regression confidence over
+- Roboticus must prioritize parity completion and regression confidence over
   net-new feature work.
-- New Kopos-only features must not be merged if they materially complicate
+- New Roboticus-only features must not be merged if they materially complicate
   proving parity against the frozen baseline.
 - Architecture changes are allowed when they improve parity delivery or protect
   future roadmap flexibility, but they must not change required `v0.11.4`
@@ -107,13 +107,13 @@ Until Kopos is accepted as the `v0.11.4` replica:
 
 ## 7. Post-Parity Release Rule
 
-After Kopos is accepted as the `v0.11.4` replica:
+After Roboticus is accepted as the `v0.11.4` replica:
 
-- Kopos becomes the sole implementation line for future releases.
-- The next Kopos release is the first release allowed to contain the next
-  planned feature set that would otherwise have landed after Kopos
+- Roboticus becomes the sole implementation line for future releases.
+- The next Roboticus release is the first release allowed to contain the next
+  planned feature set that would otherwise have landed after Roboticus
   `v0.11.4`.
-- From that point onward, regression protection in Kopos becomes the
+- From that point onward, regression protection in Roboticus becomes the
   primary product guarantee; permanent cross-implementation parity maintenance
   is no longer required.
 
@@ -124,7 +124,7 @@ This policy works together with:
 - `docs/feature-complete-checklist.md`
 - `docs/regression-test-matrix.md`
 - `docs/release-ceremony.md`
-- `docs/kopos-ai-integration-plan.md`
+- `docs/roboticus-ai-integration-plan.md`
 
 Roles of each document:
 
@@ -132,16 +132,16 @@ Roles of each document:
 - `feature-complete-checklist.md`: defines what parity-complete means
 - `regression-test-matrix.md`: defines the minimum evidence required
 - `release-ceremony.md`: defines mature release and rollout requirements
-- `kopos-ai-integration-plan.md`: defines site, installer, and upgrade
+- `roboticus-ai-integration-plan.md`: defines site, installer, and upgrade
   compatibility requirements
 
 ## 9. Operating Principle
 
 The sequence is:
 
-1. Release Kopos `v0.11.4`
+1. Release Roboticus `v0.11.4`
 2. Freeze it as the final Rust baseline
-3. Make Kopos a provable replica
-4. Release future functionality only from Kopos
+3. Make Roboticus a provable replica
+4. Release future functionality only from Roboticus
 
 That sequence is mandatory for the transition strategy.

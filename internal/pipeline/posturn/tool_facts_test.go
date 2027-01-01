@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
-	"kopos/internal/session"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 // sessionWithToolResult builds a minimal session carrying one assistant

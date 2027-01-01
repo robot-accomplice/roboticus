@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/textutil"
 )
 
 // Adapter is the interface every channel implementation must satisfy.

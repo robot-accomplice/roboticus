@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // ListMechanicAuditTool lets the agent inspect recent autonomous or confirmed

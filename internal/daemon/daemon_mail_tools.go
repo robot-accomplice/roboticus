@@ -10,14 +10,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/keystore"
-	"kopos/internal/mail"
-	"kopos/internal/mail/maildb"
-	"kopos/internal/mailruntime"
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mail"
+	"roboticus/internal/mail/maildb"
+	"roboticus/internal/mailruntime"
 )
 
 // mailAccountServices are the services of one mail account. A field is nil when the account

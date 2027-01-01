@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // FrameEvaluator decides whether a captured camera frame satisfies a natural-language

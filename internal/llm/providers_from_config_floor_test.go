@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // The bundled floor is the route the chain falls back to when the primary fails. When the

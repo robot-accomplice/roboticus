@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // ErrTrivialDistillCluster reports that every entry in a distillation cluster
@@ -18,7 +18,7 @@ const distillSystemPrompt = "You are a memory consolidation system. Given relate
 	"distill the single most important lesson or fact in one clear sentence. " +
 	"Output ONLY the distilled fact, nothing else."
 
-// ServiceDistiller implements Distiller using the kopos LLM Service.
+// ServiceDistiller implements Distiller using the roboticus LLM Service.
 type ServiceDistiller struct {
 	LLMSvc        *llm.Service
 	MaxEventChars int // 0 = core.DefaultCurationMaxDistillEventChars

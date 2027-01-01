@@ -3,8 +3,8 @@ package posturn
 import (
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/session"
+	"roboticus/internal/core"
+	"roboticus/internal/session"
 )
 
 // The memory quality gate must keep degraded and injection-suspicious turns OUT of

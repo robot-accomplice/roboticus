@@ -28,7 +28,7 @@ func TestDivertLoggingToFile_KeepsOutputCleanWithoutLosingLines(t *testing.T) {
 	ConfigureLogger(&console, "console")
 	t.Cleanup(func() { ConfigureLogger(nil, "console") })
 
-	logPath := filepath.Join(t.TempDir(), "logs", "kopos.log")
+	logPath := filepath.Join(t.TempDir(), "logs", "roboticus.log")
 	restore, errorCount := DivertLoggingToFile(logPath)
 
 	log.Error().Str("probe", "one").Msg("something went wrong mid-render")

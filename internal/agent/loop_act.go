@@ -5,12 +5,12 @@ import (
 	"context"
 	"fmt"
 
-	"kopos/internal/agent/policy"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
-	"kopos/internal/textutil"
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // act executes pending tool calls from the last LLM response.

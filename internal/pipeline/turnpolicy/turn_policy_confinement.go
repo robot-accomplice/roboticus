@@ -3,8 +3,8 @@ package turnpolicy
 import (
 	"strings"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/llm"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 )
 
 // CONFINEMENT versus RELEVANCE. The per-turn tool filter does two different jobs and they

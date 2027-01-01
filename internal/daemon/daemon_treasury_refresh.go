@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/schedule"
+	"roboticus/internal/schedule"
 )
 
 func (d *Daemon) treasuryRefreshEnabled() bool {

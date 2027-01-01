@@ -39,7 +39,7 @@ import (
 // flicker and excessive terminal write volume.
 const (
 	spinnerTickInterval = 120 * time.Millisecond
-	spinnerColorEnv     = "KOPOS_SPINNER_COLOR"
+	spinnerColorEnv     = "ROBOTICUS_SPINNER_COLOR"
 )
 
 // SpinStop is returned by SpinWhileBlocking. Calling it stops the
@@ -79,7 +79,7 @@ func spinWhileBlocking(w io.Writer, isTerminal bool) SpinStop {
 	// braille spinner is visually richer but some terminals (older
 	// Windows console, SSH with limited fonts) render it as boxes.
 	// The ASCII form is universal and still conveys activity.
-	useASCII := os.Getenv("KOPOS_SPINNER_ASCII") == "1"
+	useASCII := os.Getenv("ROBOTICUS_SPINNER_ASCII") == "1"
 	frames := SpinnerFrames
 	if useASCII {
 		frames = []rune{'|', '/', '-', '\\'}

@@ -32,17 +32,17 @@ const reexecSentinel = "__kopos_landlock_exec"
 // Env keys carrying the policy from the parent to the re-exec shim. The shim
 // reads these (not flags) so the policy never appears in the target's argv.
 const (
-	envSandboxWorkspace = "KOPOS_SANDBOX_WORKSPACE"
-	envSandboxAllowed   = "KOPOS_SANDBOX_ALLOWED" // newline-separated paths
+	envSandboxWorkspace = "ROBOTICUS_SANDBOX_WORKSPACE"
+	envSandboxAllowed   = "ROBOTICUS_SANDBOX_ALLOWED" // newline-separated paths
 	// envSandboxNoSharedTmp marks a ConfineCommand child: no /tmp grant, and no unconfined fallback.
-	envSandboxNoSharedTmp = "KOPOS_SANDBOX_NO_SHARED_TMP"
+	envSandboxNoSharedTmp = "ROBOTICUS_SANDBOX_NO_SHARED_TMP"
 	// envSandboxProtected lists the paths a ConfineCommand child must not read (KOP-313).
-	envSandboxProtected = "KOPOS_SANDBOX_PROTECTED" // newline-separated paths
+	envSandboxProtected = "ROBOTICUS_SANDBOX_PROTECTED" // newline-separated paths
 )
 
 // envSandboxPrefix marks every shim policy variable. The shim removes them all before it execs
-// the target, so the target's environment shows no KOPOS_ name.
-const envSandboxPrefix = "KOPOS_SANDBOX_"
+// the target, so the target's environment shows no ROBOTICUS_ name.
+const envSandboxPrefix = "ROBOTICUS_SANDBOX_"
 
 // landlockFileAccess are the rights the kernel accepts on a rule for a non-directory.
 const landlockFileAccess = unix.LANDLOCK_ACCESS_FS_EXECUTE | unix.LANDLOCK_ACCESS_FS_WRITE_FILE |
@@ -124,7 +124,7 @@ func (s *linuxSandbox) Available() bool {
 	return err == nil && v > 0
 }
 
-// Apply rewrites cmd to run under the Landlock re-exec shim: the same kopos
+// Apply rewrites cmd to run under the Landlock re-exec shim: the same roboticus
 // binary is launched with the sentinel argument and the real command appended
 // after "--"; the policy travels in the environment. The shim (HandleLandlockReexec)
 // applies Landlock to itself and execs the real target, which inherits the

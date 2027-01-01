@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/themestate"
-	"kopos/internal/testutil"
+	"roboticus/internal/themestate"
+	"roboticus/internal/testutil"
 )
 
 // =============================================================================

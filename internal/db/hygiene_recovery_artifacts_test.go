@@ -17,7 +17,7 @@ import (
 // (~4.5 MB / ~8,400 rows) are residue from the Apr/May 2026 corruption recovery
 // (`sqlite3 .recover` output for orphaned pages), never cleaned up. Their column
 // signature is the EXACT `.recover` shape: rootpgno, pgno, nfield, id, c0, c1, …
-// No legitimate Kopos table carries rootpgno/pgno/nfield/c0..cN columns.
+// No legitimate Roboticus table carries rootpgno/pgno/nfield/c0..cN columns.
 //
 // The pass DETECTS by column SIGNATURE (never name, never "unregistered" —
 // GAP 5 registers every sqlite_master table as system-owned before this runs),

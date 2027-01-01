@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/llm"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/testutil"
 )
 
 // KOP-455: vectors from different embedding versions live in different vector spaces, so their

@@ -7,15 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/testutil"
 )
 
 const operatorConfigFixture = "[agent]\nname = \"hand-tuned\"\n\n[security]\nallowed_paths = [\"/etc\"]\n"
 
 // A first run must stay frictionless: no config, no prompt, no ceremony.
 func TestConfirmConfigReplacement_FirstRunDoesNotPrompt(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "kopos.toml")
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	// Empty stdin: if this prompted, Scan() returns false and it would report cancellation.
 	if err := confirmConfigReplacement(bufio.NewScanner(strings.NewReader("")), path, false, true); err != nil {
 		t.Fatalf("first run must not prompt or fail, got: %v", err)
@@ -27,7 +27,7 @@ func TestConfirmConfigReplacement_FirstRunDoesNotPrompt(t *testing.T) {
 // yes must leave the config exactly as it was.
 func TestConfirmConfigReplacement_DeclineLeavesConfigUntouched(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(path, []byte(operatorConfigFixture), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestConfirmConfigReplacement_DeclineLeavesConfigUntouched(t *testing.T) {
 // turning the guard into no guard. The message must name the way forward.
 func TestConfirmConfigReplacement_NonInteractiveRefusesAndNamesForce(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(path, []byte(operatorConfigFixture), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestSetupWrite_ForceReplacesButBacksUpFirst(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "kopos.toml")
+	path := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(path, []byte(operatorConfigFixture), core.ConfigFilePerm); err != nil {
 		t.Fatal(err)
 	}

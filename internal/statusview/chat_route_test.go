@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // The dashboard's first-run checklist reads chat_route_configured from agent.status. The

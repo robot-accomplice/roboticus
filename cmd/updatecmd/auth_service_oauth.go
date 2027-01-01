@@ -6,11 +6,11 @@ import (
 	"io"
 	"strings"
 
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/calendarruntime"
-	"kopos/internal/keystore"
-	"kopos/internal/mailruntime"
-	"kopos/internal/oauth"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/calendarruntime"
+	"roboticus/internal/keystore"
+	"roboticus/internal/mailruntime"
+	"roboticus/internal/oauth"
 )
 
 type serviceOAuthPreset struct {
@@ -147,7 +147,7 @@ func runServiceOAuthLogin(
 		clientID = strings.TrimSpace(cfg.Channels.Calendar.OAuth2ClientID)
 	}
 	if clientID == "" {
-		return fmt.Errorf("OAuth client ID is required for %s: pass --client-id or set oauth2_client_id in kopos.toml", preset.name)
+		return fmt.Errorf("OAuth client ID is required for %s: pass --client-id or set oauth2_client_id in roboticus.toml", preset.name)
 	}
 
 	names := resolveServiceOAuthSecretNames(preset, account)

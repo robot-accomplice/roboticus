@@ -1,6 +1,6 @@
 package pipeline
 
-import "kopos/internal/pipeline/tasksynth"
+import "roboticus/internal/pipeline/tasksynth"
 
 // ActionGateDecision is the result of MapPlannedAction — tells the pipeline
 // whether to continue with standard inference or reroute.

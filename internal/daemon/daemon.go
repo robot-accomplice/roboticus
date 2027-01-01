@@ -8,27 +8,27 @@ import (
 	"sync/atomic"
 	"time"
 
-	"kopos/internal/agency"
-	"kopos/internal/agent"
-	"kopos/internal/agent/memory"
-	"kopos/internal/agent/policy"
-	"kopos/internal/agent/skills"
-	"kopos/internal/api"
-	"kopos/internal/audiocapture"
-	"kopos/internal/camera"
-	"kopos/internal/channel"
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/errbus"
-	"kopos/internal/keystore"
-	"kopos/internal/llm"
-	"kopos/internal/omni"
-	"kopos/internal/pipeline"
-	"kopos/internal/proc"
-	"kopos/internal/voice"
+	"roboticus/internal/agency"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	"roboticus/internal/api"
+	"roboticus/internal/audiocapture"
+	"roboticus/internal/camera"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
+	"roboticus/internal/keystore"
+	"roboticus/internal/llm"
+	"roboticus/internal/omni"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/proc"
+	"roboticus/internal/voice"
 )
 
-// Daemon manages the lifecycle of all kopos subsystems.
+// Daemon manages the lifecycle of all roboticus subsystems.
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
@@ -174,7 +174,7 @@ type Daemon struct {
 	// Set in New() from cfg.Daemon.PIDFile (or the default path
 	// returned by PIDFilePath). Daemon.Start writes os.Getpid() here
 	// after the HTTP server is ready; Daemon.Stop removes it as the
-	// last cleanup step. The PID file is what `kopos daemon
+	// last cleanup step. The PID file is what `roboticus daemon
 	// stop` reads to find a running daemon without re-booting the
 	// 12-step subsystem stack.
 	pidFilePath string

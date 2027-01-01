@@ -1,18 +1,18 @@
 #!/bin/sh
-# install.sh — Install or update the Kopos autonomous agent runtime.
+# install.sh — Install or update the Roboticus autonomous agent runtime.
 #
 # Usage:
 #   curl -fsSL https://kopos.ai/install.sh | sh
 #   curl -fsSL https://kopos.ai/install.sh | sh -s -- --version v2026.04.10
 #
-# Installs to /usr/local/bin/kopos (or uses sudo if needed).
+# Installs to /usr/local/bin/roboticus (or uses sudo if needed).
 # Supports Linux (amd64, arm64) and macOS (amd64, arm64).
 
 set -eu
 
-REPO="Outrider-Labs/kopos-engine"
+REPO="robot-accomplice/roboticus"
 INSTALL_DIR="/usr/local/bin"
-BINARY_NAME="kopos"
+BINARY_NAME="roboticus"
 PINNED_VERSION=""
 
 # Every download refuses plain HTTP, also after a redirect (KOP-163). BusyBox wget has no
@@ -24,7 +24,7 @@ if command -v wget >/dev/null 2>&1 && wget --help 2>&1 | grep -q -- --https-only
 fi
 
 # ── CLI design language ──────────────────────────────────────────────────────
-# Mirrors the Kopos theme (internal/core decorations: ▌ section rule, ✓/⚠/→
+# Mirrors the Roboticus theme (internal/core decorations: ▌ section rule, ✓/⚠/→
 # status glyphs, cyan accent / green ok / yellow warn). Colors only on a TTY and
 # when not suppressed (NO_COLOR / TERM=dumb), so piped/CI output stays clean.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
@@ -232,7 +232,7 @@ download() {
 #
 # v1.0.6: missing checksum tools are a hard error. The user gets a
 # clear message telling them exactly which tool to install and the
-# install aborts. Can be explicitly opted out via KOPOS_ALLOW_UNVERIFIED=1
+# install aborts. Can be explicitly opted out via ROBOTICUS_ALLOW_UNVERIFIED=1
 # for fully-offline debugging scenarios (documented in the error).
 verify_checksum() {
     file="$1"
@@ -242,8 +242,8 @@ verify_checksum() {
     elif command -v shasum >/dev/null 2>&1; then
         actual=$(shasum -a 256 "$file" | awk '{print $1}')
     else
-        if [ "${KOPOS_ALLOW_UNVERIFIED:-0}" = "1" ]; then
-            echo "KOPOS_ALLOW_UNVERIFIED=1 — skipping checksum verification." >&2
+        if [ "${ROBOTICUS_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+            echo "ROBOTICUS_ALLOW_UNVERIFIED=1 — skipping checksum verification." >&2
             echo "This is NOT recommended for curl-piped installs." >&2
             return 0
         fi
@@ -265,7 +265,7 @@ To proceed, install one of:
 
 If you have a specific reason to bypass verification (e.g. you are
 working fully offline and have confirmed the bytes out-of-band), set
-KOPOS_ALLOW_UNVERIFIED=1 and re-run.
+ROBOTICUS_ALLOW_UNVERIFIED=1 and re-run.
 ERR
         exit 1
     fi
@@ -287,8 +287,8 @@ install_voice_runtime() {
     temp_dir="$6"
 
     VERSION_NO_V=${version#v}
-    VOICE_RUNTIME_ARTIFACT="kopos-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz"
-    VOICE_RUNTIME_ROOT="${HOME}/.kopos"
+    VOICE_RUNTIME_ARTIFACT="roboticus-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz"
+    VOICE_RUNTIME_ROOT="${HOME}/.roboticus"
     VOICE_RUNTIME_ARCHIVE="${temp_dir}/${VOICE_RUNTIME_ARTIFACT}"
 
     step "Installing bundled Piper voice runtime"
@@ -315,10 +315,10 @@ install_embedder_runtime() {
     temp_dir="$6"
 
     VERSION_NO_V=${version#v}
-    EMBEDDER_ARTIFACT="kopos-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz"
-    # The archive's bin/ must land at ~/.kopos/embedder/bin (matches
+    EMBEDDER_ARTIFACT="roboticus-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz"
+    # The archive's bin/ must land at ~/.roboticus/embedder/bin (matches
     # internal/llm.SidecarBinaryPath), so extract into the embedder subdir.
-    EMBEDDER_ROOT="${HOME}/.kopos/embedder"
+    EMBEDDER_ROOT="${HOME}/.roboticus/embedder"
     EMBEDDER_ARCHIVE="${temp_dir}/${EMBEDDER_ARTIFACT}"
 
     step "Installing bundled embedder sidecar runtime"
@@ -344,12 +344,12 @@ main() {
 
     step "Detected platform: ${OS}/${ARCH}"
 
-    # Agree with the in-app self-updater (`kopos upgrade all`), which
+    # Agree with the in-app self-updater (`roboticus upgrade all`), which
     # replaces the binary IN PLACE wherever it already lives (os.Executable).
-    # If a kopos binary is already on PATH, install over it instead of the
+    # If a roboticus binary is already on PATH, install over it instead of the
     # default INSTALL_DIR, so the script and `upgrade all` never land binaries
     # in two different locations (which would shadow each other on PATH).
-    existing_kopos="$(command -v kopos 2>/dev/null || true)"
+    existing_kopos="$(command -v roboticus 2>/dev/null || true)"
     if [ -n "$existing_kopos" ]; then
         # Follow an absolute symlink to the real binary so we update the target,
         # matching the self-updater's EvalSymlinks (portable: plain readlink).
@@ -360,7 +360,7 @@ main() {
             esac
         fi
         INSTALL_DIR="$(dirname "$existing_kopos")"
-        echo "Found existing kopos; updating in place at ${INSTALL_DIR} (matches 'kopos upgrade all')."
+        echo "Found existing roboticus; updating in place at ${INSTALL_DIR} (matches 'roboticus upgrade all')."
     fi
 
     # Determine version.
@@ -375,7 +375,7 @@ main() {
         echo "Failed to determine version." >&2
         exit 1
     fi
-    section "Installing kopos ${VERSION}"
+    section "Installing roboticus ${VERSION}"
 
     # Download binary and checksums.
     BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
@@ -415,7 +415,7 @@ main() {
     # SELinux relabel: a binary placed from a temp/download dir carries a non-exec
     # context (user_tmp_t). systemd's init_t cannot execve a user_tmp_t file, so the
     # service dies with status=203/EXEC "Permission denied" even though DAC perms are
-    # fine (-rwxr-xr-x) and `kopos serve` by hand works (user domain). Relabel to
+    # fine (-rwxr-xr-x) and `roboticus serve` by hand works (user domain). Relabel to
     # the default executable context (bin_t). No-op on non-SELinux systems.
     if command -v restorecon >/dev/null 2>&1; then
         ${SELINUX_SUDO} restorecon -v "${INSTALL_DIR}/${BINARY_NAME}" 2>/dev/null || true
@@ -429,21 +429,21 @@ main() {
     fi
 
     echo ""
-    ok "kopos installed to ${INSTALL_DIR}/${BINARY_NAME}"
+    ok "roboticus installed to ${INSTALL_DIR}/${BINARY_NAME}"
     "${INSTALL_DIR}/${BINARY_NAME}" version
 
     # F10: record where the managed binary landed so the service registration and the
     # self-updater resolve the SAME real path via core.ManagedBinaryPath. Best-effort:
     # a marker-write failure must not fail an already-successful install (the reader
     # falls back to os.Executable()). Resolve the INVOKING user's home even under
-    # `sudo bash install.sh` — else the marker lands in root's ~/.kopos, invisible
+    # `sudo bash install.sh` — else the marker lands in root's ~/.roboticus, invisible
     # to the daemon that runs as the real user. JSON-escape the path, and only claim
     # success if the write actually succeeded.
     marker_home="${HOME}"
     if [ -n "${SUDO_USER:-}" ]; then
         marker_home="$(eval echo "~${SUDO_USER}")"
     fi
-    marker_dir="${marker_home}/.kopos"
+    marker_dir="${marker_home}/.roboticus"
     esc_path="$(printf '%s' "${INSTALL_DIR}/${BINARY_NAME}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     if mkdir -p "$marker_dir" 2>/dev/null && printf '{"path":"%s"}' "$esc_path" > "${marker_dir}/install_path.json" 2>/dev/null; then
         chmod 600 "${marker_dir}/install_path.json" 2>/dev/null || true
@@ -460,10 +460,10 @@ main() {
     if "${INSTALL_DIR}/${BINARY_NAME}" init; then
         ok "Workspace initialized"
     else
-        echo "WARNING: workspace initialization failed. Run 'kopos init' manually before starting the daemon." >&2
+        echo "WARNING: workspace initialization failed. Run 'roboticus init' manually before starting the daemon." >&2
     fi
     section "Done"
-    ok "kopos is installed — run 'kopos' to begin"
+    ok "roboticus is installed — run 'roboticus' to begin"
 }
 
 main

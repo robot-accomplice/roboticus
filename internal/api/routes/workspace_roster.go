@@ -7,9 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/agentstate"
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/agentstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // GetRoster returns the agent roster with rich personality data.

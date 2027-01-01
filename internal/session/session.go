@@ -4,8 +4,8 @@
 package session
 
 import (
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // Session holds the state of an ongoing conversation.

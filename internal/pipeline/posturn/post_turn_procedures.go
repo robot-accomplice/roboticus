@@ -5,10 +5,10 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/agent"
-	agentmemory "kopos/internal/agent/memory"
-	"kopos/internal/session"
-	"kopos/internal/textutil"
+	"roboticus/internal/agent"
+	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 
 	"github.com/rs/zerolog/log"
 )

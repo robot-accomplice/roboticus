@@ -6,8 +6,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"kopos/internal/db"
-	"kopos/internal/tracestate"
+	"roboticus/internal/db"
+	"roboticus/internal/tracestate"
 )
 
 // ListObservabilityTraces returns pipeline traces with pagination.

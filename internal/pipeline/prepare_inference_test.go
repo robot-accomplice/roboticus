@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/pipeline/turnpolicy"
-	"kopos/internal/session"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/turnpolicy"
+	"roboticus/internal/session"
+	"roboticus/internal/testutil"
 )
 
 func TestPrepareForInference_DoesNotPrecompactSessionMessages(t *testing.T) {

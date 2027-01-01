@@ -5,12 +5,12 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/agent"
-	"kopos/internal/agent/memory"
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/core"
-	"kopos/internal/pipeline/classify"
-	"kopos/internal/session"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/pipeline/classify"
+	"roboticus/internal/session"
 )
 
 // ---------------------------------------------------------------------------

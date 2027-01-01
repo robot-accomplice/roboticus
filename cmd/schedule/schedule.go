@@ -3,11 +3,11 @@ package schedule
 import (
 	"context"
 	"fmt"
-	"kopos/cmd/internal/cmdutil"
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
-	"kopos/internal/db"
-	"kopos/internal/pipeline"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline"
 	"strings"
 
 	"github.com/spf13/cobra"

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // topicSummaryShare is the fraction of the whole budget that off-topic continuity

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 // GetWorkspaceTaskBoard returns the single persisted task board snapshot

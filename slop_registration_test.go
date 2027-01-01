@@ -146,11 +146,12 @@ func findConcreteImplementations(parsed map[string]*ast.File, pkgDir string, req
 	prefix := filepath.ToSlash(pkgDir) + "/"
 
 	for path, f := range parsed {
-		if filepath.Dir(path) != filepath.ToSlash(pkgDir) && !strings.HasPrefix(path, prefix) {
+		dir := filepath.ToSlash(filepath.Dir(path))
+		if dir != filepath.ToSlash(pkgDir) && !strings.HasPrefix(path, prefix) {
 			continue
 		}
 		// Only inspect direct package files, not subpackages.
-		if filepath.Dir(path) != filepath.ToSlash(pkgDir) {
+		if dir != filepath.ToSlash(pkgDir) {
 			continue
 		}
 		for _, decl := range f.Decls {
@@ -211,7 +212,7 @@ func findConcreteImplementations(parsed map[string]*ast.File, pkgDir string, req
 func isConstructedInProduction(parsed map[string]*ast.File, pkgDir, pkgAlias, typeName string) bool {
 	targetDir := filepath.ToSlash(pkgDir)
 	for path, f := range parsed {
-		samePkg := filepath.Dir(path) == targetDir
+		samePkg := filepath.ToSlash(filepath.Dir(path)) == targetDir
 		found := false
 		ast.Inspect(f, func(n ast.Node) bool {
 			if found || n == nil {

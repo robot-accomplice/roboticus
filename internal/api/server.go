@@ -12,9 +12,9 @@ import (
 	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/api/routes"
-	"kopos/internal/core"
-	"kopos/internal/teaming"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/core"
+	"roboticus/internal/teaming"
 )
 
 // wsTicketTTL bounds how long a /ws ticket stays valid after it is issued.
@@ -189,7 +189,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 	r.Group(func(r chi.Router) {
 		r.Use(APIKeyAuth(cfg.APIKey))
 
-		agentName := "Kopos"
+		agentName := "Roboticus"
 		if curCfg := state.CurrentConfig(); curCfg != nil && curCfg.Agent.Name != "" {
 			agentName = curCfg.Agent.Name
 		}

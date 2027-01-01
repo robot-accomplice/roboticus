@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/schedule"
+	"roboticus/internal/core"
+	"roboticus/internal/schedule"
 )
 
 // The durable worker's executor is the scheduled run path. It must hand the pipeline the job's

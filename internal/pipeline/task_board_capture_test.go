@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // TestTurnWorkProductOutcome proves the capture classifies a turn: a SUCCESSFUL

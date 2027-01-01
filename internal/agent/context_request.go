@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/agent/memory"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/llm"
 )
 
 // buildState threads the evolving request assembly across the phases of
@@ -311,7 +311,7 @@ func logPromptCacheFingerprints(msgs []llm.Message) {
 // dropped silently: upstream callers occasionally pass an empty instruction
 // string when the artifact has no finalization text.
 func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSystemOverlay []string, st *buildState) int {
-	overlayInputs := make([]string, 0, len(trailingSystemOverlay)+1)
+	var overlayInputs []string
 	if note := session.TurnExecutionNote(); strings.TrimSpace(note) != "" {
 		overlayInputs = append(overlayInputs, note)
 	}

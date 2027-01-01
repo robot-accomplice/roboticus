@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/agent"
-	"kopos/internal/core"
-	"kopos/internal/cronstate"
-	"kopos/internal/db"
-	"kopos/internal/pipeline/directturn"
-	"kopos/internal/pipeline/trace"
+	"roboticus/internal/agent"
+	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
+	"roboticus/internal/pipeline/directturn"
+	"roboticus/internal/pipeline/trace"
 
 	"github.com/rs/zerolog/log"
 )

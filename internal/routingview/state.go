@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 func ReadDiagnostics(ctx context.Context, store *db.Store, cfg *core.Config, _ *llm.Service) map[string]any {

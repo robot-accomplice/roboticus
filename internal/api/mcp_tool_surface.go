@@ -3,9 +3,9 @@ package api
 import (
 	"context"
 
-	"kopos/internal/agent/tools"
-	"kopos/internal/llm"
-	"kopos/internal/mcp"
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+	"roboticus/internal/mcp"
 )
 
 type mcpToolSurface struct {

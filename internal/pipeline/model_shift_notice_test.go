@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/testutil"
+	"roboticus/internal/testutil"
 )
 
 func TestPipeline_ModelShiftNoticeClassifiesDegradedSwitch(t *testing.T) {

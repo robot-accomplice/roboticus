@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // ApprovalRow represents a row in the approval_requests table.

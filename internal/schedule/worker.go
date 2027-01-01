@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
-	"kopos/internal/errbus"
+	"roboticus/internal/db"
+	"roboticus/internal/errbus"
 )
 
 // CronWorker polls for due cron jobs and executes them with lease-based locking.

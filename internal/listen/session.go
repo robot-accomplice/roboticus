@@ -10,13 +10,13 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/audiocapture"
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/mediaingress"
-	"kopos/internal/pipeline"
-	"kopos/internal/textutil"
-	"kopos/internal/voice"
+	"roboticus/internal/audiocapture"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/mediaingress"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/textutil"
+	"roboticus/internal/voice"
 )
 
 const (
@@ -70,6 +70,10 @@ type Config struct {
 	// WakePhrase is the literal trigger phrase (see MatchWake's recorded
 	// exact-match exception).
 	WakePhrase string
+	// WakeAliases lists extra literal spellings/phrases that also trigger a turn.
+	WakeAliases []string
+	// AlwaysRespond bypasses the wake-phrase gate so every spoken utterance dispatches.
+	AlwaysRespond bool
 	// Platform labels the pipeline turn's origin channel.
 	Platform string
 	// AgentName optionally names the agent the turn runs as.
@@ -261,33 +265,42 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 		log.Warn().Err(err).Str("platform", s.cfg.Platform).Msg("listen segment transcription failed; dropping segment")
 		return
 	}
-	remainder, matched := MatchWake(result.Text, s.cfg.WakePhrase)
 	now := time.Now()
-	if !matched {
+	var remainder string
+	if s.cfg.AlwaysRespond {
 		heard := strings.TrimSpace(result.Text)
 		if isNonSpeechTranscript(heard) {
 			return
 		}
-		if heard != "" && now.Before(s.wakeArmedUntil) {
-			matched = true
-			remainder = heard
-			s.wakeArmedUntil = time.Time{}
-		} else {
-			if heard != "" {
-				log.Info().
-					Str("platform", s.cfg.Platform).
-					Str("wake_phrase", s.cfg.WakePhrase).
-					Str("heard", textutil.TruncateBytes(heard, transcriptLogLimit)).
-					Msg("listen segment heard without wake phrase")
-			}
-			return
-		}
-	} else if strings.TrimSpace(remainder) == "" {
-		// Bare wake phrase ("Duncan"): arm a follow-up window so the operator's
-		// next spoken phrase is accepted without repeating the wake word.
-		s.wakeArmedUntil = now.Add(20 * time.Second)
+		remainder = heard
 	} else {
-		s.wakeArmedUntil = time.Time{}
+		var matched bool
+		remainder, matched = MatchWakeAny(result.Text, s.cfg.WakePhrase, s.cfg.WakeAliases)
+		if !matched {
+			heard := strings.TrimSpace(result.Text)
+			if isNonSpeechTranscript(heard) {
+				return
+			}
+			if heard != "" && now.Before(s.wakeArmedUntil) {
+				remainder = heard
+				s.wakeArmedUntil = time.Time{}
+			} else {
+				if heard != "" {
+					log.Info().
+						Str("platform", s.cfg.Platform).
+						Str("wake_phrase", s.cfg.WakePhrase).
+						Str("heard", textutil.TruncateBytes(heard, transcriptLogLimit)).
+						Msg("listen segment heard without wake phrase")
+				}
+				return
+			}
+		} else if strings.TrimSpace(remainder) == "" {
+			// Bare wake phrase ("Duncan"): arm a follow-up window so the operator's
+			// next spoken phrase is accepted without repeating the wake word.
+			s.wakeArmedUntil = now.Add(20 * time.Second)
+		} else {
+			s.wakeArmedUntil = time.Time{}
+		}
 	}
 	speakerMatch := SpeakerMatch{Authority: s.deps.Core.Listen.EffectiveAuthority()}
 	if s.deps.SpeakerVerifier != nil {

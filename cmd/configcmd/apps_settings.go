@@ -10,9 +10,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"kopos/internal/appstate"
-	"kopos/internal/configstate"
-	"kopos/internal/core"
+	"roboticus/internal/appstate"
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
 )
 
 // Values the settings listing prints in place of a stored value.
@@ -94,7 +94,7 @@ whether it is set. Unset settings show (unset). Secret values are never printed.
 		if err != nil {
 			return err
 		}
-		cfg, err := core.LoadConfigFromFile(filepath.Join(app.ProfileDir, "kopos.toml"))
+		cfg, err := core.LoadConfigFromFile(filepath.Join(app.ProfileDir, "roboticus.toml"))
 		if err != nil {
 			return fmt.Errorf("load config for app %q: %w", app.Name, err)
 		}

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/mail"
+	"roboticus/internal/mail"
 )
 
 // KOP-359. An outside party writes a calendar invitation. The engine reads it into a record the

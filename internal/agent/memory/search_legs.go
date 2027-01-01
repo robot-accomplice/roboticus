@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/db"
-	"kopos/internal/db/vecstore"
+	"roboticus/internal/db"
+	"roboticus/internal/db/vecstore"
 )
 
 // The search legs of the bake-off candidates. Every tier finds its candidate rows through

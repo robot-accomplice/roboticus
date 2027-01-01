@@ -6,7 +6,7 @@ import "strings"
 // layers. Constructed by claim resolvers (ResolveChannelClaim, ResolveAPIClaim,
 // ResolveA2AClaim) — callers receive it but cannot modify the authority decision.
 //
-// This is the Go port of Rust's kopos-core SecurityClaim. The composition
+// This is the Go port of Rust's roboticus-core SecurityClaim. The composition
 // algorithm is: effective = min(max(grants...), min(ceilings...)).
 // Positive grants OR across layers (any layer can grant authority).
 // Negative ceilings AND across layers (strictest restriction wins).

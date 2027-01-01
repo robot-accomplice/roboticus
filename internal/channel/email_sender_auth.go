@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"kopos/internal/core"
-	"kopos/internal/mail"
+	"roboticus/internal/core"
+	"roboticus/internal/mail"
 )
 
 // SetSenderAuth wires inbound sender authentication: the configured authserv-id of the receiving

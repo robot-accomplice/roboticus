@@ -11,8 +11,8 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/llm"
-	"kopos/internal/session"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 func TestLoop_ReflectionRequestLogIsDebugOnlyAndCarriesStableLLMField(t *testing.T) {

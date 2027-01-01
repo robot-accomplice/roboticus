@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 func newMockOpenAIServer(t *testing.T, status int, inTok, outTok int, hits *atomic.Int32) *httptest.Server {

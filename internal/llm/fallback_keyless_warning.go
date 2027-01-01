@@ -3,7 +3,7 @@ package llm
 import (
 	"strings"
 
-	"kopos/internal/core"
+	"roboticus/internal/core"
 )
 
 // providerHasResolvableKey reports whether a provider can authenticate: local and

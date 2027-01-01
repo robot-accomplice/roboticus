@@ -10,7 +10,7 @@ func TestLatestPackAsset_PicksNewestPackReleaseAndIgnoresCodeReleases(t *testing
 	  {"tag_name":"pack-v1.4.0.2","assets":[
 	     {"name":"product-knowledge-1.4.0.2.tar.gz","browser_download_url":"https://x/pk-2.tar.gz"},
 	     {"name":"product-knowledge-1.4.0.2.tar.gz.sha256","browser_download_url":"https://x/pk-2.sha256"}]},
-	  {"tag_name":"v1.4.0","assets":[{"name":"kopos-1.4.0-linux-amd64.tar.gz","browser_download_url":"https://x/code.tar.gz"}]},
+	  {"tag_name":"v1.4.0","assets":[{"name":"roboticus-1.4.0-linux-amd64.tar.gz","browser_download_url":"https://x/code.tar.gz"}]},
 	  {"tag_name":"pack-v1.4.0.1","assets":[
 	     {"name":"product-knowledge-1.4.0.1.tar.gz","browser_download_url":"https://x/pk-1.tar.gz"}]}
 	]`)

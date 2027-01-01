@@ -11,7 +11,7 @@ func TestSchemaGuard_RefusesNewerDatabaseAndHonorsOverride(t *testing.T) {
 	SetAllowNewerSchema(false)
 	t.Cleanup(func() { SetAllowNewerSchema(false) })
 
-	dbPath := filepath.Join(t.TempDir(), "kopos.db")
+	dbPath := filepath.Join(t.TempDir(), "roboticus.db")
 	store, err := Open(dbPath)
 	if err != nil {
 		t.Fatalf("Open initial: %v", err)

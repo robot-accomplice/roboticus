@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"kopos/internal/agent/policy"
-	"kopos/internal/core"
-	"kopos/internal/llm"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // WHY THERE IS NO CHANNEL LIST HERE ANY MORE. This held operatorChatChannel = "telegram", so an

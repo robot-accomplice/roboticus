@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 var inspirationStopwords = map[string]struct{}{

@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	hostsampler "kopos/internal/hostresources/sampler"
-	"kopos/internal/llm"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	hostsampler "roboticus/internal/hostresources/sampler"
+	"roboticus/internal/llm"
 )
 
 // The local-model advisor is the GROUNDED concierge surface: rather than letting a
@@ -82,7 +82,7 @@ func (t *RecommendLocalModelTool) Execute(ctx context.Context, _ string, _ *Cont
 		CurrentModelID:   currentLocalChatModelID(),
 		Catalog:          entries,
 		ApplyWith:        "set_local_model",
-		ActivationNote:   "A change takes effect after kopos restarts; the model downloads and is SHA-verified on first start.",
+		ActivationNote:   "A change takes effect after roboticus restarts; the model downloads and is SHA-verified on first start.",
 	}
 	data, err := json.Marshal(out)
 	if err != nil {
@@ -128,7 +128,7 @@ func (t *SetLocalModelTool) Description() string {
 	return "Switch the bundled local chat model to a catalog entry and enable it, ONLY when the user " +
 		"asks to set, switch, or install a specific local model. Pass the catalog id from " +
 		"recommend_local_model (e.g. \"qwen2.5-7b\"). The change is written to config and takes effect " +
-		"after kopos restarts; the model downloads and is SHA-verified on first start. Do not call " +
+		"after roboticus restarts; the model downloads and is SHA-verified on first start. Do not call " +
 		"this on your own initiative or with an id that is not in the catalog."
 }
 func (t *SetLocalModelTool) Risk() RiskLevel { return RiskDangerous }
@@ -183,7 +183,7 @@ func (t *SetLocalModelTool) Execute(ctx context.Context, params string, _ *Conte
 		Status:         "configured",
 		Model:          model.Label,
 		ConfigPath:     path,
-		ActivationNote: "Restart kopos to activate; the model downloads and is SHA-verified on first start.",
+		ActivationNote: "Restart roboticus to activate; the model downloads and is SHA-verified on first start.",
 	}
 	data, err := json.Marshal(out)
 	if err != nil {

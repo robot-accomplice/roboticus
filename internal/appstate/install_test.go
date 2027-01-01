@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
-	"kopos/internal/themestate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/themestate"
 )
 
 func writeFixtureApp(t *testing.T, dir string) {
@@ -209,7 +209,7 @@ func TestInstallFromDir_IgnoresProfilePathOverride(t *testing.T) {
 		t.Fatalf("load profile config: %v", err)
 	}
 	profileDir := filepath.Dir(res.ConfigPath)
-	if cfg.Database.Path != filepath.Join(profileDir, "kopos.db") {
+	if cfg.Database.Path != filepath.Join(profileDir, "roboticus.db") {
 		t.Fatalf("database.path = %q, want the profile database: an app must not redirect it", cfg.Database.Path)
 	}
 	if !strings.HasPrefix(cfg.Skills.Directory, profileDir) {

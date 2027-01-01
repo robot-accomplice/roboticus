@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"kopos/internal/browser"
+	"roboticus/internal/browser"
 )
 
 type stubLinkGraphBrowser struct {

@@ -25,8 +25,8 @@ import (
 	"sync"
 	"testing"
 
-	"kopos/internal/db"
-	"kopos/internal/testutil"
+	"roboticus/internal/db"
+	"roboticus/internal/testutil"
 )
 
 // fixtureTracer is a RetrievalTracer that records every annotation in

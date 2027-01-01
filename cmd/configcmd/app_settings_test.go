@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/configstate"
-	"kopos/internal/keystore"
-	"kopos/internal/testutil"
+	"roboticus/internal/configstate"
+	"roboticus/internal/keystore"
+	"roboticus/internal/testutil"
 )
 
 func testSettingsEnv(t *testing.T) *appSettingEnv {

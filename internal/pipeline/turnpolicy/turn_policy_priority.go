@@ -2,7 +2,7 @@
 package turnpolicy
 
 import (
-	agenttools "kopos/internal/agent/tools"
+	agenttools "roboticus/internal/agent/tools"
 	"strings"
 )
 

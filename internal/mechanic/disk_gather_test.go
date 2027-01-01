@@ -98,28 +98,28 @@ func TestGatherCorruptForensics_GroupsByStampKeepingCompleteSets(t *testing.T) {
 }
 
 // TestGatherConfigSiblings_SweepsUnprunedSiblingsExcludingLiveFile: sibling config
-// backups written next to the live file (never pruned — kopos.toml.duncan.bak,
+// backups written next to the live file (never pruned — roboticus.toml.duncan.bak,
 // FIRMWARE.toml.bak.<stamp>, .narrator-backup) are all candidates; the LIVE config
 // file itself and unrelated files are never candidates.
 func TestGatherConfigSiblings_SweepsUnprunedSiblingsExcludingLiveFile(t *testing.T) {
 	dir := t.TempDir()
-	cfg := filepath.Join(dir, "kopos.toml")
+	cfg := filepath.Join(dir, "roboticus.toml")
 	now := time.Now()
 	writeAged(t, cfg, "live", now)
-	writeAged(t, filepath.Join(dir, "kopos.toml.bak"), "x", now)
-	writeAged(t, filepath.Join(dir, "kopos.toml.duncan.bak"), "x", now)
-	writeAged(t, filepath.Join(dir, "kopos.toml.backup.20260627-130459"), "x", now)
-	writeAged(t, filepath.Join(dir, "kopos.db"), "x", now)  // different base — ignore
-	writeAged(t, filepath.Join(dir, "kopos.pid"), "x", now) // different base — ignore
+	writeAged(t, filepath.Join(dir, "roboticus.toml.bak"), "x", now)
+	writeAged(t, filepath.Join(dir, "roboticus.toml.duncan.bak"), "x", now)
+	writeAged(t, filepath.Join(dir, "roboticus.toml.backup.20260627-130459"), "x", now)
+	writeAged(t, filepath.Join(dir, "roboticus.db"), "x", now)  // different base — ignore
+	writeAged(t, filepath.Join(dir, "roboticus.pid"), "x", now) // different base — ignore
 
 	got, err := gatherConfigSiblings(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"kopos.toml.backup.20260627-130459",
-		"kopos.toml.bak",
-		"kopos.toml.duncan.bak",
+		"roboticus.toml.backup.20260627-130459",
+		"roboticus.toml.bak",
+		"roboticus.toml.duncan.bak",
 	}
 	if g := names(got); !equalStrs(g, want) {
 		t.Fatalf("gatherConfigSiblings = %v; want %v (never the live file)", g, want)
@@ -159,19 +159,19 @@ func TestGatherBackupsAdHoc_ExcludesDatabaseDirAndCanonicalConfigBackups(t *test
 	now := time.Now()
 	// Owned-elsewhere: must be excluded.
 	writeAged(t, filepath.Join(dir, "database", "state.db.backup.20260709-130118.db"), "x", now)
-	writeAged(t, filepath.Join(dir, "kopos.toml.bak.20260709-113844"), "x", now) // canonical config backup
+	writeAged(t, filepath.Join(dir, "roboticus.toml.bak.20260709-113844"), "x", now) // canonical config backup
 	// Ad-hoc: must be claimed.
 	writeAged(t, filepath.Join(dir, "pre-v0.11.3-20260331T184810", "state.db"), "x", now)
-	writeAged(t, filepath.Join(dir, "kopos.toml.pre-trim-20260701-192719"), "x", now)
+	writeAged(t, filepath.Join(dir, "roboticus.toml.pre-trim-20260701-192719"), "x", now)
 
-	got, err := gatherBackupsAdHoc(dir, []string{"kopos.toml"})
+	got, err := gatherBackupsAdHoc(dir, []string{"roboticus.toml"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Order follows the gatherer's own sort. The product rename moved this entry: "roboticus.toml..."
-	// sorted AFTER "pre-v0.11.3...", "kopos.toml..." sorts before it. The expectation encodes the
-	// sort, so it moves with the name rather than the sort being loosened to hide the coupling.
-	want := []string{"kopos.toml.pre-trim-20260701-192719", "pre-v0.11.3-20260331T184810"}
+	// Order follows the gatherer's own sort. The product rename moved this entry: "kopos.toml..."
+	// sorted before "pre-v0.11.3...", while "roboticus.toml..." sorts after it. The expectation
+	// encodes the sort, so it moves with the name rather than the sort being loosened.
+	want := []string{"pre-v0.11.3-20260331T184810", "roboticus.toml.pre-trim-20260701-192719"}
 	if g := names(got); !equalStrs(g, want) {
 		t.Fatalf("gatherBackupsAdHoc = %v; want %v", g, want)
 	}

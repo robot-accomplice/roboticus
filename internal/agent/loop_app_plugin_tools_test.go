@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	agenttools "kopos/internal/agent/tools"
-	"kopos/internal/ledgervocab"
-	"kopos/internal/llm"
-	"kopos/internal/plugin"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/ledgervocab"
+	"roboticus/internal/llm"
+	"roboticus/internal/plugin"
 )
 
 type fixedRunner struct{ out string }

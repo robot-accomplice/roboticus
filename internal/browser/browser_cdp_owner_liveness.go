@@ -19,9 +19,9 @@ import (
 	"fmt"
 	"strings"
 
-	"kopos/internal/osutil"
-	"kopos/internal/proc"
-	"kopos/internal/proc/procinspect"
+	"roboticus/internal/osutil"
+	"roboticus/internal/proc"
+	"roboticus/internal/proc/procinspect"
 )
 
 // OwnerLiveness is the answer to "does a live Chrome hold this profile directory?".

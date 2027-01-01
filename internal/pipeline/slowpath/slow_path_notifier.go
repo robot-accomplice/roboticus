@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"kopos/internal/llm"
+	"roboticus/internal/llm"
 )
 
 // LivenessState classifies what a long-running turn is actually doing.

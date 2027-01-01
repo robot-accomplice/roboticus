@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"kopos/internal/db"
-	"kopos/internal/keystore"
+	"roboticus/internal/db"
+	"roboticus/internal/keystore"
 )
 
 // AppSettingPrefix namespaces app-declared settings in runtime_settings (and in the keystore) so
@@ -38,7 +38,7 @@ func SetAppSetting(ctx context.Context, store *db.Store, ks *keystore.Keystore, 
 	w := db.AppSettingWrite{Key: decl.Key, RuntimeKey: AppSettingPrefix + decl.Key, Actor: actor, Source: source}
 	if decl.Type == SettingTypeSecret {
 		if ks == nil || !ks.IsUnlocked() {
-			return fmt.Errorf("set %q: the keystore is locked or unavailable, so a secret cannot be stored (set KOPOS_MASTER_KEY or use the machine keystore)", decl.Key)
+			return fmt.Errorf("set %q: the keystore is locked or unavailable, so a secret cannot be stored (set ROBOTICUS_MASTER_KEY or use the machine keystore)", decl.Key)
 		}
 		name := AppSettingPrefix + decl.Key
 		if err := ks.Set(name, value); err != nil {

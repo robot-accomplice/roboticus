@@ -17,9 +17,9 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"kopos/internal/core"
-	"kopos/internal/llm"
-	"kopos/internal/plugin"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/plugin"
 )
 
 var (
@@ -87,7 +87,17 @@ func InstallPlugin(ctx context.Context, cfg *core.Config, reg *plugin.Registry, 
 	}
 
 	name := strings.TrimSpace(req.Name)
-	pluginDir := filepath.Join(pluginsDir, name)
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+		return InstallResult{}, fmt.Errorf("%w: invalid plugin name %q", ErrInvalidInstallRequest, req.Name)
+	}
+	absPluginsDir, err := filepath.Abs(pluginsDir)
+	if err != nil {
+		return InstallResult{}, fmt.Errorf("resolve plugins directory: %w", err)
+	}
+	pluginDir, err := filepath.Abs(filepath.Join(absPluginsDir, name))
+	if err != nil || !strings.HasPrefix(pluginDir, absPluginsDir+string(filepath.Separator)) {
+		return InstallResult{}, fmt.Errorf("%w: plugin directory escapes plugins root", ErrInvalidInstallRequest)
+	}
 	if _, err := os.Stat(pluginDir); err == nil {
 		return InstallResult{}, ErrPluginAlreadyExists
 	} else if err != nil && !os.IsNotExist(err) {
@@ -318,11 +328,21 @@ func SetPluginEnabled(ctx context.Context, store core.DBExecer, configPath strin
 	if name == "" {
 		return PolicyMutationResult{}, fmt.Errorf("%w: name is required", ErrInvalidInstallRequest)
 	}
+	if !plugin.ValidName(name) || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+		return PolicyMutationResult{}, fmt.Errorf("%w: invalid plugin name %q", ErrInvalidInstallRequest, name)
+	}
 	cfg, err := core.LoadConfigFromFile(configPath)
 	if err != nil {
 		return PolicyMutationResult{}, err
 	}
-	pluginDir := filepath.Join(resolvePluginDir(&cfg), name)
+	absPluginsDir, err := filepath.Abs(resolvePluginDir(&cfg))
+	if err != nil {
+		return PolicyMutationResult{}, fmt.Errorf("resolve plugins directory: %w", err)
+	}
+	pluginDir, err := filepath.Abs(filepath.Join(absPluginsDir, name))
+	if err != nil || !strings.HasPrefix(pluginDir, absPluginsDir+string(filepath.Separator)) {
+		return PolicyMutationResult{}, fmt.Errorf("%w: plugin directory escapes plugins root", ErrInvalidInstallRequest)
+	}
 	if _, err := plugin.LoadManifestDir(pluginDir); err != nil {
 		return PolicyMutationResult{}, err
 	}
@@ -360,12 +380,20 @@ func appendDeniedPluginManifests(cfg *core.Config, plugins []plugin.PluginInfo) 
 	for _, p := range plugins {
 		byName[p.Name] = true
 	}
+	absPluginsDir, err := filepath.Abs(resolvePluginDir(cfg))
+	if err != nil {
+		return plugins
+	}
 	for _, name := range cfg.Plugins.Deny {
 		name = strings.TrimSpace(name)
-		if name == "" || byName[name] {
+		if name == "" || byName[name] || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
 			continue
 		}
-		manifest, err := plugin.LoadManifestDir(filepath.Join(resolvePluginDir(cfg), name))
+		pluginDir, err := filepath.Abs(filepath.Join(absPluginsDir, name))
+		if err != nil || !strings.HasPrefix(pluginDir, absPluginsDir+string(filepath.Separator)) {
+			continue
+		}
+		manifest, err := plugin.LoadManifestDir(pluginDir)
 		if err != nil {
 			continue
 		}

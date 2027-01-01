@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"kopos/internal/core"
-	"kopos/internal/db"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func createAuthorityJob(t *testing.T, store *db.Store, name string, creator core.AuthorityLevel) string {

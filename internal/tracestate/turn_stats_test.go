@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"kopos/internal/db"
+	"roboticus/internal/db"
 )
 
 func TestTurnDiagnosticsStats_AggregatesSlicesOutliersAndIsContentFree(t *testing.T) {
