@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,7 +34,7 @@ func setupSafeUpdateTestEnv(t *testing.T) (homeDir, execPath, configPath string)
 		t.Fatalf("write fake binary: %v", err)
 	}
 	configPath = filepath.Join(homeDir, "roboticus.toml")
-	if err := os.WriteFile(configPath, []byte("[database]\npath = \""+filepath.Join(homeDir, "roboticus.db")+"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("[database]\npath = %q\n", filepath.Join(homeDir, "roboticus.db"))), 0o600); err != nil {
 		t.Fatalf("write fake config: %v", err)
 	}
 

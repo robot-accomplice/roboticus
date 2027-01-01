@@ -212,7 +212,7 @@ func findConcreteImplementations(parsed map[string]*ast.File, pkgDir string, req
 func isConstructedInProduction(parsed map[string]*ast.File, pkgDir, pkgAlias, typeName string) bool {
 	targetDir := filepath.ToSlash(pkgDir)
 	for path, f := range parsed {
-		samePkg := filepath.Dir(path) == targetDir
+		samePkg := filepath.ToSlash(filepath.Dir(path)) == targetDir
 		found := false
 		ast.Inspect(f, func(n ast.Node) bool {
 			if found || n == nil {
