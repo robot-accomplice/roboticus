@@ -69,7 +69,7 @@ func TestChannelAndAPITurnsOnSameSessionSerialize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	const sessID = "sess-shared-tg-api"
 	if _, err := store.ExecContext(

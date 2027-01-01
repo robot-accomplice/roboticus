@@ -267,15 +267,14 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	}
 	now := time.Now()
 	var remainder string
-	var matched bool
 	if s.cfg.AlwaysRespond {
 		heard := strings.TrimSpace(result.Text)
 		if isNonSpeechTranscript(heard) {
 			return
 		}
 		remainder = heard
-		matched = true
 	} else {
+		var matched bool
 		remainder, matched = MatchWakeAny(result.Text, s.cfg.WakePhrase, s.cfg.WakeAliases)
 		if !matched {
 			heard := strings.TrimSpace(result.Text)
@@ -283,7 +282,6 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 				return
 			}
 			if heard != "" && now.Before(s.wakeArmedUntil) {
-				matched = true
 				remainder = heard
 				s.wakeArmedUntil = time.Time{}
 			} else {

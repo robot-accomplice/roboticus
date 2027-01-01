@@ -98,7 +98,9 @@ func TestSentenceAccumulator_StreamsIncrementallyAndPreservesAbbreviations(t *te
 	if len(emitted) != 2 || emitted[1] != "The sky is clear today." {
 		t.Fatalf("expected second sentence to emit incrementally, got %#v", emitted)
 	}
-	emitted = append(emitted, acc.Push("Enjoy")...)
+	if extra := acc.Push("Enjoy"); len(extra) != 0 {
+		t.Fatalf("expected short tail not to emit before Flush, got %#v", extra)
+	}
 	if tail := acc.Flush(); tail != "Enjoy" {
 		t.Fatalf("expected Flush to return remaining tail, got %q", tail)
 	}

@@ -176,14 +176,6 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 		Msg("stored runtime compaction digest")
 }
 
-// compactionOlderWindow returns the older tail of a message window — everything
-// except the most recent compactionKeepRecentTurns messages — which is the
-// portion eligible for compaction into a digest. The recent tail is kept verbatim
-// by the live turn and never compacted here.
-func compactionOlderWindow(messages []llm.Message) []llm.Message {
-	return compactionOlderWindowWithKeep(messages, compactionKeepRecentTurns)
-}
-
 func compactionOlderWindowWithKeep(messages []llm.Message, keepRecent int) []llm.Message {
 	if keepRecent <= 0 {
 		keepRecent = compactionKeepRecentTurns
