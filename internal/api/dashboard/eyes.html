@@ -639,7 +639,7 @@
         var pOffY = (emotion === 'thinking')
           ? -Math.max(0, snappedH / 2 - ph * 0.65)
           : ((py || 0) * snappedH * 0.16);
-        var pcx = w / 2 + pOffX;
+        var pcxQ = Math.round((w / 2 + pOffX) / qx) * qx;
         var pStartRow = Math.round((snappedH / 2 + pOffY - ph / 2) / step);
         pStartRow = Math.max(lidRows + 1, Math.min(totalRows - pupilRows - 1, pStartRow));
         var pTop = pStartRow * step;
@@ -660,10 +660,10 @@
           var drewSplit = false;
           if (hasPupil && row >= pStartRow && row < pStartRow + pupilRows) {
             var pInset = Math.round(roundedRectInset(yMid - pTop, ph, pr) / qx) * qx;
-            var pHalf = pw / 2 - pInset;
+            var pHalf = Math.round((pw / 2 - pInset) / qx) * qx;
             if (pHalf > 0) {
-              var px0 = bx + Math.round((pcx - pHalf) / qx) * qx;
-              var px1 = bx + Math.round((pcx + pHalf) / qx) * qx;
+              var px0 = bx + pcxQ - pHalf;
+              var px1 = bx + pcxQ + pHalf;
               if (px1 > px0) {
                 if (px0 > x0) bctx.fillRect(x0, by + sy, Math.min(x1, px0) - x0, barH);
                 if (x1 > px1) bctx.fillRect(Math.max(x0, px1), by + sy, x1 - Math.max(x0, px1), barH);
