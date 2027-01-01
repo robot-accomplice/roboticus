@@ -8,7 +8,7 @@
     │    ▭▭▭▭▭    │
     ╰──────┬──────╯
    ╭───────┴───────╮
- ‖ │ ============= │ ‖       K O P O S
+ ‖ │ ============= │ ‖       R O B O T I C U S
  ‖ │ ============= │ ‖       Autonomous Agent Runtime
  ‖ │ ============= │ ‖
    ╰───────────────╯
@@ -18,8 +18,8 @@
 > **One binary. One database. One agent that remembers, reasons, and acts.**
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev)
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/Outrider-Labs/kopos-engine/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/Outrider-Labs/kopos-engine/actions)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/robot-accomplice/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/robot-accomplice/roboticus/actions)
 [![Tests](https://img.shields.io/badge/tests-1200%2B_files-brightgreen)](.)
 [![Fuzz](https://img.shields.io/badge/fuzz-10_targets-blue)](.)
 [![Channels](https://img.shields.io/badge/channels-8-purple)](.)

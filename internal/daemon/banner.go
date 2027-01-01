@@ -25,7 +25,7 @@ var robotBanner string
 // matches on it to apply the typewriter title treatment, so the art and this
 // constant must change together: art that no longer contains it loses the
 // treatment silently rather than failing.
-const bannerTitle = "K O P O S"
+const bannerTitle = "R O B O T I C U S"
 
 // version is set at build time via -ldflags.
 var version = buildversion.Version
