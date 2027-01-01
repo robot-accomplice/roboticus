@@ -830,7 +830,7 @@
         ctx.restore();
       }
 
-      function drawFlourishes(now, fx, cx, cy, scale, color) {
+      function drawFlourishes(now, fx, cx, cy, scale, color, eyeTopY) {
         ctx.save();
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
@@ -850,13 +850,36 @@
           }
         }
         if (fx.dots) {
-          var step = Math.floor(now / 320) % 4;
-          var dotY = Math.max(6 * scale, cy - 22 * scale);
-          for (var d = 0; d < 3; d++) {
-            ctx.globalAlpha = d < step ? 0.95 : 0.2;
-            ctx.beginPath();
-            ctx.arc(cx + (34 + d * 7) * scale, dotY, 2.2 * scale, 0, Math.PI * 2);
-            ctx.fill();
+          var dotStep = Math.floor(now / 320) % 4;
+          var clearTop = (typeof eyeTopY === 'number') ? eyeTopY : (cy - 22 * scale);
+          var dotY = Math.max(10, clearTop - 9 * scale);
+          if (model.eyeTheme === 'robotic') {
+            var scanStep = Math.max(3, Math.round(scale * 2.1));
+            var dotW = Math.max(scanStep * 1.6, 4.2 * scale);
+            var dotH = scanStep * 2;
+            var spacing = dotW + Math.max(scanStep * 1.4, 3.8 * scale);
+            var startX = cx - spacing;
+            var gapH = Math.max(1, scanStep * 0.36);
+            var barH = Math.max(1, scanStep - gapH);
+            ctx.save();
+            ctx.shadowColor = color;
+            ctx.shadowBlur = Math.max(8, 5 * scale);
+            for (var d = 0; d < 3; d++) {
+              ctx.globalAlpha = d < dotStep ? 0.95 : 0.22;
+              var dx = Math.round(startX + d * spacing - dotW / 2);
+              var dy = Math.round(dotY - dotH / 2);
+              // Render each thinking dot as two CRT phosphor scanline bars
+              ctx.fillRect(dx, dy, Math.round(dotW), barH);
+              ctx.fillRect(dx, dy + scanStep, Math.round(dotW), barH);
+            }
+            ctx.restore();
+          } else {
+            for (var d = 0; d < 3; d++) {
+              ctx.globalAlpha = d < dotStep ? 0.95 : 0.2;
+              ctx.beginPath();
+              ctx.arc(cx + (d - 1) * 7.5 * scale, dotY, 2.2 * scale, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
         if (fx.question) {
@@ -989,11 +1012,13 @@
 
         var thinkScanX = (model.emotion === 'thinking') ? Math.sin(now / 700) * 0.65 : 0;
         var thinkPy = (model.emotion === 'thinking') ? -1 : 0;
+        var eyeTopY = cy - 22 * scale;
         if (model.eyeTheme === 'serious') {
           var halfGapS = 28 * scale;
           var sPx = (model.emotion === 'thinking') ? thinkScanX : (model.pupilX + look.gx * 0.05);
           var sPy = (model.emotion === 'thinking') ? thinkPy : (model.pupilY + look.gy * 0.05);
           var sCy = clampEyeY(H * 0.56, 22 * scale, 14 * scale);
+          eyeTopY = sCy - 20 * scale;
           drawSeriousHumanEye(W / 2 - halfGapS, sCy, model.curL, true, scale, blinkAmt, sPx, sPy, model.emotion);
           drawSeriousHumanEye(W / 2 + halfGapS, sCy, model.curR, false, scale, blinkAmt, sPx, sPy, model.emotion);
         } else if (model.eyeTheme === 'robotic') {
@@ -1005,6 +1030,7 @@
           var rHalfR = (model.curR.h * 1.18 * scale) / 2;
           var rCyL = clampEyeY(cy + model.curL.dy * scale, rHalfL, rHalfL);
           var rCyR = clampEyeY(cy + model.curR.dy * scale, rHalfR, rHalfR);
+          eyeTopY = Math.min(rCyL - rHalfL, rCyR - rHalfR);
           drawRoboOledEye(cx - halfGapR + rScanX + model.curL.dx * scale, rCyL, model.curL, true, scale, blinkAmt, rPx, rPy, model.emotion);
           drawRoboOledEye(cx + halfGapR + rScanX + model.curR.dx * scale, rCyR, model.curR, false, scale, blinkAmt, rPx, rPy, model.emotion);
         } else {
@@ -1016,6 +1042,7 @@
           var fHalfR = (model.curR.h * fScale * theme.scaleH) / 2;
           var fCyL = clampEyeY(cy + model.curL.dy * scale, fHalfL, fHalfL);
           var fCyR = clampEyeY(cy + model.curR.dy * scale, fHalfR, fHalfR);
+          eyeTopY = Math.min(fCyL - fHalfL, fCyR - fHalfR);
           drawEye(cx - halfGap + model.curL.dx * scale, fCyL, model.curL, true, fScale, color, glow, blinkAmt, fPx, fPy, theme);
           drawEye(cx + halfGap + model.curR.dx * scale, fCyR, model.curR, false, fScale, color, glow, blinkAmt, fPx, fPy, theme);
         }
@@ -1050,7 +1077,7 @@
         }
 
         var fxToDraw = theme.cartoonFx ? look.fx : { dots: look.fx.dots, question: look.fx.question };
-        drawFlourishes(now, fxToDraw, cx, cy, scale, color);
+        drawFlourishes(now, fxToDraw, cx, cy, scale, color, eyeTopY);
         requestAnimationFrame(draw);
       }
 
